@@ -19,6 +19,7 @@ import {
   canvasColors,
   chatEventHtml,
   escapeHtml,
+  historyForKey,
   layerRows,
   markdownHtml,
   mount,
@@ -238,6 +239,9 @@ describe("mount", () => {
     onDocumentChanged: () => {},
     chat: async () => {},
     onChatEvent: () => {},
+    edit: async () => null,
+    undo: async () => null,
+    redo: async () => null,
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {
@@ -295,6 +299,43 @@ describe("the page", () => {
     assert.deepEqual(
       PANELS.map((panel) => panel.id),
       ["chat", "layers", "inspector"],
+    );
+  });
+
+  it("takes a step of the history back and forth by the shortcuts of each system", () => {
+    const shortcut = (k: string, more = {}) => ({
+      shiftKey: false,
+      ...key(k, more),
+    });
+    const ctrl = { ctrlKey: true };
+    const cmd = { metaKey: true };
+    assert.equal(historyForKey(shortcut("z", ctrl), "win32"), "undo");
+    assert.equal(
+      historyForKey(shortcut("Z", { ...ctrl, shiftKey: true }), "linux"),
+      "redo",
+    );
+    assert.equal(historyForKey(shortcut("y", ctrl), "win32"), "redo");
+    assert.equal(
+      historyForKey(shortcut("y", { ...ctrl, shiftKey: true }), "win32"),
+      null,
+    );
+    assert.equal(historyForKey(shortcut("x", ctrl), "win32"), null);
+    assert.equal(historyForKey(shortcut("z", cmd), "darwin"), "undo");
+    assert.equal(
+      historyForKey(shortcut("z", { ...cmd, shiftKey: true }), "darwin"),
+      "redo",
+    );
+    assert.equal(historyForKey(shortcut("y", cmd), "darwin"), null);
+    assert.equal(historyForKey(shortcut("z", ctrl), "darwin"), null);
+    assert.equal(historyForKey(shortcut("z", cmd), "win32"), null);
+    assert.equal(historyForKey(shortcut("z"), "win32"), null);
+    assert.equal(
+      historyForKey(shortcut("z", { ...ctrl, altKey: true }), "win32"),
+      null,
+    );
+    assert.equal(
+      historyForKey(shortcut("z", { ...ctrl, inField: true }), "win32"),
+      null,
     );
   });
 
