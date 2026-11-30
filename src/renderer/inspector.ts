@@ -150,11 +150,12 @@ export function inspectorHtml(inspection: Inspection | null): string {
   }
   const fields = inspection.fields
     .map((each) => {
+      // The swatch of a colour is a button, which opens the picker of colours.
       const swatch =
         each.kind === "color"
-          ? each.value
-            ? `<span class="swatch" data-color="${escapeHtml(each.value)}"></span>`
-            : '<span class="swatch none"></span>'
+          ? `<button type="button" class="swatch${each.value ? "" : " none"}" data-pick="${each.key}"` +
+            `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
+            ` aria-label="Choose the ${escapeHtml(each.label.toLowerCase())}" aria-haspopup="dialog"></button>`
           : "";
       const unit = each.kind === "mm" ? '<span class="unit">mm</span>' : "";
       const placeholder = each.kind === "color" ? ' placeholder="None"' : "";
@@ -168,6 +169,55 @@ export function inspectorHtml(inspection: Inspection | null): string {
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
     `<form class="fields">${fields}</form>`
+  );
+}
+
+/**
+ * The colours of the picker: greys, then the colours of a circle, each clear on the
+ * white artboard and apart from each other, so that the processes of a machine, which
+ * xTool Studio tells by colour, are told apart at a glance.
+ */
+export const PALETTE = [
+  "#000000",
+  "#495057",
+  "#adb5bd",
+  "#ffffff",
+  "#e03131",
+  "#f76707",
+  "#f59f00",
+  "#fab005",
+  "#2f9e44",
+  "#0ca678",
+  "#1098ad",
+  "#1c7ed6",
+  "#4263eb",
+  "#7048e8",
+  "#ae3ec9",
+  "#d6336c",
+] as const;
+
+/**
+ * The picker of a colour as HTML: none, the palette, and the picker of the system for
+ * any other colour; the current colour is marked.
+ */
+export function colorPickerHtml(
+  field: "fill" | "stroke",
+  current: string,
+): string {
+  const chosen = current.toLowerCase();
+  const cell = (color: string | null, label: string) => {
+    const value = color ?? "";
+    const pressed = value === chosen ? "true" : "false";
+    return (
+      `<button type="button" class="swatch${color ? "" : " none"}" data-choose="${value}"` +
+      `${color ? ` data-color="${color}"` : ""} aria-label="${label}" aria-pressed="${pressed}"></button>`
+    );
+  };
+  return (
+    `<div class="color-picker" role="dialog" aria-label="The ${field === "fill" ? "fill" : "stroke"}" data-for="${field}">` +
+    `<div class="palette">${cell(null, "None")}${PALETTE.map((color) => cell(color, color)).join("")}</div>` +
+    `<label class="more">More colours…<input type="color" value="${/^#[0-9a-f]{6}$/.test(chosen) ? chosen : "#000000"}"></label>` +
+    "</div>"
   );
 }
 

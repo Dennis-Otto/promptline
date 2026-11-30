@@ -179,6 +179,20 @@ export default async function test(page, app) {
     { timeout: 5_000 },
   );
 
+  // The swatch of the fill opens the picker of colours, and a colour of its palette
+  // fills the rectangle, as one step.
+  await page.click('[data-pick="fill"]');
+  await page.click('[data-choose="#e03131"]');
+  await page.waitForFunction(
+    () => document.querySelector('input[name="fill"]')?.value === "#e03131",
+    null,
+    { timeout: 5_000 },
+  );
+  expect(
+    (await page.$(".color-picker")) === null,
+    "The picker of colours stayed open after the choice.",
+  );
+
   // The project: saved where the dialog says, with its name in the title, then a new
   // document, and the saved one opened again. The dialogs answer in the main process.
   const file = await app.evaluate(() =>

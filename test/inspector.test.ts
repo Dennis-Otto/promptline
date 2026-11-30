@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  colorPickerHtml,
   fieldEdit,
   formatMm,
   inspect,
   inspectorHtml,
+  PALETTE,
   parseColor,
   parseMm,
 } from "../src/renderer/inspector.ts";
@@ -85,7 +87,10 @@ describe("the inspector", () => {
       html,
       /<input name="width" value="260" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm<\/span>/,
     );
-    assert.match(html, /<span class="swatch none"><\/span>/);
+    assert.match(
+      html,
+      /<button type="button" class="swatch none" data-pick="fill" aria-label="Choose the fill" aria-haspopup="dialog"><\/button>/,
+    );
     assert.match(html, /data-color="#d6336c"/);
     assert.match(html, /placeholder="None"/);
     assert.match(
@@ -103,6 +108,32 @@ describe("the inspector", () => {
     assert.equal(formatMm(12.3456), "12.35");
     assert.equal(formatMm(-0.001), "0");
     assert.equal(formatMm(7), "7");
+  });
+});
+
+describe("the picker of colours", () => {
+  it("offers none, the palette and the picker of the system, with the current colour marked", () => {
+    const html = colorPickerHtml("fill", "#E03131");
+    assert.match(html, /data-for="fill"/);
+    assert.match(html, /aria-label="The fill"/);
+    assert.equal(html.match(/data-choose=/g)?.length, PALETTE.length + 1);
+    assert.match(
+      html,
+      /class="swatch none" data-choose="" aria-label="None" aria-pressed="false"/,
+    );
+    assert.match(
+      html,
+      /data-choose="#e03131" data-color="#e03131" aria-label="#e03131" aria-pressed="true"/,
+    );
+    assert.match(html, /<input type="color" value="#e03131">/);
+    assert.equal(new Set(PALETTE).size, PALETTE.length);
+  });
+
+  it("marks none for an empty colour, and starts the picker of the system at black", () => {
+    const html = colorPickerHtml("stroke", "");
+    assert.match(html, /aria-label="The stroke"/);
+    assert.match(html, /data-choose="" aria-label="None" aria-pressed="true"/);
+    assert.match(html, /<input type="color" value="#000000">/);
   });
 });
 

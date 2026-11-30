@@ -49,6 +49,7 @@ import {
 } from "./canvas/view.ts";
 import { showFailure } from "./failure.ts";
 import {
+  colorPickerHtml,
   type FieldKey,
   fieldEdit,
   inspect,
@@ -322,6 +323,15 @@ function paint(shown: Document) {
   return draw(shown);
 }
 
+/** The policy of the page allows no style in the markup, so the swatches get theirs here. */
+function paintSwatches(root: ParentNode) {
+  for (const swatch of root.querySelectorAll<HTMLElement>(
+    ".swatch[data-color]",
+  )) {
+    swatch.style.backgroundColor = swatch.dataset.color as string;
+  }
+}
+
 /**
  * Shows the values of the selection in the inspector. A field with the focus keeps it,
  * and a field that the user is typing in keeps what they typed.
@@ -334,12 +344,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       ? document.activeElement
       : null;
   inspector.innerHTML = inspectorHtml(inspect(shown, selected, measure));
-  // The policy of the page allows no style in the markup, so the swatches get theirs here.
-  for (const swatch of inspector.querySelectorAll<HTMLElement>(
-    ".swatch[data-color]",
-  )) {
-    swatch.style.backgroundColor = swatch.dataset.color as string;
-  }
+  paintSwatches(inspector);
   const again =
     focused &&
     inspector.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
@@ -750,6 +755,12 @@ inspector.addEventListener("change", (event) => {
   if (!current) {
     return;
   }
+  // The picker of the system, from the picker of colours, sets its colour at once.
+  const picker = input.closest<HTMLElement>(".color-picker");
+  if (picker) {
+    void chooseColor(picker.dataset.for as "fill" | "stroke", input.value);
+    return;
+  }
   const edit = fieldEdit(
     current,
     selection,
@@ -876,3 +887,69 @@ if (appearance.platform === "darwin") {
     });
   }
 }
+
+// The picker of colours: a click on the swatch of a colour opens it under its field,
+// with none, the palette and the picker of the system; a choice is one step, as typing
+// the colour is, and Escape or a click elsewhere closes it.
+function closePicker() {
+  inspector.querySelector(".color-picker")?.remove();
+}
+async function chooseColor(field: "fill" | "stroke", color: string) {
+  closePicker();
+  if (current) {
+    const edit = fieldEdit(current, selection, field, color, measure);
+    if (edit && typeof edit !== "string") {
+      await commit(edit);
+    }
+  }
+}
+inspector.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const choose = target.closest<HTMLElement>("[data-choose]");
+  if (choose) {
+    const picker = choose.closest<HTMLElement>(".color-picker") as HTMLElement;
+    void chooseColor(
+      picker.dataset.for as "fill" | "stroke",
+      choose.dataset.choose as string,
+    );
+    return;
+  }
+  const pick = target.closest<HTMLElement>("[data-pick]");
+  if (!pick) {
+    return;
+  }
+  event.preventDefault();
+  const field = pick.dataset.pick as "fill" | "stroke";
+  const open = inspector.querySelector<HTMLElement>(".color-picker");
+  closePicker();
+  if (open?.dataset.for === field) {
+    return;
+  }
+  const input = inspector.querySelector<HTMLInputElement>(
+    `input[name="${field}"]`,
+  );
+  pick
+    .closest(".field")
+    ?.insertAdjacentHTML(
+      "afterend",
+      colorPickerHtml(field, input?.value ?? ""),
+    );
+  const picker = inspector.querySelector<HTMLElement>(".color-picker");
+  if (picker) {
+    paintSwatches(picker);
+    picker
+      .querySelector<HTMLElement>('[aria-pressed="true"], [data-choose]')
+      ?.focus();
+  }
+});
+addEventListener("pointerdown", (event) => {
+  const target = event.target as Element;
+  if (!target.closest(".color-picker, [data-pick]")) {
+    closePicker();
+  }
+});
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && inspector.querySelector(".color-picker")) {
+    closePicker();
+  }
+});
