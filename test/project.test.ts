@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -108,6 +108,7 @@ function dialogs(answers: {
   save?: string | null;
   open?: string | null;
   unsaved?: Unsaved;
+  exportTo?: string | null;
 }) {
   const asked: string[] = [];
   const fake: Dialogs = {
@@ -125,6 +126,13 @@ function dialogs(answers: {
     },
     failed: async (message) => {
       asked.push(`failed ${message}`);
+    },
+    exportTo: async (suggested) => {
+      asked.push(`export ${suggested}`);
+      return answers.exportTo ?? null;
+    },
+    warned: async (message, detail) => {
+      asked.push(`warned ${message} ${detail}`);
     },
   };
   return { fake, asked };
@@ -194,6 +202,45 @@ describe("the project of the window", () => {
       "failed deep.promptline couldn't be saved.",
     );
     assert.equal(failing.opened.file, null);
+  });
+
+  it("exports the document as SVG, says what the file lacks, and keeps its changes", async () => {
+    const { history, opened, asked } = project({
+      exportTo: path.join(folder, "Plate"),
+    });
+    history.commit({
+      label: "Rename",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: "layer-1", patch: { name: "Outline" } },
+      ],
+    });
+    assert.equal(await opened.run("export"), true);
+    const svg = readFileSync(path.join(folder, "Plate.svg"), "utf8");
+    assert.match(svg, /width="300mm" height="200mm"/);
+    assert.deepEqual(asked, [
+      "export Untitled.svg",
+      "warned Plate.svg lacks 1 text(s). Promptline turns text into paths once the text tool comes. Until then, set it in xTool Studio: Title.",
+    ]);
+    assert.equal(opened.dirty, true);
+    assert.equal(opened.file, null);
+    // A name that ends in .svg stays; a document without text says nothing.
+    const plain = new History(createDocument());
+    const quiet = dialogs({ exportTo: path.join(folder, "Empty.SVG") });
+    const exporter = new Project(plain, quiet.fake, "0.1.0", () => {});
+    assert.equal(await exporter.export(), true);
+    assert.ok(existsSync(path.join(folder, "Empty.SVG")));
+    assert.deepEqual(quiet.asked, ["export Untitled.svg"]);
+  });
+
+  it("exports nothing when the user cancels, and says why an export fails", async () => {
+    const cancelled = project({});
+    assert.equal(await cancelled.opened.export(), false);
+    const failing = project({
+      exportTo: path.join(folder, "missing", "deep.svg"),
+    });
+    assert.equal(await failing.opened.export(), false);
+    assert.equal(failing.asked.at(-1), "failed deep.svg couldn't be exported.");
   });
 
   it("opens a project in place of the document, without the steps of the old one", async () => {

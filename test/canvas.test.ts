@@ -536,6 +536,8 @@ describe("the page", () => {
     assert.equal(fileForKey(press("n", { shiftKey: true }), "win32"), null);
     assert.equal(fileForKey(press("o", { shiftKey: true }), "win32"), null);
     assert.equal(fileForKey(press("x"), "win32"), null);
+    assert.equal(fileForKey(press("e"), "win32"), "export");
+    assert.equal(fileForKey(press("E", { shiftKey: true }), "win32"), null);
     assert.equal(fileForKey(press("s", { ctrlKey: false }), "win32"), null);
     assert.equal(fileForKey(press("s", { altKey: true }), "win32"), null);
     assert.equal(fileForKey(press("s"), "darwin"), null);

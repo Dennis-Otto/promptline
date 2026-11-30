@@ -132,6 +132,26 @@ export function electronDialogs(
       });
       return ANSWERS[response] ?? "cancel";
     },
+    exportTo: async (suggested) => {
+      const result = await show(
+        dialog.showSaveDialog as Show<Electron.SaveDialogReturnValue>,
+        {
+          defaultPath: suggested,
+          filters: [{ name: text("file.svgKind"), extensions: ["svg"] }],
+        },
+      );
+      return result.canceled || !result.filePath ? null : result.filePath;
+    },
+    warned: async (title, detail) => {
+      await ask({
+        kind: "warning",
+        message: title,
+        detail,
+        buttons: [text("file.ok")],
+        defaultId: 0,
+        cancelId: 0,
+      });
+    },
     failed: async (title, detail) => {
       await ask({
         kind: "error",

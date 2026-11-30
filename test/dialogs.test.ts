@@ -90,6 +90,43 @@ describe("the dialogs of the project", () => {
     ]);
   });
 
+  it("ask where to export an SVG, and tell what a file lacks", async () => {
+    const { dialog, calls } = fakeDialog({
+      save: { canceled: false, filePath: "/a/B.svg" },
+    });
+    const told: unknown[] = [];
+    const dialogs = electronDialogs(
+      dialog,
+      () => window,
+      undefined,
+      async (_w, request) => {
+        told.push(request);
+        return 0;
+      },
+    );
+    assert.equal(await dialogs.exportTo("B.svg"), "/a/B.svg");
+    assert.deepEqual(calls[0]?.[1], {
+      defaultPath: "B.svg",
+      filters: [{ name: "SVG for xTool Studio", extensions: ["svg"] }],
+    });
+    const cancelled = electronDialogs(fakeDialog({}).dialog, () => null);
+    assert.equal(await cancelled.exportTo("B.svg"), null);
+    const unnamed = electronDialogs(
+      fakeDialog({ save: { canceled: false } }).dialog,
+      () => null,
+    );
+    assert.equal(await unnamed.exportTo("B.svg"), null);
+    await dialogs.warned("Lacks", "Why");
+    assert.deepEqual(told[0], {
+      kind: "warning",
+      message: "Lacks",
+      detail: "Why",
+      buttons: ["OK"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+  });
+
   it("ask in the page where it can, and in a message box where it can't", async () => {
     const asked: unknown[] = [];
     const inPage =

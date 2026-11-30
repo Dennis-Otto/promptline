@@ -41,6 +41,9 @@ describe("the tools", () => {
       { id: "frame", kind: "rect", name: "Frame" },
     ]);
     assert.ok("objects" in call("get_document", { detail: true }));
+    const exported = call("export_svg") as { svg: string; skipped: string[] };
+    assert.match(exported.svg, /^<\?xml/);
+    assert.deepEqual(exported.skipped, ["Title"]);
   });
 
   it("add a rectangle, an ellipse and a path to the top open layer, as steps of the agent", () => {

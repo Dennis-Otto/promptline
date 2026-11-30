@@ -68,7 +68,7 @@ export interface AppApi {
   answerAlert(id: number, response: number): void;
 }
 
-export type FileCommand = "new" | "open" | "save" | "save-as";
+export type FileCommand = "new" | "open" | "save" | "save-as" | "export";
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =
@@ -256,6 +256,8 @@ export function fileForKey(
       return event.shiftKey ? null : "open";
     case "s":
       return event.shiftKey ? "save-as" : "save";
+    case "e":
+      return event.shiftKey ? null : "export";
     default:
       return null;
   }
