@@ -14,11 +14,17 @@ import type * as Electron from "electron";
 import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
+import {
+  checkSettings,
+  DEFAULT_SETTINGS,
+  type Settings,
+} from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { electronDialogs } from "./dialogs.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
+import { readSettings, writeSettings } from "./settings.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
 export type ElectronApi = Pick<
@@ -32,6 +38,7 @@ export type ElectronApi = Pick<
   | "systemPreferences"
   | "Menu"
   | "dialog"
+  | "nativeTheme"
 > & {
   autoUpdater: { checkForUpdatesAndNotify(): Promise<unknown> };
 };
@@ -41,6 +48,8 @@ export interface AppPaths {
   renderer: string;
   /** The preload script, dist/preload/index.cjs. */
   preload: string;
+  /** The file of the settings in the user's data; without it, they stay in memory. */
+  settings?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -81,7 +90,7 @@ export function accentColor(
 }
 
 /** The port of the MCP server, unless PROMPTLINE_MCP_PORT names another. */
-export const MCP_PORT = 47321;
+export const MCP_PORT = DEFAULT_SETTINGS.mcpPort;
 
 /**
  * The clients that may call the MCP server: for now one that a developer names with
@@ -119,9 +128,29 @@ export function fileMenu(
  */
 export function menuBar(
   run: (command: ProjectCommand) => void,
+  openSettings: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    { role: "appMenu" },
+    {
+      role: "appMenu",
+      submenu: [
+        { role: "about" },
+        { type: "separator" },
+        {
+          label: "Settings…",
+          accelerator: "Cmd+,",
+          click: openSettings,
+        },
+        { type: "separator" },
+        { role: "services" },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
     {
       label: "File",
       submenu: [...fileMenu(run), { type: "separator" }, { role: "close" }],
@@ -187,7 +216,8 @@ export function nativeItems(
 
 /** How the app starts an agent: its process, and the file of its configuration of MCP. */
 export interface AgentHost {
-  readonly spawn: Spawn;
+  /** Starts the agent by its command, as the settings name it, with the arguments. */
+  spawn(args: readonly string[], command: string): ReturnType<Spawn>;
   /** Writes the configuration where only the user may read it, and returns its path. */
   configFile(content: string): string;
 }
@@ -212,6 +242,7 @@ export function startApp(
     systemPreferences,
     Menu,
     dialog,
+    nativeTheme,
   } = electron;
   /** The project of the window, once the app is ready. */
   let project: Project | undefined;
@@ -282,6 +313,24 @@ export function startApp(
         ? net.fetch(pathToFileURL(file).toString())
         : new Response("Not found", { status: 404 });
     });
+    // The settings of the user: from their file, applied, and changed by the page.
+    let settings: Settings = paths.settings
+      ? readSettings(paths.settings)
+      : DEFAULT_SETTINGS;
+    nativeTheme.themeSource = settings.theme;
+    ipcMain.handle("settings", () => settings);
+    ipcMain.handle("set-settings", (_event, changes: unknown) => {
+      const checked = checkSettings(settings, changes);
+      settings = checked.settings;
+      nativeTheme.themeSource = settings.theme;
+      if (paths.settings) {
+        writeSettings(paths.settings, settings);
+      }
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("settings-changed", settings);
+      }
+      return checked;
+    });
     // The page draws the document as the history has it now.
     ipcMain.handle("document", () => history.document);
     // Each window draws the document again after each step, and shows the title of
@@ -304,7 +353,7 @@ export function startApp(
       history,
       clients,
       changed,
-      port: Number(environment.PROMPTLINE_MCP_PORT) || MCP_PORT,
+      port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     });
     let chatSession: string | null = null;
     // A message of the chat: Claude Code works on it, and the page shows each event.
@@ -315,7 +364,7 @@ export function startApp(
       const { url } = await served;
       const config = agents.configFile(mcpConfig(url, chatToken));
       for await (const chat of askClaude(
-        agents.spawn,
+        (args) => agents.spawn(args, settings.claudeCommand),
         prompt,
         config,
         chatSession,
@@ -384,7 +433,15 @@ export function startApp(
       ).popup(window ? { window } : {});
     });
     Menu.setApplicationMenu(
-      platform === "darwin" ? Menu.buildFromTemplate(menuBar(run)) : null,
+      platform === "darwin"
+        ? Menu.buildFromTemplate(
+            menuBar(run, () =>
+              BrowserWindow.getFocusedWindow()?.webContents.send(
+                "open-settings",
+              ),
+            ),
+          )
+        : null,
     );
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
@@ -398,7 +455,7 @@ export function startApp(
     });
     // An installed app looks for a newer release on GitHub, by the latest*.yml that
     // every release attaches; macOS installs it only into a signed app.
-    if (app.isPackaged) {
+    if (app.isPackaged && settings.checkForUpdates) {
       electron.autoUpdater
         .checkForUpdatesAndNotify()
         .catch((error: unknown) =>

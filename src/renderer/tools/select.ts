@@ -223,12 +223,17 @@ export function removeEdit(
       };
 }
 
-/** How far an arrow key nudges, in mm: 1, or 10 with Shift; null for another key. */
+/**
+ * How far an arrow key nudges, in mm: by the step of the settings, 1 unless the user
+ * changed it, or the big one with Shift, 10; null for another key.
+ */
 export function nudgeOf(
   key: string,
   shift: boolean,
+  small = 1,
+  big = 10,
 ): readonly [number, number] | null {
-  const step = shift ? 10 : 1;
+  const step = shift ? big : small;
   const directions: Record<string, readonly [number, number]> = {
     ArrowLeft: [-step, 0],
     ArrowRight: [step, 0],

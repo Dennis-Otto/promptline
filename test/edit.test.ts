@@ -41,6 +41,17 @@ describe("duplicate, copy and paste", () => {
       "Duplicate Frame",
     );
     assert.equal(duplicateEdit(welcome, []), null);
+    // The offset of the settings, which may also be none.
+    const inPlace = after(duplicateEdit(welcome, ["frame"], 0)?.edit);
+    assert.deepEqual(
+      (inPlace.objects["rect-1"] as Rect).transform,
+      (welcome.objects.frame as Rect).transform,
+    );
+    const far = after(pasteEdit(welcome, copyOf(welcome, ["frame"]), 20)?.edit);
+    assert.equal(
+      (far.objects["rect-1"] as Rect).transform[4],
+      (welcome.objects.frame as Rect).transform[4] + 20,
+    );
   });
 
   it("copy keeps the selection from the bottom up, and paste puts it back beside it", () => {

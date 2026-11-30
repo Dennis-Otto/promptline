@@ -217,6 +217,9 @@ describe("a step on the selection", () => {
     assert.deepEqual(nudgeOf("ArrowUp", false), [0, -1]);
     assert.deepEqual(nudgeOf("ArrowDown", true), [0, 10]);
     assert.equal(nudgeOf("a", false), null);
+    // The steps of the settings.
+    assert.deepEqual(nudgeOf("ArrowLeft", false, 0.5, 20), [-0.5, 0]);
+    assert.deepEqual(nudgeOf("ArrowDown", true, 0.5, 20), [0, 20]);
   });
 
   it("keeps the objects of the selection that the document still has", () => {

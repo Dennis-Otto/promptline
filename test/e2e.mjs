@@ -39,7 +39,7 @@ export default async function test(page, app) {
   );
   expect(
     calls.join() ===
-      "appearance,chat,contextMenu,document,edit,fileMenu,onChatEvent,onDocumentChanged,onMenuCommand,onProjectChanged,project,redo,undo",
+      "appearance,chat,contextMenu,document,edit,fileMenu,onChatEvent,onDocumentChanged,onMenuCommand,onOpenSettings,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -317,4 +317,44 @@ export default async function test(page, app) {
     (_electron, saved) => process.getBuiltinModule("node:fs").rmSync(saved),
     file,
   );
+
+  // The gear of the title bar opens the settings. A step of the arrow keys changes at
+  // once and is kept; a port that the settings don't take says why. The test runs
+  // with the user's own settings, so it puts back what it found, whatever happens.
+  const found = await page.evaluate(() => window.app.settings());
+  try {
+    await page.click('[data-command="settings"]');
+    expect(
+      await page.isVisible("#settings"),
+      "The gear didn't open the settings.",
+    );
+    await page.fill("#setting-nudge", "2,5");
+    await page.press("#setting-nudge", "Tab");
+    await page.waitForFunction(
+      async () => (await window.app.settings()).nudge === 2.5,
+      null,
+      { timeout: 5_000 },
+    );
+    await page.fill("#setting-mcpPort", "80");
+    await page.press("#setting-mcpPort", "Tab");
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-setting="mcpPort"] .refusal')
+          ?.textContent === "mcpPort takes a port from 1024 to 65535.",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.uncheck("#setting-gridShown");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#toggle-grid")?.getAttribute("aria-pressed") ===
+        "false",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.click("#settings [data-close]");
+    expect(!(await page.isVisible("#settings")), "The settings didn't close.");
+  } finally {
+    await page.evaluate((settings) => window.app.setSettings(settings), found);
+  }
 }

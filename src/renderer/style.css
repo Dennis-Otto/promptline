@@ -732,3 +732,126 @@ body.thinking .composer button {
   padding: 0;
   cursor: pointer;
 }
+
+/* The settings: a sheet above the window, its settings in groups of rows, a label on
+   the left and its control on the right, as the settings of macOS are laid out. */
+#settings {
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  padding: 0;
+  color: inherit;
+  overflow: hidden;
+}
+
+#settings[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#settings::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#settings header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px 20px;
+}
+
+#settings h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#settings header button {
+  width: 28px;
+  height: 28px;
+}
+
+#settings-form {
+  overflow: auto;
+  padding: 0 20px 20px;
+}
+
+.settings-group h3 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.setting {
+  display: grid;
+  grid-template-columns: 1fr minmax(150px, auto);
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background: var(--fill);
+}
+
+.setting:first-of-type {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.setting:last-of-type {
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.setting:only-of-type {
+  border-radius: var(--radius-control);
+}
+
+.setting + .setting {
+  border-top: 0.5px solid var(--separator);
+}
+
+.setting .hint,
+.setting .refusal {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.setting .refusal {
+  color: #d70015;
+  font-size: 12px;
+}
+
+.setting select,
+.setting input:not([type="checkbox"]) {
+  justify-self: end;
+  width: 180px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+
+.setting .with-unit {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.setting .with-unit input {
+  width: 90px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.setting input[aria-invalid="true"] {
+  border-color: #d70015;
+}
+
+.setting input[type="checkbox"] {
+  justify-self: end;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}

@@ -51,6 +51,7 @@
         <button type="button" data-command="zoom-out" aria-label="Zoom out" title="Zoom out"><i data-lucide="zoom-out"></i></button>
         <button type="button" data-command="zoom-fit" aria-label="Fit the artboard" title="Fit the artboard"><i data-lucide="scan"></i></button>
         <button type="button" data-command="zoom-in" aria-label="Zoom in" title="Zoom in"><i data-lucide="zoom-in"></i></button>
+        <button type="button" data-command="settings" aria-label="Settings" title="Settings"><i data-lucide="settings"></i></button>
         <button type="button" data-command="sidebar" aria-label="Show or hide the sidebar" aria-pressed="true" title="Sidebar"><i data-lucide="panel-right"></i></button>
       </div>
     </header>
@@ -91,5 +92,13 @@
         <p class="hint">Select an object to see its properties.</p>
       </section>
     </aside>
+    <!-- The settings of the app, as a sheet above the window. -->
+    <dialog id="settings" class="glass" aria-labelledby="settings-title">
+      <header>
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" data-close aria-label="Close the settings" title="Close"><i data-lucide="x"></i></button>
+      </header>
+      <form id="settings-form" method="dialog"></form>
+    </dialog>
   </body>
 </html>

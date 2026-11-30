@@ -5,6 +5,7 @@
  */
 import type { Document, Process } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import type { Settings } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 
@@ -41,6 +42,16 @@ export interface AppApi {
   contextMenu(items: readonly MenuItem[]): Promise<void>;
   /** Calls the listener with each command that the user chose in a context menu. */
   onMenuCommand(listener: (command: MenuCommand) => void): void;
+  /** The settings of the app. */
+  settings(): Promise<Settings>;
+  /** Changes settings; the settings after, and a message for each value refused. */
+  setSettings(
+    changes: Partial<Record<keyof Settings, unknown>>,
+  ): Promise<{ settings: Settings; refused: string[] }>;
+  /** Calls the listener with the settings after each change, in any window. */
+  onSettingsChanged(listener: (settings: Settings) => void): void;
+  /** Calls the listener when the menu of macOS opens the settings. */
+  onOpenSettings(listener: () => void): void;
 }
 
 export type FileCommand = "new" | "open" | "save" | "save-as";
