@@ -267,9 +267,13 @@ export function pathBounds(
 /** The size of the squares at the corners of a selection, in pixels of the canvas. */
 export const HANDLE = 7;
 
+/** How far above the box of the selection its turning handle sits, in pixels of the screen. */
+export const ROTATE_GAP = 24;
+
 /**
- * Outlines each selected object in the accent colour, in pixels of the screen so that
- * its line stays thin at every zoom, with a square at each corner.
+ * Draws the selection in the accent colour, in pixels of the screen so that it keeps
+ * its size at every zoom: the outline of each box, and around them all the frame with
+ * a square at each corner and edge, and a circle above it on a stem that turns it.
  */
 export function drawSelection(
   kit: Kit,
@@ -278,21 +282,51 @@ export function drawSelection(
   view: View,
   accent: string,
   ratio = 1,
+  frame: Box | null = null,
 ): void {
   const line = paint(kit, accent, "stroke", ratio);
   const handleFill = paint(kit, "#ffffff", "fill");
   const size = HANDLE * ratio;
-  for (const box of boxes) {
+  const screen = (box: Box) => {
     const left = box.x * view.scale + view.offsetX;
     const top = box.y * view.scale + view.offsetY;
-    const right = left + box.width * view.scale;
-    const bottom = top + box.height * view.scale;
-    canvas.drawRect(kit.XYWHRect(left, top, right - left, bottom - top), line);
+    return [
+      left,
+      top,
+      box.width * view.scale,
+      box.height * view.scale,
+    ] as const;
+  };
+  // Each object of several gets its own outline, without handles.
+  if (boxes.length > 1 || !frame) {
+    for (const box of boxes) {
+      const [left, top, width, height] = screen(box);
+      canvas.drawRect(kit.XYWHRect(left, top, width, height), line);
+    }
+  }
+  if (frame) {
+    const [left, top, width, height] = screen(frame);
+    canvas.drawRect(kit.XYWHRect(left, top, width, height), line);
+    const middle = left + width / 2;
+    const gap = ROTATE_GAP * ratio;
+    canvas.drawLine(middle, top, middle, top - gap, line);
+    const turn = kit.XYWHRect(
+      middle - size / 2,
+      top - gap - size / 2,
+      size,
+      size,
+    );
+    canvas.drawOval(turn, handleFill);
+    canvas.drawOval(turn, line);
     for (const [x, y] of [
       [left, top],
-      [right, top],
-      [left, bottom],
-      [right, bottom],
+      [middle, top],
+      [left + width, top],
+      [left + width, top + height / 2],
+      [left + width, top + height],
+      [middle, top + height],
+      [left, top + height],
+      [left, top + height / 2],
     ] as const) {
       const handle = kit.XYWHRect(x - size / 2, y - size / 2, size, size);
       canvas.drawRect(handle, handleFill);

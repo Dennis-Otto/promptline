@@ -164,6 +164,7 @@ describe("the page in German", () => {
       "Y",
       "B",
       "H",
+      "Winkel",
       "Füllung",
       "Kontur",
       "Konturstärke",

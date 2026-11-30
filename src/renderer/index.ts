@@ -45,6 +45,7 @@ import {
   drawSelection,
   type PointsOverlay,
   pathBounds,
+  ROTATE_GAP,
 } from "./canvas/draw.ts";
 import {
   formatPosition,
@@ -124,7 +125,23 @@ import {
   select,
   stillThere,
 } from "./tools/select.ts";
-import { dragBox, type Edit, shapeEdit, shapeOfTool } from "./tools/shapes.ts";
+import {
+  type Box,
+  dragBox,
+  type Edit,
+  shapeEdit,
+  shapeOfTool,
+} from "./tools/shapes.ts";
+import {
+  cursorOf,
+  dragAngle,
+  flipEdit,
+  type Handle,
+  handleAt,
+  rotateEdit,
+  scaleEdit,
+  type TransformPath,
+} from "./tools/transform.ts";
 
 declare global {
   interface Window {
@@ -362,7 +379,15 @@ function draw(shown: Document) {
     const box = boundsOf(shown.objects[id] as DrawObject, measure);
     return box ? [box] : [];
   });
-  drawSelection(kit, surface.getCanvas(), boxes, view, accent, ratio);
+  drawSelection(
+    kit,
+    surface.getCanvas(),
+    boxes,
+    view,
+    accent,
+    ratio,
+    canvas.dataset.activeTool === "select" ? frameOf(boxes) : null,
+  );
   const overlay = overlayOf();
   if (overlay) {
     drawPoints(kit, surface.getCanvas(), overlay, view, accent, ratio);
@@ -641,6 +666,13 @@ addEventListener("keydown", (event) => {
 // A drag on the canvas: a shape tool spans a shape, whose preview follows the pointer
 // until letting go commits it as a step; the hand pans the view.
 type Gesture =
+  | {
+      kind: "scale";
+      handle: Exclude<Handle, "rotate">;
+      box: Box;
+      edit: Edit | null;
+    }
+  | { kind: "rotate"; box: Box; from: [number, number]; edit: Edit | null }
   | { kind: "shape"; from: [number, number]; edit: Edit | null }
   | { kind: "move"; from: [number, number]; edit: Edit | null }
   | { kind: "pan"; x: number; y: number };
@@ -683,8 +715,26 @@ canvas.addEventListener("pointerdown", (event) => {
   if (shapeOfTool(tool)) {
     gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
   } else if (tool === "select") {
-    // A hit within 4 pixels of an outline counts, at every zoom.
+    // A handle of the frame of the selection scales or turns it.
     const point = pointIn(event, view);
+    const frame = selectionFrame();
+    const handle = frame && handleOf(frame, point, view);
+    if (frame && handle === "rotate") {
+      gesture = { kind: "rotate", box: frame, from: point, edit: null };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (frame && handle) {
+      gesture = {
+        kind: "scale",
+        handle: handle as Exclude<Handle, "rotate">,
+        box: frame,
+        edit: null,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    // A hit within 4 pixels of an outline counts, at every zoom.
     const hit = objectAt(
       current,
       point,
@@ -718,6 +768,51 @@ canvas.addEventListener("pointermove", (event) => {
     penMove(event);
     return;
   }
+  // Over a handle of the frame, the cursor says what a drag does.
+  if (!gesture && view && canvas.dataset.activeTool === "select") {
+    const frame = selectionFrame();
+    const handle = frame && handleOf(frame, pointIn(event, view), view);
+    canvas.style.cursor = handle ? cursorOf(handle) : "";
+  }
+  if (gesture?.kind === "scale" && view && current) {
+    gesture.edit = scaleEdit(
+      current,
+      selection,
+      gesture.box,
+      gesture.handle,
+      snappedIn(event, view),
+      { uniform: event.shiftKey, centred: event.altKey },
+      transformPath,
+    );
+    draw(
+      gesture.edit
+        ? applyAll(current, gesture.edit.operations).document
+        : current,
+    );
+    return;
+  }
+  if (gesture?.kind === "rotate" && view && current) {
+    const angle = dragAngle(
+      gesture.box,
+      gesture.from,
+      pointIn(event, view),
+      event.shiftKey,
+    );
+    gesture.edit = rotateEdit(
+      current,
+      selection,
+      gesture.box,
+      angle,
+      transformPath,
+    );
+    canvas.style.cursor = "grabbing";
+    draw(
+      gesture.edit
+        ? applyAll(current, gesture.edit.operations).document
+        : current,
+    );
+    return;
+  }
   if (!(gesture && view && current)) {
     return;
   }
@@ -745,6 +840,9 @@ canvas.addEventListener("pointermove", (event) => {
         ? applyAll(current, gesture.edit.operations).document
         : current,
     );
+    return;
+  }
+  if (gesture.kind !== "shape") {
     return;
   }
   const kind = shapeOfTool(canvas.dataset.activeTool);
@@ -902,6 +1000,7 @@ inspector.addEventListener("change", (event) => {
     input.value,
     measure,
     locale,
+    transformPath,
   );
   if (typeof edit === "string") {
     input.setAttribute("aria-invalid", "true");
@@ -968,6 +1067,22 @@ async function run(command: MenuCommand) {
     case "back":
       await commit(arrangeEdit(current, selection, command));
       return;
+    case "flip-horizontal":
+    case "flip-vertical": {
+      const frame = selectionFrame();
+      if (frame) {
+        await commit(
+          flipEdit(
+            current,
+            stillThere(current, selection),
+            frame,
+            command === "flip-horizontal" ? "horizontal" : "vertical",
+            transformPath,
+          ),
+        );
+      }
+      return;
+    }
     case "zoom-fit":
       fitArtboard();
       return;
@@ -1437,3 +1552,54 @@ window.app.onAlert((alert) => {
   alertSheet.showModal();
   alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
 });
+
+// The frame of the selection, which scales and turns it.
+/** The box around the boxes, or null without any. */
+function frameOf(boxes: readonly Box[]): Box | null {
+  if (boxes.length === 0) {
+    return null;
+  }
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+/** The frame of the selection in the document of now, or null without one. */
+function selectionFrame(): Box | null {
+  if (!current) {
+    return null;
+  }
+  const shown = current;
+  return frameOf(
+    stillThere(shown, selection).flatMap((id) => {
+      const box = boundsOf(shown.objects[id] as DrawObject, measure);
+      return box ? [box] : [];
+    }),
+  );
+}
+/** The handle of the frame under the point, within 5 pixels at every zoom. */
+function handleOf(frame: Box, point: [number, number], shown: View) {
+  const ratio = window.devicePixelRatio;
+  return handleAt(
+    frame,
+    point,
+    (5 * ratio) / shown.scale,
+    (ROTATE_GAP * ratio) / shown.scale,
+  );
+}
+/** CanvasKit moves the points of a path, so that a scale goes into the path itself. */
+const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
+  const path = kit.Path.MakeFromSVGString(d);
+  if (!path) {
+    return null;
+  }
+  // A path of CanvasKit doesn't change; a builder copies it and moves its points.
+  const builder = new kit.PathBuilder(path);
+  path.delete();
+  builder.transform([a, c, e, b, dd, f, 0, 0, 1]);
+  const moved = builder.detachAndDelete();
+  const data = moved.toSVGString();
+  moved.delete();
+  return data;
+};

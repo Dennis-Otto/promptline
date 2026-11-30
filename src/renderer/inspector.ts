@@ -24,6 +24,12 @@ import {
   stillThere,
 } from "./tools/select.ts";
 import type { Box, Edit } from "./tools/shapes.ts";
+import {
+  angleOf,
+  resizeEdit,
+  rotateEdit,
+  type TransformPath,
+} from "./tools/transform.ts";
 
 export type FieldKey =
   | "x"
@@ -34,6 +40,7 @@ export type FieldKey =
   | "fill"
   | "stroke"
   | "strokeWidth"
+  | "rotation"
   | "artboardWidth"
   | "artboardHeight";
 
@@ -41,7 +48,7 @@ export interface Field {
   readonly key: FieldKey;
   readonly label: string;
   readonly value: string;
-  readonly kind: "mm" | "color";
+  readonly kind: "mm" | "color" | "deg";
 }
 
 /** A button below the fields, such as a size of the artboard, by what it does. */
@@ -79,6 +86,7 @@ const LABELS: Record<FieldKey, string> = {
   fill: "Fill",
   stroke: "Stroke",
   strokeWidth: "Stroke width",
+  rotation: "Rotation",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
@@ -174,6 +182,13 @@ export function inspect(
   const position = box
     ? [field("x", mm(box.x), "mm", text), field("y", mm(box.y), "mm", text)]
     : [];
+  // The size of the box, which scales what is in it.
+  const boxSize = box
+    ? [
+        field("width", mm(box.width), "mm", text),
+        field("height", mm(box.height), "mm", text),
+      ]
+    : [];
   if (ids.length > 1) {
     return {
       title: text("inspector.objects", { count: ids.length }),
@@ -183,7 +198,7 @@ export function inspect(
             height: mm(box.height),
           })
         : "",
-      fields: position,
+      fields: [...position, ...boxSize],
     };
   }
   const object = document.objects[ids[0] as Id] as DrawObject;
@@ -199,13 +214,26 @@ export function inspect(
             field("width", mm(2 * object.radiusX), "mm", text),
             field("height", mm(2 * object.radiusY), "mm", text),
           ]
-        : [];
+        : object.kind === "path"
+          ? boxSize
+          : [];
+  const rotation = box
+    ? [
+        field(
+          "rotation",
+          formatNumber(locale, String(angleOf(object))),
+          "deg",
+          text,
+        ),
+      ]
+    : [];
   return {
     title: object.name,
     detail: text(`kind.${object.kind}`),
     fields: [
       ...position,
       ...size,
+      ...rotation,
       field("fill", object.style.fill ?? "", "color", text),
       field("stroke", object.style.stroke ?? "", "color", text),
       field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
@@ -231,14 +259,19 @@ export function inspectorHtml(
             `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
             ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
           : "";
-      const unit = each.kind === "mm" ? '<span class="unit">mm</span>' : "";
+      const unit =
+        each.kind === "mm"
+          ? '<span class="unit">mm</span>'
+          : each.kind === "deg"
+            ? '<span class="unit">°</span>'
+            : "";
       const placeholder =
         each.kind === "color"
           ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
           : "";
       return (
         `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
-        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}" spellcheck="false" autocomplete="off"${each.kind === "mm" ? ' inputmode="decimal"' : ""}${placeholder}>${unit}</label>`
+        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}" spellcheck="false" autocomplete="off"${each.kind === "color" ? "" : ' inputmode="decimal"'}${placeholder}>${unit}</label>`
       );
     })
     .join("");
@@ -412,6 +445,7 @@ export function fieldEdit(
   typed: string,
   pathBounds: PathBounds,
   locale: Locale = "en",
+  transformPath: TransformPath = () => null,
 ): Edit | string | null {
   const text = textOf(locale);
   if (key === "artboardWidth" || key === "artboardHeight") {
@@ -448,10 +482,36 @@ export function fieldEdit(
       ? moveEdit(document, ids, value - box.x, 0)
       : moveEdit(document, ids, 0, value - box.y);
   }
+  if (key === "rotation") {
+    const object = document.objects[ids[0] as Id] as DrawObject;
+    const box = boxOf(document, ids, pathBounds) as Box;
+    const turn = value - angleOf(object);
+    const wrapped = ((((turn + 180) % 360) + 360) % 360) - 180;
+    return rotateEdit(
+      document,
+      ids,
+      box,
+      Math.round(wrapped * 100) / 100 + 0,
+      transformPath,
+    );
+  }
   if (key === "strokeWidth") {
     return value < 0
       ? text("refused.stroke")
       : styleEdit(document, ids, key, Math.round(value * 100) / 100);
+  }
+  const single = document.objects[ids[0] as Id] as DrawObject;
+  if (
+    (key === "width" || key === "height") &&
+    (ids.length > 1 || single.kind === "path")
+  ) {
+    if (value <= 0) {
+      return text("refused.size");
+    }
+    const box = boxOf(document, ids, pathBounds) as Box;
+    return key === "width"
+      ? resizeEdit(document, ids, box, value, box.height, transformPath)
+      : resizeEdit(document, ids, box, box.width, value, transformPath);
   }
   return sizeEdit(document, ids[0] as Id, key, value, text);
 }

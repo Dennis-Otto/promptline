@@ -21,7 +21,17 @@ export interface Paint {
 export interface Path {
   /** The bounds of the path, left, top, right and bottom. */
   computeTightBounds(): ArrayLike<number>;
+  /** The path as SVG path data. */
+  toSVGString(): string;
   delete(): void;
+}
+
+/** What builds a path of CanvasKit, whose paths themselves never change. */
+export interface PathBuilder {
+  /** Moves the points by a matrix of three rows, scaleX, skewX, transX first. */
+  transform(matrix: readonly number[]): PathBuilder;
+  /** The path built, after which the builder is gone. */
+  detachAndDelete(): Path;
 }
 
 export interface Canvas {
@@ -44,6 +54,7 @@ export interface Kit {
   XYWHRect(x: number, y: number, width: number, height: number): Value;
   RRectXY(rect: Value, rx: number, ry: number): Value;
   Path: { MakeFromSVGString(d: string): Path | null };
+  PathBuilder: new (path: Path) => PathBuilder;
 }
 
 export interface Surface {
