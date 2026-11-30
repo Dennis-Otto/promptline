@@ -26,6 +26,7 @@ export class History {
   #document: Document;
   readonly #done: Step[] = [];
   readonly #undone: Step[] = [];
+  #revision = 0;
 
   constructor(document: Document) {
     this.#document = document;
@@ -33,6 +34,22 @@ export class History {
 
   get document(): Document {
     return this.#document;
+  }
+
+  /**
+   * A number that changes with every step, undo, redo and reset, and never comes back:
+   * the project compares it with that of its last save.
+   */
+  get revision(): number {
+    return this.#revision;
+  }
+
+  /** Starts again with another document, such as one opened from a file, without steps. */
+  reset(document: Document): void {
+    this.#document = document;
+    this.#done.length = 0;
+    this.#undone.length = 0;
+    this.#revision += 1;
   }
 
   /** The steps that undo can take back, the newest last. */
@@ -63,6 +80,7 @@ export class History {
     this.#document = document;
     this.#done.push({ transaction, inverses });
     this.#undone.length = 0;
+    this.#revision += 1;
     return document;
   }
 
@@ -74,6 +92,7 @@ export class History {
     }
     this.#document = applyAll(this.#document, step.inverses).document;
     this.#undone.push(step);
+    this.#revision += 1;
     return step.transaction.label;
   }
 
@@ -89,6 +108,7 @@ export class History {
     );
     this.#document = document;
     this.#done.push({ transaction: step.transaction, inverses });
+    this.#revision += 1;
     return step.transaction.label;
   }
 }

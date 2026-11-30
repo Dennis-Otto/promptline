@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { type Dialogs, Project, type Unsaved } from "../src/main/project.ts";
+import {
+  documentFrom,
+  packProject,
+  unpackProject,
+} from "../src/shared/document/file.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  type Document,
+  DocumentError,
+} from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const welcome = welcomeDocument();
+const zip = (files: Record<string, string>) =>
+  zipSync(
+    Object.fromEntries(
+      Object.entries(files).map(([name, text]) => [name, strToU8(text)]),
+    ),
+  );
+const manifest = JSON.stringify({ format: "promptline", version: 1, app: "t" });
+
+describe("the project file", () => {
+  it("holds a manifest and the document, which it gives back as it was", () => {
+    const bytes = packProject(welcome, "0.1.0");
+    const files = unzipSync(bytes);
+    assert.deepEqual(Object.keys(files).sort(), [
+      "document.json",
+      "manifest.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(new TextDecoder().decode(files["manifest.json"])),
+      { format: "promptline", version: 1, app: "0.1.0" },
+    );
+    assert.deepEqual(unpackProject(bytes), welcome);
+  });
+
+  it("refuses a file that is no project, and says why", () => {
+    const refused = (bytes: Uint8Array, why: RegExp) =>
+      assert.throws(
+        () => unpackProject(bytes),
+        (error: Error) => {
+          assert.ok(error instanceof DocumentError);
+          assert.match(error.message, why);
+          return true;
+        },
+      );
+    refused(strToU8("plain text"), /no zip/);
+    refused(zip({ "document.json": "{}" }), /lacks manifest\.json/);
+    refused(zip({ "manifest.json": "{" }), /manifest\.json is no JSON/);
+    refused(zip({ "manifest.json": "null" }), /another format/);
+    refused(
+      zip({ "manifest.json": '{"format":"svg"}', "document.json": "{}" }),
+      /another format/,
+    );
+    refused(zip({ "manifest.json": manifest }), /lacks document\.json/);
+  });
+
+  it("builds the document again by operations, which check every part of it", () => {
+    const data = JSON.parse(JSON.stringify(welcome)) as Record<string, unknown>;
+    const broken = (patch: Record<string, unknown>, why: RegExp) =>
+      assert.throws(() => documentFrom({ ...data, ...patch }), why);
+    assert.throws(() => documentFrom(null), /no object/);
+    assert.throws(() => documentFrom("x"), /no object/);
+    broken({ version: 2 }, /format 2; this Promptline reads the format 1/);
+    broken({ units: "in" }, /units are in/);
+    broken({ layers: [] }, /no layers/);
+    broken({ layers: "x" }, /no layers/);
+    broken({ objects: null }, /no objects/);
+    broken({ artboard: { width: 0, height: 10 } }, /artboard/i);
+    broken({ layers: [{ id: "l" }] }, /layer 1 lists no objects/);
+    broken({ layers: [null] }, /layer 1 lists no objects/);
+    const layers = welcome.layers;
+    broken(
+      { layers: [{ ...layers[0], objects: ["ghost"] }] },
+      /names the object ghost, which it lacks/,
+    );
+    broken(
+      {
+        objects: {
+          ...welcome.objects,
+          frame: { ...welcome.objects.frame, id: "x" },
+        },
+      },
+      /names the object frame, which it lacks/,
+    );
+    broken(
+      { objects: { ...welcome.objects, stray: welcome.objects.frame } },
+      /no layer holds the object\(s\) stray/,
+    );
+    // A layer with a process that doesn't exist fails the check of the layer.
+    broken(
+      { layers: [{ ...layers[0], process: "melt" }, layers[1]] },
+      /process/,
+    );
+  });
+});
+
+/** Dialogs that answer as the test says, and record what they were asked. */
+function dialogs(answers: {
+  save?: string | null;
+  open?: string | null;
+  unsaved?: Unsaved;
+}) {
+  const asked: string[] = [];
+  const fake: Dialogs = {
+    save: async (suggested) => {
+      asked.push(`save ${suggested}`);
+      return answers.save ?? null;
+    },
+    open: async () => {
+      asked.push("open");
+      return answers.open ?? null;
+    },
+    unsaved: async (name) => {
+      asked.push(`unsaved ${name}`);
+      return answers.unsaved ?? "cancel";
+    },
+    failed: async (message) => {
+      asked.push(`failed ${message}`);
+    },
+  };
+  return { fake, asked };
+}
+
+function project(answers: Parameters<typeof dialogs>[0]) {
+  const history = new History(welcomeDocument());
+  const { fake, asked } = dialogs(answers);
+  const shown: Document[] = [];
+  const opened = new Project(history, fake, "0.1.0", (document) =>
+    shown.push(document),
+  );
+  return { history, opened, asked, shown };
+}
+
+const hide = {
+  label: "Hide",
+  author: { kind: "user" },
+  operations: [
+    { type: "update-layer", id: "engrave", patch: { visible: false } },
+  ],
+} as const;
+
+describe("the project of the window", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-"));
+
+  it("is Untitled until its first save, and Edited after a step", () => {
+    const { history, opened } = project({});
+    assert.equal(opened.title, "Untitled");
+    assert.equal(opened.file, null);
+    history.commit(hide);
+    assert.equal(opened.title, "Untitled — Edited");
+  });
+
+  it("asks where to save the first time, adds the extension, and saves there after", async () => {
+    const file = path.join(folder, "Coasters");
+    const { history, opened, asked, shown } = project({ save: file });
+    history.commit(hide);
+    assert.equal(await opened.run("save"), true);
+    assert.equal(opened.file, `${file}.promptline`);
+    assert.equal(opened.title, "Coasters");
+    assert.deepEqual(asked, ["save Untitled.promptline"]);
+    assert.equal(shown.length, 1);
+    assert.deepEqual(
+      unpackProject(readFileSync(`${file}.promptline`)),
+      history.document,
+    );
+    history.undo();
+    assert.equal(await opened.run("save"), true);
+    assert.deepEqual(asked, ["save Untitled.promptline"]);
+    assert.equal(opened.dirty, false);
+    const again = project({ save: `${file}.promptline` });
+    assert.equal(await again.opened.run("save-as"), true);
+    assert.equal(again.opened.file, `${file}.promptline`);
+  });
+
+  it("saves nothing when the user cancels, and says why a save fails", async () => {
+    const cancelled = project({ save: null });
+    assert.equal(await cancelled.opened.run("save-as"), false);
+    assert.equal(cancelled.opened.file, null);
+    const failing = project({
+      save: path.join(folder, "missing", "deep.promptline"),
+    });
+    assert.equal(await failing.opened.save(), false);
+    assert.equal(
+      failing.asked.at(-1),
+      "failed deep.promptline couldn't be saved.",
+    );
+    assert.equal(failing.opened.file, null);
+  });
+
+  it("opens a project in place of the document, without the steps of the old one", async () => {
+    const file = path.join(folder, "Box.promptline");
+    writeFileSync(file, packProject(createDocument(), "0.1.0"));
+    const { history, opened, shown } = project({ open: file });
+    history.commit(hide);
+    history.undo();
+    assert.equal(opened.dirty, true);
+    const clean = project({ open: file });
+    assert.equal(await clean.opened.run("open"), true);
+    assert.equal(clean.opened.title, "Box");
+    assert.equal(clean.history.canUndo, false);
+    assert.deepEqual(clean.shown.at(-1), createDocument());
+    assert.equal(shown.length, 0);
+  });
+
+  it("says why a file can't be opened, and keeps the document", async () => {
+    const file = path.join(folder, "Broken.promptline");
+    writeFileSync(file, "not a zip");
+    const { history, opened, asked } = project({ open: file });
+    assert.equal(await opened.open(), false);
+    assert.equal(asked.at(-1), "failed Broken.promptline couldn't be opened.");
+    assert.deepEqual(history.document, welcome);
+    const none = project({ open: null });
+    assert.equal(await none.opened.open(), false);
+    const refused = project({ unsaved: "cancel" });
+    refused.history.commit(hide);
+    assert.equal(await refused.opened.open(), false);
+    assert.deepEqual(refused.asked, ["unsaved Untitled"]);
+  });
+
+  it("asks before it drops changes, and saves them, drops them or stays", async () => {
+    const stay = project({ unsaved: "cancel" });
+    stay.history.commit(hide);
+    assert.equal(await stay.opened.run("new"), false);
+    assert.deepEqual(stay.asked, ["unsaved Untitled"]);
+    assert.equal(stay.history.canUndo, true);
+
+    const drop = project({ unsaved: "discard" });
+    drop.history.commit(hide);
+    assert.equal(await drop.opened.run("new"), true);
+    assert.deepEqual(drop.history.document, createDocument());
+    assert.equal(drop.opened.title, "Untitled");
+
+    const keep = project({ unsaved: "save", save: path.join(folder, "Kept") });
+    keep.history.commit(hide);
+    assert.equal(await keep.opened.mayLeave(), true);
+    assert.equal(keep.opened.name, "Kept");
+
+    const clean = project({});
+    assert.equal(await clean.opened.mayLeave(), true);
+    assert.deepEqual(clean.asked, []);
+  });
+});

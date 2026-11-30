@@ -1,0 +1,184 @@
+/**
+ * The project of the window: the file that its document came from or went to, and
+ * whether it changed since. It saves, opens and starts documents, and asks before it
+ * drops changes that aren't saved. The dialogs come from Electron in the app and from
+ * fakes in the tests.
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  EXTENSION,
+  packProject,
+  unpackProject,
+} from "../shared/document/file.ts";
+import type { History } from "../shared/document/history.ts";
+import { createDocument, type Document } from "../shared/document/model.ts";
+
+/** What the user answers when changes would be lost. */
+export type Unsaved = "save" | "discard" | "cancel";
+
+export interface Dialogs {
+  /** The path to save to, or null when the user cancels. */
+  save(suggested: string): Promise<string | null>;
+  /** The path of a project to open, or null when the user cancels. */
+  open(): Promise<string | null>;
+  /** Asks what to do with the changes of the project of the name. */
+  unsaved(name: string): Promise<Unsaved>;
+  /** Tells the user that a file can't be opened or saved, and why. */
+  failed(message: string, detail: string): Promise<void>;
+}
+
+/** The commands of the menu File, which the page sends too. */
+export const PROJECT_COMMANDS = ["new", "open", "save", "save-as"] as const;
+export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
+
+export class Project {
+  #file: string | null = null;
+  #saved: number;
+  readonly #history: History;
+  readonly #dialogs: Dialogs;
+  readonly #app: string;
+  readonly #changed: (document: Document) => void;
+
+  /**
+   * @param changed called with the document after it was replaced, by opening or
+   *   starting one, and after each save, so that the windows draw it and its title.
+   */
+  constructor(
+    history: History,
+    dialogs: Dialogs,
+    app: string,
+    changed: (document: Document) => void,
+  ) {
+    this.#history = history;
+    this.#dialogs = dialogs;
+    this.#app = app;
+    this.#changed = changed;
+    this.#saved = history.revision;
+  }
+
+  /** The name of the file without its extension, or Untitled before the first save. */
+  get name(): string {
+    return this.#file
+      ? path.basename(this.#file).replace(new RegExp(`\\.${EXTENSION}$`), "")
+      : "Untitled";
+  }
+
+  get file(): string | null {
+    return this.#file;
+  }
+
+  /** Whether the document changed since it was opened, started or saved. */
+  get dirty(): boolean {
+    return this.#history.revision !== this.#saved;
+  }
+
+  /** The title of the window: the name, and whether it has changes, as macOS says it. */
+  get title(): string {
+    return this.dirty ? `${this.name} — Edited` : this.name;
+  }
+
+  /** Runs a command of the menu File; false when it didn't happen. */
+  run(command: ProjectCommand): Promise<boolean> {
+    switch (command) {
+      case "new":
+        return this.create();
+      case "open":
+        return this.open();
+      case "save":
+        return this.save();
+      case "save-as":
+        return this.saveAs();
+    }
+  }
+
+  /** Saves to the file of the project, or asks for one before the first save. */
+  async save(): Promise<boolean> {
+    return this.#file ? this.#write(this.#file) : this.saveAs();
+  }
+
+  /** Asks where to save, and saves there. */
+  async saveAs(): Promise<boolean> {
+    const chosen = await this.#dialogs.save(`${this.name}.${EXTENSION}`);
+    if (!chosen) {
+      return false;
+    }
+    const file = chosen.endsWith(`.${EXTENSION}`)
+      ? chosen
+      : `${chosen}.${EXTENSION}`;
+    return this.#write(file);
+  }
+
+  async #write(file: string): Promise<boolean> {
+    try {
+      await writeFile(file, packProject(this.#history.document, this.#app));
+    } catch (error) {
+      await this.#dialogs.failed(
+        `${path.basename(file)} couldn't be saved.`,
+        (error as Error).message,
+      );
+      return false;
+    }
+    this.#file = file;
+    this.#saved = this.#history.revision;
+    this.#changed(this.#history.document);
+    return true;
+  }
+
+  /** Opens a project that the user chooses, once the changes of this one are safe. */
+  async open(): Promise<boolean> {
+    if (!(await this.mayLeave())) {
+      return false;
+    }
+    const file = await this.#dialogs.open();
+    if (!file) {
+      return false;
+    }
+    let document: Document;
+    try {
+      document = unpackProject(new Uint8Array(await readFile(file)));
+    } catch (error) {
+      await this.#dialogs.failed(
+        `${path.basename(file)} couldn't be opened.`,
+        (error as Error).message,
+      );
+      return false;
+    }
+    this.#replace(document, file);
+    return true;
+  }
+
+  /** Starts an empty document, once the changes of this one are safe. */
+  async create(): Promise<boolean> {
+    if (!(await this.mayLeave())) {
+      return false;
+    }
+    this.#replace(createDocument(), null);
+    return true;
+  }
+
+  #replace(document: Document, file: string | null): void {
+    this.#history.reset(document);
+    this.#file = file;
+    this.#saved = this.#history.revision;
+    this.#changed(document);
+  }
+
+  /**
+   * Whether the document may go, such as when the window closes: at once without
+   * changes, or after the user saved or dropped them; false when they cancel.
+   */
+  async mayLeave(): Promise<boolean> {
+    if (!this.dirty) {
+      return true;
+    }
+    switch (await this.#dialogs.unsaved(this.name)) {
+      case "save":
+        return this.save();
+      case "discard":
+        return true;
+      case "cancel":
+        return false;
+    }
+  }
+}

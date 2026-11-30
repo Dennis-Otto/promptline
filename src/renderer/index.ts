@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Circle,
   createIcons,
+  FolderOpen,
   Hand,
   Layers,
   MessageSquare,
@@ -46,6 +47,7 @@ import {
   accentOf,
   canvasColors,
   chatEventHtml,
+  fileForKey,
   historyForKey,
   layerRows,
   mount,
@@ -75,6 +77,7 @@ createIcons({
   icons: {
     ArrowUp,
     Circle,
+    FolderOpen,
     Hand,
     Layers,
     MessageSquare,
@@ -239,7 +242,7 @@ function repaint(next?: View) {
   }
 }
 
-const shown = await mount(document, window.app, paint);
+await mount(document, window.app, paint);
 document
   .querySelector<HTMLElement>("[data-command=undo]")
   ?.setAttribute(
@@ -252,8 +255,13 @@ document
     "title",
     appearance.platform === "darwin" ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Y)",
   );
-(document.querySelector("#title") as HTMLElement).textContent = "Welcome";
-document.title = `Welcome — ${shown.layers.length} layers`;
+// The title of the project: its name, and whether it changed since its last save.
+function showTitle(title: string) {
+  (document.querySelector("#title") as HTMLElement).textContent = title;
+  document.title = title;
+}
+showTitle(await window.app.project());
+window.app.onProjectChanged(showTitle);
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
@@ -298,6 +306,10 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   );
   const middle = [canvas.width / 2, canvas.height / 2] as const;
   switch (button?.dataset.command) {
+    case "file": {
+      const box = button.getBoundingClientRect();
+      return void window.app.fileMenu(box.left, box.bottom + 4);
+    }
     case "undo":
       return void window.app.undo();
     case "redo":
@@ -337,6 +349,12 @@ addEventListener("keydown", (event) => {
   ) {
     event.target.value = event.target.defaultValue;
     event.target.blur();
+    return;
+  }
+  const file = fileForKey(keys, appearance.platform);
+  if (file) {
+    event.preventDefault();
+    void window.app.project(file);
     return;
   }
   const step = historyForKey(keys, appearance.platform);

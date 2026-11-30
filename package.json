@@ -30,6 +30,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "canvaskit-wasm": "^0.42.0",
     "electron-updater": "^6.8.11",
+    "fflate": "^0.8.3",
     "lucide": "^1.84.0",
     "zod": "^4.6.7"
   },

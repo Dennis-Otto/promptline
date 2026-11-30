@@ -15,7 +15,9 @@ import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
+import { electronDialogs } from "./dialogs.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
+import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
@@ -28,6 +30,8 @@ export type ElectronApi = Pick<
   | "protocol"
   | "session"
   | "systemPreferences"
+  | "Menu"
+  | "dialog"
 > & {
   autoUpdater: { checkForUpdatesAndNotify(): Promise<unknown> };
 };
@@ -92,6 +96,50 @@ export function mcpClients(
   );
 }
 
+/** The items of the menu File, which run a command of the project. */
+export function fileMenu(
+  run: (command: ProjectCommand) => void,
+): Electron.MenuItemConstructorOptions[] {
+  return [
+    { label: "New", accelerator: "CmdOrCtrl+N", click: () => run("new") },
+    { label: "Open…", accelerator: "CmdOrCtrl+O", click: () => run("open") },
+    { type: "separator" },
+    { label: "Save", accelerator: "CmdOrCtrl+S", click: () => run("save") },
+    {
+      label: "Save As…",
+      accelerator: "CmdOrCtrl+Shift+S",
+      click: () => run("save-as"),
+    },
+  ];
+}
+
+/**
+ * The menu bar of macOS, whose shortcuts run there; elsewhere the window has no
+ * menu bar, and the page runs the shortcuts and opens the menu File from its title bar.
+ */
+export function menuBar(
+  run: (command: ProjectCommand) => void,
+): Electron.MenuItemConstructorOptions[] {
+  return [
+    { role: "appMenu" },
+    {
+      label: "File",
+      submenu: [...fileMenu(run), { type: "separator" }, { role: "close" }],
+    },
+    // Undo and redo of the document are the page's, which leaves those of a field to it.
+    {
+      label: "Edit",
+      submenu: [
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    { role: "windowMenu" },
+  ];
+}
+
 /** How the app starts an agent: its process, and the file of its configuration of MCP. */
 export interface AgentHost {
   readonly spawn: Spawn;
@@ -117,7 +165,11 @@ export function startApp(
     protocol,
     session,
     systemPreferences,
+    Menu,
+    dialog,
   } = electron;
+  /** The project of the window, once the app is ready. */
+  let project: Project | undefined;
 
   app.enableSandbox();
   protocol.registerSchemesAsPrivileged([
@@ -141,6 +193,20 @@ export function startApp(
         sandbox: true,
         webSecurity: true,
       },
+    });
+    // A window with changes that aren't saved asks first, and closes once they are safe.
+    let leaving = false;
+    window.on("close", (event) => {
+      if (leaving || !project?.dirty) {
+        return;
+      }
+      event.preventDefault();
+      void project.mayLeave().then((may) => {
+        if (may) {
+          leaving = true;
+          window.close();
+        }
+      });
     });
     void window.loadURL(START_URL);
   };
@@ -173,10 +239,16 @@ export function startApp(
     });
     // The page draws the document as the history has it now.
     ipcMain.handle("document", () => history.document);
-    // Each window draws the document again after a step of an agent.
+    // Each window draws the document again after each step, and shows the title of
+    // the project; on macOS the window marks its changes and its file too.
     const changed = (document: Document) => {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("document-changed", document);
+        window.webContents.send("project-changed", project?.title);
+        if (platform === "darwin" && project) {
+          window.setDocumentEdited(project.dirty);
+          window.setRepresentedFilename(project.file ?? "");
+        }
       }
     };
     // The chat's agent gets a token of its own, which no other client knows.
@@ -235,6 +307,33 @@ export function startApp(
         return label;
       });
     }
+    project = new Project(
+      history,
+      electronDialogs(dialog, () => BrowserWindow.getFocusedWindow()),
+      app.getVersion(),
+      changed,
+    );
+    const opened = project;
+    const run = (command: ProjectCommand) => void opened.run(command);
+    // The page asks for the title, runs a command of the menu File, or opens the menu
+    // under its button.
+    ipcMain.handle("project", async (_event, command: unknown) => {
+      if (PROJECT_COMMANDS.includes(command as ProjectCommand)) {
+        await opened.run(command as ProjectCommand);
+      }
+      return opened.title;
+    });
+    ipcMain.handle("file-menu", (event, x: unknown, y: unknown) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      Menu.buildFromTemplate(fileMenu(run)).popup({
+        ...(window ? { window } : {}),
+        x: Math.round(Number(x)) || 0,
+        y: Math.round(Number(y)) || 0,
+      });
+    });
+    Menu.setApplicationMenu(
+      platform === "darwin" ? Menu.buildFromTemplate(menuBar(run)) : null,
+    );
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,
