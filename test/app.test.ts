@@ -27,29 +27,46 @@ function fakeElectron(
   const handlers = new Map<string, Listener>();
   const fetched: string[] = [];
   const sent: unknown[][] = [];
-  const windows: {
-    options: unknown;
-    url?: string;
-    webContents: { send: (...args: unknown[]) => void };
-  }[] = [];
+  const windows: BrowserWindow[] = [];
+  const menus: { template: unknown[]; popups: unknown[] }[] = [];
+  const applicationMenus: unknown[] = [];
   const calls: string[] = [];
   let ready: () => void = () => {};
+  let dialogAnswer = 2;
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
 
   class BrowserWindow {
     static getAllWindows = () => windows;
+    static getFocusedWindow = () => null;
+    static fromWebContents = () => windows[0] ?? null;
+    options: unknown;
+    url?: string;
+    closed = 0;
+    edited?: boolean;
+    represented?: string;
+    readonly listeners = new Map<string, Listener>();
+    webContents = { send: (...args: unknown[]) => sent.push(args) };
     constructor(options: unknown) {
-      windows.push({
-        options,
-        webContents: { send: (...args: unknown[]) => sent.push(args) },
-      });
+      this.options = options;
+      windows.push(this);
     }
     loadURL(url: string) {
-      const last = windows.at(-1);
-      if (last) last.url = url;
+      this.url = url;
       return Promise.resolve();
+    }
+    on(event: string, listener: Listener) {
+      this.listeners.set(event, listener);
+    }
+    close() {
+      this.closed += 1;
+    }
+    setDocumentEdited(edited: boolean) {
+      this.edited = edited;
+    }
+    setRepresentedFilename(file: string) {
+      this.represented = file;
     }
   }
 
@@ -60,6 +77,7 @@ function fakeElectron(
       on: (event: string, listener: Listener) =>
         appListeners.set(event, listener),
       quit: () => calls.push("quit"),
+      getVersion: () => "0.1.0",
       whenReady: () =>
         new Promise<void>((resolve) => {
           ready = resolve;
@@ -91,6 +109,23 @@ function fakeElectron(
       },
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
+    Menu: {
+      buildFromTemplate: (template: unknown[]) => {
+        const menu = {
+          template,
+          popups: [] as unknown[],
+          popup: (options: unknown) => menu.popups.push(options),
+        };
+        menus.push(menu);
+        return menu;
+      },
+      setApplicationMenu: (menu: unknown) => applicationMenus.push(menu),
+    },
+    dialog: {
+      showSaveDialog: async () => ({ canceled: true }),
+      showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+      showMessageBox: async () => ({ response: dialogAnswer }),
+    },
     autoUpdater: {
       checkForUpdatesAndNotify: () => {
         calls.push("update");
@@ -116,6 +151,11 @@ function fakeElectron(
     mcp,
     served,
     sent,
+    menus,
+    applicationMenus,
+    answer: (response: number) => {
+      dialogAnswer = response;
+    },
     electron,
     calls,
     windows,
@@ -312,6 +352,7 @@ describe("the MCP server of the app", () => {
     options.changed(options.history.document);
     assert.deepEqual(fake.sent, [
       ["document-changed", options.history.document],
+      ["project-changed", "Untitled"],
     ]);
   });
 
@@ -438,13 +479,17 @@ describe("the steps by hand", () => {
     );
     assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
     assert.ok(history.document.objects["rect-9"]);
-    assert.equal(fake.sent.length, 1);
+    assert.deepEqual(fake.sent.at(-1), [
+      "project-changed",
+      "Untitled — Edited",
+    ]);
+    assert.equal(fake.sent.length, 2);
     assert.equal(call("undo"), "Draw a rectangle");
     assert.equal(history.document.objects["rect-9"], undefined);
     assert.equal(call("redo"), "Draw a rectangle");
     assert.ok(history.document.objects["rect-9"]);
     assert.equal(call("redo"), null);
-    assert.equal(fake.sent.length, 3);
+    assert.equal(fake.sent.length, 6);
   });
 
   it("says why it refuses a step, and changes nothing", async () => {
@@ -470,5 +515,95 @@ describe("the steps by hand", () => {
     assert.equal(typeof call({ label: "x", operations: [null] }), "string");
     assert.equal(fake.served[0]?.history.steps.length, 0);
     assert.equal(fake.sent.length, 0);
+  });
+});
+
+describe("the project of the app", () => {
+  const hide = [
+    { type: "update-layer", id: "engrave", patch: { visible: false } },
+  ];
+
+  it("tells the page its title, and runs the commands of the menu File", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const project = fake.handlers.get("project");
+    const call = (command: unknown) =>
+      project?.(...([{}, command] as never[])) as Promise<string>;
+    assert.equal(await call(undefined), "Untitled");
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    assert.equal(await call("title"), "Untitled — Edited");
+    // Save As, cancelled in the fake dialog, leaves the project as it was.
+    assert.equal(await call("save-as"), "Untitled — Edited");
+    // New, with the answer Don't Save, starts an empty document.
+    fake.answer(1);
+    assert.equal(await call("new"), "Untitled");
+    assert.equal(fake.served[0]?.history.document.layers.length, 1);
+  });
+
+  it("has a menu bar on macOS only, and pops the menu File up under its button", async () => {
+    const mac = fakeElectron(false);
+    startApp(mac.electron, paths, "darwin", undefined, mac.mcp, {});
+    await mac.becomeReady();
+    const bar = mac.applicationMenus[0] as { template: { label?: string }[] };
+    assert.deepEqual(
+      bar.template.map((item) => item.label),
+      [undefined, "File", "Edit", undefined],
+    );
+    const linux = fakeElectron(false);
+    startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
+    await linux.becomeReady();
+    assert.deepEqual(linux.applicationMenus, [null]);
+    linux.handlers.get("file-menu")?.(...([{}, 12.4, "x"] as never[]));
+    const popped = linux.menus.at(-1);
+    assert.deepEqual(popped?.popups, [
+      { window: linux.windows[0], x: 12, y: 0 },
+    ]);
+    const items = popped?.template as { label?: string; click?: () => void }[];
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["New", "Open…", undefined, "Save", "Save As…"],
+    );
+    for (const item of items) {
+      item.click?.();
+    }
+    // Without its window, the menu pops up where the pointer is.
+    linux.windows.length = 0;
+    linux.handlers.get("file-menu")?.(...([{}, "left", 3] as never[]));
+    assert.deepEqual(linux.menus.at(-1)?.popups, [{ x: 0, y: 3 }]);
+  });
+
+  it("asks before a window with changes closes, and closes it once they are safe", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "darwin", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    const close = window.listeners.get("close") as (event: {
+      preventDefault(): void;
+    }) => void;
+    let prevented = 0;
+    const event = { preventDefault: () => (prevented += 1) };
+    close(event);
+    assert.equal(prevented, 0);
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    assert.equal(window.edited, true);
+    assert.equal(window.represented, "");
+    // Cancel keeps the window.
+    close(event);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(prevented, 1);
+    assert.equal(window.closed, 0);
+    // Don't Save closes it, and the second close goes through.
+    fake.answer(1);
+    close(event);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(window.closed, 1);
+    close(event);
+    assert.equal(prevented, 2);
   });
 });

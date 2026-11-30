@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
+  Menu,
   net,
   protocol,
   session,
@@ -63,7 +65,9 @@ startApp(
   {
     app,
     BrowserWindow,
+    dialog,
     ipcMain,
+    Menu,
     net,
     protocol,
     session,

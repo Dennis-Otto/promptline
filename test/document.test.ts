@@ -23,6 +23,7 @@ import {
   applyAll,
   type Operation,
 } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const common = {
   name: "",
@@ -656,5 +657,38 @@ describe("History", () => {
       [1, 0, 0, 1, 5, 5],
     );
     assert.deepEqual(document.objects.r?.transform, IDENTITY);
+  });
+});
+
+describe("the revision of the history", () => {
+  it("changes with every step, undo, redo and reset, and never comes back", () => {
+    const history = new History(welcomeDocument());
+    const seen = [history.revision];
+    history.commit({
+      label: "Hide",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { visible: false } },
+      ],
+    });
+    seen.push(history.revision);
+    history.commit({
+      label: "Nothing",
+      author: { kind: "user" },
+      operations: [],
+    });
+    assert.equal(history.revision, seen.at(-1));
+    history.undo();
+    seen.push(history.revision);
+    history.redo();
+    seen.push(history.revision);
+    history.reset(createDocument());
+    seen.push(history.revision);
+    assert.equal(new Set(seen).size, seen.length);
+    assert.equal(history.canUndo, false);
+    assert.equal(history.canRedo, false);
+    assert.equal(history.document.layers.length, 1);
+    history.undo();
+    assert.equal(history.revision, seen.at(-1));
   });
 });

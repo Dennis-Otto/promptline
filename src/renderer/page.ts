@@ -30,7 +30,15 @@ export interface AppApi {
   undo(): Promise<string | null>;
   /** Applies the step that undo took back last; its label, or null without one. */
   redo(): Promise<string | null>;
+  /** Runs a command of the menu File, if any, and gives the title of the project. */
+  project(command?: FileCommand): Promise<string>;
+  /** Calls the listener with the title of the project after each change. */
+  onProjectChanged(listener: (title: string) => void): void;
+  /** Opens the menu File at the point of the window. */
+  fileMenu(x: number, y: number): Promise<void>;
 }
+
+export type FileCommand = "new" | "open" | "save" | "save-as";
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =
@@ -194,6 +202,34 @@ export function historyForKey(
   return key === "y" && platform !== "darwin" && !event.shiftKey
     ? "redo"
     : null;
+}
+
+/**
+ * The command of the menu File that a shortcut runs, where the page runs them: on
+ * Windows and Linux, whose windows have no menu bar. On macOS the menu bar runs them.
+ */
+export function fileForKey(
+  event: {
+    key: string;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+  },
+  platform: string,
+): FileCommand | null {
+  if (platform === "darwin" || !event.ctrlKey || event.altKey) {
+    return null;
+  }
+  switch (event.key.toLowerCase()) {
+    case "n":
+      return event.shiftKey ? null : "new";
+    case "o":
+      return event.shiftKey ? null : "open";
+    case "s":
+      return event.shiftKey ? "save-as" : "save";
+    default:
+      return null;
+  }
 }
 
 const ESCAPED: Record<string, string> = {

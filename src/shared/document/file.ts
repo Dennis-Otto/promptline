@@ -1,0 +1,136 @@
+/**
+ * The project file of Promptline, as the concept decides: a zip with a manifest and
+ * the document as JSON, which later holds its images and its chats beside them. A
+ * document read from a file is built again operation by operation, so that it passes
+ * every check that a step of the user or of an agent passes.
+ */
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import {
+  checkArtboard,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  FORMAT_VERSION,
+  type Layer,
+} from "./model.ts";
+import { applyAll, type Operation } from "./operations.ts";
+
+/** The extension of a project file. */
+export const EXTENSION = "promptline";
+
+/** What the manifest of a project says: its format, and the app that wrote it. */
+export interface Manifest {
+  readonly format: "promptline";
+  readonly version: typeof FORMAT_VERSION;
+  readonly app: string;
+}
+
+function refuse(why: string): never {
+  throw new DocumentError(`The file is no project of Promptline: ${why}`);
+}
+
+/**
+ * The document in data read from a file, built again by operations; a DocumentError
+ * says what is wrong with it.
+ */
+export function documentFrom(data: unknown): Document {
+  if (!data || typeof data !== "object") {
+    refuse("its document is no object.");
+  }
+  const raw = data as Record<string, unknown>;
+  if (raw.version !== FORMAT_VERSION) {
+    throw new DocumentError(
+      `The document has the format ${String(raw.version)}; this Promptline reads the format ${FORMAT_VERSION}. A newer Promptline may read it.`,
+    );
+  }
+  if (raw.units !== "mm") {
+    refuse(`its units are ${String(raw.units)}, not mm.`);
+  }
+  const layers = raw.layers as Layer[];
+  const objects = raw.objects as Record<string, DrawObject>;
+  if (!Array.isArray(layers) || layers.length === 0) {
+    refuse("it has no layers.");
+  }
+  if (!objects || typeof objects !== "object") {
+    refuse("it has no objects.");
+  }
+  const artboard = raw.artboard as Document["artboard"];
+  checkArtboard(artboard);
+  const operations: Operation[] = [];
+  const held = new Set<string>();
+  layers.forEach((layer, index) => {
+    if (!Array.isArray(layer?.objects)) {
+      refuse(`its layer ${index + 1} lists no objects.`);
+    }
+    operations.push({
+      type: "add-layer",
+      layer: { ...layer, objects: [] },
+      index,
+    });
+    layer.objects.forEach((id, position) => {
+      const object = objects[id];
+      if (!object || object.id !== id) {
+        refuse(`its layer ${layer.id} names the object ${id}, which it lacks.`);
+      }
+      held.add(id);
+      operations.push({
+        type: "add-object",
+        object,
+        layer: layer.id,
+        index: position,
+      });
+    });
+  });
+  const stray = Object.keys(objects).filter((id) => !held.has(id));
+  if (stray.length > 0) {
+    refuse(`no layer holds the object(s) ${stray.join(", ")}.`);
+  }
+  const empty: Document = {
+    version: FORMAT_VERSION,
+    units: "mm",
+    artboard,
+    layers: [],
+    objects: {},
+  };
+  return applyAll(empty, operations).document;
+}
+
+/** The project file of a document, written by the app of the version. */
+export function packProject(document: Document, app: string): Uint8Array {
+  const manifest: Manifest = {
+    format: "promptline",
+    version: FORMAT_VERSION,
+    app,
+  };
+  return zipSync({
+    "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
+    "document.json": strToU8(`${JSON.stringify(document, null, 2)}\n`),
+  });
+}
+
+function json(files: Record<string, Uint8Array>, name: string): unknown {
+  const file = files[name];
+  if (!file) {
+    refuse(`it lacks ${name}.`);
+  }
+  try {
+    return JSON.parse(strFromU8(file));
+  } catch {
+    return refuse(`its ${name} is no JSON.`);
+  }
+}
+
+/** The document of a project file; a DocumentError says what is wrong with the file. */
+export function unpackProject(bytes: Uint8Array): Document {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes);
+  } catch {
+    return refuse("it is no zip.");
+  }
+  const manifest = json(files, "manifest.json") as Partial<Manifest> | null;
+  if (manifest?.format !== "promptline") {
+    refuse("its manifest names another format.");
+  }
+  return documentFrom(json(files, "document.json"));
+}

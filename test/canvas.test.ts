@@ -26,6 +26,7 @@ import {
   canvasColors,
   chatEventHtml,
   escapeHtml,
+  fileForKey,
   historyForKey,
   layerRows,
   markdownHtml,
@@ -293,6 +294,9 @@ describe("mount", () => {
     edit: async () => null,
     undo: async () => null,
     redo: async () => null,
+    project: async () => "Untitled",
+    onProjectChanged: () => {},
+    fileMenu: async () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {
@@ -351,6 +355,29 @@ describe("the page", () => {
       PANELS.map((panel) => panel.id),
       ["chat", "layers", "inspector"],
     );
+  });
+
+  it("runs the menu File by its shortcuts on Windows and Linux, which have no menu bar", () => {
+    const press = (k: string, more = {}) => ({
+      key: k,
+      ctrlKey: true,
+      shiftKey: false,
+      altKey: false,
+      ...more,
+    });
+    assert.equal(fileForKey(press("n"), "win32"), "new");
+    assert.equal(fileForKey(press("O"), "linux"), "open");
+    assert.equal(fileForKey(press("s"), "win32"), "save");
+    assert.equal(
+      fileForKey(press("S", { shiftKey: true }), "win32"),
+      "save-as",
+    );
+    assert.equal(fileForKey(press("n", { shiftKey: true }), "win32"), null);
+    assert.equal(fileForKey(press("o", { shiftKey: true }), "win32"), null);
+    assert.equal(fileForKey(press("x"), "win32"), null);
+    assert.equal(fileForKey(press("s", { ctrlKey: false }), "win32"), null);
+    assert.equal(fileForKey(press("s", { altKey: true }), "win32"), null);
+    assert.equal(fileForKey(press("s"), "darwin"), null);
   });
 
   it("takes a step of the history back and forth by the shortcuts of each system", () => {

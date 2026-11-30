@@ -10,7 +10,7 @@ function expect(ok, what) {
   }
 }
 
-export default async function test(page) {
+export default async function test(page, app) {
   // The canvas draws the welcome document with CanvasKit: 3 shapes, and 1 text that
   // waits for the text tool.
   // The canvas draws, or the page says why it couldn't.
@@ -39,7 +39,7 @@ export default async function test(page) {
   );
   expect(
     calls.join() ===
-      "appearance,chat,document,edit,onChatEvent,onDocumentChanged,redo,undo",
+      "appearance,chat,document,edit,fileMenu,onChatEvent,onDocumentChanged,onProjectChanged,project,redo,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -160,5 +160,55 @@ export default async function test(page) {
     (selector) => document.querySelector(selector)?.value === "12.5",
     width,
     { timeout: 5_000 },
+  );
+
+  // The project: saved where the dialog says, with its name in the title, then a new
+  // document, and the saved one opened again. The dialogs answer in the main process.
+  const file = await app.evaluate(() =>
+    process
+      .getBuiltinModule("node:path")
+      .join(
+        process.getBuiltinModule("node:os").tmpdir(),
+        `promptline-e2e-${process.pid}.promptline`,
+      ),
+  );
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, file);
+  const title = () => page.textContent("#title");
+  expect(
+    (await title()) === "Untitled — Edited",
+    `The title of the changed project is "${await title()}".`,
+  );
+  await page.evaluate(() => window.app.project("save"));
+  const name = file.split(/[\\/]/).pop().replace(".promptline", "");
+  await page.waitForFunction(
+    (n) => document.querySelector("#title")?.textContent === n,
+    name,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.project("new"));
+  await page.waitForFunction(
+    () => document.querySelector("#title")?.textContent === "Untitled",
+    null,
+    { timeout: 5_000 },
+  );
+  const fresh = await page.$$eval("#layers .layer", (rows) => rows.length);
+  expect(fresh === 1, `A new document has ${fresh} layers, not 1.`);
+  await page.evaluate(() => window.app.project("open"));
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#layers .layer").length === 2,
+    name,
+    { timeout: 5_000 },
+  );
+  await app.evaluate(
+    (_electron, saved) => process.getBuiltinModule("node:fs").rmSync(saved),
+    file,
   );
 }
