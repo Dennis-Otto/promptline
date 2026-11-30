@@ -641,7 +641,15 @@ describe("the project of the app", () => {
     const items = popped?.template as { label?: string; click?: () => void }[];
     assert.deepEqual(
       items.map((item) => item.label),
-      ["New", "Open…", undefined, "Save", "Save As…"],
+      [
+        "New",
+        "Open…",
+        undefined,
+        "Save",
+        "Save As…",
+        undefined,
+        "Export as SVG…",
+      ],
     );
     for (const item of items) {
       item.click?.();

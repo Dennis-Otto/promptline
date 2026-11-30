@@ -155,6 +155,12 @@ const EN = {
   "file.ok": "OK",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
+  "file.export": "Export as SVG…",
+  "file.svgKind": "SVG for xTool Studio",
+  "file.notExported": "{file} couldn't be exported.",
+  "file.textsLeft": "{file} lacks {count} text(s).",
+  "file.textsWhy":
+    "Promptline turns text into paths once the text tool comes. Until then, set it in xTool Studio: {names}.",
   // The settings.
   "settings.title": "Settings",
   "settings.close": "Close the settings",
@@ -341,6 +347,12 @@ const DE: Record<MessageKey, string> = {
   "file.ok": "OK",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
+  "file.export": "Als SVG exportieren …",
+  "file.svgKind": "SVG für xTool Studio",
+  "file.notExported": "„{file}“ konnte nicht exportiert werden.",
+  "file.textsLeft": "In „{file}“ fehlen {count} Text(e).",
+  "file.textsWhy":
+    "Promptline wandelt Text erst mit dem Text-Werkzeug in Pfade um. Setze ihn bis dahin in xTool Studio: {names}.",
   "settings.title": "Einstellungen",
   "settings.close": "Einstellungen schließen",
   "settings.closeShort": "Schließen",
