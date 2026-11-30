@@ -11,7 +11,7 @@
   </head>
   <body>
     <!-- The content: the canvas fills the window, beneath everything else. -->
-    <canvas id="canvas" aria-label="Canvas" data-active-tool="select"></canvas>
+    <canvas id="canvas" aria-label="Canvas" data-i18n-label="window.canvas" data-active-tool="select"></canvas>
 
     <!-- The rulers in mm, whose zero is the top left corner of the artboard. -->
     <canvas id="ruler-x" class="ruler" aria-hidden="true"></canvas>
@@ -19,16 +19,16 @@
     <div id="ruler-corner" aria-hidden="true">mm</div>
 
     <!-- The status bar: where the pointer is, the zoom, and the grid. -->
-    <div id="statusbar" class="glass" role="toolbar" aria-label="Status">
-      <span class="readout" title="The position of the pointer on the artboard"><span class="axis">X</span><output id="cursor-x">–</output></span>
+    <div id="statusbar" class="glass" role="toolbar" aria-label="Status" data-i18n-label="status.status">
+      <span class="readout" title="The position of the pointer on the artboard" data-i18n-title="status.pointer"><span class="axis">X</span><output id="cursor-x">–</output></span>
       <span class="readout"><span class="axis">Y</span><output id="cursor-y">–</output></span>
       <span class="unit">mm</span>
       <span class="divider"></span>
-      <output id="zoom" title="The zoom, where 100 % is the real size">100 %</output>
+      <output id="zoom" title="The zoom, where 100 % is the real size" data-i18n-title="status.zoom">100 %</output>
       <span class="divider"></span>
-      <button type="button" id="toggle-grid" aria-pressed="true" aria-label="Show the grid" title="Show the grid"><i data-lucide="grid-3x3"></i></button>
-      <select id="grid-spacing" aria-label="The spacing of the grid" title="The spacing of the grid">
-        <option value="auto">Auto</option>
+      <button type="button" id="toggle-grid" aria-pressed="true" aria-label="Show the grid" title="Show the grid" data-i18n-label="status.showGrid" data-i18n-title="status.showGrid"><i data-lucide="grid-3x3"></i></button>
+      <select id="grid-spacing" aria-label="The spacing of the grid" title="The spacing of the grid" data-i18n-label="status.spacing" data-i18n-title="status.spacing">
+        <option value="auto" data-i18n="status.auto">Auto</option>
         <option value="0.1">0.1 mm</option>
         <option value="0.5">0.5 mm</option>
         <option value="1">1 mm</option>
@@ -36,67 +36,67 @@
         <option value="5">5 mm</option>
         <option value="10">10 mm</option>
       </select>
-      <button type="button" id="toggle-snap" aria-pressed="true" aria-label="Snap to the grid" title="Snap to the grid"><i data-lucide="magnet"></i></button>
+      <button type="button" id="toggle-snap" aria-pressed="true" aria-label="Snap to the grid" title="Snap to the grid" data-i18n-label="status.snap" data-i18n-title="status.snap"><i data-lucide="magnet"></i></button>
     </div>
 
     <!-- The title bar, which the window draws itself; its free parts move the window. -->
     <header id="titlebar">
-      <div class="group" role="toolbar" aria-label="Edit">
-        <button type="button" data-command="file" aria-label="File" title="File"><i data-lucide="folder-open"></i></button>
-        <button type="button" data-command="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
-        <button type="button" data-command="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><i data-lucide="redo-2"></i></button>
+      <div class="group" role="toolbar" aria-label="Edit" data-i18n-label="window.edit">
+        <button type="button" data-command="file" aria-label="File" title="File" data-i18n-label="window.file" data-i18n-title="window.file"><i data-lucide="folder-open"></i></button>
+        <button type="button" data-command="undo" aria-label="Undo" data-i18n-label="window.undo" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
+        <button type="button" data-command="redo" aria-label="Redo" data-i18n-label="window.redo" title="Redo (Ctrl+Shift+Z)"><i data-lucide="redo-2"></i></button>
       </div>
-      <h1 id="title">Untitled</h1>
-      <div class="group" role="toolbar" aria-label="View">
-        <button type="button" data-command="zoom-out" aria-label="Zoom out" title="Zoom out"><i data-lucide="zoom-out"></i></button>
-        <button type="button" data-command="zoom-fit" aria-label="Fit the artboard" title="Fit the artboard"><i data-lucide="scan"></i></button>
-        <button type="button" data-command="zoom-in" aria-label="Zoom in" title="Zoom in"><i data-lucide="zoom-in"></i></button>
-        <button type="button" data-command="settings" aria-label="Settings" title="Settings"><i data-lucide="settings"></i></button>
-        <button type="button" data-command="sidebar" aria-label="Show or hide the sidebar" aria-pressed="true" title="Sidebar"><i data-lucide="panel-right"></i></button>
+      <h1 id="title">Promptline</h1>
+      <div class="group" role="toolbar" aria-label="View" data-i18n-label="window.view">
+        <button type="button" data-command="zoom-out" aria-label="Zoom out" title="Zoom out" data-i18n-label="window.zoomOut" data-i18n-title="window.zoomOut"><i data-lucide="zoom-out"></i></button>
+        <button type="button" data-command="zoom-fit" aria-label="Fit the artboard" title="Fit the artboard" data-i18n-label="window.zoomFit" data-i18n-title="window.zoomFit"><i data-lucide="scan"></i></button>
+        <button type="button" data-command="zoom-in" aria-label="Zoom in" title="Zoom in" data-i18n-label="window.zoomIn" data-i18n-title="window.zoomIn"><i data-lucide="zoom-in"></i></button>
+        <button type="button" data-command="settings" aria-label="Settings" title="Settings" data-i18n-label="window.settings" data-i18n-title="window.settings"><i data-lucide="settings"></i></button>
+        <button type="button" data-command="sidebar" aria-label="Show or hide the sidebar" aria-pressed="true" title="Sidebar" data-i18n-label="window.toggleSidebar" data-i18n-title="window.sidebar"><i data-lucide="panel-right"></i></button>
       </div>
     </header>
 
     <!-- The tools, floating at the left edge. -->
-    <nav id="tools" class="glass" role="toolbar" aria-label="Tools" aria-orientation="vertical">
-      <button type="button" data-tool="select" aria-pressed="true" title="Select (V)" aria-label="Select"><i data-lucide="mouse-pointer-2"></i></button>
-      <button type="button" data-tool="pen" aria-pressed="false" title="Pen (P)" aria-label="Pen"><i data-lucide="pen-tool"></i></button>
-      <button type="button" data-tool="rectangle" aria-pressed="false" title="Rectangle (R)" aria-label="Rectangle"><i data-lucide="square"></i></button>
-      <button type="button" data-tool="ellipse" aria-pressed="false" title="Ellipse (E)" aria-label="Ellipse"><i data-lucide="circle"></i></button>
-      <button type="button" data-tool="text" aria-pressed="false" title="Text (T)" aria-label="Text"><i data-lucide="type"></i></button>
-      <button type="button" data-tool="hand" aria-pressed="false" title="Hand (H)" aria-label="Hand"><i data-lucide="hand"></i></button>
+    <nav id="tools" class="glass" role="toolbar" aria-label="Tools" data-i18n-label="tools.tools" aria-orientation="vertical">
+      <button type="button" data-tool="select" aria-pressed="true" title="Select (V)" aria-label="Select" data-i18n-title="tools.select" data-key="V" data-i18n-label="tools.select"><i data-lucide="mouse-pointer-2"></i></button>
+      <button type="button" data-tool="pen" aria-pressed="false" title="Pen (P)" aria-label="Pen" data-i18n-title="tools.pen" data-key="P" data-i18n-label="tools.pen"><i data-lucide="pen-tool"></i></button>
+      <button type="button" data-tool="rectangle" aria-pressed="false" title="Rectangle (R)" aria-label="Rectangle" data-i18n-title="tools.rectangle" data-key="R" data-i18n-label="tools.rectangle"><i data-lucide="square"></i></button>
+      <button type="button" data-tool="ellipse" aria-pressed="false" title="Ellipse (E)" aria-label="Ellipse" data-i18n-title="tools.ellipse" data-key="E" data-i18n-label="tools.ellipse"><i data-lucide="circle"></i></button>
+      <button type="button" data-tool="text" aria-pressed="false" title="Text (T)" aria-label="Text" data-i18n-title="tools.text" data-key="T" data-i18n-label="tools.text"><i data-lucide="type"></i></button>
+      <button type="button" data-tool="hand" aria-pressed="false" title="Hand (H)" aria-label="Hand" data-i18n-title="tools.hand" data-key="H" data-i18n-label="tools.hand"><i data-lucide="hand"></i></button>
     </nav>
 
     <!-- The sidebar, floating at the right edge: the chat, the layers and the inspector. -->
-    <aside id="sidebar" class="glass" aria-label="Sidebar">
-      <div class="segmented" role="tablist" aria-label="Panels">
-        <button type="button" role="tab" data-panel="chat" aria-selected="true"><i data-lucide="message-square"></i>Chat</button>
-        <button type="button" role="tab" data-panel="layers" aria-selected="false"><i data-lucide="layers"></i>Layers</button>
-        <button type="button" role="tab" data-panel="inspector" aria-selected="false"><i data-lucide="sliders-horizontal"></i>Inspector</button>
+    <aside id="sidebar" class="glass" aria-label="Sidebar" data-i18n-label="window.sidebar">
+      <div class="segmented" role="tablist" aria-label="Panels" data-i18n-label="panels.panels">
+        <button type="button" role="tab" data-panel="chat" aria-selected="true"><i data-lucide="message-square"></i><span data-i18n="panels.chat">Chat</span></button>
+        <button type="button" role="tab" data-panel="layers" aria-selected="false"><i data-lucide="layers"></i><span data-i18n="panels.layers">Layers</span></button>
+        <button type="button" role="tab" data-panel="inspector" aria-selected="false"><i data-lucide="sliders-horizontal"></i><span data-i18n="panels.inspector">Inspector</span></button>
       </div>
-      <section class="panel" id="panel-chat" role="tabpanel" aria-label="Chat">
+      <section class="panel" id="panel-chat" role="tabpanel" aria-label="Chat" data-i18n-label="panels.chat">
         <div class="empty">
           <i data-lucide="sparkles"></i>
-          <p>Describe what to draw, and Claude Code or Codex draws it on the canvas.</p>
-          <p class="hint">Claude Code works with your own plan, through the tools of Promptline only.</p>
+          <p data-i18n="chat.intro">Describe what to draw, and Claude Code or Codex draws it on the canvas.</p>
+          <p class="hint" data-i18n="chat.plan">Claude Code works with your own plan, through the tools of Promptline only.</p>
         </div>
         <ol id="messages" class="messages" aria-live="polite"></ol>
-        <form class="composer" aria-label="Message">
-          <input type="text" name="prompt" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" autocomplete="off">
-          <button type="submit" aria-label="Send"><i data-lucide="arrow-up"></i></button>
+        <form class="composer" aria-label="Message" data-i18n-label="chat.message">
+          <input type="text" name="prompt" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" data-i18n-placeholder="chat.placeholder" data-i18n-label="chat.message" autocomplete="off">
+          <button type="submit" aria-label="Send" data-i18n-label="chat.send"><i data-lucide="arrow-up"></i></button>
         </form>
       </section>
-      <section class="panel" id="panel-layers" role="tabpanel" aria-label="Layers" hidden>
+      <section class="panel" id="panel-layers" role="tabpanel" aria-label="Layers" data-i18n-label="panels.layers" hidden>
         <ul id="layers" class="list"></ul>
       </section>
-      <section class="panel" id="panel-inspector" role="tabpanel" aria-label="Inspector" hidden>
-        <p class="hint">Select an object to see its properties.</p>
+      <section class="panel" id="panel-inspector" role="tabpanel" aria-label="Inspector" data-i18n-label="panels.inspector" hidden>
+        <p class="hint" data-i18n="inspector.hint">Select an object to see its properties.</p>
       </section>
     </aside>
     <!-- The settings of the app, as a sheet above the window. -->
     <dialog id="settings" class="glass" aria-labelledby="settings-title">
       <header>
-        <h2 id="settings-title">Settings</h2>
-        <button type="button" data-close aria-label="Close the settings" title="Close"><i data-lucide="x"></i></button>
+        <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
+        <button type="button" data-close aria-label="Close the settings" title="Close" data-i18n-label="settings.close" data-i18n-title="settings.closeShort"><i data-lucide="x"></i></button>
       </header>
       <form id="settings-form" method="dialog"></form>
     </dialog>

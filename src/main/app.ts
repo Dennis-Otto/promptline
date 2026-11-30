@@ -15,6 +15,12 @@ import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
 import {
+  type Locale,
+  resolveLocale,
+  type Text,
+  textOf,
+} from "../shared/i18n.ts";
+import {
   checkSettings,
   DEFAULT_SETTINGS,
   type Settings,
@@ -108,14 +114,27 @@ export function mcpClients(
 /** The items of the menu File, which run a command of the project. */
 export function fileMenu(
   run: (command: ProjectCommand) => void,
+  text: Text = textOf("en"),
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    { label: "New", accelerator: "CmdOrCtrl+N", click: () => run("new") },
-    { label: "Open…", accelerator: "CmdOrCtrl+O", click: () => run("open") },
-    { type: "separator" },
-    { label: "Save", accelerator: "CmdOrCtrl+S", click: () => run("save") },
     {
-      label: "Save As…",
+      label: text("file.new"),
+      accelerator: "CmdOrCtrl+N",
+      click: () => run("new"),
+    },
+    {
+      label: text("file.open"),
+      accelerator: "CmdOrCtrl+O",
+      click: () => run("open"),
+    },
+    { type: "separator" },
+    {
+      label: text("file.save"),
+      accelerator: "CmdOrCtrl+S",
+      click: () => run("save"),
+    },
+    {
+      label: text("file.saveAs"),
       accelerator: "CmdOrCtrl+Shift+S",
       click: () => run("save-as"),
     },
@@ -129,6 +148,7 @@ export function fileMenu(
 export function menuBar(
   run: (command: ProjectCommand) => void,
   openSettings: () => void,
+  text: Text = textOf("en"),
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -137,7 +157,7 @@ export function menuBar(
         { role: "about" },
         { type: "separator" },
         {
-          label: "Settings…",
+          label: text("file.settings"),
           accelerator: "Cmd+,",
           click: openSettings,
         },
@@ -152,12 +172,16 @@ export function menuBar(
       ],
     },
     {
-      label: "File",
-      submenu: [...fileMenu(run), { type: "separator" }, { role: "close" }],
+      label: text("file.file"),
+      submenu: [
+        ...fileMenu(run, text),
+        { type: "separator" },
+        { role: "close" },
+      ],
     },
     // Undo and redo of the document are the page's, which leaves those of a field to it.
     {
-      label: "Edit",
+      label: text("file.edit"),
       submenu: [
         { role: "cut" },
         { role: "copy" },
@@ -318,11 +342,22 @@ export function startApp(
       ? readSettings(paths.settings)
       : DEFAULT_SETTINGS;
     nativeTheme.themeSource = settings.theme;
+    // The language of the texts of the main process, as the settings or the system say.
+    const localeOf = (chosen: Settings): Locale =>
+      resolveLocale(chosen.language, app.getLocale());
+    let locale = localeOf(settings);
+    const text: Text = (key, values) => textOf(locale)(key, values);
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) => {
       const checked = checkSettings(settings, changes);
       settings = checked.settings;
       nativeTheme.themeSource = settings.theme;
+      // A new language renames the menus and the title at once.
+      if (localeOf(settings) !== locale) {
+        locale = localeOf(settings);
+        setMenuBar();
+        changed(history.document);
+      }
       if (paths.settings) {
         writeSettings(paths.settings, settings);
       }
@@ -368,6 +403,7 @@ export function startApp(
         prompt,
         config,
         chatSession,
+        text,
       )) {
         if (chat.type === "session") {
           chatSession = chat.id;
@@ -403,9 +439,10 @@ export function startApp(
     }
     project = new Project(
       history,
-      electronDialogs(dialog, () => BrowserWindow.getFocusedWindow()),
+      electronDialogs(dialog, () => BrowserWindow.getFocusedWindow(), text),
       app.getVersion(),
       changed,
+      text,
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);
@@ -419,7 +456,7 @@ export function startApp(
     });
     ipcMain.handle("file-menu", (event, x: unknown, y: unknown) => {
       const window = BrowserWindow.fromWebContents(event.sender);
-      Menu.buildFromTemplate(fileMenu(run)).popup({
+      Menu.buildFromTemplate(fileMenu(run, text)).popup({
         ...(window ? { window } : {}),
         x: Math.round(Number(x)) || 0,
         y: Math.round(Number(y)) || 0,
@@ -432,17 +469,23 @@ export function startApp(
         nativeItems(items, (id) => event.sender.send("menu-command", id)),
       ).popup(window ? { window } : {});
     });
-    Menu.setApplicationMenu(
-      platform === "darwin"
-        ? Menu.buildFromTemplate(
-            menuBar(run, () =>
-              BrowserWindow.getFocusedWindow()?.webContents.send(
-                "open-settings",
+    // The menu bar of macOS, in the language of the moment; elsewhere none.
+    const setMenuBar = () =>
+      Menu.setApplicationMenu(
+        platform === "darwin"
+          ? Menu.buildFromTemplate(
+              menuBar(
+                run,
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "open-settings",
+                  ),
+                text,
               ),
-            ),
-          )
-        : null,
-    );
+            )
+          : null,
+      );
+    setMenuBar();
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,

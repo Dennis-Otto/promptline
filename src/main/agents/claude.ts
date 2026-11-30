@@ -6,6 +6,8 @@
  * comes back as the events of the chat.
  */
 
+import { type Text, textOf } from "../../shared/i18n.ts";
+
 /** What the chat shows of a turn of an agent. */
 export type ChatEvent =
   | { readonly type: "session"; readonly id: string }
@@ -35,7 +37,7 @@ export function toolName(name: string): string {
   return name.startsWith(PREFIX) ? name.slice(PREFIX.length) : name;
 }
 
-function textOf(content: unknown): string {
+function contentText(content: unknown): string {
   if (typeof content === "string") {
     return content;
   }
@@ -102,12 +104,12 @@ export function parseClaudeLine(line: string): ChatEvent[] {
         name: toolName(String(block.name)),
         input: block.input,
       });
-    } else if (block.type === "tool_result" && textOf(block.content)) {
+    } else if (block.type === "tool_result" && contentText(block.content)) {
       events.push({
         type: "tool-result",
         id: String(block.tool_use_id),
         ok: block.is_error !== true,
-        text: textOf(block.content),
+        text: contentText(block.content),
       });
     }
   }
@@ -184,6 +186,7 @@ export async function* askClaude(
   prompt: string,
   configFile: string,
   session: string | null,
+  text: Text = textOf("en"),
 ): AsyncGenerator<ChatEvent> {
   const child = spawn(claudeArgs(configFile, session));
   const exit = new Promise<number | string>((resolve) => {
@@ -211,8 +214,13 @@ export async function* askClaude(
       type: "error",
       message:
         typeof code === "string"
-          ? `Claude Code didn't start (${code}). Install it and sign in once with: claude`
-          : `Claude Code ended with ${code}${errors.length ? `: ${errors.slice(-3).join(" ")}` : ""}.`,
+          ? text("chat.notStarted", { reason: code })
+          : errors.length
+            ? text("chat.endedWith", {
+                code,
+                detail: errors.slice(-3).join(" "),
+              })
+            : text("chat.ended", { code }),
     };
   }
 }

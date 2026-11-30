@@ -29,6 +29,13 @@ import {
 } from "lucide";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
+import {
+  formatNumber,
+  type Locale,
+  resolveLocale,
+  type Text,
+  textOf,
+} from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
 import { drawDocument, drawSelection, pathBounds } from "./canvas/draw.ts";
 import {
@@ -58,6 +65,7 @@ import {
   inspect,
   inspectorHtml,
 } from "./inspector.ts";
+import { localize } from "./localize.ts";
 import { commandForKey, contextMenu, type MenuCommand } from "./menu.ts";
 import {
   type AppApi,
@@ -73,7 +81,7 @@ import {
   toolForKey,
   userMessageHtml,
 } from "./page.ts";
-import { controlValue, settingsHtml } from "./settings-form.ts";
+import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -130,12 +138,16 @@ const appearance = await window.app.appearance();
 document.documentElement.style.setProperty("--accent", accentOf(appearance));
 document.body.dataset.platform = appearance.platform;
 
+// The language of the interface: the system's until the settings are read.
+let locale: Locale = resolveLocale("system", navigator.language);
+let text: Text = textOf(locale);
+
 // A failure as the page starts shows in the window, and marks it for the E2E test.
 addEventListener("error", (event) =>
-  showFailure(document, event.error ?? event.message),
+  showFailure(document, event.error ?? event.message, locale),
 );
 addEventListener("unhandledrejection", (event) =>
-  showFailure(document, event.reason),
+  showFailure(document, event.reason, locale),
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
@@ -163,6 +175,8 @@ let selection: string[] = [];
 const measure = (d: string) => pathBounds(kit, d);
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
+locale = resolveLocale(settings.language, navigator.language);
+text = textOf(locale);
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
 let gridShown = true;
@@ -253,11 +267,11 @@ function drawRuler(element: HTMLCanvasElement, axis: "x" | "y", shown: View) {
     if (tick.label !== undefined) {
       context.save();
       if (axis === "x") {
-        context.fillText(tick.label, at + 3, 9);
+        context.fillText(formatNumber(locale, tick.label), at + 3, 9);
       } else {
         context.translate(9, at - 3);
         context.rotate(-Math.PI / 2);
-        context.fillText(tick.label, 0, 0);
+        context.fillText(formatNumber(locale, tick.label), 0, 0);
       }
       context.restore();
     }
@@ -351,7 +365,10 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
-  inspector.innerHTML = inspectorHtml(inspect(shown, selected, measure));
+  inspector.innerHTML = inspectorHtml(
+    inspect(shown, selected, measure, locale),
+    locale,
+  );
   paintSwatches(inspector);
   const again =
     focused &&
@@ -383,19 +400,26 @@ function repaint(next?: View) {
   }
 }
 
-await mount(document, window.app, paint);
-document
-  .querySelector<HTMLElement>("[data-command=undo]")
-  ?.setAttribute(
-    "title",
-    appearance.platform === "darwin" ? "Undo (⌘Z)" : "Undo (Ctrl+Z)",
-  );
-document
-  .querySelector<HTMLElement>("[data-command=redo]")
-  ?.setAttribute(
-    "title",
-    appearance.platform === "darwin" ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Y)",
-  );
+/** Puts the texts of the language into the page, and its name onto the page. */
+function localizePage() {
+  document.documentElement.lang = locale;
+  localize(document, text);
+  const mac = appearance.platform === "darwin";
+  document
+    .querySelector<HTMLElement>("[data-command=undo]")
+    ?.setAttribute(
+      "title",
+      text("window.undoKeys", { keys: mac ? "⌘Z" : "Ctrl+Z" }),
+    );
+  document
+    .querySelector<HTMLElement>("[data-command=redo]")
+    ?.setAttribute(
+      "title",
+      text("window.redoKeys", { keys: mac ? "⇧⌘Z" : "Ctrl+Y" }),
+    );
+}
+localizePage();
+await mount(document, window.app, paint, text);
 // The title of the project: its name, and whether it changed since its last save.
 function showTitle(title: string) {
   (document.querySelector("#title") as HTMLElement).textContent = title;
@@ -406,8 +430,10 @@ window.app.onProjectChanged(showTitle);
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
-  (document.querySelector("#layers") as HTMLElement).innerHTML =
-    layerRows(changed);
+  (document.querySelector("#layers") as HTMLElement).innerHTML = layerRows(
+    changed,
+    text,
+  );
   paint(changed);
 });
 
@@ -615,8 +641,8 @@ canvas.addEventListener("pointermove", (event) => {
   if (view) {
     // The status bar and the rulers show where the pointer is, in mm.
     pointer = pointIn(event, view);
-    cursorX.textContent = formatPosition(pointer[0]);
-    cursorY.textContent = formatPosition(pointer[1]);
+    cursorX.textContent = formatNumber(locale, formatPosition(pointer[0]));
+    cursorY.textContent = formatNumber(locale, formatPosition(pointer[1]));
     if (!gesture) {
       drawRulers(view);
     }
@@ -757,7 +783,7 @@ window.app.onChatEvent((event) => {
       ?.setAttribute("data-ok", String(event.ok));
     return;
   }
-  const html = chatEventHtml(event);
+  const html = chatEventHtml(event, text);
   if (html) {
     show(html);
   }
@@ -797,6 +823,7 @@ inspector.addEventListener("change", (event) => {
     input.name as FieldKey,
     input.value,
     measure,
+    locale,
   );
   if (typeof edit === "string") {
     input.setAttribute("aria-invalid", "true");
@@ -894,12 +921,15 @@ canvas.addEventListener("contextmenu", (event) => {
     repaint();
   }
   void window.app.contextMenu(
-    contextMenu({
-      selected: selection.length,
-      canPaste: copied.length > 0,
-      gridShown,
-      snapping,
-    }),
+    contextMenu(
+      {
+        selected: selection.length,
+        canPaste: copied.length > 0,
+        gridShown,
+        snapping,
+      },
+      locale,
+    ),
   );
 });
 
@@ -927,7 +957,7 @@ function closePicker() {
 async function chooseColor(field: "fill" | "stroke", color: string) {
   closePicker();
   if (current) {
-    const edit = fieldEdit(current, selection, field, color, measure);
+    const edit = fieldEdit(current, selection, field, color, measure, locale);
     if (edit && typeof edit !== "string") {
       await commit(edit);
     }
@@ -962,7 +992,7 @@ inspector.addEventListener("click", (event) => {
     .closest(".field")
     ?.insertAdjacentHTML(
       "afterend",
-      colorPickerHtml(field, input?.value ?? ""),
+      colorPickerHtml(field, input?.value ?? "", locale),
     );
   const picker = inspector.querySelector<HTMLElement>(".color-picker");
   if (picker) {
@@ -993,6 +1023,22 @@ const settingsForm = document.querySelector(
 ) as HTMLFormElement;
 function applySettings(next: Settings) {
   settings = next;
+  // A new language takes effect at once: the page, its lists, and an open sheet.
+  const language = resolveLocale(next.language, navigator.language);
+  if (language !== locale) {
+    locale = language;
+    text = textOf(locale);
+    localizePage();
+    if (current) {
+      (document.querySelector("#layers") as HTMLElement).innerHTML = layerRows(
+        current,
+        text,
+      );
+    }
+    if (settingsSheet.open) {
+      settingsForm.innerHTML = settingsHtml(settings, locale);
+    }
+  }
   gridShown = next.gridShown;
   snapping = next.snapping;
   gridSetting = next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
@@ -1002,7 +1048,7 @@ function applySettings(next: Settings) {
   repaint();
 }
 function openSettings() {
-  settingsForm.innerHTML = settingsHtml(settings);
+  settingsForm.innerHTML = settingsHtml(settings, locale);
   if (!settingsSheet.open) {
     settingsSheet.showModal();
   }
@@ -1024,6 +1070,8 @@ settingsForm.addEventListener("change", async (event) => {
   control.setAttribute("aria-invalid", String(refused.length > 0));
   if (refusal) {
     refusal.hidden = refused.length === 0;
-    refusal.textContent = refused.join(" ");
+    refusal.textContent = refused
+      .map((key) => refusalText(key, locale))
+      .join(" ");
   }
 });

@@ -5,6 +5,8 @@
  * and checks every value, from the file as from the page, with `checkSettings`.
  */
 
+import { LANGUAGES, type Language } from "./i18n.ts";
+
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
 
@@ -23,6 +25,8 @@ export type GridChoice = (typeof GRID_CHOICES)[number];
 export interface Settings {
   /** Light, dark, or as the system is. */
   readonly theme: Theme;
+  /** The language of the interface: German, English, or that of the system. */
+  readonly language: Language;
   /** Whether the canvas starts with the grid shown, its spacing, and snapping. */
   readonly gridShown: boolean;
   readonly gridSpacing: GridChoice;
@@ -42,6 +46,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
+  language: "system",
   gridShown: true,
   gridSpacing: "auto",
   snapping: true,
@@ -73,6 +78,8 @@ const CHECKS: {
   [K in keyof Settings]: (value: unknown) => Settings[K] | null;
 } = {
   theme: (value) => (THEMES.includes(value as Theme) ? (value as Theme) : null),
+  language: (value) =>
+    LANGUAGES.includes(value as Language) ? (value as Language) : null,
   gridShown: flag,
   gridSpacing: (value) =>
     GRID_CHOICES.includes(value as GridChoice) ? (value as GridChoice) : null,
@@ -100,31 +107,17 @@ const CHECKS: {
   checkForUpdates: flag,
 };
 
-/** The labels of the settings, for the messages that say what a value takes. */
-const TAKES: Record<keyof Settings, string> = {
-  theme: "system, light or dark",
-  gridShown: "on or off",
-  gridSpacing: "auto, or 0.1, 0.5, 1, 2, 5 or 10 mm",
-  snapping: "on or off",
-  nudge: "a length from 0.01 to 1000 mm",
-  bigNudge: "a length from 0.01 to 1000 mm",
-  copyOffset: "a length from 0 to 1000 mm",
-  claudeCommand: "a command without quotes, such as claude",
-  mcpPort: "a port from 1024 to 65535",
-  checkForUpdates: "on or off",
-};
-
 /**
- * The settings with the changes that pass their checks, and a message for each that
- * doesn't, which names the setting and what it takes. Unknown names are ignored, so
+ * The settings with the changes that pass their checks, and the names of those that
+ * don't, whose texts `takes.<name>` say what they take. Unknown names are ignored, so
  * that a file of a newer app opens in an older one.
  */
 export function checkSettings(
   base: Settings,
   changes: unknown,
-): { settings: Settings; refused: string[] } {
+): { settings: Settings; refused: (keyof Settings)[] } {
   const settings: Record<string, unknown> = { ...base };
-  const refused: string[] = [];
+  const refused: (keyof Settings)[] = [];
   if (changes && typeof changes === "object") {
     for (const [name, value] of Object.entries(changes)) {
       if (!(name in CHECKS)) {
@@ -133,7 +126,7 @@ export function checkSettings(
       const key = name as keyof Settings;
       const checked = CHECKS[key](value);
       if (checked === null) {
-        refused.push(`${name} takes ${TAKES[key]}.`);
+        refused.push(key);
       } else {
         settings[key] = checked;
       }

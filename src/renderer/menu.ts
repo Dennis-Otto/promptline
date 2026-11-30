@@ -4,6 +4,8 @@
  * sends back the command that the user chose.
  */
 
+import { type Locale, textOf } from "../shared/i18n.ts";
+
 export const MENU_COMMANDS = [
   "undo",
   "redo",
@@ -50,44 +52,68 @@ export interface MenuState {
  * The items of the context menu: the commands on the selection when there is one, and
  * those of the canvas otherwise, as in every editor of vectors.
  */
-export function contextMenu(state: MenuState): MenuItem[] {
+export function contextMenu(
+  state: MenuState,
+  locale: Locale = "en",
+): MenuItem[] {
+  const text = textOf(locale);
   const history: MenuItem[] = [
-    { id: "undo", label: "Undo", accelerator: "CmdOrCtrl+Z" },
-    { id: "redo", label: "Redo", accelerator: "Shift+CmdOrCtrl+Z" },
+    { id: "undo", label: text("menu.undo"), accelerator: "CmdOrCtrl+Z" },
+    { id: "redo", label: text("menu.redo"), accelerator: "Shift+CmdOrCtrl+Z" },
   ];
   const paste: MenuItem = {
     id: "paste",
-    label: "Paste",
+    label: text("menu.paste"),
     accelerator: "CmdOrCtrl+V",
     enabled: state.canPaste,
   };
   if (state.selected > 0) {
     return [
-      { id: "cut", label: "Cut", accelerator: "CmdOrCtrl+X" },
-      { id: "copy", label: "Copy", accelerator: "CmdOrCtrl+C" },
+      { id: "cut", label: text("menu.cut"), accelerator: "CmdOrCtrl+X" },
+      { id: "copy", label: text("menu.copy"), accelerator: "CmdOrCtrl+C" },
       paste,
-      { id: "duplicate", label: "Duplicate", accelerator: "CmdOrCtrl+D" },
-      { id: "delete", label: "Delete", accelerator: "Delete" },
+      {
+        id: "duplicate",
+        label: text("menu.duplicate"),
+        accelerator: "CmdOrCtrl+D",
+      },
+      { id: "delete", label: text("menu.delete"), accelerator: "Delete" },
       SEPARATOR,
       {
         id: "front",
-        label: "Bring to Front",
+        label: text("menu.front"),
         accelerator: "Shift+CmdOrCtrl+]",
       },
-      { id: "forward", label: "Bring Forward", accelerator: "CmdOrCtrl+]" },
-      { id: "backward", label: "Send Backward", accelerator: "CmdOrCtrl+[" },
-      { id: "back", label: "Send to Back", accelerator: "Shift+CmdOrCtrl+[" },
+      {
+        id: "forward",
+        label: text("menu.forward"),
+        accelerator: "CmdOrCtrl+]",
+      },
+      {
+        id: "backward",
+        label: text("menu.backward"),
+        accelerator: "CmdOrCtrl+[",
+      },
+      {
+        id: "back",
+        label: text("menu.back"),
+        accelerator: "Shift+CmdOrCtrl+[",
+      },
       SEPARATOR,
       ...history,
     ];
   }
   return [
     paste,
-    { id: "select-all", label: "Select All", accelerator: "CmdOrCtrl+A" },
+    {
+      id: "select-all",
+      label: text("menu.selectAll"),
+      accelerator: "CmdOrCtrl+A",
+    },
     SEPARATOR,
-    { id: "zoom-fit", label: "Fit the Artboard" },
-    { id: "grid", label: "Show the Grid", checked: state.gridShown },
-    { id: "snap", label: "Snap to the Grid", checked: state.snapping },
+    { id: "zoom-fit", label: text("menu.zoomFit") },
+    { id: "grid", label: text("menu.grid"), checked: state.gridShown },
+    { id: "snap", label: text("menu.snap"), checked: state.snapping },
     SEPARATOR,
     ...history,
   ];

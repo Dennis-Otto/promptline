@@ -17,6 +17,7 @@ describe("the checks of the settings", () => {
   it("take each value of the right kind, lengths and ports also as text", () => {
     const { settings, refused } = check({
       theme: "light",
+      language: "de",
       gridShown: false,
       gridSpacing: "0.5",
       snapping: false,
@@ -30,6 +31,7 @@ describe("the checks of the settings", () => {
     assert.deepEqual(refused, []);
     assert.deepEqual(settings, {
       theme: "light",
+      language: "de",
       gridShown: false,
       gridSpacing: "0.5",
       snapping: false,
@@ -47,6 +49,7 @@ describe("the checks of the settings", () => {
   it("refuse a value that doesn't fit, say what it takes, and keep the rest", () => {
     const { settings, refused } = check({
       theme: "blue",
+      language: "fr",
       gridShown: "yes",
       gridSpacing: "3",
       nudge: 0,
@@ -59,15 +62,16 @@ describe("the checks of the settings", () => {
     });
     assert.deepEqual(settings, DEFAULT_SETTINGS);
     assert.deepEqual(refused, [
-      "theme takes system, light or dark.",
-      "gridShown takes on or off.",
-      "gridSpacing takes auto, or 0.1, 0.5, 1, 2, 5 or 10 mm.",
-      "nudge takes a length from 0.01 to 1000 mm.",
-      "bigNudge takes a length from 0.01 to 1000 mm.",
-      "copyOffset takes a length from 0 to 1000 mm.",
-      "claudeCommand takes a command without quotes, such as claude.",
-      "mcpPort takes a port from 1024 to 65535.",
-      "checkForUpdates takes on or off.",
+      "theme",
+      "language",
+      "gridShown",
+      "gridSpacing",
+      "nudge",
+      "bigNudge",
+      "copyOffset",
+      "claudeCommand",
+      "mcpPort",
+      "checkForUpdates",
     ]);
     for (const command of ["", "   ", "a\nb", "x".repeat(501), 7]) {
       assert.equal(check({ claudeCommand: command }).refused.length, 1);

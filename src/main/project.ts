@@ -13,6 +13,7 @@ import {
 } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import { createDocument, type Document } from "../shared/document/model.ts";
+import { type Text, textOf } from "../shared/i18n.ts";
 
 /** What the user answers when changes would be lost. */
 export type Unsaved = "save" | "discard" | "cancel";
@@ -39,6 +40,7 @@ export class Project {
   readonly #dialogs: Dialogs;
   readonly #app: string;
   readonly #changed: (document: Document) => void;
+  readonly #text: Text;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -49,11 +51,13 @@ export class Project {
     dialogs: Dialogs,
     app: string,
     changed: (document: Document) => void,
+    text: Text = textOf("en"),
   ) {
     this.#history = history;
     this.#dialogs = dialogs;
     this.#app = app;
     this.#changed = changed;
+    this.#text = text;
     this.#saved = history.revision;
   }
 
@@ -61,7 +65,7 @@ export class Project {
   get name(): string {
     return this.#file
       ? path.basename(this.#file).replace(new RegExp(`\\.${EXTENSION}$`), "")
-      : "Untitled";
+      : this.#text("window.untitled");
   }
 
   get file(): string | null {
@@ -75,7 +79,9 @@ export class Project {
 
   /** The title of the window: the name, and whether it has changes, as macOS says it. */
   get title(): string {
-    return this.dirty ? `${this.name} — Edited` : this.name;
+    return this.dirty
+      ? this.#text("window.edited", { name: this.name })
+      : this.name;
   }
 
   /** Runs a command of the menu File; false when it didn't happen. */
@@ -114,7 +120,7 @@ export class Project {
       await writeFile(file, packProject(this.#history.document, this.#app));
     } catch (error) {
       await this.#dialogs.failed(
-        `${path.basename(file)} couldn't be saved.`,
+        this.#text("file.notSaved", { file: path.basename(file) }),
         (error as Error).message,
       );
       return false;
@@ -139,7 +145,7 @@ export class Project {
       document = unpackProject(new Uint8Array(await readFile(file)));
     } catch (error) {
       await this.#dialogs.failed(
-        `${path.basename(file)} couldn't be opened.`,
+        this.#text("file.notOpened", { file: path.basename(file) }),
         (error as Error).message,
       );
       return false;

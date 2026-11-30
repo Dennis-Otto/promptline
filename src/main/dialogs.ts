@@ -5,9 +5,9 @@
  */
 import type * as Electron from "electron";
 import { EXTENSION } from "../shared/document/file.ts";
+import { type Text, textOf } from "../shared/i18n.ts";
 import type { Dialogs, Unsaved } from "./project.ts";
 
-const FILTERS = [{ name: "Promptline project", extensions: [EXTENSION] }];
 const ANSWERS: readonly Unsaved[] = ["save", "discard", "cancel"];
 
 /** A dialog of Electron, which takes the window first where there is one. */
@@ -19,7 +19,10 @@ export function electronDialogs(
     "showSaveDialog" | "showOpenDialog" | "showMessageBox"
   >,
   owner: () => Electron.BrowserWindow | null,
+  text: Text = textOf("en"),
 ): Dialogs {
+  // The kind of file in the language of the moment, as the settings may change it.
+  const filters = () => [{ name: text("file.kind"), extensions: [EXTENSION] }];
   const show = <R>(call: Show<R>, options: object): Promise<R> => {
     const window = owner();
     return window ? call(window, options) : call(options);
@@ -29,23 +32,27 @@ export function electronDialogs(
     save: async (suggested) => {
       const result = await show(
         dialog.showSaveDialog as Show<Electron.SaveDialogReturnValue>,
-        { defaultPath: suggested, filters: FILTERS },
+        { defaultPath: suggested, filters: filters() },
       );
       return result.canceled || !result.filePath ? null : result.filePath;
     },
     open: async () => {
       const result = await show(
         dialog.showOpenDialog as Show<Electron.OpenDialogReturnValue>,
-        { filters: FILTERS, properties: ["openFile"] },
+        { filters: filters(), properties: ["openFile"] },
       );
       return result.canceled ? null : (result.filePaths[0] ?? null);
     },
     unsaved: async (name) => {
       const { response } = await show(message, {
         type: "warning",
-        message: `Do you want to save the changes to ${name}?`,
-        detail: "Your changes are lost if you don't save them.",
-        buttons: ["Save", "Don't Save", "Cancel"],
+        message: text("file.unsaved", { name }),
+        detail: text("file.lost"),
+        buttons: [
+          text("file.saveButton"),
+          text("file.dontSave"),
+          text("file.cancel"),
+        ],
         defaultId: 0,
         cancelId: 2,
         noLink: true,
