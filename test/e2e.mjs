@@ -312,6 +312,66 @@ async function steps(page, app) {
     "The picker of colours stayed open after the choice.",
   );
 
+  // A linear gradient starts from the red fill; a click on its bar adds a colour, a
+  // drag moves it, and the angle turns it. Undo takes the four steps back.
+  const markers = () => page.$$eval(".gradient-bar .stop", (all) => all.length);
+  await page.click('#panel-inspector [data-act="gradient:linear"]');
+  await page.waitForSelector(".gradient-bar");
+  expect((await markers()) === 2, "A new gradient doesn't have two colours.");
+  const bar = await page.locator(".gradient-bar").boundingBox();
+  await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await page.waitForFunction(
+    () => document.querySelectorAll(".gradient-bar .stop").length === 3,
+    null,
+    { timeout: 5_000 },
+  );
+  const middle = await page
+    .locator('.gradient-bar .stop[data-stop="1"]')
+    .boundingBox();
+  await page.mouse.move(
+    middle.x + middle.width / 2,
+    middle.y + middle.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    bar.x + bar.width * 0.25,
+    middle.y + middle.height / 2,
+    {
+      steps: 4,
+    },
+  );
+  await page.mouse.up();
+  await page.waitForFunction(
+    () => {
+      const offset = Number(
+        document.querySelector('.gradient-bar .stop[data-stop="1"]')?.dataset
+          .offset,
+      );
+      return offset > 0.2 && offset < 0.3;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  await page.fill('input[name="gradientAngle"]', "45");
+  await page.press('input[name="gradientAngle"]', "Enter");
+  await page.waitForFunction(
+    () => document.querySelector('input[name="gradientAngle"]')?.value === "45",
+    null,
+    { timeout: 5_000 },
+  );
+  for (let step = 0; step < 4; step += 1) {
+    await page.evaluate(() => window.app.undo());
+  }
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-act="gradient:none"]')
+        ?.getAttribute("aria-pressed") === "true" &&
+      document.querySelector('input[name="fill"]')?.value === "#e03131",
+    null,
+    { timeout: 5_000 },
+  );
+
   // The handle at the bottom left corner of the frame scales the rectangle from its
   // top right corner: dragged 30 pixels down, it is twice as high. The angle typed
   // into the inspector turns it. Undo takes both back.

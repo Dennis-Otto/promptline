@@ -5,6 +5,7 @@
  * colour on a layer of its own. Text waits for the text tool, which turns it into
  * paths; until then the export leaves it out and says so.
  */
+import { gradientGeometry, sortedStops } from "./gradient.ts";
 import type { Document, DrawObject, Matrix, Process, Style } from "./model.ts";
 
 /** The SVG, and the names of the objects that it had to leave out. */
@@ -41,20 +42,46 @@ function transformOf(matrix: Matrix): string {
   return ` transform="matrix(${matrix.map(svgNumber).join(" ")})"`;
 }
 
-function paintOf(style: Style): string {
+function paintOf(style: Style, gradientId: string | null): string {
   const stroke = style.stroke
     ? ` stroke="${style.stroke}" stroke-width="${svgNumber(style.strokeWidth)}"`
     : ' stroke="none"';
-  return ` fill="${style.fill ?? "none"}"${stroke}`;
+  const fill = gradientId ? `url(#${gradientId})` : (style.fill ?? "none");
+  return ` fill="${fill}"${stroke}`;
+}
+
+/**
+ * The gradient of an object as an element of <defs>, in the object's own
+ * coordinates as the canvas draws it; null for an object without one.
+ */
+function gradientElement(object: DrawObject, id: string): string | null {
+  const gradient = object.style.gradient;
+  const geometry = gradient ? gradientGeometry(object, gradient) : null;
+  if (!(gradient && geometry)) {
+    return null;
+  }
+  const stops = sortedStops(gradient)
+    .map(
+      (stop) =>
+        `<stop offset="${svgNumber(stop.offset)}" stop-color="${stop.color}"/>`,
+    )
+    .join("");
+  return geometry.kind === "linear"
+    ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${svgNumber(geometry.start[0])}" y1="${svgNumber(geometry.start[1])}" x2="${svgNumber(geometry.end[0])}" y2="${svgNumber(geometry.end[1])}">${stops}</linearGradient>`
+    : `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${svgNumber(geometry.centre[0])}" cy="${svgNumber(geometry.centre[1])}" r="${svgNumber(geometry.radius)}">${stops}</radialGradient>`;
 }
 
 /** The element of an object, or null for one that SVG of now can't hold. */
-function elementOf(object: DrawObject, layerProcess: Process): string | null {
+function elementOf(
+  object: DrawObject,
+  layerProcess: Process,
+  gradientId: string | null = null,
+): string | null {
   const own =
     object.process !== null && object.process !== layerProcess
       ? ` data-process="${object.process}"`
       : "";
-  const common = ` id="${escapeXml(object.id)}" data-name="${escapeXml(object.name)}"${own}${transformOf(object.transform)}${paintOf(object.style)}`;
+  const common = ` id="${escapeXml(object.id)}" data-name="${escapeXml(object.name)}"${own}${transformOf(object.transform)}${paintOf(object.style, gradientId)}`;
   switch (object.kind) {
     case "rect": {
       const radius =
@@ -76,12 +103,22 @@ function elementOf(object: DrawObject, layerProcess: Process): string | null {
 export function documentSvg(document: Document): SvgExport {
   const { width, height } = document.artboard;
   const skipped: string[] = [];
+  const gradients: string[] = [];
   const layers = document.layers
     .filter((layer) => layer.visible)
     .map((layer) => {
       const elements = layer.objects.flatMap((id) => {
         const object = document.objects[id] as DrawObject;
-        const element = elementOf(object, layer.process);
+        const gradientId = `gradient-${gradients.length + 1}`;
+        const gradient = gradientElement(object, gradientId);
+        if (gradient) {
+          gradients.push(`    ${gradient}`);
+        }
+        const element = elementOf(
+          object,
+          layer.process,
+          gradient ? gradientId : null,
+        );
         if (element === null) {
           skipped.push(object.name);
           return [];
@@ -97,6 +134,7 @@ export function documentSvg(document: Document): SvgExport {
   const svg = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNumber(width)}mm" height="${svgNumber(height)}mm" viewBox="0 0 ${svgNumber(width)} ${svgNumber(height)}">`,
+    ...(gradients.length > 0 ? ["  <defs>", ...gradients, "  </defs>"] : []),
     ...layers,
     "</svg>",
     "",

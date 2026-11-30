@@ -5,6 +5,8 @@
  * operations.ts makes a new one.
  */
 
+import { type Gradient, gradientProblem } from "./gradient.ts";
+
 /** The version of the format of a document, which the project file names. */
 export const FORMAT_VERSION = 1;
 
@@ -38,9 +40,12 @@ export type Process = (typeof PROCESSES)[number];
 
 /** How an object is painted; colours as #rrggbb, the width of the stroke in mm. */
 export interface Style {
+  /** The colour of the fill; with a gradient, the colour of its first stop. */
   readonly fill: string | null;
   readonly stroke: string | null;
   readonly strokeWidth: number;
+  /** A gradient that fills the shape instead of its colour. */
+  readonly gradient?: Gradient | null;
 }
 
 interface Common {
@@ -218,6 +223,14 @@ export function checkArtboard(artboard: Artboard): void {
 }
 
 function checkStyle(style: Style, what: string): void {
+  if (style.gradient !== undefined && style.gradient !== null) {
+    const problem = gradientProblem(style.gradient);
+    if (problem) {
+      throw new DocumentError(
+        `The gradient of ${what} is no gradient: ${problem}.`,
+      );
+    }
+  }
   for (const [key, value] of [
     ["fill", style.fill],
     ["stroke", style.stroke],

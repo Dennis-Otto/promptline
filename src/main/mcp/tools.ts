@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { checkDocument } from "../../shared/document/check.ts";
+import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
   DEFAULT_STYLE,
@@ -106,11 +107,47 @@ function targetLayer(document: Document, id: string | undefined): string {
   return open.id;
 }
 
+const gradient = z
+  .object({
+    kind: z.enum(["linear", "radial"]),
+    angle: z
+      .number()
+      .optional()
+      .describe(
+        "The direction of a linear gradient in degrees: 0 left to right, 90 top to bottom, 45 from the top left to the bottom right",
+      ),
+    stops: z
+      .array(
+        z.object({
+          offset: z
+            .number()
+            .min(0)
+            .max(1)
+            .describe("0 at the start, 1 at the end"),
+          color: z.string().regex(/^#[0-9a-f]{6}$/),
+        }),
+      )
+      .min(2)
+      .max(16),
+  })
+  .nullable()
+  .describe(
+    "A gradient that fills the shape instead of its fill colour, over its box: linear at an angle, or radial from its middle, through 2 to 16 colour stops; null takes it away",
+  );
+
 const shapeStyle = {
   fill: color.optional(),
   stroke: color.optional(),
   strokeWidth: mm("The width of the stroke").nonnegative().optional(),
+  gradient: gradient.optional(),
 };
+
+/** A gradient as the tools take it, with the angle that a radial one doesn't need. */
+function gradientOf(
+  value: z.infer<typeof gradient> | undefined,
+): Gradient | null | undefined {
+  return value ? { ...value, angle: value.angle ?? 0 } : value;
+}
 
 export const TOOLS: readonly Tool[] = [
   tool({
@@ -182,10 +219,17 @@ export const TOOLS: readonly Tool[] = [
         name: args.name ?? id,
         transform: [1, 0, 0, 1, args.x, args.y] as const,
         style: {
-          fill: args.fill === undefined ? DEFAULT_STYLE.fill : args.fill,
+          fill: args.gradient
+            ? (args.gradient.stops[0]?.color as string)
+            : args.fill === undefined
+              ? DEFAULT_STYLE.fill
+              : args.fill,
           stroke:
             args.stroke === undefined ? DEFAULT_STYLE.stroke : args.stroke,
           strokeWidth: args.strokeWidth ?? DEFAULT_STYLE.strokeWidth,
+          ...(args.gradient
+            ? { gradient: gradientOf(args.gradient) as Gradient }
+            : {}),
         },
         process: null,
       };
@@ -232,7 +276,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the path, the style, the name or the process of an object. A process of null takes that of its layer.",
+      "Changes the position (x, y of its transform), the size, the path, the style (fill, stroke, gradient), the name or the process of an object. A process of null takes that of its layer.",
     input: {
       id: z.string(),
       x: mm("The horizontal position").optional(),
@@ -250,7 +294,10 @@ export const TOOLS: readonly Tool[] = [
       ...shapeStyle,
     },
     readOnly: false,
-    run: (workspace, { id, x, y, fill, stroke, strokeWidth, ...rest }) => {
+    run: (
+      workspace,
+      { id, x, y, fill, stroke, strokeWidth, gradient: shade, ...rest },
+    ) => {
       const object = workspace.history.document.objects[id];
       if (!object) {
         throw new DocumentError(`The document has no object ${id}.`);
@@ -265,12 +312,25 @@ export const TOOLS: readonly Tool[] = [
       if (
         fill !== undefined ||
         stroke !== undefined ||
-        strokeWidth !== undefined
+        strokeWidth !== undefined ||
+        shade !== undefined
       ) {
+        // A fill colour takes the place of a gradient, unless the call gives one.
+        const next =
+          shade === undefined
+            ? fill === undefined
+              ? object.style.gradient
+              : null
+            : gradientOf(shade);
         patch.style = {
-          fill: fill === undefined ? object.style.fill : fill,
+          fill: next
+            ? (next.stops[0]?.color as string)
+            : fill === undefined
+              ? object.style.fill
+              : fill,
           stroke: stroke === undefined ? object.style.stroke : stroke,
           strokeWidth: strokeWidth ?? object.style.strokeWidth,
+          ...(next === undefined ? {} : { gradient: next }),
         };
       }
       step(workspace, `Change ${object.name}`, [
