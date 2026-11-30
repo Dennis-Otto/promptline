@@ -66,3 +66,6 @@ jobs:
           name: ${{ github.event.repository.name }}.spdx.json
           path: ${{ runner.temp }}/${{ github.event.repository.name }}.spdx.json
           if-no-files-found: error
+# Changed once so that GitHub registers this workflow, which it didn't know
+# (Dennis-Otto/repo-blueprint#652); python3 .github/blueprint.py workflows
+# register takes these lines out again.
