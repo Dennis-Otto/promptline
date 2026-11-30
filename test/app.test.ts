@@ -186,13 +186,14 @@ describe("startApp", () => {
     assert.equal(missing.status, 404);
   });
 
-  it("answers the greeting of the page", async () => {
+  it("gives the page the document of its history", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux");
     await fake.becomeReady();
-    const greet = fake.handlers.get("greet");
-    assert.equal(greet?.(...([{}, " Ada "] as never[])), "Hello, Ada!");
-    assert.equal(greet?.(...([{}, 42] as never[])), "Hello!");
+    const document = fake.handlers.get("document")?.() as {
+      layers: unknown[];
+    };
+    assert.equal(document.layers.length, 2);
   });
 
   it("quits with its last window except on macOS, and reopens one there", async () => {

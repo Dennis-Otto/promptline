@@ -5,5 +5,6 @@ const { contextBridge, ipcRenderer } =
     require("electron") as typeof import("electron");
 
 contextBridge.exposeInMainWorld("app", {
-    greet: (name: string): Promise<string> => ipcRenderer.invoke("greet", name),
+    // The document as the main process has it, which the page draws.
+    document: (): Promise<unknown> => ipcRenderer.invoke("document"),
 });

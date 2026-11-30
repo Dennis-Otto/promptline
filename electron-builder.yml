@@ -12,6 +12,8 @@ directories:
 files:
   - dist/**
   - package.json
+  # The page bundles CanvasKit into dist/renderer/, so its package stays out.
+  - "!node_modules/canvaskit-wasm/**"
 win:
   target: nsis
 nsis:

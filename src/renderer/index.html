@@ -2,17 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <!-- Only the files of the app itself: no inline script, no other host. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+    <!-- Only the files of the app itself: no inline script, no other host; the
+         WebAssembly of CanvasKit needs 'wasm-unsafe-eval', which allows no eval of text. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:">
     <title>Promptline</title>
+    <link rel="stylesheet" href="./style.css">
     <script type="module" src="./index.js"></script>
   </head>
   <body>
-    <h1>Promptline</h1>
-    <form id="greet">
-      <label>Name <input id="name" autocomplete="off"></label>
-      <button type="submit">Greet</button>
-    </form>
-    <output id="greeting" for="name"></output>
+    <main id="workspace">
+      <canvas id="canvas" aria-label="The canvas of the document"></canvas>
+    </main>
+    <aside id="chat" aria-label="Chat">
+      <h2>Chat</h2>
+      <p>The chat with Claude Code or Codex comes with the agent bridge of the milestone <em>Core and chat</em>.</p>
+    </aside>
   </body>
 </html>

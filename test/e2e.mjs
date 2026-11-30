@@ -1,22 +1,29 @@
-// The end-to-end test of the app, which scripts/e2e-app.mjs runs once the app has
+// The end-to-end test of Promptline, which scripts/e2e-app.mjs runs once the app has
 // opened its window and its page reaches nothing of Node: in the step App of
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
-// page of the first window and the app of Playwright; replace it with the test of the
-// real app.
+// page of the first window and the app of Playwright.
 
-/** Greets through the window, and checks that the page reaches only window.app.greet. */
+/** The canvas draws the welcome document with CanvasKit, and the page reaches only window.app.document. */
 export default async function test(page) {
-  await page.fill("#name", "Ada");
-  await page.click("button[type=submit]");
   await page.waitForFunction(
-    () => document.querySelector("#greeting")?.textContent === "Hello, Ada!",
+    () => document.querySelector("#canvas")?.dataset.objects !== undefined,
     null,
-    { timeout: 15_000 },
+    {
+      timeout: 20_000,
+    },
   );
-  const calls = await page.evaluate(() => Object.keys(globalThis.app ?? {}));
-  if (calls.join() !== "greet") {
+  const drawn = await page.evaluate(() => ({
+    ...document.querySelector("#canvas").dataset,
+  }));
+  if (drawn.objects !== "3" || drawn.skipped !== "1") {
     throw new Error(
-      `The page reaches more than window.app.greet: ${calls.join(", ")}`,
+      `The canvas drew ${JSON.stringify(drawn)}, not the 3 shapes and 1 text of the welcome document.`,
+    );
+  }
+  const calls = await page.evaluate(() => Object.keys(globalThis.app ?? {}));
+  if (calls.join() !== "document") {
+    throw new Error(
+      `The page reaches more than window.app.document: ${calls.join(", ")}`,
     );
   }
 }
