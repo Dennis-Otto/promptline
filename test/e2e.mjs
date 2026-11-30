@@ -439,6 +439,29 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // The check in the status bar counts one warning, the text that the export can't
+  // take yet; its list names it, and a click on it selects the text.
+  expect(
+    (await page.getAttribute("#check", "class")) === "warning" &&
+      (await page.textContent("#check .count")) === "1",
+    `The check shows "${await page.getAttribute("#check", "class")}" with "${await page.textContent("#check .count")}".`,
+  );
+  await page.click("#check");
+  await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
+  const finding = await page.textContent("#check-list .finding");
+  expect(
+    finding.includes("1 text(s) stay out of the export"),
+    `The check lists "${finding}".`,
+  );
+  await page.click("#check-list .finding");
+  expect(
+    (await page.isHidden("#check-list")) &&
+      (await page.evaluate(
+        () => document.querySelector("#canvas").dataset.selected,
+      )) === "title",
+    "A click on the finding didn't select the text.",
+  );
+
   // Without a selection the inspector shows the artboard: a width typed with a comma
   // sets it, a preset takes its turn, and undo takes each step back.
   await page.click("#canvas");

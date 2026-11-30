@@ -1201,3 +1201,77 @@ body.thinking .working {
   background: var(--fill);
   font-size: 12px;
 }
+
+/* The check for the machine: its button in the colour of the worst finding, and the
+   list above the status bar. */
+#statusbar #check {
+  display: inline-flex;
+  gap: 4px;
+  width: auto;
+  min-width: 26px;
+  padding: 0 6px;
+}
+
+#statusbar #check.ok {
+  color: #2f9e44;
+}
+
+#statusbar #check.info {
+  color: var(--text-secondary);
+}
+
+#statusbar #check.warning {
+  color: #e8590c;
+}
+
+#statusbar #check.error {
+  color: #e03131;
+}
+
+#check-list {
+  position: fixed;
+  left: calc(var(--ruler) + var(--gap));
+  bottom: calc(var(--gap) + 40px);
+  width: min(420px, calc(100vw - 48px));
+  max-height: 50vh;
+  overflow: auto;
+  padding: 8px;
+  z-index: 20;
+}
+
+#check-list .ready {
+  margin: 4px 6px;
+  color: #2f9e44;
+}
+
+#check-list .findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#check-list .finding {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  line-height: 1.35;
+}
+
+#check-list .mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+#check-list .error .mark {
+  background: #e03131;
+}
+
+#check-list .warning .mark {
+  background: #e8590c;
+}

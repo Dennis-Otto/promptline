@@ -136,6 +136,19 @@ const EN = {
   "menu.back": "Send to Back",
   "menu.flipHorizontal": "Flip Horizontally",
   "menu.flipVertical": "Flip Vertically",
+  "check.title": "Check for the machine",
+  "check.ok": "Ready for xTool Studio: nothing to fix.",
+  "check.outside": "{count} object(s) reach beyond the artboard.",
+  "check.open-cut":
+    "{count} open path(s) to cut: the laser can't cut them out.",
+  "check.duplicate":
+    "{count} objects lie on each other: the laser would cut there twice.",
+  "check.tiny": "{count} part(s) to cut are smaller than 0.5 mm.",
+  "check.text":
+    "{count} text(s) stay out of the export until the text tool comes.",
+  "check.no-process": "The layer {layer} has no process for {count} object(s).",
+  "check.hidden":
+    "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
   "menu.union": "Unite",
   "menu.subtract": "Subtract",
   "menu.intersect": "Intersect",
@@ -346,6 +359,20 @@ const DE: Record<MessageKey, string> = {
   "menu.back": "In den Hintergrund",
   "menu.flipHorizontal": "Horizontal spiegeln",
   "menu.flipVertical": "Vertikal spiegeln",
+  "check.title": "Für die Maschine prüfen",
+  "check.ok": "Bereit für xTool Studio: nichts zu beheben.",
+  "check.outside": "{count} Objekt(e) ragen über die Arbeitsfläche hinaus.",
+  "check.open-cut":
+    "{count} offene(r) Pfad(e) zum Schneiden: Der Laser schneidet sie nicht aus.",
+  "check.duplicate":
+    "{count} Objekte liegen aufeinander: Der Laser schneidet dort doppelt.",
+  "check.tiny": "{count} Teil(e) zum Schneiden sind kleiner als 0,5 mm.",
+  "check.text":
+    "{count} Text(e) fehlen im Export, bis das Text-Werkzeug kommt.",
+  "check.no-process":
+    "Die Ebene „{layer}“ hat für {count} Objekt(e) keinen Prozess.",
+  "check.hidden":
+    "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
   "menu.union": "Vereinen",
   "menu.subtract": "Subtrahieren",
   "menu.intersect": "Schnittmenge",

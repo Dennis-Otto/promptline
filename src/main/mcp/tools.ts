@@ -5,6 +5,7 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 import { z } from "zod";
+import { checkDocument } from "../../shared/document/check.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
   DEFAULT_STYLE,
@@ -130,6 +131,17 @@ export const TOOLS: readonly Tool[] = [
         ? { ...summary(document), objects: document.objects }
         : summary(document);
     },
+  }),
+  tool({
+    name: "check_document",
+    title: "Check the design for the machine",
+    description:
+      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => ({
+      findings: checkDocument(workspace.history.document),
+    }),
   }),
   tool({
     name: "export_svg",
