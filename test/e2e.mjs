@@ -402,6 +402,43 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // Still everything selected: Unite makes one path of the shapes, the text aside;
+  // a contour outside adds one around each. CanvasKit computes both; undo takes them back.
+  await page.click('#panel-inspector [data-act="boolean:union"]');
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.objects === "1",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+a`);
+  await page.fill('input[name="offset"]', "3");
+  await page.press('input[name="offset"]', "Tab");
+  await page.click('#panel-inspector [data-act="contour:out"]');
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.objects ===
+      String(2 * Number(n)),
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+  expect(
+    (await page.inputValue('input[name="offset"]')) === "3",
+    "The field of the contour forgot its distance.",
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+
   // Without a selection the inspector shows the artboard: a width typed with a comma
   // sets it, a preset takes its turn, and undo takes each step back.
   await page.click("#canvas");
