@@ -19,6 +19,8 @@ export const MENU_COMMANDS = [
   "forward",
   "backward",
   "back",
+  "flip-horizontal",
+  "flip-vertical",
   "zoom-fit",
   "grid",
   "snap",
@@ -99,6 +101,9 @@ export function contextMenu(
         label: text("menu.back"),
         accelerator: "Shift+CmdOrCtrl+[",
       },
+      SEPARATOR,
+      { id: "flip-horizontal", label: text("menu.flipHorizontal") },
+      { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
       ...history,
     ];

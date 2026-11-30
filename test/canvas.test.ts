@@ -11,6 +11,7 @@ import {
   HANDLE_END,
   LIGHT,
   pathBounds,
+  ROTATE_GAP,
 } from "../src/renderer/canvas/draw.ts";
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
@@ -368,24 +369,38 @@ describe("the selection on the canvas", () => {
     assert.equal(pathBounds(fakeKit(false).kit, "x"), null);
   });
 
-  it("outlines each box in the accent colour, in pixels, with a square at each corner", () => {
+  it("outlines each box, and frames them all with eight squares and a circle that turns them", () => {
     const fake = fakeKit();
-    drawSelection(
-      fake.kit,
-      fake.canvas,
-      [{ x: 10, y: 20, width: 30, height: 5 }],
-      { scale: 2, offsetX: 1, offsetY: 3 },
-      "#0a84ff",
-      2,
-    );
+    const view = { scale: 2, offsetX: 1, offsetY: 3 };
+    const box = { x: 10, y: 20, width: 30, height: 5 };
+    drawSelection(fake.kit, fake.canvas, [box], view, "#0a84ff", 2, box);
+    // One object: only the frame, its stem, its circle and its eight squares.
     assert.equal(fake.calls[0], "rect [21,43,60,10] stroke:#0a84ff:2");
-    assert.equal(fake.calls.length, 1 + 4 * 2);
+    assert.equal(
+      fake.calls[1],
+      `line 51 43 51 ${43 - ROTATE_GAP * 2} stroke:#0a84ff:2`,
+    );
+    assert.equal(fake.calls.length, 2 + 2 + 8 * 2);
     assert.ok(
       fake.calls.includes(
         `rect [${21 - HANDLE},${43 - HANDLE},${2 * HANDLE},${2 * HANDLE}] fill:#ffffff:0`,
       ),
     );
     assert.equal(fake.deleted(), 2);
+    // Several objects: an outline each, then the frame.
+    const two = fakeKit();
+    const other = { x: 50, y: 20, width: 10, height: 10 };
+    drawSelection(two.kit, two.canvas, [box, other], view, "#0a84ff", 1, {
+      x: 10,
+      y: 20,
+      width: 50,
+      height: 10,
+    });
+    assert.equal(two.calls.length, 2 + 1 + 1 + 2 + 8 * 2);
+    // Without a frame, as with another tool than the selection: outlines only.
+    const bare = fakeKit();
+    drawSelection(bare.kit, bare.canvas, [box], view, "#0a84ff");
+    assert.deepEqual(bare.calls, ["rect [21,43,60,10] stroke:#0a84ff:1"]);
     const none = fakeKit();
     drawSelection(
       none.kit,

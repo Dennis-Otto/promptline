@@ -49,6 +49,7 @@ describe("the inspector", () => {
       width: "260",
       height: "160",
       cornerRadius: "8",
+      rotation: "0",
       fill: "",
       stroke: "#d6336c",
       strokeWidth: "0.1",
@@ -61,6 +62,7 @@ describe("the inspector", () => {
       y: "60",
       width: "80",
       height: "80",
+      rotation: "0",
       fill: "#f59f00",
       stroke: "#000000",
       strokeWidth: "0.5",
@@ -68,6 +70,9 @@ describe("the inspector", () => {
     assert.deepEqual(Object.keys(values(["star"])), [
       "x",
       "y",
+      "width",
+      "height",
+      "rotation",
       "fill",
       "stroke",
       "strokeWidth",
@@ -83,7 +88,12 @@ describe("the inspector", () => {
     const inspection = inspect(welcome, ["frame", "circle", "gone"], bounds);
     assert.equal(inspection?.title, "2 objects");
     assert.equal(inspection?.detail, "260 × 160 mm");
-    assert.deepEqual(values(["frame", "circle"]), { x: "20", y: "20" });
+    assert.deepEqual(values(["frame", "circle"]), {
+      x: "20",
+      y: "20",
+      width: "260",
+      height: "160",
+    });
     assert.equal(inspect(welcome, ["title", "title"], bounds)?.detail, "");
     assert.equal(inspect(welcome, ["gone"], bounds).title, "Artboard");
   });
@@ -203,7 +213,9 @@ describe("a value typed into the inspector", () => {
       ["circle", "width", "80"],
       ["circle", "height", "80"],
       ["circle", "cornerRadius", "3"],
-      ["star", "width", "3"],
+      ["star", "width", "100"],
+      ["title", "width", "5"],
+      ["frame", "rotation", "360"],
       ["frame", "stroke", "#D6336C"],
       ["frame", "fill", ""],
       ["frame", "strokeWidth", "0.1"],
@@ -353,5 +365,62 @@ describe("a value typed into the inspector", () => {
     const empty = createDocument();
     assert.equal(fitEdit(empty, bounds), null);
     assert.equal(actionEdit(welcome, "fit", bounds)?.label, edit.label);
+  });
+
+  it("scales a path or several objects by the size of their box", () => {
+    const scaled: string[] = [];
+    const transformPath = (d: string, matrix: readonly number[]) => {
+      scaled.push(matrix.join(","));
+      return `${d} Z`;
+    };
+    // The star's box is 100 × 90 at 40, 50: 200 wide from its left edge.
+    const wide = fieldEdit(
+      welcome,
+      ["star"],
+      "width",
+      "200",
+      bounds,
+      "en",
+      transformPath,
+    );
+    assert.equal((wide as Edit).label, "Scale Star");
+    assert.deepEqual(scaled, ["2,0,0,1,0,0"]);
+    assert.equal(after(wide).objects.star?.transform[4], 40);
+    // Without CanvasKit, the scale stays in the transform of the path.
+    const narrow = after(fieldEdit(welcome, ["star"], "width", "50", bounds));
+    assert.equal(narrow.objects.star?.transform[0], 0.5);
+    const both = after(
+      fieldEdit(welcome, ["frame", "circle"], "height", "80", bounds),
+    );
+    const frame = both.objects.frame;
+    assert.ok(frame?.kind === "rect");
+    assert.equal(frame.height, 80);
+    assert.match(
+      String(fieldEdit(welcome, ["star"], "height", "0", bounds)),
+      /more than 0 mm/,
+    );
+  });
+
+  it("turns an object to the angle typed, about the middle of its box", () => {
+    const turned = after(
+      fieldEdit(welcome, ["frame"], "rotation", "90", bounds),
+    );
+    const frame = turned.objects.frame;
+    assert.ok(frame?.kind === "rect");
+    assert.deepEqual(frame.transform, [0, 1, -1, 0, 230, -30]);
+    assert.equal(values(["frame"]).rotation, "0");
+    assert.equal(
+      inspect(turned, ["frame"], bounds).fields.find(
+        (each) => each.key === "rotation",
+      )?.value,
+      "90",
+    );
+    // 270 is the same as -90: the shorter way round.
+    const back = fieldEdit(welcome, ["frame"], "rotation", "270", bounds);
+    assert.equal((back as Edit).label, "Rotate Frame by -90°");
+    assert.match(
+      inspectorHtml(inspect(welcome, ["frame"], bounds)),
+      /<input name="rotation" value="0" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°<\/span>/,
+    );
   });
 });

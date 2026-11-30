@@ -21,6 +21,10 @@ export interface Paint {
 export interface Path {
   /** The bounds of the path, left, top, right and bottom. */
   computeTightBounds(): ArrayLike<number>;
+  /** Moves the points by a matrix of three rows, scaleX, skewX, transX first. */
+  transform(matrix: readonly number[]): Path;
+  /** The path as SVG path data. */
+  toSVGString(): string;
   delete(): void;
 }
 

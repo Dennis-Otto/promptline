@@ -257,9 +257,10 @@ async function steps(page, app) {
     /^rect-\d+$/.test(rectangle),
     `A click on the outline of the rectangle selected "${rectangle}".`,
   );
-  await page.mouse.move(x, y + 15);
+  // The drag starts on the outline away from the handles, which scale instead.
+  await page.mouse.move(x + 15, y);
   await page.mouse.down();
-  await page.mouse.move(x + 40, y + 25, { steps: 4 });
+  await page.mouse.move(x + 55, y + 10, { steps: 4 });
   await page.mouse.up();
   await page.mouse.click(x, y + 15);
   expect(
@@ -309,6 +310,50 @@ async function steps(page, app) {
   expect(
     (await page.$(".color-picker")) === null,
     "The picker of colours stayed open after the choice.",
+  );
+
+  // The handle at the bottom left corner of the frame scales the rectangle from its
+  // top right corner: dragged 30 pixels down, it is twice as high. The angle typed
+  // into the inspector turns it. Undo takes both back.
+  const field = (name) => page.inputValue(`input[name="${name}"]`);
+  const high = Number((await field("height")).replace(",", "."));
+  await page.mouse.move(x + 40, y + 40);
+  const cursor = await page.evaluate(
+    () => document.querySelector("#canvas").style.cursor,
+  );
+  expect(
+    cursor === "nesw-resize",
+    `Over the corner the cursor is "${cursor}".`,
+  );
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 70, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(
+    (before) =>
+      Math.abs(
+        Number(
+          document
+            .querySelector('input[name="height"]')
+            ?.value.replace(",", "."),
+        ) -
+          2 * before,
+      ) < 0.2,
+    high,
+    { timeout: 5_000 },
+  );
+  await page.fill('input[name="rotation"]', "45");
+  await page.press('input[name="rotation"]', "Enter");
+  await page.waitForFunction(
+    () => document.querySelector('input[name="rotation"]')?.value === "45",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelector('input[name="rotation"]')?.value === "0",
+    null,
+    { timeout: 5_000 },
   );
 
   // Without a selection the inspector shows the artboard: a width typed with a comma
