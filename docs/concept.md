@@ -18,7 +18,14 @@ First for its maintainer, who makes things with three machines of xTool:
 | O1 Omni Printer | prints in colour on many surfaces | artwork in colour, at its size in mm |
 | C1 Color Cutter | prints, scans and cuts, 304.8 mm wide | artwork with a contour to cut around it, such as stickers |
 
-The files go to [xTool Creative Space](https://www.xtool.com/pages/software), which drives the machines. Promptline makes them ready for it, and leaves the machine itself to XCS.
+Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-software-download), the successor of xTool Creative Space, as [decision 0031](decisions/0031-promptline-complements-xtool-studio.md) decides: Promptline designs and prepares, and Studio keeps the machine, the material with its power and speed, the camera and the job.
+
+| Promptline | xTool Studio |
+| --- | --- |
+| designing with the AI and by hand, tracing, generating images | driving the machine, its camera and the alignment on the material |
+| the process of each layer: cut, score, engrave, print and cut | power, speed and passes of each material |
+| the fabrication check: kerf, open paths, the working area | the preview, the focus and the start of a job |
+| the handover: SVG or DXF in mm, text as paths, a colour for each process | the import, the material, the job |
 
 ## What it does
 
@@ -38,9 +45,9 @@ Selection, moving, scaling and rotating with exact values, the pen tool for path
 ### Fabrication
 
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
-- Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*, with a material preset of power, speed and passes where the machine needs them.
+- Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*. Power, speed and passes belong to the material in xTool Studio.
 - **Device profiles** for the X1, the O1 Omni and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
-- **Export for XCS:** SVG in mm with a colour for each operation, DXF and PNG. Whether Promptline can write the project format of XCS itself, with power and speed, is an open question of the milestone *Fabrication export*.
+- **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand. Whether Promptline can write Studio's project format, `.xs`, is an open question of the milestone *Fabrication export*.
 
 ### AI features for making things
 
@@ -98,7 +105,7 @@ A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, 
 The first release, 0.1, holds all four of the first milestones, built in this order:
 
 1. **Core and chat:** the document in mm, the canvas, the tools by hand, the chat with Claude Code and Codex, the MCP server with its first tools, the project file.
-2. **Fabrication export:** operations, material presets and device profiles, the export of SVG, DXF and PNG for XCS, the fabrication check.
+2. **Fabrication export:** operations and device profiles, the handover of SVG, DXF and PNG to xTool Studio, the fabrication check.
 3. **Tracing and images:** tracing in black and white and in colour, `generate_image` with Codex.
 4. **Raster engraving:** greyscale and dithering for photos.
 
