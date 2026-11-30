@@ -1,0 +1,376 @@
+/**
+ * The tools that an agent changes a document with, as
+ * docs/decisions/0005-one-mcp-server-is-the-only-way-to-change-a-document.md decides:
+ * each call is one step of the history, with the agent as its author, and every length
+ * is in millimetres. server.ts serves them over MCP; here they are plain functions.
+ */
+import { z } from "zod";
+import type { History } from "../../shared/document/history.ts";
+import {
+  DEFAULT_STYLE,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  PROCESSES,
+} from "../../shared/document/model.ts";
+import type {
+  ObjectPatch,
+  Operation,
+} from "../../shared/document/operations.ts";
+
+/** The document that the tools work on, and who calls them. */
+export interface Workspace {
+  readonly history: History;
+  /** The name of the client of the agent, which the history keeps with each step. */
+  readonly client: string;
+  /** Called after each step, so that the window draws the document again. */
+  changed(document: Document): void;
+}
+
+export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly input: Shape;
+  /** Whether the tool only reads. */
+  readonly readOnly: boolean;
+  run(workspace: Workspace, args: z.infer<z.ZodObject<Shape>>): unknown;
+}
+
+function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
+  return definition as unknown as Tool;
+}
+
+const mm = (what: string) => z.number().describe(`${what}, in mm`);
+const color = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/)
+  .nullable()
+  .describe("A colour as #rrggbb, or null for none");
+const process = z
+  .enum(PROCESSES)
+  .describe(
+    "What the machine does: cut, score, engrave-vector, engrave-raster, print-and-cut or none",
+  );
+
+/** A short view of the document: the artboard, and each layer with its objects. */
+export function summary(document: Document) {
+  return {
+    units: document.units,
+    artboard: document.artboard,
+    layers: [...document.layers].reverse().map((layer) => ({
+      id: layer.id,
+      name: layer.name,
+      process: layer.process,
+      visible: layer.visible,
+      locked: layer.locked,
+      objects: layer.objects.map((id) => {
+        const object = document.objects[id] as DrawObject;
+        return { id, kind: object.kind, name: object.name };
+      }),
+    })),
+  };
+}
+
+/** A new id for an object of a kind, which the document doesn't have yet. */
+export function newId(document: Document, prefix: string): string {
+  let n = 1;
+  while (
+    document.objects[`${prefix}-${n}`] ||
+    document.layers.some((layer) => layer.id === `${prefix}-${n}`)
+  ) {
+    n += 1;
+  }
+  return `${prefix}-${n}`;
+}
+
+/** Commits one step of the agent, tells the window, and returns the document after it. */
+function step(
+  workspace: Workspace,
+  label: string,
+  operations: Operation[],
+): Document {
+  const document = workspace.history.commit({
+    label,
+    author: { kind: "agent", client: workspace.client },
+    operations,
+  });
+  workspace.changed(document);
+  return document;
+}
+
+/** The top layer that isn't locked, where a new object goes unless a call names one. */
+function targetLayer(document: Document, id: string | undefined): string {
+  if (id) {
+    return id;
+  }
+  const open = [...document.layers].reverse().find((layer) => !layer.locked);
+  if (!open) {
+    throw new DocumentError(
+      "Every layer is locked; name a layer, or unlock one first.",
+    );
+  }
+  return open.id;
+}
+
+const shapeStyle = {
+  fill: color.optional(),
+  stroke: color.optional(),
+  strokeWidth: mm("The width of the stroke").nonnegative().optional(),
+};
+
+export const TOOLS: readonly Tool[] = [
+  tool({
+    name: "get_document",
+    title: "Read the document",
+    description:
+      "The artboard and the layers of the open document, from the top, with the id, kind and name of each object. With detail, every property of every object, in mm.",
+    input: {
+      detail: z
+        .boolean()
+        .optional()
+        .describe("Also every property of every object"),
+    },
+    readOnly: true,
+    run: (workspace, { detail }) => {
+      const document = workspace.history.document;
+      return detail
+        ? { ...summary(document), objects: document.objects }
+        : summary(document);
+    },
+  }),
+  tool({
+    name: "add_shape",
+    title: "Add a shape",
+    description:
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y) or a path (SVG path data in mm, moved by x, y) to a layer, by default the top one that isn't locked. Returns its id.",
+    input: {
+      kind: z.enum(["rect", "ellipse", "path"]),
+      x: mm("The horizontal position"),
+      y: mm("The vertical position"),
+      width: mm("The width of a rectangle").positive().optional(),
+      height: mm("The height of a rectangle").positive().optional(),
+      cornerRadius: mm("The corner radius of a rectangle")
+        .nonnegative()
+        .optional(),
+      radiusX: mm("The horizontal radius of an ellipse").positive().optional(),
+      radiusY: mm("The vertical radius of an ellipse").positive().optional(),
+      d: z.string().optional().describe("The SVG path data of a path, in mm"),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+      ...shapeStyle,
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      const id = newId(document, args.kind);
+      const common = {
+        id,
+        name: args.name ?? id,
+        transform: [1, 0, 0, 1, args.x, args.y] as const,
+        style: {
+          fill: args.fill === undefined ? DEFAULT_STYLE.fill : args.fill,
+          stroke:
+            args.stroke === undefined ? DEFAULT_STYLE.stroke : args.stroke,
+          strokeWidth: args.strokeWidth ?? DEFAULT_STYLE.strokeWidth,
+        },
+        process: null,
+      };
+      const missing = (what: string) =>
+        new DocumentError(`A ${args.kind} needs ${what}.`);
+      let object: DrawObject;
+      if (args.kind === "rect") {
+        if (args.width === undefined || args.height === undefined) {
+          throw missing("width and height");
+        }
+        object = {
+          ...common,
+          kind: "rect",
+          width: args.width,
+          height: args.height,
+          cornerRadius: args.cornerRadius ?? 0,
+        };
+      } else if (args.kind === "ellipse") {
+        if (args.radiusX === undefined || args.radiusY === undefined) {
+          throw missing("radiusX and radiusY");
+        }
+        object = {
+          ...common,
+          kind: "ellipse",
+          radiusX: args.radiusX,
+          radiusY: args.radiusY,
+        };
+      } else {
+        if (args.d === undefined) {
+          throw missing("its path data d");
+        }
+        object = { ...common, kind: "path", d: args.d };
+      }
+      const layer = targetLayer(document, args.layer);
+      const index =
+        document.layers.find((each) => each.id === layer)?.objects.length ?? 0;
+      step(workspace, `Add ${object.name}`, [
+        { type: "add-object", object, layer, index },
+      ]);
+      return { id, layer };
+    },
+  }),
+  tool({
+    name: "update_object",
+    title: "Change an object",
+    description:
+      "Changes the position (x, y of its transform), the size, the path, the style, the name or the process of an object. A process of null takes that of its layer.",
+    input: {
+      id: z.string(),
+      x: mm("The horizontal position").optional(),
+      y: mm("The vertical position").optional(),
+      width: mm("The width of a rectangle").positive().optional(),
+      height: mm("The height of a rectangle").positive().optional(),
+      cornerRadius: mm("The corner radius of a rectangle")
+        .nonnegative()
+        .optional(),
+      radiusX: mm("The horizontal radius of an ellipse").positive().optional(),
+      radiusY: mm("The vertical radius of an ellipse").positive().optional(),
+      d: z.string().optional(),
+      name: z.string().optional(),
+      process: process.nullable().optional(),
+      ...shapeStyle,
+    },
+    readOnly: false,
+    run: (workspace, { id, x, y, fill, stroke, strokeWidth, ...rest }) => {
+      const object = workspace.history.document.objects[id];
+      if (!object) {
+        throw new DocumentError(`The document has no object ${id}.`);
+      }
+      const patch: Record<string, unknown> = Object.fromEntries(
+        Object.entries(rest).filter(([, value]) => value !== undefined),
+      );
+      if (x !== undefined || y !== undefined) {
+        const [a, b, c, d, e, f] = object.transform;
+        patch.transform = [a, b, c, d, x ?? e, y ?? f];
+      }
+      if (
+        fill !== undefined ||
+        stroke !== undefined ||
+        strokeWidth !== undefined
+      ) {
+        patch.style = {
+          fill: fill === undefined ? object.style.fill : fill,
+          stroke: stroke === undefined ? object.style.stroke : stroke,
+          strokeWidth: strokeWidth ?? object.style.strokeWidth,
+        };
+      }
+      step(workspace, `Change ${object.name}`, [
+        { type: "update-object", id, patch: patch as ObjectPatch },
+      ]);
+      return { id, changed: Object.keys(patch) };
+    },
+  }),
+  tool({
+    name: "remove_objects",
+    title: "Remove objects",
+    description:
+      "Removes the objects with the ids, as one step that undo takes back.",
+    input: { ids: z.array(z.string()).min(1) },
+    readOnly: false,
+    run: (workspace, { ids }) => {
+      step(
+        workspace,
+        `Remove ${ids.length} object(s)`,
+        ids.map((id) => ({ type: "remove-object", id })),
+      );
+      return { removed: ids };
+    },
+  }),
+  tool({
+    name: "add_layer",
+    title: "Add a layer",
+    description:
+      "Adds a layer on top, with what the machine does with its objects. Returns its id.",
+    input: { name: z.string().min(1), process },
+    readOnly: false,
+    run: (workspace, { name, process: chosen }) => {
+      const document = workspace.history.document;
+      const id = newId(document, "layer");
+      step(workspace, `Add the layer ${name}`, [
+        {
+          type: "add-layer",
+          layer: {
+            id,
+            name,
+            visible: true,
+            locked: false,
+            process: chosen,
+            objects: [],
+          },
+          index: document.layers.length,
+        },
+      ]);
+      return { id };
+    },
+  }),
+  tool({
+    name: "update_layer",
+    title: "Change a layer",
+    description:
+      "Changes the name, the process, or whether a layer shows or is locked.",
+    input: {
+      id: z.string(),
+      name: z.string().min(1).optional(),
+      process: process.optional(),
+      visible: z.boolean().optional(),
+      locked: z.boolean().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, ...rest }) => {
+      const patch = Object.fromEntries(
+        Object.entries(rest).filter(([, value]) => value !== undefined),
+      );
+      step(workspace, `Change the layer ${id}`, [
+        { type: "update-layer", id, patch },
+      ]);
+      return { id, changed: Object.keys(patch) };
+    },
+  }),
+  tool({
+    name: "set_artboard",
+    title: "Set the artboard",
+    description:
+      "Sets the size of the artboard, such as the working area of a machine.",
+    input: {
+      width: mm("The width").positive(),
+      height: mm("The height").positive(),
+    },
+    readOnly: false,
+    run: (workspace, artboard) => {
+      step(workspace, "Set the artboard", [{ type: "set-artboard", artboard }]);
+      return { artboard };
+    },
+  }),
+  tool({
+    name: "undo",
+    title: "Undo",
+    description:
+      "Takes back the newest step of the history, whoever made it. Returns its label, or null without one.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      const label = workspace.history.undo();
+      workspace.changed(workspace.history.document);
+      return { undone: label };
+    },
+  }),
+  tool({
+    name: "redo",
+    title: "Redo",
+    description:
+      "Applies the step that undo took back last. Returns its label, or null without one.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      const label = workspace.history.redo();
+      workspace.changed(workspace.history.document);
+      return { redone: label };
+    },
+  }),
+];

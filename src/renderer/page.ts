@@ -17,6 +17,8 @@ export interface Appearance {
 export interface AppApi {
   document(): Promise<Document>;
   appearance(): Promise<Appearance>;
+  /** Calls the listener with the document after each step of an agent. */
+  onDocumentChanged(listener: (document: Document) => void): void;
 }
 
 /** What draws a document onto the canvas, as index.ts sets it up with CanvasKit. */

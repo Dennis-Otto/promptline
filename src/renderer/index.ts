@@ -31,6 +31,7 @@ import {
   type AppApi,
   accentOf,
   canvasColors,
+  layerRows,
   mount,
   type Panel,
   type Tool,
@@ -138,6 +139,12 @@ function repaint(next?: View) {
 const shown = await mount(document, window.app, paint);
 (document.querySelector("#title") as HTMLElement).textContent = "Welcome";
 document.title = `Welcome — ${shown.layers.length} layers`;
+// An agent changed the document: draw it, and list its layers, again.
+window.app.onDocumentChanged((changed) => {
+  paint(changed);
+  (document.querySelector("#layers") as HTMLElement).innerHTML =
+    layerRows(changed);
+});
 
 function chooseTool(tool: Tool) {
   for (const button of document.querySelectorAll<HTMLElement>(

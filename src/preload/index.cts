@@ -9,4 +9,10 @@ contextBridge.exposeInMainWorld("app", {
     document: (): Promise<unknown> => ipcRenderer.invoke("document"),
     // The accent colour of the system and its name, for the look of the window.
     appearance: (): Promise<unknown> => ipcRenderer.invoke("appearance"),
+    // The document again after each step of an agent, which the page draws.
+    onDocumentChanged: (listener: (document: unknown) => void): void => {
+        ipcRenderer.on("document-changed", (_event, document) =>
+            listener(document),
+        );
+    },
 });

@@ -4,10 +4,13 @@ import { describe, it } from "node:test";
 import {
   accentColor,
   type ElectronApi,
+  MCP_PORT,
+  mcpClients,
   startApp,
   TITLE_BAR,
   windowChrome,
 } from "../src/main/app.ts";
+import type { McpOptions } from "../src/main/mcp/server.ts";
 
 type Listener = (...args: never[]) => unknown;
 
@@ -20,7 +23,12 @@ function fakeElectron(
   const contentsListeners = new Map<string, Listener>();
   const handlers = new Map<string, Listener>();
   const fetched: string[] = [];
-  const windows: { options: unknown; url?: string }[] = [];
+  const sent: unknown[][] = [];
+  const windows: {
+    options: unknown;
+    url?: string;
+    webContents: { send: (...args: unknown[]) => void };
+  }[] = [];
   const calls: string[] = [];
   let ready: () => void = () => {};
   let permission: Listener | undefined;
@@ -30,7 +38,10 @@ function fakeElectron(
   class BrowserWindow {
     static getAllWindows = () => windows;
     constructor(options: unknown) {
-      windows.push({ options });
+      windows.push({
+        options,
+        webContents: { send: (...args: unknown[]) => sent.push(args) },
+      });
     }
     loadURL(url: string) {
       const last = windows.at(-1);
@@ -93,7 +104,15 @@ function fakeElectron(
     },
   };
 
+  const served: McpOptions[] = [];
+  const mcp = async (options: McpOptions) => {
+    served.push(options);
+    return { url: "http://127.0.0.1:1/mcp", close: async () => {} };
+  };
   return {
+    mcp,
+    served,
+    sent,
     electron,
     calls,
     windows,
@@ -120,14 +139,14 @@ const paths = {
 describe("startApp", () => {
   it("turns on the sandbox and registers its scheme before the app is ready", () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux");
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
     assert.deepEqual(fake.calls, ["sandbox", "schemes:app"]);
     assert.equal(fake.windows.length, 0);
   });
 
   it("opens one window with the secure defaults on the start page", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux");
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
     await fake.becomeReady();
     const [window, ...others] = fake.windows;
     assert.ok(window);
@@ -148,7 +167,7 @@ describe("startApp", () => {
 
   it("denies every permission, every new window and every navigation away", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux");
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
     await fake.becomeReady();
     const answers: boolean[] = [];
     fake.permission()?.(
@@ -179,7 +198,7 @@ describe("startApp", () => {
 
   it("serves the files of its folder and nothing else", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux");
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
     await fake.becomeReady();
     const handler = fake.protocolHandler();
     const found = (await handler?.({
@@ -195,7 +214,7 @@ describe("startApp", () => {
 
   it("gives the page the document of its history", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux");
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
     await fake.becomeReady();
     const document = fake.handlers.get("document")?.() as {
       layers: unknown[];
@@ -205,12 +224,12 @@ describe("startApp", () => {
 
   it("quits with its last window except on macOS, and reopens one there", async () => {
     const linux = fakeElectron(false);
-    startApp(linux.electron, paths, "linux");
+    startApp(linux.electron, paths, "linux", undefined, linux.mcp);
     linux.appListeners.get("window-all-closed")?.();
     assert.equal(linux.calls.includes("quit"), true);
 
     const mac = fakeElectron(false);
-    startApp(mac.electron, paths, "darwin");
+    startApp(mac.electron, paths, "darwin", undefined, mac.mcp);
     await mac.becomeReady();
     mac.appListeners.get("window-all-closed")?.();
     assert.equal(mac.calls.includes("quit"), false);
@@ -223,7 +242,7 @@ describe("startApp", () => {
 
   it("looks for an update only when it is installed", async () => {
     const fake = fakeElectron(true);
-    startApp(fake.electron, paths);
+    startApp(fake.electron, paths, process.platform, undefined, fake.mcp);
     await fake.becomeReady();
     assert.equal(fake.calls.includes("update"), true);
   });
@@ -231,7 +250,7 @@ describe("startApp", () => {
   it("only warns when it finds no update, as offline", async (t) => {
     const warned = t.mock.method(console, "warn", () => {});
     const fake = fakeElectron(true, Promise.reject(new Error("offline")));
-    startApp(fake.electron, paths);
+    startApp(fake.electron, paths, process.platform, undefined, fake.mcp);
     await fake.becomeReady();
     assert.equal(warned.mock.callCount(), 1);
     assert.match(String(warned.mock.calls[0]?.arguments[1]), /offline/);
@@ -239,7 +258,7 @@ describe("startApp", () => {
 
   it("gives the page the accent colour of the system and its name", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "win32");
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp);
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("appearance")?.(), {
       accent: "#ff2d55",
@@ -274,5 +293,38 @@ describe("accentColor", () => {
       }),
       null,
     );
+  });
+});
+
+describe("the MCP server of the app", () => {
+  it("starts with the history, on its port, and makes each window draw a step of an agent", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    assert.equal(options.port, MCP_PORT);
+    assert.equal(options.clients.size, 0);
+    options.changed(options.history.document);
+    assert.deepEqual(fake.sent, [
+      ["document-changed", options.history.document],
+    ]);
+  });
+
+  it("takes another port and the token of a developer from the environment", async () => {
+    const fake = fakeElectron(false);
+    // A token of 16 characters, made here so that no scan of secrets takes it for one.
+    const token = "x".repeat(16);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {
+      PROMPTLINE_MCP_PORT: "5000",
+      PROMPTLINE_MCP_TOKEN: token,
+    });
+    await fake.becomeReady();
+    assert.equal(fake.served[0]?.port, 5000);
+    assert.deepEqual(
+      [...(fake.served[0]?.clients ?? [])],
+      [[token, "Development client"]],
+    );
+    assert.equal(mcpClients({ PROMPTLINE_MCP_TOKEN: "short" }).size, 0);
   });
 });
