@@ -19,6 +19,7 @@ import {
   Redo2,
   Scan,
   Settings as SettingsIcon,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -28,6 +29,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
+import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import {
@@ -67,6 +69,7 @@ import {
   type View,
   zoom,
 } from "./canvas/view.ts";
+import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import { showFailure } from "./failure.ts";
 import {
   actionEdit,
@@ -168,6 +171,7 @@ createIcons({
     Hand,
     Layers,
     Plus,
+    ShieldCheck,
     Magnet,
     MessageSquare,
     MousePointer2,
@@ -223,6 +227,11 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+// The check for the machine: the document it checked last, and what it found.
+const checkButton = document.querySelector("#check") as HTMLButtonElement;
+const checkList = document.querySelector("#check-list") as HTMLElement;
+let checked: Document | null = null;
+let findings: Finding[] = [];
 /** The path that the pen draws, until it ends. */
 const pen: { draft: Draft | null; dragging: boolean; hover: Point | null } = {
   draft: null,
@@ -411,6 +420,9 @@ function draw(shown: Document) {
 function paint(shown: Document) {
   current = shown;
   selection = stillThere(shown, selection);
+  if (shown !== checked) {
+    showCheck(shown);
+  }
   return draw(shown);
 }
 
@@ -1753,3 +1765,63 @@ async function combine(op: BooleanOp) {
   }
   await commit(edit);
 }
+
+// The check for the machine, in the status bar: its button counts what to fix, in the
+// colour of the worst, and opens the list, where a finding selects its objects.
+function showCheck(shown: Document) {
+  checked = shown;
+  findings = checkDocument(shown);
+  const count = countOf(findings);
+  checkButton.className = worstOf(findings);
+  (checkButton.querySelector(".count") as HTMLElement).textContent = count
+    ? String(count)
+    : "";
+  if (!checkList.hidden) {
+    checkList.innerHTML = checkListHtml(findings, shown, text);
+  }
+}
+function closeCheck() {
+  checkList.hidden = true;
+  checkButton.setAttribute("aria-expanded", "false");
+}
+checkButton.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (!checkList.hidden) {
+    closeCheck();
+    return;
+  }
+  if (current) {
+    checkList.innerHTML = checkListHtml(findings, current, text);
+  }
+  checkList.hidden = false;
+  checkButton.setAttribute("aria-expanded", "true");
+});
+checkList.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const button = (event.target as Element).closest<HTMLElement>(
+    "[data-finding]",
+  );
+  const finding = button && findings[Number(button.dataset.finding)];
+  if (!finding) {
+    return;
+  }
+  closeCheck();
+  // A finding of a layer shows the layers; one of objects selects them.
+  if (finding.layer) {
+    showPanel("layers");
+    return;
+  }
+  chooseTool("select");
+  selection = [...finding.ids];
+  repaint();
+});
+document.addEventListener("click", () => {
+  if (!checkList.hidden) {
+    closeCheck();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !checkList.hidden) {
+    closeCheck();
+  }
+});

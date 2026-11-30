@@ -41,6 +41,12 @@ describe("the tools", () => {
       { id: "frame", kind: "rect", name: "Frame" },
     ]);
     assert.ok("objects" in call("get_document", { detail: true }));
+    const checked = call("check_document") as {
+      findings: { kind: string; ids: string[] }[];
+    };
+    assert.deepEqual(checked.findings, [
+      { kind: "text", severity: "warning", ids: ["title"] },
+    ]);
     const exported = call("export_svg") as { svg: string; skipped: string[] };
     assert.match(exported.svg, /^<\?xml/);
     assert.deepEqual(exported.skipped, ["Title"]);
