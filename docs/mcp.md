@@ -36,3 +36,15 @@ claude mcp add --transport http promptline http://127.0.0.1:47321/mcp --header "
 ```
 
 `PROMPTLINE_MCP_PORT` takes another port. A client without the token gets 401, and a page of another host can't reach the server, which accepts only the names of this machine.
+
+## The chat in the window
+
+The chat on the right sends each message to the `claude` that you installed and signed in to, with your own subscription, as [decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md) decides. Promptline starts it as a process of its own for each message:
+
+- in print mode with a stream of JSON, whose steps the chat shows as they come: each call of a tool, and then the answer;
+- with the MCP server of Promptline as its only tools (`--strict-mcp-config`), under a token that the app makes at each start and that no other client knows;
+- in a folder of its own under the data of the app, so that it reads no `CLAUDE.md` of a project;
+- with the message on stdin, never on the command line;
+- with `--resume` from the second message on, so that one chat is one session of Claude Code.
+
+If `claude` is missing or not signed in, the chat says so and how to fix it. Codex follows once it can be tested.

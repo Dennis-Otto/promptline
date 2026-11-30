@@ -1,5 +1,7 @@
 // The entry of the main process, which only Electron runs: the E2E test covers it,
 // the unit tests cover startApp with fakes of Electron.
+import { spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -12,9 +14,51 @@ import {
   systemPreferences,
 } from "electron";
 import updater from "electron-updater";
+import type { AgentProcess } from "./agents/claude.ts";
 import { startApp } from "./app.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** A folder of its own for the agents, so that they read no CLAUDE.md of another project. */
+function agentFolder(): string {
+  const folder = path.join(app.getPath("userData"), "agent");
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+/**
+ * Starts `claude`. On Windows it is a .cmd that only cmd.exe runs; its arguments are
+ * flags, a path and a session id, and the prompt goes in on stdin, so no text of the
+ * user reaches the command line.
+ */
+function spawnClaude(args: readonly string[]): AgentProcess {
+  const options = { cwd: agentFolder(), stdio: "pipe" as const };
+  const child =
+    process.platform === "win32"
+      ? spawn(
+          "cmd.exe",
+          [
+            "/d",
+            "/s",
+            "/c",
+            // /s takes the outer pair of quotes away, which keeps those of each argument.
+            `"${["claude", ...args].map((arg) => `"${arg}"`).join(" ")}"`,
+          ],
+          {
+            ...options,
+            windowsVerbatimArguments: true,
+          },
+        )
+      : spawn("claude", [...args], options);
+  return child as unknown as AgentProcess;
+}
+
+/** The configuration of MCP for the agents, which only the user may read. */
+function configFile(content: string): string {
+  const file = path.join(agentFolder(), "mcp.json");
+  writeFileSync(file, content, { mode: 0o600 });
+  return file;
+}
 startApp(
   {
     app,
@@ -30,4 +74,9 @@ startApp(
     renderer: path.join(here, "..", "renderer"),
     preload: path.join(here, "..", "preload", "index.cjs"),
   },
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  { spawn: spawnClaude, configFile },
 );

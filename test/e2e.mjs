@@ -34,10 +34,12 @@ export default async function test(page) {
   );
 
   // The page reaches only the calls of window.app.
-  const calls = await page.evaluate(() => Object.keys(globalThis.app ?? {}));
+  const calls = await page.evaluate(() =>
+    Object.keys(globalThis.app ?? {}).sort(),
+  );
   expect(
-    calls.join() === "document,appearance,onDocumentChanged",
-    `The page reaches more than window.app.document, .appearance and .onDocumentChanged: ${calls.join(", ")}`,
+    calls.join() === "appearance,chat,document,onChatEvent,onDocumentChanged",
+    `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
   // The layers, from the top, and the icons of Lucide in place of their placeholders.

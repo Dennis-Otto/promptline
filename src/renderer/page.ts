@@ -19,6 +19,106 @@ export interface AppApi {
   appearance(): Promise<Appearance>;
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
+  /** Sends a message to the agent of the chat. */
+  chat(prompt: string): Promise<void>;
+  /** Calls the listener with each event of the agent. */
+  onChatEvent(listener: (event: ChatEvent) => void): void;
+}
+
+/** What the chat shows of a turn of an agent, as the main process sends it. */
+export type ChatEvent =
+  | { readonly type: "session"; readonly id: string }
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "thinking" }
+  | {
+      readonly type: "tool";
+      readonly id: string;
+      readonly name: string;
+      readonly input: unknown;
+    }
+  | {
+      readonly type: "tool-result";
+      readonly id: string;
+      readonly ok: boolean;
+      readonly text: string;
+    }
+  | { readonly type: "done"; readonly ok: boolean; readonly text: string }
+  | { readonly type: "error"; readonly message: string };
+
+/** The labels of the tools of Promptline in the chat. */
+const TOOL_LABELS: Record<string, string> = {
+  get_document: "Read the document",
+  add_shape: "Add a shape",
+  update_object: "Change an object",
+  remove_objects: "Remove objects",
+  add_layer: "Add a layer",
+  update_layer: "Change a layer",
+  set_artboard: "Set the artboard",
+  undo: "Undo",
+  redo: "Redo",
+};
+
+/** A message of the user in the chat. */
+export function userMessageHtml(prompt: string): string {
+  return `<li class="message user">${escapeHtml(prompt)}</li>`;
+}
+
+/** Bold and code within a line that escapeHtml already escaped. */
+function inlineHtml(escaped: string): string {
+  return escaped
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+const BULLET = /^\s*[-*]\s+/;
+const NUMBERED = /^\s*\d+[.)]\s+/;
+
+/**
+ * The text of an agent as HTML, with the little Markdown that the agents write:
+ * paragraphs, lists, bold and code. It escapes the text first, so that no markup of
+ * the agent reaches the page.
+ */
+export function markdownHtml(text: string): string {
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const lines = block.split("\n").map((line) => escapeHtml(line));
+      for (const [pattern, tag] of [
+        [BULLET, "ul"],
+        [NUMBERED, "ol"],
+      ] as const) {
+        if (lines.every((line) => pattern.test(line))) {
+          const items = lines.map(
+            (line) => `<li>${inlineHtml(line.replace(pattern, ""))}</li>`,
+          );
+          return `<${tag}>${items.join("")}</${tag}>`;
+        }
+      }
+      return `<p>${lines.map(inlineHtml).join("<br>")}</p>`;
+    })
+    .join("");
+}
+
+/**
+ * What the chat shows of an event, as HTML, or null for one that it shows nowhere,
+ * such as the session or the thinking, whose sign index.ts shows instead.
+ */
+export function chatEventHtml(event: ChatEvent): string | null {
+  switch (event.type) {
+    case "text":
+      return `<li class="message agent">${markdownHtml(event.text)}</li>`;
+    case "tool":
+      return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="Working"></span>${escapeHtml(TOOL_LABELS[event.name] ?? event.name)}</li>`;
+    case "error":
+      return `<li class="message failure">${escapeHtml(event.message)}</li>`;
+    case "done":
+      return event.ok
+        ? null
+        : `<li class="message failure">${escapeHtml(event.text || "The agent stopped before it was done.")}</li>`;
+    default:
+      return null;
+  }
 }
 
 /** What draws a document onto the canvas, as index.ts sets it up with CanvasKit. */

@@ -31,11 +31,13 @@ import {
   type AppApi,
   accentOf,
   canvasColors,
+  chatEventHtml,
   layerRows,
   mount,
   type Panel,
   type Tool,
   toolForKey,
+  userMessageHtml,
 } from "./page.ts";
 
 declare global {
@@ -234,3 +236,39 @@ canvas.addEventListener(
 );
 dark.addEventListener("change", () => repaint());
 new ResizeObserver(() => repaint()).observe(canvas);
+
+// The chat: a message goes to the agent, and each of its events shows as it comes.
+const messages = document.querySelector("#messages") as HTMLOListElement;
+const composer = document.querySelector(".composer") as HTMLFormElement;
+const input = composer.querySelector("input") as HTMLInputElement;
+function show(html: string) {
+  messages.insertAdjacentHTML("beforeend", html);
+  messages.lastElementChild?.scrollIntoView({ block: "end" });
+}
+window.app.onChatEvent((event) => {
+  if (event.type === "tool-result") {
+    messages
+      .querySelector(`[data-call="${CSS.escape(event.id)}"]`)
+      ?.setAttribute("data-ok", String(event.ok));
+    return;
+  }
+  const html = chatEventHtml(event);
+  if (html) {
+    show(html);
+  }
+});
+composer.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const prompt = input.value.trim();
+  if (!prompt || document.body.classList.contains("thinking")) {
+    return;
+  }
+  input.value = "";
+  show(userMessageHtml(prompt));
+  document.body.classList.add("thinking");
+  try {
+    await window.app.chat(prompt);
+  } finally {
+    document.body.classList.remove("thinking");
+  }
+});
