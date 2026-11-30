@@ -11,6 +11,30 @@ function expect(ok, what) {
 }
 
 export default async function test(page) {
+  // Diagnostics for the CI on Linux: every message and error of the page, and the
+  // renderer of the canvas, with the error of the test.
+  const seen = [];
+  page.on("console", (message) => seen.push(`${message.type()}: ${message.text()}`));
+  page.on("pageerror", (error) => seen.push(`pageerror: ${error.message}`));
+  try {
+    await steps(page);
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      renderer: document.querySelector("#canvas")?.dataset.renderer,
+      objects: document.querySelector("#canvas")?.dataset.objects,
+      failure: document.body.dataset.failure,
+      tool: document.querySelector("#canvas")?.dataset.activeTool,
+      size: [innerWidth, innerHeight, devicePixelRatio],
+      count: document.querySelector("#layers .layer .count")?.textContent,
+    }));
+    throw new Error(`${error.message}
+STATE ${JSON.stringify(state)}
+SEEN ${seen.slice(-30).join("
+")}`);
+  }
+}
+
+async function steps(page) {
   // The canvas draws the welcome document with CanvasKit: 3 shapes, and 1 text that
   // waits for the text tool.
   // The canvas draws, or the page says why it couldn't.
