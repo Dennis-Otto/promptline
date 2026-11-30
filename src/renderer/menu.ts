@@ -21,6 +21,10 @@ export const MENU_COMMANDS = [
   "back",
   "flip-horizontal",
   "flip-vertical",
+  "union",
+  "subtract",
+  "intersect",
+  "exclude",
   "zoom-fit",
   "grid",
   "snap",
@@ -105,6 +109,15 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
+      ...(state.selected > 1
+        ? [
+            { id: "union", label: text("menu.union") } as const,
+            { id: "subtract", label: text("menu.subtract") } as const,
+            { id: "intersect", label: text("menu.intersect") } as const,
+            { id: "exclude", label: text("menu.exclude") } as const,
+            SEPARATOR,
+          ]
+        : []),
       ...history,
     ];
   }

@@ -1,0 +1,162 @@
+/**
+ * Shapes made of shapes: the union, the difference, the intersection and the
+ * exclusion of the selection, which replace it by one path, and the contour at a
+ * distance around each selected shape, as a sticker needs it for its cut, which
+ * comes beside it. Each is one step of the history. As plain functions, so that the
+ * tests run them without a canvas; CanvasKit does the geometry.
+ */
+import {
+  type Document,
+  type DrawObject,
+  IDENTITY,
+  type Id,
+  newId,
+} from "../../shared/document/model.ts";
+import { apply, type Operation } from "../../shared/document/operations.ts";
+import type { Edit } from "./shapes.ts";
+
+export const BOOLEAN_OPS = [
+  "union",
+  "subtract",
+  "intersect",
+  "exclude",
+] as const;
+export type BooleanOp = (typeof BOOLEAN_OPS)[number];
+
+/** The geometry that CanvasKit does, as path data in mm on the artboard. */
+export interface Geometry {
+  /** The outline of an object on the artboard; null for one without, such as text. */
+  outline(object: DrawObject): string | null;
+  /** Two outlines combined; null where nothing is left. */
+  combine(a: string, b: string, op: BooleanOp): string | null;
+  /** The outline at a distance: outside where positive, inside where negative; null where nothing is left. */
+  offset(d: string, distance: number): string | null;
+}
+
+/** The labels of the steps, which stay English as those of the history. */
+const LABELS: Record<BooleanOp, string> = {
+  union: "Unite",
+  subtract: "Subtract",
+  intersect: "Intersect",
+  exclude: "Exclude",
+};
+
+/** The selected objects from the bottom up, as the canvas stacks them. */
+export function stacked(document: Document, ids: readonly Id[]): Id[] {
+  return document.layers.flatMap((layer) =>
+    layer.objects.filter((id) => ids.includes(id)),
+  );
+}
+
+/**
+ * The step that combines the selection into one path: the bottom object takes the
+ * others in, or loses what they cover with subtract, and gives the path its layer,
+ * its place in it, its name, its style and its process. Null for fewer than two
+ * shapes, or where nothing is left.
+ */
+export function booleanEdit(
+  document: Document,
+  ids: readonly Id[],
+  op: BooleanOp,
+  geometry: Geometry,
+): Edit | null {
+  const order = stacked(document, ids).filter(
+    (id) => geometry.outline(document.objects[id] as DrawObject) !== null,
+  );
+  if (order.length < 2) {
+    return null;
+  }
+  const [bottomId, ...rest] = order as [Id, ...Id[]];
+  const bottom = document.objects[bottomId] as DrawObject;
+  let result: string | null = geometry.outline(bottom);
+  for (const id of rest) {
+    const other = geometry.outline(
+      document.objects[id] as DrawObject,
+    ) as string;
+    result = result === null ? null : geometry.combine(result, other, op);
+  }
+  if (result === null) {
+    return null;
+  }
+  const layer = document.layers.find((each) =>
+    each.objects.includes(bottomId),
+  ) as Document["layers"][number];
+  const id = newId(document, "path");
+  return {
+    label: `${LABELS[op]} ${order.length} objects`,
+    operations: [
+      ...order.map((each): Operation => ({ type: "remove-object", id: each })),
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: layer.objects.indexOf(bottomId),
+        object: {
+          id,
+          kind: "path",
+          name: bottom.name,
+          transform: IDENTITY,
+          style: bottom.style,
+          process: bottom.process,
+          d: result,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * The step that adds the contour at a distance around each selected shape, right
+ * above it on its layer: an outline without a fill, in the colour of its stroke.
+ * Null where no shape has one.
+ */
+export function offsetEdit(
+  document: Document,
+  ids: readonly Id[],
+  distance: number,
+  geometry: Geometry,
+  name: (original: string) => string,
+): Edit | null {
+  if (distance === 0) {
+    return null;
+  }
+  let running = document;
+  const operations: Operation[] = [];
+  for (const id of stacked(document, ids)) {
+    const object = document.objects[id] as DrawObject;
+    const outline = geometry.outline(object);
+    const d = outline === null ? null : geometry.offset(outline, distance);
+    if (d === null) {
+      continue;
+    }
+    const layer = running.layers.find((each) =>
+      each.objects.includes(id),
+    ) as Document["layers"][number];
+    const operation: Operation = {
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.indexOf(id) + 1,
+      object: {
+        id: newId(running, "path"),
+        kind: "path",
+        name: name(object.name),
+        transform: IDENTITY,
+        style: {
+          fill: null,
+          stroke: object.style.stroke ?? "#000000",
+          strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
+        },
+        process: object.process,
+        d,
+      },
+    };
+    running = apply(running, operation).document;
+    operations.push(operation);
+  }
+  if (operations.length === 0) {
+    return null;
+  }
+  return {
+    label: `Offset ${operations.length} object(s) by ${distance} mm`,
+    operations,
+  };
+}
