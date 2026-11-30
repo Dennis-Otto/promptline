@@ -81,11 +81,18 @@ addEventListener("unhandledrejection", (event) =>
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
-const drawing = surfaces(kit);
+const drawing = surfaces(kit, () => document.createElement("canvas"));
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 let view: View | undefined;
+// The system may take the context of WebGL away, such as when its GPU resets; the
+// canvas draws again with a new one once it gives it back.
+canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  drawing.lost();
+});
+canvas.addEventListener("webglcontextrestored", () => repaint());
 
 /** The parts of the canvas that the title bar, the tools and the sidebar cover, in pixels of the canvas. */
 function insets(): Insets {
@@ -113,12 +120,14 @@ function insets(): Insets {
 function paint(shown: Document) {
   current = shown;
   const ratio = window.devicePixelRatio;
-  canvas.width = Math.round(canvas.clientWidth * ratio);
-  canvas.height = Math.round(canvas.clientHeight * ratio);
-  view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
-  // WebGL where the system has it, else in software, as surface.ts decides.
-  const surface = drawing.make(canvas);
+  // One surface for every drawing at this size, as surface.ts keeps it.
+  const surface = drawing.surface(
+    canvas,
+    Math.round(canvas.clientWidth * ratio),
+    Math.round(canvas.clientHeight * ratio),
+  );
   canvas.dataset.renderer = drawing.renderer;
+  view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
   const drawn = drawDocument(
     kit,
     surface.getCanvas(),
@@ -127,7 +136,6 @@ function paint(shown: Document) {
     canvasColors(dark.matches),
   );
   surface.flush();
-  surface.delete();
   return drawn;
 }
 
