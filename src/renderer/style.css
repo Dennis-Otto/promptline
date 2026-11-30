@@ -456,3 +456,16 @@ body.sidebar-hidden #sidebar {
 body.thinking .composer button {
   opacity: 0.5;
 }
+
+/* The pointer says what a drag on the canvas does. */
+#canvas:is([data-active-tool="rectangle"], [data-active-tool="ellipse"]) {
+  cursor: crosshair;
+}
+
+#canvas[data-active-tool="hand"] {
+  cursor: grab;
+}
+
+#canvas[data-active-tool="hand"]:active {
+  cursor: grabbing;
+}

@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld("app", {
     document: (): Promise<unknown> => ipcRenderer.invoke("document"),
     // The accent colour of the system and its name, for the look of the window.
     appearance: (): Promise<unknown> => ipcRenderer.invoke("appearance"),
-    // The document again after each step of an agent, which the page draws.
+    // The document again after each step, by hand or of an agent, which the page draws.
     onDocumentChanged: (listener: (document: unknown) => void): void => {
         ipcRenderer.on("document-changed", (_event, document) =>
             listener(document),
@@ -20,4 +20,9 @@ contextBridge.exposeInMainWorld("app", {
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
+    // A step by hand, which the main process checks and commits to the history.
+    edit: (label: string, operations: unknown): Promise<string | null> =>
+        ipcRenderer.invoke("edit", { label, operations }),
+    undo: (): Promise<string | null> => ipcRenderer.invoke("undo"),
+    redo: (): Promise<string | null> => ipcRenderer.invoke("redo"),
 });

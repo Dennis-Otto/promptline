@@ -4,6 +4,7 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 import type { Document, Process } from "../shared/document/model.ts";
+import type { Operation } from "../shared/document/operations.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 
 /** What the main process tells the page about the system. */
@@ -23,6 +24,12 @@ export interface AppApi {
   chat(prompt: string): Promise<void>;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
+  /** Commits a step by hand; null, or why the document refused it. */
+  edit(label: string, operations: readonly Operation[]): Promise<string | null>;
+  /** Takes the newest step back, whoever made it; its label, or null without one. */
+  undo(): Promise<string | null>;
+  /** Applies the step that undo took back last; its label, or null without one. */
+  redo(): Promise<string | null>;
 }
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
@@ -159,6 +166,34 @@ export function toolForKey(event: {
     return null;
   }
   return TOOLS.find((tool) => tool.key === event.key.toLowerCase())?.id ?? null;
+}
+
+/**
+ * The step of the history that a shortcut takes: Cmd+Z and Shift+Cmd+Z on macOS,
+ * Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y elsewhere; null in a field of text, which has its own.
+ */
+export function historyForKey(
+  event: {
+    key: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+    inField: boolean;
+  },
+  platform: string,
+): "undo" | "redo" | null {
+  const command = platform === "darwin" ? event.metaKey : event.ctrlKey;
+  if (!command || event.altKey || event.inField) {
+    return null;
+  }
+  const key = event.key.toLowerCase();
+  if (key === "z") {
+    return event.shiftKey ? "redo" : "undo";
+  }
+  return key === "y" && platform !== "darwin" && !event.shiftKey
+    ? "redo"
+    : null;
 }
 
 const ESCAPED: Record<string, string> = {
