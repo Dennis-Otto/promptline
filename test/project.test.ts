@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
-import { type Dialogs, Project, type Unsaved } from "../src/main/project.ts";
+import {
+  type Dialogs,
+  MAX_IMPORT,
+  Project,
+  type Unsaved,
+} from "../src/main/project.ts";
 import {
   documentFrom,
   packProject,
@@ -109,6 +114,7 @@ function dialogs(answers: {
   open?: string | null;
   unsaved?: Unsaved;
   exportTo?: string | null;
+  importFrom?: string | null;
 }) {
   const asked: string[] = [];
   const fake: Dialogs = {
@@ -133,6 +139,10 @@ function dialogs(answers: {
     },
     warned: async (message, detail) => {
       asked.push(`warned ${message} ${detail}`);
+    },
+    importFrom: async () => {
+      asked.push("import");
+      return answers.importFrom ?? null;
     },
   };
   return { fake, asked };
@@ -231,6 +241,65 @@ describe("the project of the window", () => {
     assert.equal(await exporter.export(), true);
     assert.ok(existsSync(path.join(folder, "Empty.SVG")));
     assert.deepEqual(quiet.asked, ["export Untitled.svg"]);
+  });
+
+  it("imports the shapes of an SVG onto a new layer, as one step, and says what it left out", async () => {
+    const file = path.join(folder, "Plate.svg");
+    writeFileSync(
+      file,
+      '<svg width="100mm" height="50mm" viewBox="0 0 100 50"><rect width="10" height="10"/><circle cx="50" cy="25" r="5"/><text>Hi</text></svg>',
+    );
+    const { history, opened, asked, shown } = project({ importFrom: file });
+    assert.equal(await opened.run("import"), true);
+    const top = history.document.layers.at(-1);
+    assert.equal(top?.name, "Plate");
+    assert.equal(top?.process, "none");
+    assert.deepEqual(top?.objects, ["rect-1", "ellipse-1"]);
+    assert.equal(history.steps.at(-1)?.label, "Import Plate.svg");
+    assert.equal(shown.length, 1);
+    assert.deepEqual(asked, [
+      "import",
+      "warned Plate.svg came in without some of its elements. Promptline doesn't draw these yet: text.",
+    ]);
+    // Again: new ids beside those of the first import.
+    const again = project({ importFrom: file });
+    await again.opened.import();
+    await again.opened.import();
+    assert.deepEqual(again.history.document.layers.at(-1)?.objects, [
+      "rect-2",
+      "ellipse-2",
+    ]);
+    assert.equal(again.history.document.layers.at(-1)?.id, "layer-3");
+  });
+
+  it("imports nothing when the user cancels, and says why an import fails", async () => {
+    assert.equal(await project({}).opened.import(), false);
+    // Nothing to draw, no SVG, and a place out of every range, which the document refuses.
+    const cases: [string, string][] = [
+      ["empty.svg", "<svg><text>Hi</text></svg>"],
+      ["broken.svg", "<html/>"],
+      [
+        "far.svg",
+        '<svg><rect transform="translate(1e400 0)" width="1" height="1"/></svg>',
+      ],
+    ];
+    for (const [name, markup] of cases) {
+      const file = path.join(folder, name);
+      writeFileSync(file, markup);
+      const failing = project({ importFrom: file });
+      assert.equal(await failing.opened.import(), false);
+      assert.match(
+        failing.asked.at(-1) ?? "",
+        new RegExp(`failed ${name} couldn't be imported.`),
+      );
+      assert.equal(failing.history.canUndo, false);
+    }
+    const missing = project({ importFrom: path.join(folder, "gone.svg") });
+    assert.equal(await missing.opened.import(), false);
+    const huge = path.join(folder, "huge.svg");
+    writeFileSync(huge, Buffer.alloc(MAX_IMPORT + 1, 32));
+    const large = project({ importFrom: huge });
+    assert.equal(await large.opened.import(), false);
   });
 
   it("exports nothing when the user cancels, and says why an export fails", async () => {

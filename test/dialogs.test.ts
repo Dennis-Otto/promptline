@@ -105,6 +105,22 @@ describe("the dialogs of the project", () => {
       },
     );
     assert.equal(await dialogs.exportTo("B.svg"), "/a/B.svg");
+    const opening = electronDialogs(
+      fakeDialog({ open: { canceled: false, filePaths: ["/a/C.svg"] } }).dialog,
+      () => null,
+    );
+    assert.equal(await opening.importFrom(), "/a/C.svg");
+    assert.equal(
+      await electronDialogs(fakeDialog({}).dialog, () => null).importFrom(),
+      null,
+    );
+    assert.equal(
+      await electronDialogs(
+        fakeDialog({ open: { canceled: false, filePaths: [] } }).dialog,
+        () => null,
+      ).importFrom(),
+      null,
+    );
     assert.deepEqual(calls[0]?.[1], {
       defaultPath: "B.svg",
       filters: [{ name: "SVG for xTool Studio", extensions: ["svg"] }],

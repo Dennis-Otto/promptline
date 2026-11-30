@@ -12,8 +12,14 @@ import {
   unpackProject,
 } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
-import { createDocument, type Document } from "../shared/document/model.ts";
+import {
+  createDocument,
+  type Document,
+  newId,
+} from "../shared/document/model.ts";
+import type { Operation } from "../shared/document/operations.ts";
 import { documentSvg } from "../shared/document/svg.ts";
+import { importSvg } from "../shared/document/svg-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 
 /** What the user answers when changes would be lost. */
@@ -32,7 +38,12 @@ export interface Dialogs {
   exportTo(suggested: string): Promise<string | null>;
   /** Tells the user what a file lacks, which they may want to know. */
   warned(message: string, detail: string): Promise<void>;
+  /** The path of an SVG to import, or null when the user cancels. */
+  importFrom(): Promise<string | null>;
 }
+
+/** The largest file that an import reads, in bytes. */
+export const MAX_IMPORT = 20 * 1024 * 1024;
 
 /** The commands of the menu File, which the page sends too. */
 export const PROJECT_COMMANDS = [
@@ -41,6 +52,7 @@ export const PROJECT_COMMANDS = [
   "save",
   "save-as",
   "export",
+  "import",
 ] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
@@ -108,7 +120,92 @@ export class Project {
         return this.saveAs();
       case "export":
         return this.export();
+      case "import":
+        return this.import();
     }
+  }
+
+  /**
+   * Imports the shapes of an SVG file onto a new layer on top, named after the file,
+   * as one step that undo takes back; says what the file had that Promptline can't
+   * draw yet.
+   */
+  async import(): Promise<boolean> {
+    const file = await this.#dialogs.importFrom();
+    if (!file) {
+      return false;
+    }
+    const name = path.basename(file);
+    const fail = async (why: string) => {
+      await this.#dialogs.failed(
+        this.#text("file.notImported", { file: name }),
+        why,
+      );
+      return false;
+    };
+    let imported: ReturnType<typeof importSvg>;
+    try {
+      const data = await readFile(file);
+      if (data.length > MAX_IMPORT) {
+        return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
+      }
+      imported = importSvg(data.toString("utf8"));
+    } catch (error) {
+      return fail((error as Error).message);
+    }
+    if (imported.shapes.length === 0) {
+      return fail(this.#text("file.importEmpty"));
+    }
+    const document = this.#history.document;
+    const layer = newId(document, "layer");
+    const taken = new Set(Object.keys(document.objects));
+    const idFor = (kind: string) => {
+      let number = 1;
+      while (taken.has(`${kind}-${number}`) || `${kind}-${number}` === layer) {
+        number += 1;
+      }
+      taken.add(`${kind}-${number}`);
+      return `${kind}-${number}`;
+    };
+    const operations: Operation[] = [
+      {
+        type: "add-layer",
+        layer: {
+          id: layer,
+          name: name.replace(/\.svg$/i, ""),
+          visible: true,
+          locked: false,
+          process: "none",
+          objects: [],
+        },
+        index: document.layers.length,
+      },
+      ...imported.shapes.map(
+        (shape, index): Operation => ({
+          type: "add-object",
+          layer,
+          index,
+          object: { ...shape, id: idFor(shape.kind), process: null },
+        }),
+      ),
+    ];
+    try {
+      this.#history.commit({
+        label: `Import ${name}`,
+        author: { kind: "user" },
+        operations,
+      });
+    } catch (error) {
+      return fail((error as Error).message);
+    }
+    this.#changed(this.#history.document);
+    if (imported.skipped.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("file.importLeft", { file: name }),
+        this.#text("file.importWhy", { kinds: imported.skipped.join(", ") }),
+      );
+    }
+    return true;
   }
 
   /**

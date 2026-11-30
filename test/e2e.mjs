@@ -532,6 +532,36 @@ async function steps(page, app) {
     (await title()) === name,
     `The export changed the title to "${await title()}".`,
   );
+  // Import brings the exported shapes back onto a layer of their own, named after the
+  // file, as one step that undo takes back.
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, svgFile);
+  // As many shapes as the canvas draws, which has no text to leave out.
+  const drawnShapes = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  await page.evaluate(() => window.app.project("import"));
+  await page.waitForFunction(
+    (layer) =>
+      document.querySelector("#layers .layer .name")?.textContent === layer,
+    svgFile.split(/[\\/]/).pop().replace(".svg", ""),
+    { timeout: 5_000 },
+  );
+  const imported = await page.textContent("#layers .layer .count");
+  expect(
+    imported === drawnShapes,
+    `The import brought ${imported} shapes, not ${drawnShapes}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelectorAll("#layers .layer").length === 2,
+    null,
+    { timeout: 5_000 },
+  );
 
   // A right click on the canvas beside the artboard opens the menu of the canvas,
   // natively, which the main process records here instead of showing; its Select All

@@ -150,6 +150,11 @@ export function fileMenu(
     },
     { type: "separator" },
     {
+      label: text("file.import"),
+      accelerator: "CmdOrCtrl+I",
+      click: () => run("import"),
+    },
+    {
       label: text("file.export"),
       accelerator: "CmdOrCtrl+E",
       click: () => run("export"),

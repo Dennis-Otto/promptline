@@ -244,6 +244,7 @@ describe("the main process in German", () => {
       "Speichern",
       "Speichern unter …",
       undefined,
+      "SVG importieren …",
       "Als SVG exportieren …",
     ]);
     const bar = menuBar(
@@ -264,6 +265,7 @@ describe("the main process in German", () => {
         failed: async () => {},
         exportTo: async () => null,
         warned: async () => {},
+        importFrom: async () => null,
       },
       "0.1.0",
       () => {},
