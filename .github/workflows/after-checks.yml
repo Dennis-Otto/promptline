@@ -3539,3 +3539,6 @@ jobs:
         run: |
           eval "$OUTAGE"
           once gh pr comment "${NUMBER:-$BRANCH}" --body "The diagram bot couldn't commit the diagrams of this pull request; the summary of its run says why ($URL). Run \`bash scripts/diagrams.sh --extract\` with Docker and commit what it changes, or take the files from the artifact \`diagrams\` of the check *diagrams*."
+# Changed once so that GitHub registers this workflow, which it didn't know
+# (Dennis-Otto/repo-blueprint#652); python3 .github/blueprint.py workflows
+# register takes these lines out again.
