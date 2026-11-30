@@ -311,6 +311,38 @@ async function steps(page, app) {
     "The picker of colours stayed open after the choice.",
   );
 
+  // Without a selection the inspector shows the artboard: a width typed with a comma
+  // sets it, a preset takes its turn, and undo takes each step back.
+  await page.click("#canvas");
+  await page.keyboard.press("Escape");
+  await page.click('[data-panel="inspector"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head strong")
+        ?.textContent === "Artboard",
+  );
+  const artboardWidth = 'input[name="artboardWidth"]';
+  await page.fill(artboardWidth, "320,5");
+  await page.press(artboardWidth, "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "320.5 × 200 mm",
+  );
+  await page.click('#panel-inspector [data-act="preset:A4"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "297 × 210 mm",
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "300 × 200 mm",
+  );
+
   // The project: saved where the dialog says, with its name in the title, then a new
   // document, and the saved one opened again. The dialogs answer in the main process.
   const file = await app.evaluate(() =>

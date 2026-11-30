@@ -33,7 +33,9 @@ export type FieldKey =
   | "cornerRadius"
   | "fill"
   | "stroke"
-  | "strokeWidth";
+  | "strokeWidth"
+  | "artboardWidth"
+  | "artboardHeight";
 
 export interface Field {
   readonly key: FieldKey;
@@ -42,11 +44,30 @@ export interface Field {
   readonly kind: "mm" | "color";
 }
 
+/** A button below the fields, such as a size of the artboard, by what it does. */
+export interface Action {
+  readonly act: string;
+  readonly label: string;
+  /** Whether it shows what is set now, as a preset that matches the artboard. */
+  readonly pressed?: boolean;
+}
+
 export interface Inspection {
   readonly title: string;
   readonly detail: string;
   readonly fields: readonly Field[];
+  readonly actions?: readonly Action[];
 }
+
+/** Sizes of the artboard in mm, as the user takes them most. */
+export const ARTBOARD_PRESETS = [
+  { name: "A4", width: 210, height: 297 },
+  { name: "A3", width: 297, height: 420 },
+  { name: "300 × 200", width: 300, height: 200 },
+] as const;
+
+/** The margin around the content when the artboard fits it, in mm. */
+export const FIT_MARGIN = 5;
 
 /** The names of the fields in the labels of the steps of the history, which stay English. */
 const LABELS: Record<FieldKey, string> = {
@@ -58,6 +79,8 @@ const LABELS: Record<FieldKey, string> = {
   fill: "Fill",
   stroke: "Stroke",
   strokeWidth: "Stroke width",
+  artboardWidth: "Artboard width",
+  artboardHeight: "Artboard height",
 };
 
 /** A length as the inspector shows it: at most two decimals, without trailing zeros. */
@@ -104,16 +127,45 @@ function within(label: string, locale: Locale): string {
   return locale === "en" ? label.toLowerCase() : label;
 }
 
-/** What the inspector shows of the selection; null when nothing is selected. */
+/**
+ * The artboard, which the inspector shows when nothing is selected: its size, sizes
+ * to choose, its turn, and a fit to the content.
+ */
+function artboardInspection(document: Document, locale: Locale): Inspection {
+  const text = textOf(locale);
+  const mm = (value: number) => formatNumber(locale, formatMm(value));
+  const { width, height } = document.artboard;
+  return {
+    title: text("inspector.artboard"),
+    detail: text("inspector.size", { width: mm(width), height: mm(height) }),
+    fields: [
+      field("artboardWidth", mm(width), "mm", text),
+      field("artboardHeight", mm(height), "mm", text),
+    ],
+    actions: [
+      ...ARTBOARD_PRESETS.map((preset) => ({
+        act: `preset:${preset.name}`,
+        label: preset.name,
+        pressed:
+          (preset.width === width && preset.height === height) ||
+          (preset.width === height && preset.height === width),
+      })),
+      { act: "swap", label: text("inspector.swap") },
+      { act: "fit", label: text("inspector.fit", { margin: FIT_MARGIN }) },
+    ],
+  };
+}
+
+/** What the inspector shows of the selection; the artboard when nothing is selected. */
 export function inspect(
   document: Document,
   selection: readonly Id[],
   pathBounds: PathBounds,
   locale: Locale = "en",
-): Inspection | null {
+): Inspection {
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
-    return null;
+    return artboardInspection(document, locale);
   }
   const text = textOf(locale);
   // A length as the language writes it.
@@ -190,11 +242,95 @@ export function inspectorHtml(
       );
     })
     .join("");
+  const actions = inspection.actions
+    ? `<div class="actions">${inspection.actions
+        .map(
+          (action) =>
+            `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`,
+        )
+        .join("")}</div>` +
+      `<p class="hint">${escapeHtml(text("inspector.artboardHint"))}</p>`
+    : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
-    `<form class="fields">${fields}</form>`
+    `<form class="fields">${fields}</form>${actions}`
   );
+}
+
+/** The step that sets the size of the artboard, to a hundredth of a mm; null where it stays. */
+export function artboardEdit(
+  document: Document,
+  width: number,
+  height: number,
+): Edit | null {
+  const size = {
+    width: Math.round(width * 100) / 100,
+    height: Math.round(height * 100) / 100,
+  };
+  const { artboard } = document;
+  if (size.width === artboard.width && size.height === artboard.height) {
+    return null;
+  }
+  return {
+    label: `Set the artboard to ${formatMm(size.width)} × ${formatMm(size.height)} mm`,
+    operations: [{ type: "set-artboard", artboard: size }],
+  };
+}
+
+/**
+ * The step that fits the artboard around every object with a margin: the objects
+ * move so that the content starts at the margin, and the artboard takes its size.
+ * Null without an object, or where it fits already.
+ */
+export function fitEdit(
+  document: Document,
+  pathBounds: PathBounds,
+  margin: number = FIT_MARGIN,
+): Edit | null {
+  const ids = Object.keys(document.objects);
+  const box = boxOf(document, ids, pathBounds);
+  if (!box) {
+    return null;
+  }
+  const moved = moveEdit(document, ids, margin - box.x, margin - box.y);
+  const size = artboardEdit(
+    document,
+    Math.ceil((box.width + 2 * margin) * 10) / 10,
+    Math.ceil((box.height + 2 * margin) * 10) / 10,
+  );
+  if (!(moved || size)) {
+    return null;
+  }
+  return {
+    label: "Fit the artboard to the content",
+    operations: [...(moved?.operations ?? []), ...(size?.operations ?? [])],
+  };
+}
+
+/** The step of a button of the inspector, by what it does; null where nothing changes. */
+export function actionEdit(
+  document: Document,
+  act: string,
+  pathBounds: PathBounds,
+): Edit | null {
+  const { width, height } = document.artboard;
+  if (act === "swap") {
+    return artboardEdit(document, height, width);
+  }
+  if (act === "fit") {
+    return fitEdit(document, pathBounds);
+  }
+  const preset = ARTBOARD_PRESETS.find((each) => `preset:${each.name}` === act);
+  if (!preset) {
+    return null;
+  }
+  // A preset keeps the turn of the artboard: landscape stays landscape.
+  const long = Math.max(preset.width, preset.height);
+  const short = Math.min(preset.width, preset.height);
+  return width > height
+    ? artboardEdit(document, long, short)
+    : artboardEdit(document, short, long);
 }
 
 /**
@@ -278,6 +414,19 @@ export function fieldEdit(
   locale: Locale = "en",
 ): Edit | string | null {
   const text = textOf(locale);
+  if (key === "artboardWidth" || key === "artboardHeight") {
+    const value = parseMm(typed);
+    if (value === null) {
+      return text("refused.length", { example: formatNumber(locale, "12.5") });
+    }
+    if (value <= 0) {
+      return text("refused.size");
+    }
+    const { width, height } = document.artboard;
+    return key === "artboardWidth"
+      ? artboardEdit(document, value, height)
+      : artboardEdit(document, width, value);
+  }
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
     return null;

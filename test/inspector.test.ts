@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  actionEdit,
+  artboardEdit,
   colorPickerHtml,
   fieldEdit,
+  fitEdit,
   formatMm,
   inspect,
   inspectorHtml,
@@ -12,7 +15,12 @@ import {
 } from "../src/renderer/inspector.ts";
 import type { PathBounds } from "../src/renderer/tools/select.ts";
 import type { Edit } from "../src/renderer/tools/shapes.ts";
-import type { Document, Ellipse, Rect } from "../src/shared/document/model.ts";
+import {
+  createDocument,
+  type Document,
+  type Ellipse,
+  type Rect,
+} from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -77,7 +85,7 @@ describe("the inspector", () => {
     assert.equal(inspection?.detail, "260 × 160 mm");
     assert.deepEqual(values(["frame", "circle"]), { x: "20", y: "20" });
     assert.equal(inspect(welcome, ["title", "title"], bounds)?.detail, "");
-    assert.equal(inspect(welcome, ["gone"], bounds), null);
+    assert.equal(inspect(welcome, ["gone"], bounds).title, "Artboard");
   });
 
   it("is HTML with each field, escaped, or a hint without a selection", () => {
@@ -227,5 +235,123 @@ describe("a value typed into the inspector", () => {
     assert.match(String(refused("strokeWidth", "-1")), /0 mm wide/);
     assert.match(String(refused("cornerRadius", "-1")), /0 mm round/);
     assert.match(String(refused("width", "0")), /more than 0 mm/);
+  });
+
+  it("shows the artboard without a selection: its size, presets, turn and fit", () => {
+    const inspection = inspect(welcome, [], bounds, "de");
+    assert.equal(inspection.title, "Arbeitsfläche");
+    assert.equal(inspection.detail, "300 × 200 mm");
+    assert.deepEqual(
+      inspection.fields.map((each) => [each.key, each.label, each.value]),
+      [
+        ["artboardWidth", "B", "300"],
+        ["artboardHeight", "H", "200"],
+      ],
+    );
+    assert.deepEqual(
+      inspection.actions?.map((action) => [action.act, action.pressed]),
+      [
+        ["preset:A4", false],
+        ["preset:A3", false],
+        ["preset:300 × 200", true],
+        ["swap", undefined],
+        ["fit", undefined],
+      ],
+    );
+    const html = inspectorHtml(inspection, "de");
+    assert.match(
+      html,
+      /<div class="actions"><button type="button" data-act="preset:A4" aria-pressed="false">A4<\/button>/,
+    );
+    assert.match(html, /data-act="swap">Hoch ⇄ quer</);
+    assert.match(html, /An Inhalt anpassen \(5 mm Rand\)/);
+    assert.match(html, /Die Fläche drumherum ist unbegrenzt/);
+    // A turned preset counts as that preset too.
+    const turned = applyAll(welcome, [
+      { type: "set-artboard", artboard: { width: 297, height: 210 } },
+    ]).document;
+    assert.equal(
+      inspect(turned, [], bounds).actions?.find((a) => a.act === "preset:A4")
+        ?.pressed,
+      true,
+    );
+  });
+
+  it("sets the size of the artboard as typed, with a comma, in one step", () => {
+    const typed = (key: "artboardWidth" | "artboardHeight", value: string) =>
+      fieldEdit(welcome, [], key, value, bounds, "de");
+    assert.deepEqual(typed("artboardWidth", "420,5"), {
+      label: "Set the artboard to 420.5 × 200 mm",
+      operations: [
+        { type: "set-artboard", artboard: { width: 420.5, height: 200 } },
+      ],
+    });
+    assert.deepEqual(after(typed("artboardHeight", "150")).artboard, {
+      width: 300,
+      height: 150,
+    });
+    assert.equal(typed("artboardWidth", "300"), null);
+    assert.match(String(typed("artboardWidth", "0")), /mehr als 0 mm/);
+    assert.match(String(typed("artboardHeight", "breit")), /Zahl/);
+    assert.equal(artboardEdit(welcome, 300.001, 200), null);
+  });
+
+  it("takes a preset in the turn of the artboard, and turns it", () => {
+    const set = (act: string, document: Document = welcome) =>
+      applyAll(document, actionEdit(document, act, bounds)?.operations ?? [])
+        .document.artboard;
+    // The welcome artboard is landscape: A4 comes in landscape.
+    assert.deepEqual(set("preset:A4"), { width: 297, height: 210 });
+    assert.deepEqual(set("preset:A3"), { width: 420, height: 297 });
+    const portrait = applyAll(welcome, [
+      { type: "set-artboard", artboard: { width: 100, height: 200 } },
+    ]).document;
+    assert.deepEqual(set("preset:A4", portrait), { width: 210, height: 297 });
+    assert.deepEqual(set("preset:300 × 200", portrait), {
+      width: 200,
+      height: 300,
+    });
+    assert.deepEqual(set("swap"), { width: 200, height: 300 });
+    assert.equal(actionEdit(welcome, "preset:300 × 200", bounds), null);
+    assert.equal(actionEdit(welcome, "nothing", bounds), null);
+  });
+
+  it("fits the artboard around every object with a margin, moving them in", () => {
+    const edit = fitEdit(welcome, bounds);
+    assert.ok(edit);
+    assert.equal(edit.label, "Fit the artboard to the content");
+    const fitted = applyAll(welcome, edit.operations).document;
+    // The frame spans 20…280 × 20…180 and holds the rest: 260 × 160 and 5 mm around.
+    assert.deepEqual(fitted.artboard, { width: 270, height: 170 });
+    assert.deepEqual(fitted.objects.frame?.transform, [1, 0, 0, 1, 5, 5]);
+    // Fitted once, it fits.
+    assert.equal(fitEdit(fitted, bounds), null);
+    // Only the size changes where the content starts at the margin already.
+    const wide = applyAll(fitted, [
+      { type: "set-artboard", artboard: { width: 500, height: 170 } },
+    ]).document;
+    assert.deepEqual(fitEdit(wide, bounds)?.operations, [
+      { type: "set-artboard", artboard: { width: 270, height: 170 } },
+    ]);
+    // Only the objects move where the size fits already.
+    const shifted = applyAll(
+      fitted,
+      Object.values(fitted.objects).map((object) => {
+        const [a, b, c, d, e, f] = object.transform;
+        return {
+          type: "update-object" as const,
+          id: object.id,
+          patch: { transform: [a, b, c, d, e + 2, f] as const },
+        };
+      }),
+    ).document;
+    assert.ok(
+      fitEdit(shifted, bounds)?.operations.every(
+        (operation) => operation.type === "update-object",
+      ),
+    );
+    const empty = createDocument();
+    assert.equal(fitEdit(empty, bounds), null);
+    assert.equal(actionEdit(welcome, "fit", bounds)?.label, edit.label);
   });
 });
