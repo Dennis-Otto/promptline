@@ -19,7 +19,7 @@ On Windows, run them in Git Bash. While you work, the quicker steps of the check
 - `npx --no -- biome check --write .`: the format of the code, and the fixes that Biome can make for its rules.
 - `npm run typecheck`: the types, in the strict mode of the compiler.
 - `npm start`: the app in a window of Electron, which `node scripts/fetch-electron.mjs` downloads first by the checksums of its locked package; `npm ci --ignore-scripts` leaves it out.
-- `node scripts/e2e-app.mjs`: the app started and greeted through its window, as the step *App* does; with `--installed`, the app that `bash scripts/build-installers.sh` unpacked into `release/`.
+- `node scripts/e2e-app.mjs`: the app started in Electron, its page checked for anything of Node, and the end-to-end test of `test/e2e.mjs` run against its window, as the step *App* does; with `--installed`, the app that `bash scripts/build-installers.sh` unpacked into `release/`.
 - `bash scripts/build-installers.sh`: the installers of the system that runs it, into `release/installers`.
 
 `python3 .github/blueprint.py fix run` makes every fix that a command makes for a step of `scripts/check.sh`, as the fix bot makes it in a pull request. `bash scripts/markdownlint.sh --fix` alone fixes what markdownlint can fix in the Markdown, with the version and the rules of the check *lint*, with Node 22 or newer or with Docker.
