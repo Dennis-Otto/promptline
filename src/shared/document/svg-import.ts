@@ -99,17 +99,19 @@ function decode(value: string): string {
   });
 }
 
-/** The tags of the markup, without comments, declarations, instructions and text. */
+/**
+ * The tags of the markup, in one pass that steps over comments, sections of
+ * character data, declarations and instructions whole, and over text.
+ */
 function tags(markup: string): Tag[] {
-  const cleaned = markup
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "")
-    .replace(/<![^>]*>/g, "")
-    .replace(/<\?[\s\S]*?\?>/g, "");
   const found: Tag[] = [];
   const tag =
-    /<(\/?)([a-zA-Z][\w:.-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
-  for (const match of cleaned.matchAll(tag)) {
+    /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\?[\s\S]*?\?>|<(\/?)([a-zA-Z][\w:.-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+  for (const match of markup.matchAll(tag)) {
+    // A comment, a section of data, a declaration or an instruction: no tag.
+    if (match[2] === undefined) {
+      continue;
+    }
     const attributes: Record<string, string> = {};
     for (const pair of (match[3] as string).matchAll(
       /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
