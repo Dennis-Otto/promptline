@@ -81,7 +81,7 @@ addEventListener("unhandledrejection", (event) =>
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
-const drawing = surfaces(kit, () => document.createElement("canvas"));
+const drawing = surfaces(kit);
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
