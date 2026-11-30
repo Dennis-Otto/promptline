@@ -22,9 +22,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
-import type { Document } from "../shared/document/model.ts";
+import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
-import { drawDocument } from "./canvas/draw.ts";
+import { drawDocument, drawSelection, pathBounds } from "./canvas/draw.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
@@ -48,6 +48,15 @@ import {
   toolForKey,
   userMessageHtml,
 } from "./page.ts";
+import {
+  boundsOf,
+  moveEdit,
+  nudgeOf,
+  objectAt,
+  removeEdit,
+  select,
+  stillThere,
+} from "./tools/select.ts";
 import { dragBox, type Edit, shapeEdit, shapeOfTool } from "./tools/shapes.ts";
 
 declare global {
@@ -110,6 +119,10 @@ canvas.addEventListener("webglcontextlost", () => {
   drawing.lost();
   repaint();
 });
+/** The ids of the selected objects, in the order of their selection. */
+let selection: string[] = [];
+const measure = (d: string) => pathBounds(kit, d);
+const accent = accentOf(appearance);
 
 /** The parts of the canvas that the title bar, the tools and the sidebar cover, in pixels of the canvas. */
 function insets(): Insets {
@@ -152,6 +165,13 @@ function draw(shown: Document) {
     view,
     canvasColors(dark.matches),
   );
+  const selected = stillThere(shown, selection);
+  const boxes = selected.flatMap((id) => {
+    const box = boundsOf(shown.objects[id] as DrawObject, measure);
+    return box ? [box] : [];
+  });
+  drawSelection(kit, surface.getCanvas(), boxes, view, accent, ratio);
+  canvas.dataset.selected = selected.join(" ");
   surface.flush();
   canvas.dataset.objects = String(drawn.objects);
   canvas.dataset.skipped = String(drawn.skipped);
@@ -160,7 +180,20 @@ function draw(shown: Document) {
 
 function paint(shown: Document) {
   current = shown;
+  selection = stillThere(shown, selection);
   return draw(shown);
+}
+
+/** Commits a step by hand; a step that the document refuses leaves it as it was. */
+async function commit(edit: Edit | null) {
+  if (!edit) {
+    return;
+  }
+  const refused = await window.app.edit(edit.label, edit.operations);
+  if (refused) {
+    console.warn(`The document refused "${edit.label}":`, refused);
+    repaint();
+  }
 }
 
 function repaint(next?: View) {
@@ -266,10 +299,27 @@ addEventListener("keydown", (event) => {
     void window.app[step]();
     return;
   }
-  if (event.key === "Escape" && gesture) {
-    gesture = null;
+  if (event.key === "Escape" && (gesture || selection.length > 0)) {
+    // Escape cancels a drag first, then empties the selection.
+    if (gesture) {
+      gesture = null;
+    } else {
+      selection = [];
+    }
     repaint();
     return;
+  }
+  if (current && selection.length > 0 && !keys.inField) {
+    const nudge = nudgeOf(event.key, event.shiftKey);
+    if (nudge || event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      void commit(
+        nudge
+          ? moveEdit(current, selection, ...nudge)
+          : removeEdit(current, selection),
+      );
+      return;
+    }
   }
   const tool = toolForKey(keys);
   if (tool) {
@@ -281,6 +331,7 @@ addEventListener("keydown", (event) => {
 // until letting go commits it as a step; the hand pans the view.
 type Gesture =
   | { kind: "shape"; from: [number, number]; edit: Edit | null }
+  | { kind: "move"; from: [number, number]; edit: Edit | null }
   | { kind: "pan"; x: number; y: number };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
@@ -296,6 +347,21 @@ canvas.addEventListener("pointerdown", (event) => {
   const tool = canvas.dataset.activeTool;
   if (shapeOfTool(tool)) {
     gesture = { kind: "shape", from: pointIn(event, view), edit: null };
+  } else if (tool === "select") {
+    // A hit within 4 pixels of an outline counts, at every zoom.
+    const point = pointIn(event, view);
+    const hit = objectAt(
+      current,
+      point,
+      (4 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    selection = select(selection, hit, event.shiftKey);
+    repaint();
+    if (!hit || !selection.includes(hit)) {
+      return;
+    }
+    gesture = { kind: "move", from: point, edit: null };
   } else if (tool === "hand") {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
   } else {
@@ -316,6 +382,21 @@ canvas.addEventListener("pointermove", (event) => {
     );
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
     repaint(moved);
+    return;
+  }
+  if (gesture.kind === "move") {
+    const [x, y] = pointIn(event, view);
+    gesture.edit = moveEdit(
+      current,
+      selection,
+      x - gesture.from[0],
+      y - gesture.from[1],
+    );
+    draw(
+      gesture.edit
+        ? applyAll(current, gesture.edit.operations).document
+        : current,
+    );
     return;
   }
   const kind = shapeOfTool(canvas.dataset.activeTool);
@@ -340,16 +421,17 @@ const finish = async (event: PointerEvent) => {
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
   }
-  if (done?.kind === "shape" && done.edit && event.type === "pointerup") {
-    const refused = await window.app.edit(
-      done.edit.label,
-      done.edit.operations,
-    );
-    if (refused) {
-      console.warn("The document refused the shape:", refused);
-      repaint();
+  if (done?.kind === "pan" || !done) {
+    return;
+  }
+  if (done.edit && event.type === "pointerup") {
+    if (done.kind === "shape") {
+      // The new shape becomes the selection, as in every editor of vectors.
+      const added = done.edit.operations[0];
+      selection = added?.type === "add-object" ? [added.object.id] : [];
     }
-  } else if (done?.kind === "shape") {
+    await commit(done.edit);
+  } else {
     repaint();
   }
 };

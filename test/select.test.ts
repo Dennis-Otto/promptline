@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  boundsOf,
+  hits,
+  moveEdit,
+  nudgeOf,
+  objectAt,
+  type PathBounds,
+  removeEdit,
+  select,
+  stillThere,
+} from "../src/renderer/tools/select.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+  type Rect,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const common = {
+  name: "",
+  style: DEFAULT_STYLE,
+  process: null,
+} as const;
+const rect = (
+  id: string,
+  x: number,
+  y: number,
+  fill: string | null = null,
+): DrawObject => ({
+  ...common,
+  id,
+  name: id,
+  kind: "rect",
+  transform: [1, 0, 0, 1, x, y],
+  style: { ...DEFAULT_STYLE, fill },
+  width: 20,
+  height: 10,
+  cornerRadius: 0,
+});
+const ellipse = (fill: string | null): DrawObject => ({
+  ...common,
+  id: "e",
+  kind: "ellipse",
+  transform: [1, 0, 0, 1, 50, 50],
+  style: { ...DEFAULT_STYLE, fill },
+  radiusX: 10,
+  radiusY: 5,
+});
+const path: DrawObject = {
+  ...common,
+  id: "p",
+  kind: "path",
+  transform: [1, 0, 0, 1, 100, 0],
+  d: "M0 0 L10 10",
+};
+const text: DrawObject = {
+  ...common,
+  id: "t",
+  kind: "text",
+  transform: [1, 0, 0, 1, 0, 0],
+  text: "Hi",
+  fontFamily: "Inter",
+  fontSize: 5,
+};
+const bounds: PathBounds = (d) => (d === "bad" ? null : [0, 0, 10, 10]);
+
+/** A document with the objects on its one layer, from the bottom up. */
+function withObjects(...objects: DrawObject[]): Document {
+  return applyAll(
+    createDocument(),
+    objects.map((object, index) => ({
+      type: "add-object",
+      object,
+      layer: "layer-1",
+      index,
+    })),
+  ).document;
+}
+
+describe("the bounds of an object", () => {
+  it("are its box on the artboard in mm, through its transform", () => {
+    assert.deepEqual(boundsOf(rect("r", 5, 6), bounds), {
+      x: 5,
+      y: 6,
+      width: 20,
+      height: 10,
+    });
+    assert.deepEqual(boundsOf(ellipse(null), bounds), {
+      x: 40,
+      y: 45,
+      width: 20,
+      height: 10,
+    });
+    assert.deepEqual(boundsOf(path, bounds), {
+      x: 100,
+      y: 0,
+      width: 10,
+      height: 10,
+    });
+    // A quarter turn makes the box tall.
+    const turned = {
+      ...rect("r", 0, 0),
+      transform: [0, 1, -1, 0, 0, 0] as const,
+    };
+    assert.deepEqual(boundsOf(turned as DrawObject, bounds), {
+      x: -10,
+      y: 0,
+      width: 10,
+      height: 20,
+    });
+    assert.equal(boundsOf(text, bounds), null);
+    assert.equal(boundsOf({ ...path, d: "bad" } as DrawObject, bounds), null);
+  });
+});
+
+describe("a click", () => {
+  it("hits a filled shape inside, and one without fill only near its outline", () => {
+    const filled = rect("r", 0, 0, "#ff0000");
+    const open = rect("r", 0, 0);
+    assert.ok(hits(filled, [10, 5], 0.5, bounds));
+    assert.ok(!hits(open, [10, 5], 0.5, bounds));
+    assert.ok(hits(open, [0.3, 5], 0.5, bounds));
+    assert.ok(hits(open, [-0.3, 5], 0.5, bounds));
+    assert.ok(hits(open, [20.2, 10.2], 0.5, bounds));
+    assert.ok(!hits(open, [21, 11], 0.5, bounds));
+    assert.ok(hits(ellipse("#00ff00"), [50, 50], 0.5, bounds));
+    assert.ok(!hits(ellipse(null), [50, 50], 0.5, bounds));
+    assert.ok(hits(ellipse(null), [60.2, 50], 0.5, bounds));
+    assert.ok(!hits(ellipse(null), [62, 50], 0.5, bounds));
+  });
+
+  it("hits a path within its bounds, and never a text or a flat transform", () => {
+    assert.ok(hits(path, [105, 5], 0, bounds));
+    assert.ok(hits(path, [99.6, -0.4], 0.5, bounds));
+    assert.ok(!hits(path, [99, 5], 0.5, bounds));
+    assert.ok(!hits(path, [105, 11], 0.5, bounds));
+    assert.ok(!hits({ ...path, d: "bad" } as DrawObject, [105, 5], 1, bounds));
+    assert.ok(!hits(text, [0, 0], 1, bounds));
+    const flat = {
+      ...rect("r", 0, 0, "#000000"),
+      transform: [0, 0, 0, 0, 0, 0] as const,
+    };
+    assert.ok(!hits(flat as DrawObject, [0, 0], 1, bounds));
+  });
+
+  it("picks the top object, on a layer that is visible and not locked", () => {
+    const document = withObjects(
+      rect("below", 0, 0, "#000000"),
+      rect("above", 5, 0, "#000000"),
+    );
+    assert.equal(objectAt(document, [10, 5], 0.5, bounds), "above");
+    assert.equal(objectAt(document, [2, 5], 0.5, bounds), "below");
+    assert.equal(objectAt(document, [50, 50], 0.5, bounds), null);
+    for (const patch of [{ locked: true }, { visible: false }]) {
+      const hidden = applyAll(document, [
+        { type: "update-layer", id: "layer-1", patch },
+      ]).document;
+      assert.equal(objectAt(hidden, [10, 5], 0.5, bounds), null);
+    }
+    const dangling = {
+      ...document,
+      layers: [{ ...document.layers[0], objects: ["ghost"] }],
+    } as Document;
+    assert.equal(objectAt(dangling, [10, 5], 0.5, bounds), null);
+  });
+
+  it("selects what it hits, or nothing; with Shift it adds or takes away", () => {
+    assert.deepEqual(select(["a"], "b", false), ["b"]);
+    assert.deepEqual(select(["a", "b"], "b", false), ["a", "b"]);
+    assert.deepEqual(select(["a"], null, false), []);
+    assert.deepEqual(select(["a"], "b", true), ["a", "b"]);
+    assert.deepEqual(select(["a", "b"], "a", true), ["b"]);
+    assert.deepEqual(select(["a"], null, true), ["a"]);
+  });
+});
+
+describe("a step on the selection", () => {
+  const document = withObjects(rect("a", 0, 0), rect("b", 30, 0));
+
+  it("moves the objects by a distance snapped to 0.1 mm, as one step", () => {
+    const one = moveEdit(document, ["a"], 4.04, -2);
+    assert.equal(one?.label, "Move a");
+    const moved = applyAll(document, one?.operations ?? []).document;
+    assert.deepEqual((moved.objects.a as Rect).transform, [1, 0, 0, 1, 4, -2]);
+    const both = moveEdit(document, ["a", "b"], 0.06, 0);
+    assert.equal(both?.label, "Move 2 objects");
+    assert.equal(both?.operations.length, 2);
+    assert.equal(moveEdit(document, ["a"], 0.04, -0.04), null);
+    assert.equal(moveEdit(document, [], 5, 5), null);
+  });
+
+  it("removes the objects as one step, which undo puts back", () => {
+    const edit = removeEdit(document, ["a", "b"]);
+    assert.equal(edit?.label, "Delete 2 objects");
+    const { document: removed, inverses } = applyAll(
+      document,
+      edit?.operations ?? [],
+    );
+    assert.deepEqual(removed.layers[0]?.objects, []);
+    assert.deepEqual(stillThere(removed, ["a", "b"]), []);
+    assert.deepEqual(applyAll(removed, inverses).document.layers[0]?.objects, [
+      "a",
+      "b",
+    ]);
+    assert.equal(removeEdit(document, []), null);
+    assert.equal(removeEdit(document, ["a"])?.label, "Delete a");
+  });
+
+  it("nudges by 1 mm with an arrow key, and by 10 mm with Shift", () => {
+    assert.deepEqual(nudgeOf("ArrowLeft", false), [-1, 0]);
+    assert.deepEqual(nudgeOf("ArrowRight", true), [10, 0]);
+    assert.deepEqual(nudgeOf("ArrowUp", false), [0, -1]);
+    assert.deepEqual(nudgeOf("ArrowDown", true), [0, 10]);
+    assert.equal(nudgeOf("a", false), null);
+  });
+
+  it("keeps the objects of the selection that the document still has", () => {
+    assert.deepEqual(stillThere(welcomeDocument(), ["frame", "nope", "star"]), [
+      "frame",
+      "star",
+    ]);
+  });
+});

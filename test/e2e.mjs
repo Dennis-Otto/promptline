@@ -109,4 +109,43 @@ export default async function test(page) {
     drawnAfter === "4",
     `The canvas drew ${drawnAfter} shapes after the rectangle by hand, not 4.`,
   );
+
+  // The select tool picks the rectangle by its outline, moves it by a drag, and
+  // Delete removes it, as a step that undo takes back. The canvas marks the ids of
+  // what it selected.
+  const selected = () =>
+    page.evaluate(() => document.querySelector("#canvas").dataset.selected);
+  await page.keyboard.press("v");
+  await page.mouse.click(x, y + 15);
+  const rectangle = await selected();
+  expect(
+    /^rect-\d+$/.test(rectangle),
+    `A click on the outline of the rectangle selected "${rectangle}".`,
+  );
+  await page.mouse.move(x, y + 15);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y + 25, { steps: 4 });
+  await page.mouse.up();
+  await page.mouse.click(x, y + 15);
+  expect(
+    (await selected()) !== rectangle,
+    "The rectangle is still where it was after the drag that should move it.",
+  );
+  await page.mouse.click(x + 40, y + 25);
+  expect(
+    (await selected()) === rectangle,
+    "The moved rectangle isn't where the drag left it.",
+  );
+  await page.keyboard.press("Delete");
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before),
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before + 1),
+    { timeout: 5_000 },
+  );
 }

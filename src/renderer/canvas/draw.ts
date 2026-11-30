@@ -8,6 +8,7 @@ import type {
   DrawObject,
   Matrix,
 } from "../../shared/document/model.ts";
+import type { Box } from "../tools/shapes.ts";
 import type { Canvas, Kit, Paint } from "./kit.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
@@ -176,4 +177,59 @@ export function drawDocument(
     }
   }
   return { objects, skipped };
+}
+
+/** The bounds of SVG path data, as CanvasKit measures them; null for data it can't read. */
+export function pathBounds(
+  kit: Kit,
+  d: string,
+): readonly [number, number, number, number] | null {
+  const path = kit.Path.MakeFromSVGString(d);
+  if (!path) {
+    return null;
+  }
+  const [left = 0, top = 0, right = 0, bottom = 0] = Array.from(
+    path.computeTightBounds(),
+  );
+  path.delete();
+  return [left, top, right, bottom];
+}
+
+/** The size of the squares at the corners of a selection, in pixels of the canvas. */
+export const HANDLE = 7;
+
+/**
+ * Outlines each selected object in the accent colour, in pixels of the screen so that
+ * its line stays thin at every zoom, with a square at each corner.
+ */
+export function drawSelection(
+  kit: Kit,
+  canvas: Canvas,
+  boxes: readonly Box[],
+  view: View,
+  accent: string,
+  ratio = 1,
+): void {
+  const line = paint(kit, accent, "stroke", ratio);
+  const handleFill = paint(kit, "#ffffff", "fill");
+  const size = HANDLE * ratio;
+  for (const box of boxes) {
+    const left = box.x * view.scale + view.offsetX;
+    const top = box.y * view.scale + view.offsetY;
+    const right = left + box.width * view.scale;
+    const bottom = top + box.height * view.scale;
+    canvas.drawRect(kit.XYWHRect(left, top, right - left, bottom - top), line);
+    for (const [x, y] of [
+      [left, top],
+      [right, top],
+      [left, bottom],
+      [right, bottom],
+    ] as const) {
+      const handle = kit.XYWHRect(x - size / 2, y - size / 2, size, size);
+      canvas.drawRect(handle, handleFill);
+      canvas.drawRect(handle, line);
+    }
+  }
+  line.delete();
+  handleFill.delete();
 }
