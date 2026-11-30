@@ -42,6 +42,16 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 
 Selection, moving, scaling and rotating with exact values, the pen tool for paths, rectangles, ellipses, polygons and stars, text, boolean operations, offsets, alignment, layers and groups, guides and snapping, undo and redo of every step.
 
+### Parametric design
+
+Everything is parametric, as in a program of CAD and as [decision 0040](decisions/0040-everything-is-parametric.md) decides:
+
+- **Parameters** of the document, such as `thickness = 3 mm` or `width = 120 mm`, with a unit and a description.
+- **Formulas** in every field of a number, such as `=width/2 - kerf`; an object keeps them, and follows every change of a parameter.
+- **Parametric shapes** keep what they come from: the sides of a polygon, the points of a star, the sizes, the thickness and the kerf of a box with finger joints.
+- **Constraints** between shapes, such as coincident, parallel, equal, tangent or a distance, which a solver keeps true, with a tree of the features that records what each object comes from.
+- **The agents** set parameters and write formulas and constraints instead of numbers, so that "make it for 4 mm plywood" changes one parameter.
+
 ### Fabrication
 
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
@@ -70,8 +80,9 @@ Promptline runs an **MCP server** while it is open. Claude Desktop, Cursor or Cl
 
 ## How it looks
 
-Professional and calm, like an editor of the Mac, and the same on Windows, macOS and Linux, as [decision 0028](decisions/0028-the-window-follows-apples-human-interface-guidelines.md) decides after Apple's Human Interface Guidelines:
+Professional, calm and technical, like an editor of the Mac with the precision of a program of CAD, and the same on Windows, macOS and Linux, as [decision 0028](decisions/0028-the-window-follows-apples-human-interface-guidelines.md) decides after Apple's Human Interface Guidelines:
 
+- The canvas is a technical drawing: a grid in mm that follows the zoom, rulers in mm that count from the corner of the artboard, a status bar with the position of the pointer, the zoom, the grid and its snapping.
 - The canvas fills the window. The toolbar, the tools and the sidebar float above it, of a translucent material that lets the drawing show through, and each can hide.
 - Light and dark appearances, the accent colour of the system, and its settings of contrast, transparency and motion.
 - The icons of Lucide, the same on every system, and the font of the interface of each system.
@@ -102,11 +113,12 @@ A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, 
 
 ## Milestones
 
-The first release, 0.1, holds all four of the first milestones, built in this order:
+The first release, 0.1, holds the first five milestones, built in this order:
 
 1. **Core and chat:** the document in mm, the canvas, the tools by hand, the chat with Claude Code and Codex, the MCP server with its first tools, the project file.
-2. **Fabrication export:** operations and device profiles, the handover of SVG, DXF and PNG to xTool Studio, the fabrication check.
-3. **Tracing and images:** tracing in black and white and in colour, `generate_image` with Codex.
-4. **Raster engraving:** greyscale and dithering for photos.
+2. **Parametric design:** parameters, formulas in every field and parametric shapes, which the box with finger joints builds on.
+3. **Fabrication export:** operations and device profiles, the handover of SVG, DXF and PNG to xTool Studio, the fabrication check.
+4. **Tracing and images:** tracing in black and white and in colour, `generate_image` with Codex.
+5. **Raster engraving:** greyscale and dithering for photos.
 
-After that, the AI features for making things: sticker contours, boxes with finger joints and nesting. Each milestone is an issue with its parts.
+After that, the constraints with their solver and the tree of the features, and the AI features for making things: sticker contours, boxes with finger joints and nesting. Each milestone is an issue with its parts.
