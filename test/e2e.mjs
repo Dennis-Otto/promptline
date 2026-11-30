@@ -14,7 +14,9 @@ export default async function test(page) {
   // Diagnostics for the CI on Linux: every message and error of the page, and the
   // renderer of the canvas, with the error of the test.
   const seen = [];
-  page.on("console", (message) => seen.push(`${message.type()}: ${message.text()}`));
+  page.on("console", (message) =>
+    seen.push(`${message.type()}: ${message.text()}`),
+  );
   page.on("pageerror", (error) => seen.push(`pageerror: ${error.message}`));
   try {
     await steps(page);
@@ -27,10 +29,13 @@ export default async function test(page) {
       size: [innerWidth, innerHeight, devicePixelRatio],
       count: document.querySelector("#layers .layer .count")?.textContent,
     }));
-    throw new Error(`${error.message}
-STATE ${JSON.stringify(state)}
-SEEN ${seen.slice(-30).join("
-")}`);
+    const lines = [
+      error.message,
+      `STATE ${JSON.stringify(state)}`,
+      "SEEN",
+      ...seen.slice(-30),
+    ];
+    throw new Error(lines.join(" ¦ "));
   }
 }
 
