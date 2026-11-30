@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { fieldEdit, inspect } from "../src/renderer/inspector.ts";
+import { layerRows } from "../src/renderer/layers.ts";
+import { boundsOf, hits } from "../src/renderer/tools/select.ts";
+import { transformEdit } from "../src/renderer/tools/transform.ts";
+import { boxOf } from "../src/shared/document/check.ts";
+import { localBox } from "../src/shared/document/gradient.ts";
+import {
+  DEFAULT_DPI,
+  pictureMm,
+  pictureSize,
+} from "../src/shared/document/image.ts";
+import {
+  type Document,
+  DocumentError,
+  type Picture,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { documentSvg } from "../src/shared/document/svg.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** A PNG of a pixel, with its density in a pHYs chunk where given. */
+function pngBytes(
+  width: number,
+  height: number,
+  perMetre?: number,
+): Uint8Array {
+  const chunk = (type: string, data: number[]) => {
+    const length = data.length;
+    return [
+      (length >>> 24) & 255,
+      (length >>> 16) & 255,
+      (length >>> 8) & 255,
+      length & 255,
+      ...type.split("").map((character) => character.charCodeAt(0)),
+      ...data,
+      0,
+      0,
+      0,
+      0,
+    ];
+  };
+  const u32 = (value: number) => [
+    (value >>> 24) & 255,
+    (value >>> 16) & 255,
+    (value >>> 8) & 255,
+    value & 255,
+  ];
+  return new Uint8Array([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    0x0d,
+    0x0a,
+    0x1a,
+    0x0a,
+    ...chunk("IHDR", [...u32(width), ...u32(height), 8, 6, 0, 0, 0]),
+    ...(perMetre === undefined
+      ? []
+      : chunk("pHYs", [...u32(perMetre), ...u32(perMetre), 1])),
+    ...chunk("IDAT", [0]),
+    ...chunk("IEND", []),
+  ]);
+}
+
+/** A JPEG of the size, with a JFIF density where given. */
+function jpegBytes(width: number, height: number, density?: [number, number]) {
+  const jfif = density
+    ? [
+        0xff,
+        0xe0,
+        0,
+        16,
+        0x4a,
+        0x46,
+        0x49,
+        0x46,
+        0,
+        1,
+        1,
+        density[0],
+        0,
+        density[1],
+        0,
+        density[1],
+        0,
+        0,
+      ]
+    : [];
+  return new Uint8Array([
+    0xff,
+    0xd8,
+    ...jfif,
+    // A table of Huffman, which has no size, before the frame.
+    0xff,
+    0xc4,
+    0,
+    2,
+    0xff,
+    0xc0,
+    0,
+    11,
+    8,
+    height >> 8,
+    height & 255,
+    width >> 8,
+    width & 255,
+    3,
+  ]);
+}
+
+const PIXEL = "data:image/png;base64,iVBORw0KGgo=";
+const picture: Picture = {
+  id: "photo",
+  kind: "image",
+  name: "Photo",
+  transform: [1, 0, 0, 1, 10, 20],
+  style: { fill: null, stroke: null, strokeWidth: 0 },
+  process: null,
+  width: 40,
+  height: 30,
+  src: PIXEL,
+};
+const withPicture = (document: Document = welcomeDocument()) =>
+  applyAll(document, [
+    { type: "add-object", layer: "engrave", index: 0, object: picture },
+  ]).document;
+
+describe("the size of a picture", () => {
+  it("comes from the header of a PNG, at its density or at 96 dpi", () => {
+    assert.deepEqual(pictureSize(pngBytes(300, 200)), {
+      type: "png",
+      width: 300,
+      height: 200,
+      dpi: [DEFAULT_DPI, DEFAULT_DPI],
+    });
+    // 11811 pixels per metre are 300 dpi: 300 pixels are an inch.
+    const dense = pictureSize(pngBytes(300, 600, 11811));
+    assert.equal(Math.round(dense?.dpi[0] ?? 0), 300);
+    assert.deepEqual(pictureMm(dense ?? (null as never)), {
+      width: 25.4,
+      height: 50.8,
+    });
+    assert.equal(pictureSize(pngBytes(0, 10)), null);
+  });
+
+  it("comes from the frame of a JPEG, at its JFIF density in inches or centimetres", () => {
+    assert.deepEqual(pictureSize(jpegBytes(640, 480)), {
+      type: "jpeg",
+      width: 640,
+      height: 480,
+      dpi: [96, 96],
+    });
+    assert.deepEqual(pictureSize(jpegBytes(10, 10, [1, 72]))?.dpi, [72, 72]);
+    assert.deepEqual(
+      pictureSize(jpegBytes(10, 10, [2, 100]))?.dpi.map(Math.round),
+      [254, 254],
+    );
+    assert.equal(pictureSize(jpegBytes(0, 10)), null);
+  });
+
+  it("is unknown for anything else, and for a broken file", () => {
+    assert.equal(pictureSize(new TextEncoder().encode("<svg/>")), null);
+    assert.equal(pictureSize(new Uint8Array([0xff, 0xd8, 0x00])), null);
+    assert.equal(pictureSize(new Uint8Array([0xff, 0xd8])), null);
+    assert.equal(pictureSize(new Uint8Array([0xff, 0xd8, 0, 0, 0, 0])), null);
+  });
+});
+
+describe("pictures in the document", () => {
+  it("have a size and a data URL of PNG or JPEG", () => {
+    const document = withPicture();
+    assert.equal(document.objects.photo?.kind, "image");
+    for (const broken of [
+      { ...picture, width: 0 },
+      { ...picture, src: "https://example.com/a.png" },
+      { ...picture, src: "data:image/gif;base64,R0lG" },
+    ]) {
+      assert.throws(
+        () =>
+          applyAll(welcomeDocument(), [
+            { type: "add-object", layer: "engrave", index: 0, object: broken },
+          ]),
+        DocumentError,
+      );
+    }
+  });
+
+  it("are boxes from their corner for the selection, the check and the export", () => {
+    const measure = () => null;
+    assert.deepEqual(boundsOf(picture, measure), {
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 30,
+    });
+    assert.equal(hits(picture, [30, 30], 0.5, measure), true);
+    assert.equal(hits(picture, [5, 30], 0.5, measure), false);
+    assert.deepEqual(boxOf(picture), { x: 10, y: 20, width: 40, height: 30 });
+    assert.deepEqual(localBox(picture), [0, 0, 40, 30]);
+    const { svg } = documentSvg(withPicture());
+    assert.match(
+      svg,
+      /<image id="photo" data-name="Photo" transform="translate\(10 20\)" fill="none" stroke="none" width="40" height="30" preserveAspectRatio="none" href="data:image\/png;base64,iVBORw0KGgo="\/>/,
+    );
+  });
+
+  it("scale in their size, and show place, size and angle, no colours", () => {
+    const document = withPicture();
+    const scaled = applyAll(
+      document,
+      transformEdit(
+        document,
+        ["photo"],
+        [2, 0, 0, 1, 0, 0],
+        "Scale",
+        () => null,
+      )?.operations ?? [],
+    ).document;
+    const photo = scaled.objects.photo as Picture;
+    assert.deepEqual([photo.width, photo.height], [80, 30]);
+    const inspection = inspect(document, ["photo"], () => null);
+    assert.equal(inspection.detail, "Picture");
+    assert.deepEqual(
+      inspection.fields.map((each) => each.key),
+      ["x", "y", "width", "height", "rotation"],
+    );
+    const wide = fieldEdit(document, ["photo"], "width", "50", () => null);
+    assert.deepEqual(
+      wide && typeof wide !== "string" ? wide.operations : null,
+      [{ type: "update-object", id: "photo", patch: { width: 50 } }],
+    );
+    assert.match(layerRows(document), /data-object="photo"/);
+  });
+});

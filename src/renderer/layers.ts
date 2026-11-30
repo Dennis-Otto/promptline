@@ -14,6 +14,7 @@ import {
   Folder,
   GripVertical,
   type IconNode,
+  Image as ImageIcon,
   Lock,
   LockOpen,
   Spline,
@@ -64,6 +65,7 @@ const KIND_ICONS: Record<DrawObject["kind"], IconNode> = {
   ellipse: Circle,
   path: Spline,
   text: Type,
+  image: ImageIcon,
 };
 
 function objectNode(object: DrawObject, state: TreeState, text: Text): string {

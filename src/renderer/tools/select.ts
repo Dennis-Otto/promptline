@@ -23,6 +23,7 @@ function localBounds(
 ): readonly [number, number, number, number] | null {
   switch (object.kind) {
     case "rect":
+    case "image":
       return [0, 0, object.width, object.height];
     case "ellipse":
       return [-object.radiusX, -object.radiusY, object.radiusX, object.radiusY];
@@ -124,6 +125,8 @@ export function hits(
         y <= bounds[3] + tolerance
       );
     }
+    case "image":
+      return x >= 0 && y >= 0 && x <= object.width && y <= object.height;
     case "text":
       return false;
   }

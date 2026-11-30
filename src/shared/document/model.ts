@@ -92,7 +92,16 @@ export interface Text extends Common {
   readonly fontSize: number;
 }
 
-export type DrawObject = Rect | Ellipse | Path | Text;
+/** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
+export interface Picture extends Common {
+  readonly kind: "image";
+  readonly width: number;
+  readonly height: number;
+  /** The picture as a data URL of PNG or JPEG. */
+  readonly src: string;
+}
+
+export type DrawObject = Rect | Ellipse | Path | Text | Picture;
 export type Kind = DrawObject["kind"];
 
 export interface Layer {
@@ -303,6 +312,17 @@ export function checkObject(object: DrawObject): void {
       if (!/^[Mm]/.test(object.d.trim())) {
         throw new DocumentError(
           `The path data of ${what} starts with a move, M or m, as in SVG.`,
+        );
+      }
+      break;
+    case "image":
+      checkLength(object.width, `The width of ${what}`, { positive: true });
+      checkLength(object.height, `The height of ${what}`, { positive: true });
+      if (
+        !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(object.src)
+      ) {
+        throw new DocumentError(
+          `The picture of ${what} is a data URL of PNG or JPEG.`,
         );
       }
       break;

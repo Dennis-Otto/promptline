@@ -10,6 +10,7 @@ import {
   HANDLE,
   HANDLE_END,
   LIGHT,
+  PICTURES,
   pathBounds,
   ROTATE_GAP,
 } from "../src/renderer/canvas/draw.ts";
@@ -139,6 +140,15 @@ function fakeKit(pathParses = true) {
       `rgba(${[r, g, b].map((part) => Math.round(part * 255)).join(",")},${Math.round(a * 1000) / 1000})`,
     XYWHRect: (x: number, y: number, w: number, h: number) => [x, y, w, h],
     TileMode: { Clamp: "clamp" },
+    // A picture decodes from four bytes or more, as a fake of two pixels by one.
+    MakeImageFromEncoded: (bytes: Uint8Array) =>
+      bytes.length >= 4
+        ? {
+            width: () => 2,
+            height: () => 1,
+            delete: () => calls.push("image.delete"),
+          }
+        : null,
     Shader: {
       MakeLinearGradient: (
         start: number[],
@@ -193,6 +203,8 @@ function fakeKit(pathParses = true) {
     drawOval: record("oval"),
     drawPath: record("path"),
     drawLine: record("line"),
+    drawImageRect: (_image: unknown, from: number[], to: number[]) =>
+      calls.push(`image ${JSON.stringify(from)} ${JSON.stringify(to)}`),
   } as unknown as Canvas;
   return { kit, canvas, calls, deleted: () => deleted };
 }
@@ -388,6 +400,53 @@ describe("the outlines that a laser cuts", () => {
       objects: 0,
       skipped: 1,
     });
+  });
+});
+
+describe("pictures on the canvas", () => {
+  const picture = (id: string, bytes: string, x = 0) => ({
+    type: "add-object" as const,
+    layer: "layer-1",
+    index: 0,
+    object: {
+      id,
+      kind: "image" as const,
+      name: id,
+      transform: [1, 0, 0, 1, x, 0] as const,
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      process: null,
+      width: 20,
+      height: 10,
+      src: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+    },
+  });
+
+  it("draws each picture into its box, decoded once, and counts one it can't decode", () => {
+    const fake = fakeKit();
+    const document = applyAll(createDocument(), [
+      picture("photo", "four"),
+      picture("broken", "x", 30),
+    ]).document;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    assert.deepEqual(drawDocument(fake.kit, fake.canvas, document, view), {
+      objects: 1,
+      skipped: 1,
+    });
+    assert.ok(fake.calls.includes("image [0,0,2,1] [0,0,20,10]"));
+    // Drawn again, it stays decoded; with more pictures than are kept, the oldest goes.
+    drawDocument(fake.kit, fake.canvas, document, view);
+    assert.equal(
+      fake.calls.filter((call) => call.startsWith("image [")).length,
+      2,
+    );
+    const many = applyAll(
+      createDocument(),
+      Array.from({ length: PICTURES + 1 }, (_, at) =>
+        picture(`p${at}`, `picture ${at}`),
+      ),
+    ).document;
+    drawDocument(fake.kit, fake.canvas, many, view);
+    assert.ok(fake.calls.includes("image.delete"));
   });
 });
 

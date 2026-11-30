@@ -63,6 +63,7 @@ export function localBox(
 ): readonly [number, number, number, number] | null {
   switch (object.kind) {
     case "rect":
+    case "image":
       return [0, 0, object.width, object.height];
     case "ellipse":
       return [-object.radiusX, -object.radiusY, object.radiusX, object.radiusY];

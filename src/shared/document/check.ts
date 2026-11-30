@@ -162,6 +162,7 @@ export function boxOf(
   let local: (readonly [number, number])[];
   switch (object.kind) {
     case "rect":
+    case "image":
       local = [
         [0, 0],
         [object.width, object.height],

@@ -224,20 +224,25 @@ export function inspect(
   }
   const object = document.objects[ids[0] as Id] as DrawObject;
   const size =
-    object.kind === "rect"
+    object.kind === "image"
       ? [
           field("width", mm(object.width), "mm", text),
           field("height", mm(object.height), "mm", text),
-          field("cornerRadius", mm(object.cornerRadius), "mm", text),
         ]
-      : object.kind === "ellipse"
+      : object.kind === "rect"
         ? [
-            field("width", mm(2 * object.radiusX), "mm", text),
-            field("height", mm(2 * object.radiusY), "mm", text),
+            field("width", mm(object.width), "mm", text),
+            field("height", mm(object.height), "mm", text),
+            field("cornerRadius", mm(object.cornerRadius), "mm", text),
           ]
-        : object.kind === "path"
-          ? boxSize
-          : [];
+        : object.kind === "ellipse"
+          ? [
+              field("width", mm(2 * object.radiusX), "mm", text),
+              field("height", mm(2 * object.radiusY), "mm", text),
+            ]
+          : object.kind === "path"
+            ? boxSize
+            : [];
   const rotation = box
     ? [
         field(
@@ -248,6 +253,13 @@ export function inspect(
         ),
       ]
     : [];
+  if (object.kind === "image") {
+    return {
+      title: object.name,
+      detail: text("kind.image"),
+      fields: [...position, ...size, ...rotation],
+    };
+  }
   return {
     title: object.name,
     detail: text(`kind.${object.kind}`),
@@ -619,7 +631,7 @@ function sizeEdit(
     return text("refused.size");
   }
   const label = `Change the ${key}`;
-  if (object.kind === "rect") {
+  if (object.kind === "rect" || object.kind === "image") {
     return value === object[key]
       ? null
       : patchEdit(id, label, { [key]: value });
