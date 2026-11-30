@@ -356,6 +356,52 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // Everything selected, half as wide: the star, a path, scales through CanvasKit,
+  // which moves its points, and the canvas still draws every shape.
+  const shapesBefore = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+a`);
+  await page.click('[data-panel="inspector"]');
+  const allWide = Number(
+    (await page.inputValue('input[name="width"]')).replace(",", "."),
+  );
+  await page.fill('input[name="width"]', String(allWide / 2));
+  await page.press('input[name="width"]', "Enter");
+  await page.waitForFunction(
+    (half) =>
+      Math.abs(
+        Number(
+          document
+            .querySelector('input[name="width"]')
+            ?.value.replace(",", "."),
+        ) - half,
+      ) < 0.1,
+    allWide / 2,
+    { timeout: 5_000 },
+  );
+  const shapesAfter = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  expect(
+    shapesAfter === shapesBefore,
+    `The canvas drew ${shapesAfter} shapes after the scale, not ${shapesBefore}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (wide) =>
+      Math.abs(
+        Number(
+          document
+            .querySelector('input[name="width"]')
+            ?.value.replace(",", "."),
+        ) - wide,
+      ) < 0.1,
+    allWide,
+    { timeout: 5_000 },
+  );
+
   // Without a selection the inspector shows the artboard: a width typed with a comma
   // sets it, a preset takes its turn, and undo takes each step back.
   await page.click("#canvas");

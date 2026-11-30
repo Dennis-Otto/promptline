@@ -1594,8 +1594,12 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
   if (!path) {
     return null;
   }
-  path.transform([a, c, e, b, dd, f, 0, 0, 1]);
-  const moved = path.toSVGString();
+  // A path of CanvasKit doesn't change; a builder copies it and moves its points.
+  const builder = new kit.PathBuilder(path);
   path.delete();
-  return moved;
+  builder.transform([a, c, e, b, dd, f, 0, 0, 1]);
+  const moved = builder.detachAndDelete();
+  const data = moved.toSVGString();
+  moved.delete();
+  return data;
 };
