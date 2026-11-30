@@ -584,6 +584,3 @@ jobs:
             sleep 1
           done
           echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
-# Changed once so that GitHub registers this workflow, which it didn't know
-# (Dennis-Otto/repo-blueprint#652); python3 .github/blueprint.py workflows
-# register takes these lines out again.

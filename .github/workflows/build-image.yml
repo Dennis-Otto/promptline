@@ -120,6 +120,3 @@ jobs:
             echo "gh attestation verify oci://$IMAGE:$VERSION --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/build-image.yml --source-ref refs/heads/main --deny-self-hosted-runners"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-# Changed once so that GitHub registers this workflow, which it didn't know
-# (Dennis-Otto/repo-blueprint#652); python3 .github/blueprint.py workflows
-# register takes these lines out again.
