@@ -38,7 +38,8 @@ export default async function test(page) {
     Object.keys(globalThis.app ?? {}).sort(),
   );
   expect(
-    calls.join() === "appearance,chat,document,onChatEvent,onDocumentChanged",
+    calls.join() ===
+      "appearance,chat,document,edit,onChatEvent,onDocumentChanged,redo,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -67,5 +68,45 @@ export default async function test(page) {
   expect(
     await page.isVisible("#panel-layers"),
     "The tab Layers didn't show the panel of the layers.",
+  );
+
+  // A drag with the rectangle draws one on the top layer, as a step that undo takes
+  // back and redo applies again; the panel of the layers counts the objects.
+  const count = () => page.textContent("#layers .layer .count");
+  const before = Number(await count());
+  const box = await page.locator("#canvas").boundingBox();
+  const x = box.x + box.width * 0.3;
+  const y = box.y + box.height * 0.55;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 30, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before + 1),
+    { timeout: 5_000 },
+  );
+  const mod =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+      ? "Meta"
+      : "Control";
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before),
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before + 1),
+    { timeout: 5_000 },
+  );
+  const drawnAfter = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  expect(
+    drawnAfter === "4",
+    `The canvas drew ${drawnAfter} shapes after the rectangle by hand, not 4.`,
   );
 }

@@ -140,6 +140,23 @@ export function createDocument(
   };
 }
 
+/** A new id for an object or a layer of a kind, which the document doesn't have yet. */
+export function newId(document: Document, prefix: string): Id {
+  let n = 1;
+  while (
+    document.objects[`${prefix}-${n}`] ||
+    document.layers.some((layer) => layer.id === `${prefix}-${n}`)
+  ) {
+    n += 1;
+  }
+  return `${prefix}-${n}`;
+}
+
+/** The top layer that isn't locked, where a new object goes; null when all are locked. */
+export function topOpenLayer(document: Document): Layer | null {
+  return [...document.layers].reverse().find((layer) => !layer.locked) ?? null;
+}
+
 /** The layer with the id, or an error that names it. */
 export function layerOf(document: Document, id: Id): Layer {
   const layer = document.layers.find((candidate) => candidate.id === id);

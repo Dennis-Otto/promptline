@@ -406,3 +406,69 @@ describe("the chat of the app", () => {
     );
   });
 });
+
+describe("the steps by hand", () => {
+  const rect = {
+    id: "rect-9",
+    name: "rect-9",
+    kind: "rect",
+    transform: [1, 0, 0, 1, 10, 10],
+    style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+    process: null,
+    width: 20,
+    height: 10,
+    cornerRadius: 0,
+  };
+
+  it("commits a step of the user, which undo and redo take like any other, and each window draws it", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history;
+    assert.ok(history);
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const layer = history.document.layers.at(-1)?.id;
+    assert.equal(
+      call("edit", {
+        label: "Draw a rectangle",
+        operations: [{ type: "add-object", object: rect, layer, index: 0 }],
+      }),
+      null,
+    );
+    assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
+    assert.ok(history.document.objects["rect-9"]);
+    assert.equal(fake.sent.length, 1);
+    assert.equal(call("undo"), "Draw a rectangle");
+    assert.equal(history.document.objects["rect-9"], undefined);
+    assert.equal(call("redo"), "Draw a rectangle");
+    assert.ok(history.document.objects["rect-9"]);
+    assert.equal(call("redo"), null);
+    assert.equal(fake.sent.length, 3);
+  });
+
+  it("says why it refuses a step, and changes nothing", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const edit = fake.handlers.get("edit");
+    const call = (request: unknown) => edit?.(...([{}, request] as never[]));
+    assert.match(String(call(undefined)), /needs a label/);
+    assert.match(
+      String(call({ label: "x", operations: "no" })),
+      /needs a label/,
+    );
+    assert.match(
+      String(
+        call({
+          label: "x",
+          operations: [{ type: "remove-object", id: "missing" }],
+        }),
+      ),
+      /missing/,
+    );
+    assert.equal(typeof call({ label: "x", operations: [null] }), "string");
+    assert.equal(fake.served[0]?.history.steps.length, 0);
+    assert.equal(fake.sent.length, 0);
+  });
+});
