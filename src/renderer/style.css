@@ -328,14 +328,47 @@ body.sidebar-hidden #sidebar {
   height: 16px;
 }
 
+/* Each layer on two lines: the name in the full width with the number of its objects,
+   and the process below it as a chip as wide as its text; the grip, the eye, the lock
+   and the bin stand beside both. */
 .layer {
   display: grid;
-  grid-template-columns: 14px 24px 24px minmax(0, 1fr) auto 22px 24px;
-  gap: 4px;
+  grid-template-columns: 14px 24px 24px minmax(0, 1fr) auto 24px;
+  grid-template-areas:
+    "grip visible locked name count remove"
+    "grip visible locked process process remove";
+  column-gap: 4px;
+  row-gap: 2px;
   align-items: center;
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-radius: 6px;
   border-block: 2px solid transparent;
+}
+
+.layer .grip {
+  grid-area: grip;
+}
+
+.layer [data-act="visible"] {
+  grid-area: visible;
+}
+
+.layer [data-act="locked"] {
+  grid-area: locked;
+}
+
+.layer .name,
+.layer input.rename {
+  grid-area: name;
+}
+
+.layer [data-act="remove"] {
+  grid-area: remove;
+}
+
+/* The bin shows where the pointer or the keyboard is on the row, as in a list of macOS. */
+.layer:not(:hover, :focus-within) [data-act="remove"] {
+  opacity: 0;
 }
 
 .layer .grip {
@@ -412,6 +445,9 @@ body.sidebar-hidden #sidebar {
 }
 
 .process {
+  grid-area: process;
+  justify-self: start;
+  max-width: 100%;
   padding: 1px 7px;
   border: none;
   border-radius: 999px;
@@ -420,6 +456,7 @@ body.sidebar-hidden #sidebar {
   font-weight: 500;
   background: var(--fill);
   cursor: pointer;
+  field-sizing: content;
 }
 
 .process-cut {
@@ -440,6 +477,7 @@ body.sidebar-hidden #sidebar {
 }
 
 .count {
+  grid-area: count;
   min-width: 18px;
   text-align: right;
   color: var(--text-secondary);
