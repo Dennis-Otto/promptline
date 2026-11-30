@@ -5,6 +5,7 @@ import CanvasKitInit from "canvaskit";
 import type { Document } from "../shared/document/model.ts";
 import { drawDocument } from "./canvas/draw.ts";
 import { fit } from "./canvas/view.ts";
+import { showFailure } from "./failure.ts";
 import { type AppApi, mount } from "./page.ts";
 
 declare global {
@@ -12,6 +13,14 @@ declare global {
     app: AppApi;
   }
 }
+
+// A failure as the page starts shows in the window, and marks it for the E2E test.
+addEventListener("error", (event) =>
+  showFailure(document, event.error ?? event.message),
+);
+addEventListener("unhandledrejection", (event) =>
+  showFailure(document, event.reason),
+);
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas");

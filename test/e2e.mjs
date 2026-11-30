@@ -5,13 +5,18 @@
 
 /** The canvas draws the welcome document with CanvasKit, and the page reaches only window.app.document. */
 export default async function test(page) {
+  // The canvas draws, or the page says why it couldn't.
   await page.waitForFunction(
-    () => document.querySelector("#canvas")?.dataset.objects !== undefined,
+    () =>
+      document.querySelector("#canvas")?.dataset.objects !== undefined ||
+      document.body.dataset.failure !== undefined,
     null,
-    {
-      timeout: 20_000,
-    },
+    { timeout: 20_000 },
   );
+  const failure = await page.evaluate(() => document.body.dataset.failure);
+  if (failure !== undefined) {
+    throw new Error(`The canvas didn't start: ${failure}`);
+  }
   const drawn = await page.evaluate(() => ({
     ...document.querySelector("#canvas").dataset,
   }));

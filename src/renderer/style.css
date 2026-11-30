@@ -32,3 +32,21 @@ body {
   padding: 0 16px;
   overflow: auto;
 }
+
+/* A failure as the page starts, above the canvas that couldn't start. */
+.failure {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  max-width: 480px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fff0f0;
+  color: #b00020;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
