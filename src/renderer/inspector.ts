@@ -7,10 +7,15 @@ import type {
   Document,
   DrawObject,
   Id,
-  Kind,
   Style,
 } from "../shared/document/model.ts";
 import type { ObjectPatch } from "../shared/document/operations.ts";
+import {
+  formatNumber,
+  type Locale,
+  type Text,
+  textOf,
+} from "../shared/i18n.ts";
 import { escapeHtml } from "./page.ts";
 import {
   boundsOf,
@@ -43,13 +48,7 @@ export interface Inspection {
   readonly fields: readonly Field[];
 }
 
-const KIND_LABELS: Record<Kind, string> = {
-  rect: "Rectangle",
-  ellipse: "Ellipse",
-  path: "Path",
-  text: "Text",
-};
-
+/** The names of the fields in the labels of the steps of the history, which stay English. */
 const LABELS: Record<FieldKey, string> = {
   x: "X",
   y: "Y",
@@ -91,8 +90,18 @@ function boxOf(
   );
 }
 
-function field(key: FieldKey, value: string, kind: Field["kind"]): Field {
-  return { key, label: LABELS[key], value, kind };
+function field(
+  key: FieldKey,
+  value: string,
+  kind: Field["kind"],
+  text: Text,
+): Field {
+  return { key, label: text(`field.${key}`), value, kind };
+}
+
+/** The name of a field within a sentence: lower case in English, as German keeps its nouns. */
+function within(label: string, locale: Locale): string {
+  return locale === "en" ? label.toLowerCase() : label;
 }
 
 /** What the inspector shows of the selection; null when nothing is selected. */
@@ -100,19 +109,28 @@ export function inspect(
   document: Document,
   selection: readonly Id[],
   pathBounds: PathBounds,
+  locale: Locale = "en",
 ): Inspection | null {
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
     return null;
   }
+  const text = textOf(locale);
+  // A length as the language writes it.
+  const mm = (value: number) => formatNumber(locale, formatMm(value));
   const box = boxOf(document, ids, pathBounds);
   const position = box
-    ? [field("x", formatMm(box.x), "mm"), field("y", formatMm(box.y), "mm")]
+    ? [field("x", mm(box.x), "mm", text), field("y", mm(box.y), "mm", text)]
     : [];
   if (ids.length > 1) {
     return {
-      title: `${ids.length} objects`,
-      detail: box ? `${formatMm(box.width)} × ${formatMm(box.height)} mm` : "",
+      title: text("inspector.objects", { count: ids.length }),
+      detail: box
+        ? text("inspector.size", {
+            width: mm(box.width),
+            height: mm(box.height),
+          })
+        : "",
       fields: position,
     };
   }
@@ -120,33 +138,37 @@ export function inspect(
   const size =
     object.kind === "rect"
       ? [
-          field("width", formatMm(object.width), "mm"),
-          field("height", formatMm(object.height), "mm"),
-          field("cornerRadius", formatMm(object.cornerRadius), "mm"),
+          field("width", mm(object.width), "mm", text),
+          field("height", mm(object.height), "mm", text),
+          field("cornerRadius", mm(object.cornerRadius), "mm", text),
         ]
       : object.kind === "ellipse"
         ? [
-            field("width", formatMm(2 * object.radiusX), "mm"),
-            field("height", formatMm(2 * object.radiusY), "mm"),
+            field("width", mm(2 * object.radiusX), "mm", text),
+            field("height", mm(2 * object.radiusY), "mm", text),
           ]
         : [];
   return {
     title: object.name,
-    detail: KIND_LABELS[object.kind],
+    detail: text(`kind.${object.kind}`),
     fields: [
       ...position,
       ...size,
-      field("fill", object.style.fill ?? "", "color"),
-      field("stroke", object.style.stroke ?? "", "color"),
-      field("strokeWidth", formatMm(object.style.strokeWidth), "mm"),
+      field("fill", object.style.fill ?? "", "color", text),
+      field("stroke", object.style.stroke ?? "", "color", text),
+      field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
     ],
   };
 }
 
 /** The inspector as HTML: the values of the selection, or a hint without one. */
-export function inspectorHtml(inspection: Inspection | null): string {
+export function inspectorHtml(
+  inspection: Inspection | null,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
   if (!inspection) {
-    return '<p class="hint">Select an object to see its properties.</p>';
+    return `<p class="hint">${escapeHtml(text("inspector.hint"))}</p>`;
   }
   const fields = inspection.fields
     .map((each) => {
@@ -155,10 +177,13 @@ export function inspectorHtml(inspection: Inspection | null): string {
         each.kind === "color"
           ? `<button type="button" class="swatch${each.value ? "" : " none"}" data-pick="${each.key}"` +
             `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
-            ` aria-label="Choose the ${escapeHtml(each.label.toLowerCase())}" aria-haspopup="dialog"></button>`
+            ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
           : "";
       const unit = each.kind === "mm" ? '<span class="unit">mm</span>' : "";
-      const placeholder = each.kind === "color" ? ' placeholder="None"' : "";
+      const placeholder =
+        each.kind === "color"
+          ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
+          : "";
       return (
         `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
         `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}" spellcheck="false" autocomplete="off"${each.kind === "mm" ? ' inputmode="decimal"' : ""}${placeholder}>${unit}</label>`
@@ -203,8 +228,11 @@ export const PALETTE = [
 export function colorPickerHtml(
   field: "fill" | "stroke",
   current: string,
+  locale: Locale = "en",
 ): string {
   const chosen = current.toLowerCase();
+  const text = textOf(locale);
+  const name = within(text(`field.${field}`), locale);
   const cell = (color: string | null, label: string) => {
     const value = color ?? "";
     const pressed = value === chosen ? "true" : "false";
@@ -214,9 +242,9 @@ export function colorPickerHtml(
     );
   };
   return (
-    `<div class="color-picker" role="dialog" aria-label="The ${field === "fill" ? "fill" : "stroke"}" data-for="${field}">` +
-    `<div class="palette">${cell(null, "None")}${PALETTE.map((color) => cell(color, color)).join("")}</div>` +
-    `<label class="more">More colours…<input type="color" value="${/^#[0-9a-f]{6}$/.test(chosen) ? chosen : "#000000"}"></label>` +
+    `<div class="color-picker" role="dialog" aria-label="${escapeHtml(text("inspector.picker", { field: name }))}" data-for="${field}">` +
+    `<div class="palette">${cell(null, escapeHtml(text("inspector.none")))}${PALETTE.map((color) => cell(color, color)).join("")}</div>` +
+    `<label class="more">${escapeHtml(text("inspector.more"))}<input type="color" value="${/^#[0-9a-f]{6}$/.test(chosen) ? chosen : "#000000"}"></label>` +
     "</div>"
   );
 }
@@ -247,7 +275,9 @@ export function fieldEdit(
   key: FieldKey,
   typed: string,
   pathBounds: PathBounds,
+  locale: Locale = "en",
 ): Edit | string | null {
+  const text = textOf(locale);
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
     return null;
@@ -255,13 +285,13 @@ export function fieldEdit(
   if (key === "fill" || key === "stroke") {
     const color = parseColor(typed);
     if (color === undefined) {
-      return "A colour is #rrggbb, or empty for none.";
+      return text("refused.color");
     }
     return styleEdit(document, ids, key, color);
   }
   const value = parseMm(typed);
   if (value === null) {
-    return "A length is a number of mm, such as 12.5.";
+    return text("refused.length", { example: formatNumber(locale, "12.5") });
   }
   if (key === "x" || key === "y") {
     const box = boxOf(document, ids, pathBounds) as Box;
@@ -271,10 +301,10 @@ export function fieldEdit(
   }
   if (key === "strokeWidth") {
     return value < 0
-      ? "A stroke is 0 mm wide or more."
+      ? text("refused.stroke")
       : styleEdit(document, ids, key, Math.round(value * 100) / 100);
   }
-  return sizeEdit(document, ids[0] as Id, key, value);
+  return sizeEdit(document, ids[0] as Id, key, value, text);
 }
 
 function styleEdit<K extends keyof Style>(
@@ -307,6 +337,7 @@ function sizeEdit(
   id: Id,
   key: "width" | "height" | "cornerRadius",
   typed: number,
+  text: Text,
 ): Edit | string | null {
   const object = document.objects[id] as DrawObject;
   const value = Math.round(typed * 100) / 100;
@@ -315,13 +346,13 @@ function sizeEdit(
       return null;
     }
     return value < 0
-      ? "Corners are 0 mm round or more."
+      ? text("refused.corners")
       : value === object.cornerRadius
         ? null
         : patchEdit(id, "Change the corners", { cornerRadius: value });
   }
   if (value <= 0) {
-    return "A size is more than 0 mm.";
+    return text("refused.size");
   }
   const label = `Change the ${key}`;
   if (object.kind === "rect") {

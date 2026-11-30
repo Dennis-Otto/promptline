@@ -5,6 +5,12 @@
  */
 import type { Document, Process } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import {
+  MESSAGES,
+  type MessageKey,
+  type Text,
+  textOf,
+} from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
@@ -47,7 +53,7 @@ export interface AppApi {
   /** Changes settings; the settings after, and a message for each value refused. */
   setSettings(
     changes: Partial<Record<keyof Settings, unknown>>,
-  ): Promise<{ settings: Settings; refused: string[] }>;
+  ): Promise<{ settings: Settings; refused: (keyof Settings)[] }>;
   /** Calls the listener with the settings after each change, in any window. */
   onSettingsChanged(listener: (settings: Settings) => void): void;
   /** Calls the listener when the menu of macOS opens the settings. */
@@ -76,18 +82,14 @@ export type ChatEvent =
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
   | { readonly type: "error"; readonly message: string };
 
-/** The labels of the tools of Promptline in the chat. */
-const TOOL_LABELS: Record<string, string> = {
-  get_document: "Read the document",
-  add_shape: "Add a shape",
-  update_object: "Change an object",
-  remove_objects: "Remove objects",
-  add_layer: "Add a layer",
-  update_layer: "Change a layer",
-  set_artboard: "Set the artboard",
-  undo: "Undo",
-  redo: "Redo",
-};
+/** The texts of English, which the functions take unless they are given others. */
+const ENGLISH = textOf("en");
+
+/** The label of a tool of Promptline in the chat, or its own name for another. */
+function toolLabel(name: string, text: Text): string {
+  const key = `chat.tool.${name}` as MessageKey;
+  return key in MESSAGES.en ? text(key) : name;
+}
 
 /** A message of the user in the chat. */
 export function userMessageHtml(prompt: string): string {
@@ -135,18 +137,21 @@ export function markdownHtml(text: string): string {
  * What the chat shows of an event, as HTML, or null for one that it shows nowhere,
  * such as the session or the thinking, whose sign index.ts shows instead.
  */
-export function chatEventHtml(event: ChatEvent): string | null {
+export function chatEventHtml(
+  event: ChatEvent,
+  text: Text = ENGLISH,
+): string | null {
   switch (event.type) {
     case "text":
       return `<li class="message agent">${markdownHtml(event.text)}</li>`;
     case "tool":
-      return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="Working"></span>${escapeHtml(TOOL_LABELS[event.name] ?? event.name)}</li>`;
+      return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
     case "error":
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
     case "done":
       return event.ok
         ? null
-        : `<li class="message failure">${escapeHtml(event.text || "The agent stopped before it was done.")}</li>`;
+        : `<li class="message failure">${escapeHtml(event.text || text("chat.stopped"))}</li>`;
     default:
       return null;
   }
@@ -261,25 +266,21 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (character) => ESCAPED[character] as string);
 }
 
-const PROCESS_LABELS: Record<Process, string> = {
-  cut: "Cut",
-  score: "Score",
-  "engrave-vector": "Engrave",
-  "engrave-raster": "Raster",
-  "print-and-cut": "Print & cut",
-  none: "—",
-};
+/** The label of a process in the list of the layers; a dash for none. */
+function processLabel(process: Process, text: Text): string {
+  return process === "none" ? "—" : text(`process.${process}`);
+}
 
 /** The rows of the panel of the layers, the top layer first, as the canvas stacks them. */
-export function layerRows(document: Document): string {
+export function layerRows(document: Document, text: Text = ENGLISH): string {
   return [...document.layers]
     .reverse()
     .map(
       (layer) =>
         `<li class="layer${layer.visible ? "" : " hidden"}" data-layer="${escapeHtml(layer.id)}">` +
         `<span class="name">${escapeHtml(layer.name)}</span>` +
-        `<span class="process process-${layer.process}">${PROCESS_LABELS[layer.process]}</span>` +
-        `<span class="count" aria-label="${layer.objects.length} objects">${layer.objects.length}</span>` +
+        `<span class="process process-${layer.process}">${escapeHtml(processLabel(layer.process, text))}</span>` +
+        `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         "</li>",
     )
     .join("");
@@ -305,6 +306,7 @@ export async function mount(
   root: Pick<globalThis.Document, "querySelector">,
   api: AppApi,
   painter: Painter,
+  text: Text = ENGLISH,
 ): Promise<Document> {
   const canvas = root.querySelector<HTMLCanvasElement>("#canvas");
   const layers = root.querySelector<HTMLElement>("#layers");
@@ -315,6 +317,6 @@ export async function mount(
   const drawn = painter(document);
   canvas.dataset.objects = String(drawn.objects);
   canvas.dataset.skipped = String(drawn.skipped);
-  layers.innerHTML = layerRows(document);
+  layers.innerHTML = layerRows(document, text);
   return document;
 }

@@ -36,6 +36,7 @@ function fakeElectron(
   const calls: string[] = [];
   let ready: () => void = () => {};
   const nativeTheme = { themeSource: "system" };
+  let locale = "en-US";
   let dialogAnswer = 2;
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
@@ -82,6 +83,7 @@ function fakeElectron(
         appListeners.set(event, listener),
       quit: () => calls.push("quit"),
       getVersion: () => "0.1.0",
+      getLocale: () => locale,
       whenReady: () =>
         new Promise<void>((resolve) => {
           ready = resolve;
@@ -159,6 +161,9 @@ function fakeElectron(
     nativeTheme,
     menus,
     applicationMenus,
+    setLocale: (next: string) => {
+      locale = next;
+    },
     answer: (response: number) => {
       dialogAnswer = response;
     },
@@ -737,9 +742,7 @@ describe("the settings of the app", () => {
     assert.equal(changed.settings.theme, "dark");
     assert.equal(changed.settings.nudge, 0.5);
     assert.equal(changed.settings.mcpPort, DEFAULT_SETTINGS.mcpPort);
-    assert.deepEqual(changed.refused, [
-      "mcpPort takes a port from 1024 to 65535.",
-    ]);
+    assert.deepEqual(changed.refused, ["mcpPort"]);
     assert.equal(fake.nativeTheme.themeSource, "dark");
     assert.deepEqual(fake.sent.at(-1), ["settings-changed", changed.settings]);
     await fake.handlers.get("chat")?.(
@@ -774,5 +777,40 @@ describe("the settings of the app", () => {
     assert.equal(kept.gridShown, false);
     assert.equal(kept.mcpPort, 50000);
     assert.equal(kept.theme, "system");
+  });
+});
+
+describe("the language of the app", () => {
+  it("follows the system, and a change renames the menu bar and the title at once", async () => {
+    const fake = fakeElectron(false);
+    fake.setLocale("de-DE");
+    startApp(fake.electron, paths, "darwin", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const project = fake.handlers.get("project");
+    assert.equal(
+      await project?.(...([{}, undefined] as never[])),
+      "Ohne Titel",
+    );
+    const bars = () =>
+      fake.applicationMenus.map(
+        (menu) =>
+          (menu as { template: { label?: string }[] }).template[1]?.label,
+      );
+    assert.deepEqual(bars(), ["Ablage"]);
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "en" }] as never[]),
+    );
+    assert.deepEqual(bars(), ["Ablage", "File"]);
+    assert.ok(
+      fake.sent.some(
+        ([channel, title]) =>
+          channel === "project-changed" && title === "Untitled",
+      ),
+    );
+    // A change that keeps the language leaves the menu bar as it is.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { theme: "dark" }] as never[]),
+    );
+    assert.equal(bars().length, 2);
   });
 });

@@ -1,17 +1,27 @@
 /**
  * The sheet of the settings: its groups and controls, made from one description of
- * the settings, and the value of a control as the main process checks it. As plain
- * functions, so that the tests run them without a page.
+ * the settings, in the language of the interface, and the value of a control as the
+ * main process checks it. As plain functions, so that the tests run them without a page.
  */
-
+import {
+  formatNumber,
+  LANGUAGE_NAMES,
+  type Locale,
+  type MessageKey,
+  type Text,
+  textOf,
+} from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
 import { escapeHtml } from "./page.ts";
 
+/** An option of a choice: its value, and its label, as a text of the dictionary or as it is. */
+type Option = readonly [
+  value: string,
+  label: MessageKey | { readonly as: string },
+];
+
 type Control =
-  | {
-      readonly kind: "choice";
-      readonly options: readonly (readonly [string, string])[];
-    }
+  | { readonly kind: "choice"; readonly options: readonly Option[] }
   | { readonly kind: "switch" }
   | { readonly kind: "mm" }
   | { readonly kind: "text" }
@@ -19,105 +29,110 @@ type Control =
 
 interface Row {
   readonly key: keyof Settings;
-  readonly label: string;
-  readonly hint?: string;
+  readonly hint?: MessageKey;
   readonly control: Control;
 }
 
 interface Group {
-  readonly title: string;
+  readonly title: MessageKey;
   readonly rows: readonly Row[];
 }
 
-/** The settings, in the groups of the sheet. */
+const mmOption = (value: string): Option => [value, { as: `${value} mm` }];
+
+/** The settings, in the groups of the sheet; each row's label is `settings.<its key>`. */
 export const SETTINGS_GROUPS: readonly Group[] = [
   {
-    title: "General",
+    title: "settings.general",
     rows: [
       {
         key: "theme",
-        label: "Appearance",
         control: {
           kind: "choice",
           options: [
-            ["system", "System"],
-            ["light", "Light"],
-            ["dark", "Dark"],
+            ["system", "settings.theme.system"],
+            ["light", "settings.theme.light"],
+            ["dark", "settings.theme.dark"],
+          ],
+        },
+      },
+      {
+        key: "language",
+        control: {
+          kind: "choice",
+          options: [
+            ["system", "settings.language.system"],
+            ["de", { as: LANGUAGE_NAMES.de }],
+            ["en", { as: LANGUAGE_NAMES.en }],
           ],
         },
       },
     ],
   },
   {
-    title: "Canvas",
+    title: "settings.canvas",
     rows: [
-      { key: "gridShown", label: "Show the grid", control: { kind: "switch" } },
+      { key: "gridShown", control: { kind: "switch" } },
       {
         key: "gridSpacing",
-        label: "Grid spacing",
         control: {
           kind: "choice",
           options: [
-            ["auto", "By the zoom"],
-            ["0.1", "0.1 mm"],
-            ["0.5", "0.5 mm"],
-            ["1", "1 mm"],
-            ["2", "2 mm"],
-            ["5", "5 mm"],
-            ["10", "10 mm"],
+            ["auto", "settings.gridSpacing.auto"],
+            ...["0.1", "0.5", "1", "2", "5", "10"].map(mmOption),
           ],
         },
       },
-      {
-        key: "snapping",
-        label: "Snap to the grid",
-        control: { kind: "switch" },
-      },
+      { key: "snapping", control: { kind: "switch" } },
     ],
   },
   {
-    title: "Tools by hand",
+    title: "settings.tools",
     rows: [
-      { key: "nudge", label: "Arrow keys move by", control: { kind: "mm" } },
-      { key: "bigNudge", label: "With Shift, by", control: { kind: "mm" } },
+      { key: "nudge", control: { kind: "mm" } },
+      { key: "bigNudge", control: { kind: "mm" } },
       {
         key: "copyOffset",
-        label: "Copies lie beside by",
-        hint: "Duplicates and pasted copies; 0 puts them in place.",
+        hint: "settings.copyOffset.hint",
         control: { kind: "mm" },
       },
     ],
   },
   {
-    title: "Chat",
+    title: "settings.chat",
     rows: [
       {
         key: "claudeCommand",
-        label: "Claude Code",
-        hint: "The command that starts it, such as claude or the path of its program.",
+        hint: "settings.claudeCommand.hint",
         control: { kind: "text" },
       },
     ],
   },
   {
-    title: "Other agents and updates",
+    title: "settings.other",
     rows: [
       {
         key: "mcpPort",
-        label: "Port of the MCP server",
-        hint: "On this computer only; a restart takes it up.",
+        hint: "settings.mcpPort.hint",
         control: { kind: "port" },
       },
-      {
-        key: "checkForUpdates",
-        label: "Look for updates",
-        control: { kind: "switch" },
-      },
+      { key: "checkForUpdates", control: { kind: "switch" } },
     ],
   },
 ];
 
-function controlHtml(row: Row, value: unknown): string {
+function optionLabel(label: Option[1], text: Text, locale: Locale): string {
+  return typeof label === "string"
+    ? text(label)
+    : formatNumber(locale, label.as);
+}
+
+function controlHtml(
+  row: Row,
+  value: unknown,
+  text: Text,
+  locale: Locale,
+): string {
   const name = `name="${row.key}" id="setting-${row.key}"`;
   switch (row.control.kind) {
     case "choice":
@@ -126,7 +141,7 @@ function controlHtml(row: Row, value: unknown): string {
         row.control.options
           .map(
             ([option, label]) =>
-              `<option value="${option}"${option === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
+              `<option value="${option}"${option === value ? " selected" : ""}>${escapeHtml(optionLabel(label, text, locale))}</option>`,
           )
           .join("") +
         "</select>"
@@ -134,7 +149,7 @@ function controlHtml(row: Row, value: unknown): string {
     case "switch":
       return `<input type="checkbox" role="switch" ${name}${value ? " checked" : ""}>`;
     case "mm":
-      return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(String(value))}"><span class="unit">mm</span></span>`;
+      return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">mm</span></span>`;
     case "port":
       return `<input ${name} inputmode="numeric" value="${escapeHtml(String(value))}">`;
     case "text":
@@ -142,23 +157,37 @@ function controlHtml(row: Row, value: unknown): string {
   }
 }
 
-/** The groups of the sheet as HTML, each control with the value of the settings. */
-export function settingsHtml(settings: Settings): string {
+/** The groups of the sheet as HTML, in the language, each control with the value of the settings. */
+export function settingsHtml(
+  settings: Settings,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
   return SETTINGS_GROUPS.map(
     (group) =>
-      `<section class="settings-group"><h3>${escapeHtml(group.title)}</h3>` +
+      `<section class="settings-group"><h3>${escapeHtml(text(group.title))}</h3>` +
       group.rows
         .map(
           (row) =>
             `<div class="setting" data-setting="${row.key}">` +
-            `<label for="setting-${row.key}">${escapeHtml(row.label)}</label>` +
-            controlHtml(row, settings[row.key]) +
-            (row.hint ? `<p class="hint">${escapeHtml(row.hint)}</p>` : "") +
+            `<label for="setting-${row.key}">${escapeHtml(text(`settings.${row.key}`))}</label>` +
+            controlHtml(row, settings[row.key], text, locale) +
+            (row.hint
+              ? `<p class="hint">${escapeHtml(text(row.hint))}</p>`
+              : "") +
             '<p class="refusal" hidden></p></div>',
         )
         .join("") +
       "</section>",
   ).join("");
+}
+
+/** What a refused setting takes, in the language, which the sheet shows under its row. */
+export function refusalText(
+  key: keyof Settings,
+  locale: Locale = "en",
+): string {
+  return textOf(locale)(`takes.${key}`);
 }
 
 /** The value of a control, as the settings take it: a switch on or off, else its text. */

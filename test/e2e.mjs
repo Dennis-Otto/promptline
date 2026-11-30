@@ -10,7 +10,48 @@ function expect(ok, what) {
   }
 }
 
+/**
+ * Runs the steps in English, whatever language the system has, and switches to German
+ * once on the way; the user's own settings come back at the end, whatever happens.
+ */
 export default async function test(page, app) {
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#canvas")?.dataset.objects !== undefined ||
+      document.body.dataset.failure !== undefined,
+    null,
+    { timeout: 20_000 },
+  );
+  const original = await page.evaluate(() => window.app.settings());
+  try {
+    await page.evaluate(() => window.app.setSettings({ language: "de" }));
+    await page.waitForFunction(
+      () =>
+        document.documentElement.lang === "de" &&
+        document.querySelector('[data-panel="layers"] span')?.textContent ===
+          "Ebenen",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() => window.app.setSettings({ language: "en" }));
+    await page.waitForFunction(
+      () =>
+        document.documentElement.lang === "en" &&
+        document.querySelector("#title")?.textContent === "Untitled",
+      null,
+      { timeout: 5_000 },
+    );
+    await steps(page, app);
+  } finally {
+    await page.evaluate(
+      (settings) => window.app.setSettings(settings),
+      original,
+    );
+  }
+}
+
+/** The steps of the test, in English. */
+async function steps(page, app) {
   // The canvas draws the welcome document with CanvasKit: 3 shapes, and 1 text that
   // waits for the text tool.
   // The canvas draws, or the page says why it couldn't.
@@ -340,7 +381,7 @@ export default async function test(page, app) {
     await page.waitForFunction(
       () =>
         document.querySelector('[data-setting="mcpPort"] .refusal')
-          ?.textContent === "mcpPort takes a port from 1024 to 65535.",
+          ?.textContent === "Takes a port from 1024 to 65535.",
       null,
       { timeout: 5_000 },
     );

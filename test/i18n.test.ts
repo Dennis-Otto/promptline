@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { fileMenu, menuBar } from "../src/main/app.ts";
+import { electronDialogs } from "../src/main/dialogs.ts";
+import { Project } from "../src/main/project.ts";
+import { showFailure } from "../src/renderer/failure.ts";
+import {
+  colorPickerHtml,
+  fieldEdit,
+  inspect,
+  inspectorHtml,
+} from "../src/renderer/inspector.ts";
+import { localize } from "../src/renderer/localize.ts";
+import { contextMenu } from "../src/renderer/menu.ts";
+import { chatEventHtml, layerRows } from "../src/renderer/page.ts";
+import { refusalText, settingsHtml } from "../src/renderer/settings-form.ts";
+import { History } from "../src/shared/document/history.ts";
+import { createDocument } from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import {
+  formatNumber,
+  LANGUAGE_NAMES,
+  LANGUAGES,
+  MESSAGES,
+  resolveLocale,
+  textOf,
+} from "../src/shared/i18n.ts";
+import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+
+const de = textOf("de");
+const bounds = () => [0, 0, 10, 10] as const;
+
+describe("the languages", () => {
+  it("have every text in both, with the same values in braces", () => {
+    const names = (text: string) =>
+      [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(
+      Object.keys(MESSAGES.de).sort(),
+      Object.keys(MESSAGES.en).sort(),
+    );
+    for (const [key, english] of Object.entries(MESSAGES.en)) {
+      const german = MESSAGES.de[key as keyof typeof MESSAGES.de];
+      assert.ok(german.trim(), `${key} has no German text`);
+      assert.deepEqual(
+        names(german),
+        names(english),
+        `${key} names other values`,
+      );
+    }
+    assert.deepEqual([...LANGUAGES], ["system", "en", "de"]);
+    assert.deepEqual(LANGUAGE_NAMES, { en: "English", de: "Deutsch" });
+  });
+
+  it("follow the settings, or the system: German for every German locale, else English", () => {
+    assert.equal(resolveLocale("de", "en-US"), "de");
+    assert.equal(resolveLocale("en", "de-DE"), "en");
+    assert.equal(resolveLocale("system", "de-AT"), "de");
+    assert.equal(resolveLocale("system", "DE"), "de");
+    assert.equal(resolveLocale("system", "fr-FR"), "en");
+  });
+
+  it("put values into texts, keep a brace they aren't given, and write numbers as the language does", () => {
+    assert.equal(de("window.edited", { name: "Box" }), "Box — Bearbeitet");
+    assert.equal(textOf("en")("window.edited"), "{name} — Edited");
+    assert.equal(formatNumber("de", 12.5), "12,5");
+    assert.equal(formatNumber("de", "0.1 mm"), "0,1 mm");
+    assert.equal(formatNumber("en", 12.5), "12.5");
+  });
+});
+
+describe("the page in German", () => {
+  it("names its elements, their tooltips, their shortcuts and their hints", () => {
+    const made = (dataset: Record<string, string>) => {
+      const attributes: Record<string, string> = {};
+      return {
+        dataset,
+        textContent: "",
+        attributes,
+        setAttribute: (name: string, value: string) => {
+          attributes[name] = value;
+        },
+      };
+    };
+    const tab = made({ i18n: "panels.layers" });
+    const tool = made({
+      i18nTitle: "tools.rectangle",
+      key: "R",
+      i18nLabel: "tools.rectangle",
+    });
+    const zoom = made({ i18nTitle: "window.zoomIn" });
+    const field = made({ i18nPlaceholder: "chat.placeholder" });
+    const all = [tab, tool, zoom, field];
+    const root = {
+      querySelectorAll: (selector: string) => {
+        const attribute = selector.slice(1, -1);
+        const key = attribute
+          .replace(/^data-/, "")
+          .replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
+        return all.filter((element) => key in element.dataset);
+      },
+    };
+    localize(root, de);
+    assert.equal(tab.textContent, "Ebenen");
+    assert.equal(tool.attributes.title, "Rechteck (R)");
+    assert.equal(tool.attributes["aria-label"], "Rechteck");
+    assert.equal(zoom.attributes.title, "Vergrößern");
+    assert.equal(
+      field.attributes.placeholder,
+      "Zeichne eine Box von 10 × 8 cm …",
+    );
+  });
+
+  it("shows the chat, the layers and a failure in German", () => {
+    assert.match(
+      chatEventHtml(
+        { type: "tool", id: "t", name: "add_shape", input: {} },
+        de,
+      ) ?? "",
+      /aria-label="Läuft"><\/span>Form hinzufügen/,
+    );
+    assert.match(
+      chatEventHtml({ type: "tool", id: "t", name: "Bash", input: {} }, de) ??
+        "",
+      /Bash<\/li>/,
+    );
+    assert.match(
+      chatEventHtml({ type: "done", ok: false, text: "" }, de) ?? "",
+      /Der Agent hat aufgehört/,
+    );
+    assert.match(layerRows(createDocument(), de), /process-none">—</);
+    const rows = layerRows(welcomeDocument(), de);
+    assert.match(rows, /Gravieren/);
+    assert.match(rows, /Schneiden/);
+    assert.match(rows, /aria-label="3 Objekte"/);
+    const appended: { textContent: string }[] = [];
+    showFailure(
+      {
+        body: { dataset: {}, append: (notice: never) => appended.push(notice) },
+        createElement: () => ({
+          setAttribute() {},
+          className: "",
+          textContent: "",
+        }),
+      } as never,
+      new Error("Kein WebGL"),
+      "de",
+    );
+    assert.equal(
+      appended[0]?.textContent,
+      "Promptline konnte seine Zeichenfläche nicht starten: Kein WebGL",
+    );
+  });
+
+  it("inspects with German names and decimal commas, and refuses in German", () => {
+    const welcome = welcomeDocument();
+    const inspection = inspect(welcome, ["circle"], bounds, "de");
+    assert.equal(inspection?.detail, "Ellipse");
+    const labels = inspection?.fields.map((field) => field.label);
+    assert.deepEqual(labels, [
+      "X",
+      "Y",
+      "B",
+      "H",
+      "Füllung",
+      "Kontur",
+      "Konturstärke",
+    ]);
+    assert.equal(inspection?.fields.at(-1)?.value, "0,5");
+    assert.equal(
+      inspect(welcome, ["frame", "circle"], bounds, "de")?.title,
+      "2 Objekte",
+    );
+    const html = inspectorHtml(inspection ?? null, "de");
+    assert.match(html, /aria-label="Füllung wählen"/);
+    assert.match(html, /placeholder="Keine"/);
+    assert.match(inspectorHtml(null, "de"), /Wähle ein Objekt aus/);
+    const picker = colorPickerHtml("stroke", "", "de");
+    assert.match(picker, /aria-label="Kontur"/);
+    assert.match(picker, /aria-label="Keine"/);
+    assert.match(picker, /Weitere Farben …/);
+    assert.equal(
+      fieldEdit(welcome, ["frame"], "x", "links", bounds, "de"),
+      "Eine Länge ist eine Zahl in mm, etwa 12,5.",
+    );
+    for (const [key, typed, message] of [
+      ["fill", "rot", "Eine Farbe ist #rrggbb, oder leer für keine."],
+      ["strokeWidth", "-1", "Eine Kontur ist 0 mm breit oder mehr."],
+      ["cornerRadius", "-1", "Ecken sind 0 mm rund oder mehr."],
+      ["width", "0", "Eine Größe ist mehr als 0 mm."],
+    ] as const) {
+      assert.equal(
+        fieldEdit(welcome, ["frame"], key, typed, bounds, "de"),
+        message,
+      );
+    }
+  });
+
+  it("offers the context menu and the settings in German", () => {
+    const menu = contextMenu(
+      { selected: 1, canPaste: true, gridShown: true, snapping: true },
+      "de",
+    );
+    const labels = menu.map((item) => ("separator" in item ? "—" : item.label));
+    assert.deepEqual(labels.slice(0, 5), [
+      "Ausschneiden",
+      "Kopieren",
+      "Einfügen",
+      "Duplizieren",
+      "Löschen",
+    ]);
+    assert.ok(labels.includes("In den Vordergrund"));
+    const html = settingsHtml(
+      { ...DEFAULT_SETTINGS, nudge: 0.5, language: "de" },
+      "de",
+    );
+    assert.match(html, /<h3>Allgemein<\/h3>/);
+    assert.match(html, /<label for="setting-language">Sprache<\/label>/);
+    assert.match(html, /<option value="de" selected>Deutsch<\/option>/);
+    assert.match(html, /<option value="0.1">0,1 mm<\/option>/);
+    assert.match(html, /<option value="auto" selected>Nach dem Zoom<\/option>/);
+    assert.match(
+      html,
+      /name="nudge" id="setting-nudge" inputmode="decimal" value="0,5"/,
+    );
+    assert.equal(
+      refusalText("mcpPort", "de"),
+      "Erlaubt ist ein Port von 1024 bis 65535.",
+    );
+    assert.equal(refusalText("mcpPort"), "Takes a port from 1024 to 65535.");
+  });
+});
+
+describe("the main process in German", () => {
+  it("names the menus, the project and its dialogs in German", async () => {
+    const labels = fileMenu(() => {}, de).map((item) => item.label);
+    assert.deepEqual(labels, [
+      "Neu",
+      "Öffnen …",
+      undefined,
+      "Speichern",
+      "Speichern unter …",
+    ]);
+    const bar = menuBar(
+      () => {},
+      () => {},
+      de,
+    );
+    assert.deepEqual(
+      bar.map((item) => item.label),
+      [undefined, "Ablage", "Bearbeiten", undefined],
+    );
+    const project = new Project(
+      new History(welcomeDocument()),
+      {
+        save: async () => null,
+        open: async () => null,
+        unsaved: async () => "cancel",
+        failed: async () => {},
+      },
+      "0.1.0",
+      () => {},
+      de,
+    );
+    assert.equal(project.title, "Ohne Titel");
+    const asked: unknown[][] = [];
+    const record = async (...args: unknown[]) => {
+      asked.push(args);
+      return { response: 1, canceled: true, filePaths: [] };
+    };
+    const dialogs = electronDialogs(
+      {
+        showSaveDialog: record,
+        showOpenDialog: record,
+        showMessageBox: record,
+      } as never,
+      () => null,
+      de,
+    );
+    assert.equal(await dialogs.unsaved("Box"), "discard");
+    assert.deepEqual(asked[0]?.[0], {
+      type: "warning",
+      message: "Möchtest du die Änderungen an „Box“ speichern?",
+      detail: "Deine Änderungen gehen verloren, wenn du sie nicht speicherst.",
+      buttons: ["Speichern", "Nicht speichern", "Abbrechen"],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    await dialogs.save("Box.promptline");
+    assert.deepEqual(
+      (asked[1]?.[0] as { filters: unknown } | undefined)?.filters,
+      [{ name: "Promptline-Projekt", extensions: ["promptline"] }],
+    );
+  });
+});

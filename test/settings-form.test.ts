@@ -16,11 +16,11 @@ describe("the sheet of the settings", () => {
     assert.deepEqual(
       SETTINGS_GROUPS.map((group) => group.title),
       [
-        "General",
-        "Canvas",
-        "Tools by hand",
-        "Chat",
-        "Other agents and updates",
+        "settings.general",
+        "settings.canvas",
+        "settings.tools",
+        "settings.chat",
+        "settings.other",
       ],
     );
   });
@@ -57,7 +57,7 @@ describe("the sheet of the settings", () => {
       html,
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 10);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 11);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {
