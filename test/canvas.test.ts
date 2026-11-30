@@ -44,6 +44,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -341,6 +342,10 @@ describe("mount", () => {
     fileMenu: async () => {},
     contextMenu: async () => {},
     onMenuCommand: () => {},
+    settings: async () => DEFAULT_SETTINGS,
+    setSettings: async () => ({ settings: DEFAULT_SETTINGS, refused: [] }),
+    onSettingsChanged: () => {},
+    onOpenSettings: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

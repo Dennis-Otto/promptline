@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  controlValue,
+  SETTINGS_GROUPS,
+  settingsHtml,
+} from "../src/renderer/settings-form.ts";
+import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+
+describe("the sheet of the settings", () => {
+  it("has a control for every setting, in its group", () => {
+    const keys = SETTINGS_GROUPS.flatMap((group) =>
+      group.rows.map((row) => row.key),
+    );
+    assert.deepEqual([...keys].sort(), Object.keys(DEFAULT_SETTINGS).sort());
+    assert.deepEqual(
+      SETTINGS_GROUPS.map((group) => group.title),
+      [
+        "General",
+        "Canvas",
+        "Tools by hand",
+        "Chat",
+        "Other agents and updates",
+      ],
+    );
+  });
+
+  it("shows each value of the settings in its control", () => {
+    const html = settingsHtml({
+      ...DEFAULT_SETTINGS,
+      theme: "dark",
+      gridShown: false,
+      nudge: 0.5,
+      claudeCommand: "C:\\Tools\\<claude>.cmd",
+    });
+    assert.match(html, /<option value="dark" selected>Dark<\/option>/);
+    assert.match(html, /<option value="auto" selected>By the zoom<\/option>/);
+    assert.match(
+      html,
+      /<input type="checkbox" role="switch" name="gridShown" id="setting-gridShown">/,
+    );
+    assert.match(
+      html,
+      /<input type="checkbox" role="switch" name="snapping" id="setting-snapping" checked>/,
+    );
+    assert.match(
+      html,
+      /name="nudge" id="setting-nudge" inputmode="decimal" value="0.5"><span class="unit">mm<\/span>/,
+    );
+    assert.match(
+      html,
+      /name="mcpPort" id="setting-mcpPort" inputmode="numeric" value="47321"/,
+    );
+    assert.match(html, /value="C:\\Tools\\&lt;claude&gt;.cmd"/);
+    assert.match(html, /<label for="setting-theme">Appearance<\/label>/);
+    assert.match(
+      html,
+      /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
+    );
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 10);
+  });
+
+  it("reads a switch as on or off, and every other control as its text", () => {
+    assert.equal(
+      controlValue({ type: "checkbox", checked: true, value: "on" }),
+      true,
+    );
+    assert.equal(
+      controlValue({ type: "text", checked: false, value: "0,5" }),
+      "0,5",
+    );
+    assert.equal(
+      controlValue({ type: "select-one", checked: false, value: "dark" }),
+      "dark",
+    );
+  });
+});

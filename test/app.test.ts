@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
@@ -15,6 +16,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
 type Listener = (...args: never[]) => unknown;
 
@@ -33,6 +35,7 @@ function fakeElectron(
   const applicationMenus: unknown[] = [];
   const calls: string[] = [];
   let ready: () => void = () => {};
+  const nativeTheme = { themeSource: "system" };
   let dialogAnswer = 2;
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
@@ -40,7 +43,7 @@ function fakeElectron(
 
   class BrowserWindow {
     static getAllWindows = () => windows;
-    static getFocusedWindow = () => null;
+    static getFocusedWindow = () => windows[0] ?? null;
     static fromWebContents = () => windows[0] ?? null;
     options: unknown;
     url?: string;
@@ -110,6 +113,7 @@ function fakeElectron(
       },
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
+    nativeTheme,
     Menu: {
       buildFromTemplate: (template: unknown[]) => {
         const menu = {
@@ -152,6 +156,7 @@ function fakeElectron(
     mcp,
     served,
     sent,
+    nativeTheme,
     menus,
     applicationMenus,
     answer: (response: number) => {
@@ -385,12 +390,14 @@ describe("the chat of the app", () => {
   function host(output: string) {
     const runs: { args: readonly string[]; prompt: string }[] = [];
     const configs: string[] = [];
+    const commands: string[] = [];
     const agents: AgentHost = {
       configFile: (content) => {
         configs.push(content);
         return "mcp.json";
       },
-      spawn: (args) => {
+      spawn: (args, command) => {
+        commands.push(command);
         const run = { args, prompt: "" };
         runs.push(run);
         return {
@@ -403,7 +410,7 @@ describe("the chat of the app", () => {
         } as unknown as AgentProcess;
       },
     };
-    return { agents, runs, configs };
+    return { agents, runs, configs, commands };
   }
 
   it("runs Claude Code with a token of its own, shows each event, and goes on with its session", async () => {
@@ -548,11 +555,23 @@ describe("the project of the app", () => {
     const mac = fakeElectron(false);
     startApp(mac.electron, paths, "darwin", undefined, mac.mcp, {});
     await mac.becomeReady();
-    const bar = mac.applicationMenus[0] as { template: { label?: string }[] };
+    const bar = mac.applicationMenus[0] as {
+      template: {
+        label?: string;
+        submenu?: { label?: string; click?: () => void }[];
+      }[];
+    };
     assert.deepEqual(
       bar.template.map((item) => item.label),
       [undefined, "File", "Edit", undefined],
     );
+    // Settings… of the menu of the app opens the settings in the window in front.
+    const settingsItem = bar.template[0]?.submenu?.find(
+      (item) => item.label === "Settings…",
+    );
+    assert.ok(settingsItem?.click);
+    settingsItem.click();
+    assert.deepEqual(mac.sent.at(-1), ["open-settings"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -676,5 +695,84 @@ describe("the context menu of the app", () => {
     fake.windows.length = 0;
     fake.handlers.get("context-menu")?.(...([event, []] as never[]));
     assert.deepEqual(fake.menus.at(-1)?.popups, [{}]);
+  });
+});
+
+describe("the settings of the app", () => {
+  it("start as the defaults without a file, and apply the theme, the port and the agent", async () => {
+    const fake = fakeElectron(true);
+    const { agents, commands } = (() => {
+      const commands: string[] = [];
+      const host: AgentHost = {
+        configFile: () => "mcp.json",
+        spawn: (_args, command) => {
+          commands.push(command);
+          return {
+            stdin: { end: () => {} },
+            stdout: (async function* () {})(),
+            stderr: (async function* () {})(),
+            on: (event: string, listener: (code: number) => void) => {
+              if (event === "close") setImmediate(() => listener(0));
+            },
+          } as unknown as AgentProcess;
+        },
+      };
+      return { agents: host, commands };
+    })();
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.deepEqual(call("settings"), DEFAULT_SETTINGS);
+    assert.equal(fake.nativeTheme.themeSource, "system");
+    assert.equal(fake.served[0]?.port, DEFAULT_SETTINGS.mcpPort);
+    assert.ok(fake.calls.includes("update"));
+
+    const changed = call("set-settings", {
+      theme: "dark",
+      claudeCommand: "C:Toolsclaude.cmd",
+      nudge: "0,5",
+      mcpPort: 80,
+    }) as { settings: Settings; refused: string[] };
+    assert.equal(changed.settings.theme, "dark");
+    assert.equal(changed.settings.nudge, 0.5);
+    assert.equal(changed.settings.mcpPort, DEFAULT_SETTINGS.mcpPort);
+    assert.deepEqual(changed.refused, [
+      "mcpPort takes a port from 1024 to 65535.",
+    ]);
+    assert.equal(fake.nativeTheme.themeSource, "dark");
+    assert.deepEqual(fake.sent.at(-1), ["settings-changed", changed.settings]);
+    await fake.handlers.get("chat")?.(
+      ...([{ sender: { send: () => {} } }, "Hi"] as never[]),
+    );
+    assert.deepEqual(commands, ["C:Toolsclaude.cmd"]);
+  });
+
+  it("read their file, keep each change in it, and leave updates alone when the user says so", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-settings-"));
+    const file = path.join(folder, "settings.json");
+    writeFileSync(
+      file,
+      JSON.stringify({ checkForUpdates: false, mcpPort: 50000, theme: "x" }),
+    );
+    const fake = fakeElectron(true);
+    startApp(
+      fake.electron,
+      { ...paths, settings: file },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    assert.equal(fake.served[0]?.port, 50000);
+    assert.ok(!fake.calls.includes("update"));
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { gridShown: false }] as never[]),
+    );
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(kept.gridShown, false);
+    assert.equal(kept.mcpPort, 50000);
+    assert.equal(kept.theme, "system");
   });
 });

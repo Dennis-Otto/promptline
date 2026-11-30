@@ -94,12 +94,13 @@ export function copyOf(document: Document, selection: readonly Id[]): Copied[] {
 export function duplicateEdit(
   document: Document,
   selection: readonly Id[],
+  offset = COPY_OFFSET,
 ): { edit: Edit; ids: Id[] } | null {
   return copiesEdit(
     document,
     copyOf(document, selection),
-    COPY_OFFSET,
-    COPY_OFFSET,
+    offset,
+    offset,
     "Duplicate",
   );
 }
@@ -108,8 +109,9 @@ export function duplicateEdit(
 export function pasteEdit(
   document: Document,
   copied: readonly Copied[],
+  offset = COPY_OFFSET,
 ): { edit: Edit; ids: Id[] } | null {
-  return copiesEdit(document, copied, COPY_OFFSET, COPY_OFFSET, "Paste");
+  return copiesEdit(document, copied, offset, offset, "Paste");
 }
 
 export type Arrangement = "front" | "forward" | "backward" | "back";

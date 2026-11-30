@@ -39,4 +39,16 @@ contextBridge.exposeInMainWorld("app", {
     onMenuCommand: (listener: (command: string) => void): void => {
         ipcRenderer.on("menu-command", (_event, command) => listener(command));
     },
+    // The settings of the app: read, changed, and opened from the menu of macOS.
+    settings: (): Promise<unknown> => ipcRenderer.invoke("settings"),
+    setSettings: (changes: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("set-settings", changes),
+    onSettingsChanged: (listener: (settings: unknown) => void): void => {
+        ipcRenderer.on("settings-changed", (_event, settings) =>
+            listener(settings),
+        );
+    },
+    onOpenSettings: (listener: () => void): void => {
+        ipcRenderer.on("open-settings", () => listener());
+    },
 });

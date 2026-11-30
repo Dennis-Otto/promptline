@@ -10,6 +10,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeTheme,
   net,
   protocol,
   session,
@@ -29,11 +30,12 @@ function agentFolder(): string {
 }
 
 /**
- * Starts `claude`. On Windows it is a .cmd that only cmd.exe runs; its arguments are
+ * Starts Claude Code by the command that the settings name, `claude` unless the user
+ * changed it. On Windows it is a .cmd that only cmd.exe runs; its arguments are
  * flags, a path and a session id, and the prompt goes in on stdin, so no text of the
  * user reaches the command line.
  */
-function spawnClaude(args: readonly string[]): AgentProcess {
+function spawnClaude(args: readonly string[], command: string): AgentProcess {
   const options = { cwd: agentFolder(), stdio: "pipe" as const };
   const child =
     process.platform === "win32"
@@ -44,14 +46,14 @@ function spawnClaude(args: readonly string[]): AgentProcess {
             "/s",
             "/c",
             // /s takes the outer pair of quotes away, which keeps those of each argument.
-            `"${["claude", ...args].map((arg) => `"${arg}"`).join(" ")}"`,
+            `"${[command, ...args].map((arg) => `"${arg}"`).join(" ")}"`,
           ],
           {
             ...options,
             windowsVerbatimArguments: true,
           },
         )
-      : spawn("claude", [...args], options);
+      : spawn(command, [...args], options);
   return child as unknown as AgentProcess;
 }
 
@@ -68,6 +70,7 @@ startApp(
     dialog,
     ipcMain,
     Menu,
+    nativeTheme,
     net,
     protocol,
     session,
@@ -77,6 +80,7 @@ startApp(
   {
     renderer: path.join(here, "..", "renderer"),
     preload: path.join(here, "..", "preload", "index.cjs"),
+    settings: path.join(app.getPath("userData"), "settings.json"),
   },
   undefined,
   undefined,

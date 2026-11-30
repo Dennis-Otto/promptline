@@ -1,0 +1,3 @@
+### Features
+
+- Settings of the app, behind the gear of the title bar, Ctrl+, on Windows and Linux, or Settings… in the menu of the app on macOS. They set the appearance (system, light or dark), whether the canvas starts with the grid, its spacing and snapping, how far the arrow keys move with and without Shift, how far duplicates and pasted copies lie beside their original, the command that starts Claude Code, the port of the MCP server, and whether the app looks for updates. Each change takes effect at once, but the port waits for a restart. A value that a setting doesn't take says why. The settings are kept in the data of the user, readable by the user alone.

@@ -17,16 +17,19 @@ import {
   PenTool,
   Redo2,
   Scan,
+  Settings as SettingsIcon,
   SlidersHorizontal,
   Sparkles,
   Square,
   Type,
   Undo2,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
+import type { Settings } from "../shared/settings.ts";
 import { drawDocument, drawSelection, pathBounds } from "./canvas/draw.ts";
 import {
   formatPosition,
@@ -70,6 +73,7 @@ import {
   toolForKey,
   userMessageHtml,
 } from "./page.ts";
+import { controlValue, settingsHtml } from "./settings-form.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -101,6 +105,8 @@ createIcons({
     Circle,
     FolderOpen,
     Grid3x3,
+    Settings: SettingsIcon,
+    X,
     Hand,
     Layers,
     Magnet,
@@ -155,6 +161,8 @@ canvas.addEventListener("webglcontextlost", () => {
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
 const measure = (d: string) => pathBounds(kit, d);
+/** The settings of the app, which the sheet of the settings changes. */
+let settings: Settings = await window.app.settings();
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
 let gridShown = true;
@@ -445,6 +453,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   );
   const middle = [canvas.width / 2, canvas.height / 2] as const;
   switch (button?.dataset.command) {
+    case "settings":
+      return openSettings();
     case "file": {
       const box = button.getBoundingClientRect();
       return void window.app.fileMenu(box.left, box.bottom + 4);
@@ -475,8 +485,23 @@ addEventListener("keydown", (event) => {
     altKey: event.altKey,
     inField:
       event.target instanceof Element &&
-      event.target.matches("input, textarea"),
+      event.target.matches("input, textarea, select"),
   };
+  // The sheet of the settings keeps the keys to itself while it is open.
+  if (settingsSheet.open) {
+    return;
+  }
+  // Ctrl+, opens the settings where the page runs the shortcuts; macOS has its menu.
+  if (
+    event.key === "," &&
+    event.ctrlKey &&
+    !keys.inField &&
+    appearance.platform !== "darwin"
+  ) {
+    event.preventDefault();
+    openSettings();
+    return;
+  }
   // Escape in a field of the inspector puts its value back and leaves it.
   if (
     event.key === "Escape" &&
@@ -510,7 +535,12 @@ addEventListener("keydown", (event) => {
     return;
   }
   if (current && selection.length > 0 && !keys.inField) {
-    const nudge = nudgeOf(event.key, event.shiftKey);
+    const nudge = nudgeOf(
+      event.key,
+      event.shiftKey,
+      settings.nudge,
+      settings.bigNudge,
+    );
     if (nudge || event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       void commit(
@@ -810,8 +840,8 @@ async function run(command: MenuCommand) {
     case "duplicate": {
       const made =
         command === "paste"
-          ? pasteEdit(current, copied)
-          : duplicateEdit(current, selection);
+          ? pasteEdit(current, copied, settings.copyOffset)
+          : duplicateEdit(current, selection, settings.copyOffset);
       if (made) {
         await commit(made.edit);
         // The copies become the selection, once the document has them.
@@ -951,5 +981,49 @@ addEventListener("pointerdown", (event) => {
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && inspector.querySelector(".color-picker")) {
     closePicker();
+  }
+});
+
+// The settings: the grid of the status bar starts as they say, and the sheet changes
+// them; each change goes to the main process, which checks and keeps it, and the
+// canvas takes it up at once.
+const settingsSheet = document.querySelector("#settings") as HTMLDialogElement;
+const settingsForm = document.querySelector(
+  "#settings-form",
+) as HTMLFormElement;
+function applySettings(next: Settings) {
+  settings = next;
+  gridShown = next.gridShown;
+  snapping = next.snapping;
+  gridSetting = next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
+  gridButton.setAttribute("aria-pressed", String(gridShown));
+  snapButton.setAttribute("aria-pressed", String(snapping));
+  spacingSelect.value = next.gridSpacing;
+  repaint();
+}
+function openSettings() {
+  settingsForm.innerHTML = settingsHtml(settings);
+  if (!settingsSheet.open) {
+    settingsSheet.showModal();
+  }
+}
+applySettings(settings);
+window.app.onSettingsChanged(applySettings);
+window.app.onOpenSettings(openSettings);
+settingsSheet
+  .querySelector("[data-close]")
+  ?.addEventListener("click", () => settingsSheet.close());
+settingsForm.addEventListener("submit", (event) => event.preventDefault());
+settingsForm.addEventListener("change", async (event) => {
+  const control = event.target as HTMLInputElement;
+  const row = control.closest<HTMLElement>(".setting");
+  const refusal = row?.querySelector<HTMLElement>(".refusal");
+  const { refused } = await window.app.setSettings({
+    [control.name]: controlValue(control),
+  });
+  control.setAttribute("aria-invalid", String(refused.length > 0));
+  if (refusal) {
+    refusal.hidden = refused.length === 0;
+    refusal.textContent = refused.join(" ");
   }
 });
