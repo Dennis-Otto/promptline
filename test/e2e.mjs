@@ -360,6 +360,38 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // Export as SVG writes the file for xTool Studio in mm, and a sheet says that its
+  // text is missing until the text tool comes; the project keeps its own file.
+  const svgFile = file.replace(/\.promptline$/, ".svg");
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
+  }, svgFile);
+  await page.evaluate(() => {
+    void window.app.project("export");
+  });
+  await page.waitForSelector("#alert[open]");
+  const lacks = await page.textContent("#alert-title");
+  expect(
+    lacks.endsWith(".svg lacks 1 text(s)."),
+    `The sheet after the export says "${lacks}".`,
+  );
+  await page.click('#alert button[data-answer="0"]');
+  await page.waitForSelector("#alert[open]", { state: "detached" });
+  const svg = await app.evaluate(
+    (_electron, path) =>
+      process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),
+    svgFile,
+  );
+  expect(
+    svg.includes('width="300mm" height="200mm"') &&
+      svg.includes('data-process="cut"'),
+    "The exported SVG lacks its size in mm or its layers.",
+  );
+  expect(
+    (await title()) === name,
+    `The export changed the title to "${await title()}".`,
+  );
+
   // A right click on the canvas beside the artboard opens the menu of the canvas,
   // natively, which the main process records here instead of showing; its Select All
   // selects every object, Ctrl+D duplicates them as one step, and undo takes it back.

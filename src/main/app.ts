@@ -148,6 +148,12 @@ export function fileMenu(
       accelerator: "CmdOrCtrl+Shift+S",
       click: () => run("save-as"),
     },
+    { type: "separator" },
+    {
+      label: text("file.export"),
+      accelerator: "CmdOrCtrl+E",
+      click: () => run("export"),
+    },
   ];
 }
 

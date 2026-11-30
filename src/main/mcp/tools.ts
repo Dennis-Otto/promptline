@@ -20,6 +20,7 @@ import {
   type ObjectPatch,
   type Operation,
 } from "../../shared/document/operations.ts";
+import { documentSvg } from "../../shared/document/svg.ts";
 
 /** The document that the tools work on, and who calls them. */
 export interface Workspace {
@@ -129,6 +130,15 @@ export const TOOLS: readonly Tool[] = [
         ? { ...summary(document), objects: document.objects }
         : summary(document);
     },
+  }),
+  tool({
+    name: "export_svg",
+    title: "Read the SVG for xTool Studio",
+    description:
+      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process. Lists the objects that it leaves out, such as text before the text tool. To save it, the user chooses File > Export as SVG.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => documentSvg(workspace.history.document),
   }),
   tool({
     name: "add_shape",

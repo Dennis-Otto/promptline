@@ -1,0 +1,105 @@
+/**
+ * The document as SVG for xTool Studio, as decision 0031 hands designs over: in mm,
+ * the artboard as the page, each visible layer as a group with its name and process,
+ * and each object with its transform and its colours, so that Studio puts each
+ * colour on a layer of its own. Text waits for the text tool, which turns it into
+ * paths; until then the export leaves it out and says so.
+ */
+import type { Document, DrawObject, Matrix, Process, Style } from "./model.ts";
+
+/** The SVG, and the names of the objects that it had to leave out. */
+export interface SvgExport {
+  readonly svg: string;
+  readonly skipped: readonly string[];
+}
+
+const ESCAPED: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ESCAPED[character] as string);
+}
+
+/** A number in mm to a tenth of a micrometre, without trailing zeros. */
+export function svgNumber(value: number): string {
+  const rounded = Math.round(value * 10_000) / 10_000;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+function transformOf(matrix: Matrix): string {
+  const [a, b, c, d, e, f] = matrix;
+  if (a === 1 && b === 0 && c === 0 && d === 1) {
+    return e === 0 && f === 0
+      ? ""
+      : ` transform="translate(${svgNumber(e)} ${svgNumber(f)})"`;
+  }
+  return ` transform="matrix(${matrix.map(svgNumber).join(" ")})"`;
+}
+
+function paintOf(style: Style): string {
+  const stroke = style.stroke
+    ? ` stroke="${style.stroke}" stroke-width="${svgNumber(style.strokeWidth)}"`
+    : ' stroke="none"';
+  return ` fill="${style.fill ?? "none"}"${stroke}`;
+}
+
+/** The element of an object, or null for one that SVG of now can't hold. */
+function elementOf(object: DrawObject, layerProcess: Process): string | null {
+  const own =
+    object.process !== null && object.process !== layerProcess
+      ? ` data-process="${object.process}"`
+      : "";
+  const common = ` id="${escapeXml(object.id)}" data-name="${escapeXml(object.name)}"${own}${transformOf(object.transform)}${paintOf(object.style)}`;
+  switch (object.kind) {
+    case "rect": {
+      const radius =
+        object.cornerRadius > 0
+          ? ` rx="${svgNumber(object.cornerRadius)}" ry="${svgNumber(object.cornerRadius)}"`
+          : "";
+      return `<rect${common} width="${svgNumber(object.width)}" height="${svgNumber(object.height)}"${radius}/>`;
+    }
+    case "ellipse":
+      return `<ellipse${common} rx="${svgNumber(object.radiusX)}" ry="${svgNumber(object.radiusY)}"/>`;
+    case "path":
+      return `<path${common} d="${escapeXml(object.d)}"/>`;
+    case "text":
+      return null;
+  }
+}
+
+/** The document as an SVG file: hidden layers stay out, as on the canvas. */
+export function documentSvg(document: Document): SvgExport {
+  const { width, height } = document.artboard;
+  const skipped: string[] = [];
+  const layers = document.layers
+    .filter((layer) => layer.visible)
+    .map((layer) => {
+      const elements = layer.objects.flatMap((id) => {
+        const object = document.objects[id] as DrawObject;
+        const element = elementOf(object, layer.process);
+        if (element === null) {
+          skipped.push(object.name);
+          return [];
+        }
+        return [`    ${element}`];
+      });
+      return [
+        `  <g id="${escapeXml(layer.id)}" data-name="${escapeXml(layer.name)}" data-process="${layer.process}">`,
+        ...elements,
+        "  </g>",
+      ].join("\n");
+    });
+  const svg = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNumber(width)}mm" height="${svgNumber(height)}mm" viewBox="0 0 ${svgNumber(width)} ${svgNumber(height)}">`,
+    ...layers,
+    "</svg>",
+    "",
+  ].join("\n");
+  return { svg, skipped };
+}

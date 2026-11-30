@@ -13,6 +13,7 @@ import {
 } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import { createDocument, type Document } from "../shared/document/model.ts";
+import { documentSvg } from "../shared/document/svg.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 
 /** What the user answers when changes would be lost. */
@@ -27,10 +28,20 @@ export interface Dialogs {
   unsaved(name: string): Promise<Unsaved>;
   /** Tells the user that a file can't be opened or saved, and why. */
   failed(message: string, detail: string): Promise<void>;
+  /** The path to export an SVG to, or null when the user cancels. */
+  exportTo(suggested: string): Promise<string | null>;
+  /** Tells the user what a file lacks, which they may want to know. */
+  warned(message: string, detail: string): Promise<void>;
 }
 
 /** The commands of the menu File, which the page sends too. */
-export const PROJECT_COMMANDS = ["new", "open", "save", "save-as"] as const;
+export const PROJECT_COMMANDS = [
+  "new",
+  "open",
+  "save",
+  "save-as",
+  "export",
+] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
 export class Project {
@@ -95,7 +106,41 @@ export class Project {
         return this.save();
       case "save-as":
         return this.saveAs();
+      case "export":
+        return this.export();
     }
+  }
+
+  /**
+   * Exports the document as SVG for xTool Studio, where the user chooses; says which
+   * objects the file lacks. The project keeps its file and its changes.
+   */
+  async export(): Promise<boolean> {
+    const chosen = await this.#dialogs.exportTo(`${this.name}.svg`);
+    if (!chosen) {
+      return false;
+    }
+    const file = /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
+    const { svg, skipped } = documentSvg(this.#history.document);
+    try {
+      await writeFile(file, svg);
+    } catch (error) {
+      await this.#dialogs.failed(
+        this.#text("file.notExported", { file: path.basename(file) }),
+        (error as Error).message,
+      );
+      return false;
+    }
+    if (skipped.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("file.textsLeft", {
+          file: path.basename(file),
+          count: skipped.length,
+        }),
+        this.#text("file.textsWhy", { names: skipped.join(", ") }),
+      );
+    }
+    return true;
   }
 
   /** Saves to the file of the project, or asks for one before the first save. */
