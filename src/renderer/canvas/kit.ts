@@ -49,4 +49,5 @@ export interface Surface {
 /** CanvasKit as its loader gives it, with the surfaces of a canvas. */
 export interface CanvasKit extends Kit {
   MakeWebGLCanvasSurface(canvas: HTMLCanvasElement): Surface | null;
+  MakeSWCanvasSurface(canvas: HTMLCanvasElement): Surface | null;
 }

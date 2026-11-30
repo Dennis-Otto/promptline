@@ -4,6 +4,7 @@
 import CanvasKitInit from "canvaskit";
 import type { Document } from "../shared/document/model.ts";
 import { drawDocument } from "./canvas/draw.ts";
+import { surfaces } from "./canvas/surface.ts";
 import { fit } from "./canvas/view.ts";
 import { showFailure } from "./failure.ts";
 import { type AppApi, mount } from "./page.ts";
@@ -23,6 +24,7 @@ addEventListener("unhandledrejection", (event) =>
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+const drawing = surfaces(kit);
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas");
 let current: Document | undefined;
 
@@ -34,10 +36,9 @@ function paint(shown: Document) {
   const ratio = window.devicePixelRatio;
   canvas.width = Math.round(canvas.clientWidth * ratio);
   canvas.height = Math.round(canvas.clientHeight * ratio);
-  const surface = kit.MakeWebGLCanvasSurface(canvas);
-  if (!surface) {
-    throw new Error("CanvasKit could not make a WebGL surface of the canvas.");
-  }
+  // WebGL where the system has it, else in software, as surface.ts decides.
+  const surface = drawing.make(canvas);
+  canvas.dataset.renderer = drawing.renderer;
   const drawn = drawDocument(
     kit,
     surface.getCanvas(),
