@@ -11,6 +11,58 @@ function expect(ok, what) {
 }
 
 export default async function test(page) {
+  // Diagnostics for the CI on Linux (not for merging): the messages and errors of the
+  // page, the pointer events that reach the canvas, and its state, with the error.
+  const seen = [];
+  page.on("console", (message) =>
+    seen.push(`${message.type()}: ${message.text()}`),
+  );
+  page.on("pageerror", (error) => seen.push(`pageerror: ${error.message}`));
+  await page.evaluate(() => {
+    window.pointerLog = [];
+    for (const type of [
+      "pointerdown",
+      "pointermove",
+      "pointerup",
+      "pointercancel",
+    ]) {
+      document
+        .querySelector("#canvas")
+        ?.addEventListener(type, (event) =>
+          window.pointerLog.push(
+            `${type}@${Math.round(event.offsetX)},${Math.round(event.offsetY)}/${event.button}/${event.pointerId}`,
+          ),
+        );
+    }
+  });
+  try {
+    await steps(page);
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      renderer: document.querySelector("#canvas")?.dataset.renderer,
+      objects: document.querySelector("#canvas")?.dataset.objects,
+      failure: document.body.dataset.failure,
+      tool: document.querySelector("#canvas")?.dataset.activeTool,
+      size: [innerWidth, innerHeight, devicePixelRatio],
+      canvas: [
+        document.querySelector("#canvas")?.width,
+        document.querySelector("#canvas")?.height,
+      ],
+      count: document.querySelector("#layers .layer .count")?.textContent,
+      pointers: window.pointerLog.slice(-12),
+      focus: document.activeElement?.outerHTML.slice(0, 80),
+    }));
+    const lines = [
+      error.message,
+      `STATE ${JSON.stringify(state)}`,
+      "SEEN",
+      ...seen.slice(-20),
+    ];
+    throw new Error(lines.join(" ¦ "));
+  }
+}
+
+async function steps(page) {
   // The canvas draws the welcome document with CanvasKit: 3 shapes, and 1 text that
   // waits for the text tool.
   // The canvas draws, or the page says why it couldn't.
