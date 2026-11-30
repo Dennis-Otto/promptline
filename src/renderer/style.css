@@ -1179,3 +1179,25 @@ body.thinking .working {
   background: var(--accent);
   color: white;
 }
+
+/* The contour at a distance: its title, its field, and a button for each side. */
+#panel-inspector .contour {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+#panel-inspector .contour .title {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .contour button {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}

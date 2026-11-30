@@ -57,6 +57,7 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
+import type { Path as CanvasPath, PathBuilder } from "./canvas/kit.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
@@ -74,6 +75,7 @@ import {
   fieldEdit,
   inspect,
   inspectorHtml,
+  parseMm,
 } from "./inspector.ts";
 import {
   addLayerEdit,
@@ -98,6 +100,12 @@ import {
   userMessageHtml,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
+import {
+  type BooleanOp,
+  booleanEdit,
+  type Geometry,
+  offsetEdit,
+} from "./tools/boolean.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -427,7 +435,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       ? document.activeElement
       : null;
   inspector.innerHTML = inspectorHtml(
-    inspect(shown, selected, measure, locale),
+    inspect(shown, selected, measure, locale, contourDistance),
     locale,
   );
   paintSwatches(inspector);
@@ -987,6 +995,11 @@ inspector.addEventListener("change", (event) => {
   if (!current) {
     return;
   }
+  // The distance of the contour waits for its buttons.
+  if (input.name === "offset") {
+    contourDistance = input.value;
+    return;
+  }
   // The picker of the system, from the picker of colours, sets its colour at once.
   const picker = input.closest<HTMLElement>(".color-picker");
   if (picker) {
@@ -1066,6 +1079,12 @@ async function run(command: MenuCommand) {
     case "backward":
     case "back":
       await commit(arrangeEdit(current, selection, command));
+      return;
+    case "union":
+    case "subtract":
+    case "intersect":
+    case "exclude":
+      await combine(command);
       return;
     case "flip-horizontal":
     case "flip-vertical": {
@@ -1161,7 +1180,29 @@ inspector.addEventListener("click", (event) => {
   // A button below the fields, such as a size of the artboard.
   const act = target.closest<HTMLElement>("button[data-act]");
   if (act && current) {
-    void commit(actionEdit(current, act.dataset.act as string, measure));
+    const what = act.dataset.act as string;
+    if (what.startsWith("boolean:")) {
+      void combine(what.slice("boolean:".length) as BooleanOp);
+    } else if (what.startsWith("contour:")) {
+      const typed = parseMm(contourDistance);
+      if (typed === null || typed <= 0) {
+        inspector
+          .querySelector('input[name="offset"]')
+          ?.setAttribute("aria-invalid", "true");
+        return;
+      }
+      void commit(
+        offsetEdit(
+          current,
+          stillThere(current, selection),
+          what === "contour:in" ? -typed : typed,
+          geometry,
+          (name) => text("inspector.contourOf", { name }),
+        ),
+      );
+    } else {
+      void commit(actionEdit(current, what, measure));
+    }
     return;
   }
   const choose = target.closest<HTMLElement>("[data-choose]");
@@ -1603,3 +1644,112 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
   moved.delete();
   return data;
 };
+
+// Shapes made of shapes, and contours at a distance, which CanvasKit computes.
+/** The distance of the contour, as the user typed it last. */
+let contourDistance = "2";
+const PATH_OPS = {
+  union: "Union",
+  subtract: "Difference",
+  intersect: "Intersect",
+  exclude: "XOR",
+} as const;
+/** Path data of a path of CanvasKit, which it deletes; null for an empty one. */
+function dataOf(path: CanvasPath | null): string | null {
+  if (!path) {
+    return null;
+  }
+  const empty = path.isEmpty();
+  const data = path.toSVGString();
+  path.delete();
+  return empty ? null : data;
+}
+const geometry: Geometry = {
+  outline(object) {
+    let builder: PathBuilder;
+    if (object.kind === "rect") {
+      builder = new kit.PathBuilder();
+      const rect = kit.XYWHRect(0, 0, object.width, object.height);
+      if (object.cornerRadius > 0) {
+        builder.addRRect(
+          kit.RRectXY(rect, object.cornerRadius, object.cornerRadius),
+        );
+      } else {
+        builder.addRect(rect);
+      }
+    } else if (object.kind === "ellipse") {
+      builder = new kit.PathBuilder();
+      builder.addOval(
+        kit.XYWHRect(
+          -object.radiusX,
+          -object.radiusY,
+          2 * object.radiusX,
+          2 * object.radiusY,
+        ),
+      );
+    } else if (object.kind === "path") {
+      const path = kit.Path.MakeFromSVGString(object.d);
+      if (!path) {
+        return null;
+      }
+      builder = new kit.PathBuilder(path);
+      path.delete();
+    } else {
+      return null;
+    }
+    const [a, b, c, d, e, f] = object.transform;
+    builder.transform([a, c, e, b, d, f, 0, 0, 1]);
+    return dataOf(builder.detachAndDelete());
+  },
+  combine(a, b, op) {
+    const one = kit.Path.MakeFromSVGString(a);
+    const two = kit.Path.MakeFromSVGString(b);
+    const combined =
+      one && two
+        ? kit.Path.MakeFromOp(one, two, kit.PathOp[PATH_OPS[op]])
+        : null;
+    one?.delete();
+    two?.delete();
+    return dataOf(combined);
+  },
+  offset(d, distance) {
+    const path = kit.Path.MakeFromSVGString(d);
+    if (!path) {
+      return null;
+    }
+    // The outline of a stroke twice as wide as the distance, with round corners:
+    // with the shape, it grows it; taken from the shape, it shrinks it.
+    const ring = path.makeStroked({
+      width: 2 * Math.abs(distance),
+      join: kit.StrokeJoin.Round,
+      cap: kit.StrokeCap.Round,
+    });
+    const grown = ring
+      ? kit.Path.MakeFromOp(
+          path,
+          ring,
+          distance > 0 ? kit.PathOp.Union : kit.PathOp.Difference,
+        )
+      : null;
+    ring?.delete();
+    path.delete();
+    return dataOf(grown);
+  },
+};
+/** Combines the selection into one path, which becomes the selection. */
+async function combine(op: BooleanOp) {
+  if (!current) {
+    return;
+  }
+  const edit = booleanEdit(
+    current,
+    stillThere(current, selection),
+    op,
+    geometry,
+  );
+  const added = edit?.operations.at(-1);
+  if (added?.type === "add-object") {
+    selection = [added.object.id];
+  }
+  await commit(edit);
+}

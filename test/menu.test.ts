@@ -32,6 +32,11 @@ describe("the context menu", () => {
       "Flip Horizontally",
       "Flip Vertically",
       "—",
+      "Unite",
+      "Subtract",
+      "Intersect",
+      "Exclude",
+      "—",
       "Undo",
       "Redo",
     ]);

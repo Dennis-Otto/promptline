@@ -17,6 +17,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
+import { BOOLEAN_OPS } from "./tools/boolean.ts";
 import {
   boundsOf,
   moveEdit,
@@ -64,6 +65,10 @@ export interface Inspection {
   readonly detail: string;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
+  /** A note below the fields, such as what the artboard is. */
+  readonly hint?: string;
+  /** The distance of a contour around the selection, as the field shows it. */
+  readonly contour?: string;
 }
 
 /** Sizes of the artboard in mm, as the user takes them most. */
@@ -161,6 +166,7 @@ function artboardInspection(document: Document, locale: Locale): Inspection {
       { act: "swap", label: text("inspector.swap") },
       { act: "fit", label: text("inspector.fit", { margin: FIT_MARGIN }) },
     ],
+    hint: text("inspector.artboardHint"),
   };
 }
 
@@ -170,6 +176,7 @@ export function inspect(
   selection: readonly Id[],
   pathBounds: PathBounds,
   locale: Locale = "en",
+  contour = "2",
 ): Inspection {
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
@@ -199,6 +206,11 @@ export function inspect(
           })
         : "",
       fields: [...position, ...boxSize],
+      actions: BOOLEAN_OPS.map((op) => ({
+        act: `boolean:${op}`,
+        label: text(`menu.${op}`),
+      })),
+      contour,
     };
   }
   const object = document.objects[ids[0] as Id] as DrawObject;
@@ -238,6 +250,7 @@ export function inspect(
       field("stroke", object.style.stroke ?? "", "color", text),
       field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
     ],
+    ...(box ? { contour } : {}),
   };
 }
 
@@ -281,13 +294,24 @@ export function inspectorHtml(
           (action) =>
             `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`,
         )
-        .join("")}</div>` +
-      `<p class="hint">${escapeHtml(text("inspector.artboardHint"))}</p>`
+        .join("")}</div>`
+    : "";
+  // The contour at a distance: its field, and a button for each side.
+  const contour =
+    inspection.contour === undefined
+      ? ""
+      : `<div class="contour"><span class="title">${escapeHtml(text("inspector.contour"))}</span>` +
+        `<label class="field field-mm"><span class="label">${escapeHtml(text("field.offset"))}</span>` +
+        `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+        `<button type="button" data-act="contour:out">${escapeHtml(text("inspector.outside"))}</button>` +
+        `<button type="button" data-act="contour:in">${escapeHtml(text("inspector.inside"))}</button></div>`;
+  const hint = inspection.hint
+    ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
-    `<form class="fields">${fields}</form>${actions}`
+    `<form class="fields">${fields}</form>${actions}${contour}${hint}`
   );
 }
 

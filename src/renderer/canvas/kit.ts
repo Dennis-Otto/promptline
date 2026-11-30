@@ -23,11 +23,21 @@ export interface Path {
   computeTightBounds(): ArrayLike<number>;
   /** The path as SVG path data. */
   toSVGString(): string;
+  /** A new path of the outline of the stroke of this one. */
+  makeStroked(options: {
+    width: number;
+    join?: Value;
+    cap?: Value;
+  }): Path | null;
+  isEmpty(): boolean;
   delete(): void;
 }
 
 /** What builds a path of CanvasKit, whose paths themselves never change. */
 export interface PathBuilder {
+  addRect(rect: Value): PathBuilder;
+  addRRect(rrect: Value): PathBuilder;
+  addOval(oval: Value): PathBuilder;
   /** Moves the points by a matrix of three rows, scaleX, skewX, transX first. */
   transform(matrix: readonly number[]): PathBuilder;
   /** The path built, after which the builder is gone. */
@@ -53,8 +63,20 @@ export interface Kit {
   Color4f(red: number, green: number, blue: number, alpha: number): Value;
   XYWHRect(x: number, y: number, width: number, height: number): Value;
   RRectXY(rect: Value, rx: number, ry: number): Value;
-  Path: { MakeFromSVGString(d: string): Path | null };
-  PathBuilder: new (path: Path) => PathBuilder;
+  Path: {
+    MakeFromSVGString(d: string): Path | null;
+    /** A new path of two combined by an operation, or null where that fails. */
+    MakeFromOp(one: Path, two: Path, op: Value): Path | null;
+  };
+  PathBuilder: new (path?: Path) => PathBuilder;
+  PathOp: {
+    Union: Value;
+    Difference: Value;
+    Intersect: Value;
+    XOR: Value;
+  };
+  StrokeJoin: { Round: Value };
+  StrokeCap: { Round: Value };
 }
 
 export interface Surface {
