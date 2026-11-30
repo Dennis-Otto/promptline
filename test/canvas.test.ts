@@ -456,6 +456,8 @@ describe("mount", () => {
     setSettings: async () => ({ settings: DEFAULT_SETTINGS, refused: [] }),
     onSettingsChanged: () => {},
     onOpenSettings: () => {},
+    onAlert: () => {},
+    answerAlert: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

@@ -1,9 +1,11 @@
 /**
  * The dialogs of the project with Electron: where to save, what to open, what to do
  * with unsaved changes, and why a file failed, each attached to the window when
- * there is one, as a sheet on macOS.
+ * there is one. The two alerts are sheets of the page, in the look of the app; the
+ * message box of the system stands in only where the page can't show them.
  */
 import type * as Electron from "electron";
+import type { AlertRequest, AskedAlert } from "../shared/alert.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { Dialogs, Unsaved } from "./project.ts";
@@ -13,6 +15,62 @@ const ANSWERS: readonly Unsaved[] = ["save", "discard", "cancel"];
 /** A dialog of Electron, which takes the window first where there is one. */
 type Show<R> = (...args: unknown[]) => Promise<R>;
 
+/**
+ * Shows an alert in the page of a window: the number of the button that the user
+ * pressed, or null where the page can't show it.
+ */
+export type Alert = (
+  window: Electron.BrowserWindow,
+  request: AlertRequest,
+) => Promise<number | null>;
+
+/**
+ * Alerts as sheets of the page: the window gets the alert on the channel "alert",
+ * and its page answers on "alert-answer" with the number of the alert and of its
+ * button. A window that closes or whose page is gone answers null, so that the
+ * message box of the system asks instead and nothing waits for ever.
+ */
+export function pageAlerts(
+  ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
+): Alert {
+  let asked = 0;
+  return (window, request) =>
+    new Promise((resolve) => {
+      if (window.isDestroyed() || window.webContents.isLoading()) {
+        resolve(null);
+        return;
+      }
+      asked += 1;
+      const id = asked;
+      const finish = (response: number | null) => {
+        ipc.removeListener("alert-answer", answer);
+        window.removeListener("closed", gone);
+        window.webContents.removeListener("render-process-gone", gone);
+        resolve(response);
+      };
+      const answer = (
+        event: Electron.IpcMainEvent,
+        answered: unknown,
+        response: unknown,
+      ) => {
+        if (event.sender !== window.webContents || answered !== id) {
+          return;
+        }
+        const valid =
+          Number.isInteger(response) &&
+          (response as number) >= 0 &&
+          (response as number) < request.buttons.length;
+        finish(valid ? (response as number) : request.cancelId);
+      };
+      const gone = () => finish(null);
+      ipc.on("alert-answer", answer);
+      window.once("closed", gone);
+      window.webContents.once("render-process-gone", gone);
+      const alert: AskedAlert = { id, ...request };
+      window.webContents.send("alert", alert);
+    });
+}
+
 export function electronDialogs(
   dialog: Pick<
     typeof Electron.dialog,
@@ -20,6 +78,7 @@ export function electronDialogs(
   >,
   owner: () => Electron.BrowserWindow | null,
   text: Text = textOf("en"),
+  alert?: Alert,
 ): Dialogs {
   // The kind of file in the language of the moment, as the settings may change it.
   const filters = () => [{ name: text("file.kind"), extensions: [EXTENSION] }];
@@ -28,6 +87,21 @@ export function electronDialogs(
     return window ? call(window, options) : call(options);
   };
   const message = dialog.showMessageBox as Show<Electron.MessageBoxReturnValue>;
+  // In the page where it can, else as a message box of the system.
+  const ask = async (request: AlertRequest): Promise<number> => {
+    const window = owner();
+    const answered = window && alert ? await alert(window, request) : null;
+    if (answered !== null) {
+      return answered;
+    }
+    const { kind, ...rest } = request;
+    const { response } = await show(message, {
+      type: kind,
+      ...rest,
+      noLink: true,
+    });
+    return response;
+  };
   return {
     save: async (suggested) => {
       const result = await show(
@@ -44,8 +118,8 @@ export function electronDialogs(
       return result.canceled ? null : (result.filePaths[0] ?? null);
     },
     unsaved: async (name) => {
-      const { response } = await show(message, {
-        type: "warning",
+      const response = await ask({
+        kind: "warning",
         message: text("file.unsaved", { name }),
         detail: text("file.lost"),
         buttons: [
@@ -55,12 +129,18 @@ export function electronDialogs(
         ],
         defaultId: 0,
         cancelId: 2,
-        noLink: true,
       });
       return ANSWERS[response] ?? "cancel";
     },
     failed: async (title, detail) => {
-      await show(message, { type: "error", message: title, detail });
+      await ask({
+        kind: "error",
+        message: title,
+        detail,
+        buttons: [text("file.ok")],
+        defaultId: 0,
+        cancelId: 0,
+      });
     },
   };
 }
