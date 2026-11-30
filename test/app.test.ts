@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
+  type AgentHost,
   accentColor,
   type ElectronApi,
   MCP_PORT,
@@ -304,7 +307,8 @@ describe("the MCP server of the app", () => {
     const [options] = fake.served;
     assert.ok(options);
     assert.equal(options.port, MCP_PORT);
-    assert.equal(options.clients.size, 0);
+    // Only the token of the chat, which no other client knows.
+    assert.deepEqual([...options.clients.values()], ["Claude Code"]);
     options.changed(options.history.document);
     assert.deepEqual(fake.sent, [
       ["document-changed", options.history.document],
@@ -321,10 +325,84 @@ describe("the MCP server of the app", () => {
     });
     await fake.becomeReady();
     assert.equal(fake.served[0]?.port, 5000);
-    assert.deepEqual(
-      [...(fake.served[0]?.clients ?? [])],
-      [[token, "Development client"]],
-    );
+    assert.equal(fake.served[0]?.clients.get(token), "Development client");
     assert.equal(mcpClients({ PROMPTLINE_MCP_TOKEN: "short" }).size, 0);
+  });
+});
+
+describe("the chat of the app", () => {
+  const recording = readFileSync(
+    "test/fixtures/claude-add-ellipse.jsonl",
+    "utf8",
+  );
+
+  async function* chunks(text: string) {
+    yield text;
+  }
+
+  function host(output: string) {
+    const runs: { args: readonly string[]; prompt: string }[] = [];
+    const configs: string[] = [];
+    const agents: AgentHost = {
+      configFile: (content) => {
+        configs.push(content);
+        return "mcp.json";
+      },
+      spawn: (args) => {
+        const run = { args, prompt: "" };
+        runs.push(run);
+        return {
+          stdin: { end: (text: string) => (run.prompt = text) },
+          stdout: chunks(output),
+          stderr: chunks(""),
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(0));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    return { agents, runs, configs };
+  }
+
+  it("runs Claude Code with a token of its own, shows each event, and goes on with its session", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs, configs } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    await chat?.(...([event, "Draw a red circle"] as never[]));
+    const [token, name] = [...(fake.served[0]?.clients ?? [])][0] ?? [];
+    assert.equal(name, "Claude Code");
+    assert.deepEqual(
+      JSON.parse(configs[0] ?? "").mcpServers.promptline.headers,
+      { Authorization: `Bearer ${token}` },
+    );
+    assert.equal(runs[0]?.prompt, "Draw a red circle");
+    assert.ok(!runs[0]?.args.includes("--resume"));
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: true, text: "done" },
+    ]);
+    await chat?.(...([event, "And a blue one"] as never[]));
+    assert.deepEqual(runs[1]?.args.slice(-2), ["--resume", "session-1"]);
+  });
+
+  it("ignores an empty message, and a chat without agents", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    await fake.handlers.get("chat")?.(...([{}, "   "] as never[]));
+    await fake.handlers.get("chat")?.(...([{}, 42] as never[]));
+    assert.equal(runs.length, 0);
+    const bare = fakeElectron(false);
+    startApp(bare.electron, paths, "linux", undefined, bare.mcp, {});
+    await bare.becomeReady();
+    assert.equal(
+      await bare.handlers.get("chat")?.(...([{}, "Hi"] as never[])),
+      undefined,
+    );
   });
 });

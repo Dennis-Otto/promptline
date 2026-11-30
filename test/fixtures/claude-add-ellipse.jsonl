@@ -1,0 +1,10 @@
+{"type": "system", "subtype": "init", "session_id": "session-1", "model": "claude-haiku"}
+{"type": "assistant", "session_id": "session-1", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}}
+{"type": "assistant", "session_id": "session-1", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_014P5Mmo9AeCkkYYrcZVU8pH", "name": "ToolSearch", "input": {"query": "select:mcp__promptline__add_shape"}}]}}
+{"type": "user", "session_id": "session-1", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_014P5Mmo9AeCkkYYrcZVU8pH", "content": [{"type": "tool_reference", "tool_name": "mcp__promptline__add_shape"}]}]}}
+{"type": "rate_limit_event", "session_id": "session-1"}
+{"type": "assistant", "session_id": "session-1", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": ""}]}}
+{"type": "assistant", "session_id": "session-1", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_018hCFfei8dhryrhxGUSFhbY", "name": "mcp__promptline__add_shape", "input": {"kind": "ellipse", "x": 60, "y": 60, "radiusX": 20, "radiusY": 20, "fill": "#ff0000"}}]}}
+{"type": "user", "session_id": "session-1", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_018hCFfei8dhryrhxGUSFhbY", "content": [{"type": "text", "text": "{\"id\":\"ellipse-1\",\"layer\":\"engrave\"}"}]}]}}
+{"type": "assistant", "session_id": "session-1", "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "done", "session_id": "session-1"}

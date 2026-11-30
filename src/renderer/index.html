@@ -49,11 +49,12 @@
         <div class="empty">
           <i data-lucide="sparkles"></i>
           <p>Describe what to draw, and Claude Code or Codex draws it on the canvas.</p>
-          <p class="hint">The chat arrives with the agent bridge.</p>
+          <p class="hint">Claude Code works with your own plan, through the tools of Promptline only.</p>
         </div>
+        <ol id="messages" class="messages" aria-live="polite"></ol>
         <form class="composer" aria-label="Message">
-          <input type="text" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" disabled>
-          <button type="submit" aria-label="Send" disabled><i data-lucide="arrow-up"></i></button>
+          <input type="text" name="prompt" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" autocomplete="off">
+          <button type="submit" aria-label="Send"><i data-lucide="arrow-up"></i></button>
         </form>
       </section>
       <section class="panel" id="panel-layers" role="tabpanel" aria-label="Layers" hidden>

@@ -17,12 +17,15 @@ import {
 import {
   accentOf,
   canvasColors,
+  chatEventHtml,
   escapeHtml,
   layerRows,
+  markdownHtml,
   mount,
   PANELS,
   TOOLS,
   toolForKey,
+  userMessageHtml,
 } from "../src/renderer/page.ts";
 import {
   createDocument,
@@ -233,6 +236,8 @@ describe("mount", () => {
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
     onDocumentChanged: () => {},
+    chat: async () => {},
+    onChatEvent: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {
@@ -347,5 +352,63 @@ describe("welcomeDocument", () => {
         ["Engrave", "engrave-vector", ["star", "circle", "title"]],
       ],
     );
+  });
+});
+
+describe("the chat", () => {
+  it("shows the user's message, the agent's text, its tools and its failures, escaped", () => {
+    assert.equal(
+      userMessageHtml("<b>Box</b>"),
+      '<li class="message user">&lt;b&gt;Box&lt;/b&gt;</li>',
+    );
+    assert.equal(
+      chatEventHtml({ type: "text", text: "Done & dusted" }),
+      '<li class="message agent"><p>Done &amp; dusted</p></li>',
+    );
+    assert.equal(
+      chatEventHtml({ type: "tool", id: "t1", name: "add_shape", input: {} }),
+      '<li class="tool" data-call="t1"><span class="state" aria-label="Working"></span>Add a shape</li>',
+    );
+    assert.match(
+      chatEventHtml({
+        type: "tool",
+        id: "t2",
+        name: "future_tool",
+        input: {},
+      }) ?? "",
+      /future_tool/,
+    );
+    assert.equal(
+      chatEventHtml({ type: "error", message: "Not signed in" }),
+      '<li class="message failure">Not signed in</li>',
+    );
+    assert.equal(chatEventHtml({ type: "done", ok: true, text: "ok" }), null);
+    assert.match(
+      chatEventHtml({ type: "done", ok: false, text: "" }) ?? "",
+      /stopped before it was done/,
+    );
+    assert.match(
+      chatEventHtml({ type: "done", ok: false, text: "Max turns" }) ?? "",
+      /Max turns/,
+    );
+    assert.equal(chatEventHtml({ type: "thinking" }), null);
+    assert.equal(chatEventHtml({ type: "session", id: "s" }), null);
+    assert.equal(
+      chatEventHtml({ type: "tool-result", id: "t1", ok: true, text: "" }),
+      null,
+    );
+  });
+
+  it("shows the Markdown of the agent as paragraphs, lists, bold and code, and no markup of its own", () => {
+    assert.equal(
+      markdownHtml(
+        "I added it:\n\n- **Rectangle:** 80 × 30 mm\n* Star: `#fd7e14`\n\n1. one\n2) two\n\nLine\n<b>x</b>\n",
+      ),
+      "<p>I added it:</p>" +
+        "<ul><li><strong>Rectangle:</strong> 80 × 30 mm</li><li>Star: <code>#fd7e14</code></li></ul>" +
+        "<ol><li>one</li><li>two</li></ol>" +
+        "<p>Line<br>&lt;b&gt;x&lt;/b&gt;</p>",
+    );
+    assert.equal(markdownHtml("- a\nb"), "<p>- a<br>b</p>");
   });
 });

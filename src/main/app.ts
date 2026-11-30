@@ -7,11 +7,14 @@
  * its history and gives the page what it draws; its tests show how to test the main
  * process without Electron.
  */
+
+import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
 import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
+import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 
@@ -89,6 +92,13 @@ export function mcpClients(
   );
 }
 
+/** How the app starts an agent: its process, and the file of its configuration of MCP. */
+export interface AgentHost {
+  readonly spawn: Spawn;
+  /** Writes the configuration where only the user may read it, and returns its path. */
+  configFile(content: string): string;
+}
+
 /** Starts the app: one window, with the defaults of Electron's security checklist. */
 export function startApp(
   electron: ElectronApi,
@@ -97,6 +107,7 @@ export function startApp(
   history: History = new History(welcomeDocument()),
   mcp: (options: McpOptions) => Promise<RunningMcp> = startMcp,
   environment: NodeJS.ProcessEnv = process.env,
+  agents?: AgentHost,
 ): void {
   const {
     app,
@@ -168,12 +179,36 @@ export function startApp(
         window.webContents.send("document-changed", document);
       }
     };
-    void mcp({
+    // The chat's agent gets a token of its own, which no other client knows.
+    const clients = mcpClients(environment);
+    const chatToken = randomUUID();
+    clients.set(chatToken, "Claude Code");
+    const served = mcp({
       history,
-      clients: mcpClients(environment),
+      clients,
       changed,
       port: Number(environment.PROMPTLINE_MCP_PORT) || MCP_PORT,
-    }).then(({ url }) => console.log(`Promptline serves MCP at ${url}.`));
+    });
+    let chatSession: string | null = null;
+    // A message of the chat: Claude Code works on it, and the page shows each event.
+    ipcMain.handle("chat", async (event, prompt: unknown) => {
+      if (!agents || typeof prompt !== "string" || !prompt.trim()) {
+        return;
+      }
+      const { url } = await served;
+      const config = agents.configFile(mcpConfig(url, chatToken));
+      for await (const chat of askClaude(
+        agents.spawn,
+        prompt,
+        config,
+        chatSession,
+      )) {
+        if (chat.type === "session") {
+          chatSession = chat.id;
+        }
+        event.sender.send("chat-event", chat);
+      }
+    });
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,

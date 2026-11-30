@@ -347,3 +347,106 @@ body.sidebar-hidden #sidebar {
     transition: none;
   }
 }
+
+.messages {
+  margin: 0;
+  padding: 0 0 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.messages:empty {
+  display: none;
+}
+
+.messages:not(:empty) ~ .composer {
+  margin-top: auto;
+}
+
+#panel-chat:has(.messages:not(:empty)) .empty {
+  display: none;
+}
+
+.message {
+  max-width: 90%;
+  padding: 7px 11px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.message.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: white;
+}
+
+.message.agent {
+  align-self: flex-start;
+  background: var(--fill);
+  white-space: normal;
+}
+
+.message.agent :is(p, ul, ol) {
+  margin: 0;
+}
+
+.message.agent :is(p, ul, ol) + :is(p, ul, ol) {
+  margin-top: 8px;
+}
+
+.message.agent :is(ul, ol) {
+  padding-left: 18px;
+}
+
+.message.agent ul {
+  list-style: disc;
+}
+
+.message.agent code {
+  font:
+    0.92em ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.message.failure {
+  align-self: stretch;
+  color: #d70015;
+  background: color-mix(in srgb, #ff3b30 12%, transparent);
+}
+
+.tool {
+  align-self: flex-start;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.tool .state {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fill-hover);
+}
+
+.tool[data-ok="true"] .state {
+  background: #34c759;
+}
+
+.tool[data-ok="false"] .state {
+  background: #ff3b30;
+}
+
+body.thinking .composer button {
+  opacity: 0.5;
+}
