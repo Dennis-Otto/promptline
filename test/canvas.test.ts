@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import fc from "fast-check";
 import {
+  ANCHOR,
   DARK,
   drawDocument,
+  drawPoints,
   drawSelection,
   HANDLE,
+  HANDLE_END,
   LIGHT,
   pathBounds,
 } from "../src/renderer/canvas/draw.ts";
@@ -324,6 +327,45 @@ describe("the selection on the canvas", () => {
       "#000000",
     );
     assert.deepEqual(none.calls, []);
+  });
+});
+
+describe("the points on the canvas", () => {
+  it("draws each handle as a line to a circle, and each point as a square, filled when selected", () => {
+    const fake = fakeKit();
+    drawPoints(
+      fake.kit,
+      fake.canvas,
+      {
+        anchors: [
+          { at: [10, 20], large: true },
+          { at: [30, 20], selected: true },
+        ],
+        handles: [{ from: [30, 20], to: [40, 25] }],
+      },
+      { scale: 2, offsetX: 1, offsetY: 3 },
+      "#0a84ff",
+    );
+    assert.ok(fake.calls.includes("line 61 43 81 53 stroke:#0a84ff:1"));
+    const end = HANDLE_END / 2;
+    assert.ok(
+      fake.calls.includes(
+        `oval [${81 - end},${53 - end},${HANDLE_END},${HANDLE_END}] fill:#ffffff:0`,
+      ),
+    );
+    const large = (ANCHOR + 3) / 2;
+    assert.ok(
+      fake.calls.includes(
+        `rect [${21 - large},${43 - large},${ANCHOR + 3},${ANCHOR + 3}] fill:#ffffff:0`,
+      ),
+    );
+    const small = ANCHOR / 2;
+    assert.ok(
+      fake.calls.includes(
+        `rect [${61 - small},${43 - small},${ANCHOR},${ANCHOR}] fill:#0a84ff:0`,
+      ),
+    );
+    assert.equal(fake.deleted(), 3);
   });
 });
 
