@@ -1,0 +1,45 @@
+{
+  "name": "promptline",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.",
+  "homepage": "https://github.com/Dennis-Otto/promptline#readme",
+  "bugs": {
+    "url": "https://github.com/Dennis-Otto/promptline/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dennis-Otto/promptline.git"
+  },
+  "license": "AGPL-3.0-or-later",
+  "author": "Dennis Otto",
+  "type": "module",
+  "main": "dist/main/index.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json && node scripts/copy-static.mjs",
+    "start": "npm run build && node scripts/fetch-electron.mjs && electron .",
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/**/index.ts\" --test-coverage-exclude=\"src/**/*.cts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.ts\"",
+    "e2e": "node scripts/e2e-app.mjs",
+    "installers": "bash scripts/build-installers.sh"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.15",
+    "@types/node": "^26.0.0",
+    "@types/semver": "^7.7.1",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "fast-check": "^4.10.2",
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "minimatch@>=9.0.0 <11.0.1": "^11.0.1"
+  }
+}

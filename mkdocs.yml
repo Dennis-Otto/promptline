@@ -1,0 +1,48 @@
+# The documentation website: MkDocs with the Material theme builds it from the pages
+# in docs/, and the Docs workflow publishes it on GitHub Pages with every change of
+# main. This file belongs to the project: the blueprint writes it once, and its
+# updates leave it as it is. The settings that every website shares come from
+# .github/mkdocs-blueprint.yml, which the blueprint keeps current; a setting here
+# wins over the same one there. Preview the website while you write, at
+# http://127.0.0.1:8000, with the tools of the Docs workflow in .venv-docs:
+#   python3 -m venv .venv-docs
+#   .venv-docs/bin/pip install --require-hashes -r .github/docs-requirements.txt
+#   .venv-docs/bin/mkdocs serve
+# On Windows, with py -3 for python3 and .venv-docs/Scripts/ for .venv-docs/bin/.
+# With these tools, scripts/check.sh builds the website too, as the check docs does.
+# https://squidfunk.github.io/mkdocs-material/
+INHERIT: .github/mkdocs-blueprint.yml
+site_name: "Promptline"
+site_description: "An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes."
+# The website of the owner itself lives at the root of its address.
+site_url: https://dennis-otto.github.io/promptline/
+repo_url: https://github.com/Dennis-Otto/promptline
+repo_name: Dennis-Otto/promptline
+copyright: "© 2026 Dennis Otto"
+
+# A website in more than one language: the pages of another language sit next to
+# their English ones, such as index.de.md beside index.md, and a switch in the header
+# changes between them.
+# plugins:
+#   search:
+#     lang: [en, de]
+#   i18n:
+#     enabled: true
+#     languages:
+#       - locale: en
+#         name: English
+#         default: true
+#         build: true
+#       - locale: de
+#         name: Deutsch
+#         build: true
+
+# The menu. A tab in the header for each section. The hooks of the blueprint write
+# the page of the automation, what each workflow does and when it runs, from
+# .github/workflows/ at every build; a page docs/automation.md of your own replaces it.
+nav:
+  - Home: index.md
+  - Releases and installers: releases.md
+  - Security design: security.md
+  - automation.md
+  - Decisions: decisions/README.md

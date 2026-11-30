@@ -1,0 +1,201 @@
+name: CI (node)
+
+# Node: the locked packages of package-lock.json and the checks of
+# scripts/check.sh, the same ones that run locally. The Node version comes from
+# .nvmrc. https://github.com/Dennis-Otto/repo-blueprint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Each week on main as well, so that what no commit changes, such as a new rule of a
+  # tool, fails here and repairs itself through the fix bot, not in the next pull
+  # request. At the time of Lint, so that one commit of the bot holds what both fix.
+  schedule:
+    - cron: "8 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run for the same pull request, or for a newer push to main, cancels the run
+# still going, which would only tell what the newer one tells; the bot for cancelled
+# checks starts the run of the head again when a late run for an older commit
+# cancelled it. A run on a schedule or by hand is in a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+# The GitHub CLI of the jobs sends no telemetry to GitHub.
+env:
+  GH_TELEMETRY: "false"
+
+jobs:
+  check:
+    name: check (node)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge of a pull request into main, and its head as the second
+          # parent, onto which the fix bot commits.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install the locked packages
+        run: npm ci --ignore-scripts
+      # uv compiles the lock files of pip-compile again for the step Lock files match
+      # their sources. A project without one needs it not.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        if: hashFiles('**/requirements*.txt') != ''
+        timeout-minutes: 5
+        with:
+          # renovate: datasource=pypi depName=uv
+          version: "0.13.8"
+      # An Electron app: the step App of the checks starts it in Electron, which needs
+      # a screen, the virtual one of xvfb, and its sandbox, which the AppArmor of Ubuntu
+      # 24.04 keeps from the namespaces of an unprivileged user unless it lets them.
+      - name: Give Electron a screen and its sandbox
+        if: hashFiles('scripts/e2e-app.mjs') != ''
+        timeout-minutes: 5
+        run: |
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          command -v xvfb-run >/dev/null || sudo apt-get install --yes --no-install-recommends xvfb
+      - name: Run the checks
+        run: bash scripts/check.sh
+      # A Chrome extension: Chrome for Testing loads extension/ as the checks built it,
+      # and its service worker has to start (scripts/load-extension.mjs).
+      - name: Load the extension in Chrome for Testing
+        if: hashFiles('scripts/load-extension.mjs') != ''
+        run: |
+          # On a line of its own, so that a failed download stops the step.
+          chrome="$(bash scripts/chrome-for-testing.sh Stable "$RUNNER_TEMP/chrome-for-testing")"
+          node scripts/load-extension.mjs "$chrome"
+      # The LCOV report of the test runner of Node, which npm test writes as
+      # lcov.info, for the coverage in the report of the PR coach.
+      # GitHub's artifact service fails now and then, and the client of the action tries
+      # no network error again, as on 22 November 2026 with ETIMEDOUT: a second try half
+      # a minute later keeps the artifact, over what the first may have left behind
+      # (decision 1096). Only the report of the PR coach reads it, so a second failure
+      # only warns.
+      - name: Keep the coverage report
+        id: coverage
+        if: always() && hashFiles('lcov.info') != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: lcov.info
+          retention-days: 14
+      - name: Give GitHub's artifact service half a minute
+        if: always() && steps.coverage.outcome == 'failure'
+        timeout-minutes: 1
+        run: sleep 30
+      - name: Keep the coverage report once more
+        id: coverage-again
+        if: always() && steps.coverage.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: lcov.info
+          retention-days: 14
+          overwrite: true
+      - name: Say what GitHub's artifact service didn't keep
+        if: always() && steps.coverage-again.outcome == 'failure'
+        run: >-
+          echo "::warning title=GitHub's artifact service failed::GitHub's artifact service failed twice to keep the coverage report, so the report of the PR coach shows no coverage this time. That changes no check: the gate of the coverage in scripts/check.sh decides on its own."
+      # The fix bot: the commands of autofix in .github/checks.toml fix what they
+      # can of what the checks found, on the head of the pull request or on main.
+      # After the checks, the bot commits the files that they changed onto a branch
+      # of this repository, suggests them on a pull request from a fork, or keeps one
+      # pull request with the fixes of main.
+      - name: Fix what a command can fix
+        id: fix
+        # On a pull request, after a push and in the weekly run on main, by its schedule or
+        # by hand, as bot health starts a schedule that GitHub missed.
+        if: >-
+          failure() && (contains(fromJSON('["pull_request", "push", "schedule"]'), github.event_name) ||
+          (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch))
+        env:
+          CHECK: "check (node)"
+          EVENT: ${{ github.event_name }}
+          # The pull request of the release bot, from its branch of this repository,
+          # changes the manifest of the release bot itself.
+          RELEASE: >-
+            ${{ startsWith(github.head_ref, 'release-please--') &&
+            github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          # The head of the pull request, onto which the bot commits, not its merge
+          # into main.
+          if [[ "$EVENT" == pull_request ]]; then
+            # main as the pull request found it, the first parent of the merge:
+            # where the manifest of the release bot names another version than
+            # there, fix version writes none, other than for the release bot.
+            if [[ "$RELEASE" != true ]]; then
+              FIX_BASE="$(git rev-parse HEAD^1)"
+              export FIX_BASE
+            fi
+            git checkout --quiet --force --detach HEAD^2
+          else
+            # Only what the commands change is a fix, not what the check left behind.
+            git checkout --quiet --force HEAD -- .
+          fi
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" fix run "$CHECK" --keep "$RUNNER_TEMP/fixes" >> "$GITHUB_STEP_SUMMARY"
+      # GitHub's artifact service fails now and then, and the client of the action tries
+      # no network error again, as on 22 November 2026 with ETIMEDOUT: a second try half
+      # a minute later keeps the artifact, over what the first may have left behind
+      # (decision 1096). A second failure fails the job, as a first one did before.
+      - name: Keep the fixes for the fix bot
+        id: fixes
+        if: failure() && steps.fix.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fixes-check
+          path: ${{ runner.temp }}/fixes/
+          # Fixes of files in .github/ as well.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Give GitHub's artifact service half a minute
+        if: failure() && steps.fixes.outcome == 'failure'
+        timeout-minutes: 1
+        run: sleep 30
+      - name: Keep the fixes for the fix bot once more
+        id: fixes-again
+        if: failure() && steps.fixes.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fixes-check
+          path: ${{ runner.temp }}/fixes/
+          # Fixes of files in .github/ as well.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.toml.
+      - name: Explain the failure
+        if: failure()
+        env:
+          CHECK: "check (node)"
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"

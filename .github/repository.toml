@@ -1,0 +1,178 @@
+# The settings of the repository as code. `blueprint.py settings check` compares them
+# with GitHub, and `blueprint.py settings apply` sets them:
+# https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/features/settings.md#settings-as-code
+
+[repository]
+description = "An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes."
+homepage = "https://dennis-otto.github.io/promptline/"
+topics = ["electron", "desktop-app", "typescript", "vector-graphics", "laser-engraving", "mcp"]
+has_issues = true
+has_discussions = true
+has_projects = false
+has_wiki = false
+allow_squash_merge = true
+allow_merge_commit = false
+allow_rebase_merge = false
+allow_auto_merge = true
+allow_update_branch = true
+delete_branch_on_merge = true
+squash_merge_commit_title = "PR_TITLE"
+squash_merge_commit_message = "PR_BODY"
+# The DCO sign-off also for commits made on github.com.
+web_commit_signoff_required = true
+
+[security]
+# A published release keeps its tag and assets; title and notes stay editable.
+immutable_releases = true
+private_vulnerability_reporting = true
+dependabot_alerts = true
+# Renovate opens the updates that fix a vulnerability.
+dependabot_security_updates = false
+secret_scanning = true
+secret_scanning_push_protection = true
+# Generic secrets as well, such as private keys, connection strings and passwords
+# that no provider issued: alerts in the Security tab.
+secret_scanning_non_provider_patterns = true
+
+[actions]
+default_workflow_permissions = "read"
+can_approve_pull_request_reviews = false
+sha_pinning_required = true
+# Workflows of pull requests from forks wait for the maintainer's approval.
+fork_pr_approval = "all_external_contributors"
+# Only the actions of GitHub and those of [actions.selected] may run, also in a
+# workflow that a pull request changes; those of this repository always may. A step
+# that runs an image with docker:// is an action that no pattern allows: it runs the
+# image with docker run instead.
+allowed_actions = "selected"
+
+# GitHub blocks pull_request_target in a public repository from 2 December 2026, unless
+# an Actions event policy allows it. The settings bot keeps the policy "Allow
+# pull_request_target", which allows it for these workflows alone, with every other
+# event that starts them (decision 0138). Each runs only the workflow of main, nothing
+# of the pull request, and needs a token that writes, or the release app, also for a
+# pull request of a fork, or before a maintainer has approved its runs. The check lint
+# of every pull request and `blueprint.py settings check` name each workflow that starts
+# on pull_request_target and that this list lacks; add one of this project alone in
+# .github/repository.project.toml.
+pull_request_target = [
+  # The labels of the areas that a pull request changes.
+  ".github/workflows/area-labels.yml",
+  # Auto-merge for Dependabot's updates, as the release app of the environment release.
+  ".github/workflows/dependabot-automerge.yml",
+  # Each merge starts the lifecycle, which labels the issues that it fixes.
+  ".github/workflows/issue-lifecycle.yml",
+  # The required check of the title with its label, and the signed commits, on every
+  # push, also of a fork whose other runs wait for an approval.
+  ".github/workflows/pull-request-title.yml",
+  # The branch bot, as the release app, once auto-merge is turned on or off.
+  ".github/workflows/update-branches.yml",
+  # The welcome of a first pull request, before the maintainer approves its runs.
+  ".github/workflows/welcome.yml",
+]
+
+# The actions and reusable workflows that the workflows name, and those that these run
+# in turn. The check lint of every pull request (`blueprint.py settings actions`) and
+# `blueprint.py settings check` name each one that a workflow runs and this list lacks,
+# and the settings bot only adds to the list on GitHub until it's added; add those of
+# this project alone in .github/repository.project.toml.
+[actions.selected]
+github_owned_allowed = true
+verified_allowed = false
+patterns_allowed = [
+  # Run by the reusable workflow of the issue assistant.
+  "anthropics/claude-code-action@*",
+  "astral-sh/setup-uv@*",
+  "Dennis-Otto/issue-assistant/.github/workflows/reusable-findings.yml@*",
+  "Dennis-Otto/issue-assistant/.github/workflows/reusable-issue-assistant.yml@*",
+  "Dennis-Otto/issue-assistant/.github/workflows/reusable-issue-lifecycle.yml@*",
+  "Dennis-Otto/issue-assistant/.github/workflows/reusable-labels.yml@*",
+  "Dennis-Otto/issue-assistant@*",
+  "dependabot/fetch-metadata@*",
+  "docker/build-push-action@*",
+  "docker/login-action@*",
+  "docker/metadata-action@*",
+  "docker/setup-buildx-action@*",
+  "docker/setup-qemu-action@*",
+  "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@*",
+  "google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@*",
+  # Run by the reusable workflows of OSV-Scanner.
+  "google/osv-scanner-action/osv-reporter-action@*",
+  "google/osv-scanner-action/osv-scanner-action@*",
+  "googleapis/release-please-action@*",
+  # Run by the reusable workflow of the issue assistant.
+  "openai/codex-action@*",
+  "ossf/scorecard-action@*",
+  # Run by anthropics/claude-code-action.
+  "oven-sh/setup-bun@*",
+  "pypa/gh-action-pypi-publish@*",
+  "shivammathur/setup-php@*",
+  "step-security/harden-runner@*",
+  "zizmorcore/zizmor-action@*",
+]
+
+# The checks every pull request into main must pass.
+[branch]
+required_checks = [
+  "check (node)",
+  # The installers, built on each system and started there as a user installs them.
+  "installers",
+  # Every linter, the workflows, the licenses, the Markdown, the issue assistant
+  # and the sign-off of every commit, in one job.
+  "lint",
+  "diagrams",
+  "docs",
+  # The title of the pull request and its entry in the changelog.
+  "conventional title",
+  "codeql",
+  "dependency-review",
+  "gitleaks",
+]
+# A new alert of a tool of code scanning in a pull request stops its merge from these
+# thresholds on; an alert that main has already doesn't. Only a tool that analyzes
+# every pull request belongs here, because a missing analysis stops the merge too.
+# zizmor writes its high findings as errors, its medium ones as warnings and the rest
+# as notes, with no security severity yet; the Findings workflow fails main on each
+# one, so every new one stops the merge, with a security severity as well.
+code_scanning_tools = [
+  { tool = "CodeQL", alerts_threshold = "errors", security_alerts_threshold = "high_or_higher" },
+  { tool = "zizmor", alerts_threshold = "all", security_alerts_threshold = "all" },
+]
+# The approving reviews that a change of a person needs before it merges, and whether
+# the code owners of .github/CODEOWNERS must approve the files that they own: none for
+# one maintainer. A team sets them in .github/repository.project.toml, as the
+# ruleset *Reviews of main*, and the green pull requests of the bots still merge by
+# themselves, by the branch bot as the release app, which that ruleset lets past it.
+required_approvals = 0
+code_owner_review = false
+
+[variables]
+PUBLISH_TO = "installers"
+# The GitHub App that opens the release pull requests, so that their checks run, by
+# the name in its address: https://github.com/apps/dennis-otto-release-automation
+RELEASE_APP = "dennis-otto-release-automation"
+RELEASE_AUTOMATION_CLIENT_ID = "Iv23liP9PIEHOV74AiIA"
+# Its App ID: only this app may create release tags, which the release workflow signs.
+RELEASE_AUTOMATION_APP_ID = "4739928"
+# Whether the issue assistant analyzes each new issue with its AI engine, by the
+# answer issue_assistant_ai of the blueprint. "off" labels the issues and answers
+# the commands without an engine, which needs no secret; the settings bot sets the
+# variable either way, so a later answer turns the AI on or off again.
+ISSUE_ASSISTANT_AI = "on"
+# Who merges the release pull request. "maintainer": you do, and a release of nothing
+# but dependency updates merges itself once a day. "daily": the release bot merges
+# every release once a day, as in the blueprint, and at once when you start the
+# workflow Release by hand. Set it in .github/repository.project.toml (CONTRIBUTING.md).
+RELEASE_MERGE = "maintainer"
+
+# GitHub Pages, which publishes the website that the Docs workflow builds from
+# mkdocs.yml and docs/.
+[pages]
+build_type = "workflow"
+
+# Environments and the secrets they need; only main may use them.
+[environments.release]
+secrets = ["RELEASE_AUTOMATION_PRIVATE_KEY"]
+
+[environments.issue-assistant]
+secrets = ["CLAUDE_CODE_OAUTH_TOKEN"]

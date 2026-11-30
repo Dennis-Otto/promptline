@@ -1,0 +1,448 @@
+name: Commands
+
+# The commands that a person gives a pull request in a comment, as its first line.
+#
+# /fix: the fix bot commits the fixes of the checks of the head of the pull request
+# onto its branch, as the release app, also onto the branch of a fork whose author
+# allows edits by maintainers, which the fix bot after the checks only suggests at
+# their lines. Only a person with write access to the repository starts it, as GitHub
+# answers when the command comes; anybody else gets that answer. The bot takes the
+# fixes that the checks of the head kept, the artifacts fixes-* of the workflows of the
+# list of after-checks.yml of main, as data, once those that keep fixes have ended,
+# and blueprint.py of main lets through only text files that the commit has already,
+# outside .git and the workflows. On a fork, it commits only the files that the pull
+# request changes and none that decides what a workflow runs, such as a file of
+# .github/ or scripts/ or pyproject.toml, whose fix stays with a person. Whether GitHub
+# lets the app push onto the branch of a fork isn't settled, so a refusal is no failure:
+# the bot suggests the fixes at their lines, as a fork gets them without the command,
+# and so it does on a fork that allows no edits. One comment answers each command, with
+# what the bot did and why; the label no-bot-fixes stops the bot's own commits, not
+# those that a person asks for. Nothing of the pull request runs here: the job checks
+# out main alone.
+# https://github.com/Dennis-Otto/repo-blueprint
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+# The GitHub CLI of the jobs sends no telemetry to GitHub.
+env:
+  GH_TELEMETRY: "false"
+
+jobs:
+  fix:
+    name: the fix bot at /fix
+    # A comment that starts with /fix on an open pull request, by a person whom GitHub
+    # names as the owner, a member or a collaborator, so that no other comment takes a
+    # runner; the bot asks GitHub for the permission of that person itself.
+    if: >-
+      !github.event.repository.fork && github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      startsWith(github.event.comment.body, '/fix') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    # One command at a time for each pull request, so that two never commit at once;
+    # a command given while another one waits replaces the waiting one.
+    concurrency:
+      group: ${{ github.workflow }}-fix-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    # It waits up to a quarter of an hour for the checks of the head that fix.
+    timeout-minutes: 20
+    # The environment holds the private key of the release app; only main may use it.
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      actions: read # the runs of the head and the fixes that their checks kept
+      contents: read # blueprint.py of main, and the files of the head
+      pull-requests: write # the pull request, the suggestions on a fork, and the answer to the command
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+            github.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      # The tool of main, never the code of the pull request; the fixes are data.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # scripts/check.sh says which steps fix, and so what fixes-check may write.
+          sparse-checkout: |
+            .github
+            blueprint
+            scripts
+      - name: Decide what the fix bot does at the command
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PULL: ${{ github.event.issue.number }}
+          COMMENT: ${{ github.event.comment.id }}
+        run: |
+          # What the bot says goes into the summary and into the answer to the command,
+          # and its failure fails the step.
+          set -o pipefail
+          tool=.github/blueprint.py
+          [[ -f "$tool" ]] || tool=blueprint.py
+          python3 "$tool" --repo "$GH_REPO" fix command --pull "$PULL" --comment "$COMMENT" \
+            --folder "$RUNNER_TEMP/fixes" --output "$GITHUB_OUTPUT" \
+            | tee -a "$RUNNER_TEMP/answer.md" >> "$GITHUB_STEP_SUMMARY"
+      # Without the release app of the owner, the run names what is missing rather than
+      # fail at the token; every workflow has this step, the same but for its variables.
+      - name: Check that the release app is set up
+        id: release-app
+        if: steps.decide.outputs.action == 'commit'
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
+          KEY_SET: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY != '' }}
+          # Who needs the app and for what, what happens without it, and whether the
+          # run fails then.
+          BOT: the fix bot
+          TASK: commit the fixes at the command /fix
+          WITHOUT: a fork gets the fixes as suggestions at their lines, the PR coach names the command of each check that failed, and the artifacts fixes-* of the checks hold the files
+          REQUIRED: "false"
+        run: |
+          if [[ -z "$CLIENT_ID" ]]; then
+            missing="names no release app in the variable RELEASE_AUTOMATION_CLIENT_ID"
+          elif [[ "$KEY_SET" != true ]]; then
+            missing="has no private key of its release app in the secret RELEASE_AUTOMATION_PRIVATE_KEY of the environment release"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          level=warning
+          if [[ "$REQUIRED" == true ]]; then
+            level=error
+          fi
+          echo "::$level::This repository $missing, which $BOT needs to $TASK; $WITHOUT."
+          {
+            echo "### ${BOT^} needs the release app of the owner"
+            echo
+            echo "This repository $missing, which $BOT needs to $TASK; $WITHOUT. The release app is a GitHub App of the owner, whose token may do what the token of a job can't: start the checks of a pull request, change a workflow and apply the settings."
+            echo
+            echo "\`python3 .github/blueprint.py app register\` registers the app, sets its private key and opens the pull request that names it in \`.github/repository.toml\`; \`python3 .github/blueprint.py checklist\` shows what is left, such as its installation and the settings. Once they are done, $BOT can $TASK in its next run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$REQUIRED" == true ]]; then
+            exit 1
+          fi
+      - name: Create a token of the release app for the branch
+        id: app
+        if: steps.decide.outputs.action == 'commit' && steps.release-app.outputs.ready == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}
+          # Only what one commit on the branch needs, and the files of the pull request,
+          # which say which fixes go onto the branch of a fork.
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Commit the fixes onto the branch of the pull request
+        id: commit
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PULL: ${{ github.event.issue.number }}
+          HEAD_REPO: ${{ steps.decide.outputs.repository }}
+          BRANCH: ${{ steps.decide.outputs.branch }}
+          SHA: ${{ steps.decide.outputs.sha }}
+          URL: ${{ github.event.comment.html_url }}
+        run: |
+          set -o pipefail
+          tool=.github/blueprint.py
+          [[ -f "$tool" ]] || tool=blueprint.py
+          # The commit goes through GitHub's API as the release app: GitHub signs it,
+          # and the push starts the checks again. A fork's branch may refuse it.
+          python3 "$tool" --repo "$GH_REPO" fix commit --sha "$SHA" --branch "$BRANCH" \
+            --repository "$HEAD_REPO" --pull "$PULL" --app "$APP_SLUG" --url "$URL" \
+            --folder "$RUNNER_TEMP/fixes" --output "$GITHUB_OUTPUT" \
+            | tee -a "$RUNNER_TEMP/answer.md" >> "$GITHUB_STEP_SUMMARY"
+      # What a fork gets without the command: when it allows no edits, when its branch
+      # refused the commit, and without the release app.
+      - name: Suggest the fixes on the pull request from a fork
+        if: >-
+          steps.decide.outputs.action == 'suggest' ||
+          (steps.decide.outputs.action == 'commit' && steps.decide.outputs.fork == 'true' &&
+          (steps.release-app.outputs.ready != 'true' || steps.commit.outputs.suggest == 'true'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PULL: ${{ github.event.issue.number }}
+          SHA: ${{ steps.decide.outputs.sha }}
+        run: |
+          set -o pipefail
+          tool=.github/blueprint.py
+          [[ -f "$tool" ]] || tool=blueprint.py
+          python3 "$tool" --repo "$GH_REPO" fix suggest --sha "$SHA" --pull "$PULL" \
+            --folder "$RUNNER_TEMP/fixes" | tee -a "$RUNNER_TEMP/answer.md" >> "$GITHUB_STEP_SUMMARY"
+      # One comment for each command, also when the bot failed: the person waits for it.
+      - name: Answer the command on the pull request
+        if: always() && steps.decide.outputs.command == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PULL: ${{ github.event.issue.number }}
+          ACTION: ${{ steps.decide.outputs.action }}
+          READY: ${{ steps.release-app.outputs.ready }}
+          FAILED: ${{ job.status == 'failure' }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          answer="$RUNNER_TEMP/answer.md"
+          {
+            echo "### The fix bot at \`/fix\`"
+            echo
+            if [[ -f "$answer" ]]; then
+              cat "$answer"
+            fi
+            if [[ "$ACTION" == commit && "$READY" != true ]]; then
+              echo
+              echo "This repository has no release app set up, which the fix bot needs to commit; the summary of the run ($URL) says how to set it up."
+            fi
+            if [[ "$FAILED" == true ]]; then
+              echo
+              echo "The fix bot failed ($URL); its summary says why. The PR coach names the command of each check that failed, which makes the fixes on your machine."
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PULL" --body-file "$RUNNER_TEMP/comment.md"
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+
+  bot-health:
+    name: start the bot-health bot after a failure
+    # A job of this run failed at its first attempt: the bot-health bot runs the failed
+    # jobs once more when Harden-Runner stopped one of them, as nothing else would run
+    # them again (decisions 0141 and 0176). It doesn't follow the end of this workflow,
+    # so that a run that passed or skipped starts no run of it. At the second attempt,
+    # which runs this job again after the failed ones, it starts nothing: each run gets
+    # one second try. Not in a fork, whose bot-health bot looks at nothing.
+    needs: fix
+    if: failure() && github.run_attempt == 1 && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Starts the workflow of the bot-health bot.
+      actions: write
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      - name: Start the bot-health bot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        # The bot runs on the default branch and waits for the end of this run. GitHub
+        # starts a workflow that the token of a job dispatches. A call that GitHub
+        # fails, as in an outage, tries again twice. Where GitHub refuses the start, as
+        # it may for a run that Dependabot started, whose token may only read, the job
+        # says so, and the nightly look of the bot-health bot runs the failed jobs once
+        # more when Harden-Runner stopped one of them.
+        run: |
+          for wait in 10 20 0; do
+            if gh workflow run bot-health.yml --field run="$RUN"; then
+              echo "A job failed, so the bot-health bot looks whether Harden-Runner stopped it, and runs the failed jobs once more then." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            ((wait)) || break
+            echo "GitHub didn't start the bot-health bot, so the job tries again in $wait seconds."
+            sleep "$wait"
+          done
+          echo "::error title=The bot-health bot didn't start::GitHub didn't start Bot health for this run; its nightly look runs the failed jobs once more if Harden-Runner stopped one of them."
+          exit 1
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."

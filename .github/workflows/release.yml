@@ -1,0 +1,1653 @@
+name: Release
+
+# The release bot. release-please keeps a pull request for the next release, rebuilt
+# on main with every merge that changes its notes, and once more when auto-merge is
+# turned on for it or in the daily run, for the merges that change nothing that it
+# releases, such as docs and chore (decision 0175). Its version follows from the Conventional Commit titles merged
+# since the last release (fix: a patch, feat: a minor, ! or BREAKING CHANGE: a major
+# version) and is decided anew with every merge. What the pull requests wrote in the
+# fragments of changelog.d/ and under "## Unreleased" of CHANGELOG.md becomes the
+# section of the release, and the fragments leave with it; without such text, the
+# section lists the pull requests. Merging the pull request creates the release
+# as a draft, on a tag that this workflow signs first, and the build checks the tag
+# before anything else. The jobs below attach the package, its SBOMs (SPDX and
+# CycloneDX), the licenses of its third-party components, the advisories that don't
+# affect it (OpenVEX) and its signed provenance, write the notes, make the
+# release public, announce it in the discussions, and then deliver it where the
+# repository variable PUBLISH_TO says: pypi, npm, ghcr, hacs, nextcloud-appstore,
+# github-action, chrome-web-store, which publish-store.yml takes over once this
+# workflow has passed, cloudflare-workers, which Workers Builds deploys outside
+# GitHub, installers, the installers of an Electron app that the release itself
+# carries and from which an installed app updates, or none. Then verify-release.yml checks the release as its users can, and
+# once the run passed, it starts the bots that follow a release, Issue lifecycle and
+# Screenshots. A release that only updates dependencies merges itself once its checks
+# pass, once a day, or at once with a fix of a vulnerability; where the variable
+# RELEASE_MERGE is daily, as in the blueprint, every release does, at most one a day,
+# and at once when the workflow is started by hand (decision 0180). Beside the release bot, the
+# Dependabot alert bot closes each Dependabot alert that an osv-scanner.toml accepts,
+# with its reason and its end, opens again each one that it closed once the acceptance
+# is gone, and warns of each acceptance that ends within two weeks.
+# https://github.com/Dennis-Otto/repo-blueprint
+
+on:
+  push:
+    branches: [main]
+  # Every merge into main is a push of the release app or of a person, which starts
+  # the release bot at once. The schedule is only a safety net, for a push that GitHub
+  # lost and a tag that a failed run left to sign: GitHub runs schedules as it can,
+  # often hours late, and the bot-health bot starts a run that it missed. It is also
+  # the daily run that merges a release of dependency updates, or every release where
+  # RELEASE_MERGE is daily, and the one that closes the Dependabot alerts of advisories
+  # published since the last push. The cron sets the earliest time of the daily run,
+  # after that of the daily look of the bot-health bot, before the weekly scans and
+  # off the full hour. GitHub starts it when it can, at present usually hours later
+  # (decisions 0180 and 1055).
+  schedule:
+    - cron: "3 2 * * *"
+  # By hand, it releases at once: the way for a fix that can't wait for the daily run.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# The GitHub CLI of the jobs sends no telemetry to GitHub.
+env:
+  GH_TELEMETRY: "false"
+  # Each call of its API asks for the version of the REST API that the steps are
+  # written for (decision 0125).
+  API_VERSION_HEADER: "X-GitHub-Api-Version: 2022-11-28"
+
+jobs:
+  release-please:
+    name: release pull request
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The environment holds the private key of the release app; only main may use it.
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: write
+      # The keyless signature of the release tags (gitsign).
+      id-token: write
+      issues: write
+      pull-requests: write
+    # A release, or a beta of the next one; the jobs below handle both alike.
+    outputs:
+      created: ${{ steps.release.outputs.release_created == 'true' || steps.beta.outputs.tag != '' || steps.resume.outputs.tag != '' }}
+      tag: ${{ steps.release.outputs.tag_name || steps.beta.outputs.tag || steps.resume.outputs.tag }}
+      # The commit that the tag has to point at, which the build checks.
+      sha: ${{ steps.release.outputs.sha || steps.beta.outputs.sha || steps.resume.outputs.sha }}
+      version: ${{ steps.release.outputs.version || steps.beta.outputs.version || steps.resume.outputs.version }}
+      major: ${{ steps.release.outputs.major || steps.resume.outputs.major }}
+      # Whether it is a beta of the next release, after which no picture renders.
+      beta: ${{ steps.beta.outputs.tag != '' }}
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+            fulcio.sigstore.dev:443
+            rekor.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+            fulcio.sigstore.dev:443
+            rekor.sigstore.dev:443
+            tuf-repo-cdn.sigstore.dev:443
+            *.actions.githubusercontent.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      # Without the release app of the owner, the run names what is missing rather than
+      # fail at the token; every workflow has this step, the same but for its variables.
+      - name: Check that the release app is set up
+        id: release-app
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
+          KEY_SET: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY != '' }}
+          # Who needs the app and for what, what happens without it, and whether the
+          # run fails then.
+          BOT: the release bot
+          TASK: start the checks of the release pull request, write the rows of the index of decisions into it and sign the release tags
+          WITHOUT: release-please keeps the release pull request with the token of the job, which starts none of its checks, no release can be published, and docs/decisions/README.md gains no row for a new record until you run python3 .github/blueprint.py decisions --complete yourself
+          REQUIRED: "false"
+        run: |
+          if [[ -z "$CLIENT_ID" ]]; then
+            missing="names no release app in the variable RELEASE_AUTOMATION_CLIENT_ID"
+          elif [[ "$KEY_SET" != true ]]; then
+            missing="has no private key of its release app in the secret RELEASE_AUTOMATION_PRIVATE_KEY of the environment release"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          level=warning
+          if [[ "$REQUIRED" == true ]]; then
+            level=error
+          fi
+          echo "::$level::This repository $missing, which $BOT needs to $TASK; $WITHOUT."
+          {
+            echo "### ${BOT^} needs the release app of the owner"
+            echo
+            echo "This repository $missing, which $BOT needs to $TASK; $WITHOUT. The release app is a GitHub App of the owner, whose token may do what the token of a job can't: start the checks of a pull request, change a workflow and apply the settings."
+            echo
+            echo "\`python3 .github/blueprint.py app register\` registers the app, sets its private key and opens the pull request that names it in \`.github/repository.toml\`; \`python3 .github/blueprint.py checklist\` shows what is left, such as its installation and the settings. Once they are done, $BOT can $TASK in its next run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$REQUIRED" == true ]]; then
+            exit 1
+          fi
+      - name: Create a token of the release app
+        id: app
+        if: steps.release-app.outputs.ready == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}
+          # Only what the release pull request and its merge need.
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Have the release pull request rebuilt on the current main
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # release-please rebuilds its pull request only when its description changes,
+          # so a merge of a hidden type, such as docs or chore, would leave it behind
+          # main. A marker after the footer of the description makes it rebuild the pull
+          # request on main; the notes above stay as they are, since release-please reads
+          # them from a merged release pull request to create the release.
+          # Such a merge changes nothing that the pull request releases, so the marker
+          # waits until the pull request is about to merge: when auto-merge is on for it,
+          # or in the daily run and a run started by hand, which the branch bot starts
+          # once auto-merge is turned on. A merge that changes the notes, a feat, fix or
+          # perf, still rebuilds it at once, by release-please itself (decision 0175).
+          set -euo pipefail
+          gh pr list --state open --label "autorelease: pending" --json number,headRefName \
+            --jq '.[] | "\(.number) \(.headRefName)"' |
+            while read -r number branch; do
+              # The list can lag behind a merge: only a pull request still open is rebuilt,
+              # and whether auto-merge is on comes from the same look.
+              view="$(gh pr view "$number" --json state,autoMergeRequest \
+                --jq '"\(.state) \(.autoMergeRequest != null)"')"
+              if [[ "${view% *}" != OPEN ]]; then
+                continue
+              fi
+              behind="$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/compare/main...$branch" --jq .behind_by)"
+              if [[ "$behind" == 0 ]]; then
+                continue
+              fi
+              if [[ "${view#* }" != true && "$GITHUB_EVENT_NAME" == push ]]; then
+                echo "#$number is $behind commit(s) behind main. release-please rebuilds it now if this merge changes its notes; otherwise once auto-merge is on for it, or in the daily run."
+                continue
+              fi
+              echo "#$number is $behind commit(s) behind main; release-please rebuilds it."
+              body="$(gh pr view "$number" --json body --jq .body)"
+              gh pr edit "$number" --body "$(printf '%s\n\n%s\n' "$body" "<!-- The release bot rebuilds this pull request on the current main. -->")"
+            done
+      # A merged release pull request: its tag comes first, signed, and release-please
+      # creates the release on it. Every run looks, not only the push of the merge, so
+      # that a run that is lost or fails early leaves the signing to the next one; a tag
+      # is locked for good once a release stands on it. A tag that exists already must
+      # be the one that the release workflow signed at the merge, such as that of a run
+      # that failed after it pushed the tag; any other stops the release here.
+      - name: Sign the tag of a release that a merged release pull request makes
+        id: sign
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          # The merged release pull requests that wait for their release, as release-please
+          # finds them, each with the commit of its merge and the version it releases. The
+          # list of pull requests, unlike their search, doesn't lag behind a merge. GitHub
+          # fails for a moment now and then, so it asks three times.
+          for attempt in 1 2 3; do
+            # The variables of the query are GraphQL's, not the shell's.
+            # shellcheck disable=SC2016
+            if pending="$(gh api --header "$API_VERSION_HEADER" graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" \
+              -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+                pullRequests(labels: ["autorelease: pending"], states: MERGED, baseRefName: "main", first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) {
+                  nodes { mergeCommit { oid file(path: ".release-please-manifest.json") { object { ... on Blob { text } } } } } } } }' \
+              --jq '.data.repository.pullRequests.nodes[].mergeCommit | "\(.oid) \(.file.object.text | fromjson | .["."])"')"; then
+              break
+            fi
+            if ((attempt == 3)); then
+              echo "::error::The merged release pull requests could not be read."
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+          if [[ -z "$pending" ]]; then
+            echo "No merged release pull request waits for its release."
+            exit 0
+          fi
+          while read -r -u 3 commit version; do
+            tag="v$version"
+            bash .github/sign-tag.sh "$tag" "$commit"
+            echo "The tag $tag is signed." >> "$GITHUB_STEP_SUMMARY"
+          done 3<<<"$pending"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      # A squash commit carries the description of its pull request, such as the
+      # release notes that Renovate quotes, and a line of it that the strict parser of
+      # release-please takes for a footer makes it skip the commit, title included,
+      # in a run that passes. release-please reads the override in the description
+      # of a pull request instead: its title and the lines Release-As and BREAKING
+      # CHANGE, which blueprint.py commit-overrides writes into each merged one since
+      # the last release. The token of the job starts no workflow with the edit.
+      - name: Give release-please the title of each merged pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" --repo "$GITHUB_REPOSITORY" commit-overrides | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Update the release pull request, or create the release
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          # A pull request of the release app starts the checks; one of the job's
+          # GITHUB_TOKEN would start none.
+          token: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          # Releases only on the tags that the step above signed: a release pull request
+          # merged after it looked, or a run without the release app, would get a tag
+          # without a signature, which the build refuses and nobody can delete. Its
+          # release waits for the next run, which signs the tag first.
+          skip-github-release: ${{ steps.sign.outputs.signed != 'true' }}
+      - name: Take up a release that an earlier run left as a draft
+        id: resume
+        # A run that failed or hung after the release was created leaves it as a draft,
+        # with its signed tag. Started by hand or run again, the workflow builds and
+        # publishes it; a second attempt of the job would otherwise end green without it,
+        # since release-please has nothing left to create.
+        if: (github.event_name == 'workflow_dispatch' || github.run_attempt > 1) && steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r '.["."]' .release-please-manifest.json)"
+          draft="$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [[ "$draft" != true ]]; then
+            echo "No draft of v$version to finish."
+            exit 0
+          fi
+          # The merge of the release pull request, the last commit that changed the version.
+          sha="$(gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/commits?path=.release-please-manifest.json&sha=$GITHUB_SHA&per_page=1" --jq '.[0].sha')"
+          {
+            echo "tag=v$version"
+            echo "sha=$sha"
+            echo "version=$version"
+            echo "major=${version%%.*}"
+          } >> "$GITHUB_OUTPUT"
+          echo "The draft of v$version is built and published now." >> "$GITHUB_STEP_SUMMARY"
+      - name: Write the text of Unreleased and of the fragments into the release pull request
+        if: steps.app.outputs.token != ''
+        env:
+          # The commit goes through GitHub's API as the release app: GitHub signs it,
+          # as main requires, and it starts the checks.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.release.outputs.pr }}
+        run: |
+          set -euo pipefail
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          raw=(-H "Accept: application/vnd.github.raw+json")
+          # The index of the records of decisions as the release writes it: pull
+          # requests leave it alone, so the same commit adds the row of each new
+          # record and the status of each record (decision 1033). The checkout of
+          # main stays as it was for the steps after this one.
+          index=docs/decisions/README.md
+          if [[ -f "$index" ]]; then
+            cp "$index" "$RUNNER_TEMP/main-index.md"
+            if ! python3 "$script" decisions --complete; then
+              echo "::warning title=Records of decisions::The records of decisions of main have findings that need a person, named above; the release writes the index as far as it can."
+            fi
+            cp "$index" "$RUNNER_TEMP/index.md"
+            cp "$RUNNER_TEMP/main-index.md" "$index"
+          fi
+          # The open release pull requests; one that release-please has just created may
+          # not carry its label yet, so its own output counts as well.
+          {
+            gh pr list --state open --label "autorelease: pending" --json headRefName --jq '.[].headRefName'
+            if [[ -n "$PR" ]]; then jq -r .headBranchName <<<"$PR"; fi
+          } | sort -u |
+            while read -r branch; do
+              head="$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha)"
+              version="$(gh api --header "$API_VERSION_HEADER" "${raw[@]}" "repos/$GH_REPO/contents/.release-please-manifest.json?ref=$head" | jq -r '.["."]')"
+              gh api --header "$API_VERSION_HEADER" "${raw[@]}" "repos/$GH_REPO/contents/CHANGELOG.md?ref=$head" > "$RUNNER_TEMP/branch.md"
+              # The section of the release takes in the text of Unreleased and the
+              # fragments in changelog.d/ of main; the same commit deletes the fragments.
+              python3 "$script" changelog release "$version" CHANGELOG.md "$RUNNER_TEMP/branch.md" \
+                --taken "$RUNNER_TEMP/taken" > "$RUNNER_TEMP/release.md"
+              # Only those that the branch still has: an earlier run deleted them already,
+              # and the next run takes in one that reached main after this checkout.
+              listed='[]'
+              if [[ -s "$RUNNER_TEMP/taken" ]] &&
+                ! listed="$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/contents/changelog.d?ref=$head" --jq '[.[].path]' 2> "$RUNNER_TEMP/error")"; then
+                # A branch without the folder has no fragment to delete.
+                if ! grep -q "HTTP 404" "$RUNNER_TEMP/error"; then
+                  cat "$RUNNER_TEMP/error" >&2
+                  exit 1
+                fi
+                listed='[]'
+              fi
+              # Without a line end (-j), which the jq.exe of Git Bash writes as CRLF.
+              deletions="$(jq -R . "$RUNNER_TEMP/taken" | jq -scj --argjson listed "$listed" 'map(select(IN($listed[])) | {path: .})')"
+              # The index of the branch, as release-please left it from main. Where it
+              # can't be read, the commit writes it: the same text again does no harm.
+              indexed=false
+              if [[ -f "$RUNNER_TEMP/index.md" ]]; then
+                if ! gh api --header "$API_VERSION_HEADER" "${raw[@]}" "repos/$GH_REPO/contents/$index?ref=$head" > "$RUNNER_TEMP/branch-index.md"; then
+                  : > "$RUNNER_TEMP/branch-index.md"
+                fi
+                if ! cmp -s "$RUNNER_TEMP/index.md" "$RUNNER_TEMP/branch-index.md"; then
+                  indexed=true
+                fi
+              fi
+              if cmp -s "$RUNNER_TEMP/release.md" "$RUNNER_TEMP/branch.md" && [[ "$deletions" == '[]' && "$indexed" == false ]]; then
+                echo "The changelog of $version is up to date."
+                continue
+              fi
+              echo "Writing the changelog of $version into $branch."
+              # The contents of the files go from file to file and never through an
+              # argument of a command: Linux takes none longer than 128 KiB, which a
+              # long changelog in Base64 exceeds. Files, not process substitutions,
+              # which the jq.exe of Git Bash can't open.
+              base64 --wrap=0 "$RUNNER_TEMP/release.md" > "$RUNNER_TEMP/release.b64"
+              jq --null-input -c --rawfile contents "$RUNNER_TEMP/release.b64" \
+                '[{path: "CHANGELOG.md", contents: $contents}]' > "$RUNNER_TEMP/additions.json"
+              if [[ "$indexed" == true ]]; then
+                echo "The same commit writes the rows of the records of decisions into $index."
+                base64 --wrap=0 "$RUNNER_TEMP/index.md" > "$RUNNER_TEMP/index.b64"
+                jq -c --arg path "$index" --rawfile contents "$RUNNER_TEMP/index.b64" \
+                  '. + [{path: $path, contents: $contents}]' "$RUNNER_TEMP/additions.json" > "$RUNNER_TEMP/both.json"
+                mv "$RUNNER_TEMP/both.json" "$RUNNER_TEMP/additions.json"
+              fi
+              jq --null-input --arg repo "$GH_REPO" --arg branch "$branch" --arg head "$head" \
+                --arg headline "chore: write the changelog of $version" \
+                --slurpfile additions "$RUNNER_TEMP/additions.json" \
+                --argjson deletions "$deletions" \
+                '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+                  variables: {input: {
+                    branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                    expectedHeadOid: $head,
+                    message: {headline: $headline},
+                    fileChanges: ({additions: $additions[0]}
+                      + if $deletions == [] then {} else {deletions: $deletions} end)}}}' |
+                gh api --header "$API_VERSION_HEADER" graphql --input - --jq .data.createCommitOnBranch.commit.oid
+            done
+      # A release of nothing but dependency updates merges itself, bundled: the daily
+      # run of the schedule, or a run started by hand, sets its auto-merge, so that the
+      # updates of a day make one release and not one each, which the Rollout of the
+      # blueprint would bring to every repository (decision 0087). A release with the
+      # fix of a vulnerability, which Renovate marks with [security], merges at once. A
+      # commit of a bot that release-please makes nothing of, such as new pictures,
+      # doesn't hold it back; a change of a person waits for the maintainer. Where the
+      # variable RELEASE_MERGE is daily, as in the blueprint, every release merges in
+      # the daily run, at most one a day, and at once in a run started by hand or with
+      # the fix of a vulnerability; the pull request says so in a comment (decision 0180).
+      - name: Merge a release of dependency updates once its checks pass
+        if: steps.app.outputs.token != '' && steps.release.outputs.release_created != 'true'
+        env:
+          # Merged by the app, the release starts this workflow again and is created.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          # The comment comes from the job's token, whose events start no workflow.
+          COMMENT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.release.outputs.pr }}
+          RELEASE_MERGE: ${{ vars.RELEASE_MERGE }}
+        run: |
+          set -euo pipefail
+          # The pull request that release-please has just updated, or else the open one,
+          # which a run of the schedule finds unchanged.
+          number="$(jq -r '.number // empty' <<<"${PR:-null}")"
+          if [[ -z "$number" ]]; then
+            number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label "autorelease: pending" \
+              --json number --jq '.[0].number // ""')"
+          fi
+          if [[ -z "$number" ]]; then
+            echo "No release pull request is open."
+            exit 0
+          fi
+          # blueprint.py decides by the commits since the last release: every one that
+          # release-please puts into the release is a dependency update, and every other
+          # one a bot made, such as `docs: renew the pictures`; the first release waits.
+          # With RELEASE_MERGE daily, by the event of the run, who started it and the
+          # day of the last release: a run that a bot started by hand, such as bot
+          # health, keeps to the day as the daily run does; one of a person goes at once.
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" --repo "$GITHUB_REPOSITORY" release dependency-only \
+            --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_TRIGGERING_ACTOR" \
+            --merge "$RELEASE_MERGE" --output "$RUNNER_TEMP/dependency-only" \
+            --notice "$RUNNER_TEMP/notice.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The comment that says when the release goes, once in each pull request. The
+          # comments are read first, so that a failure to read them fails the step
+          # rather than posting the comment a second time.
+          if [[ -s "$RUNNER_TEMP/notice.md" ]]; then
+            marker="$(head -n 1 "$RUNNER_TEMP/notice.md")"
+            bodies="$(GH_TOKEN="$COMMENT_TOKEN" gh api --header "$API_VERSION_HEADER" --paginate \
+              "repos/$GITHUB_REPOSITORY/issues/$number/comments" --jq '.[].body')"
+            if ! grep -qF "$marker" <<<"$bodies"; then
+              GH_TOKEN="$COMMENT_TOKEN" gh pr comment --repo "$GITHUB_REPOSITORY" "$number" --body-file "$RUNNER_TEMP/notice.md"
+            fi
+          fi
+          if [[ "$(cat "$RUNNER_TEMP/dependency-only")" != merge=true ]]; then
+            exit 0
+          fi
+          # GitHub sets no auto-merge on a pull request whose checks have all passed
+          # already; that one merges now. The rules of main still hold for the merge.
+          gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "$number" ||
+            gh pr merge --repo "$GITHUB_REPOSITORY" --squash "$number"
+      - name: Publish a beta of the next release
+        id: beta
+        # Where the repository variable BETA_CHANNEL is true, every change for users
+        # that reaches main, a feat, fix or perf, becomes a beta of the next release,
+        # such as 1.3.0-beta.2, for the testers who take prereleases. The jobs below
+        # build and publish it as a prerelease, which announces nothing.
+        if: >-
+          vars.BETA_CHANNEL == 'true' && github.event_name == 'push' &&
+          steps.release.outputs.release_created != 'true' && steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          subject="${MESSAGE%%$'\n'*}"
+          pattern='^(feat|fix|perf)(\(([a-z0-9._/-]+)\))?(!)?: '
+          if [[ ! "$subject" =~ $pattern || "${BASH_REMATCH[3]}" == deps* ]]; then
+            echo "No change for users, so no beta." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="$(gh pr list --state open --label "autorelease: pending" --json headRefName --jq '.[0].headRefName // ""')"
+          if [[ -z "$branch" ]]; then
+            echo "No release pull request, so no beta." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          next="$(gh api --header "$API_VERSION_HEADER" -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GH_REPO/contents/.release-please-manifest.json?ref=$branch" | jq -r '.["."]')"
+          if [[ "$next" == *-* ]]; then
+            echo "The next release, $next, is a prerelease itself, so no beta." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          last="$(gh release list --limit 100 --json tagName --jq '.[].tagName' |
+            sed -n "s/^v$next-beta\.\([0-9]*\)$/\1/p" | sort -n | tail -n 1)"
+          version="$next-beta.$(( ${last:-0} + 1 ))"
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" beta "$version" > "$RUNNER_TEMP/beta.md"
+          bash .github/sign-tag.sh "v$version"
+          gh release create "v$version" --draft --prerelease --verify-tag \
+            --title "v$version" --notes-file "$RUNNER_TEMP/beta.md"
+          {
+            echo "tag=v$version"
+            echo "sha=$GITHUB_SHA"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "The beta v$version of $next is on its way." >> "$GITHUB_STEP_SUMMARY"
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+
+  # The build runs in a reusable workflow of its own, so that the provenance of the
+  # assets names it alone, as SLSA Build Level 3 asks.
+  assets:
+    name: release assets
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/build-release.yml
+    # The build gets none of the secrets of the release, only the token of its job.
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
+      sha: ${{ needs.release-please.outputs.sha }}
+      version: ${{ needs.release-please.outputs.version }}
+
+  publish:
+    name: publish the release
+    needs: [release-please, assets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      discussions: write
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      - name: Make the complete release public
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          # GitHub fails for a moment now and then, so each call is made up to three
+          # times, 15 seconds apart.
+          three_times() {
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if ((attempt < 3)); then
+                sleep 15
+              fi
+            done
+            return 1
+          }
+          # At times GitHub fails a call after it has done what was asked: it answered
+          # the call that made v1.11.1 public with an HTTP 502, and the job failed. So a
+          # call that fails counts once the release reads as public as asked: no draft,
+          # a prerelease as its tag says, a release for everybody the latest one, and
+          # announced when the call asked for a discussion.
+          # Made again, the call changes nothing that is done already, and GitHub links
+          # no second discussion to a release that has one.
+          publish() {
+            if gh release edit "$TAG" "$@" --repo "$GITHUB_REPOSITORY"; then
+              return 0
+            fi
+            local prerelease=false
+            if [[ "$TAG" == *-* ]]; then
+              prerelease=true
+            fi
+            [[ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+              --jq '"\(.isDraft) \(.isPrerelease)"')" == "false $prerelease" ]] || return 1
+            if [[ "$prerelease" == false ]] &&
+              [[ "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" != "$TAG" ]]; then
+              return 1
+            fi
+            # The discussion may be missing although the release is public: GitHub
+            # created the one of v1.11.1 only when the job made the call again. The
+            # look goes through the REST API, as gh release view names no discussion.
+            if [[ " $* " == *" --discussion-category "* ]] &&
+              [[ -z "$(gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.discussion_url // empty')" ]]; then
+              return 1
+            fi
+            echo "GitHub answered the call that makes $TAG public with an error, and made it public all the same." >> "$GITHUB_STEP_SUMMARY"
+          }
+          unpublished() {
+            echo "::error::GitHub failed three times to make $TAG public, which stays a draft until the job runs again."
+            exit 1
+          }
+          # A version such as 2.0.0-beta.1 is a prerelease, which HACS, npm and the
+          # like only offer to those who ask for one.
+          if [[ "$TAG" == *-* ]]; then
+            three_times publish --draft=false --prerelease --latest=false || unpublished
+            exit 0
+          fi
+          # A release for everybody is announced in the category Announcements of the
+          # discussions, when the repository has them, with its notes and a link.
+          announce=()
+          categories() {
+            # The variables of the query are GraphQL's, not the shell's.
+            # shellcheck disable=SC2016
+            names="$(gh api --header "$API_VERSION_HEADER" graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" \
+              -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { discussionCategories(first: 50) { nodes { name } } } }' \
+              --jq '.data.repository.discussionCategories.nodes[].name')"
+          }
+          if ! three_times categories; then
+            echo "::error::GitHub failed three times to name the categories of the discussions; $TAG stays a draft until the job runs again."
+            exit 1
+          fi
+          if grep -qx Announcements <<<"$names"; then
+            announce=(--discussion-category Announcements)
+            echo "The release is announced in the discussions." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          three_times publish --draft=false --latest "${announce[@]}" || unpublished
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+
+  pypi:
+    name: deliver to PyPI
+    needs: [release-please, publish]
+    if: vars.PUBLISH_TO == 'pypi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Trusted publishing: PyPI accepts this workflow and environment, no token.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/${{ github.event.repository.name }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - name: Download the packages of the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern '*.whl' --pattern '*.tar.gz'
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  npm:
+    name: deliver to npm
+    needs: [release-please, publish]
+    if: vars.PUBLISH_TO == 'npm'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Trusted publishing with provenance: npm accepts this workflow, no token.
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/${{ github.event.repository.name }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish the package of the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.tgz'
+          # A prerelease goes to the tag next, so that npm install keeps the release.
+          channel=latest
+          [[ "$TAG" == *-* ]] && channel=next
+          npm publish ./*.tgz --provenance --access public --tag "$channel"
+
+  # The image is built in a reusable workflow of its own, as the other assets are, so
+  # that its provenance names that build alone, as SLSA Build Level 3 asks.
+  ghcr:
+    name: deliver to GHCR
+    needs: [release-please, publish]
+    if: vars.PUBLISH_TO == 'ghcr'
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/build-image.yml
+    # The build of the image gets no secret of the release either, only the token of
+    # its job.
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
+      sha: ${{ needs.release-please.outputs.sha }}
+      version: ${{ needs.release-please.outputs.version }}
+
+  nextcloud-appstore:
+    name: deliver to the Nextcloud App Store
+    needs: [release-please, publish]
+    if: vars.PUBLISH_TO == 'nextcloud-appstore'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The token of the App Store is the one secret of this environment, which only main
+    # may use: the job reaches neither the key that signs the app nor that of the
+    # release app.
+    environment:
+      name: appstore
+      deployment: false
+    permissions:
+      contents: read
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+            apps.nextcloud.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+            github.com:443
+            release-assets.githubusercontent.com:443
+            apps.nextcloud.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - name: Submit the signed package of the public release
+        env:
+          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPSTORE_TOKEN" ]]; then
+            echo "::error::The secret APPSTORE_TOKEN of the environment appstore is missing."
+            exit 1
+          fi
+          app_id="$(python3 -c 'import xml.etree.ElementTree as t; print(t.parse("appinfo/info.xml").getroot().findtext("id"))')"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$app_id.tar.gz" --pattern "$app_id.tar.gz.sig"
+          # The App Store takes the version of the release from the appinfo/info.xml in
+          # the package and updates its release of that version: a package of another
+          # version, such as a beta that still says the last release, would replace the
+          # package of that release for every user (#635). The build checked it too.
+          version="${TAG#v}"
+          packaged="$(python3 -c 'import sys, tarfile, xml.etree.ElementTree as t; info = tarfile.open(sys.argv[1]).extractfile(sys.argv[2] + "/appinfo/info.xml"); print((t.parse(info).getroot().findtext("version") or "").strip())' \
+            "$app_id.tar.gz" "$app_id" 2>/dev/null || true)"
+          if [[ "$packaged" != "$version" ]]; then
+            echo "::error::The appinfo/info.xml in $app_id.tar.gz has the version ${packaged:-none}, not $version, so the App Store would take the package for another release (#635)."
+            exit 1
+          fi
+          umask 077
+          # A beta is no nightly, which would reach only servers on the daily channel and
+          # delete the nightly before it: the pre-release identifier of its version, such
+          # as -beta.2, makes it a beta of the App Store.
+          jq --null-input \
+            --arg download "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$app_id.tar.gz" \
+            --arg signature "$(openssl base64 -A -in "$app_id.tar.gz.sig")" \
+            '{download: $download, signature: $signature, nightly: false}' > "$RUNNER_TEMP/request.json"
+          # The API creates or updates the same version; a retry creates no second release.
+          curl --fail-with-body --silent --show-error --retry 3 --retry-connrefused \
+            --connect-timeout 15 --max-time 180 --request POST \
+            --header "Authorization: Token $APPSTORE_TOKEN" --header 'Content-Type: application/json' \
+            --data-binary "@$RUNNER_TEMP/request.json" https://apps.nextcloud.com/api/v1/apps/releases
+          # Nextcloud offers a version with a pre-release identifier only to a server on
+          # the channel beta, daily or git, or one that takes experimental apps.
+          if [[ "$version" == *-* ]]; then
+            echo "The App Store offers $app_id $version only to servers on the beta channel of Nextcloud." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The App Store offers $app_id $version to every server it fits." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+
+  github-action:
+    name: move the major tag
+    needs: [release-please, publish]
+    # A prerelease leaves the major tag at the last release.
+    if: vars.PUBLISH_TO == 'github-action' && !contains(needs.release-please.outputs.tag, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+            github.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - name: Point the major tag at the release, as users of v1 and the like expect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          MAJOR: v${{ needs.release-please.outputs.major }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$MAJOR" -m "$TAG" "$TAG^{commit}"
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "refs/tags/$MAJOR"
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+
+  verify:
+    name: verify
+    needs: [release-please, publish, pypi, npm, ghcr, nextcloud-appstore, github-action]
+    # After the delivery, whichever of them ran: the release as its users check it.
+    if: always() && needs.publish.result == 'success'
+    permissions:
+      attestations: read
+      contents: read
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}
+
+  # A release that the job publish the release makes public with the token of its job
+  # starts no workflow by release: published, so the bots that follow a release start
+  # here, by hand, as GitHub starts a workflow that the token of a job dispatches: only
+  # once a run published a release, also one that it took up from a draft, and only
+  # once the whole run passed, the verification and the Dependabot alerts included.
+  # The push of every other merge and the daily run only keep the release pull request
+  # current, and start neither (decision 0173). Should GitHub not start one, the
+  # morning sweep of Issue lifecycle and the weekly run of Screenshots catch up.
+  followers:
+    name: start the bots after the release
+    needs: [release-please, publish, pypi, npm, ghcr, nextcloud-appstore, github-action, verify, dependabot]
+    if: >-
+      !cancelled() && needs.release-please.outputs.created == 'true' &&
+      needs.verify.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Actions for the token of the job, which starts the bots, and the contents, to see
+    # whether the repository has the script of the screenshot bot.
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      - name: Start the bots that follow a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+          BETA: ${{ needs.release-please.outputs.beta }}
+        # A call that GitHub fails, as in an outage, tries again twice; one that still
+        # fails warns, and the safety net of the bot catches up.
+        run: |
+          start() {
+            local workflow="$1" name="$2" later="$3"
+            shift 3
+            for wait in 10 20 0; do
+              if gh api --header "$API_VERSION_HEADER" --method POST "repos/$GH_REPO/actions/workflows/$workflow/dispatches" -f ref=main "$@"; then
+                echo "$name started after $TAG." >> "$GITHUB_STEP_SUMMARY"
+                return 0
+              fi
+              ((wait)) || break
+              echo "GitHub didn't start $name, so the job tries again in $wait seconds."
+              sleep "$wait"
+            done
+            echo "::warning title=$name didn't start::GitHub didn't start $name after $TAG; $later."
+          }
+          # The issue assistant closes the issues that a release fixes, with its link,
+          # only with a final release: a prerelease, such as a beta, closes none.
+          if [[ "$VERSION" == *-* ]]; then
+            echo "$TAG is a prerelease, which closes no issue, so Issue lifecycle waits for its morning sweep." >> "$GITHUB_STEP_SUMMARY"
+          else
+            start issue-lifecycle.yml "Issue lifecycle" "its morning sweep closes the issues that the release fixes" -f 'inputs[dry_run]=false'
+          fi
+          # A picture may show the version of a release, not that of a beta. Without
+          # scripts/screenshots.sh, the run would only end after its first job; when
+          # GitHub can't tell, the bot starts all the same and decides itself.
+          if [[ "$BETA" == true ]]; then
+            echo "$TAG is a beta of the next release, so the pictures stay as they are." >> "$GITHUB_STEP_SUMMARY"
+          elif ! gh api --header "$API_VERSION_HEADER" --silent "repos/$GH_REPO/contents/scripts/screenshots.sh?ref=main" 2> "$RUNNER_TEMP/script.txt" &&
+            grep -q 'HTTP 404' "$RUNNER_TEMP/script.txt"; then
+            echo "The repository has no \`scripts/screenshots.sh\`, so the screenshot bot renders no pictures." >> "$GITHUB_STEP_SUMMARY"
+          else
+            start screenshot-bot.yml Screenshots "its weekly run renders the pictures"
+          fi
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+
+  # Dependabot doesn't read osv-scanner.toml, so it keeps an alert open for every
+  # advisory that the project accepts, such as each of the Pillow that Home Assistant
+  # pins for the tests. GitHub opens such an alert whenever an advisory is published,
+  # not when main changes, so the job runs every day as well as after every push to
+  # main, and closes it within a day; the daily run of this workflow is there anyway,
+  # so the job costs no schedule of its own. The token of a workflow can't read the
+  # Dependabot alerts: an app of the owner closes them, with the permission Dependabot
+  # alerts (read and write) alone, for this repository alone (decision 0086). Its last
+  # step, with the token of the job, warns of each acceptance that ends within two
+  # weeks and keeps the one issue that names them.
+  dependabot:
+    name: dependabot alerts
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The environment holds the private keys of the release app and of the settings
+    # app; only main may use it.
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+      # The issue of the acceptances that end soon.
+      issues: write
+    steps:
+      - name: Block every host that the job doesn't need
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          disable-sudo-and-containers: true
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+      - name: Make sure that Harden-Runner blocks
+        id: blocks
+        # Harden-Runner goes on without its agent when the agent can't be downloaded, as
+        # in GitHub's outage of 8 November 2026, or doesn't start: the job would reach
+        # every host. It stops here instead, so that it can run again (decision 0134).
+        timeout-minutes: 1
+        run: |
+          # The agent writes Initialized into its status once its firewall stands, and
+          # runs as the service agent until the end of the job; one that is there may
+          # still be starting. One that took its changes back says so in its log, and
+          # no status will come.
+          log=/home/agent/agent.log
+          for _ in {1..30}; do
+            [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+            grep -qs 'Reverted changes' "$log" && break
+            sleep 1
+          done
+          status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+          # Before its firewall stands, the agent looks up each host that it allows, and
+          # takes itself away again when a single lookup fails; its log names the host.
+          lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+          if [[ ! -d /home/agent/ ]]; then
+            # Harden-Runner returns before it makes the folder of the agent when
+            # StepSecurity says that it is unavailable, or the repository skips it.
+            why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+          elif [[ ! -e /home/agent/agent ]]; then
+            why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+          elif [[ -n "$lookup" ]]; then
+            # The host follows "resolve domain" when the resolver answered with an
+            # error, and "name=" when no resolver could be reached.
+            what="a host that it allows"
+            pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+            if [[ "$lookup" =~ $pattern ]]; then
+              host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+              what="${host%.}, a host that it allows,"
+            fi
+            why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+          elif [[ "$status" != Initialized ]]; then
+            why="has an agent that didn't start,"
+          elif ! systemctl is-active --quiet agent; then
+            why="has an agent that stopped,"
+          else
+            echo "Harden-Runner blocks every host that the job doesn't name."
+            exit 0
+          fi
+          echo "The status of the agent: ${status:-none}"
+          [[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+          echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+          exit 1
+      - name: Wait until Harden-Runner lets the hosts through
+        # The runner may have asked for an address past Harden-Runner, which then blocks
+        # that address for as long as systemd-resolved keeps it, up to a minute.
+        timeout-minutes: 4
+        env:
+          HOSTS: >-
+            api.github.com:443
+            github.com:443
+        run: |
+          deadline=$(($(date +%s) + 120))
+          for endpoint in $HOSTS; do
+            host="${endpoint%:*}"
+            port="${endpoint##*:}"
+            # A wildcard names no host to ask, and a job may leave out a host that keeps it
+            # waiting although none of its steps needs it at once.
+            [[ "$host" == '*.'* || " $SKIP_WAIT " == *" $endpoint "* ]] && continue
+            # Each host on its own port, by HTTP on 80 and by HTTPS on any other. Only a host
+            # that curl can't resolve, or can't reach in time, is blocked: one that answers at
+            # all, in whatever protocol, is through.
+            scheme=https
+            [[ "$port" == 80 ]] && scheme=http
+            while true; do
+              status=0
+              curl --silent --head --connect-timeout 3 --max-time 5 --output /dev/null "$scheme://$host:$port/" || status=$?
+              case "$status" in
+                6 | 7 | 28) ;;
+                *) break ;;
+              esac
+              if (($(date +%s) >= deadline)); then
+                echo "::warning::Harden-Runner still blocks $endpoint after two minutes; a step that needs it will fail, and the job can run again."
+                break
+              fi
+              echo "Harden-Runner still blocks $endpoint, waiting 3 s."
+              sleep 3
+            done
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+      # The settings app writes the alerts once the variable SETTINGS_APP_CLIENT_ID and
+      # the secret SETTINGS_APP_PRIVATE_KEY name it, as it writes the rest of the
+      # administration; set up in part, the run says what is missing and goes on with
+      # the release app, as the settings bot does.
+      - name: Check whether the settings app is set up
+        id: settings-app
+        env:
+          CLIENT_ID: ${{ vars.SETTINGS_APP_CLIENT_ID }}
+          KEY_SET: ${{ secrets.SETTINGS_APP_PRIVATE_KEY != '' }}
+          # Who would take the settings app, and what happens without it.
+          BOT: the Dependabot alert bot
+          INSTEAD: the release app closes the Dependabot alerts that osv-scanner.toml accepts
+        run: |
+          if [[ -n "$CLIENT_ID" && "$KEY_SET" == true ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -n "$CLIENT_ID" ]]; then
+            missing="names a settings app in the variable SETTINGS_APP_CLIENT_ID, but has no private key of it in the secret SETTINGS_APP_PRIVATE_KEY of the environment release"
+          elif [[ "$KEY_SET" == true ]]; then
+            missing="has a private key of a settings app in the secret SETTINGS_APP_PRIVATE_KEY of the environment release, but names no settings app in the variable SETTINGS_APP_CLIENT_ID"
+          else
+            # No settings app: nothing to say, the release app does its work.
+            exit 0
+          fi
+          echo "::warning::This repository $missing, so $BOT goes on without it: $INSTEAD."
+          {
+            echo "### The settings app is set up only in part"
+            echo
+            echo "This repository $missing, so $BOT goes on without it: $INSTEAD. The settings app is an optional second GitHub App of the owner, the only one that writes the administration of the repository, so that the release app needs no *Administration*."
+            echo
+            echo "[The settings app](https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/own-account.md#8-the-settings-app-optional) shows how to set it up, with the variable and the secret. Once both are set, $BOT takes the settings app in its next run."
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Without the release app of the owner, the run names what is missing rather than
+      # fail at the token, and the alerts stay as they are.
+      - name: Check that the release app is set up
+        id: release-app
+        if: steps.settings-app.outputs.ready != 'true'
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
+          KEY_SET: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY != '' }}
+          # Who needs the app and for what, what happens without it, and whether the
+          # run fails then.
+          BOT: the Dependabot alert bot
+          TASK: close the Dependabot alerts that osv-scanner.toml accepts
+          WITHOUT: the alerts stay as they are
+          REQUIRED: "false"
+        run: |
+          if [[ -z "$CLIENT_ID" ]]; then
+            missing="names no release app in the variable RELEASE_AUTOMATION_CLIENT_ID"
+          elif [[ "$KEY_SET" != true ]]; then
+            missing="has no private key of its release app in the secret RELEASE_AUTOMATION_PRIVATE_KEY of the environment release"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          level=warning
+          if [[ "$REQUIRED" == true ]]; then
+            level=error
+          fi
+          echo "::$level::This repository $missing, which $BOT needs to $TASK; $WITHOUT."
+          {
+            echo "### ${BOT^} needs the release app of the owner"
+            echo
+            echo "This repository $missing, which $BOT needs to $TASK; $WITHOUT. The release app is a GitHub App of the owner, whose token may do what the token of a job can't: start the checks of a pull request, change a workflow and apply the settings."
+            echo
+            echo "\`python3 .github/blueprint.py app register\` registers the app, sets its private key and opens the pull request that names it in \`.github/repository.toml\`; \`python3 .github/blueprint.py checklist\` shows what is left, such as its installation and the settings. Once they are done, $BOT can $TASK in its next run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$REQUIRED" == true ]]; then
+            exit 1
+          fi
+      # Only the Dependabot alerts, for this repository alone. GitHub refuses the token
+      # of an app that lacks the permission, or whose installation hasn't accepted it
+      # yet; the next step says what to do.
+      - name: Create a token of the settings app
+        id: settings-token
+        if: steps.settings-app.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.SETTINGS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SETTINGS_APP_PRIVATE_KEY }}
+          permission-vulnerability-alerts: write
+      - name: Create a token of the release app
+        id: release-token
+        if: steps.release-app.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}
+          permission-vulnerability-alerts: write
+      - name: Say what the app lacks
+        if: steps.settings-token.outcome == 'failure' || steps.release-token.outcome == 'failure'
+        env:
+          APP: ${{ steps.settings-token.outcome == 'failure' && 'settings' || 'release' }}
+          # The apps of the blueprint's owner have the permission, so a refused token
+          # fails the check in the owner's repositories, and the PR coach explains it;
+          # in those of every other owner it is a notice until the owner grants it. The
+          # template sets it for the owner of each repository.
+          STRICT: "true"
+        run: |
+          text="GitHub refused a token of the $APP app with the permission Dependabot alerts (read and write), most often because the app lacks it or its installation hasn't accepted it yet, so the Dependabot alerts stay as they are."
+          {
+            echo "### The $APP app may not close the Dependabot alerts"
+            echo
+            echo "$text The log of the step *Create a token of the $APP app* has GitHub's answer."
+            echo
+            echo "On the settings page of the $APP app, under *Permissions & events*, set *Dependabot alerts* to *Read and write* and save; then accept the new permission on its installation (*Settings → Applications → Installed GitHub Apps*, *Configure*, *Review request*), and run the workflow *Release* again. [Your own account](https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/own-account.md#8-the-settings-app-optional) shows each step."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$STRICT" == true ]]; then
+            echo "::error::$text"
+            exit 1
+          fi
+          echo "::notice::$text"
+      - name: Close the alerts that osv-scanner.toml accepts
+        if: steps.settings-token.outputs.token != '' || steps.release-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.settings-token.outputs.token || steps.release-token.outputs.token }}
+        run: |
+          # Repositories have the copy that the blueprint keeps current; the blueprint
+          # has the original.
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          status=0
+          python3 "$script" --repo "$GITHUB_REPOSITORY" advisories --dependabot > "$RUNNER_TEMP/dependabot.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/dependabot.txt"
+          {
+            echo '### Dependabot alerts'
+            echo '```'
+            cat "$RUNNER_TEMP/dependabot.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # An acceptance of osv-scanner.toml ends on its date, and from that day on
+      # OSV-Scanner reports its advisories again, on main and in every pull request that
+      # changes a lock file. Two weeks before, a warning and an issue name the package,
+      # the version and the date, while there is still time to update or look again.
+      - name: Warn of the acceptances that end soon
+        # Also when the app couldn't close the alerts: the warning needs no app.
+        if: always() && steps.blocks.outcome != 'failure' && steps.checkout.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          status=0
+          python3 "$script" --repo "$GITHUB_REPOSITORY" advisories --ending > "$RUNNER_TEMP/ending.txt" || status=$?
+          cat "$RUNNER_TEMP/ending.txt"
+          {
+            echo '### Acceptances that end soon'
+            echo
+            cat "$RUNNER_TEMP/ending.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Wait until Harden-Runner has removed Docker
+        # Harden-Runner removes Docker with apt-get in the background; a job that ends
+        # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
+        if: always()
+        run: |
+          for _ in {1..120}; do
+            pgrep -x 'apt-get|dpkg' >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.toml.
+      - name: Explain the failure
+        if: failure() && steps.blocks.outcome != 'failure'
+        env:
+          CHECK: dependabot alerts
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"

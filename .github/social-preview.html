@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Promptline: social preview</title>
+<!-- scripts/social-preview.sh renders this page into the 1280×640 image that GitHub
+     shows for links to the repository. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=block">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; height: 640px; overflow: hidden; }
+body {
+  --accent: #9feaf9;
+  position: relative;
+  font-family: "Inter", "Liberation Sans", "FreeSans", sans-serif;
+  color: #f8fafc;
+  background:
+    radial-gradient(760px 560px at 78% 52%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%),
+    linear-gradient(135deg, #0a0f1d 0%, #0c1424 55%, #0b1a24 100%);
+}
+.left { position: absolute; left: 72px; top: 0; bottom: 0; width: 540px; display: flex; flex-direction: column; justify-content: center; }
+.logo { width: 96px; height: 96px; margin-bottom: 36px; }
+.logo svg, .logo img { width: 100%; height: 100%; display: block; }
+h1 { font-size: 64px; font-weight: 800; line-height: 1.04; letter-spacing: -0.025em; }
+.subtitle { margin-top: 12px; font-size: 38px; font-weight: 700; color: var(--accent); letter-spacing: -0.015em; }
+.text { margin-top: 36px; font-size: 25px; line-height: 1.45; color: #cbd5e1; }
+ul { margin-top: 40px; list-style: none; display: grid; gap: 16px; }
+li { font-size: 24px; color: #cbd5e1; display: flex; align-items: center; gap: 18px; }
+li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); flex: none; }
+.panel { position: absolute; right: 64px; top: 50%; transform: translateY(-50%); width: 548px; }
+.card { background: #141a26; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 20px; overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), 0 0 70px color-mix(in srgb, var(--accent) 16%, transparent); }
+.muted { color: #8b95a7; }
+.mono { font-family: "JetBrains Mono", "Liberation Mono", monospace; }
+.ok { color: #4ade80; }
+.monogram { width: 96px; height: 96px; border-radius: 22px; display: grid; place-items: center; font-size: 42px; font-weight: 800; color: #0a0f1d;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, white), var(--accent)); }
+.mini { width: 26px; height: 26px; border-radius: 7px; font-size: 12px; flex: none; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 15px 20px; background: #10151f; border-bottom: 1px solid rgba(255, 255, 255, 0.07); font-size: 14px; color: #8b95a7; }
+.bar i { width: 12px; height: 12px; border-radius: 50%; background: #334155; }
+.bar span { margin-left: 10px; }
+.foot { display: flex; align-items: center; gap: 12px; padding: 16px 26px; border-top: 1px solid rgba(255, 255, 255, 0.07); font-size: 15px; }
+.lines { display: grid; gap: 12px; }
+.lines i { display: block; height: 11px; border-radius: 6px; background: rgba(148, 163, 184, 0.16); }
+.switch { width: 40px; height: 22px; border-radius: 999px; background: var(--accent); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #0a0f1d; }
+.term { padding: 20px 26px 24px; font-size: 16px; line-height: 1.8; color: #94a3b8; }
+.term div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.term b { color: #f8fafc; font-weight: 600; }
+.term .p { color: var(--accent); font-weight: 600; }
+.term .k { color: #c4b5fd; }
+.term .hl { margin: 2px -26px; padding: 2px 23px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cursor { display: inline-block; width: 10px; height: 20px; background: var(--accent); vertical-align: -4px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; background: #12351f; color: #86efac; border-radius: 999px; padding: 4px 12px; font-weight: 600; }
+.pill svg { width: 15px; height: 15px; }
+</style>
+</head>
+<body>
+<div class="left">
+  <div class="logo"><div class="monogram">P</div></div>
+  <h1>Promptline</h1>
+  <div class="subtitle">Desktop app</div>
+  <!-- Three short bullets, <ul><li>…</li></ul>, say more at a glance than one sentence. -->
+  <p class="text">An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.</p>
+</div>
+<!-- The blueprint's default panel: a drawing of what a Electron app shows, made from the
+     answers of copier copy, since the blueprint knows no more of the project. Replace it
+     with the project itself: a screenshot of what it shows, such as one that
+     scripts/screenshots.sh takes, as <img src="../docs/images/….png">, or a faithful
+     drawing of what it really produces. Then take out data-default-panel, render the
+     picture with bash scripts/social-preview.sh and upload it under Settings → General →
+     Social preview; python3 .github/blueprint.py checklist reminds of it until then. -->
+<div class="panel" data-default-panel>
+  <div class="card">
+    <div class="bar"><i></i><i></i><i></i><span class="mono">Latest release</span></div>
+    <div class="term mono">
+      <div class="hl"><b>promptline-win-x64.exe</b></div>
+      <div><b>promptline-mac-arm64.dmg</b></div>
+      <div><b>promptline-linux-x86_64.AppImage</b></div>
+      <div>latest.yml · latest-mac.yml · latest-linux.yml</div>
+      <div><span class="ok">attested, and the installed app updates itself</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

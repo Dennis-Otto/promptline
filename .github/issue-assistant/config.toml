@@ -1,0 +1,54 @@
+# Settings of the issue assistant: https://github.com/Dennis-Otto/issue-assistant
+# This file belongs to the blueprint, whose updates change it: the hosts and the files
+# of this project go into config.project.toml, which adds to them.
+
+[engine]
+# The AI engine that writes the analysis; its secret belongs to the environment
+# issue-assistant. Leave out model for the engine's default.
+name = "claude"
+# The most AI runs that people who don't maintain the repository start: analyses
+# of new issues, follow-ups and replies after a release in 24 hours, analyses of
+# one reporter's new issues in 24 hours, and comments of a reporter after a release
+# closed their issue that the AI reads. Over a limit, the issue gets its labels and
+# waits for the maintainer; 0 lets only maintainers start the AI, by hand.
+max_per_day = 20
+max_per_author_per_day = 3
+release_replies = 2
+
+[links]
+# Hosts that links in the assistant's comments may lead to, besides this repository.
+hosts = ["www.electronjs.org", "www.electron.build"]
+
+[forms]
+# The dropdown of the issue forms whose answer chooses an area label, and the
+# answers that choose none.
+area_field = "Area"
+unmapped_options = ["Other"]
+
+[transparency]
+# Files that tell reporters which AI reads their issue; the check command makes sure
+# they name the engine.
+files = ["SUPPORT.md"]
+
+[releases]
+# A merged pull request that fixes an issue labels it fixed-in-next-release; the
+# issue closes with a link to the first release that ships the fix.
+close_with_release = true
+# The last job of Release starts the sweep that closes them once a run published a
+# release, so Issue lifecycle doesn't follow the end of every run of Release, most
+# of which publish nothing (decision 0182 of the blueprint).
+sweep_after_release_workflow = false
+
+[findings]
+# After the scan of a pull request, a job of After the checks dismisses its accepted
+# alerts, with a second try and a comment on the pull request when both fail, so
+# Findings runs after the scans of main alone and no run of it, nor of Bot health
+# behind it, follows each scan of a pull request (decision 1043 of the blueprint).
+pull_requests = false
+
+[failures]
+# A run of Issue assistant whose job failed at its first attempt starts Bot health
+# from its last job, which runs the failed jobs once more when Harden-Runner stopped
+# one: the analysis that the first attempt kept is posted within minutes, without
+# the AI engine (decision 0176 of the blueprint).
+workflow = "bot-health.yml"

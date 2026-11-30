@@ -1,0 +1,31 @@
+# The answers of the blueprint (https://github.com/Dennis-Otto/repo-blueprint);
+# `copier update` reads them to bring the repository up to the latest release.
+# Change one only with `copier update --defaults --vcs-ref=:current: --data name=value`,
+# on a branch and merged in a pull request, as the FAQ of the blueprint shows:
+# https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/faq.md#how-do-i-change-an-answer-later
+_commit: v1.28.0
+_src_path: gh:Dennis-Otto/repo-blueprint
+author: Dennis Otto
+copyright: 2026 Dennis Otto
+description: An AI-first vector editor whose chat with Claude Code or Codex draws
+    on the canvas, for graphics that a laser, a printer or a cutter makes.
+discussions: true
+homepage: https://dennis-otto.github.io/promptline/
+issue_assistant_ai: true
+languages:
+- javascript-typescript
+license: AGPL-3.0-or-later
+owner: Dennis-Otto
+project_name: Promptline
+project_slug: promptline
+project_type: electron-app
+release_app: dennis-otto-release-automation
+release_app_client_id: Iv23liP9PIEHOV74AiIA
+release_app_id: '4739928'
+renovate_runner: hub
+sample_code: true
+sponsor: Dennis-Otto
+successor: false
+test_marker: ''
+test_workflows: ''
+topics: electron, desktop-app, typescript, vector-graphics, laser-engraving, mcp

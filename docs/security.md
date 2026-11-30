@@ -1,0 +1,32 @@
+# Security design
+
+<!-- The blueprint wrote this page once; from now on it belongs to the project. Keep it true to the software: what it protects, what it trusts, the threats and how the code counters them, and what remains. -->
+
+What Promptline protects, what it trusts and which risks remain. [SECURITY.md](https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md) says how to report a vulnerability and how to verify a release, and argues why the repository and its releases are safe.
+
+## What you can expect
+
+- Every page runs in the sandbox of Chromium, with context isolation and without Node: it reaches the system only through the calls of `window.app` that the preload script gives it, which the step *App* of `scripts/check.sh` checks.
+- The pages come from `app://bundle/` only, which serves the files of `dist/renderer` and nothing else, under a Content Security Policy without inline script; a page can't navigate elsewhere, open a window or get a permission.
+- The main process checks every value of a call of the page before it acts on it.
+- An installed app updates only from the releases of this repository, to an installer whose sha512 the release names.
+
+## Trust boundaries
+
+1. **Page → main process.** Every call of `window.app` and its arguments are untrusted input, as is everything that a page loads or shows.
+2. **App → system.** Only the main process reaches files, the network and the system, for what its code names.
+3. **Release → installed app.** electron-updater installs only what the latest release of this repository names, by its sha512.
+
+## Threats and countermeasures
+
+| Threat | Countermeasure |
+| --- | --- |
+| A flaw of a page reaches the files of its user | Every page runs sandboxed, isolated and without Node; the step *App* fails when a page reaches `require` or `process` |
+| A page navigates to a site of an attacker or opens one | `src/main/app.ts` blocks every navigation away from `app://bundle/` and every new window |
+| A page reaches the camera, the microphone or the location | The app grants no permission |
+| A tampered update reaches the installed app | It updates only to an installer that `latest*.yml` of the latest release names by its sha512 |
+| A package that it depends on runs code as it installs | Every install is `npm ci --ignore-scripts`; only the install script of Electron runs, on purpose, and checks its binary against the locked checksums |
+
+## Residual risks
+
+- The app is as safe as Electron and its Chromium, which Renovate keeps current, and as the code of its main process; until its installers are signed, a user can't tell them from those of someone else without `gh attestation verify`, and macOS installs no update.
