@@ -168,6 +168,3 @@ jobs:
           [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
           mapfile -t parts < <(grep . <<<"$FAILED" || true)
           python3 "$script" coach explain "$CHECK" --parts "${parts[@]}"
-# Changed once so that GitHub registers this workflow, which it didn't know
-# (Dennis-Otto/repo-blueprint#652); python3 .github/blueprint.py workflows
-# register takes these lines out again.

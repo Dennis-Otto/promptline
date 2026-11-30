@@ -43,6 +43,3 @@ jobs:
     uses: Dennis-Otto/issue-assistant/.github/workflows/reusable-issue-lifecycle.yml@7d1f26dd0645c0e91b52d3c4288002cc9aac47e6 # v1.19.0
     with:
       dry_run: ${{ inputs.dry_run || false }}
-# Changed once so that GitHub registers this workflow, which it didn't know
-# (Dennis-Otto/repo-blueprint#652); python3 .github/blueprint.py workflows
-# register takes these lines out again.
