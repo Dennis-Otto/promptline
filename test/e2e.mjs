@@ -70,13 +70,30 @@ export default async function test(page, app) {
     "The tab Layers didn't show the panel of the layers.",
   );
 
+  // The status bar shows the zoom, and where the pointer is on the artboard in mm;
+  // its magnet turns snapping to the grid off, so that the drags below land exactly
+  // where the mouse lets go.
+  const box = await page.locator("#canvas").boundingBox();
+  const x = box.x + box.width * 0.3;
+  const y = box.y + box.height * 0.55;
+  const zoom = await page.textContent("#zoom");
+  expect(/^\d+ %$/.test(zoom), `The status bar shows the zoom "${zoom}".`);
+  await page.mouse.move(x, y);
+  const readout = await page.textContent("#cursor-x");
+  expect(
+    /^-?\d+\.\d$/.test(readout),
+    `The status bar shows the pointer at x "${readout}".`,
+  );
+  await page.click("#toggle-snap");
+  expect(
+    (await page.getAttribute("#toggle-snap", "aria-pressed")) === "false",
+    "The magnet didn't turn snapping off.",
+  );
+
   // A drag with the rectangle draws one on the top layer, as a step that undo takes
   // back and redo applies again; the panel of the layers counts the objects.
   const count = () => page.textContent("#layers .layer .count");
   const before = Number(await count());
-  const box = await page.locator("#canvas").boundingBox();
-  const x = box.x + box.width * 0.3;
-  const y = box.y + box.height * 0.55;
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y + 30, { steps: 4 });

@@ -9,6 +9,7 @@ import type {
   Matrix,
 } from "../../shared/document/model.ts";
 import type { Box } from "../tools/shapes.ts";
+import { type GridSpacing, gridLines } from "./grid.ts";
 import type { Canvas, Kit, Paint } from "./kit.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
@@ -17,19 +18,32 @@ export interface CanvasColors {
   readonly background: string;
   readonly artboard: string;
   readonly edge: string;
+  /** The thin and the thick lines of the grid, as rgba() so that they fade. */
+  readonly minor: readonly [number, number, number, number];
+  readonly major: readonly [number, number, number, number];
 }
 
 export const LIGHT: CanvasColors = {
-  background: "#e9e9ee",
+  background: "#e4e5e9",
   artboard: "#ffffff",
-  edge: "#c7c7cc",
+  edge: "#b8bac2",
+  minor: [40, 60, 110, 0.07],
+  major: [40, 60, 110, 0.16],
 };
 /** In the dark, the white of the artboard is softened, so that it doesn't glow. */
 export const DARK: CanvasColors = {
-  background: "#1c1c1e",
+  background: "#18181b",
   artboard: "#e8e8ea",
   edge: "#3a3a3c",
+  minor: [40, 60, 110, 0.08],
+  major: [40, 60, 110, 0.2],
 };
+
+/** The grid that the canvas draws on the artboard: its spacing, and how strong its thin lines are. */
+export interface Grid {
+  readonly spacing: GridSpacing;
+  readonly strength: number;
+}
 
 export interface Drawn {
   /** The objects drawn, and those that the canvas can't draw yet, such as text. */
@@ -61,11 +75,33 @@ function paint(
   const result = new kit.Paint();
   result.setAntiAlias(true);
   result.setColor(kit.parseColorString(color));
+  setUp(kit, result, style, width);
+  return result;
+}
+
+/** A paint of a colour as red, green, blue and alpha, for the lines of the grid. */
+function rgbaPaint(
+  kit: Kit,
+  [red, green, blue, alpha]: readonly [number, number, number, number],
+  width: number,
+): Paint {
+  const result = new kit.Paint();
+  result.setAntiAlias(false);
+  result.setColor(kit.Color4f(red / 255, green / 255, blue / 255, alpha));
+  setUp(kit, result, "stroke", width);
+  return result;
+}
+
+function setUp(
+  kit: Kit,
+  result: Paint,
+  style: "fill" | "stroke",
+  width: number,
+): void {
   result.setStyle(
     style === "fill" ? kit.PaintStyle.Fill : kit.PaintStyle.Stroke,
   );
   result.setStrokeWidth(width);
-  return result;
 }
 
 /** Draws one object with a paint, where the canvas knows how; false where it doesn't. */
@@ -121,6 +157,7 @@ export function drawDocument(
   document: Document,
   view: View,
   colors: CanvasColors = LIGHT,
+  grid: Grid | null = null,
 ): Drawn {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
@@ -133,10 +170,16 @@ export function drawDocument(
     document.artboard.height,
   );
   const boardFill = paint(kit, colors.artboard, "fill");
-  const boardEdge = paint(kit, colors.edge, "stroke", 1 / view.scale);
   canvas.drawRect(board, boardFill);
-  canvas.drawRect(board, boardEdge);
   boardFill.delete();
+  canvas.restore();
+  if (grid) {
+    drawGrid(kit, canvas, document.artboard, view, colors, grid);
+  }
+  canvas.save();
+  canvas.concat(rows(toScreen));
+  const boardEdge = paint(kit, colors.edge, "stroke", 1 / view.scale);
+  canvas.drawRect(board, boardEdge);
   boardEdge.delete();
   canvas.restore();
 
@@ -232,4 +275,48 @@ export function drawSelection(
   }
   line.delete();
   handleFill.delete();
+}
+
+/**
+ * The grid on the artboard, in pixels of the screen so that its lines stay one pixel
+ * wide and sharp at every zoom: the thin lines as strong as the zoom spreads them,
+ * the thick ones always.
+ */
+function drawGrid(
+  kit: Kit,
+  canvas: Canvas,
+  artboard: Document["artboard"],
+  view: View,
+  colors: CanvasColors,
+  grid: Grid,
+): void {
+  const left = view.offsetX;
+  const top = view.offsetY;
+  const right = left + artboard.width * view.scale;
+  const bottom = top + artboard.height * view.scale;
+  // The middle of a pixel, so that a line of one pixel covers exactly one.
+  const crisp = (at: number) => Math.round(at) + 0.5;
+  const draw = (
+    color: readonly [number, number, number, number],
+    xs: number[],
+    ys: number[],
+  ) => {
+    const line = rgbaPaint(kit, color, 1);
+    for (const x of xs) {
+      const at = crisp(left + x * view.scale);
+      canvas.drawLine(at, top, at, bottom, line);
+    }
+    for (const y of ys) {
+      const at = crisp(top + y * view.scale);
+      canvas.drawLine(left, at, right, at, line);
+    }
+    line.delete();
+  };
+  const across = gridLines(grid.spacing, artboard.width);
+  const down = gridLines(grid.spacing, artboard.height);
+  if (grid.strength > 0) {
+    const [red, green, blue, alpha] = colors.minor;
+    draw([red, green, blue, alpha * grid.strength], across.minor, down.minor);
+  }
+  draw(colors.major, across.major, down.major);
 }
