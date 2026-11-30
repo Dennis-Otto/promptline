@@ -128,6 +128,16 @@ import {
   selectAll,
 } from "./tools/edit.ts";
 import {
+  dropEdit,
+  freeName,
+  groupEdit,
+  membersOf,
+  renameEdit,
+  selectOnCanvas,
+  ungroupEdit,
+  withGroups,
+} from "./tools/groups.ts";
+import {
   addAnchor,
   closesAt,
   constrained,
@@ -143,7 +153,6 @@ import {
   nudgeOf,
   objectAt,
   removeEdit,
-  select,
   stillThere,
 } from "./tools/select.ts";
 import {
@@ -237,6 +246,8 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/** The groups that the tree of the objects shows folded. */
+const collapsedGroups = new Set<string>();
 /** The marker of the gradient in the inspector that the user selected, if any. */
 let selectedStop: number | null = null;
 /** The marker of the gradient that the pointer moves, on its bar. */
@@ -425,6 +436,7 @@ function draw(shown: Document) {
     drawPoints(kit, surface.getCanvas(), overlay, view, accent, ratio);
   }
   canvas.dataset.selected = selected.join(" ");
+  markTree(selected);
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
   if (!draggedStop) {
     showInspector(shown, selected);
@@ -783,7 +795,7 @@ canvas.addEventListener("pointerdown", (event) => {
       (4 * window.devicePixelRatio) / view.scale,
       measure,
     );
-    selection = select(selection, hit, event.shiftKey);
+    selection = selectOnCanvas(current, selection, hit, event.shiftKey);
     repaint();
     if (!hit || !selection.includes(hit)) {
       return;
@@ -1133,6 +1145,18 @@ async function run(command: MenuCommand) {
     case "back":
       await commit(arrangeEdit(current, selection, command));
       return;
+    case "group":
+      await commit(
+        groupEdit(
+          current,
+          stillThere(current, selection),
+          freeName(current, text("groups.base")),
+        ),
+      );
+      return;
+    case "ungroup":
+      await commit(ungroupEdit(current, stillThere(current, selection)));
+      return;
     case "union":
     case "subtract":
     case "intersect":
@@ -1182,9 +1206,10 @@ canvas.addEventListener("contextmenu", (event) => {
     measure,
   );
   if (hit === null || !selection.includes(hit)) {
-    selection = hit === null ? [] : [hit];
+    selection = hit === null ? [] : withGroups(current, [hit]);
     repaint();
   }
+  const shown = current;
   void window.app.contextMenu(
     contextMenu(
       {
@@ -1192,6 +1217,7 @@ canvas.addEventListener("contextmenu", (event) => {
         canPaste: copied.length > 0,
         gridShown,
         snapping,
+        grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
       },
       locale,
     ),
@@ -1481,7 +1507,32 @@ const layerList = document.querySelector("#layers") as HTMLElement;
 /** Lists the layers again, unless the user is renaming one, which keeps its field. */
 function showLayers(shown: Document) {
   if (!layerList.querySelector("input.rename")) {
-    layerList.innerHTML = layerRows(shown, text);
+    layerList.innerHTML = layerRows(shown, text, {
+      selection,
+      collapsed: collapsedGroups,
+    });
+  }
+}
+/** Marks the selection in the tree of the objects, without drawing it again. */
+function markTree(selected: readonly string[]) {
+  // The first drawing comes before the panel's constant, so it asks the page.
+  const tree = document.querySelector("#layers") as HTMLElement;
+  for (const node of tree.querySelectorAll<HTMLElement>(".node[data-object]")) {
+    node.setAttribute(
+      "aria-selected",
+      String(selected.includes(node.dataset.object as string)),
+    );
+  }
+  for (const node of tree.querySelectorAll<HTMLElement>(".node[data-group]")) {
+    const members = current
+      ? membersOf(current, node.dataset.group as string)
+      : [];
+    node.setAttribute(
+      "aria-selected",
+      String(
+        members.length > 0 && members.every((id) => selected.includes(id)),
+      ),
+    );
   }
 }
 function layerIdOf(target: EventTarget | null): string | null {
@@ -2004,4 +2055,123 @@ inspector.addEventListener("pointerup", (event) => {
   );
   selectedStop = moved.index;
   void commit(gradientEdit(current, selection, moved.gradient));
+});
+
+// The tree of the objects in the panel of the layers: a click selects an object or a
+// whole group, Shift adds; a double click renames it, by a name that no other has; a
+// drag moves an object above another, into its group, or onto a layer.
+layerList.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const node = target.closest<HTMLElement>(".node");
+  if (!(node && current)) {
+    return;
+  }
+  const group = node.dataset.group;
+  if (target.closest(".caret") && group) {
+    if (!collapsedGroups.delete(group)) {
+      collapsedGroups.add(group);
+    }
+    showLayers(current);
+    return;
+  }
+  const ids = group
+    ? membersOf(current, group)
+    : [node.dataset.object as string];
+  if (event.shiftKey) {
+    const all = ids.every((id) => selection.includes(id));
+    selection = all
+      ? selection.filter((id) => !ids.includes(id))
+      : [...selection, ...ids.filter((id) => !selection.includes(id))];
+  } else {
+    selection = ids;
+  }
+  chooseTool("select");
+  repaint();
+});
+layerList.addEventListener("dblclick", (event) => {
+  const name = (event.target as HTMLElement).closest<HTMLElement>(".name");
+  const node = name?.closest<HTMLElement>(".node");
+  const id = node?.dataset.object ?? node?.dataset.group;
+  if (!(name && id && current)) {
+    return;
+  }
+  const field = document.createElement("input");
+  field.type = "text";
+  field.className = "rename";
+  field.value = name.textContent ?? "";
+  field.setAttribute("aria-label", text("tree.rename"));
+  name.replaceWith(field);
+  field.focus();
+  field.select();
+  let done = false;
+  /** Takes the name, or says why not and keeps the field open. */
+  const end = (keep: boolean) => {
+    if (done || !current) {
+      return;
+    }
+    const edit = keep
+      ? renameEdit(current, id, field.value, (taken) =>
+          text("tree.taken", { name: taken }),
+        )
+      : null;
+    if (typeof edit === "string") {
+      field.setAttribute("aria-invalid", "true");
+      field.title = edit;
+      return;
+    }
+    done = true;
+    field.remove();
+    showLayers(current);
+    void commit(edit);
+  };
+  field.addEventListener("keydown", (key) => {
+    key.stopPropagation();
+    if (key.key === "Enter") {
+      end(true);
+    } else if (key.key === "Escape") {
+      field.value = "";
+      end(false);
+    }
+  });
+  field.addEventListener("blur", () => end(true));
+});
+let draggedNode: string | null = null;
+layerList.addEventListener("dragstart", (event) => {
+  const node = (event.target as HTMLElement).closest<HTMLElement>(
+    ".node[data-object]",
+  );
+  if (node && event.dataTransfer) {
+    draggedNode = node.dataset.object as string;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", draggedNode);
+  }
+});
+/** Where a dragged object would land: above an object, or on top of a layer. */
+function nodeTarget(
+  event: DragEvent,
+): { object: string } | { layer: string } | null {
+  const target = event.target as HTMLElement;
+  const node = target.closest<HTMLElement>(".node[data-object]");
+  if (node) {
+    return { object: node.dataset.object as string };
+  }
+  const layer = target.closest<HTMLElement>("li.layer")?.dataset.layer;
+  return layer ? { layer } : null;
+}
+layerList.addEventListener("dragover", (event) => {
+  if (draggedNode && nodeTarget(event)) {
+    event.preventDefault();
+  }
+});
+layerList.addEventListener("drop", (event) => {
+  const target = draggedNode ? nodeTarget(event) : null;
+  const id = draggedNode;
+  draggedNode = null;
+  if (id && target && current) {
+    event.preventDefault();
+    void commit(dropEdit(current, id, target));
+  }
+});
+layerList.addEventListener("dragend", () => {
+  draggedNode = null;
 });

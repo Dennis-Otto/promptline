@@ -11,6 +11,7 @@ import {
   DocumentError,
   type DrawObject,
   FORMAT_VERSION,
+  type Group,
   type Layer,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -57,6 +58,14 @@ export function documentFrom(data: unknown): Document {
   const artboard = raw.artboard as Document["artboard"];
   checkArtboard(artboard);
   const operations: Operation[] = [];
+  // The groups first, which the objects name.
+  const groups = (raw.groups ?? {}) as Record<string, Group>;
+  if (typeof groups !== "object") {
+    refuse("its groups are no object.");
+  }
+  for (const group of Object.values(groups)) {
+    operations.push({ type: "add-group", group });
+  }
   const held = new Set<string>();
   layers.forEach((layer, index) => {
     if (!Array.isArray(layer?.objects)) {

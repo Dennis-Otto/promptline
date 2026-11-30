@@ -11,6 +11,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  type Group,
   type Id,
   type Layer,
   layerHolding,
@@ -55,7 +56,14 @@ export type Operation =
       readonly layer: Id;
       readonly index: number;
     }
-  | { readonly type: "set-artboard"; readonly artboard: Artboard };
+  | { readonly type: "set-artboard"; readonly artboard: Artboard }
+  | { readonly type: "add-group"; readonly group: Group }
+  | { readonly type: "remove-group"; readonly id: Id }
+  | {
+      readonly type: "update-group";
+      readonly id: Id;
+      readonly patch: { readonly name: string };
+    };
 
 export interface Applied {
   readonly document: Document;
@@ -90,6 +98,22 @@ function previous(current: object, patch: object): Record<string, unknown> {
   return Object.fromEntries(
     Object.keys(patch).map((key) => [key, values[key]]),
   );
+}
+
+/** The group of the id; a DocumentError where the document has none. */
+function groupOf(document: Document, id: Id): Group {
+  const group = document.groups?.[id];
+  if (!group) {
+    throw new DocumentError(`The document has no group ${id}.`);
+  }
+  return group;
+}
+
+/** An object names a group that the document has, or none. */
+function checkGroupOf(document: Document, object: DrawObject): void {
+  if (object.group !== undefined && object.group !== null) {
+    groupOf(document, object.group);
+  }
 }
 
 /** Applies an operation, or throws a DocumentError and changes nothing. */
@@ -183,6 +207,7 @@ export function apply(document: Document, operation: Operation): Applied {
     }
     case "add-object": {
       checkObject(operation.object);
+      checkGroupOf(document, operation.object);
       if (document.objects[operation.object.id]) {
         throw new DocumentError(
           `The document has an object ${operation.object.id} already.`,
@@ -242,8 +267,9 @@ export function apply(document: Document, operation: Operation): Applied {
           `An update of the object ${object.id} can't change its ${forbidden.join(" or ")}.`,
         );
       }
+      // A group is the one key that an object may lack and still take.
       const unknown = Object.keys(operation.patch).filter(
-        (key) => !(key in object),
+        (key) => !(key in object) && key !== "group",
       );
       if (unknown.length > 0) {
         throw new DocumentError(
@@ -252,6 +278,7 @@ export function apply(document: Document, operation: Operation): Applied {
       }
       const updated = { ...object, ...operation.patch } as DrawObject;
       checkObject(updated);
+      checkGroupOf(document, updated);
       return {
         document: {
           ...document,
@@ -289,6 +316,63 @@ export function apply(document: Document, operation: Operation): Applied {
           id: operation.id,
           layer: from.id,
           index: from.objects.indexOf(operation.id),
+        },
+      };
+    }
+    case "add-group": {
+      const { id, name } = operation.group;
+      if (!id || typeof name !== "string" || !name.trim()) {
+        throw new DocumentError("A group needs an id and a name.");
+      }
+      if (document.groups?.[id] || document.objects[id]) {
+        throw new DocumentError(
+          `The document has a group or object ${id} already.`,
+        );
+      }
+      return {
+        document: {
+          ...document,
+          groups: { ...document.groups, [id]: { id, name } },
+        },
+        inverse: { type: "remove-group", id },
+      };
+    }
+    case "remove-group": {
+      const group = groupOf(document, operation.id);
+      const members = Object.values(document.objects).filter(
+        (object) => object.group === group.id,
+      );
+      if (members.length > 0) {
+        throw new DocumentError(
+          `The group ${group.id} holds ${members.length} object(s); take them out first.`,
+        );
+      }
+      const { [group.id]: _removed, ...groups } = document.groups ?? {};
+      return {
+        document: { ...document, groups },
+        inverse: { type: "add-group", group },
+      };
+    }
+    case "update-group": {
+      const group = groupOf(document, operation.id);
+      if (
+        typeof operation.patch.name !== "string" ||
+        !operation.patch.name.trim()
+      ) {
+        throw new DocumentError(`The group ${group.id} needs a name.`);
+      }
+      return {
+        document: {
+          ...document,
+          groups: {
+            ...document.groups,
+            [group.id]: { ...group, name: operation.patch.name },
+          },
+        },
+        inverse: {
+          type: "update-group",
+          id: group.id,
+          patch: { name: group.name },
         },
       };
     }

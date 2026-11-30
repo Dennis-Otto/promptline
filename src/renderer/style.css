@@ -1347,3 +1347,92 @@ body.thinking .working {
 #panel-inspector .gradient-tools .field {
   width: 110px;
 }
+
+/* The tree of the objects below each layer: an icon of the kind and the name of each
+   object, and each group as a folder with its members indented below it. */
+#layers .tree-holder {
+  list-style: none;
+}
+
+#layers .tree,
+#layers .members ul {
+  margin: 0 0 4px;
+  padding: 0 0 0 30px;
+  list-style: none;
+}
+
+#layers .members {
+  list-style: none;
+}
+
+#layers .members ul {
+  padding-left: 18px;
+}
+
+#layers .node {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: default;
+}
+
+#layers .node:hover {
+  background: var(--fill);
+}
+
+#layers .node[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+#layers .node .icon {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+#layers .node svg {
+  width: 13px;
+  height: 13px;
+}
+
+#layers .node .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#layers .node .caret {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: -18px;
+  padding: 0;
+}
+
+#layers .node .count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+#layers .node input.rename {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--fill);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+}
+
+#layers .node input.rename[aria-invalid="true"] {
+  border-color: #e03131;
+}
