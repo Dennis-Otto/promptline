@@ -590,14 +590,22 @@ describe("the page", () => {
     );
     assert.ok(
       rows.includes(
-        '<span class="process process-engrave-vector">Engrave</span>',
+        '<select class="process process-engrave-vector" data-act="process"',
+      ),
+    );
+    assert.ok(rows.includes('<option value="engrave-vector" selected>Engrave'));
+    assert.ok(
+      rows.includes(
+        '<li class="layer hidden" data-layer="layer-1" draggable="true">',
       ),
     );
     assert.ok(
       rows.includes(
-        '<li class="layer hidden" data-layer="layer-1"><span class="name">&lt;b&gt;&quot;Cut&quot; &amp; co&lt;/b&gt;</span>',
+        '<span class="name" title="Double-click to rename">&lt;b&gt;&quot;Cut&quot; &amp; co&lt;/b&gt;</span>',
       ),
     );
+    assert.ok(rows.includes('data-act="visible" aria-pressed="false"'));
+    assert.ok(!rows.includes("disabled"));
     assert.ok(rows.includes('aria-label="3 objects">3</span>'));
     assert.equal(escapeHtml("it's"), "it&#39;s");
   });

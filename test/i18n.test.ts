@@ -127,7 +127,10 @@ describe("the page in German", () => {
       chatEventHtml({ type: "done", ok: false, text: "" }, de) ?? "",
       /Der Agent hat aufgehört/,
     );
-    assert.match(layerRows(createDocument(), de), /process-none">—</);
+    assert.match(
+      layerRows(createDocument(), de),
+      /<option value="none" selected>—</,
+    );
     const rows = layerRows(welcomeDocument(), de);
     assert.match(rows, /Gravieren/);
     assert.match(rows, /Schneiden/);

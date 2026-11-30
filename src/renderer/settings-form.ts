@@ -12,7 +12,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
-import { escapeHtml } from "./page.ts";
+import { escapeHtml } from "./html.ts";
 
 /** An option of a choice: its value, and its label, as a text of the dictionary or as it is. */
 type Option = readonly [

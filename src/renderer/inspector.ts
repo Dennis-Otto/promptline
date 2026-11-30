@@ -16,7 +16,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import { escapeHtml } from "./page.ts";
+import { escapeHtml } from "./html.ts";
 import {
   boundsOf,
   moveEdit,

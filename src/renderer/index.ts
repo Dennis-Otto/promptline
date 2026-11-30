@@ -15,6 +15,7 @@ import {
   MousePointer2,
   PanelRight,
   PenTool,
+  Plus,
   Redo2,
   Scan,
   Settings as SettingsIcon,
@@ -71,6 +72,12 @@ import {
   inspect,
   inspectorHtml,
 } from "./inspector.ts";
+import {
+  addLayerEdit,
+  layerPatchEdit,
+  moveLayerEdit,
+  removeLayerEdit,
+} from "./layers.ts";
 import { localize } from "./localize.ts";
 import { commandForKey, contextMenu, type MenuCommand } from "./menu.ts";
 import {
@@ -133,6 +140,7 @@ createIcons({
     X,
     Hand,
     Layers,
+    Plus,
     Magnet,
     MessageSquare,
     MousePointer2,
@@ -456,10 +464,7 @@ window.app.onProjectChanged(showTitle);
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
-  (document.querySelector("#layers") as HTMLElement).innerHTML = layerRows(
-    changed,
-    text,
-  );
+  showLayers(changed);
   paint(changed);
 });
 
@@ -1101,10 +1106,7 @@ function applySettings(next: Settings) {
     text = textOf(locale);
     localizePage();
     if (current) {
-      (document.querySelector("#layers") as HTMLElement).innerHTML = layerRows(
-        current,
-        text,
-      );
+      showLayers(current);
     }
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
@@ -1234,5 +1236,157 @@ canvas.addEventListener("dblclick", () => {
   if (pen.draft) {
     pen.draft = removeLast(pen.draft);
     void endPath();
+  }
+});
+
+// The panel of the layers: the eye, the lock, the process, the name by a double
+// click, the order by dragging, a new layer and a deleted one, each one step.
+const layerList = document.querySelector("#layers") as HTMLElement;
+/** Lists the layers again, unless the user is renaming one, which keeps its field. */
+function showLayers(shown: Document) {
+  if (!layerList.querySelector("input.rename")) {
+    layerList.innerHTML = layerRows(shown, text);
+  }
+}
+function layerIdOf(target: EventTarget | null): string | null {
+  return (
+    (target as HTMLElement | null)?.closest<HTMLElement>("li.layer")?.dataset
+      .layer ?? null
+  );
+}
+document.querySelector("#add-layer")?.addEventListener("click", () => {
+  if (current) {
+    void commit(addLayerEdit(current, text));
+  }
+});
+layerList.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "button[data-act]",
+  );
+  const id = layerIdOf(button);
+  const layer = current?.layers.find((each) => each.id === id);
+  if (!(button && current && id && layer)) {
+    return;
+  }
+  if (button.dataset.act === "visible") {
+    void commit(layerPatchEdit(current, id, { visible: !layer.visible }));
+  } else if (button.dataset.act === "locked") {
+    void commit(layerPatchEdit(current, id, { locked: !layer.locked }));
+  } else if (button.dataset.act === "remove") {
+    selection = selection.filter((object) => !layer.objects.includes(object));
+    void commit(removeLayerEdit(current, id));
+  }
+});
+layerList.addEventListener("change", (event) => {
+  const select = event.target as HTMLSelectElement;
+  const id = layerIdOf(select);
+  if (current && id && select.dataset.act === "process") {
+    void commit(
+      layerPatchEdit(current, id, {
+        process: select.value as Document["layers"][number]["process"],
+      }),
+    );
+  }
+});
+// A double click on the name renames the layer in place: Enter or leaving the field
+// keeps the name, Escape keeps the old one.
+layerList.addEventListener("dblclick", (event) => {
+  const name = (event.target as HTMLElement).closest<HTMLElement>(".name");
+  const id = layerIdOf(name);
+  const layer = current?.layers.find((each) => each.id === id);
+  if (!(name && id && layer)) {
+    return;
+  }
+  const field = document.createElement("input");
+  field.type = "text";
+  field.className = "rename";
+  field.value = layer.name;
+  field.setAttribute("aria-label", text("layers.rename"));
+  name.replaceWith(field);
+  field.focus();
+  field.select();
+  let done = false;
+  const end = (keep: boolean) => {
+    if (done) {
+      return;
+    }
+    done = true;
+    const value = field.value.trim();
+    field.remove();
+    if (current) {
+      showLayers(current);
+      if (keep && value && value !== layer.name) {
+        void commit(layerPatchEdit(current, layer.id, { name: value }));
+      }
+    }
+  };
+  field.addEventListener("keydown", (key) => {
+    key.stopPropagation();
+    if (key.key === "Enter") {
+      end(true);
+    } else if (key.key === "Escape") {
+      end(false);
+    }
+  });
+  field.addEventListener("blur", () => end(true));
+});
+// Dragging a row moves the layer: before the row under the pointer, or after it in
+// its lower half.
+let draggedLayer: string | null = null;
+function dropPlace(event: DragEvent): number | null {
+  const rows = [...layerList.querySelectorAll<HTMLElement>("li.layer")];
+  const row = (event.target as HTMLElement).closest<HTMLElement>("li.layer");
+  if (!row) {
+    return null;
+  }
+  const box = row.getBoundingClientRect();
+  const below = event.clientY > box.top + box.height / 2;
+  return rows.indexOf(row) + (below ? 1 : 0);
+}
+function clearDropMarks() {
+  for (const row of layerList.querySelectorAll(".drop-before, .drop-after")) {
+    row.classList.remove("drop-before", "drop-after");
+  }
+}
+layerList.addEventListener("dragstart", (event) => {
+  draggedLayer = layerIdOf(event.target);
+  if (draggedLayer && event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", draggedLayer);
+    (event.target as HTMLElement).classList.add("dragging");
+  }
+});
+layerList.addEventListener("dragover", (event) => {
+  const place = draggedLayer ? dropPlace(event) : null;
+  if (place === null) {
+    return;
+  }
+  event.preventDefault();
+  clearDropMarks();
+  const rows = layerList.querySelectorAll<HTMLElement>("li.layer");
+  const before = rows[place];
+  if (before) {
+    before.classList.add("drop-before");
+  } else {
+    rows[rows.length - 1]?.classList.add("drop-after");
+  }
+});
+layerList.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const place = dropPlace(event);
+  const id = draggedLayer;
+  clearDropMarks();
+  if (!(current && id && place !== null)) {
+    return;
+  }
+  const rows = [...layerList.querySelectorAll<HTMLElement>("li.layer")];
+  const from = rows.findIndex((row) => row.dataset.layer === id);
+  void commit(moveLayerEdit(current, id, place > from ? place - 1 : place));
+});
+layerList.addEventListener("dragend", () => {
+  draggedLayer = null;
+  clearDropMarks();
+  for (const row of layerList.querySelectorAll(".dragging")) {
+    row.classList.remove("dragging");
   }
 });

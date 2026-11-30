@@ -309,13 +309,98 @@ body.sidebar-hidden #sidebar {
   list-style: none;
 }
 
+.layers-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0 6px;
+}
+
+.layers-bar button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.layers-bar svg {
+  width: 16px;
+  height: 16px;
+}
+
 .layer {
   display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 8px;
+  grid-template-columns: 14px 24px 24px minmax(0, 1fr) auto 22px 24px;
+  gap: 4px;
   align-items: center;
-  padding: 6px 8px;
+  padding: 4px 6px;
   border-radius: 6px;
+  border-block: 2px solid transparent;
+}
+
+.layer .grip {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  cursor: grab;
+}
+
+.layer .grip > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.layer button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--text-secondary);
+}
+
+.layer button > svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.layer button[aria-pressed="true"][data-act="locked"] {
+  color: var(--text);
+}
+
+.layer .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.layer input.rename {
+  min-width: 0;
+  padding: 1px 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--fill);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+}
+
+.layer.dragging {
+  opacity: 0.5;
+}
+
+.layer.drop-before {
+  border-top-color: var(--accent);
+}
+
+.layer.drop-after {
+  border-bottom-color: var(--accent);
+}
+
+.layer.locked .name {
+  font-style: italic;
 }
 
 .layer:hover {
@@ -328,10 +413,13 @@ body.sidebar-hidden #sidebar {
 
 .process {
   padding: 1px 7px;
+  border: none;
   border-radius: 999px;
+  font: inherit;
   font-size: 11px;
   font-weight: 500;
   background: var(--fill);
+  cursor: pointer;
 }
 
 .process-cut {
