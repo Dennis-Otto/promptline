@@ -41,6 +41,24 @@ export default async function test(page, app) {
       null,
       { timeout: 5_000 },
     );
+    // In the dark appearance the list of a select is dark with light text, not light
+    // grey with light text.
+    const wasDark = await page.evaluate(
+      () => matchMedia("(prefers-color-scheme: dark)").matches,
+    );
+    await page.emulateMedia({ colorScheme: "dark" });
+    const option = await page.evaluate(() => {
+      const style = getComputedStyle(
+        document.querySelector("#grid-spacing option"),
+      );
+      return [style.backgroundColor, style.color];
+    });
+    expect(
+      option[0] === "rgb(40, 40, 44)" &&
+        option[1].startsWith("rgba(255, 255, 255"),
+      `An option of a select in the dark is ${option.join(" on ")}.`,
+    );
+    await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
     await steps(page, app);
   } finally {
     await page.evaluate(
