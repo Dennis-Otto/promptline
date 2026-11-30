@@ -1,0 +1,97 @@
+---
+description: "What Promptline is and how it is built: an AI-first vector editor for Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes."
+---
+
+# The concept of Promptline
+
+Promptline is a vector editor whose centre is a chat. You tell it what to draw or change, and an AI agent draws it on the canvas, where you can keep working by hand. It is made for graphics that leave the screen: logos, icons, illustrations and layouts that a laser engraves or cuts, a printer prints or a cutter plots.
+
+This page is the plan that the [decisions](decisions/README.md) and the milestones of the issues follow. It changes when a decision changes.
+
+## Who it is for
+
+First for its maintainer, who makes things with three machines of xTool:
+
+| Machine | What it does | What Promptline gives it |
+| --- | --- | --- |
+| X1 | a modular laser: CO₂, with diode, UV, fiber and MOPA modules | paths to cut and score, areas to engrave, photos to engrave as rasters |
+| O1 Omni Printer | prints in colour on many surfaces | artwork in colour, at its size in mm |
+| C1 Color Cutter | prints, scans and cuts, 304.8 mm wide | artwork with a contour to cut around it, such as stickers |
+
+The files go to [xTool Creative Space](https://www.xtool.com/pages/software), which drives the machines. Promptline makes them ready for it, and leaves the machine itself to XCS.
+
+## What it does
+
+### The chat
+
+- A large chat panel on the right of the canvas, always visible; the tools on the left, the layers and properties in panels that fold away.
+- Each chat runs **Claude Code** or **Codex**, chosen per chat with its model, through the command-line tool that you installed and signed in to with your own plan. Promptline stores no key of an AI service.
+- The agent draws and changes the document through the tools of Promptline: it creates and edits shapes, paths, text and layers, sets the operation of a layer, traces an image, generates one, checks the design for the machine and exports it.
+- It sees the canvas when it asks to: the tool `render_preview` gives it a picture of the canvas or of a part of it.
+- **Live or proposed:** by default the agent changes the canvas live, and every change can be undone like one by hand. In the proposal mode it shows the change before and after, and you take it or leave it.
+- The chats are saved in the project file, so the agent knows the history of a design when you open it again.
+
+### Working by hand
+
+Selection, moving, scaling and rotating with exact values, the pen tool for paths, rectangles, ellipses, polygons and stars, text, boolean operations, offsets, alignment, layers and groups, guides and snapping, undo and redo of every step.
+
+### Fabrication
+
+- The document measures in **millimetres**, and its artboard can be the working area of a machine.
+- Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*, with a material preset of power, speed and passes where the machine needs them.
+- **Device profiles** for the X1, the O1 Omni and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
+- **Export for XCS:** SVG in mm with a colour for each operation, DXF and PNG. Whether Promptline can write the project format of XCS itself, with power and speed, is an open question of the milestone *Fabrication export*.
+
+### AI features for making things
+
+| Feature | What you ask | What happens |
+| --- | --- | --- |
+| Sticker contour | "Make stickers of these" | a cut contour at a distance around each motif, for the C1 |
+| Fabrication check | "Is this ready for the laser?" | open paths, double lines, details finer than the kerf, overlaps, objects outside the working area |
+| Boxes and joints | "A box 10 × 8 × 5 cm of 3 mm poplar" | the parts with finger joints, compensated for the kerf |
+| Nesting | "Fit these on one sheet" | the parts arranged on the material with the least waste |
+
+### Images
+
+- **Tracing:** a photo or a sketch becomes clean paths, in black and white or in colour.
+- **Generating:** the tool `generate_image` makes an image from a prompt, which the agent can trace next. It works with any provider; the first is the image generation of Codex, `$imagegen`, through the ChatGPT plan of the user, and API keys of OpenAI or Google can follow as plugins. Claude has no image model of its own, so a chat with Claude uses the same tool.
+- **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others.
+
+### Other agents
+
+Promptline runs an **MCP server** while it is open. Claude Desktop, Cursor or Claude Code in a terminal connect to it and use the same tools as the chat inside the app. A new client asks once, and you allow it in the app; it gets a token of its own then, and every change that it makes shows in the undo history.
+
+## How it is built
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Desktop app | Electron, for Windows, macOS and Linux from one code base | the same Chromium on every system, and Node for the agents and the MCP server |
+| Document | a model of its own in TypeScript, in mm, with layers, operations and device profiles | what the AI changes is a model that it can read and describe, not pixels |
+| Changes | every change is an operation, by hand or by the AI | undo, redo and the proposal mode for free |
+| Drawing | CanvasKit, Skia in WebAssembly, on WebGL | fast with many objects, and the path operations of Skia |
+| Geometry | Skia's path operations, Clipper2 for offsets | booleans and kerf compensation |
+| Text | opentype.js | text to paths, which the laser and the cutter need |
+| Tracing | Potrace in black and white, VTracer in colour | clean paths from images |
+| Agents | the command-line tools of Claude Code and Codex, as processes of their own | the plans of the user, and no AI library inside the app |
+| Tools for agents | one MCP server of the app | the same tools for the chat and for other clients |
+| Project file | a zip with the document as JSON, its images and its chats | one file that keeps a design and its history |
+
+A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, so that what you see is what the machine gets.
+
+## Quality
+
+- The core, the document, the operations, the geometry, the export, the MCP server and the agent bridge, is tested with every line, branch and function covered.
+- The window is tested end to end with Playwright in Electron, and by the comparison of pixels.
+- Every pull request builds the installers on Windows, macOS and Linux and starts the installed app, and every release carries them, attested, from which the installed app updates itself.
+- The interface speaks English and German.
+
+## Milestones
+
+The first release, 0.1, holds all four of the first milestones, built in this order:
+
+1. **Core and chat:** the document in mm, the canvas, the tools by hand, the chat with Claude Code and Codex, the MCP server with its first tools, the project file.
+2. **Fabrication export:** operations, material presets and device profiles, the export of SVG, DXF and PNG for XCS, the fabrication check.
+3. **Tracing and images:** tracing in black and white and in colour, `generate_image` with Codex.
+4. **Raster engraving:** greyscale and dithering for photos.
+
+After that, the AI features for making things: sticker contours, boxes with finger joints and nesting. Each milestone is an issue with its parts.
