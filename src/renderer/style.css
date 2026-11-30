@@ -1159,3 +1159,23 @@ body.thinking .working {
 #alert .alert-buttons button.default:hover {
   filter: brightness(1.08);
 }
+
+/* The buttons below the fields: the sizes of the artboard, its turn and the fit. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+#panel-inspector .actions button {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
+#panel-inspector .actions button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}

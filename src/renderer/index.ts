@@ -67,6 +67,7 @@ import {
 } from "./canvas/view.ts";
 import { showFailure } from "./failure.ts";
 import {
+  actionEdit,
   colorPickerHtml,
   type FieldKey,
   fieldEdit,
@@ -1042,6 +1043,12 @@ async function chooseColor(field: "fill" | "stroke", color: string) {
 }
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  // A button below the fields, such as a size of the artboard.
+  const act = target.closest<HTMLElement>("button[data-act]");
+  if (act && current) {
+    void commit(actionEdit(current, act.dataset.act as string, measure));
+    return;
+  }
   const choose = target.closest<HTMLElement>("[data-choose]");
   if (choose) {
     const picker = choose.closest<HTMLElement>(".color-picker") as HTMLElement;
