@@ -89,6 +89,7 @@ import {
   inspect,
   inspectorHtml,
   parseMm,
+  pointHtml,
 } from "./inspector.ts";
 import {
   addLayerEdit,
@@ -147,6 +148,21 @@ import {
   pullHandles,
   removeLast,
 } from "./tools/pen.ts";
+import {
+  convertEdit,
+  dragPoint,
+  insertPoint,
+  type PointRef,
+  parsePath,
+  pointAt,
+  pointsEdit,
+  removePoint,
+  shapePath,
+  toggleSmooth,
+  toLocal,
+  toPathData,
+  toWorld,
+} from "./tools/points.ts";
 import {
   boundsOf,
   moveEdit,
@@ -246,6 +262,14 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/** The path whose points the select tool edits, its parts, and the selected point. */
+let points: {
+  id: string;
+  d: string;
+  parts: Draft[];
+  preview: Draft[] | null;
+  selected: PointRef | null;
+} | null = null;
 /** The groups that the tree of the objects shows folded. */
 const collapsedGroups = new Set<string>();
 /** The marker of the gradient in the inspector that the user selected, if any. */
@@ -429,7 +453,7 @@ function draw(shown: Document) {
     view,
     accent,
     ratio,
-    canvas.dataset.activeTool === "select" ? frameOf(boxes) : null,
+    canvas.dataset.activeTool === "select" && !points ? frameOf(boxes) : null,
   );
   const overlay = overlayOf();
   if (overlay) {
@@ -437,6 +461,16 @@ function draw(shown: Document) {
   }
   canvas.dataset.selected = selected.join(" ");
   markTree(selected);
+  // The points being edited: how many, and where the first is in pixels of the page.
+  const editing = pointsOverlay();
+  if (editing && view) {
+    const [x, y] = editing.anchors[0]?.at ?? [0, 0];
+    canvas.dataset.points = String(editing.anchors.length);
+    canvas.dataset.firstPoint = `${(x * view.scale + view.offsetX) / ratio},${(y * view.scale + view.offsetY) / ratio}`;
+  } else {
+    delete canvas.dataset.points;
+    delete canvas.dataset.firstPoint;
+  }
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
   if (!draggedStop) {
     showInspector(shown, selected);
@@ -450,6 +484,7 @@ function draw(shown: Document) {
 function paint(shown: Document) {
   current = shown;
   selection = stillThere(shown, selection);
+  syncPoints(shown);
   if (shown !== checked) {
     showCheck(shown);
   }
@@ -482,7 +517,8 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
-  inspector.innerHTML = inspectorHtml(inspection, locale, selectedStop);
+  inspector.innerHTML =
+    selectedPointHtml(shown) + inspectorHtml(inspection, locale, selectedStop);
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -552,6 +588,9 @@ window.app.onDocumentChanged((changed) => {
 function chooseTool(tool: Tool) {
   if (tool !== "pen") {
     void endPath();
+  }
+  if (tool !== "select") {
+    points = null;
   }
   for (const button of document.querySelectorAll<HTMLElement>(
     "button[data-tool]",
@@ -729,7 +768,8 @@ type Gesture =
   | { kind: "rotate"; box: Box; from: [number, number]; edit: Edit | null }
   | { kind: "shape"; from: [number, number]; edit: Edit | null }
   | { kind: "move"; from: [number, number]; edit: Edit | null }
-  | { kind: "pan"; x: number; y: number };
+  | { kind: "pan"; x: number; y: number }
+  | { kind: "points"; ref: PointRef; edit: Edit | null };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
   toDocument(
@@ -769,8 +809,12 @@ canvas.addEventListener("pointerdown", (event) => {
   if (shapeOfTool(tool)) {
     gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
   } else if (tool === "select") {
-    // A handle of the frame of the selection scales or turns it.
+    // While its points are edited, a point or a handle moves, and the path stays.
     const point = pointIn(event, view);
+    if (points && pointsDown(event, point)) {
+      return;
+    }
+    // A handle of the frame of the selection scales or turns it.
     const frame = selectionFrame();
     const handle = frame && handleOf(frame, point, view);
     if (frame && handle === "rotate") {
@@ -827,6 +871,30 @@ canvas.addEventListener("pointermove", (event) => {
     const frame = selectionFrame();
     const handle = frame && handleOf(frame, pointIn(event, view), view);
     canvas.style.cursor = handle ? cursorOf(handle) : "";
+  }
+  if (gesture?.kind === "points" && view && current && points) {
+    const object = current.objects[points.id];
+    const local = object && toLocal(object.transform, snappedIn(event, view));
+    if (local) {
+      points.preview = dragPoint(
+        points.parts,
+        gesture.ref,
+        local,
+        event.altKey,
+      );
+      gesture.edit = pointsEdit(
+        current,
+        points.id,
+        points.preview,
+        gesture.ref.what === "at" ? "Move a point" : "Move a handle",
+      );
+      draw(
+        gesture.edit
+          ? applyAll(current, gesture.edit.operations).document
+          : current,
+      );
+    }
+    return;
   }
   if (gesture?.kind === "scale" && view && current) {
     gesture.edit = scaleEdit(
@@ -924,6 +992,14 @@ const finish = async (event: PointerEvent) => {
   }
   if (done?.kind === "pan" || !done) {
     return;
+  }
+  // The points that were dragged are the points of the path now.
+  if (done.kind === "points" && points) {
+    if (points.preview && done.edit) {
+      points.parts = points.preview;
+      points.d = toPathData(points.parts);
+    }
+    points.preview = null;
   }
   if (done.edit && event.type === "pointerup") {
     if (done.kind === "shape") {
@@ -1047,6 +1123,29 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   // The angle of a linear gradient, in degrees.
+  // The place of the selected point of a path.
+  if ((input.name === "pointX" || input.name === "pointY") && points) {
+    const object = current.objects[points.id];
+    const selected = points.selected;
+    const anchor =
+      selected && points.parts[selected.part]?.anchors[selected.index];
+    const value = parseMm(input.value);
+    if (!(object && selected && anchor && value !== null)) {
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    const world = toWorld(object.transform, anchor.at);
+    const target: [number, number] =
+      input.name === "pointX" ? [value, world[1]] : [world[0], value];
+    const local = toLocal(object.transform, target);
+    if (local) {
+      const next = dragPoint(points.parts, selected, local, false);
+      points.parts = next;
+      points.d = toPathData(next);
+      void commit(pointsEdit(current, points.id, next, "Move a point"));
+    }
+    return;
+  }
   if (input.name === "gradientAngle") {
     const gradient = shownGradient();
     const angle = parseMm(input.value);
@@ -1145,6 +1244,13 @@ async function run(command: MenuCommand) {
     case "back":
       await commit(arrangeEdit(current, selection, command));
       return;
+    case "edit-points": {
+      const only = stillThere(current, selection);
+      if (only.length === 1) {
+        await startPoints(only[0] as string);
+      }
+      return;
+    }
     case "group":
       await commit(
         groupEdit(
@@ -1218,6 +1324,11 @@ canvas.addEventListener("contextmenu", (event) => {
         gridShown,
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
+        editable:
+          selection.length === 1 &&
+          ["rect", "ellipse", "path"].includes(
+            shown.objects[selection[0] as string]?.kind ?? "",
+          ),
       },
       locale,
     ),
@@ -1423,7 +1534,7 @@ function penPoint(event: PointerEvent): Point {
 /** The points of the path and the handles of its last point, over the canvas. */
 function overlayOf(): PointsOverlay | null {
   if (!pen.draft) {
-    return null;
+    return pointsOverlay();
   }
   const last = pen.draft.anchors.at(-1);
   return {
@@ -2175,3 +2286,223 @@ layerList.addEventListener("drop", (event) => {
 layerList.addEventListener("dragend", () => {
   draggedNode = null;
 });
+
+// The points of a path: a double click on a shape, or Edit Points of its context
+// menu, shows them; a drag moves a point or a handle, mirrored unless Alt; a double
+// click makes a corner a curve or a curve a corner, or adds a point on a segment;
+// Delete takes the selected point away; Escape or a click beside the path ends it.
+/** Shows the points of a shape, a rectangle or an ellipse made a path first. */
+async function startPoints(id: string) {
+  const object = current?.objects[id];
+  if (!(current && object)) {
+    return;
+  }
+  const d = object.kind === "path" ? object.d : shapePath(object);
+  const parts = d === null ? null : parsePath(d);
+  if (!(d && parts)) {
+    return;
+  }
+  chooseTool("select");
+  selection = [id];
+  points = { id, d, parts, preview: null, selected: null };
+  if (object.kind !== "path") {
+    await commit(convertEdit(current, id));
+  }
+  repaint();
+}
+/** Follows the document: an undo or the chat may change the path, or take it away. */
+function syncPoints(shown: Document) {
+  if (!points) {
+    return;
+  }
+  const object = shown.objects[points.id];
+  if (!object) {
+    points = null;
+    return;
+  }
+  if (object.kind !== "path" || object.d === points.d || points.preview) {
+    return;
+  }
+  const parts = parsePath(object.d);
+  if (!parts) {
+    points = null;
+    return;
+  }
+  points.d = object.d;
+  points.parts = parts;
+  const selected = points.selected;
+  if (selected && !parts[selected.part]?.anchors[selected.index]) {
+    points.selected = null;
+  }
+}
+/** The points and the handles of the selected one, on the artboard. */
+function pointsOverlay(): PointsOverlay | null {
+  const object = points && current?.objects[points.id];
+  if (!(points && object)) {
+    return null;
+  }
+  const parts = points.preview ?? points.parts;
+  const selected = points.selected;
+  const world = (point: Point) => toWorld(object.transform, point);
+  const chosen = selected && parts[selected.part]?.anchors[selected.index];
+  return {
+    anchors: parts.flatMap((part, partIndex) =>
+      part.anchors.map((anchor, index) => ({
+        at: world(anchor.at),
+        selected: selected?.part === partIndex && selected.index === index,
+      })),
+    ),
+    handles: chosen
+      ? [chosen.in, chosen.out]
+          .filter((handle): handle is Point => handle !== undefined)
+          .map((to) => ({ from: world(chosen.at), to: world(to) }))
+      : [],
+  };
+}
+/** The tolerance of a click on a point, 6 pixels at every zoom, in the path's units. */
+function pointTolerance(object: DrawObject): number {
+  const [a, b, c, d] = object.transform;
+  const scale = Math.sqrt(Math.abs(a * d - b * c)) || 1;
+  return (6 * window.devicePixelRatio) / ((view as View).scale * scale);
+}
+/** A press while points are shown: on a point or a handle, it drags it; true where it took the press. */
+function pointsDown(event: PointerEvent, point: [number, number]): boolean {
+  const object = points && current?.objects[points.id];
+  if (!(points && object && current && view)) {
+    return false;
+  }
+  const local = toLocal(object.transform, point);
+  const hit =
+    local &&
+    pointAt(points.parts, local, pointTolerance(object), points.selected);
+  if (hit) {
+    points.selected = hit.what === "at" ? hit : points.selected;
+    gesture = { kind: "points", ref: hit, edit: null };
+    canvas.setPointerCapture(event.pointerId);
+    repaint();
+    return true;
+  }
+  const on = objectAt(
+    current,
+    point,
+    (4 * window.devicePixelRatio) / view.scale,
+    measure,
+  );
+  if (on === points.id) {
+    points.selected = null;
+    repaint();
+    return true;
+  }
+  points = null;
+  return false;
+}
+canvas.addEventListener("dblclick", (event) => {
+  if (!(view && current) || canvas.dataset.activeTool !== "select") {
+    return;
+  }
+  const point = pointIn(event as unknown as PointerEvent, view);
+  const object = points ? current.objects[points.id] : undefined;
+  if (points && object) {
+    const local = toLocal(object.transform, point);
+    if (!local) {
+      return;
+    }
+    const tolerance = pointTolerance(object);
+    const hit = pointAt(points.parts, local, tolerance, null);
+    if (hit) {
+      const next = toggleSmooth(points.parts, hit);
+      const anchor = next[hit.part]?.anchors[hit.index];
+      points.selected = hit;
+      void commit(
+        pointsEdit(
+          current,
+          points.id,
+          next,
+          anchor?.in ? "Make a curve" : "Make a corner",
+        ),
+      );
+      return;
+    }
+    const added = insertPoint(points.parts, local, tolerance * 1.5);
+    if (added) {
+      points.selected = added.ref;
+      void commit(pointsEdit(current, points.id, added.parts, "Add a point"));
+    }
+    return;
+  }
+  const hit = objectAt(
+    current,
+    point,
+    (4 * window.devicePixelRatio) / view.scale,
+    measure,
+  );
+  const kind = hit ? current.objects[hit]?.kind : undefined;
+  if (hit && (kind === "rect" || kind === "ellipse" || kind === "path")) {
+    void startPoints(hit);
+  }
+});
+// The keys of the points come before those of the selection; Enter starts them for
+// the one selected shape.
+addEventListener(
+  "keydown",
+  (event) => {
+    const field = (event.target as HTMLElement).closest(
+      "input, textarea, select",
+    );
+    if (field) {
+      return;
+    }
+    if (!points) {
+      const only = current ? stillThere(current, selection) : [];
+      const kind =
+        only.length === 1
+          ? current?.objects[only[0] as string]?.kind
+          : undefined;
+      if (
+        event.key === "Enter" &&
+        canvas.dataset.activeTool === "select" &&
+        (kind === "rect" || kind === "ellipse" || kind === "path")
+      ) {
+        event.preventDefault();
+        void startPoints(only[0] as string);
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      points = null;
+      repaint();
+      return;
+    }
+    const selected = points.selected;
+    if (
+      (event.key === "Delete" || event.key === "Backspace") &&
+      selected &&
+      current
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const next = removePoint(points.parts, selected);
+      points.selected = null;
+      if (next) {
+        void commit(pointsEdit(current, points.id, next, "Delete a point"));
+      } else {
+        repaint();
+      }
+    }
+  },
+  true,
+);
+
+/** The fields of the selected point of the path whose points are edited, or nothing. */
+function selectedPointHtml(shown: Document): string {
+  const object = points && shown.objects[points.id];
+  const selected = points?.selected;
+  const parts = points ? (points.preview ?? points.parts) : [];
+  const anchor = selected && parts[selected.part]?.anchors[selected.index];
+  if (!(object && anchor)) {
+    return "";
+  }
+  return pointHtml(toWorld(object.transform, anchor.at), object.name, locale);
+}

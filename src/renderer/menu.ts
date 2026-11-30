@@ -21,6 +21,7 @@ export const MENU_COMMANDS = [
   "back",
   "flip-horizontal",
   "flip-vertical",
+  "edit-points",
   "group",
   "ungroup",
   "union",
@@ -56,6 +57,8 @@ export interface MenuState {
   readonly snapping: boolean;
   /** Whether the selection has a group, which it can take apart. */
   readonly grouped?: boolean;
+  /** Whether the selection is one shape whose points can be edited. */
+  readonly editable?: boolean;
 }
 
 /**
@@ -113,6 +116,12 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
+      ...(state.editable
+        ? [
+            { id: "edit-points", label: text("menu.editPoints") } as const,
+            SEPARATOR,
+          ]
+        : []),
       ...(state.selected > 1
         ? [
             {
