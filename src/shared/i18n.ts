@@ -159,6 +159,7 @@ const EN = {
   "gradient.reverse": "Reverse",
   "gradient.hint":
     "A click on the bar adds a colour; drag a marker to move it.",
+  "menu.editPoints": "Edit Points",
   "menu.group": "Group",
   "menu.ungroup": "Ungroup",
   "groups.base": "Group",
@@ -401,6 +402,7 @@ const DE: Record<MessageKey, string> = {
   "gradient.reverse": "Umkehren",
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
+  "menu.editPoints": "Punkte bearbeiten",
   "menu.group": "Gruppieren",
   "menu.ungroup": "Gruppierung aufheben",
   "groups.base": "Gruppe",

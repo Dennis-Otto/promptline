@@ -215,6 +215,53 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // Enter shows the points of the selected star; a drag moves its first point, a
+  // double click on it makes a curve of the corner, each one step; Escape ends it.
+  await page.click('#layers .node[data-object="star"]');
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.points === "10",
+    null,
+    { timeout: 5_000 },
+  );
+  const area = await page.locator("#canvas").boundingBox();
+  const firstPoint = async () => {
+    const [px, py] = (
+      await page.evaluate(
+        () => document.querySelector("#canvas").dataset.firstPoint,
+      )
+    )
+      .split(",")
+      .map(Number);
+    return [area.x + px, area.y + py];
+  };
+  const [px, py] = await firstPoint();
+  await page.mouse.move(px, py);
+  await page.mouse.down();
+  await page.mouse.move(px + 15, py + 10, { steps: 4 });
+  await page.mouse.up();
+  const moved = await page.evaluate(() => window.app.undo());
+  expect(moved === "Move a point", `The drag of a point made "${moved}".`);
+  const [qx, qy] = await firstPoint();
+  await page.mouse.dblclick(qx, qy);
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.points === "10",
+    null,
+    { timeout: 5_000 },
+  );
+  const curved = await page.evaluate(() => window.app.undo());
+  expect(
+    curved === "Make a curve",
+    `The double click on a point made "${curved}".`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.points === undefined,
+    null,
+    { timeout: 5_000 },
+  );
+
   // Back to nothing selected, and to the rectangle, which the steps below draw with.
   await page.keyboard.press("Escape");
   await page.keyboard.press("r");
