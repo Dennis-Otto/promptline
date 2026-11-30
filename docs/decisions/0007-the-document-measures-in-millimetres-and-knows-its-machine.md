@@ -1,6 +1,6 @@
 # The document measures in millimetres and knows its machine
 
-- Status: accepted
+- Status: accepted; its material presets replaced by [0031](0031-promptline-complements-xtool-studio.md)
 - Date: 2026-11-30
 
 ## Context
