@@ -1,0 +1,660 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import fc from "fast-check";
+import {
+  History,
+  propose,
+  type Transaction,
+} from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  FORMAT_VERSION,
+  IDENTITY,
+  type Layer,
+  layerHolding,
+  processOf,
+} from "../src/shared/document/model.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../src/shared/document/operations.ts";
+
+const common = {
+  name: "",
+  transform: IDENTITY,
+  style: DEFAULT_STYLE,
+  process: null,
+};
+
+function rect(id: string, extra: Partial<DrawObject> = {}): DrawObject {
+  return {
+    ...common,
+    id,
+    kind: "rect",
+    width: 10,
+    height: 5,
+    cornerRadius: 0,
+    ...extra,
+  } as DrawObject;
+}
+
+const SAMPLES: DrawObject[] = [
+  rect("r"),
+  { ...common, id: "e", kind: "ellipse", radiusX: 3, radiusY: 2 },
+  { ...common, id: "p", kind: "path", d: "M 0 0 L 10 10" },
+  {
+    ...common,
+    id: "t",
+    kind: "text",
+    text: "Hi",
+    fontFamily: "Inter",
+    fontSize: 4,
+  },
+];
+
+function layer(id: string, extra: Partial<Layer> = {}): Layer {
+  return {
+    id,
+    name: id,
+    visible: true,
+    locked: false,
+    process: "cut",
+    objects: [],
+    ...extra,
+  };
+}
+
+/** A document with two layers and the objects r and e on the first. */
+function sample(): Document {
+  let document = createDocument();
+  for (const operation of [
+    { type: "add-object", object: SAMPLES[0], layer: "layer-1", index: 0 },
+    { type: "add-object", object: SAMPLES[1], layer: "layer-1", index: 1 },
+    { type: "add-layer", layer: layer("layer-2"), index: 1 },
+  ] as Operation[]) {
+    document = apply(document, operation).document;
+  }
+  return document;
+}
+
+/** Applies an operation and its inverse, and checks that nothing changed. */
+function roundTrip(document: Document, operation: Operation): Document {
+  const { document: changed, inverse } = apply(document, operation);
+  assert.deepEqual(apply(changed, inverse).document, document);
+  return changed;
+}
+
+function refuses(
+  document: Document,
+  operation: Operation,
+  message: RegExp,
+): void {
+  assert.throws(
+    () => apply(document, operation),
+    (error: unknown) => {
+      assert.ok(error instanceof DocumentError);
+      assert.match(error.message, message);
+      return true;
+    },
+  );
+}
+
+describe("createDocument", () => {
+  it("starts with one empty layer in mm, on A4 unless named", () => {
+    const document = createDocument();
+    assert.equal(document.version, FORMAT_VERSION);
+    assert.equal(document.units, "mm");
+    assert.deepEqual(document.artboard, { width: 210, height: 297 });
+    assert.equal(document.layers.length, 1);
+    assert.deepEqual(createDocument({ width: 400, height: 300 }).artboard, {
+      width: 400,
+      height: 300,
+    });
+  });
+
+  it("refuses an artboard without an area", () => {
+    assert.throws(
+      () => createDocument({ width: 0, height: 10 }),
+      /width of the artboard is 0; it takes a positive/,
+    );
+    assert.throws(
+      () => createDocument({ width: 10, height: Number.NaN }),
+      /height of the artboard is NaN/,
+    );
+  });
+});
+
+describe("the objects", () => {
+  it("takes every kind, with the process of its layer or its own", () => {
+    let document = createDocument();
+    SAMPLES.forEach((object, index) => {
+      document = roundTrip(document, {
+        type: "add-object",
+        object,
+        layer: "layer-1",
+        index,
+      });
+    });
+    assert.equal(processOf(document, "r"), "none");
+    document = roundTrip(document, {
+      type: "update-object",
+      id: "r",
+      patch: { process: "engrave-raster" },
+    });
+    assert.equal(processOf(document, "r"), "engrave-raster");
+    assert.equal(layerHolding(document, "t").id, "layer-1");
+  });
+
+  it("says what is wrong with an object", () => {
+    const document = createDocument();
+    const add = (object: unknown) =>
+      ({ type: "add-object", object, layer: "layer-1", index: 0 }) as Operation;
+    refuses(document, add(rect("")), /An object needs an id/);
+    refuses(
+      document,
+      add(rect("x", { transform: [1, 0, 0, 1, 0] as never })),
+      /six finite numbers/,
+    );
+    refuses(
+      document,
+      add(rect("x", { transform: [1, 0, 0, 1, 0, Number.POSITIVE_INFINITY] })),
+      /six finite/,
+    );
+    refuses(
+      document,
+      add(rect("x", { style: { ...DEFAULT_STYLE, fill: "red" } })),
+      /fill of the object x is red/,
+    );
+    refuses(
+      document,
+      add(rect("x", { style: { ...DEFAULT_STYLE, stroke: 3 as never } })),
+      /stroke of the object x/,
+    );
+    refuses(
+      document,
+      add(rect("x", { style: { ...DEFAULT_STYLE, strokeWidth: -1 } })),
+      /non-negative number of mm/,
+    );
+    refuses(
+      document,
+      add(rect("x", { process: "melt" as never })),
+      /process of the object x is melt.*or null/,
+    );
+    refuses(
+      document,
+      add(rect("x", { width: 0 } as never)),
+      /width of the object x is 0/,
+    );
+    refuses(
+      document,
+      add(rect("x", { height: "5" } as never)),
+      /height of the object x is 5/,
+    );
+    refuses(
+      document,
+      add(rect("x", { cornerRadius: -2 } as never)),
+      /corner radius/,
+    );
+    refuses(
+      document,
+      add({ ...SAMPLES[1], id: "x", radiusX: 0 }),
+      /horizontal radius/,
+    );
+    refuses(
+      document,
+      add({ ...SAMPLES[1], id: "x", radiusY: -1 }),
+      /vertical radius/,
+    );
+    refuses(
+      document,
+      add({ ...SAMPLES[2], id: "x", d: "L 1 1" }),
+      /starts with a move/,
+    );
+    refuses(
+      document,
+      add({ ...SAMPLES[3], id: "x", fontSize: 0 }),
+      /size of the font/,
+    );
+    refuses(
+      document,
+      add({ ...SAMPLES[3], id: "x", fontFamily: "" }),
+      /needs a font family/,
+    );
+  });
+
+  it("refuses an id twice, a missing layer and an index outside the layer", () => {
+    const document = sample();
+    refuses(
+      document,
+      { type: "add-object", object: rect("r"), layer: "layer-1", index: 0 },
+      /has an object r already/,
+    );
+    refuses(
+      document,
+      { type: "add-object", object: rect("x"), layer: "nope", index: 0 },
+      /has no layer nope/,
+    );
+    refuses(
+      document,
+      { type: "add-object", object: rect("x"), layer: "layer-1", index: 3 },
+      /index 3 .* 0 to 2/,
+    );
+    refuses(
+      document,
+      { type: "add-object", object: rect("x"), layer: "layer-1", index: 0.5 },
+      /index 0.5/,
+    );
+  });
+
+  it("removes, updates and moves an object, and undoes each", () => {
+    const document = sample();
+    assert.deepEqual(
+      roundTrip(document, { type: "remove-object", id: "r" }).layers[0]
+        ?.objects,
+      ["e"],
+    );
+    const updated = roundTrip(document, {
+      type: "update-object",
+      id: "r",
+      patch: { width: 20, name: "Box" },
+    });
+    assert.equal((updated.objects.r as { width: number }).width, 20);
+    const moved = roundTrip(document, {
+      type: "move-object",
+      id: "r",
+      layer: "layer-2",
+      index: 0,
+    });
+    assert.deepEqual(
+      moved.layers.map((each) => each.objects),
+      [["e"], ["r"]],
+    );
+    const reordered = roundTrip(document, {
+      type: "move-object",
+      id: "r",
+      layer: "layer-1",
+      index: 1,
+    });
+    assert.deepEqual(reordered.layers[0]?.objects, ["e", "r"]);
+  });
+
+  it("says what an update or a move can't do", () => {
+    const document = sample();
+    refuses(
+      document,
+      { type: "remove-object", id: "nope" },
+      /has no object nope/,
+    );
+    refuses(
+      document,
+      { type: "update-object", id: "r", patch: { id: "s" } },
+      /can't change its id/,
+    );
+    refuses(
+      document,
+      { type: "update-object", id: "r", patch: { kind: "path" } },
+      /can't change its kind/,
+    );
+    refuses(
+      document,
+      { type: "update-object", id: "r", patch: { radiusX: 2 } },
+      /kind rect has no radiusX/,
+    );
+    refuses(
+      document,
+      { type: "update-object", id: "r", patch: { width: -1 } },
+      /width of the object r is -1/,
+    );
+    refuses(
+      document,
+      { type: "move-object", id: "r", layer: "layer-2", index: 1 },
+      /index 1 .* 0 to 0/,
+    );
+    refuses(
+      document,
+      { type: "move-object", id: "r", layer: "layer-1", index: 2 },
+      /index 2 .* 0 to 1/,
+    );
+  });
+
+  it("finds no layer of an object that no layer holds", () => {
+    const broken = { ...createDocument(), objects: { x: rect("x") } };
+    assert.throws(
+      () => layerHolding(broken, "x"),
+      /No layer holds the object x/,
+    );
+    assert.throws(() => processOf(broken, "x"), /No layer holds/);
+  });
+});
+
+describe("the layers", () => {
+  it("adds, updates, moves and removes a layer, and undoes each", () => {
+    const document = sample();
+    const added = roundTrip(document, {
+      type: "add-layer",
+      layer: layer("top", { process: "score" }),
+      index: 2,
+    });
+    assert.deepEqual(
+      added.layers.map((each) => each.id),
+      ["layer-1", "layer-2", "top"],
+    );
+    const hidden = roundTrip(document, {
+      type: "update-layer",
+      id: "layer-1",
+      patch: { visible: false, process: "engrave-vector" },
+    });
+    assert.equal(hidden.layers[0]?.visible, false);
+    const moved = roundTrip(document, {
+      type: "move-layer",
+      id: "layer-1",
+      index: 1,
+    });
+    assert.deepEqual(
+      moved.layers.map((each) => each.id),
+      ["layer-2", "layer-1"],
+    );
+    assert.equal(
+      roundTrip(document, { type: "remove-layer", id: "layer-2" }).layers
+        .length,
+      1,
+    );
+  });
+
+  it("says what a layer can't do", () => {
+    const document = sample();
+    refuses(
+      document,
+      { type: "add-layer", layer: layer(""), index: 0 },
+      /A layer needs an id/,
+    );
+    refuses(
+      document,
+      { type: "add-layer", layer: layer("layer-2"), index: 0 },
+      /has a layer layer-2 already/,
+    );
+    refuses(
+      document,
+      { type: "add-layer", layer: layer("x", { objects: ["r"] }), index: 0 },
+      /starts empty/,
+    );
+    refuses(
+      document,
+      {
+        type: "add-layer",
+        layer: layer("x", { process: "glue" as never }),
+        index: 0,
+      },
+      /it takes one of cut/,
+    );
+    refuses(
+      document,
+      { type: "add-layer", layer: layer("x"), index: 3 },
+      /index 3/,
+    );
+    refuses(
+      document,
+      { type: "remove-layer", id: "layer-1" },
+      /holds 2 object\(s\)/,
+    );
+    refuses(
+      createDocument(),
+      { type: "remove-layer", id: "layer-1" },
+      /the last one/,
+    );
+    refuses(
+      document,
+      { type: "update-layer", id: "layer-1", patch: { objects: [] } as never },
+      /can't change its objects/,
+    );
+    refuses(
+      document,
+      {
+        type: "update-layer",
+        id: "layer-1",
+        patch: { process: null } as never,
+      },
+      /process of the layer layer-1 is null/,
+    );
+    refuses(
+      document,
+      { type: "move-layer", id: "layer-1", index: 2 },
+      /index 2 .* 0 to 1/,
+    );
+    refuses(
+      document,
+      { type: "update-layer", id: "nope", patch: {} },
+      /has no layer nope/,
+    );
+  });
+});
+
+describe("the artboard", () => {
+  it("changes its size and undoes it, never to nothing", () => {
+    const document = sample();
+    assert.deepEqual(
+      roundTrip(document, {
+        type: "set-artboard",
+        artboard: { width: 300, height: 200 },
+      }).artboard,
+      {
+        width: 300,
+        height: 200,
+      },
+    );
+    refuses(
+      document,
+      { type: "set-artboard", artboard: { width: -3, height: 200 } },
+      /width of the artboard is -3/,
+    );
+  });
+});
+
+describe("applyAll", () => {
+  it("applies all or none, with the inverses in the order that undoes them", () => {
+    const document = sample();
+    const operations: Operation[] = [
+      { type: "add-object", object: rect("x"), layer: "layer-2", index: 0 },
+      { type: "move-object", id: "x", layer: "layer-1", index: 0 },
+    ];
+    const { document: changed, inverses } = applyAll(document, operations);
+    assert.deepEqual(changed.layers[0]?.objects, ["x", "r", "e"]);
+    assert.equal(inverses[0]?.type, "move-object");
+    assert.deepEqual(applyAll(changed, inverses).document, document);
+    assert.throws(
+      () =>
+        applyAll(document, [
+          ...operations,
+          { type: "remove-object", id: "nope" },
+        ]),
+      DocumentError,
+    );
+  });
+
+  it("undoes any sequence of operations, also those that it refuses", () => {
+    const command = fc.oneof(
+      fc.record({
+        kind: fc.constant("add"),
+        layer: fc.nat(3),
+        index: fc.nat(4),
+        width: fc.double({ min: -1, max: 50, noNaN: true }),
+      }),
+      fc.record({ kind: fc.constant("remove"), pick: fc.nat(9) }),
+      fc.record({
+        kind: fc.constant("update"),
+        pick: fc.nat(9),
+        x: fc.double({ min: -100, max: 100, noNaN: true }),
+      }),
+      fc.record({
+        kind: fc.constant("move"),
+        pick: fc.nat(9),
+        layer: fc.nat(3),
+        index: fc.nat(4),
+      }),
+      fc.record({ kind: fc.constant("layer"), index: fc.nat(4) }),
+      fc.record({ kind: fc.constant("drop-layer"), pick: fc.nat(3) }),
+      fc.record({
+        kind: fc.constant("move-layer"),
+        pick: fc.nat(3),
+        index: fc.nat(3),
+      }),
+      fc.record({ kind: fc.constant("hide"), pick: fc.nat(3) }),
+    );
+    fc.assert(
+      fc.property(fc.array(command, { maxLength: 30 }), (commands) => {
+        const start = sample();
+        let document = start;
+        const inverses: Operation[] = [];
+        let next = 0;
+        for (const step of commands) {
+          const ids = Object.keys(document.objects);
+          const object =
+            ids[("pick" in step ? step.pick : 0) % Math.max(ids.length, 1)] ??
+            "none";
+          const layers = document.layers.map((each) => each.id);
+          const pickLayer = (n: number) => layers[n % layers.length] as string;
+          next += 1;
+          const operation: Operation =
+            step.kind === "add"
+              ? {
+                  type: "add-object",
+                  object: rect(`n${next}`, { width: step.width } as never),
+                  layer: pickLayer(step.layer),
+                  index: step.index,
+                }
+              : step.kind === "remove"
+                ? { type: "remove-object", id: object }
+                : step.kind === "update"
+                  ? {
+                      type: "update-object",
+                      id: object,
+                      patch: { transform: [1, 0, 0, 1, step.x, 0] },
+                    }
+                  : step.kind === "move"
+                    ? {
+                        type: "move-object",
+                        id: object,
+                        layer: pickLayer(step.layer),
+                        index: step.index,
+                      }
+                    : step.kind === "layer"
+                      ? {
+                          type: "add-layer",
+                          layer: layer(`l${next}`),
+                          index: step.index,
+                        }
+                      : step.kind === "drop-layer"
+                        ? { type: "remove-layer", id: pickLayer(step.pick) }
+                        : step.kind === "move-layer"
+                          ? {
+                              type: "move-layer",
+                              id: pickLayer(step.pick),
+                              index: step.index,
+                            }
+                          : {
+                              type: "update-layer",
+                              id: pickLayer(step.pick),
+                              patch: { visible: false },
+                            };
+          try {
+            const applied = apply(document, operation);
+            document = applied.document;
+            inverses.unshift(applied.inverse);
+          } catch (error) {
+            assert.ok(error instanceof DocumentError, String(error));
+          }
+        }
+        assert.deepEqual(applyAll(document, inverses).document, start);
+      }),
+    );
+  });
+});
+
+describe("History", () => {
+  const user = { kind: "user" } as const;
+  const move: Transaction = {
+    label: "Move the box",
+    author: user,
+    operations: [
+      {
+        type: "update-object",
+        id: "r",
+        patch: { transform: [1, 0, 0, 1, 5, 5] },
+      },
+    ],
+  };
+
+  it("undoes and redoes each step as one, and forgets the undone ones after a new step", () => {
+    const history = new History(sample());
+    const start = history.document;
+    assert.equal(history.canUndo, false);
+    assert.equal(history.undo(), null);
+    assert.equal(history.redo(), null);
+    history.commit(move);
+    history.commit({
+      label: "Add two",
+      author: { kind: "agent", client: "Claude Code" },
+      operations: [
+        { type: "add-object", object: rect("a"), layer: "layer-2", index: 0 },
+        { type: "add-object", object: rect("b"), layer: "layer-2", index: 1 },
+      ],
+    });
+    assert.deepEqual(
+      history.steps.map((step) => step.label),
+      ["Move the box", "Add two"],
+    );
+    assert.equal(history.undo(), "Add two");
+    assert.equal(history.canRedo, true);
+    assert.equal(history.document.layers[1]?.objects.length, 0);
+    assert.equal(history.redo(), "Add two");
+    assert.deepEqual(history.document.layers[1]?.objects, ["a", "b"]);
+    history.undo();
+    history.undo();
+    assert.deepEqual(history.document, start);
+    history.redo();
+    history.commit({ label: "Nothing", author: user, operations: [] });
+    history.commit({
+      label: "Hide",
+      author: user,
+      operations: [
+        { type: "update-layer", id: "layer-1", patch: { visible: false } },
+      ],
+    });
+    assert.equal(history.canRedo, false);
+    assert.equal(history.steps.length, 2);
+  });
+
+  it("keeps the document when a step is refused", () => {
+    const history = new History(sample());
+    const before = history.document;
+    assert.throws(
+      () =>
+        history.commit({
+          label: "Broken",
+          author: user,
+          operations: [
+            ...move.operations,
+            { type: "remove-object", id: "nope" },
+          ],
+        }),
+      DocumentError,
+    );
+    assert.equal(history.document, before);
+    assert.equal(history.canUndo, false);
+  });
+
+  it("proposes a step without taking it", () => {
+    const document = sample();
+    const proposed = propose(document, move);
+    assert.deepEqual(
+      (proposed.objects.r as DrawObject).transform,
+      [1, 0, 0, 1, 5, 5],
+    );
+    assert.deepEqual(document.objects.r?.transform, IDENTITY);
+  });
+});
