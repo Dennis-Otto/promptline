@@ -9,6 +9,7 @@ import {
   type ElectronApi,
   MCP_PORT,
   mcpClients,
+  nativeItems,
   startApp,
   TITLE_BAR,
   windowChrome,
@@ -605,5 +606,75 @@ describe("the project of the app", () => {
     assert.equal(window.closed, 1);
     close(event);
     assert.equal(prevented, 2);
+  });
+});
+
+describe("the context menu of the app", () => {
+  it("shows only items of the right shape as a native menu, which sends the command back", async () => {
+    const sent: string[] = [];
+    const items = nativeItems(
+      [
+        { id: "copy", label: "Copy", accelerator: "CmdOrCtrl+C" },
+        { separator: true },
+        { id: "grid", label: "Show the Grid", checked: false, enabled: false },
+        { id: "Bad Id", label: "x" },
+        { id: "x", label: 3 },
+        null,
+        "text",
+      ],
+      (id) => sent.push(id),
+    );
+    assert.deepEqual(
+      items.map(({ click, ...rest }) => rest),
+      [
+        {
+          label: "Copy",
+          enabled: true,
+          accelerator: "CmdOrCtrl+C",
+          registerAccelerator: false,
+        },
+        { type: "separator" },
+        {
+          label: "Show the Grid",
+          enabled: false,
+          type: "checkbox",
+          checked: false,
+        },
+      ],
+    );
+    const [first] = items;
+    assert.ok(first);
+    (first.click as () => void)();
+    assert.deepEqual(sent, ["copy"]);
+    assert.deepEqual(
+      nativeItems("nope", () => {}),
+      [],
+    );
+    assert.equal(
+      nativeItems(
+        Array.from({ length: 50 }, () => ({ separator: true })),
+        () => {},
+      ).length,
+      40,
+    );
+
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const forwarded: unknown[][] = [];
+    const event = {
+      sender: { send: (...args: unknown[]) => forwarded.push(args) },
+    };
+    fake.handlers.get("context-menu")?.(
+      ...([event, [{ id: "paste", label: "Paste" }]] as never[]),
+    );
+    const menu = fake.menus.at(-1);
+    assert.deepEqual(menu?.popups, [{ window: fake.windows[0] }]);
+    assert.ok(menu);
+    (menu.template[0] as { click: () => void }).click();
+    assert.deepEqual(forwarded, [["menu-command", "paste"]]);
+    fake.windows.length = 0;
+    fake.handlers.get("context-menu")?.(...([event, []] as never[]));
+    assert.deepEqual(fake.menus.at(-1)?.popups, [{}]);
   });
 });

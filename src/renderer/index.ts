@@ -49,11 +49,13 @@ import {
 } from "./canvas/view.ts";
 import { showFailure } from "./failure.ts";
 import {
+  colorPickerHtml,
   type FieldKey,
   fieldEdit,
   inspect,
   inspectorHtml,
 } from "./inspector.ts";
+import { commandForKey, contextMenu, type MenuCommand } from "./menu.ts";
 import {
   type AppApi,
   accentOf,
@@ -68,6 +70,14 @@ import {
   toolForKey,
   userMessageHtml,
 } from "./page.ts";
+import {
+  arrangeEdit,
+  type Copied,
+  copyOf,
+  duplicateEdit,
+  pasteEdit,
+  selectAll,
+} from "./tools/edit.ts";
 import {
   boundsOf,
   moveEdit,
@@ -313,6 +323,15 @@ function paint(shown: Document) {
   return draw(shown);
 }
 
+/** The policy of the page allows no style in the markup, so the swatches get theirs here. */
+function paintSwatches(root: ParentNode) {
+  for (const swatch of root.querySelectorAll<HTMLElement>(
+    ".swatch[data-color]",
+  )) {
+    swatch.style.backgroundColor = swatch.dataset.color as string;
+  }
+}
+
 /**
  * Shows the values of the selection in the inspector. A field with the focus keeps it,
  * and a field that the user is typing in keeps what they typed.
@@ -325,12 +344,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       ? document.activeElement
       : null;
   inspector.innerHTML = inspectorHtml(inspect(shown, selected, measure));
-  // The policy of the page allows no style in the markup, so the swatches get theirs here.
-  for (const swatch of inspector.querySelectorAll<HTMLElement>(
-    ".swatch[data-color]",
-  )) {
-    swatch.style.backgroundColor = swatch.dataset.color as string;
-  }
+  paintSwatches(inspector);
   const again =
     focused &&
     inspector.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
@@ -419,6 +433,12 @@ document.querySelector(".segmented")?.addEventListener("click", (event) => {
     showPanel(tab.dataset.panel as Panel);
   }
 });
+function fitArtboard() {
+  if (current) {
+    repaint(fit(current.artboard, canvas.width, canvas.height, insets()));
+  }
+}
+
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
@@ -438,10 +458,7 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "zoom-out":
       return view && repaint(zoom(view, 0.8, ...middle));
     case "zoom-fit":
-      return (
-        current &&
-        repaint(fit(current.artboard, canvas.width, canvas.height, insets()))
-      );
+      return fitArtboard();
     case "sidebar": {
       const hidden = document.body.classList.toggle("sidebar-hidden");
       button.setAttribute("aria-pressed", String(!hidden));
@@ -503,6 +520,12 @@ addEventListener("keydown", (event) => {
       );
       return;
     }
+  }
+  const command = commandForKey(keys, appearance.platform);
+  if (command) {
+    event.preventDefault();
+    void run(command);
+    return;
   }
   const tool = toolForKey(keys);
   if (tool) {
@@ -732,6 +755,12 @@ inspector.addEventListener("change", (event) => {
   if (!current) {
     return;
   }
+  // The picker of the system, from the picker of colours, sets its colour at once.
+  const picker = input.closest<HTMLElement>(".color-picker");
+  if (picker) {
+    void chooseColor(picker.dataset.for as "fill" | "stroke", input.value);
+    return;
+  }
   const edit = fieldEdit(
     current,
     selection,
@@ -754,3 +783,173 @@ inspector.addEventListener("change", (event) => {
   }
 });
 inspector.addEventListener("submit", (event) => event.preventDefault());
+
+// The commands of the context menu and of their shortcuts. What copy keeps stays in
+// the page, for this window.
+let copied: Copied[] = [];
+async function run(command: MenuCommand) {
+  if (!current) {
+    return;
+  }
+  switch (command) {
+    case "undo":
+    case "redo":
+      await window.app[command]();
+      return;
+    case "copy":
+    case "cut":
+      if (selection.length === 0) {
+        return;
+      }
+      copied = copyOf(current, selection);
+      if (command === "cut") {
+        await commit(removeEdit(current, selection));
+      }
+      return;
+    case "paste":
+    case "duplicate": {
+      const made =
+        command === "paste"
+          ? pasteEdit(current, copied)
+          : duplicateEdit(current, selection);
+      if (made) {
+        await commit(made.edit);
+        // The copies become the selection, once the document has them.
+        selection = made.ids;
+        repaint();
+      }
+      return;
+    }
+    case "delete":
+      await commit(removeEdit(current, selection));
+      return;
+    case "select-all":
+      selection = selectAll(current);
+      repaint();
+      return;
+    case "front":
+    case "forward":
+    case "backward":
+    case "back":
+      await commit(arrangeEdit(current, selection, command));
+      return;
+    case "zoom-fit":
+      fitArtboard();
+      return;
+    case "grid":
+      gridButton.click();
+      return;
+    case "snap":
+      snapButton.click();
+      return;
+  }
+}
+window.app.onMenuCommand((command) => void run(command));
+
+// A right click selects what is under the pointer, as a left click does, unless it is
+// selected already, and opens the menu of the selection, or of the canvas.
+canvas.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  if (!(view && current)) {
+    return;
+  }
+  const hit = objectAt(
+    current,
+    pointIn(event, view),
+    (4 * window.devicePixelRatio) / view.scale,
+    measure,
+  );
+  if (hit === null || !selection.includes(hit)) {
+    selection = hit === null ? [] : [hit];
+    repaint();
+  }
+  void window.app.contextMenu(
+    contextMenu({
+      selected: selection.length,
+      canPaste: copied.length > 0,
+      gridShown,
+      snapping,
+    }),
+  );
+});
+
+// On macOS, copy, cut and paste come from the menu Edit of the menu bar, as events of
+// the clipboard; outside a field of text, they act on the canvas.
+if (appearance.platform === "darwin") {
+  for (const kind of ["copy", "cut", "paste"] as const) {
+    document.addEventListener(kind, (event) => {
+      const target = event.target;
+      if (target instanceof Element && target.matches("input, textarea")) {
+        return;
+      }
+      event.preventDefault();
+      void run(kind);
+    });
+  }
+}
+
+// The picker of colours: a click on the swatch of a colour opens it under its field,
+// with none, the palette and the picker of the system; a choice is one step, as typing
+// the colour is, and Escape or a click elsewhere closes it.
+function closePicker() {
+  inspector.querySelector(".color-picker")?.remove();
+}
+async function chooseColor(field: "fill" | "stroke", color: string) {
+  closePicker();
+  if (current) {
+    const edit = fieldEdit(current, selection, field, color, measure);
+    if (edit && typeof edit !== "string") {
+      await commit(edit);
+    }
+  }
+}
+inspector.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const choose = target.closest<HTMLElement>("[data-choose]");
+  if (choose) {
+    const picker = choose.closest<HTMLElement>(".color-picker") as HTMLElement;
+    void chooseColor(
+      picker.dataset.for as "fill" | "stroke",
+      choose.dataset.choose as string,
+    );
+    return;
+  }
+  const pick = target.closest<HTMLElement>("[data-pick]");
+  if (!pick) {
+    return;
+  }
+  event.preventDefault();
+  const field = pick.dataset.pick as "fill" | "stroke";
+  const open = inspector.querySelector<HTMLElement>(".color-picker");
+  closePicker();
+  if (open?.dataset.for === field) {
+    return;
+  }
+  const input = inspector.querySelector<HTMLInputElement>(
+    `input[name="${field}"]`,
+  );
+  pick
+    .closest(".field")
+    ?.insertAdjacentHTML(
+      "afterend",
+      colorPickerHtml(field, input?.value ?? ""),
+    );
+  const picker = inspector.querySelector<HTMLElement>(".color-picker");
+  if (picker) {
+    paintSwatches(picker);
+    picker
+      .querySelector<HTMLElement>('[aria-pressed="true"], [data-choose]')
+      ?.focus();
+  }
+});
+addEventListener("pointerdown", (event) => {
+  const target = event.target as Element;
+  if (!target.closest(".color-picker, [data-pick]")) {
+    closePicker();
+  }
+});
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && inspector.querySelector(".color-picker")) {
+    closePicker();
+  }
+});

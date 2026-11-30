@@ -33,4 +33,10 @@ contextBridge.exposeInMainWorld("app", {
     },
     fileMenu: (x: number, y: number): Promise<void> =>
         ipcRenderer.invoke("file-menu", x, y),
+    // The context menu of the canvas, and the command that the user chose in it.
+    contextMenu: (items: unknown): Promise<void> =>
+        ipcRenderer.invoke("context-menu", items),
+    onMenuCommand: (listener: (command: string) => void): void => {
+        ipcRenderer.on("menu-command", (_event, command) => listener(command));
+    },
 });

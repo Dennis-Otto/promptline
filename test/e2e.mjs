@@ -39,7 +39,7 @@ export default async function test(page, app) {
   );
   expect(
     calls.join() ===
-      "appearance,chat,document,edit,fileMenu,onChatEvent,onDocumentChanged,onProjectChanged,project,redo,undo",
+      "appearance,chat,contextMenu,document,edit,fileMenu,onChatEvent,onDocumentChanged,onMenuCommand,onProjectChanged,project,redo,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -179,6 +179,20 @@ export default async function test(page, app) {
     { timeout: 5_000 },
   );
 
+  // The swatch of the fill opens the picker of colours, and a colour of its palette
+  // fills the rectangle, as one step.
+  await page.click('[data-pick="fill"]');
+  await page.click('[data-choose="#e03131"]');
+  await page.waitForFunction(
+    () => document.querySelector('input[name="fill"]')?.value === "#e03131",
+    null,
+    { timeout: 5_000 },
+  );
+  expect(
+    (await page.$(".color-picker")) === null,
+    "The picker of colours stayed open after the choice.",
+  );
+
   // The project: saved where the dialog says, with its name in the title, then a new
   // document, and the saved one opened again. The dialogs answer in the main process.
   const file = await app.evaluate(() =>
@@ -221,6 +235,81 @@ export default async function test(page, app) {
     (n) =>
       document.querySelector("#title")?.textContent === n &&
       document.querySelectorAll("#layers .layer").length === 2,
+    name,
+    { timeout: 5_000 },
+  );
+
+  // A right click on the canvas beside the artboard opens the menu of the canvas,
+  // natively, which the main process records here instead of showing; its Select All
+  // selects every object, Ctrl+D duplicates them as one step, and undo takes it back.
+  await app.evaluate(({ Menu }) => {
+    globalThis.recordedMenus = [];
+    Menu.buildFromTemplate = (template) => {
+      globalThis.recordedMenus.push(template);
+      return { popup() {} };
+    };
+  });
+  await page.click('[data-panel="layers"]');
+  const counts = () =>
+    page.$$eval("#layers .layer .count", (cells) =>
+      cells.map((cell) => Number(cell.textContent)),
+    );
+  const start = await counts();
+  const total = start.reduce((sum, count) => sum + count, 0);
+  await page.mouse.click(box.x + box.width / 2, box.y + 86, {
+    button: "right",
+  });
+  // The menu reaches the main process over IPC, a moment after the click.
+  let labels = [];
+  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
+    await page.waitForTimeout(100);
+    labels = await app.evaluate(() =>
+      (globalThis.recordedMenus.at(-1) ?? []).map((item) => item.label ?? "—"),
+    );
+  }
+  expect(
+    labels.includes("Select All") && labels.includes("Show the Grid"),
+    `The context menu of the canvas shows ${labels.join(", ")}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Select All")
+      .click(),
+  );
+  await page.waitForFunction(
+    (n) =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === n,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press(`${mod}+d`);
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    2 * total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    total,
+    { timeout: 5_000 },
+  );
+
+  // Saved, the app closes without asking about changes; then the file goes.
+  await page.evaluate(() => window.app.project("save"));
+  await page.waitForFunction(
+    (n) => document.querySelector("#title")?.textContent === n,
     name,
     { timeout: 5_000 },
   );
