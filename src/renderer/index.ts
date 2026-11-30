@@ -30,6 +30,7 @@ import {
   ZoomOut,
 } from "lucide";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
+import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import {
@@ -71,6 +72,15 @@ import {
 } from "./canvas/view.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import { showFailure } from "./failure.ts";
+import {
+  gradientEdit,
+  movedStop,
+  recolored,
+  reversed,
+  startGradient,
+  withoutStop,
+  withStopAt,
+} from "./gradient-editor.ts";
 import {
   actionEdit,
   colorPickerHtml,
@@ -227,6 +237,11 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/** The marker of the gradient in the inspector that the user selected, if any. */
+let selectedStop: number | null = null;
+/** The marker of the gradient that the pointer moves, on its bar. */
+let draggedStop: { index: number; bar: HTMLElement; moved: boolean } | null =
+  null;
 // The check for the machine: the document it checked last, and what it found.
 const checkButton = document.querySelector("#check") as HTMLButtonElement;
 const checkList = document.querySelector("#check-list") as HTMLElement;
@@ -410,7 +425,10 @@ function draw(shown: Document) {
     drawPoints(kit, surface.getCanvas(), overlay, view, accent, ratio);
   }
   canvas.dataset.selected = selected.join(" ");
-  showInspector(shown, selected);
+  // While a marker of a gradient moves, its bar stays as it is under the pointer.
+  if (!draggedStop) {
+    showInspector(shown, selected);
+  }
   surface.flush();
   canvas.dataset.objects = String(drawn.objects);
   canvas.dataset.skipped = String(drawn.skipped);
@@ -446,11 +464,15 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
-  inspector.innerHTML = inspectorHtml(
-    inspect(shown, selected, measure, locale, contourDistance),
-    locale,
-  );
+  const inspection = inspect(shown, selected, measure, locale, contourDistance);
+  // A marker of a gradient that is gone is no longer selected.
+  const stops = inspection.gradient?.value?.stops.length ?? 0;
+  if (selectedStop !== null && selectedStop >= stops) {
+    selectedStop = null;
+  }
+  inspector.innerHTML = inspectorHtml(inspection, locale, selectedStop);
   paintSwatches(inspector);
+  paintGradient(inspector);
   const again =
     focused &&
     inspector.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
@@ -1012,10 +1034,29 @@ inspector.addEventListener("change", (event) => {
     contourDistance = input.value;
     return;
   }
+  // The angle of a linear gradient, in degrees.
+  if (input.name === "gradientAngle") {
+    const gradient = shownGradient();
+    const angle = parseMm(input.value);
+    if (gradient && angle !== null) {
+      void commit(
+        gradientEdit(current, selection, {
+          ...gradient,
+          angle: Math.round(angle * 100) / 100,
+        }),
+      );
+    } else {
+      input.setAttribute("aria-invalid", "true");
+    }
+    return;
+  }
   // The picker of the system, from the picker of colours, sets its colour at once.
   const picker = input.closest<HTMLElement>(".color-picker");
   if (picker) {
-    void chooseColor(picker.dataset.for as "fill" | "stroke", input.value);
+    void chooseColor(
+      picker.dataset.for as "fill" | "stroke" | "stop",
+      input.value,
+    );
     return;
   }
   const edit = fieldEdit(
@@ -1178,8 +1219,21 @@ if (appearance.platform === "darwin") {
 function closePicker() {
   inspector.querySelector(".color-picker")?.remove();
 }
-async function chooseColor(field: "fill" | "stroke", color: string) {
+async function chooseColor(field: "fill" | "stroke" | "stop", color: string) {
   closePicker();
+  if (field === "stop") {
+    const gradient = shownGradient();
+    if (current && gradient && selectedStop !== null) {
+      await commit(
+        gradientEdit(
+          current,
+          selection,
+          recolored(gradient, selectedStop, color.toLowerCase()),
+        ),
+      );
+    }
+    return;
+  }
   if (current) {
     const edit = fieldEdit(current, selection, field, color, measure, locale);
     if (edit && typeof edit !== "string") {
@@ -1193,7 +1247,9 @@ inspector.addEventListener("click", (event) => {
   const act = target.closest<HTMLElement>("button[data-act]");
   if (act && current) {
     const what = act.dataset.act as string;
-    if (what.startsWith("boolean:")) {
+    if (what.startsWith("gradient:")) {
+      void changeGradient(what.slice("gradient:".length));
+    } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
       const typed = parseMm(contourDistance);
@@ -1221,7 +1277,7 @@ inspector.addEventListener("click", (event) => {
   if (choose) {
     const picker = choose.closest<HTMLElement>(".color-picker") as HTMLElement;
     void chooseColor(
-      picker.dataset.for as "fill" | "stroke",
+      picker.dataset.for as "fill" | "stroke" | "stop",
       choose.dataset.choose as string,
     );
     return;
@@ -1231,7 +1287,7 @@ inspector.addEventListener("click", (event) => {
     return;
   }
   event.preventDefault();
-  const field = pick.dataset.pick as "fill" | "stroke";
+  const field = pick.dataset.pick as "fill" | "stroke" | "stop";
   const open = inspector.querySelector<HTMLElement>(".color-picker");
   closePicker();
   if (open?.dataset.for === field) {
@@ -1240,12 +1296,16 @@ inspector.addEventListener("click", (event) => {
   const input = inspector.querySelector<HTMLInputElement>(
     `input[name="${field}"]`,
   );
-  pick
-    .closest(".field")
-    ?.insertAdjacentHTML(
-      "afterend",
-      colorPickerHtml(field, input?.value ?? "", locale),
-    );
+  (
+    pick.closest(".field") ?? pick.closest(".gradient-tools")
+  )?.insertAdjacentHTML(
+    "afterend",
+    colorPickerHtml(
+      field,
+      field === "stop" ? (pick.dataset.color ?? "") : (input?.value ?? ""),
+      locale,
+    ),
+  );
   const picker = inspector.querySelector<HTMLElement>(".color-picker");
   if (picker) {
     paintSwatches(picker);
@@ -1824,4 +1884,124 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !checkList.hidden) {
     closeCheck();
   }
+});
+
+// The gradient of the selected shape: its kind, its markers, which a click selects
+// and a drag moves, and the bar, where a click adds a colour.
+/** The gradient of the one selected shape, or null. */
+function shownGradient(): Gradient | null {
+  const ids = current ? stillThere(current, selection) : [];
+  const only =
+    ids.length === 1 && current ? current.objects[ids[0] as string] : null;
+  return only?.style.gradient ?? null;
+}
+/** Paints the bar and the markers, whose colours the policy of the page keeps out of the markup. */
+function paintGradient(root: ParentNode) {
+  const bar = root.querySelector<HTMLElement>(".gradient-bar");
+  if (bar) {
+    bar.style.background = `linear-gradient(90deg, ${bar.dataset.colors})`;
+  }
+  for (const stop of root.querySelectorAll<HTMLElement>(".stop")) {
+    stop.style.left = `${Number(stop.dataset.offset) * 100}%`;
+    stop.style.backgroundColor = stop.dataset.color as string;
+  }
+}
+async function changeGradient(what: string) {
+  if (!current) {
+    return;
+  }
+  const ids = stillThere(current, selection);
+  const object = current.objects[ids[0] as string];
+  const gradient = shownGradient();
+  let next: Gradient | null | undefined;
+  if (what === "none") {
+    next = null;
+    selectedStop = null;
+  } else if (what === "linear" || what === "radial") {
+    next = gradient
+      ? { ...gradient, kind: what }
+      : startGradient(what, object?.style.fill ?? null);
+  } else if (what === "reverse" && gradient) {
+    next = reversed(gradient);
+    if (selectedStop !== null) {
+      selectedStop = gradient.stops.length - 1 - selectedStop;
+    }
+  } else if (what === "remove" && gradient && selectedStop !== null) {
+    next = withoutStop(gradient, selectedStop) ?? undefined;
+    selectedStop = null;
+  }
+  if (next !== undefined) {
+    await commit(gradientEdit(current, ids, next));
+  }
+}
+/** Where on the bar the pointer is, from 0 to 1. */
+function barOffset(bar: HTMLElement, event: PointerEvent): number {
+  const box = bar.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+}
+inspector.addEventListener("pointerdown", (event) => {
+  const target = event.target as HTMLElement;
+  const bar = target.closest<HTMLElement>(".gradient-bar");
+  const gradient = shownGradient();
+  if (!(bar && gradient && current)) {
+    return;
+  }
+  event.preventDefault();
+  const stop = target.closest<HTMLElement>(".stop");
+  if (stop) {
+    // The bar stays while the marker moves; the inspector shows it again after.
+    selectedStop = Number(stop.dataset.stop);
+    draggedStop = { index: selectedStop, bar, moved: false };
+    bar.setPointerCapture(event.pointerId);
+    for (const each of bar.querySelectorAll(".stop")) {
+      each.setAttribute("aria-pressed", String(each === stop));
+    }
+    return;
+  }
+  // A click on the bar adds a colour there, in the colour that the bar has there.
+  const added = withStopAt(gradient, barOffset(bar, event));
+  if (added.index >= 0) {
+    selectedStop = added.index;
+    void commit(gradientEdit(current, selection, added.gradient));
+  }
+});
+inspector.addEventListener("pointermove", (event) => {
+  const gradient = shownGradient();
+  if (!(draggedStop && gradient && current)) {
+    return;
+  }
+  draggedStop.moved = true;
+  const moved = movedStop(
+    gradient,
+    draggedStop.index,
+    barOffset(draggedStop.bar, event),
+  );
+  const marker = draggedStop.bar.querySelector<HTMLElement>(
+    `.stop[data-stop="${draggedStop.index}"]`,
+  );
+  if (marker) {
+    marker.style.left = `${barOffset(draggedStop.bar, event) * 100}%`;
+  }
+  const edit = gradientEdit(current, selection, moved.gradient);
+  draw(edit ? applyAll(current, edit.operations).document : current);
+});
+inspector.addEventListener("pointerup", (event) => {
+  const dragged = draggedStop;
+  draggedStop = null;
+  const gradient = shownGradient();
+  if (!(dragged && gradient && current)) {
+    return;
+  }
+  // A click selects the marker: the inspector shows its colour and its buttons.
+  if (!dragged.moved) {
+    repaint();
+    return;
+  }
+  const moved = movedStop(
+    gradient,
+    dragged.index,
+    barOffset(dragged.bar, event),
+  );
+  selectedStop = moved.index;
+  void commit(gradientEdit(current, selection, moved.gradient));
 });

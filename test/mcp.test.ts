@@ -250,6 +250,49 @@ describe("the tools", () => {
     );
   });
 
+  it("fill shapes with gradients, which a fill colour or null takes away", () => {
+    const { space, call } = workspace();
+    const stops = [
+      { offset: 0, color: "#ffff00" },
+      { offset: 1, color: "#800080" },
+    ];
+    const { id } = call("add_shape", {
+      kind: "rect",
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      gradient: { kind: "linear", angle: 45, stops },
+    }) as { id: string };
+    const style = () => space.history.document.objects[id]?.style;
+    assert.deepEqual(style()?.gradient, { kind: "linear", angle: 45, stops });
+    assert.equal(style()?.fill, "#ffff00");
+    call("update_object", { id, gradient: { kind: "radial", stops } });
+    assert.deepEqual(style()?.gradient, { kind: "radial", angle: 0, stops });
+    // The stroke alone keeps the gradient; a fill colour takes it away.
+    call("update_object", { id, stroke: "#000000" });
+    assert.equal(style()?.gradient?.kind, "radial");
+    call("update_object", { id, fill: "#00ff00" });
+    assert.equal(style()?.gradient, null);
+    assert.equal(style()?.fill, "#00ff00");
+    call("update_object", { id, gradient: { kind: "linear", stops } });
+    // Without its gradient, the shape keeps the colour of its first stop.
+    call("update_object", { id, gradient: null });
+    assert.equal(style()?.gradient, null);
+    assert.equal(style()?.fill, "#ffff00");
+    const plain = call("add_shape", {
+      kind: "ellipse",
+      x: 5,
+      y: 5,
+      radiusX: 2,
+      radiusY: 2,
+    }) as { id: string };
+    assert.equal(
+      space.history.document.objects[plain.id]?.style.gradient,
+      undefined,
+    );
+  });
+
   it("make ids that neither an object nor a layer has", () => {
     let document = createDocument();
     assert.equal(newId(document, "layer"), "layer-2");

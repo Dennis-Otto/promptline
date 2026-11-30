@@ -3,6 +3,11 @@
  * decides: the artboard, then each visible layer from the bottom up, each object in
  * its transform, filled and stroked as its style says.
  */
+import {
+  type Gradient,
+  gradientGeometry,
+  sortedStops,
+} from "../../shared/document/gradient.ts";
 import type {
   Document,
   DrawObject,
@@ -76,6 +81,49 @@ function paint(
   result.setAntiAlias(true);
   result.setColor(kit.parseColorString(color));
   setUp(kit, result, style, width);
+  return result;
+}
+
+/**
+ * A paint that fills with a gradient, over the box of the shape in its own
+ * coordinates, as the export draws it too.
+ */
+function gradientPaint(
+  kit: Kit,
+  object: DrawObject,
+  gradient: Gradient,
+): Paint {
+  const result = new kit.Paint();
+  result.setAntiAlias(true);
+  setUp(kit, result, "fill", 0);
+  const geometry = gradientGeometry(object, gradient);
+  const stops = sortedStops(gradient);
+  if (!geometry) {
+    result.setColor(
+      kit.parseColorString((stops[0] as { color: string }).color),
+    );
+    return result;
+  }
+  const colors = stops.map((stop) => kit.parseColorString(stop.color));
+  const offsets = stops.map((stop) => stop.offset);
+  const shader =
+    geometry.kind === "linear"
+      ? kit.Shader.MakeLinearGradient(
+          [...geometry.start],
+          [...geometry.end],
+          colors,
+          offsets,
+          kit.TileMode.Clamp,
+        )
+      : kit.Shader.MakeRadialGradient(
+          [...geometry.centre],
+          geometry.radius,
+          colors,
+          offsets,
+          kit.TileMode.Clamp,
+        );
+  result.setShader(shader);
+  shader.delete();
   return result;
 }
 
@@ -208,7 +256,9 @@ export function drawDocument(
       const process = object.process ?? layer.process;
       const cuts = process === "cut" || process === "score";
       let drawn = true;
-      if (object.style.fill) {
+      if (object.style.gradient) {
+        drawn = draw(object, gradientPaint(kit, object, object.style.gradient));
+      } else if (object.style.fill) {
         drawn = draw(object, paint(kit, object.style.fill, "fill"));
       }
       if (object.style.stroke && cuts) {

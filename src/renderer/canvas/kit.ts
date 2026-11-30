@@ -10,7 +10,13 @@ import type { SurfaceKit } from "./surface.ts";
 /** An opaque value of CanvasKit, such as a colour or a rectangle. */
 export type Value = unknown;
 
+/** A shader of CanvasKit, such as a gradient, which a paint takes. */
+export interface Shader {
+  delete(): void;
+}
+
 export interface Paint {
+  setShader(shader: Shader | null): void;
   setAntiAlias(on: boolean): void;
   setColor(color: Value): void;
   setStyle(style: Value): void;
@@ -76,6 +82,23 @@ export interface Kit {
     XOR: Value;
   };
   StrokeJoin: { Round: Value };
+  Shader: {
+    MakeLinearGradient(
+      start: number[],
+      end: number[],
+      colors: Value[],
+      offsets: number[],
+      mode: Value,
+    ): Shader;
+    MakeRadialGradient(
+      centre: number[],
+      radius: number,
+      colors: Value[],
+      offsets: number[],
+      mode: Value,
+    ): Shader;
+  };
+  TileMode: { Clamp: Value };
   StrokeCap: { Round: Value };
 }
 
