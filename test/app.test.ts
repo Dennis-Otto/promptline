@@ -52,7 +52,37 @@ function fakeElectron(
     edited?: boolean;
     represented?: string;
     readonly listeners = new Map<string, Listener>();
-    webContents = { send: (...args: unknown[]) => sent.push(args) };
+    readonly contentsListeners = new Map<string, Listener>();
+    readonly onceListeners = new Map<string, Listener>();
+    maximized = false;
+    fullScreen = false;
+    shown = false;
+    webContents = {
+      send: (...args: unknown[]) => sent.push(args),
+      on: (event: string, listener: Listener) =>
+        this.contentsListeners.set(event, listener),
+    };
+    once(event: string, listener: Listener) {
+      this.onceListeners.set(event, listener);
+    }
+    maximize() {
+      this.maximized = true;
+    }
+    show() {
+      this.shown = true;
+    }
+    isMaximized() {
+      return this.maximized;
+    }
+    isFullScreen() {
+      return this.fullScreen;
+    }
+    setFullScreen(on: boolean) {
+      this.fullScreen = on;
+    }
+    getNormalBounds() {
+      return { x: 10, y: 20, width: 1000, height: 700 };
+    }
     constructor(options: unknown) {
       this.options = options;
       windows.push(this);
@@ -116,6 +146,11 @@ function fakeElectron(
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
     nativeTheme,
+    screen: {
+      getAllDisplays: () => [
+        { workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
+      ],
+    },
     Menu: {
       buildFromTemplate: (template: unknown[]) => {
         const menu = {
@@ -568,7 +603,7 @@ describe("the project of the app", () => {
     };
     assert.deepEqual(
       bar.template.map((item) => item.label),
-      [undefined, "File", "Edit", undefined],
+      [undefined, "File", "Edit", "View", undefined],
     );
     // Settings… of the menu of the app opens the settings in the window in front.
     const settingsItem = bar.template[0]?.submenu?.find(
@@ -812,5 +847,76 @@ describe("the language of the app", () => {
       ...([{}, { theme: "dark" }] as never[]),
     );
     assert.equal(bars().length, 2);
+  });
+});
+
+describe("the window of the app", () => {
+  type Window = ReturnType<typeof fakeElectron>["windows"][number];
+  const open = async (file?: string) => {
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      file ? { ...paths, window: file } : paths,
+      "win32",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0] as Window;
+    return { fake, window };
+  };
+
+  it("opens maximized the first time, once its page is drawn", async () => {
+    const { window } = await open();
+    assert.equal((window.options as { show: boolean }).show, false);
+    assert.equal(window.shown, false);
+    (window.onceListeners.get("ready-to-show") as () => void)();
+    assert.deepEqual([window.maximized, window.shown], [true, true]);
+  });
+
+  it("opens as it was left, and keeps its place when it closes", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-place-"));
+    const file = path.join(folder, "window.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        bounds: { x: 50, y: 60, width: 1100, height: 700 },
+        maximized: false,
+      }),
+    );
+    const { window } = await open(file);
+    assert.deepEqual(
+      (window.options as { x: number; y: number; width: number }).x,
+      50,
+    );
+    assert.equal((window.options as { width: number }).width, 1100);
+    (window.onceListeners.get("ready-to-show") as () => void)();
+    assert.deepEqual([window.maximized, window.shown], [false, true]);
+    // In full screen when it closes: maximized, in the size it had before.
+    window.fullScreen = true;
+    (window.listeners.get("close") as (event: object) => void)({
+      preventDefault: () => {},
+    });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+      bounds: { x: 10, y: 20, width: 1000, height: 700 },
+      maximized: true,
+    });
+  });
+
+  it("switches full screen with F11, and leaves every other key to the page", async () => {
+    const { window } = await open();
+    const input = window.contentsListeners.get("before-input-event") as (
+      event: { preventDefault(): void },
+      input: { type: string; key: string },
+    ) => void;
+    let prevented = 0;
+    const event = { preventDefault: () => (prevented += 1) };
+    input(event, { type: "keyDown", key: "F11" });
+    assert.equal(window.fullScreen, true);
+    input(event, { type: "keyUp", key: "F11" });
+    input(event, { type: "keyDown", key: "F10" });
+    input(event, { type: "keyDown", key: "F11" });
+    assert.deepEqual([window.fullScreen, prevented], [false, 2]);
   });
 });

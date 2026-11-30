@@ -247,7 +247,7 @@ describe("the main process in German", () => {
     );
     assert.deepEqual(
       bar.map((item) => item.label),
-      [undefined, "Ablage", "Bearbeiten", undefined],
+      [undefined, "Ablage", "Bearbeiten", "Darstellung", undefined],
     );
     const project = new Project(
       new History(welcomeDocument()),

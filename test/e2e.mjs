@@ -125,6 +125,20 @@ async function steps(page, app) {
     /^-?\d+\.\d$/.test(readout),
     `The status bar shows the pointer at x "${readout}".`,
   );
+  // The middle button pans the canvas with every tool: after a drag of 100 pixels to
+  // the right, the same point of the screen shows a point of the artboard further left.
+  const pointerX = async () => Number(await page.textContent("#cursor-x"));
+  const unpanned = await pointerX();
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(x + 100, y, { steps: 4 });
+  await page.mouse.up({ button: "middle" });
+  await page.mouse.move(x, y + 1);
+  await page.mouse.move(x, y);
+  const panned = await pointerX();
+  expect(
+    panned < unpanned - 1,
+    `The middle button didn't pan: the pointer was at x ${unpanned} mm, and at ${panned} mm after.`,
+  );
   await page.click("#toggle-snap");
   expect(
     (await page.getAttribute("#toggle-snap", "aria-pressed")) === "false",

@@ -31,6 +31,13 @@ import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import { readSettings, writeSettings } from "./settings.ts";
+import {
+  MIN_HEIGHT,
+  MIN_WIDTH,
+  type Placement,
+  readPlacement,
+  writePlacement,
+} from "./window-state.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
 export type ElectronApi = Pick<
@@ -45,6 +52,7 @@ export type ElectronApi = Pick<
   | "Menu"
   | "dialog"
   | "nativeTheme"
+  | "screen"
 > & {
   autoUpdater: { checkForUpdatesAndNotify(): Promise<unknown> };
 };
@@ -56,6 +64,8 @@ export interface AppPaths {
   preload: string;
   /** The file of the settings in the user's data; without it, they stay in memory. */
   settings?: string;
+  /** The file of the place of the window, for its next start; without it, it isn't kept. */
+  window?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -189,6 +199,11 @@ export function menuBar(
         { role: "selectAll" },
       ],
     },
+    // Full screen, with its shortcut of macOS, Ctrl+Cmd+F.
+    {
+      label: text("file.view"),
+      submenu: [{ role: "togglefullscreen" }],
+    },
     { role: "windowMenu" },
   ];
 }
@@ -267,6 +282,7 @@ export function startApp(
     Menu,
     dialog,
     nativeTheme,
+    screen,
   } = electron;
   /** The project of the window, once the app is ready. */
   let project: Project | undefined;
@@ -280,11 +296,20 @@ export function startApp(
   ]);
 
   const openWindow = (): void => {
+    // Maximized the first time, and afterwards as the user left the window.
+    const placed: Placement = paths.window
+      ? readPlacement(
+          paths.window,
+          screen.getAllDisplays().map((display) => display.workArea),
+        )
+      : { maximized: true };
     const window = new BrowserWindow({
-      width: 1280,
-      height: 800,
-      minWidth: 900,
-      minHeight: 560,
+      width: placed.bounds?.width ?? 1280,
+      height: placed.bounds?.height ?? 800,
+      ...(placed.bounds ? { x: placed.bounds.x, y: placed.bounds.y } : {}),
+      minWidth: MIN_WIDTH,
+      minHeight: MIN_HEIGHT,
+      show: false,
       ...windowChrome(platform),
       webPreferences: {
         preload: paths.preload,
@@ -294,9 +319,30 @@ export function startApp(
         webSecurity: true,
       },
     });
+    // It shows once its page is drawn, maximized or in its place, without a flash.
+    window.once("ready-to-show", () => {
+      if (placed.maximized) {
+        window.maximize();
+      }
+      window.show();
+    });
+    // F11 switches full screen on and off, on Windows and Linux as on macOS its menu.
+    window.webContents.on("before-input-event", (event, input) => {
+      if (input.type === "keyDown" && input.key === "F11") {
+        event.preventDefault();
+        window.setFullScreen(!window.isFullScreen());
+      }
+    });
     // A window with changes that aren't saved asks first, and closes once they are safe.
     let leaving = false;
     window.on("close", (event) => {
+      // Its place, for the next start: full screen counts as maximized.
+      if (paths.window) {
+        writePlacement(paths.window, {
+          bounds: window.getNormalBounds(),
+          maximized: window.isMaximized() || window.isFullScreen(),
+        });
+      }
       if (leaving || !project?.dirty) {
         return;
       }

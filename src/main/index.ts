@@ -13,6 +13,7 @@ import {
   nativeTheme,
   net,
   protocol,
+  screen,
   session,
   systemPreferences,
 } from "electron";
@@ -72,6 +73,7 @@ startApp(
     Menu,
     nativeTheme,
     net,
+    screen,
     protocol,
     session,
     systemPreferences,
@@ -81,6 +83,7 @@ startApp(
     renderer: path.join(here, "..", "renderer"),
     preload: path.join(here, "..", "preload", "index.cjs"),
     settings: path.join(app.getPath("userData"), "settings.json"),
+    window: path.join(app.getPath("userData"), "window.json"),
   },
   undefined,
   undefined,

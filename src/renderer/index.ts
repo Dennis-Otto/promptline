@@ -608,7 +608,21 @@ const snappedIn = (event: PointerEvent, shown: View) => {
   const step = snapStep();
   return step ? snapToGrid(point, step) : point;
 };
+// The middle button pans with every tool, as in the programs of drawing and of CAD;
+// the cursor grabs while it does.
+canvas.addEventListener("mousedown", (event) => {
+  if (event.button === 1) {
+    // Without it, Windows shows its autoscroll instead.
+    event.preventDefault();
+  }
+});
 canvas.addEventListener("pointerdown", (event) => {
+  if (view && event.button === 1) {
+    gesture = { kind: "pan", x: event.clientX, y: event.clientY };
+    canvas.dataset.panning = "true";
+    canvas.setPointerCapture(event.pointerId);
+    return;
+  }
   if (!(view && current) || event.button !== 0) {
     return;
   }
@@ -695,6 +709,7 @@ canvas.addEventListener("pointermove", (event) => {
 const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
+  delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
   }

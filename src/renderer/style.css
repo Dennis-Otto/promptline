@@ -473,7 +473,8 @@ body.thinking .composer button {
   cursor: grab;
 }
 
-#canvas[data-active-tool="hand"]:active {
+#canvas[data-active-tool="hand"]:active,
+#canvas[data-panning] {
   cursor: grabbing;
 }
 
