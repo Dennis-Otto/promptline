@@ -1,0 +1,146 @@
+/**
+ * The MCP server of Promptline: the tools of tools.ts over Streamable HTTP, on this
+ * machine only, for a client with a token of its own, whose name the history keeps
+ * with each of its steps. Each request gets a server of its own, without sessions.
+ */
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { History } from "../../shared/document/history.ts";
+import { type Document, DocumentError } from "../../shared/document/model.ts";
+import { TOOLS, type Workspace } from "./tools.ts";
+
+export const PATH = "/mcp";
+
+export interface McpOptions {
+  readonly history: History;
+  /** The name of the client of each token that may call the tools. */
+  readonly clients: ReadonlyMap<string, string>;
+  /** Called after each step of an agent, so that the window draws it. */
+  readonly changed: (document: Document) => void;
+  /** The port; 0 takes a free one. */
+  readonly port?: number;
+}
+
+export interface RunningMcp {
+  /** The address that a client connects to, such as http://127.0.0.1:47321/mcp. */
+  readonly url: string;
+  close(): Promise<void>;
+}
+
+/** A server of MCP with the tools of Promptline, for one client. */
+export function mcpServer(workspace: Workspace): McpServer {
+  const server = new McpServer({ name: "promptline", version: "0.1.0" });
+  for (const tool of TOOLS) {
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.input,
+        annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
+      },
+      async (args: Record<string, unknown>) => {
+        try {
+          const result = tool.run(workspace, args as never);
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(result) }],
+          };
+        } catch (error) {
+          // A change that the document refuses says why, so that the agent corrects its call.
+          if (error instanceof DocumentError) {
+            return {
+              isError: true,
+              content: [{ type: "text" as const, text: error.message }],
+            };
+          }
+          throw error;
+        }
+      },
+    );
+  }
+  return server;
+}
+
+function answer(
+  response: ServerResponse,
+  status: number,
+  message: string,
+): void {
+  response
+    .writeHead(status, { "content-type": "application/json" })
+    .end(JSON.stringify({ error: message }));
+}
+
+async function body(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(chunk as Buffer);
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text ? JSON.parse(text) : undefined;
+}
+
+/** Starts the server on 127.0.0.1, and resolves once it listens. */
+export function startMcp(options: McpOptions): Promise<RunningMcp> {
+  const http = createServer(async (request, response) => {
+    const url = new URL(String(request.url), "http://127.0.0.1");
+    if (url.pathname !== PATH) {
+      return answer(response, 404, `Promptline serves MCP at ${PATH} only.`);
+    }
+    const token = /^Bearer (.+)$/.exec(
+      request.headers.authorization ?? "",
+    )?.[1];
+    const client = token === undefined ? undefined : options.clients.get(token);
+    if (client === undefined) {
+      return answer(
+        response,
+        401,
+        "This client has no token of Promptline, which the app gives each client that it allows.",
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = request.method === "POST" ? await body(request) : undefined;
+    } catch {
+      return answer(response, 400, "The body of the request is no JSON.");
+    }
+    const { port } = http.address() as AddressInfo;
+    const server = mcpServer({
+      history: options.history,
+      client,
+      changed: options.changed,
+    });
+    const transport = new StreamableHTTPServerTransport({
+      enableJsonResponse: true,
+      // Only a page or a program that names this machine, never another host that
+      // points here (DNS rebinding).
+      enableDnsRebindingProtection: true,
+      allowedHosts: [`127.0.0.1:${port}`, `localhost:${port}`],
+    });
+    response.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(request, response, parsed);
+  });
+  return new Promise((resolve) => {
+    http.listen(options.port ?? 0, "127.0.0.1", () => {
+      const { port } = http.address() as AddressInfo;
+      resolve({
+        url: `http://127.0.0.1:${port}${PATH}`,
+        close: () =>
+          new Promise<void>((done) => {
+            http.closeAllConnections();
+            http.close(() => done());
+          }),
+      });
+    });
+  });
+}

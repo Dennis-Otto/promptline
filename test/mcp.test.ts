@@ -1,0 +1,332 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
+import {
+  newId,
+  type summary,
+  TOOLS,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  type Document,
+  DocumentError,
+  type Rect,
+} from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+function workspace(document: Document = welcomeDocument()) {
+  const changes: Document[] = [];
+  const space: Workspace = {
+    history: new History(document),
+    client: "Test agent",
+    changed: (changed) => changes.push(changed),
+  };
+  const call = (name: string, args: Record<string, unknown> = {}) => {
+    const tool = TOOLS.find((each) => each.name === name);
+    assert.ok(tool, name);
+    return tool.run(space, args as never) as Record<string, unknown>;
+  };
+  return { space, changes, call };
+}
+
+describe("the tools", () => {
+  it("read the document, the top layer first, with every object on request", () => {
+    const { call } = workspace();
+    const short = call("get_document") as ReturnType<typeof summary>;
+    assert.deepEqual(
+      short.layers.map((layer) => layer.id),
+      ["engrave", "layer-1"],
+    );
+    assert.deepEqual(short.layers[1]?.objects, [
+      { id: "frame", kind: "rect", name: "Frame" },
+    ]);
+    assert.ok("objects" in call("get_document", { detail: true }));
+  });
+
+  it("add a rectangle, an ellipse and a path to the top open layer, as steps of the agent", () => {
+    const { space, changes, call } = workspace();
+    assert.deepEqual(
+      call("add_shape", {
+        kind: "rect",
+        x: 10,
+        y: 20,
+        width: 30,
+        height: 40,
+        fill: "#ff0000",
+      }),
+      {
+        id: "rect-1",
+        layer: "engrave",
+      },
+    );
+    const rect = space.history.document.objects["rect-1"] as Rect;
+    assert.deepEqual(rect.transform, [1, 0, 0, 1, 10, 20]);
+    assert.deepEqual(rect.style, {
+      fill: "#ff0000",
+      stroke: "#000000",
+      strokeWidth: 0.1,
+    });
+    call("add_shape", {
+      kind: "ellipse",
+      x: 5,
+      y: 5,
+      radiusX: 2,
+      radiusY: 3,
+      stroke: null,
+      layer: "layer-1",
+      name: "Dot",
+    });
+    assert.equal(space.history.document.objects["ellipse-1"]?.name, "Dot");
+    assert.deepEqual(space.history.document.layers[0]?.objects, [
+      "frame",
+      "ellipse-1",
+    ]);
+    call("add_shape", {
+      kind: "path",
+      x: 0,
+      y: 0,
+      d: "M 0 0 L 5 5",
+      strokeWidth: 0.3,
+    });
+    assert.equal(changes.length, 3);
+    assert.deepEqual(space.history.steps.at(-1)?.author, {
+      kind: "agent",
+      client: "Test agent",
+    });
+  });
+
+  it("say what a shape lacks, and refuse to add to a locked document", () => {
+    const { call } = workspace();
+    assert.throws(
+      () => call("add_shape", { kind: "rect", x: 0, y: 0, width: 3 }),
+      /A rect needs width and height/,
+    );
+    assert.throws(
+      () => call("add_shape", { kind: "ellipse", x: 0, y: 0, radiusX: 3 }),
+      /needs radiusX and radiusY/,
+    );
+    assert.throws(
+      () => call("add_shape", { kind: "path", x: 0, y: 0 }),
+      /needs its path data d/,
+    );
+    const locked = workspace(createDocument());
+    locked.call("update_layer", { id: "layer-1", locked: true });
+    assert.throws(
+      () =>
+        locked.call("add_shape", {
+          kind: "rect",
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+        }),
+      /Every layer is locked/,
+    );
+    assert.throws(
+      () =>
+        locked.call("add_shape", {
+          kind: "rect",
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          layer: "nope",
+        }),
+      /no layer nope/,
+    );
+  });
+
+  it("change an object's position, size, style and process, keeping what a call leaves out", () => {
+    const { space, call } = workspace();
+    assert.deepEqual(
+      call("update_object", {
+        id: "frame",
+        x: 5,
+        width: 100,
+        stroke: "#00ff00",
+        process: "score",
+      }),
+      {
+        id: "frame",
+        changed: ["width", "process", "transform", "style"],
+      },
+    );
+    const frame = space.history.document.objects.frame as Rect;
+    assert.deepEqual(frame.transform, [1, 0, 0, 1, 5, 20]);
+    assert.deepEqual(frame.style, {
+      fill: null,
+      stroke: "#00ff00",
+      strokeWidth: 0.1,
+    });
+    call("update_object", {
+      id: "frame",
+      y: 7,
+      fill: "#123456",
+      strokeWidth: 1,
+    });
+    assert.deepEqual(
+      (space.history.document.objects.frame as Rect).transform,
+      [1, 0, 0, 1, 5, 7],
+    );
+    call("update_object", { id: "frame", name: "Edge" });
+    assert.equal(space.history.document.objects.frame?.name, "Edge");
+    assert.throws(
+      () => call("update_object", { id: "nope", x: 1 }),
+      /no object nope/,
+    );
+  });
+
+  it("remove objects, add and change layers, set the artboard, and undo and redo", () => {
+    const { space, changes, call } = workspace();
+    call("remove_objects", { ids: ["star", "circle"] });
+    assert.deepEqual(space.history.document.layers[1]?.objects, ["title"]);
+    assert.deepEqual(call("add_layer", { name: "Score", process: "score" }), {
+      id: "layer-2",
+    });
+    call("update_layer", { id: "layer-2", visible: false });
+    assert.equal(space.history.document.layers[2]?.visible, false);
+    call("set_artboard", { width: 400, height: 300 });
+    assert.deepEqual(call("undo"), { undone: "Set the artboard" });
+    assert.deepEqual(space.history.document.artboard, {
+      width: 300,
+      height: 200,
+    });
+    assert.deepEqual(call("redo"), { redone: "Set the artboard" });
+    assert.equal(changes.length, 6);
+    const fresh = workspace(createDocument());
+    assert.deepEqual(fresh.call("undo"), { undone: null });
+    assert.deepEqual(fresh.call("redo"), { redone: null });
+  });
+
+  it("make ids that neither an object nor a layer has", () => {
+    let document = createDocument();
+    assert.equal(newId(document, "layer"), "layer-2");
+    document = { ...document, objects: { "rect-1": {} as never } };
+    assert.equal(newId(document, "rect"), "rect-2");
+  });
+});
+
+describe("the MCP server", () => {
+  let running: RunningMcp;
+  const history = new History(welcomeDocument());
+  const changes: Document[] = [];
+
+  before(async () => {
+    running = await startMcp({
+      history,
+      clients: new Map([["secret", "Claude Code"]]),
+      changed: (document) => changes.push(document),
+    });
+  });
+  after(() => running.close());
+
+  async function connect(token: string) {
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(running.url), {
+        requestInit: { headers: { authorization: `Bearer ${token}` } },
+      }),
+    );
+    return client;
+  }
+
+  it("lists the tools on this machine, and lets a client with its token change the document", async () => {
+    assert.match(running.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    const client = await connect("secret");
+    const { tools } = await client.listTools();
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      TOOLS.map((tool) => tool.name),
+    );
+    assert.equal(tools[0]?.annotations?.readOnlyHint, true);
+    const added = await client.callTool({
+      name: "add_shape",
+      arguments: { kind: "rect", x: 1, y: 2, width: 3, height: 4 },
+    });
+    assert.deepEqual(
+      JSON.parse((added.content as { text: string }[])[0]?.text ?? ""),
+      { id: "rect-1", layer: "engrave" },
+    );
+    assert.deepEqual(history.steps.at(-1)?.author, {
+      kind: "agent",
+      client: "Claude Code",
+    });
+    assert.equal(changes.length, 1);
+    const refused = await client.callTool({
+      name: "update_object",
+      arguments: { id: "nope", x: 1 },
+    });
+    assert.equal(refused.isError, true);
+    assert.match(
+      (refused.content as { text: string }[])[0]?.text ?? "",
+      /no object nope/,
+    );
+    await client.close();
+  });
+
+  it("refuses a client without its token, another path and a body that is no JSON", async () => {
+    await assert.rejects(connect("wrong"), /401|token/);
+    const base = running.url.replace(/\/mcp$/, "");
+    assert.equal((await fetch(`${base}/other`)).status, 404);
+    const unauthorized = await fetch(running.url, { method: "POST" });
+    assert.equal(unauthorized.status, 401);
+    const broken = await fetch(running.url, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer secret",
+        "content-type": "application/json",
+      },
+      body: "{",
+    });
+    assert.equal(broken.status, 400);
+    const empty = await fetch(running.url, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer secret",
+        accept: "application/json, text/event-stream",
+      },
+    });
+    // Without a body, and so without its type, the transport takes nothing.
+    assert.equal(empty.status, 415);
+    // A GET opens the stream of events of the transport, which this test closes again.
+    const stop = new AbortController();
+    const get = await fetch(running.url, {
+      headers: { authorization: "Bearer secret", accept: "text/event-stream" },
+      signal: stop.signal,
+    });
+    assert.ok(get.status < 500);
+    stop.abort();
+  });
+
+  it("passes on an error that is no refusal of the document", async () => {
+    const failing = await startMcp({
+      history: {
+        get document(): Document {
+          throw new Error("broken");
+        },
+      } as unknown as History,
+      clients: new Map([["t", "x"]]),
+      changed: () => {},
+      port: 0,
+    });
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(failing.url), {
+        requestInit: { headers: { authorization: "Bearer t" } },
+      }),
+    );
+    const result = await client
+      .callTool({ name: "get_document", arguments: {} })
+      .catch((error: unknown) => error);
+    assert.ok(
+      result instanceof Error || (result as { isError?: boolean }).isError,
+    );
+    assert.ok(!(result instanceof DocumentError));
+    await client.close();
+    await failing.close();
+  });
+});

@@ -232,6 +232,7 @@ describe("mount", () => {
   const api = (document: Document) => ({
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
+    onDocumentChanged: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

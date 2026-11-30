@@ -64,3 +64,8 @@ allow-dependencies-licenses:
   # own code in them: truncate-utf8-bytes (WTFPL), below sanitize-filename, which names
   # the files that it writes.
   - pkg:npm/truncate-utf8-bytes
+  # The types of JSON Schema below the MCP SDK, whose license the review reads as
+  # "BSD-2-Clause AND JSON" since its file names the copyright of the documentation of
+  # JSON Schema; its LICENSE.md is BSD-2-Clause alone, without the clause of the JSON
+  # license.
+  - pkg:npm/json-schema-typed

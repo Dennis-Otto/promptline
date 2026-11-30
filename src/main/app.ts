@@ -10,7 +10,9 @@
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
 import { History } from "../shared/document/history.ts";
+import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
+import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
@@ -71,12 +73,30 @@ export function accentColor(
   }
 }
 
+/** The port of the MCP server, unless PROMPTLINE_MCP_PORT names another. */
+export const MCP_PORT = 47321;
+
+/**
+ * The clients that may call the MCP server: for now one that a developer names with
+ * PROMPTLINE_MCP_TOKEN, until the app asks the user to allow each new client.
+ */
+export function mcpClients(
+  environment: NodeJS.ProcessEnv,
+): Map<string, string> {
+  const token = environment.PROMPTLINE_MCP_TOKEN;
+  return new Map(
+    token && token.length >= 16 ? [[token, "Development client"]] : [],
+  );
+}
+
 /** Starts the app: one window, with the defaults of Electron's security checklist. */
 export function startApp(
   electron: ElectronApi,
   paths: AppPaths,
   platform: NodeJS.Platform = process.platform,
   history: History = new History(welcomeDocument()),
+  mcp: (options: McpOptions) => Promise<RunningMcp> = startMcp,
+  environment: NodeJS.ProcessEnv = process.env,
 ): void {
   const {
     app,
@@ -142,6 +162,18 @@ export function startApp(
     });
     // The page draws the document as the history has it now.
     ipcMain.handle("document", () => history.document);
+    // Each window draws the document again after a step of an agent.
+    const changed = (document: Document) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("document-changed", document);
+      }
+    };
+    void mcp({
+      history,
+      clients: mcpClients(environment),
+      changed,
+      port: Number(environment.PROMPTLINE_MCP_PORT) || MCP_PORT,
+    }).then(({ url }) => console.log(`Promptline serves MCP at ${url}.`));
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,
