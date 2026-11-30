@@ -4,11 +4,10 @@
  * reuses until the canvas changes its size. A new context for every drawing leaked
  * one context of Skia each time, until the system took WebGL away from the canvas.
  *
- * Whether the system has WebGL is tried once, on a canvas of its own, so that the
- * canvas of the page is bound to WebGL only where it works; without it, CanvasKit
- * draws in software on the CPU, as on a computer without a GPU, in a virtual machine
- * or over a remote desktop. A context that the system takes away is made anew once
- * it gives it back.
+ * Where the system gives the canvas no context of WebGL, the canvas is still free,
+ * and CanvasKit draws on it in software on the CPU, as on a computer without a GPU,
+ * in a virtual machine or over a remote desktop. A context that the system takes
+ * away is made anew once it gives it back.
  */
 import type { Surface, Value } from "./kit.ts";
 
@@ -47,32 +46,23 @@ export interface Surfaces {
   lost(): void;
 }
 
-/** A context of Skia for the canvas, or null where the system gives no WebGL. */
-function webgl(kit: SurfaceKit, canvas: HTMLCanvasElement): GrContext | null {
+/** The handle of the context of WebGL of the canvas, or 0 where the system gives none. */
+function handleOf(kit: SurfaceKit, canvas: HTMLCanvasElement): number {
   try {
-    const handle = kit.GetWebGLContext(canvas);
-    return handle > 0 ? kit.MakeWebGLContext(handle) : null;
+    return kit.GetWebGLContext(canvas);
   } catch {
-    return null;
+    return 0;
   }
 }
 
-/**
- * The surfaces of the canvas of the page.
- *
- * @param probe a canvas of its own, which tries WebGL once before the canvas of the page.
- */
-export function surfaces(
-  kit: SurfaceKit,
-  probe: () => HTMLCanvasElement,
-): Surfaces {
-  let renderer: Renderer | null = null;
+export function surfaces(kit: SurfaceKit): Surfaces {
+  let renderer: Renderer = "webgl";
   let context: GrContext | null = null;
   let current: { surface: Surface; width: number; height: number } | null =
     null;
   return {
     get renderer() {
-      return renderer ?? "webgl";
+      return renderer;
     },
     surface(canvas, width, height) {
       if (current && current.width === width && current.height === height) {
@@ -82,28 +72,29 @@ export function surfaces(
       current = null;
       canvas.width = width;
       canvas.height = height;
-      if (renderer === null) {
-        const tried = webgl(kit, probe());
-        renderer = tried ? "webgl" : "software";
-        tried?.delete();
+      if (renderer === "webgl" && !context) {
+        const handle = handleOf(kit, canvas);
+        // Without a context, the canvas isn't bound to WebGL and can draw in software.
+        if (handle <= 0) {
+          renderer = "software";
+        } else {
+          context = kit.MakeWebGLContext(handle);
+        }
       }
-      let made: Surface | null = null;
-      if (renderer === "webgl") {
-        context ??= webgl(kit, canvas);
-        made =
-          context &&
-          kit.MakeOnScreenGLSurface(
-            context,
-            width,
-            height,
-            kit.ColorSpace.SRGB,
-          );
-      }
-      made ??= renderer === "software" ? kit.MakeSWCanvasSurface(canvas) : null;
+      const made =
+        renderer === "software"
+          ? kit.MakeSWCanvasSurface(canvas)
+          : context &&
+            kit.MakeOnScreenGLSurface(
+              context,
+              width,
+              height,
+              kit.ColorSpace.SRGB,
+            );
       if (!made) {
         throw new Error(
           renderer === "webgl"
-            ? "WebGL worked on a test canvas, but not on the canvas of the page."
+            ? "The system gave the canvas a context of WebGL, but CanvasKit could make no surface of it."
             : "CanvasKit could make no software surface of the canvas.",
         );
       }
