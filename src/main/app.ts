@@ -140,6 +140,51 @@ export function menuBar(
   ];
 }
 
+/**
+ * The items of a context menu that the page asks for, as a native menu: a command
+ * with its label, its shortcut, whether it is enabled or checked, or a separator. The
+ * page is no source to trust blindly, so only items of that shape pass, at most 40,
+ * and a click sends the id of the command back to it.
+ */
+export function nativeItems(
+  items: unknown,
+  send: (id: string) => void,
+): Electron.MenuItemConstructorOptions[] {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+  return items
+    .slice(0, 40)
+    .flatMap((item): Electron.MenuItemConstructorOptions[] => {
+      const raw = (item ?? {}) as Record<string, unknown>;
+      if (raw.separator === true) {
+        return [{ type: "separator" }];
+      }
+      const { id, label } = raw;
+      if (
+        typeof id !== "string" ||
+        !/^[a-z-]{1,24}$/.test(id) ||
+        typeof label !== "string"
+      ) {
+        return [];
+      }
+      return [
+        {
+          label: label.slice(0, 60),
+          enabled: raw.enabled !== false,
+          ...(typeof raw.checked === "boolean"
+            ? { type: "checkbox" as const, checked: raw.checked }
+            : {}),
+          // The page runs the shortcut itself; the menu only shows it.
+          ...(typeof raw.accelerator === "string"
+            ? { accelerator: raw.accelerator, registerAccelerator: false }
+            : {}),
+          click: () => send(id),
+        },
+      ];
+    });
+}
+
 /** How the app starts an agent: its process, and the file of its configuration of MCP. */
 export interface AgentHost {
   readonly spawn: Spawn;
@@ -330,6 +375,13 @@ export function startApp(
         x: Math.round(Number(x)) || 0,
         y: Math.round(Number(y)) || 0,
       });
+    });
+    // The context menu of the canvas, whose items the page chooses.
+    ipcMain.handle("context-menu", (event, items: unknown) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      Menu.buildFromTemplate(
+        nativeItems(items, (id) => event.sender.send("menu-command", id)),
+      ).popup(window ? { window } : {});
     });
     Menu.setApplicationMenu(
       platform === "darwin" ? Menu.buildFromTemplate(menuBar(run)) : null,

@@ -339,6 +339,8 @@ describe("mount", () => {
     project: async () => "Untitled",
     onProjectChanged: () => {},
     fileMenu: async () => {},
+    contextMenu: async () => {},
+    onMenuCommand: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

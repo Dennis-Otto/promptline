@@ -6,6 +6,7 @@
 import type { Document, Process } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
+import type { MenuCommand, MenuItem } from "./menu.ts";
 
 /** What the main process tells the page about the system. */
 export interface Appearance {
@@ -36,6 +37,10 @@ export interface AppApi {
   onProjectChanged(listener: (title: string) => void): void;
   /** Opens the menu File at the point of the window. */
   fileMenu(x: number, y: number): Promise<void>;
+  /** Shows the context menu with the items, as a native menu of the system. */
+  contextMenu(items: readonly MenuItem[]): Promise<void>;
+  /** Calls the listener with each command that the user chose in a context menu. */
+  onMenuCommand(listener: (command: MenuCommand) => void): void;
 }
 
 export type FileCommand = "new" | "open" | "save" | "save-as";

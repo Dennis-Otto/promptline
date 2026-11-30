@@ -1,0 +1,186 @@
+/**
+ * The commands of the menu Edit and of the context menu on the selection: duplicate,
+ * copy and paste, the order of the objects in their layer, and select all, each as one
+ * step of the history. As plain functions, so that the tests run them without a page.
+ */
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  type Layer,
+  newId,
+  topOpenLayer,
+} from "../../shared/document/model.ts";
+import { apply, type Operation } from "../../shared/document/operations.ts";
+import { stillThere } from "./select.ts";
+import type { Edit } from "./shapes.ts";
+
+/** How far a duplicate or a pasted copy lies from its original, in mm, so that it shows. */
+export const COPY_OFFSET = 5;
+
+/** What copy keeps of an object: the object, and the layer that held it. */
+export interface Copied {
+  readonly object: DrawObject;
+  readonly layer: Id;
+}
+
+function named(count: number, single: string): string {
+  return count === 1 ? single : `${count} objects`;
+}
+
+function moved(object: DrawObject, dx: number, dy: number): DrawObject {
+  const [a, b, c, d, e, f] = object.transform;
+  return { ...object, transform: [a, b, c, d, e + dx, f + dy] };
+}
+
+/**
+ * The step that adds copies of the objects, each on its layer where that is open and
+ * on the top open layer otherwise, moved by dx, dy, each with an id of its own; null
+ * without objects or without an open layer. It also gives the ids of the copies, which
+ * become the selection.
+ */
+function copiesEdit(
+  document: Document,
+  copied: readonly Copied[],
+  dx: number,
+  dy: number,
+  verb: string,
+): { edit: Edit; ids: Id[] } | null {
+  if (copied.length === 0 || !topOpenLayer(document)) {
+    return null;
+  }
+  let working = document;
+  const operations: Operation[] = [];
+  const ids: Id[] = [];
+  for (const { object, layer } of copied) {
+    // The layer of the original while it is open, else the top open one, which
+    // exists, since the locks don't change here.
+    const own = working.layers.find((each) => each.id === layer);
+    const target = own && !own.locked ? own : (topOpenLayer(working) as Layer);
+    const id = newId(working, object.kind);
+    const operation: Operation = {
+      type: "add-object",
+      object: { ...moved(object, dx, dy), id, name: id },
+      layer: target.id,
+      index: target.objects.length,
+    };
+    working = apply(working, operation).document;
+    operations.push(operation);
+    ids.push(id);
+  }
+  return {
+    edit: {
+      label: `${verb} ${named(copied.length, (copied[0] as Copied).object.name)}`,
+      operations,
+    },
+    ids,
+  };
+}
+
+/** What copy keeps of the selection, from the bottom up as the canvas stacks it. */
+export function copyOf(document: Document, selection: readonly Id[]): Copied[] {
+  const chosen = new Set(stillThere(document, selection));
+  return document.layers.flatMap((layer) =>
+    layer.objects
+      .filter((id) => chosen.has(id))
+      .map((id) => ({
+        object: document.objects[id] as DrawObject,
+        layer: layer.id,
+      })),
+  );
+}
+
+/** The step that duplicates the selection, a little beside it. */
+export function duplicateEdit(
+  document: Document,
+  selection: readonly Id[],
+): { edit: Edit; ids: Id[] } | null {
+  return copiesEdit(
+    document,
+    copyOf(document, selection),
+    COPY_OFFSET,
+    COPY_OFFSET,
+    "Duplicate",
+  );
+}
+
+/** The step that pastes what copy kept, a little beside where it was. */
+export function pasteEdit(
+  document: Document,
+  copied: readonly Copied[],
+): { edit: Edit; ids: Id[] } | null {
+  return copiesEdit(document, copied, COPY_OFFSET, COPY_OFFSET, "Paste");
+}
+
+export type Arrangement = "front" | "forward" | "backward" | "back";
+
+const ARRANGED: Record<Arrangement, string> = {
+  front: "Bring {} to the front",
+  forward: "Bring {} forward",
+  backward: "Send {} backward",
+  back: "Send {} to the back",
+};
+
+/** The order of a layer from the bottom up after an arrangement of its chosen objects. */
+export function arranged(
+  order: readonly Id[],
+  chosen: ReadonlySet<Id>,
+  how: Arrangement,
+): Id[] {
+  const picked = order.filter((id) => chosen.has(id));
+  const rest = order.filter((id) => !chosen.has(id));
+  if (how === "front") {
+    return [...rest, ...picked];
+  }
+  if (how === "back") {
+    return [...picked, ...rest];
+  }
+  // One step: each chosen object swaps with the next one that isn't chosen.
+  const result = [...order];
+  const up = how === "forward";
+  const indices = result.map((_, index) => index);
+  for (const index of up ? indices.reverse() : indices) {
+    const next = up ? index + 1 : index - 1;
+    const id = result[index] as Id;
+    const other = result[next];
+    if (chosen.has(id) && other !== undefined && !chosen.has(other)) {
+      result[index] = other;
+      result[next] = id;
+    }
+  }
+  return result;
+}
+
+/** The step that arranges the selection within each of its layers; null when nothing moves. */
+export function arrangeEdit(
+  document: Document,
+  selection: readonly Id[],
+  how: Arrangement,
+): Edit | null {
+  const ids = stillThere(document, selection);
+  const chosen = new Set(ids);
+  const operations: Operation[] = [];
+  for (const layer of document.layers) {
+    const order = arranged(layer.objects, chosen, how);
+    if (order.some((id, index) => id !== layer.objects[index])) {
+      order.forEach((id, index) => {
+        operations.push({ type: "move-object", id, layer: layer.id, index });
+      });
+    }
+  }
+  if (operations.length === 0) {
+    return null;
+  }
+  const first = document.objects[ids[0] as Id] as DrawObject;
+  return {
+    label: ARRANGED[how].replace("{}", named(ids.length, first.name)),
+    operations,
+  };
+}
+
+/** Every object that a click could select: on the layers that are visible and not locked. */
+export function selectAll(document: Document): Id[] {
+  return document.layers
+    .filter((layer) => layer.visible && !layer.locked)
+    .flatMap((layer) => [...layer.objects]);
+}
