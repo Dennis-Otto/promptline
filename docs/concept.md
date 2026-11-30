@@ -61,6 +61,14 @@ Selection, moving, scaling and rotating with exact values, the pen tool for path
 
 Promptline runs an **MCP server** while it is open. Claude Desktop, Cursor or Claude Code in a terminal connect to it and use the same tools as the chat inside the app. A new client asks once, and you allow it in the app; it gets a token of its own then, and every change that it makes shows in the undo history.
 
+## How it looks
+
+Professional and calm, like an editor of the Mac, and the same on Windows, macOS and Linux, as [decision 0028](decisions/0028-the-window-follows-apples-human-interface-guidelines.md) decides after Apple's Human Interface Guidelines:
+
+- The canvas fills the window. The toolbar, the tools and the sidebar float above it, of a translucent material that lets the drawing show through, and each can hide.
+- Light and dark appearances, the accent colour of the system, and its settings of contrast, transparency and motion.
+- The icons of Lucide, the same on every system, and the font of the interface of each system.
+
 ## How it is built
 
 | Part | Choice | Why |
