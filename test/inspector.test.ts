@@ -1,0 +1,200 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  fieldEdit,
+  formatMm,
+  inspect,
+  inspectorHtml,
+  parseColor,
+  parseMm,
+} from "../src/renderer/inspector.ts";
+import type { PathBounds } from "../src/renderer/tools/select.ts";
+import type { Edit } from "../src/renderer/tools/shapes.ts";
+import type { Document, Ellipse, Rect } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const bounds: PathBounds = () => [0, 0, 100, 90];
+const welcome = welcomeDocument();
+const after = (edit: Edit | string | null): Document => {
+  assert.ok(edit && typeof edit !== "string", `No step: ${edit}`);
+  return applyAll(welcome, edit.operations).document;
+};
+const values = (selection: string[]) =>
+  Object.fromEntries(
+    inspect(welcome, selection, bounds)?.fields.map((each) => [
+      each.key,
+      each.value,
+    ]) ?? [],
+  );
+
+describe("the inspector", () => {
+  it("shows the position, size, corners, colours and stroke of a rectangle", () => {
+    const inspection = inspect(welcome, ["frame"], bounds);
+    assert.equal(inspection?.title, "Frame");
+    assert.equal(inspection?.detail, "Rectangle");
+    assert.deepEqual(values(["frame"]), {
+      x: "20",
+      y: "20",
+      width: "260",
+      height: "160",
+      cornerRadius: "8",
+      fill: "",
+      stroke: "#d6336c",
+      strokeWidth: "0.1",
+    });
+  });
+
+  it("shows the size of an ellipse, a path without one, and a text without a position", () => {
+    assert.deepEqual(values(["circle"]), {
+      x: "170",
+      y: "60",
+      width: "80",
+      height: "80",
+      fill: "#f59f00",
+      stroke: "#000000",
+      strokeWidth: "0.5",
+    });
+    assert.deepEqual(Object.keys(values(["star"])), [
+      "x",
+      "y",
+      "fill",
+      "stroke",
+      "strokeWidth",
+    ]);
+    assert.deepEqual(Object.keys(values(["title"])), [
+      "fill",
+      "stroke",
+      "strokeWidth",
+    ]);
+  });
+
+  it("shows the box of several objects, and nothing without a selection", () => {
+    const inspection = inspect(welcome, ["frame", "circle", "gone"], bounds);
+    assert.equal(inspection?.title, "2 objects");
+    assert.equal(inspection?.detail, "260 × 160 mm");
+    assert.deepEqual(values(["frame", "circle"]), { x: "20", y: "20" });
+    assert.equal(inspect(welcome, ["title", "title"], bounds)?.detail, "");
+    assert.equal(inspect(welcome, ["gone"], bounds), null);
+  });
+
+  it("is HTML with each field, escaped, or a hint without a selection", () => {
+    const html = inspectorHtml(inspect(welcome, ["frame"], bounds));
+    assert.match(html, /<strong>Frame<\/strong><span>Rectangle<\/span>/);
+    assert.match(
+      html,
+      /<input name="width" value="260" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm<\/span>/,
+    );
+    assert.match(html, /<span class="swatch none"><\/span>/);
+    assert.match(html, /data-color="#d6336c"/);
+    assert.match(html, /placeholder="None"/);
+    assert.match(
+      inspectorHtml({
+        title: "<b>",
+        detail: "",
+        fields: [{ key: "fill", label: "Fill", value: '"x', kind: "color" }],
+      }),
+      /&lt;b&gt;.*value="&quot;x"/,
+    );
+    assert.match(inspectorHtml(null), /Select an object/);
+  });
+
+  it("formats lengths with two decimals at most", () => {
+    assert.equal(formatMm(12.3456), "12.35");
+    assert.equal(formatMm(-0.001), "0");
+    assert.equal(formatMm(7), "7");
+  });
+});
+
+describe("a value typed into the inspector", () => {
+  it("reads numbers with a point or a comma, and colours with or without #", () => {
+    assert.equal(parseMm(" 12,5 "), 12.5);
+    assert.equal(parseMm("-3"), -3);
+    assert.equal(parseMm(".5"), 0.5);
+    assert.equal(parseMm("12mm"), null);
+    assert.equal(parseMm(""), null);
+    assert.equal(parseColor("FF0000"), "#ff0000");
+    assert.equal(parseColor("#00ff00"), "#00ff00");
+    assert.equal(parseColor(" none "), null);
+    assert.equal(parseColor(""), null);
+    assert.equal(parseColor("red"), undefined);
+  });
+
+  it("moves the selection to an x or a y", () => {
+    const moved = after(fieldEdit(welcome, ["frame"], "x", "25", bounds));
+    assert.deepEqual(
+      (moved.objects.frame as Rect).transform,
+      [1, 0, 0, 1, 25, 20],
+    );
+    const down = after(
+      fieldEdit(welcome, ["frame", "circle"], "y", "30", bounds),
+    );
+    assert.equal((down.objects.circle as Ellipse).transform[5], 110);
+    assert.equal(fieldEdit(welcome, ["frame"], "x", "20", bounds), null);
+  });
+
+  it("sizes a rectangle from its corner and an ellipse from its left and top edges", () => {
+    const wide = after(fieldEdit(welcome, ["frame"], "width", "100", bounds));
+    assert.equal((wide.objects.frame as Rect).width, 100);
+    const tall = after(
+      fieldEdit(welcome, ["frame"], "height", "50.555", bounds),
+    );
+    assert.equal((tall.objects.frame as Rect).height, 50.56);
+    const round = after(
+      fieldEdit(welcome, ["frame"], "cornerRadius", "0", bounds),
+    );
+    assert.equal((round.objects.frame as Rect).cornerRadius, 0);
+    const ellipse = after(
+      fieldEdit(welcome, ["circle"], "width", "40", bounds),
+    );
+    const circle = ellipse.objects.circle as Ellipse;
+    assert.deepEqual(
+      [circle.radiusX, circle.transform[4], circle.transform[5]],
+      [20, 190, 100],
+    );
+    const flat = after(fieldEdit(welcome, ["circle"], "height", "20", bounds))
+      .objects.circle as Ellipse;
+    assert.deepEqual([flat.radiusY, flat.transform[5]], [10, 70]);
+  });
+
+  it("changes nothing when the value stays, or the object has no such field", () => {
+    for (const [id, key, typed] of [
+      ["frame", "width", "260"],
+      ["frame", "cornerRadius", "8"],
+      ["circle", "width", "80"],
+      ["circle", "height", "80"],
+      ["circle", "cornerRadius", "3"],
+      ["star", "width", "3"],
+      ["frame", "stroke", "#D6336C"],
+      ["frame", "fill", ""],
+      ["frame", "strokeWidth", "0.1"],
+    ] as const) {
+      assert.equal(fieldEdit(welcome, [id], key, typed, bounds), null);
+    }
+    assert.equal(fieldEdit(welcome, [], "x", "3", bounds), null);
+  });
+
+  it("sets the colours and the stroke of every selected object", () => {
+    const red = after(
+      fieldEdit(welcome, ["frame", "circle"], "fill", "ff0000", bounds),
+    );
+    assert.equal(red.objects.frame?.style.fill, "#ff0000");
+    assert.equal(red.objects.circle?.style.fill, "#ff0000");
+    assert.equal(red.objects.circle?.style.stroke, "#000000");
+    const none = after(fieldEdit(welcome, ["circle"], "stroke", "", bounds));
+    assert.equal(none.objects.circle?.style.stroke, null);
+    const wide = fieldEdit(welcome, ["circle"], "strokeWidth", "0,75", bounds);
+    assert.equal((wide as Edit).label, "Change the stroke width");
+    assert.equal(after(wide).objects.circle?.style.strokeWidth, 0.75);
+  });
+
+  it("says what a field takes when the value doesn't fit", () => {
+    const refused = (key: Parameters<typeof fieldEdit>[2], typed: string) =>
+      fieldEdit(welcome, ["frame"], key, typed, bounds);
+    assert.match(String(refused("fill", "red")), /#rrggbb/);
+    assert.match(String(refused("x", "left")), /number of mm/);
+    assert.match(String(refused("strokeWidth", "-1")), /0 mm wide/);
+    assert.match(String(refused("cornerRadius", "-1")), /0 mm round/);
+    assert.match(String(refused("width", "0")), /more than 0 mm/);
+  });
+});

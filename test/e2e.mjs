@@ -148,4 +148,17 @@ export default async function test(page) {
     String(before + 1),
     { timeout: 5_000 },
   );
+
+  // The inspector shows the width of the selected rectangle, and takes a new one with
+  // a comma, as a German keyboard types it.
+  await page.mouse.click(x + 40, y + 25);
+  await page.click('[data-panel="inspector"]');
+  const width = 'input[name="width"]';
+  await page.fill(width, "12,5");
+  await page.press(width, "Enter");
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "12.5",
+    width,
+    { timeout: 5_000 },
+  );
 }
