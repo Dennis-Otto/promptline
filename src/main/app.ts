@@ -16,7 +16,13 @@ import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
 export type ElectronApi = Pick<
   typeof Electron,
-  "app" | "BrowserWindow" | "ipcMain" | "net" | "protocol" | "session"
+  | "app"
+  | "BrowserWindow"
+  | "ipcMain"
+  | "net"
+  | "protocol"
+  | "session"
+  | "systemPreferences"
 > & {
   autoUpdater: { checkForUpdatesAndNotify(): Promise<unknown> };
 };
@@ -28,6 +34,43 @@ export interface AppPaths {
   preload: string;
 }
 
+/** The height of the title bar that the page draws, in pixels. */
+export const TITLE_BAR = 52;
+
+/**
+ * The window draws its own title bar, as the toolbar of the guidelines: on macOS the
+ * traffic lights sit in it, elsewhere the buttons of the window lie over its right end.
+ */
+export function windowChrome(
+  platform: NodeJS.Platform,
+): Electron.BrowserWindowConstructorOptions {
+  return platform === "darwin"
+    ? { titleBarStyle: "hidden", trafficLightPosition: { x: 18, y: 18 } }
+    : {
+        titleBarStyle: "hidden",
+        titleBarOverlay: {
+          color: "#00000000",
+          symbolColor: "#808080",
+          height: TITLE_BAR,
+        },
+      };
+}
+
+/** The accent colour of the system as #rrggbb, where the system has one. */
+export function accentColor(
+  preferences: Pick<typeof Electron.systemPreferences, "getAccentColor">,
+): string | null {
+  try {
+    const color = preferences.getAccentColor();
+    return /^[0-9a-f]{6}/i.test(color)
+      ? `#${color.slice(0, 6).toLowerCase()}`
+      : null;
+  } catch {
+    // Linux has no accent colour that Electron reads.
+    return null;
+  }
+}
+
 /** Starts the app: one window, with the defaults of Electron's security checklist. */
 export function startApp(
   electron: ElectronApi,
@@ -35,7 +78,15 @@ export function startApp(
   platform: NodeJS.Platform = process.platform,
   history: History = new History(welcomeDocument()),
 ): void {
-  const { app, BrowserWindow, ipcMain, net, protocol, session } = electron;
+  const {
+    app,
+    BrowserWindow,
+    ipcMain,
+    net,
+    protocol,
+    session,
+    systemPreferences,
+  } = electron;
 
   app.enableSandbox();
   protocol.registerSchemesAsPrivileged([
@@ -47,8 +98,11 @@ export function startApp(
 
   const openWindow = (): void => {
     const window = new BrowserWindow({
-      width: 1024,
-      height: 768,
+      width: 1280,
+      height: 800,
+      minWidth: 900,
+      minHeight: 560,
+      ...windowChrome(platform),
       webPreferences: {
         preload: paths.preload,
         contextIsolation: true,
@@ -88,6 +142,10 @@ export function startApp(
     });
     // The page draws the document as the history has it now.
     ipcMain.handle("document", () => history.document);
+    ipcMain.handle("appearance", () => ({
+      accent: accentColor(systemPreferences),
+      platform,
+    }));
     openWindow();
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

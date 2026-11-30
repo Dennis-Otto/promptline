@@ -17,18 +17,40 @@ export const MARGIN = 32;
 export const MIN_SCALE = 0.05;
 export const MAX_SCALE = 400;
 
-/** The view that shows the whole artboard in the middle of a canvas of width × height pixels. */
-export function fit(artboard: Artboard, width: number, height: number): View {
+/** The parts of the canvas, in pixels from each edge, that the controls cover. */
+export interface Insets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/**
+ * The view that shows the whole artboard in the middle of the part of a canvas of
+ * width × height pixels that the controls leave free.
+ */
+export function fit(
+  artboard: Artboard,
+  width: number,
+  height: number,
+  insets: Insets = NO_INSETS,
+): View {
+  const free = {
+    width: width - insets.left - insets.right,
+    height: height - insets.top - insets.bottom,
+  };
   const scale = clampScale(
     Math.min(
-      (width - 2 * MARGIN) / artboard.width,
-      (height - 2 * MARGIN) / artboard.height,
+      (free.width - 2 * MARGIN) / artboard.width,
+      (free.height - 2 * MARGIN) / artboard.height,
     ),
   );
   return {
     scale,
-    offsetX: (width - artboard.width * scale) / 2,
-    offsetY: (height - artboard.height * scale) / 2,
+    offsetX: insets.left + (free.width - artboard.width * scale) / 2,
+    offsetY: insets.top + (free.height - artboard.height * scale) / 2,
   };
 }
 

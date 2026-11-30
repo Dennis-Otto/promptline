@@ -1,36 +1,63 @@
+/* The look of the window, after Apple's Human Interface Guidelines
+   (docs/decisions/0028-the-window-follows-apples-human-interface-guidelines.md):
+   the canvas as the content, and controls of a translucent material above it. */
+
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  --accent: #0a84ff;
+  --font:
+    system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Ubuntu,
+    Cantarell, sans-serif;
+  --text: rgb(0 0 0 / 85%);
+  --text-secondary: rgb(0 0 0 / 55%);
+  --separator: rgb(0 0 0 / 10%);
+  --fill: rgb(120 120 128 / 12%);
+  --fill-hover: rgb(120 120 128 / 20%);
+  --material: rgb(246 246 248 / 72%);
+  --material-solid: rgb(246 246 248);
+  --border: rgb(0 0 0 / 8%);
+  --shadow: 0 8px 32px rgb(0 0 0 / 12%), 0 1px 3px rgb(0 0 0 / 8%);
+  --radius: 14px;
+  --radius-control: 8px;
+  --titlebar: 52px;
+  --gap: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: rgb(255 255 255 / 88%);
+    --text-secondary: rgb(255 255 255 / 55%);
+    --separator: rgb(255 255 255 / 10%);
+    --fill: rgb(120 120 128 / 24%);
+    --fill-hover: rgb(120 120 128 / 36%);
+    --material: rgb(40 40 44 / 70%);
+    --material-solid: rgb(40 40 44);
+    --border: rgb(255 255 255 / 10%);
+    --shadow: 0 8px 32px rgb(0 0 0 / 40%), 0 1px 3px rgb(0 0 0 / 30%);
+  }
+}
+
+* {
+  box-sizing: border-box;
 }
 
 html,
 body {
   height: 100%;
   margin: 0;
-}
-
-body {
-  display: grid;
-  grid-template-columns: 1fr 360px;
-}
-
-#workspace {
-  position: relative;
-  min-width: 0;
+  overflow: hidden;
+  font: 13px / 1.4 var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
 }
 
 #canvas {
-  position: absolute;
+  position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
-}
-
-#chat {
-  border-left: 1px solid #c9ccd3;
-  padding: 0 16px;
-  overflow: auto;
 }
 
 /* A failure as the page starts, above the canvas that couldn't start. */
@@ -49,4 +76,274 @@ body {
     13px / 1.4 system-ui,
     sans-serif;
   box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+
+/* The translucent material of the controls, which blurs the drawing beneath them. */
+.glass {
+  background: var(--material);
+  backdrop-filter: blur(30px) saturate(180%);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--material-solid);
+    backdrop-filter: none;
+  }
+}
+
+button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+  transition: background 120ms ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+
+button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+svg.lucide {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+
+/* The title bar: the free space moves the window; the controls keep their clicks. */
+#titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--titlebar);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 calc(env(titlebar-area-x, 0px) + 140px) 0
+    calc(env(titlebar-area-x, 0px) + 84px);
+  app-region: drag;
+}
+
+#titlebar .group {
+  display: flex;
+  gap: 2px;
+  app-region: no-drag;
+}
+
+#titlebar .group:last-child {
+  justify-self: end;
+}
+
+:where(#titlebar) button {
+  width: 32px;
+  height: 28px;
+}
+
+:where(#titlebar) button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+#title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#tools {
+  position: fixed;
+  top: calc(var(--titlebar) + var(--gap));
+  left: var(--gap);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+
+:where(#tools) button {
+  width: 36px;
+  height: 36px;
+}
+
+:where(#tools) button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#sidebar {
+  position: fixed;
+  top: calc(var(--titlebar) + var(--gap));
+  right: var(--gap);
+  bottom: var(--gap);
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body.sidebar-hidden #sidebar {
+  display: none;
+}
+
+.empty svg.lucide {
+  width: 32px;
+  height: 32px;
+  color: var(--accent);
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  margin: 10px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+.segmented button {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  height: 26px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.segmented button svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.segmented button[aria-selected="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 10px 10px;
+  overflow: auto;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.empty {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 24px;
+  color: var(--text-secondary);
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.composer {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.composer input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.composer button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layer {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.layer:hover {
+  background: var(--fill);
+}
+
+.layer.hidden .name {
+  color: var(--text-secondary);
+}
+
+.process {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--fill);
+}
+
+.process-cut {
+  color: #d6336c;
+}
+
+.process-score {
+  color: #e8590c;
+}
+
+.process-engrave-vector,
+.process-engrave-raster {
+  color: #1c7ed6;
+}
+
+.process-print-and-cut {
+  color: #2f9e44;
+}
+
+.count {
+  min-width: 18px;
+  text-align: right;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
 }

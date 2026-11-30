@@ -7,4 +7,6 @@ const { contextBridge, ipcRenderer } =
 contextBridge.exposeInMainWorld("app", {
     // The document as the main process has it, which the page draws.
     document: (): Promise<unknown> => ipcRenderer.invoke("document"),
+    // The accent colour of the system and its name, for the look of the window.
+    appearance: (): Promise<unknown> => ipcRenderer.invoke("appearance"),
 });

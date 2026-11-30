@@ -2,7 +2,15 @@
 // the unit tests cover startApp with fakes of Electron.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, net, protocol, session } from "electron";
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  net,
+  protocol,
+  session,
+  systemPreferences,
+} from "electron";
 import updater from "electron-updater";
 import { startApp } from "./app.ts";
 
@@ -15,6 +23,7 @@ startApp(
     net,
     protocol,
     session,
+    systemPreferences,
     autoUpdater: updater.autoUpdater,
   },
   {
