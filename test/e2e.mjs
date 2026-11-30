@@ -174,6 +174,51 @@ async function steps(page, app) {
         .join() === "Engrave,Cut",
   );
 
+  // The tree below each layer lists its objects; Ctrl+G groups the selection into a
+  // folder, a double click renames it, Shift+Ctrl+G takes it apart, and undo takes
+  // the three steps back.
+  const nodes = await page.$$eval(
+    "#layers .node[data-object]",
+    (all) => all.length,
+  );
+  expect(nodes === 4, `The tree lists ${nodes} objects, not 4.`);
+  const ctrl =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+      ? "Meta"
+      : "Control";
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${ctrl}+a`);
+  await page.keyboard.press(`${ctrl}+g`);
+  await page.waitForSelector("#layers .node.group");
+  const members = await page.textContent("#layers .node.group .count");
+  expect(members === "4", `The group holds ${members} objects, not 4.`);
+  await page.dblclick("#layers .node.group .name");
+  await page.fill("#layers .node input.rename", "Parts");
+  await page.press("#layers .node input.rename", "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#layers .node.group .name")?.textContent ===
+      "Parts",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${ctrl}+Shift+g`);
+  await page.waitForSelector("#layers .node.group", { state: "detached" });
+  for (let step = 0; step < 3; step += 1) {
+    await page.evaluate(() => window.app.undo());
+  }
+  await page.waitForFunction(
+    () =>
+      !document.querySelector("#layers .node.group") &&
+      document.querySelectorAll("#layers .node[data-object]").length === 4,
+    null,
+    { timeout: 5_000 },
+  );
+  // Back to nothing selected, and to the rectangle, which the steps below draw with.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("r");
+
   // The status bar shows the zoom, and where the pointer is on the artboard in mm;
   // its magnet turns snapping to the grid off, so that the drags below land exactly
   // where the mouse lets go.

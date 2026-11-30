@@ -21,6 +21,8 @@ export const MENU_COMMANDS = [
   "back",
   "flip-horizontal",
   "flip-vertical",
+  "group",
+  "ungroup",
   "union",
   "subtract",
   "intersect",
@@ -52,6 +54,8 @@ export interface MenuState {
   readonly canPaste: boolean;
   readonly gridShown: boolean;
   readonly snapping: boolean;
+  /** Whether the selection has a group, which it can take apart. */
+  readonly grouped?: boolean;
 }
 
 /**
@@ -111,6 +115,25 @@ export function contextMenu(
       SEPARATOR,
       ...(state.selected > 1
         ? [
+            {
+              id: "group",
+              label: text("menu.group"),
+              accelerator: "CmdOrCtrl+G",
+            } as const,
+          ]
+        : []),
+      ...(state.grouped
+        ? [
+            {
+              id: "ungroup",
+              label: text("menu.ungroup"),
+              accelerator: "Shift+CmdOrCtrl+G",
+            } as const,
+          ]
+        : []),
+      ...(state.selected > 1 || state.grouped ? [SEPARATOR] : []),
+      ...(state.selected > 1
+        ? [
             { id: "union", label: text("menu.union") } as const,
             { id: "subtract", label: text("menu.subtract") } as const,
             { id: "intersect", label: text("menu.intersect") } as const,
@@ -164,6 +187,8 @@ export function commandForKey(
       return event.shiftKey ? null : "duplicate";
     case "a":
       return event.shiftKey ? null : "select-all";
+    case "g":
+      return event.shiftKey ? "ungroup" : "group";
     case "]":
     case "}":
       return event.shiftKey ? "front" : "forward";

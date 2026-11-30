@@ -6,16 +6,24 @@
  * page.
  */
 import {
+  ChevronDown,
+  ChevronRight,
+  Circle,
   Eye,
   EyeOff,
+  Folder,
   GripVertical,
   type IconNode,
   Lock,
   LockOpen,
+  Spline,
+  Square,
   Trash2,
+  Type,
 } from "lucide";
 import {
   type Document,
+  type DrawObject,
   type Id,
   type Layer,
   newId,
@@ -45,10 +53,78 @@ function processOption(process: Process, chosen: Process, text: Text): string {
   return `<option value="${process}"${process === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
 }
 
-/** The rows of the panel, the top layer first, as the canvas stacks them. */
+/** What the tree of the objects shows besides the document: the selection, and the folded groups. */
+export interface TreeState {
+  readonly selection: readonly Id[];
+  readonly collapsed: ReadonlySet<Id>;
+}
+
+const KIND_ICONS: Record<DrawObject["kind"], IconNode> = {
+  rect: Square,
+  ellipse: Circle,
+  path: Spline,
+  text: Type,
+};
+
+function objectNode(object: DrawObject, state: TreeState, text: Text): string {
+  return (
+    `<li class="node" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${state.selection.includes(object.id)}">` +
+    `<span class="icon" aria-hidden="true">${iconSvg(KIND_ICONS[object.kind])}</span>` +
+    `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(object.name)}</span></li>`
+  );
+}
+
+/**
+ * The tree of the objects of a layer, the top first: each object with the icon of
+ * its kind and its name, and each group once, where its top member is, as a folder
+ * with its members below it unless it is folded.
+ */
+export function treeOf(
+  document: Document,
+  layer: Layer,
+  state: TreeState,
+  text: Text,
+): string {
+  const shown = new Set<Id>();
+  const items = [...layer.objects].reverse().flatMap((id) => {
+    const object = document.objects[id] as DrawObject;
+    const group = object.group ? document.groups?.[object.group] : undefined;
+    if (!group) {
+      return [objectNode(object, state, text)];
+    }
+    if (shown.has(group.id)) {
+      return [];
+    }
+    shown.add(group.id);
+    const members = [...layer.objects]
+      .reverse()
+      .map((each) => document.objects[each] as DrawObject)
+      .filter((each) => each.group === group.id);
+    const open = !state.collapsed.has(group.id);
+    const selected = members.every((each) => state.selection.includes(each.id));
+    const row =
+      `<li class="node group" data-group="${escapeHtml(group.id)}" aria-selected="${selected}" aria-expanded="${open}">` +
+      `<button type="button" class="caret" data-act="fold" aria-label="${escapeHtml(text(open ? "tree.fold" : "tree.unfold"))}">${iconSvg(open ? ChevronDown : ChevronRight)}</button>` +
+      `<span class="icon" aria-hidden="true">${iconSvg(Folder)}</span>` +
+      `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(group.name)}</span>` +
+      `<span class="count">${members.length}</span></li>`;
+    return open
+      ? [
+          row,
+          `<li class="members"><ul>${members.map((each) => objectNode(each, state, text)).join("")}</ul></li>`,
+        ]
+      : [row];
+  });
+  return items.length > 0
+    ? `<li class="tree-holder"><ul class="tree" data-layer="${escapeHtml(layer.id)}">${items.join("")}</ul></li>`
+    : "";
+}
+
+/** The rows of the panel, the top layer first, as the canvas stacks them, each with its tree. */
 export function layerRows(
   document: Document,
   text: Text = textOf("en"),
+  state: TreeState = { selection: [], collapsed: new Set() },
 ): string {
   const last = document.layers.length === 1;
   return [...document.layers]
@@ -75,7 +151,8 @@ export function layerRows(
         "</select>" +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
-        "</li>"
+        "</li>" +
+        treeOf(document, layer, state, text)
       );
     })
     .join("");

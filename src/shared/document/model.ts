@@ -55,6 +55,14 @@ interface Common {
   readonly style: Style;
   /** The process of the object where it differs from that of its layer. */
   readonly process: Process | null;
+  /** The group that the object belongs to, which the canvas selects as one. */
+  readonly group?: Id | null;
+}
+
+/** A group of objects, with a name of its own, which its objects name by its id. */
+export interface Group {
+  readonly id: Id;
+  readonly name: string;
 }
 
 export interface Rect extends Common {
@@ -109,6 +117,8 @@ export interface Document {
   /** The layers, from the bottom to the top. */
   readonly layers: readonly Layer[];
   readonly objects: Readonly<Record<Id, DrawObject>>;
+  /** The groups of objects; a document of an older Promptline has none. */
+  readonly groups?: Readonly<Record<Id, Group>>;
 }
 
 /** A change that the document refuses, with what an agent needs to correct it. */
@@ -150,6 +160,7 @@ export function newId(document: Document, prefix: string): Id {
   let n = 1;
   while (
     document.objects[`${prefix}-${n}`] ||
+    document.groups?.[`${prefix}-${n}`] ||
     document.layers.some((layer) => layer.id === `${prefix}-${n}`)
   ) {
     n += 1;

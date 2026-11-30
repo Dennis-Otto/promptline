@@ -72,10 +72,59 @@ export function summary(document: Document) {
       locked: layer.locked,
       objects: layer.objects.map((id) => {
         const object = document.objects[id] as DrawObject;
-        return { id, kind: object.kind, name: object.name };
+        const group = object.group
+          ? document.groups?.[object.group]
+          : undefined;
+        return {
+          id,
+          kind: object.kind,
+          name: object.name,
+          ...(group ? { group: group.name } : {}),
+        };
       }),
     })),
+    groups: Object.values(document.groups ?? {}).map((group) => ({
+      id: group.id,
+      name: group.name,
+    })),
   };
+}
+
+/**
+ * The id of an object that a call names by its id or by its name, which is an alias:
+ * a DocumentError where no object, or more than one, has it.
+ */
+export function objectId(document: Document, ref: string): string {
+  if (document.objects[ref]) {
+    return ref;
+  }
+  const named = Object.values(document.objects).filter(
+    (object) => object.name === ref,
+  );
+  if (named.length === 1) {
+    return (named[0] as DrawObject).id;
+  }
+  throw new DocumentError(
+    named.length === 0
+      ? `The document has no object with the id or the name ${ref}.`
+      : `${named.length} objects have the name ${ref}: ${named.map((object) => object.id).join(", ")}; name one by its id.`,
+  );
+}
+
+/** Refuses a name that another object or group has, as names are aliases. */
+function checkFreeName(document: Document, name: string, id: string): void {
+  const taken =
+    Object.values(document.objects).some(
+      (object) => object.id !== id && object.name === name,
+    ) ||
+    Object.values(document.groups ?? {}).some(
+      (group) => group.id !== id && group.name === name,
+    );
+  if (taken) {
+    throw new DocumentError(
+      `The name ${name} belongs to another object or group; names are aliases, one each.`,
+    );
+  }
 }
 
 /** Commits one step of the agent, tells the window, and returns the document after it. */
@@ -276,7 +325,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the path, the style (fill, stroke, gradient), the name or the process of an object. A process of null takes that of its layer.",
+      "Changes the position (x, y of its transform), the size, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A name is an alias that no other object or group has. A process of null takes that of its layer.",
     input: {
       id: z.string(),
       x: mm("The horizontal position").optional(),
@@ -298,9 +347,10 @@ export const TOOLS: readonly Tool[] = [
       workspace,
       { id, x, y, fill, stroke, strokeWidth, gradient: shade, ...rest },
     ) => {
-      const object = workspace.history.document.objects[id];
-      if (!object) {
-        throw new DocumentError(`The document has no object ${id}.`);
+      const document = workspace.history.document;
+      const object = document.objects[objectId(document, id)] as DrawObject;
+      if (rest.name !== undefined) {
+        checkFreeName(document, rest.name, object.id);
       }
       const patch: Record<string, unknown> = Object.fromEntries(
         Object.entries(rest).filter(([, value]) => value !== undefined),
@@ -334,9 +384,9 @@ export const TOOLS: readonly Tool[] = [
         };
       }
       step(workspace, `Change ${object.name}`, [
-        { type: "update-object", id, patch: patch as ObjectPatch },
+        { type: "update-object", id: object.id, patch: patch as ObjectPatch },
       ]);
-      return { id, changed: Object.keys(patch) };
+      return { id: object.id, changed: Object.keys(patch) };
     },
   }),
   tool({
@@ -344,15 +394,17 @@ export const TOOLS: readonly Tool[] = [
     title: "Remove objects",
     description:
       "Removes the objects with the ids, as one step that undo takes back.",
-    input: { ids: z.array(z.string()).min(1) },
+    input: { ids: z.array(z.string()).min(1).describe("Ids or names") },
     readOnly: false,
     run: (workspace, { ids }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
       step(
         workspace,
-        `Remove ${ids.length} object(s)`,
-        ids.map((id) => ({ type: "remove-object", id })),
+        `Remove ${found.length} object(s)`,
+        found.map((id) => ({ type: "remove-object", id })),
       );
-      return { removed: ids };
+      return { removed: found };
     },
   }),
   tool({
@@ -439,12 +491,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Moves objects onto a layer, above its other objects, in the order of the ids; the objects keep their place on the artboard and take the process of that layer unless they have their own.",
     input: {
-      ids: z.array(z.string()).min(1),
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
       layer: z.string().describe("The id of the layer to move them to"),
     },
     readOnly: false,
-    run: (workspace, { ids, layer }) => {
+    run: (workspace, { ids: refs, layer }) => {
       let document = workspace.history.document;
+      const ids = refs.map((ref) => objectId(document, ref));
       const operations: Operation[] = [];
       for (const id of ids) {
         const target = document.layers.find((each) => each.id === layer);
@@ -460,6 +513,98 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, `Move ${ids.length} object(s) to ${layer}`, operations);
       return { moved: ids, layer };
+    },
+  }),
+  tool({
+    name: "group_objects",
+    title: "Group objects",
+    description:
+      "Groups objects, named by ids or names, under a name that no other object or group has: they come together on the layer of the top one, and the canvas selects them as one. Returns the id of the group.",
+    input: {
+      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      name: z.string().min(1),
+    },
+    readOnly: false,
+    run: (workspace, { ids: refs, name }) => {
+      let document = workspace.history.document;
+      const ids = refs.map((ref) => objectId(document, ref));
+      checkFreeName(document, name, "");
+      const order = document.layers.flatMap((layer) =>
+        layer.objects.filter((id) => ids.includes(id)),
+      );
+      const top = order.at(-1) as string;
+      const layer = (
+        document.layers.find((each) =>
+          each.objects.includes(top),
+        ) as Document["layers"][number]
+      ).id;
+      const id = newId(document, "group");
+      const operations: Operation[] = [];
+      const run = (operation: Operation) => {
+        document = apply(document, operation).document;
+        operations.push(operation);
+      };
+      run({ type: "add-group", group: { id, name } });
+      for (const member of order) {
+        if (member !== top) {
+          const target = document.layers.find(
+            (each) => each.id === layer,
+          ) as Document["layers"][number];
+          run({
+            type: "move-object",
+            id: member,
+            layer,
+            index: target.objects
+              .filter((each) => each !== member)
+              .indexOf(top),
+          });
+        }
+        run({ type: "update-object", id: member, patch: { group: id } });
+      }
+      // Groups that the objects left, and that hold nothing now, go.
+      for (const group of Object.keys(document.groups as object)) {
+        if (
+          group !== id &&
+          !Object.values(document.objects).some(
+            (object) => object.group === group,
+          )
+        ) {
+          run({ type: "remove-group", id: group });
+        }
+      }
+      step(workspace, `Group ${order.length} objects as ${name}`, operations);
+      return { id, members: order };
+    },
+  }),
+  tool({
+    name: "ungroup",
+    title: "Ungroup",
+    description:
+      "Takes a group apart, named by its id or its name: its objects stay where they are.",
+    input: { group: z.string() },
+    readOnly: false,
+    run: (workspace, { group: ref }) => {
+      const document = workspace.history.document;
+      const group =
+        document.groups?.[ref] ??
+        Object.values(document.groups ?? {}).find((each) => each.name === ref);
+      if (!group) {
+        throw new DocumentError(`The document has no group ${ref}.`);
+      }
+      const members = Object.values(document.objects).filter(
+        (object) => object.group === group.id,
+      );
+      step(workspace, `Ungroup ${group.name}`, [
+        ...members.map(
+          (object): Operation => ({
+            type: "update-object",
+            id: object.id,
+            patch: { group: null },
+          }),
+        ),
+        { type: "remove-group", id: group.id },
+      ]);
+      return { ungrouped: members.map((object) => object.id) };
     },
   }),
   tool({
