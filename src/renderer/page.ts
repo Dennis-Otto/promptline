@@ -4,6 +4,7 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
+import type { AskedAlert } from "../shared/alert.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import {
@@ -61,6 +62,10 @@ export interface AppApi {
   onSettingsChanged(listener: (settings: Settings) => void): void;
   /** Calls the listener when the menu of macOS opens the settings. */
   onOpenSettings(listener: () => void): void;
+  /** Calls the listener with each alert that the main process asks the page to show. */
+  onAlert(listener: (alert: AskedAlert) => void): void;
+  /** Answers an alert with the number of the button that the user pressed. */
+  answerAlert(id: number, response: number): void;
 }
 
 export type FileCommand = "new" | "open" | "save" | "save-as";

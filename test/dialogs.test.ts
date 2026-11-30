@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
-import { electronDialogs } from "../src/main/dialogs.ts";
+import { electronDialogs, pageAlerts } from "../src/main/dialogs.ts";
 
 /** A fake of Electron's dialog, which answers as the test says and records the calls. */
 function fakeDialog(answers: {
@@ -78,7 +78,137 @@ describe("the dialogs of the project", () => {
     const { dialog, calls } = fakeDialog({});
     await electronDialogs(dialog, () => null).failed("No", "Why");
     assert.deepEqual(calls[0], [
-      { type: "error", message: "No", detail: "Why" },
+      {
+        type: "error",
+        message: "No",
+        detail: "Why",
+        buttons: ["OK"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      },
     ]);
+  });
+
+  it("ask in the page where it can, and in a message box where it can't", async () => {
+    const asked: unknown[] = [];
+    const inPage =
+      (answer: number | null) => async (_window: unknown, request: unknown) => {
+        asked.push(request);
+        return answer;
+      };
+    const { dialog, calls } = fakeDialog({ response: 2 });
+    const page = electronDialogs(dialog, () => window, undefined, inPage(1));
+    assert.equal(await page.unsaved("Box"), "discard");
+    await page.failed("No", "Why");
+    assert.equal(calls.length, 0);
+    assert.deepEqual(asked[0], {
+      kind: "warning",
+      message: "Do you want to save the changes to Box?",
+      detail: "Your changes are lost if you don't save them.",
+      buttons: ["Save", "Don't Save", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    const gone = electronDialogs(dialog, () => window, undefined, inPage(null));
+    assert.equal(await gone.unsaved("Box"), "cancel");
+    assert.equal(calls.length, 1);
+    const alone = electronDialogs(dialog, () => null, undefined, inPage(0));
+    assert.equal(await alone.unsaved("Box"), "cancel");
+    assert.equal(calls.length, 2);
+  });
+});
+
+/** A fake window with its page, and the channel of IPC that the page answers on. */
+function fakePage(state: { destroyed?: boolean; loading?: boolean } = {}) {
+  type Listener = (...args: unknown[]) => void;
+  const sent: unknown[][] = [];
+  const windowListeners = new Map<string, Listener>();
+  const pageListeners = new Map<string, Listener>();
+  const answers = new Set<Listener>();
+  const webContents = {
+    isLoading: () => state.loading ?? false,
+    send: (...args: unknown[]) => sent.push(args),
+    once: (event: string, listener: Listener) =>
+      pageListeners.set(event, listener),
+    removeListener: (event: string) => pageListeners.delete(event),
+  };
+  const page = {
+    isDestroyed: () => state.destroyed ?? false,
+    webContents,
+    once: (event: string, listener: Listener) =>
+      windowListeners.set(event, listener),
+    removeListener: (event: string) => windowListeners.delete(event),
+  } as unknown as Electron.BrowserWindow;
+  const ipc = {
+    on: (_channel: string, listener: Listener) => answers.add(listener),
+    removeListener: (_channel: string, listener: Listener) =>
+      answers.delete(listener),
+  } as unknown as Pick<Electron.IpcMain, "on" | "removeListener">;
+  const answer = (sender: unknown, ...args: unknown[]) => {
+    for (const listener of [...answers]) {
+      listener({ sender }, ...args);
+    }
+  };
+  return {
+    page,
+    webContents,
+    ipc,
+    sent,
+    answer,
+    answers,
+    windowListeners,
+    pageListeners,
+  };
+}
+
+const request = {
+  kind: "warning",
+  message: "Save?",
+  detail: "Or lose it.",
+  buttons: ["Save", "Don't Save", "Cancel"],
+  defaultId: 0,
+  cancelId: 2,
+} as const;
+
+describe("the alerts in the page", () => {
+  it("send the alert to the page, and take the answer of that page to it", async () => {
+    const fake = fakePage();
+    const alert = pageAlerts(fake.ipc);
+    const first = alert(fake.page, request);
+    assert.deepEqual(fake.sent, [["alert", { id: 1, ...request }]]);
+    // Another page, another alert, or an answer of the wrong shape changes nothing yet.
+    fake.answer({}, 1, 1);
+    fake.answer(fake.webContents, 2, 1);
+    assert.equal(fake.answers.size, 1);
+    fake.answer(fake.webContents, 1, 1);
+    assert.equal(await first, 1);
+    assert.equal(fake.answers.size, 0);
+    assert.equal(fake.windowListeners.size, 0);
+    assert.equal(fake.pageListeners.size, 0);
+    // A button that isn't there counts as Cancel.
+    for (const wrong of [7, -1, 0.5, "0"]) {
+      const next = alert(fake.page, request);
+      const [, sent] = fake.sent.at(-1) as [string, { id: number }];
+      fake.answer(fake.webContents, sent.id, wrong);
+      assert.equal(await next, 2);
+    }
+  });
+
+  it("give null where the page can't answer, so that the system asks", async () => {
+    for (const state of [{ destroyed: true }, { loading: true }]) {
+      const fake = fakePage(state);
+      assert.equal(await pageAlerts(fake.ipc)(fake.page, request), null);
+      assert.equal(fake.sent.length, 0);
+    }
+    for (const event of ["closed", "render-process-gone"]) {
+      const fake = fakePage();
+      const asked = pageAlerts(fake.ipc)(fake.page, request);
+      const listeners =
+        event === "closed" ? fake.windowListeners : fake.pageListeners;
+      listeners.get(event)?.();
+      assert.equal(await asked, null);
+      assert.equal(fake.answers.size, 0);
+    }
   });
 });

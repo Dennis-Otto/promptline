@@ -51,4 +51,10 @@ contextBridge.exposeInMainWorld("app", {
     onOpenSettings: (listener: () => void): void => {
         ipcRenderer.on("open-settings", () => listener());
     },
+    // The alerts of the main process, which the page shows and answers.
+    onAlert: (listener: (alert: unknown) => void): void => {
+        ipcRenderer.on("alert", (_event, alert) => listener(alert));
+    },
+    answerAlert: (id: number, response: number): void =>
+        ipcRenderer.send("alert-answer", id, response),
 });

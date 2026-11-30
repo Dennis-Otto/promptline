@@ -38,6 +38,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
+import { alertHtml } from "./alert.ts";
 import {
   drawDocument,
   drawPoints,
@@ -1389,4 +1390,43 @@ layerList.addEventListener("dragend", () => {
   for (const row of layerList.querySelectorAll(".dragging")) {
     row.classList.remove("dragging");
   }
+});
+
+// An alert of the main process, as a sheet of the page: a button answers it, Escape
+// answers Cancel, Enter the default button, which has the focus.
+const alertSheet = document.querySelector("#alert") as HTMLDialogElement;
+let answerShown: ((response: number) => void) | null = null;
+window.app.onAlert((alert) => {
+  // A new alert answers one still open with its Cancel.
+  answerShown?.(-1);
+  alertSheet.innerHTML = alertHtml(alert);
+  let answered = false;
+  const answer = (response: number) => {
+    if (answered) {
+      return;
+    }
+    answered = true;
+    answerShown = null;
+    if (alertSheet.open) {
+      alertSheet.close();
+    }
+    window.app.answerAlert(alert.id, response < 0 ? alert.cancelId : response);
+  };
+  answerShown = answer;
+  alertSheet.onclick = (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      "button[data-answer]",
+    );
+    if (button) {
+      answer(Number(button.dataset.answer));
+    }
+  };
+  alertSheet.oncancel = (event) => {
+    event.preventDefault();
+    answer(alert.cancelId);
+  };
+  // Chromium may close it on Escape without a cancel event: that answers Cancel too.
+  alertSheet.onclose = () => answer(alert.cancelId);
+  alertSheet.showModal();
+  alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
 });
