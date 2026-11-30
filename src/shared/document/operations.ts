@@ -1,0 +1,321 @@
+/**
+ * The operations that change a document, as
+ * docs/decisions/0006-every-change-is-an-operation.md decides: each one is a value,
+ * and applying it gives the new document and the operation that undoes it.
+ */
+import {
+  type Artboard,
+  checkArtboard,
+  checkLayer,
+  checkObject,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Id,
+  type Layer,
+  layerHolding,
+  layerOf,
+  objectOf,
+} from "./model.ts";
+
+/** What of an object an operation may change: anything but its id and its kind. */
+export type ObjectPatch = Partial<Omit<DrawObject, "id" | "kind">> &
+  Record<string, unknown>;
+/** What of a layer an operation may change: anything but its id and its objects. */
+export type LayerPatch = Partial<Omit<Layer, "id" | "objects">>;
+
+export type Operation =
+  | {
+      readonly type: "add-layer";
+      readonly layer: Layer;
+      readonly index: number;
+    }
+  | { readonly type: "remove-layer"; readonly id: Id }
+  | {
+      readonly type: "update-layer";
+      readonly id: Id;
+      readonly patch: LayerPatch;
+    }
+  | { readonly type: "move-layer"; readonly id: Id; readonly index: number }
+  | {
+      readonly type: "add-object";
+      readonly object: DrawObject;
+      readonly layer: Id;
+      readonly index: number;
+    }
+  | { readonly type: "remove-object"; readonly id: Id }
+  | {
+      readonly type: "update-object";
+      readonly id: Id;
+      readonly patch: ObjectPatch;
+    }
+  | {
+      readonly type: "move-object";
+      readonly id: Id;
+      readonly layer: Id;
+      readonly index: number;
+    }
+  | { readonly type: "set-artboard"; readonly artboard: Artboard };
+
+export interface Applied {
+  readonly document: Document;
+  /** The operation that brings the document back to what it was. */
+  readonly inverse: Operation;
+}
+
+function checkIndex(index: number, length: number, what: string): void {
+  if (!Number.isInteger(index) || index < 0 || index > length) {
+    throw new DocumentError(
+      `The index ${index} of ${what} lies outside 0 to ${length}.`,
+    );
+  }
+}
+
+function inserted<T>(items: readonly T[], index: number, item: T): T[] {
+  return [...items.slice(0, index), item, ...items.slice(index)];
+}
+
+function withLayer(document: Document, layer: Layer): Document {
+  return {
+    ...document,
+    layers: document.layers.map((each) =>
+      each.id === layer.id ? layer : each,
+    ),
+  };
+}
+
+/** The values of the keys of a patch as they are now, which undo the patch. */
+function previous(current: object, patch: object): Record<string, unknown> {
+  const values = current as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(patch).map((key) => [key, values[key]]),
+  );
+}
+
+/** Applies an operation, or throws a DocumentError and changes nothing. */
+export function apply(document: Document, operation: Operation): Applied {
+  switch (operation.type) {
+    case "add-layer": {
+      checkLayer(operation.layer);
+      if (document.layers.some((layer) => layer.id === operation.layer.id)) {
+        throw new DocumentError(
+          `The document has a layer ${operation.layer.id} already.`,
+        );
+      }
+      if (operation.layer.objects.length > 0) {
+        throw new DocumentError(
+          `The layer ${operation.layer.id} names objects; a new layer starts empty, and add-object fills it.`,
+        );
+      }
+      checkIndex(
+        operation.index,
+        document.layers.length,
+        `the layer ${operation.layer.id}`,
+      );
+      return {
+        document: {
+          ...document,
+          layers: inserted(document.layers, operation.index, operation.layer),
+        },
+        inverse: { type: "remove-layer", id: operation.layer.id },
+      };
+    }
+    case "remove-layer": {
+      const layer = layerOf(document, operation.id);
+      if (layer.objects.length > 0) {
+        throw new DocumentError(
+          `The layer ${layer.id} holds ${layer.objects.length} object(s); remove or move them first.`,
+        );
+      }
+      if (document.layers.length === 1) {
+        throw new DocumentError(
+          `The layer ${layer.id} is the last one, which a document keeps.`,
+        );
+      }
+      return {
+        document: {
+          ...document,
+          layers: document.layers.filter((each) => each !== layer),
+        },
+        inverse: {
+          type: "add-layer",
+          layer,
+          index: document.layers.indexOf(layer),
+        },
+      };
+    }
+    case "update-layer": {
+      const layer = layerOf(document, operation.id);
+      const forbidden = Object.keys(operation.patch).filter(
+        (key) => key === "id" || key === "objects",
+      );
+      if (forbidden.length > 0) {
+        throw new DocumentError(
+          `An update of the layer ${layer.id} can't change its ${forbidden.join(" or ")}.`,
+        );
+      }
+      const updated = { ...layer, ...operation.patch };
+      checkLayer(updated);
+      return {
+        document: withLayer(document, updated),
+        inverse: {
+          type: "update-layer",
+          id: layer.id,
+          patch: previous(layer, operation.patch) as LayerPatch,
+        },
+      };
+    }
+    case "move-layer": {
+      const layer = layerOf(document, operation.id);
+      const others = document.layers.filter((each) => each !== layer);
+      checkIndex(operation.index, others.length, `the layer ${layer.id}`);
+      return {
+        document: {
+          ...document,
+          layers: inserted(others, operation.index, layer),
+        },
+        inverse: {
+          type: "move-layer",
+          id: layer.id,
+          index: document.layers.indexOf(layer),
+        },
+      };
+    }
+    case "add-object": {
+      checkObject(operation.object);
+      if (document.objects[operation.object.id]) {
+        throw new DocumentError(
+          `The document has an object ${operation.object.id} already.`,
+        );
+      }
+      const layer = layerOf(document, operation.layer);
+      checkIndex(
+        operation.index,
+        layer.objects.length,
+        `the object ${operation.object.id}`,
+      );
+      return {
+        document: {
+          ...withLayer(document, {
+            ...layer,
+            objects: inserted(
+              layer.objects,
+              operation.index,
+              operation.object.id,
+            ),
+          }),
+          objects: {
+            ...document.objects,
+            [operation.object.id]: operation.object,
+          },
+        },
+        inverse: { type: "remove-object", id: operation.object.id },
+      };
+    }
+    case "remove-object": {
+      const object = objectOf(document, operation.id);
+      const layer = layerHolding(document, operation.id);
+      const { [operation.id]: _removed, ...objects } = document.objects;
+      return {
+        document: {
+          ...withLayer(document, {
+            ...layer,
+            objects: layer.objects.filter((id) => id !== operation.id),
+          }),
+          objects,
+        },
+        inverse: {
+          type: "add-object",
+          object,
+          layer: layer.id,
+          index: layer.objects.indexOf(operation.id),
+        },
+      };
+    }
+    case "update-object": {
+      const object = objectOf(document, operation.id);
+      const forbidden = Object.keys(operation.patch).filter(
+        (key) => key === "id" || key === "kind",
+      );
+      if (forbidden.length > 0) {
+        throw new DocumentError(
+          `An update of the object ${object.id} can't change its ${forbidden.join(" or ")}.`,
+        );
+      }
+      const unknown = Object.keys(operation.patch).filter(
+        (key) => !(key in object),
+      );
+      if (unknown.length > 0) {
+        throw new DocumentError(
+          `An object of the kind ${object.kind} has no ${unknown.join(", ")}.`,
+        );
+      }
+      const updated = { ...object, ...operation.patch } as DrawObject;
+      checkObject(updated);
+      return {
+        document: {
+          ...document,
+          objects: { ...document.objects, [object.id]: updated },
+        },
+        inverse: {
+          type: "update-object",
+          id: object.id,
+          patch: previous(object, operation.patch),
+        },
+      };
+    }
+    case "move-object": {
+      objectOf(document, operation.id);
+      const from = layerHolding(document, operation.id);
+      const to = layerOf(document, operation.layer);
+      const left = {
+        ...from,
+        objects: from.objects.filter((id) => id !== operation.id),
+      };
+      const target = to.id === from.id ? left : to;
+      checkIndex(
+        operation.index,
+        target.objects.length,
+        `the object ${operation.id}`,
+      );
+      const moved = withLayer(withLayer(document, left), {
+        ...target,
+        objects: inserted(target.objects, operation.index, operation.id),
+      });
+      return {
+        document: moved,
+        inverse: {
+          type: "move-object",
+          id: operation.id,
+          layer: from.id,
+          index: from.objects.indexOf(operation.id),
+        },
+      };
+    }
+    case "set-artboard": {
+      checkArtboard(operation.artboard);
+      return {
+        document: { ...document, artboard: operation.artboard },
+        inverse: { type: "set-artboard", artboard: document.artboard },
+      };
+    }
+  }
+}
+
+/**
+ * Applies the operations one after the other: all of them, or none, as one step.
+ * The inverses come in the order that undoes them.
+ */
+export function applyAll(
+  document: Document,
+  operations: readonly Operation[],
+): { document: Document; inverses: Operation[] } {
+  let current = document;
+  const inverses: Operation[] = [];
+  for (const operation of operations) {
+    const applied = apply(current, operation);
+    current = applied.document;
+    inverses.unshift(applied.inverse);
+  }
+  return { document: current, inverses };
+}

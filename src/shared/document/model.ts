@@ -1,0 +1,285 @@
+/**
+ * The document of Promptline: layers of objects, every length in millimetres, as
+ * docs/decisions/0007-the-document-measures-in-millimetres-and-knows-its-machine.md
+ * decides. A document is a plain value that never changes: an operation of
+ * operations.ts makes a new one.
+ */
+
+/** The version of the format of a document, which the project file names. */
+export const FORMAT_VERSION = 1;
+
+/** An id of a layer or an object, unique within its document. */
+export type Id = string;
+
+/**
+ * An affine transform in mm, as [a, b, c, d, e, f] of the matrix
+ * | a c e |
+ * | b d f |
+ * which SVG and CanvasKit take as well.
+ */
+export type Matrix = readonly [number, number, number, number, number, number];
+
+export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+
+/**
+ * What a machine does with a layer or an object: the "operation" of the concept,
+ * which the code calls a process, so as not to mix it up with the operations that
+ * change a document.
+ */
+export const PROCESSES = [
+  "cut",
+  "score",
+  "engrave-vector",
+  "engrave-raster",
+  "print-and-cut",
+  "none",
+] as const;
+export type Process = (typeof PROCESSES)[number];
+
+/** How an object is painted; colours as #rrggbb, the width of the stroke in mm. */
+export interface Style {
+  readonly fill: string | null;
+  readonly stroke: string | null;
+  readonly strokeWidth: number;
+}
+
+interface Common {
+  readonly id: Id;
+  readonly name: string;
+  readonly transform: Matrix;
+  readonly style: Style;
+  /** The process of the object where it differs from that of its layer. */
+  readonly process: Process | null;
+}
+
+export interface Rect extends Common {
+  readonly kind: "rect";
+  readonly width: number;
+  readonly height: number;
+  readonly cornerRadius: number;
+}
+
+export interface Ellipse extends Common {
+  readonly kind: "ellipse";
+  readonly radiusX: number;
+  readonly radiusY: number;
+}
+
+export interface Path extends Common {
+  readonly kind: "path";
+  /** The data of the path as in SVG, in mm. */
+  readonly d: string;
+}
+
+export interface Text extends Common {
+  readonly kind: "text";
+  readonly text: string;
+  readonly fontFamily: string;
+  /** The size of the font in mm. */
+  readonly fontSize: number;
+}
+
+export type DrawObject = Rect | Ellipse | Path | Text;
+export type Kind = DrawObject["kind"];
+
+export interface Layer {
+  readonly id: Id;
+  readonly name: string;
+  readonly visible: boolean;
+  readonly locked: boolean;
+  readonly process: Process;
+  /** The objects of the layer, from the bottom to the top. */
+  readonly objects: readonly Id[];
+}
+
+export interface Artboard {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Document {
+  readonly version: typeof FORMAT_VERSION;
+  readonly units: "mm";
+  readonly artboard: Artboard;
+  /** The layers, from the bottom to the top. */
+  readonly layers: readonly Layer[];
+  readonly objects: Readonly<Record<Id, DrawObject>>;
+}
+
+/** A change that the document refuses, with what an agent needs to correct it. */
+export class DocumentError extends Error {
+  override name = "DocumentError";
+}
+
+export const DEFAULT_STYLE: Style = {
+  fill: null,
+  stroke: "#000000",
+  strokeWidth: 0.1,
+};
+
+/** A new document with one empty layer, on an artboard of A4 unless named. */
+export function createDocument(
+  artboard: Artboard = { width: 210, height: 297 },
+): Document {
+  checkArtboard(artboard);
+  return {
+    version: FORMAT_VERSION,
+    units: "mm",
+    artboard,
+    layers: [
+      {
+        id: "layer-1",
+        name: "Layer 1",
+        visible: true,
+        locked: false,
+        process: "none",
+        objects: [],
+      },
+    ],
+    objects: {},
+  };
+}
+
+/** The layer with the id, or an error that names it. */
+export function layerOf(document: Document, id: Id): Layer {
+  const layer = document.layers.find((candidate) => candidate.id === id);
+  if (!layer) {
+    throw new DocumentError(`The document has no layer ${id}.`);
+  }
+  return layer;
+}
+
+/** The object with the id, or an error that names it. */
+export function objectOf(document: Document, id: Id): DrawObject {
+  const object = document.objects[id];
+  if (!object) {
+    throw new DocumentError(`The document has no object ${id}.`);
+  }
+  return object;
+}
+
+/** The layer that holds an object. */
+export function layerHolding(document: Document, id: Id): Layer {
+  const layer = document.layers.find((candidate) =>
+    candidate.objects.includes(id),
+  );
+  if (!layer) {
+    throw new DocumentError(`No layer holds the object ${id}.`);
+  }
+  return layer;
+}
+
+/** The process that a machine applies to an object: its own, or that of its layer. */
+export function processOf(document: Document, id: Id): Process {
+  return objectOf(document, id).process ?? layerHolding(document, id).process;
+}
+
+const COLOR = /^#[0-9a-f]{6}$/;
+
+function checkLength(
+  value: unknown,
+  what: string,
+  { positive = false } = {},
+): void {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    (positive && value === 0)
+  ) {
+    throw new DocumentError(
+      `${what} is ${String(value)}; it takes a ${positive ? "positive" : "non-negative"} number of mm.`,
+    );
+  }
+}
+
+export function checkArtboard(artboard: Artboard): void {
+  checkLength(artboard.width, "The width of the artboard", { positive: true });
+  checkLength(artboard.height, "The height of the artboard", {
+    positive: true,
+  });
+}
+
+function checkStyle(style: Style, what: string): void {
+  for (const [key, value] of [
+    ["fill", style.fill],
+    ["stroke", style.stroke],
+  ] as const) {
+    if (value !== null && !(typeof value === "string" && COLOR.test(value))) {
+      throw new DocumentError(
+        `The ${key} of ${what} is ${String(value)}; it takes a colour as #rrggbb, or null.`,
+      );
+    }
+  }
+  checkLength(style.strokeWidth, `The width of the stroke of ${what}`);
+}
+
+function checkProcess(
+  process: unknown,
+  what: string,
+  { optional }: { optional: boolean },
+): void {
+  if (
+    !((optional && process === null) || PROCESSES.includes(process as Process))
+  ) {
+    throw new DocumentError(
+      `The process of ${what} is ${String(process)}; it takes one of ${PROCESSES.join(", ")}${optional ? ", or null" : ""}.`,
+    );
+  }
+}
+
+/** Checks an object, and throws an error that names what is wrong. */
+export function checkObject(object: DrawObject): void {
+  const what = `the object ${object.id}`;
+  if (!object.id) {
+    throw new DocumentError("An object needs an id.");
+  }
+  if (
+    object.transform.length !== 6 ||
+    !object.transform.every(Number.isFinite)
+  ) {
+    throw new DocumentError(
+      `The transform of ${what} takes six finite numbers, [a, b, c, d, e, f].`,
+    );
+  }
+  checkStyle(object.style, what);
+  checkProcess(object.process, what, { optional: true });
+  switch (object.kind) {
+    case "rect":
+      checkLength(object.width, `The width of ${what}`, { positive: true });
+      checkLength(object.height, `The height of ${what}`, { positive: true });
+      checkLength(object.cornerRadius, `The corner radius of ${what}`);
+      break;
+    case "ellipse":
+      checkLength(object.radiusX, `The horizontal radius of ${what}`, {
+        positive: true,
+      });
+      checkLength(object.radiusY, `The vertical radius of ${what}`, {
+        positive: true,
+      });
+      break;
+    case "path":
+      if (!/^[Mm]/.test(object.d.trim())) {
+        throw new DocumentError(
+          `The path data of ${what} starts with a move, M or m, as in SVG.`,
+        );
+      }
+      break;
+    case "text":
+      checkLength(object.fontSize, `The size of the font of ${what}`, {
+        positive: true,
+      });
+      if (!object.fontFamily) {
+        throw new DocumentError(`The text ${object.id} needs a font family.`);
+      }
+      break;
+  }
+}
+
+/** Checks a layer, and throws an error that names what is wrong. */
+export function checkLayer(layer: Layer): void {
+  if (!layer.id) {
+    throw new DocumentError("A layer needs an id.");
+  }
+  checkProcess(layer.process, `the layer ${layer.id}`, { optional: false });
+}
