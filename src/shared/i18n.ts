@@ -159,6 +159,14 @@ const EN = {
   "gradient.reverse": "Reverse",
   "gradient.hint":
     "A click on the bar adds a colour; drag a marker to move it.",
+  "menu.group": "Group",
+  "menu.ungroup": "Ungroup",
+  "groups.base": "Group",
+  "tree.rename":
+    "Double-click to rename; the name is an alias that the chat knows too",
+  "tree.taken": "The name {name} belongs to another object or group already.",
+  "tree.fold": "Fold the group",
+  "tree.unfold": "Unfold the group",
   "menu.union": "Unite",
   "menu.subtract": "Subtract",
   "menu.intersect": "Intersect",
@@ -393,6 +401,15 @@ const DE: Record<MessageKey, string> = {
   "gradient.reverse": "Umkehren",
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
+  "menu.group": "Gruppieren",
+  "menu.ungroup": "Gruppierung aufheben",
+  "groups.base": "Gruppe",
+  "tree.rename":
+    "Doppelklick zum Umbenennen; der Name ist ein Alias, den auch der Chat kennt",
+  "tree.taken":
+    "Den Namen „{name}“ trägt schon ein anderes Objekt oder eine Gruppe.",
+  "tree.fold": "Gruppe einklappen",
+  "tree.unfold": "Gruppe ausklappen",
   "menu.union": "Vereinen",
   "menu.subtract": "Subtrahieren",
   "menu.intersect": "Schnittmenge",

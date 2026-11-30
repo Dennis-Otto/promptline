@@ -181,7 +181,7 @@ describe("the tools", () => {
     assert.equal(space.history.document.objects.frame?.name, "Edge");
     assert.throws(
       () => call("update_object", { id: "nope", x: 1 }),
-      /no object nope/,
+      /no object with the id or the name nope/,
     );
   });
 
@@ -293,6 +293,71 @@ describe("the tools", () => {
     );
   });
 
+  it("name objects by their ids or their names, which are aliases, and group them", () => {
+    const { space, call } = workspace();
+    const document = () => space.history.document;
+    // By name: the circle moves; a name that another has is refused.
+    call("update_object", { id: "Circle", x: 100 });
+    assert.equal(document().objects.circle?.transform[4], 100);
+    assert.throws(
+      () => call("update_object", { id: "circle", name: "Star" }),
+      /belongs to another object or group/,
+    );
+    call("update_object", { id: "circle", name: "Disc" });
+    assert.deepEqual(
+      call("group_objects", { ids: ["Star", "Disc"], name: "Shapes" }),
+      { id: "group-1", members: ["star", "circle"] },
+    );
+    assert.throws(
+      () => call("group_objects", { ids: ["Frame", "Star"], name: "Disc" }),
+      /belongs to another/,
+    );
+    const summary = call("get_document") as {
+      layers: { objects: { id: string; group?: string }[] }[];
+      groups: { id: string; name: string }[];
+    };
+    assert.deepEqual(summary.groups, [{ id: "group-1", name: "Shapes" }]);
+    assert.equal(
+      summary.layers[0]?.objects.find((object) => object.id === "star")?.group,
+      "Shapes",
+    );
+    // Regrouped, the old group goes; ungrouped by its name, the new one too.
+    call("group_objects", { ids: ["frame", "star", "circle"], name: "All" });
+    assert.deepEqual(Object.keys(document().groups ?? {}), ["group-2"]);
+    assert.deepEqual(call("ungroup", { group: "All" }), {
+      ungrouped: ["frame", "star", "circle"],
+    });
+    assert.deepEqual(document().groups, {});
+    assert.throws(() => call("ungroup", { group: "None" }), /no group None/);
+    assert.throws(
+      () => workspace().call("ungroup", { group: "None" }),
+      /no group None/,
+    );
+    // Several objects of one name: the call names one by its id.
+    call("update_object", { id: "frame", name: "Twin" });
+    space.history.commit({
+      label: "Twin",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-object", id: "star", patch: { name: "Twin" } },
+      ],
+    });
+    assert.throws(
+      () => call("remove_objects", { ids: ["Twin"] }),
+      /2 objects have the name Twin: frame, star/,
+    );
+    assert.deepEqual(call("remove_objects", { ids: ["frame", "Disc"] }), {
+      removed: ["frame", "circle"],
+    });
+    assert.deepEqual(
+      call("move_objects", { ids: ["Twin"], layer: "engrave" }),
+      {
+        moved: ["star"],
+        layer: "engrave",
+      },
+    );
+  });
+
   it("make ids that neither an object nor a layer has", () => {
     let document = createDocument();
     assert.equal(newId(document, "layer"), "layer-2");
@@ -354,7 +419,7 @@ describe("the MCP server", () => {
     assert.equal(refused.isError, true);
     assert.match(
       (refused.content as { text: string }[])[0]?.text ?? "",
-      /no object nope/,
+      /no object with the id or the name nope/,
     );
     await client.close();
   });

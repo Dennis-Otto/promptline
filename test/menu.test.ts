@@ -32,6 +32,8 @@ describe("the context menu", () => {
       "Flip Horizontally",
       "Flip Vertically",
       "—",
+      "Group",
+      "—",
       "Unite",
       "Subtract",
       "Intersect",

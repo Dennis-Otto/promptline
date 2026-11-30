@@ -107,6 +107,13 @@ export function documentSvg(document: Document): SvgExport {
   const layers = document.layers
     .filter((layer) => layer.visible)
     .map((layer) => {
+      // A run of objects of one group goes into a group of SVG with its name.
+      let open: string | null = null;
+      const close = () => {
+        const closing = open ? ["    </g>"] : [];
+        open = null;
+        return closing;
+      };
       const elements = layer.objects.flatMap((id) => {
         const object = document.objects[id] as DrawObject;
         const gradientId = `gradient-${gradients.length + 1}`;
@@ -123,8 +130,23 @@ export function documentSvg(document: Document): SvgExport {
           skipped.push(object.name);
           return [];
         }
-        return [`    ${element}`];
+        const group = object.group
+          ? document.groups?.[object.group]
+          : undefined;
+        const lines: string[] = [];
+        if ((group?.id ?? null) !== open) {
+          lines.push(...close());
+          if (group) {
+            lines.push(
+              `    <g id="${escapeXml(group.id)}" data-name="${escapeXml(group.name)}">`,
+            );
+            open = group.id;
+          }
+        }
+        lines.push(`    ${group ? "  " : ""}${element}`);
+        return lines;
       });
+      elements.push(...close());
       return [
         `  <g id="${escapeXml(layer.id)}" data-name="${escapeXml(layer.name)}" data-process="${layer.process}">`,
         ...elements,
