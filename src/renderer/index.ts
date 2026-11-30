@@ -2506,3 +2506,18 @@ function selectedPointHtml(shown: Document): string {
   }
   return pointHtml(toWorld(object.transform, anchor.at), object.name, locale);
 }
+
+// The geometry that the chat asks for: the page computes the step on the document
+// that the main process sends, as only the page has CanvasKit.
+window.app.onGeometry(({ id, request, document: asked }) => {
+  const edit =
+    request.kind === "combine"
+      ? booleanEdit(asked, request.ids, request.op, geometry)
+      : offsetEdit(asked, request.ids, request.distance, geometry, (name) =>
+          text("inspector.contourOf", { name }),
+        );
+  window.app.answerGeometry(
+    id,
+    edit ? { label: edit.label, operations: edit.operations } : null,
+  );
+});

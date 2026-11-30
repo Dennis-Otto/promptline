@@ -23,6 +23,8 @@ import {
   type Operation,
 } from "../../shared/document/operations.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
+import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import type { AskGeometry } from "../geometry.ts";
 
 /** The document that the tools work on, and who calls them. */
 export interface Workspace {
@@ -31,6 +33,8 @@ export interface Workspace {
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
   changed(document: Document): void;
+  /** The geometry of the window, which combines shapes and draws contours. */
+  readonly geometry?: AskGeometry | undefined;
 }
 
 export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
@@ -608,6 +612,36 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "combine_shapes",
+    title: "Combine shapes",
+    description:
+      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id.",
+    input: {
+      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      op: z.enum(["union", "subtract", "intersect", "exclude"]),
+    },
+    readOnly: false,
+    run: (workspace, { ids, op }) =>
+      geometryStep(workspace, { kind: "combine", ids, op }),
+  }),
+  tool({
+    name: "add_contour",
+    title: "Add a contour at a distance",
+    description:
+      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      distance: z
+        .number()
+        .describe(
+          "The distance in mm: outside where positive, inside where negative",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, distance }) =>
+      geometryStep(workspace, { kind: "contour", ids, distance }),
+  }),
+  tool({
     name: "set_artboard",
     title: "Set the artboard",
     description:
@@ -649,3 +683,37 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
 ];
+
+/**
+ * A step of geometry that the window computes, as the main process has no CanvasKit:
+ * the shapes named by ids or names, the step committed as one of the agent.
+ */
+async function geometryStep(
+  workspace: Workspace,
+  request: GeometryRequest,
+): Promise<unknown> {
+  const document = workspace.history.document;
+  const ids = request.ids.map((ref) => objectId(document, ref));
+  if (!workspace.geometry) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which computes the geometry.",
+    );
+  }
+  const answer = await workspace.geometry({ ...request, ids }, document);
+  if (answer && "unavailable" in answer) {
+    throw new DocumentError(
+      `The geometry can't be computed: ${answer.unavailable}.`,
+    );
+  }
+  if (!answer) {
+    throw new DocumentError(
+      "Nothing would change: nothing is left of the shapes, or none has an outline.",
+    );
+  }
+  step(workspace, answer.label, [...answer.operations]);
+  return {
+    added: answer.operations.flatMap((operation) =>
+      operation.type === "add-object" ? [operation.object.id] : [],
+    ),
+  };
+}
