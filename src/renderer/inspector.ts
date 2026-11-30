@@ -45,6 +45,8 @@ export type FieldKey =
   | "stroke"
   | "strokeWidth"
   | "rotation"
+  | "pointX"
+  | "pointY"
   | "artboardWidth"
   | "artboardHeight";
 
@@ -97,6 +99,8 @@ const LABELS: Record<FieldKey, string> = {
   stroke: "Stroke",
   strokeWidth: "Stroke width",
   rotation: "Rotation",
+  pointX: "Point X",
+  pointY: "Point Y",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
@@ -552,6 +556,10 @@ export function fieldEdit(
       ? resizeEdit(document, ids, box, value, box.height, transformPath)
       : resizeEdit(document, ids, box, box.width, value, transformPath);
   }
+  // The place of a point of a path is the page's to set, which knows the points.
+  if (key === "pointX" || key === "pointY") {
+    return null;
+  }
   return sizeEdit(document, ids[0] as Id, key, value, text);
 }
 
@@ -639,4 +647,31 @@ function sizeEdit(
 
 function patchEdit(id: Id, label: string, patch: ObjectPatch): Edit {
   return { label, operations: [{ type: "update-object", id, patch }] };
+}
+
+/**
+ * The place of the selected point of a path on the artboard, above the fields of its
+ * shape, which a value typed moves it to.
+ */
+export function pointHtml(
+  at: readonly [number, number],
+  name: string,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const mm = (value: number) => formatNumber(locale, formatMm(value));
+  return inspectorHtml(
+    {
+      title: text("inspector.point"),
+      detail: name,
+      fields: [
+        field("pointX", mm(at[0]), "mm", text),
+        field("pointY", mm(at[1]), "mm", text),
+      ],
+    },
+    locale,
+  ).replace(
+    '<header class="inspect-head">',
+    '<header class="inspect-head point">',
+  );
 }

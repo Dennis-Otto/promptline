@@ -255,6 +255,24 @@ async function steps(page, app) {
     curved === "Make a curve",
     `The double click on a point made "${curved}".`,
   );
+  // The selected point has its place in the inspector, which a value typed moves.
+  await page.click('[data-panel="inspector"]');
+  const [rx, ry] = await firstPoint();
+  await page.mouse.click(rx, ry);
+  await page.waitForSelector('input[name="pointX"]');
+  await page.fill('input[name="pointX"]', "60");
+  await page.press('input[name="pointX"]', "Enter");
+  await page.waitForFunction(
+    () => document.querySelector('input[name="pointX"]')?.value === "60",
+    null,
+    { timeout: 5_000 },
+  );
+  const typed = await page.evaluate(() => window.app.undo());
+  expect(
+    typed === "Move a point",
+    `The typed place of a point made "${typed}".`,
+  );
+  await page.click('[data-panel="layers"]');
   await page.keyboard.press("Escape");
   await page.waitForFunction(
     () => document.querySelector("#canvas").dataset.points === undefined,

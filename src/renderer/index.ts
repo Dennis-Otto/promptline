@@ -89,6 +89,7 @@ import {
   inspect,
   inspectorHtml,
   parseMm,
+  pointHtml,
 } from "./inspector.ts";
 import {
   addLayerEdit,
@@ -516,7 +517,8 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
-  inspector.innerHTML = inspectorHtml(inspection, locale, selectedStop);
+  inspector.innerHTML =
+    selectedPointHtml(shown) + inspectorHtml(inspection, locale, selectedStop);
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -1121,6 +1123,29 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   // The angle of a linear gradient, in degrees.
+  // The place of the selected point of a path.
+  if ((input.name === "pointX" || input.name === "pointY") && points) {
+    const object = current.objects[points.id];
+    const selected = points.selected;
+    const anchor =
+      selected && points.parts[selected.part]?.anchors[selected.index];
+    const value = parseMm(input.value);
+    if (!(object && selected && anchor && value !== null)) {
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    const world = toWorld(object.transform, anchor.at);
+    const target: [number, number] =
+      input.name === "pointX" ? [value, world[1]] : [world[0], value];
+    const local = toLocal(object.transform, target);
+    if (local) {
+      const next = dragPoint(points.parts, selected, local, false);
+      points.parts = next;
+      points.d = toPathData(next);
+      void commit(pointsEdit(current, points.id, next, "Move a point"));
+    }
+    return;
+  }
   if (input.name === "gradientAngle") {
     const gradient = shownGradient();
     const angle = parseMm(input.value);
@@ -2469,3 +2494,15 @@ addEventListener(
   },
   true,
 );
+
+/** The fields of the selected point of the path whose points are edited, or nothing. */
+function selectedPointHtml(shown: Document): string {
+  const object = points && shown.objects[points.id];
+  const selected = points?.selected;
+  const parts = points ? (points.preview ?? points.parts) : [];
+  const anchor = selected && parts[selected.part]?.anchors[selected.index];
+  if (!(object && anchor)) {
+    return "";
+  }
+  return pointHtml(toWorld(object.transform, anchor.at), object.name, locale);
+}

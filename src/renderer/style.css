@@ -1436,3 +1436,14 @@ body.thinking .working {
 #layers .node input.rename[aria-invalid="true"] {
   border-color: #e03131;
 }
+
+/* The selected point of a path, above the fields of its shape. */
+#panel-inspector .inspect-head.point {
+  padding-top: 0;
+}
+
+#panel-inspector .inspect-head.point + .fields {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--separator);
+}

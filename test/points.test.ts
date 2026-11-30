@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { fieldEdit, pointHtml } from "../src/renderer/inspector.ts";
 import { contextMenu } from "../src/renderer/menu.ts";
 import type { Draft } from "../src/renderer/tools/pen.ts";
 import {
@@ -337,6 +338,20 @@ describe("editing the points", () => {
     assert.deepEqual(toWorld([0, 1, -1, 0, 10, 0], [1, 0]), [10, 1]);
     assert.deepEqual(toLocal([0, 1, -1, 0, 10, 0], [10, 1]), [1, 0]);
     assert.equal(toLocal([0, 0, 0, 0, 0, 0], [1, 1]), null);
+  });
+
+  it("shows the place of the selected point in the inspector, which the page sets", () => {
+    const html = pointHtml([12.345, 6], "Star", "de");
+    assert.match(
+      html,
+      /<header class="inspect-head point"><strong>Punkt<\/strong><span>Star<\/span>/,
+    );
+    assert.match(html, /<input name="pointX" value="12,35"/);
+    assert.match(html, /<input name="pointY" value="6"/);
+    assert.equal(
+      fieldEdit(welcome, ["star"], "pointX", "3", () => [0, 0, 1, 1]),
+      null,
+    );
   });
 
   it("offers Edit Points in the context menu for one shape", () => {
