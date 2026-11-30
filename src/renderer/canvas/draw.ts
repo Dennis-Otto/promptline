@@ -320,3 +320,60 @@ function drawGrid(
   }
   draw(colors.major, across.major, down.major);
 }
+
+/** The points and handles that the pen and the editing of points show on the canvas, in mm. */
+export interface PointsOverlay {
+  readonly anchors: readonly {
+    readonly at: readonly [number, number];
+    readonly selected?: boolean;
+    /** Larger, such as the first point of the pen, which a click closes on. */
+    readonly large?: boolean;
+  }[];
+  readonly handles: readonly {
+    readonly from: readonly [number, number];
+    readonly to: readonly [number, number];
+  }[];
+}
+
+/** The size of the square of a point, and of the circle of a handle, in pixels of the canvas. */
+export const ANCHOR = 7;
+export const HANDLE_END = 6;
+
+/**
+ * Draws the points and handles in the accent colour, in pixels of the screen so that
+ * they keep their size at every zoom: each handle a line from its point to a circle,
+ * each point a white square, filled with the accent when it is selected.
+ */
+export function drawPoints(
+  kit: Kit,
+  canvas: Canvas,
+  overlay: PointsOverlay,
+  view: View,
+  accent: string,
+  ratio = 1,
+): void {
+  const screen = ([x, y]: readonly [number, number]) =>
+    [x * view.scale + view.offsetX, y * view.scale + view.offsetY] as const;
+  const line = paint(kit, accent, "stroke", ratio);
+  const white = paint(kit, "#ffffff", "fill");
+  const filled = paint(kit, accent, "fill");
+  for (const handle of overlay.handles) {
+    const [x0, y0] = screen(handle.from);
+    const [x1, y1] = screen(handle.to);
+    canvas.drawLine(x0, y0, x1, y1, line);
+    const end = HANDLE_END * ratio;
+    const circle = kit.XYWHRect(x1 - end / 2, y1 - end / 2, end, end);
+    canvas.drawOval(circle, white);
+    canvas.drawOval(circle, line);
+  }
+  for (const anchor of overlay.anchors) {
+    const [x, y] = screen(anchor.at);
+    const size = (anchor.large ? ANCHOR + 3 : ANCHOR) * ratio;
+    const square = kit.XYWHRect(x - size / 2, y - size / 2, size, size);
+    canvas.drawRect(square, anchor.selected ? filled : white);
+    canvas.drawRect(square, line);
+  }
+  line.delete();
+  white.delete();
+  filled.delete();
+}

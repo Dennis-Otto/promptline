@@ -37,7 +37,13 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
-import { drawDocument, drawSelection, pathBounds } from "./canvas/draw.ts";
+import {
+  drawDocument,
+  drawPoints,
+  drawSelection,
+  type PointsOverlay,
+  pathBounds,
+} from "./canvas/draw.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -90,6 +96,16 @@ import {
   pasteEdit,
   selectAll,
 } from "./tools/edit.ts";
+import {
+  addAnchor,
+  closesAt,
+  constrained,
+  type Draft,
+  type Point,
+  pathEdit,
+  pullHandles,
+  removeLast,
+} from "./tools/pen.ts";
 import {
   boundsOf,
   moveEdit,
@@ -172,6 +188,12 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/** The path that the pen draws, until it ends. */
+const pen: { draft: Draft | null; dragging: boolean; hover: Point | null } = {
+  draft: null,
+  dragging: false,
+  hover: null,
+};
 const measure = (d: string) => pathBounds(kit, d);
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
@@ -331,6 +353,10 @@ function draw(shown: Document) {
     return box ? [box] : [];
   });
   drawSelection(kit, surface.getCanvas(), boxes, view, accent, ratio);
+  const overlay = overlayOf();
+  if (overlay) {
+    drawPoints(kit, surface.getCanvas(), overlay, view, accent, ratio);
+  }
   canvas.dataset.selected = selected.join(" ");
   showInspector(shown, selected);
   surface.flush();
@@ -438,6 +464,9 @@ window.app.onDocumentChanged((changed) => {
 });
 
 function chooseTool(tool: Tool) {
+  if (tool !== "pen") {
+    void endPath();
+  }
   for (const button of document.querySelectorAll<HTMLElement>(
     "button[data-tool]",
   )) {
@@ -538,6 +567,19 @@ addEventListener("keydown", (event) => {
     event.target.blur();
     return;
   }
+  if (pen.draft && !keys.inField) {
+    if (event.key === "Enter" || event.key === "Escape") {
+      event.preventDefault();
+      void endPath();
+      return;
+    }
+    if (event.key === "Backspace" || event.key === "Delete") {
+      event.preventDefault();
+      pen.draft = removeLast(pen.draft);
+      repaintPen();
+      return;
+    }
+  }
   const file = fileForKey(keys, appearance.platform);
   if (file) {
     event.preventDefault();
@@ -627,6 +669,10 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const tool = canvas.dataset.activeTool;
+  if (tool === "pen") {
+    penDown(event);
+    return;
+  }
   if (shapeOfTool(tool)) {
     gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
   } else if (tool === "select") {
@@ -660,6 +706,10 @@ canvas.addEventListener("pointermove", (event) => {
     if (!gesture) {
       drawRulers(view);
     }
+  }
+  if (canvas.dataset.activeTool === "pen" && !gesture) {
+    penMove(event);
+    return;
   }
   if (!(gesture && view && current)) {
     return;
@@ -727,6 +777,12 @@ const finish = async (event: PointerEvent) => {
     repaint();
   }
 };
+canvas.addEventListener("pointerup", (event) => {
+  if (pen.dragging) {
+    pen.dragging = false;
+    canvas.releasePointerCapture(event.pointerId);
+  }
+});
 canvas.addEventListener("pointerup", finish);
 canvas.addEventListener("pointercancel", finish);
 canvas.addEventListener(
@@ -1088,5 +1144,95 @@ settingsForm.addEventListener("change", async (event) => {
     refusal.textContent = refused
       .map((key) => refusalText(key, locale))
       .join(" ");
+  }
+});
+
+// The pen: a click sets a corner, a drag pulls the handles of a smooth point, a click
+// on the first point closes the path, and Enter, Escape, a double click or another
+// tool ends it. Shift keeps a point on 0, 45 or 90 degrees; points snap to the grid.
+/** The point of a click or a move of the pen, snapped and, with Shift, kept on its angle. */
+function penPoint(event: PointerEvent): Point {
+  const point = snappedIn(event, view as View);
+  const last = pen.draft?.anchors.at(-1);
+  return event.shiftKey && last ? constrained(last.at, point) : point;
+}
+/** The points of the path and the handles of its last point, over the canvas. */
+function overlayOf(): PointsOverlay | null {
+  if (!pen.draft) {
+    return null;
+  }
+  const last = pen.draft.anchors.at(-1);
+  return {
+    anchors: pen.draft.anchors.map((anchor, index) => ({
+      at: anchor.at,
+      large: index === 0 && pen.draft !== null && pen.draft.anchors.length > 1,
+      selected: anchor === last,
+    })),
+    handles: [last?.in, last?.out]
+      .filter((handle): handle is Point => handle !== undefined)
+      .map((to) => ({ from: (last as { at: Point }).at, to })),
+  };
+}
+/** Draws the document with the path so far, and a line to the pointer while it moves. */
+function repaintPen() {
+  if (!current) {
+    return;
+  }
+  const shown =
+    pen.draft && pen.hover && !pen.dragging
+      ? addAnchor(pen.draft, pen.hover)
+      : pen.draft;
+  const edit = shown && pathEdit(current, shown);
+  draw(edit ? applyAll(current, edit.operations).document : current);
+}
+function penDown(event: PointerEvent) {
+  if (!view) {
+    return;
+  }
+  const point = penPoint(event);
+  const tolerance = (6 * window.devicePixelRatio) / view.scale;
+  if (pen.draft && closesAt(pen.draft, point, tolerance)) {
+    pen.draft = { ...pen.draft, closed: true };
+    void endPath();
+    return;
+  }
+  pen.draft = addAnchor(pen.draft, point);
+  pen.dragging = true;
+  canvas.setPointerCapture(event.pointerId);
+  repaintPen();
+}
+function penMove(event: PointerEvent) {
+  if (!(view && pen.draft)) {
+    return;
+  }
+  if (pen.dragging) {
+    pen.draft = pullHandles(pen.draft, snappedIn(event, view));
+  } else {
+    pen.hover = penPoint(event);
+  }
+  repaintPen();
+}
+/** Ends the path: a step of two points or more, nothing of fewer. */
+async function endPath() {
+  const draft = pen.draft;
+  pen.draft = null;
+  pen.hover = null;
+  pen.dragging = false;
+  if (!(draft && current)) {
+    return;
+  }
+  const edit = pathEdit(current, draft);
+  if (edit) {
+    await commit(edit);
+    const added = edit.operations[0];
+    selection = added?.type === "add-object" ? [added.object.id] : [];
+  }
+  repaint();
+}
+// A double click ends an open path where its second click set no new point.
+canvas.addEventListener("dblclick", () => {
+  if (pen.draft) {
+    pen.draft = removeLast(pen.draft);
+    void endPath();
   }
 });

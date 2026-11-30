@@ -465,7 +465,11 @@ body.thinking .composer button {
 }
 
 /* The pointer says what a drag on the canvas does. */
-#canvas:is([data-active-tool="rectangle"], [data-active-tool="ellipse"]) {
+#canvas:is(
+  [data-active-tool="rectangle"],
+  [data-active-tool="ellipse"],
+  [data-active-tool="pen"]
+) {
   cursor: crosshair;
 }
 

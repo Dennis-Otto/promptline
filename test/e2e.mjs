@@ -361,6 +361,44 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // The pen: two clicks and a drag set two corners and a smooth point, Enter ends the
+  // path as one step on the top layer, and the canvas draws it.
+  await page.keyboard.press("p");
+  const penCount = async () =>
+    Number(await page.textContent("#layers .layer .count"));
+  const beforePen = await penCount();
+  const shapesBeforePen = Number(
+    await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    ),
+  );
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.3);
+  await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.3);
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.45);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5, {
+    steps: 4,
+  });
+  await page.mouse.up();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (n) =>
+      Number(document.querySelector("#layers .layer .count")?.textContent) ===
+      n,
+    beforePen + 1,
+    { timeout: 5_000 },
+  );
+  const shapesAfterPen = Number(
+    await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    ),
+  );
+  expect(
+    shapesAfterPen === shapesBeforePen + 1,
+    `The canvas drew ${shapesAfterPen} shapes after the path of the pen, not ${shapesBeforePen + 1}.`,
+  );
+  await page.keyboard.press("v");
+
   // Saved, the app closes without asking about changes; then the file goes.
   await page.evaluate(() => window.app.project("save"));
   await page.waitForFunction(
