@@ -36,6 +36,12 @@ import {
 } from "./canvas/view.ts";
 import { showFailure } from "./failure.ts";
 import {
+  type FieldKey,
+  fieldEdit,
+  inspect,
+  inspectorHtml,
+} from "./inspector.ts";
+import {
   type AppApi,
   accentOf,
   canvasColors,
@@ -172,6 +178,7 @@ function draw(shown: Document) {
   });
   drawSelection(kit, surface.getCanvas(), boxes, view, accent, ratio);
   canvas.dataset.selected = selected.join(" ");
+  showInspector(shown, selected);
   surface.flush();
   canvas.dataset.objects = String(drawn.objects);
   canvas.dataset.skipped = String(drawn.skipped);
@@ -182,6 +189,35 @@ function paint(shown: Document) {
   current = shown;
   selection = stillThere(shown, selection);
   return draw(shown);
+}
+
+/**
+ * Shows the values of the selection in the inspector. A field with the focus keeps it,
+ * and a field that the user is typing in keeps what they typed.
+ */
+const inspector = document.querySelector("#panel-inspector") as HTMLElement;
+function showInspector(shown: Document, selected: readonly string[]) {
+  const focused =
+    document.activeElement instanceof HTMLInputElement &&
+    inspector.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+  inspector.innerHTML = inspectorHtml(inspect(shown, selected, measure));
+  // The policy of the page allows no style in the markup, so the swatches get theirs here.
+  for (const swatch of inspector.querySelectorAll<HTMLElement>(
+    ".swatch[data-color]",
+  )) {
+    swatch.style.backgroundColor = swatch.dataset.color as string;
+  }
+  const again =
+    focused &&
+    inspector.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
+  if (focused && again) {
+    if (focused.value !== focused.defaultValue) {
+      again.value = focused.value;
+    }
+    again.focus();
+  }
 }
 
 /** Commits a step by hand; a step that the document refuses leaves it as it was. */
@@ -293,6 +329,16 @@ addEventListener("keydown", (event) => {
       event.target instanceof Element &&
       event.target.matches("input, textarea"),
   };
+  // Escape in a field of the inspector puts its value back and leaves it.
+  if (
+    event.key === "Escape" &&
+    event.target instanceof HTMLInputElement &&
+    inspector.contains(event.target)
+  ) {
+    event.target.value = event.target.defaultValue;
+    event.target.blur();
+    return;
+  }
   const step = historyForKey(keys, appearance.platform);
   if (step) {
     event.preventDefault();
@@ -497,3 +543,33 @@ composer.addEventListener("submit", async (event) => {
     document.body.classList.remove("thinking");
   }
 });
+
+// A value typed into the inspector: Enter or leaving the field commits it as a step,
+// and a value that the field doesn't take says why.
+inspector.addEventListener("change", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (!current) {
+    return;
+  }
+  const edit = fieldEdit(
+    current,
+    selection,
+    input.name as FieldKey,
+    input.value,
+    measure,
+  );
+  if (typeof edit === "string") {
+    input.setAttribute("aria-invalid", "true");
+    input.title = edit;
+    return;
+  }
+  input.removeAttribute("aria-invalid");
+  // The value is taken: the inspector shows it again as the document has it.
+  input.defaultValue = input.value;
+  if (edit) {
+    void commit(edit);
+  } else {
+    repaint();
+  }
+});
+inspector.addEventListener("submit", (event) => event.preventDefault());
