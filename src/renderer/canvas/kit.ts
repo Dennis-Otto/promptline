@@ -19,6 +19,8 @@ export interface Paint {
 }
 
 export interface Path {
+  /** The bounds of the path, left, top, right and bottom. */
+  computeTightBounds(): ArrayLike<number>;
   delete(): void;
 }
 

@@ -1,0 +1,239 @@
+/**
+ * The select tool: a click picks the top object under the pointer, a drag moves the
+ * selection, the arrow keys nudge it and Delete removes it, each as one step of the
+ * history. As plain functions, so that the tests run them without a canvas.
+ */
+import type {
+  Document,
+  DrawObject,
+  Id,
+  Matrix,
+} from "../../shared/document/model.ts";
+import type { Box, Edit } from "./shapes.ts";
+
+/** The bounds of SVG path data in mm, left, top, right and bottom, as CanvasKit measures them. */
+export type PathBounds = (
+  d: string,
+) => readonly [number, number, number, number] | null;
+
+/** The bounds of an object in its own coordinates; null for one that the canvas doesn't draw yet. */
+function localBounds(
+  object: DrawObject,
+  pathBounds: PathBounds,
+): readonly [number, number, number, number] | null {
+  switch (object.kind) {
+    case "rect":
+      return [0, 0, object.width, object.height];
+    case "ellipse":
+      return [-object.radiusX, -object.radiusY, object.radiusX, object.radiusY];
+    case "path":
+      return pathBounds(object.d);
+    case "text":
+      return null;
+  }
+}
+
+function transformed(matrix: Matrix, x: number, y: number): [number, number] {
+  return [
+    matrix[0] * x + matrix[2] * y + matrix[4],
+    matrix[1] * x + matrix[3] * y + matrix[5],
+  ];
+}
+
+/** The box around an object on the artboard, in mm; null for one that the canvas doesn't draw. */
+export function boundsOf(
+  object: DrawObject,
+  pathBounds: PathBounds,
+): Box | null {
+  const local = localBounds(object, pathBounds);
+  if (!local) {
+    return null;
+  }
+  const [left, top, right, bottom] = local;
+  const corners = [
+    transformed(object.transform, left, top),
+    transformed(object.transform, right, top),
+    transformed(object.transform, left, bottom),
+    transformed(object.transform, right, bottom),
+  ];
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/** The point of the screen in the object's own coordinates, or null where its transform has no inverse. */
+function toLocal(
+  matrix: Matrix,
+  x: number,
+  y: number,
+): [number, number] | null {
+  const [a, b, c, d, e, f] = matrix;
+  const determinant = a * d - b * c;
+  if (determinant === 0) {
+    return null;
+  }
+  const dx = x - e;
+  const dy = y - f;
+  return [(d * dx - c * dy) / determinant, (a * dy - b * dx) / determinant];
+}
+
+/**
+ * Whether the point, in mm, hits the object: inside it when it is filled, and within
+ * the tolerance of its outline either way. A path is hit within its bounds.
+ */
+export function hits(
+  object: DrawObject,
+  point: readonly [number, number],
+  tolerance: number,
+  pathBounds: PathBounds,
+): boolean {
+  const local = toLocal(object.transform, point[0], point[1]);
+  if (!local) {
+    return false;
+  }
+  const [x, y] = local;
+  const filled = object.style.fill !== null;
+  switch (object.kind) {
+    case "rect": {
+      const inside =
+        x >= 0 && y >= 0 && x <= object.width && y <= object.height;
+      // The distance to the outline: to the nearest edge inside, to the box outside.
+      const outline = inside
+        ? Math.min(x, y, object.width - x, object.height - y)
+        : Math.hypot(
+            Math.max(-x, 0, x - object.width),
+            Math.max(-y, 0, y - object.height),
+          );
+      return (filled && inside) || outline <= tolerance;
+    }
+    case "ellipse": {
+      const radius = Math.hypot(x / object.radiusX, y / object.radiusY);
+      const edge =
+        Math.abs(radius - 1) * Math.min(object.radiusX, object.radiusY);
+      return (filled && radius <= 1) || edge <= tolerance;
+    }
+    case "path": {
+      const bounds = pathBounds(object.d);
+      return (
+        bounds !== null &&
+        x >= bounds[0] - tolerance &&
+        y >= bounds[1] - tolerance &&
+        x <= bounds[2] + tolerance &&
+        y <= bounds[3] + tolerance
+      );
+    }
+    case "text":
+      return false;
+  }
+}
+
+/**
+ * The top object under the point, in mm, on a layer that is visible and not locked;
+ * null where there is none.
+ */
+export function objectAt(
+  document: Document,
+  point: readonly [number, number],
+  tolerance: number,
+  pathBounds: PathBounds,
+): Id | null {
+  for (const layer of [...document.layers].reverse()) {
+    if (!layer.visible || layer.locked) {
+      continue;
+    }
+    for (const id of [...layer.objects].reverse()) {
+      const object = document.objects[id];
+      if (object && hits(object, point, tolerance, pathBounds)) {
+        return id;
+      }
+    }
+  }
+  return null;
+}
+
+/** The selection after a click on an object, or on nothing; Shift adds or takes away. */
+export function select(
+  selection: readonly Id[],
+  hit: Id | null,
+  extend: boolean,
+): Id[] {
+  if (!extend) {
+    return hit === null ? [] : selection.includes(hit) ? [...selection] : [hit];
+  }
+  if (hit === null) {
+    return [...selection];
+  }
+  return selection.includes(hit)
+    ? selection.filter((id) => id !== hit)
+    : [...selection, hit];
+}
+
+/** The selection without the objects that the document no longer has. */
+export function stillThere(document: Document, selection: readonly Id[]): Id[] {
+  return selection.filter((id) => document.objects[id] !== undefined);
+}
+
+function named(document: Document, ids: readonly Id[]): string {
+  return ids.length === 1
+    ? (document.objects[ids[0] as Id] as DrawObject).name
+    : `${ids.length} objects`;
+}
+
+/** Lengths snap to a tenth of a mm, as those of the shape tools. */
+function snap(value: number): number {
+  return Math.round(value * 10) / 10 + 0;
+}
+
+/** The step that moves the objects by dx, dy mm; null when it moves nothing. */
+export function moveEdit(
+  document: Document,
+  ids: readonly Id[],
+  dx: number,
+  dy: number,
+): Edit | null {
+  const [x, y] = [snap(dx), snap(dy)];
+  if (ids.length === 0 || (x === 0 && y === 0)) {
+    return null;
+  }
+  return {
+    label: `Move ${named(document, ids)}`,
+    operations: ids.map((id) => {
+      const [a, b, c, d, e, f] = (document.objects[id] as DrawObject).transform;
+      return {
+        type: "update-object",
+        id,
+        patch: { transform: [a, b, c, d, snap(e + x), snap(f + y)] },
+      };
+    }),
+  };
+}
+
+/** The step that removes the objects; null without any. */
+export function removeEdit(
+  document: Document,
+  ids: readonly Id[],
+): Edit | null {
+  return ids.length === 0
+    ? null
+    : {
+        label: `Delete ${named(document, ids)}`,
+        operations: ids.map((id) => ({ type: "remove-object", id })),
+      };
+}
+
+/** How far an arrow key nudges, in mm: 1, or 10 with Shift; null for another key. */
+export function nudgeOf(
+  key: string,
+  shift: boolean,
+): readonly [number, number] | null {
+  const step = shift ? 10 : 1;
+  const directions: Record<string, readonly [number, number]> = {
+    ArrowLeft: [-step, 0],
+    ArrowRight: [step, 0],
+    ArrowUp: [0, -step],
+    ArrowDown: [0, step],
+  };
+  return directions[key] ?? null;
+}

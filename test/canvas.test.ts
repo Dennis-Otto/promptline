@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import fc from "fast-check";
-import { DARK, drawDocument, LIGHT } from "../src/renderer/canvas/draw.ts";
+import {
+  DARK,
+  drawDocument,
+  drawSelection,
+  HANDLE,
+  LIGHT,
+  pathBounds,
+} from "../src/renderer/canvas/draw.ts";
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
   fit,
@@ -124,7 +131,13 @@ function fakeKit(pathParses = true) {
     RRectXY: (rect: number[], rx: number) => [...rect, rx],
     Path: {
       MakeFromSVGString: (d: string) =>
-        pathParses ? { d, delete: () => calls.push("path.delete") } : null,
+        pathParses
+          ? {
+              d,
+              computeTightBounds: () => new Float32Array([1, 2, 3, 4]),
+              delete: () => calls.push("path.delete"),
+            }
+          : null,
     },
   } as unknown as Kit;
   const record =
@@ -229,6 +242,44 @@ describe("drawDocument", () => {
       skipped: 0,
     });
     assert.ok(fake.calls.includes("rect [0,0,4,2] stroke:#000000:0.1"));
+  });
+});
+
+describe("the selection on the canvas", () => {
+  it("measures the bounds of a path with CanvasKit, and none of a path it can't read", () => {
+    const fake = fakeKit();
+    assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
+    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.equal(pathBounds(fakeKit(false).kit, "x"), null);
+  });
+
+  it("outlines each box in the accent colour, in pixels, with a square at each corner", () => {
+    const fake = fakeKit();
+    drawSelection(
+      fake.kit,
+      fake.canvas,
+      [{ x: 10, y: 20, width: 30, height: 5 }],
+      { scale: 2, offsetX: 1, offsetY: 3 },
+      "#0a84ff",
+      2,
+    );
+    assert.equal(fake.calls[0], "rect [21,43,60,10] stroke:#0a84ff:2");
+    assert.equal(fake.calls.length, 1 + 4 * 2);
+    assert.ok(
+      fake.calls.includes(
+        `rect [${21 - HANDLE},${43 - HANDLE},${2 * HANDLE},${2 * HANDLE}] fill:#ffffff:0`,
+      ),
+    );
+    assert.equal(fake.deleted(), 2);
+    const none = fakeKit();
+    drawSelection(
+      none.kit,
+      none.canvas,
+      [],
+      { scale: 1, offsetX: 0, offsetY: 0 },
+      "#000000",
+    );
+    assert.deepEqual(none.calls, []);
   });
 });
 
