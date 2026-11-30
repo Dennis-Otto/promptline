@@ -19,7 +19,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc --project tsconfig.build.json && node scripts/copy-static.mjs",
+    "build": "tsc --project tsconfig.build.json && node scripts/copy-static.mjs && node scripts/bundle.mjs",
     "start": "npm run build && node scripts/fetch-electron.mjs && electron .",
     "typecheck": "tsc --project tsconfig.json",
     "test": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/**/index.ts\" --test-coverage-exclude=\"src/**/*.cts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.ts\"",
@@ -27,6 +27,7 @@
     "installers": "bash scripts/build-installers.sh"
   },
   "dependencies": {
+    "canvaskit-wasm": "^0.42.0",
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
@@ -35,6 +36,7 @@
     "@types/semver": "^7.7.1",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "fast-check": "^4.10.2",
     "playwright-core": "^1.65.1",
     "typescript": "^7.0.2"

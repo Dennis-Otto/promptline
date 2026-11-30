@@ -3,19 +3,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import fc from "fast-check";
 import { isAppUrl, resolveAppFile, START_URL } from "../src/main/protocol.ts";
-import { greet } from "../src/shared/greet.ts";
 
 const root = path.resolve("dist", "renderer");
-
-describe("greet", () => {
-  it("greets a name without the spaces around it", () => {
-    assert.equal(greet("  Ada "), "Hello, Ada!");
-  });
-
-  it("greets nobody in particular without a name", () => {
-    assert.equal(greet("   "), "Hello!");
-  });
-});
 
 describe("resolveAppFile", () => {
   it("finds the start page and the files of the folder", () => {

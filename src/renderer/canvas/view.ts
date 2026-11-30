@@ -1,0 +1,75 @@
+/**
+ * The view of the canvas: how many pixels a millimetre takes, and where the origin of
+ * the artboard lies on the screen. A view is a plain value, as the document is.
+ */
+import type { Artboard, Matrix } from "../../shared/document/model.ts";
+
+export interface View {
+  /** The pixels of the screen that one millimetre takes. */
+  readonly scale: number;
+  /** Where the origin of the artboard lies, in pixels from the top left. */
+  readonly offsetX: number;
+  readonly offsetY: number;
+}
+
+/** The space around the artboard when it fits the canvas, in pixels. */
+export const MARGIN = 32;
+export const MIN_SCALE = 0.05;
+export const MAX_SCALE = 400;
+
+/** The view that shows the whole artboard in the middle of a canvas of width × height pixels. */
+export function fit(artboard: Artboard, width: number, height: number): View {
+  const scale = clampScale(
+    Math.min(
+      (width - 2 * MARGIN) / artboard.width,
+      (height - 2 * MARGIN) / artboard.height,
+    ),
+  );
+  return {
+    scale,
+    offsetX: (width - artboard.width * scale) / 2,
+    offsetY: (height - artboard.height * scale) / 2,
+  };
+}
+
+function clampScale(scale: number): number {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+}
+
+/** The view zoomed by a factor, keeping the point (x, y) of the screen in place. */
+export function zoom(view: View, factor: number, x: number, y: number): View {
+  const scale = clampScale(view.scale * factor);
+  const applied = scale / view.scale;
+  return {
+    scale,
+    offsetX: x - (x - view.offsetX) * applied,
+    offsetY: y - (y - view.offsetY) * applied,
+  };
+}
+
+/** The view moved by dx, dy pixels. */
+export function pan(view: View, dx: number, dy: number): View {
+  return { ...view, offsetX: view.offsetX + dx, offsetY: view.offsetY + dy };
+}
+
+/** The point of the artboard, in mm, at the point (x, y) of the screen. */
+export function toDocument(view: View, x: number, y: number): [number, number] {
+  return [(x - view.offsetX) / view.scale, (y - view.offsetY) / view.scale];
+}
+
+/** The transform from mm to the pixels of the screen, as a matrix of the document. */
+export function viewMatrix(view: View): Matrix {
+  return [view.scale, 0, 0, view.scale, view.offsetX, view.offsetY];
+}
+
+/** The product a × b of two matrices: b first, then a. */
+export function multiply(a: Matrix, b: Matrix): Matrix {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
