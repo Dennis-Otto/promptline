@@ -7,8 +7,10 @@ import {
   Circle,
   createIcons,
   FolderOpen,
+  Grid3x3,
   Hand,
   Layers,
+  Magnet,
   MessageSquare,
   MousePointer2,
   PanelRight,
@@ -26,6 +28,16 @@ import {
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { drawDocument, drawSelection, pathBounds } from "./canvas/draw.ts";
+import {
+  formatPosition,
+  type GridSetting,
+  gridSpacing,
+  minorStrength,
+  rulerTicks,
+  snapToGrid,
+  type Tick,
+  zoomPercent,
+} from "./canvas/grid.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
@@ -78,8 +90,10 @@ createIcons({
     ArrowUp,
     Circle,
     FolderOpen,
+    Grid3x3,
     Hand,
     Layers,
+    Magnet,
     MessageSquare,
     MousePointer2,
     PanelRight,
@@ -131,6 +145,12 @@ canvas.addEventListener("webglcontextlost", () => {
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
 const measure = (d: string) => pathBounds(kit, d);
+/** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
+let gridSetting: GridSetting = "auto";
+let gridShown = true;
+let snapping = true;
+/** The pointer on the artboard in mm, which the rulers and the status bar show. */
+let pointer: [number, number] | null = null;
 const accent = accentOf(appearance);
 
 /** The parts of the canvas that the title bar, the tools and the sidebar cover, in pixels of the canvas. */
@@ -149,11 +169,103 @@ function insets(): Insets {
         : box.bottom;
   };
   return {
-    top: edge("#titlebar", "bottom") * ratio,
+    top: edge("#ruler-x", "bottom") * ratio,
     left: edge("#tools", "right") * ratio,
     right: edge("#sidebar", "left") * ratio,
     bottom: 0,
   };
+}
+
+const zoomOutput = document.querySelector("#zoom") as HTMLOutputElement;
+const cursorX = document.querySelector("#cursor-x") as HTMLOutputElement;
+const cursorY = document.querySelector("#cursor-y") as HTMLOutputElement;
+
+/** The step of the grid that drawing and moving snap to, in mm; null without snapping. */
+function snapStep(): number | null {
+  return snapping && view
+    ? gridSpacing(gridSetting, view.scale / window.devicePixelRatio).minor
+    : null;
+}
+
+/**
+ * Draws a ruler with its ticks and labels in mm, and the pointer as a line in the
+ * accent colour. Its canvas is in pixels of the screen, sharp on every display.
+ */
+function drawRuler(element: HTMLCanvasElement, axis: "x" | "y", shown: View) {
+  const ratio = window.devicePixelRatio;
+  const box = element.getBoundingClientRect();
+  element.width = Math.round(box.width * ratio);
+  element.height = Math.round(box.height * ratio);
+  const context = element.getContext("2d");
+  if (!context) {
+    return;
+  }
+  context.scale(ratio, ratio);
+  const across = axis === "x" ? box.width : box.height;
+  const thick = axis === "x" ? box.height : box.width;
+  // The view in pixels of the screen, from the start of this ruler.
+  const local: View = {
+    scale: shown.scale / ratio,
+    offsetX: shown.offsetX / ratio - box.left,
+    offsetY: shown.offsetY / ratio - box.top,
+  };
+  const ink =
+    getComputedStyle(element).getPropertyValue("--ruler-text").trim() || "#888";
+  context.strokeStyle = ink;
+  context.fillStyle = ink;
+  context.lineWidth = 1;
+  context.font = "9px ui-monospace, Menlo, Consolas, monospace";
+  const lengths: Record<Tick["size"], number> = {
+    label: thick,
+    half: thick * 0.45,
+    tick: thick * 0.25,
+  };
+  for (const tick of rulerTicks(local, axis, across)) {
+    const at = Math.round(tick.at) + 0.5;
+    const length = lengths[tick.size];
+    context.beginPath();
+    if (axis === "x") {
+      context.moveTo(at, thick);
+      context.lineTo(at, thick - length);
+    } else {
+      context.moveTo(thick, at);
+      context.lineTo(thick - length, at);
+    }
+    context.stroke();
+    if (tick.label !== undefined) {
+      context.save();
+      if (axis === "x") {
+        context.fillText(tick.label, at + 3, 9);
+      } else {
+        context.translate(9, at - 3);
+        context.rotate(-Math.PI / 2);
+        context.fillText(tick.label, 0, 0);
+      }
+      context.restore();
+    }
+  }
+  if (pointer) {
+    const offset = axis === "x" ? local.offsetX : local.offsetY;
+    const along = axis === "x" ? pointer[0] : pointer[1];
+    const at = Math.round(offset + along * local.scale) + 0.5;
+    context.strokeStyle = accent;
+    context.beginPath();
+    if (axis === "x") {
+      context.moveTo(at, 0);
+      context.lineTo(at, thick);
+    } else {
+      context.moveTo(0, at);
+      context.lineTo(thick, at);
+    }
+    context.stroke();
+  }
+}
+
+const rulerX = document.querySelector("#ruler-x") as HTMLCanvasElement;
+const rulerY = document.querySelector("#ruler-y") as HTMLCanvasElement;
+function drawRulers(shown: View) {
+  drawRuler(rulerX, "x", shown);
+  drawRuler(rulerY, "y", shown);
 }
 
 /** Draws a document, the current one or a preview of a step, and marks the canvas. */
@@ -167,13 +279,20 @@ function draw(shown: Document) {
   );
   canvas.dataset.renderer = drawing.renderer;
   view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
+  // The grid follows the zoom in pixels of the screen, not of the canvas.
+  const spacing = gridSpacing(gridSetting, view.scale / ratio);
   const drawn = drawDocument(
     kit,
     surface.getCanvas(),
     shown,
     view,
     canvasColors(dark.matches),
+    gridShown
+      ? { spacing, strength: minorStrength(spacing, view.scale / ratio) }
+      : null,
   );
+  drawRulers(view);
+  zoomOutput.textContent = `${zoomPercent(view.scale, ratio)} %`;
   const selected = stillThere(shown, selection);
   const boxes = selected.flatMap((id) => {
     const box = boundsOf(shown.objects[id] as DrawObject, measure);
@@ -404,13 +523,19 @@ const pointIn = (event: PointerEvent, shown: View) =>
     event.offsetX * window.devicePixelRatio,
     event.offsetY * window.devicePixelRatio,
   );
+/** The point under the pointer, on the nearest line of the grid while snapping is on. */
+const snappedIn = (event: PointerEvent, shown: View) => {
+  const point = pointIn(event, shown);
+  const step = snapStep();
+  return step ? snapToGrid(point, step) : point;
+};
 canvas.addEventListener("pointerdown", (event) => {
   if (!(view && current) || event.button !== 0) {
     return;
   }
   const tool = canvas.dataset.activeTool;
   if (shapeOfTool(tool)) {
-    gesture = { kind: "shape", from: pointIn(event, view), edit: null };
+    gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
   } else if (tool === "select") {
     // A hit within 4 pixels of an outline counts, at every zoom.
     const point = pointIn(event, view);
@@ -434,6 +559,15 @@ canvas.addEventListener("pointerdown", (event) => {
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener("pointermove", (event) => {
+  if (view) {
+    // The status bar and the rulers show where the pointer is, in mm.
+    pointer = pointIn(event, view);
+    cursorX.textContent = formatPosition(pointer[0]);
+    cursorY.textContent = formatPosition(pointer[1]);
+    if (!gesture) {
+      drawRulers(view);
+    }
+  }
   if (!(gesture && view && current)) {
     return;
   }
@@ -449,13 +583,13 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
   if (gesture.kind === "move") {
+    // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
-    gesture.edit = moveEdit(
-      current,
-      selection,
-      x - gesture.from[0],
-      y - gesture.from[1],
-    );
+    const step = snapStep();
+    const [dx, dy] = step
+      ? snapToGrid([x - gesture.from[0], y - gesture.from[1]], step)
+      : [x - gesture.from[0], y - gesture.from[1]];
+    gesture.edit = moveEdit(current, selection, dx, dy);
     draw(
       gesture.edit
         ? applyAll(current, gesture.edit.operations).document
@@ -468,7 +602,7 @@ canvas.addEventListener("pointermove", (event) => {
     kind &&
     dragBox({
       from: gesture.from,
-      to: pointIn(event, view),
+      to: snappedIn(event, view),
       square: event.shiftKey,
       centred: event.altKey,
     });
@@ -524,6 +658,35 @@ canvas.addEventListener(
   { passive: false },
 );
 dark.addEventListener("change", () => repaint());
+canvas.addEventListener("pointerleave", () => {
+  pointer = null;
+  cursorX.textContent = "–";
+  cursorY.textContent = "–";
+  if (view) {
+    drawRulers(view);
+  }
+});
+
+// The grid of the status bar: shown or not, its spacing, and snapping to it.
+const gridButton = document.querySelector("#toggle-grid") as HTMLButtonElement;
+const snapButton = document.querySelector("#toggle-snap") as HTMLButtonElement;
+const spacingSelect = document.querySelector(
+  "#grid-spacing",
+) as HTMLSelectElement;
+gridButton.addEventListener("click", () => {
+  gridShown = !gridShown;
+  gridButton.setAttribute("aria-pressed", String(gridShown));
+  repaint();
+});
+snapButton.addEventListener("click", () => {
+  snapping = !snapping;
+  snapButton.setAttribute("aria-pressed", String(snapping));
+});
+spacingSelect.addEventListener("change", () => {
+  gridSetting =
+    spacingSelect.value === "auto" ? "auto" : Number(spacingSelect.value);
+  repaint();
+});
 new ResizeObserver(() => repaint()).observe(canvas);
 
 // The chat: a message goes to the agent, and each of its events shows as it comes.

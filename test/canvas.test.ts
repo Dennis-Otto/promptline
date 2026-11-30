@@ -127,7 +127,8 @@ function fakeKit(pathParses = true) {
     Paint,
     PaintStyle: { Fill: "fill", Stroke: "stroke" },
     parseColorString: (color: string) => color,
-    Color4f: () => [0, 0, 0, 0],
+    Color4f: (r: number, g: number, b: number, a: number) =>
+      `rgba(${[r, g, b].map((part) => Math.round(part * 255)).join(",")},${Math.round(a * 1000) / 1000})`,
     XYWHRect: (x: number, y: number, w: number, h: number) => [x, y, w, h],
     RRectXY: (rect: number[], rx: number) => [...rect, rx],
     Path: {
@@ -156,12 +157,53 @@ function fakeKit(pathParses = true) {
     drawRRect: record("rrect"),
     drawOval: record("oval"),
     drawPath: record("path"),
+    drawLine: record("line"),
   } as unknown as Canvas;
   return { kit, canvas, calls, deleted: () => deleted };
 }
 
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
+
+  it("draws the grid on the artboard, in sharp pixels, between its fill and its edge", () => {
+    const fake = fakeKit();
+    const document = createDocument({ width: 20, height: 10 });
+    drawDocument(fake.kit, fake.canvas, document, view, LIGHT, {
+      spacing: { minor: 1, major: 10 },
+      strength: 0.5,
+    });
+    const lines = fake.calls.filter((call) => call.startsWith("line "));
+    // 21 lines across and 11 down, the thick ones at 0, 10 and 20 mm.
+    assert.equal(lines.length, 21 + 11);
+    assert.ok(
+      lines.includes("line 12.5 5 12.5 25 stroke:rgba(40,60,110,0.035):1"),
+    );
+    assert.ok(
+      lines.includes("line 10.5 5 10.5 25 stroke:rgba(40,60,110,0.16):1"),
+    );
+    assert.ok(
+      lines.includes("line 10 15.5 50 15.5 stroke:rgba(40,60,110,0.035):1"),
+    );
+    const fill = fake.calls.indexOf(
+      `rect [0,0,20,10] fill:${LIGHT.artboard}:0`,
+    );
+    const edge = fake.calls.indexOf("rect [0,0,20,10] stroke:#b8bac2:0.5");
+    assert.ok(fill < fake.calls.indexOf(lines[0] as string));
+    assert.ok(edge > fake.calls.indexOf(lines.at(-1) as string));
+    // Without strength, only the thick lines; without a grid, none.
+    const faint = fakeKit();
+    drawDocument(faint.kit, faint.canvas, document, view, DARK, {
+      spacing: { minor: 1, major: 10 },
+      strength: 0,
+    });
+    assert.equal(
+      faint.calls.filter((call) => call.startsWith("line ")).length,
+      3 + 2,
+    );
+    const none = fakeKit();
+    drawDocument(none.kit, none.canvas, document, view);
+    assert.ok(!none.calls.some((call) => call.startsWith("line ")));
+  });
 
   it("draws the artboard, then each object of the visible layers, and says what it drew", () => {
     const fake = fakeKit();
@@ -171,7 +213,7 @@ describe("drawDocument", () => {
     assert.ok(
       fake.calls.includes(`rect [0,0,300,200] fill:${LIGHT.artboard}:0`),
     );
-    assert.ok(fake.calls.includes("rect [0,0,300,200] stroke:#c7c7cc:0.5"));
+    assert.ok(fake.calls.includes("rect [0,0,300,200] stroke:#b8bac2:0.5"));
     // The frame with its rounded corners, the star from its path, the circle around its centre.
     assert.ok(fake.calls.includes("rrect [0,0,260,160,8] stroke:#d6336c:0.1"));
     assert.ok(

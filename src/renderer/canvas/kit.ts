@@ -33,12 +33,14 @@ export interface Canvas {
   drawRRect(rrect: Value, paint: Paint): void;
   drawOval(oval: Value, paint: Paint): void;
   drawPath(path: Path, paint: Paint): void;
+  drawLine(x0: number, y0: number, x1: number, y1: number, paint: Paint): void;
 }
 
 export interface Kit {
   Paint: new () => Paint;
   PaintStyle: { Fill: Value; Stroke: Value };
   parseColorString(color: string): Value;
+  Color4f(red: number, green: number, blue: number, alpha: number): Value;
   XYWHRect(x: number, y: number, width: number, height: number): Value;
   RRectXY(rect: Value, rx: number, ry: number): Value;
   Path: { MakeFromSVGString(d: string): Path | null };

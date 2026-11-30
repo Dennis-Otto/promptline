@@ -13,6 +13,32 @@
     <!-- The content: the canvas fills the window, beneath everything else. -->
     <canvas id="canvas" aria-label="Canvas" data-active-tool="select"></canvas>
 
+    <!-- The rulers in mm, whose zero is the top left corner of the artboard. -->
+    <canvas id="ruler-x" class="ruler" aria-hidden="true"></canvas>
+    <canvas id="ruler-y" class="ruler" aria-hidden="true"></canvas>
+    <div id="ruler-corner" aria-hidden="true">mm</div>
+
+    <!-- The status bar: where the pointer is, the zoom, and the grid. -->
+    <div id="statusbar" class="glass" role="toolbar" aria-label="Status">
+      <span class="readout" title="The position of the pointer on the artboard"><span class="axis">X</span><output id="cursor-x">–</output></span>
+      <span class="readout"><span class="axis">Y</span><output id="cursor-y">–</output></span>
+      <span class="unit">mm</span>
+      <span class="divider"></span>
+      <output id="zoom" title="The zoom, where 100 % is the real size">100 %</output>
+      <span class="divider"></span>
+      <button type="button" id="toggle-grid" aria-pressed="true" aria-label="Show the grid" title="Show the grid"><i data-lucide="grid-3x3"></i></button>
+      <select id="grid-spacing" aria-label="The spacing of the grid" title="The spacing of the grid">
+        <option value="auto">Auto</option>
+        <option value="0.1">0.1 mm</option>
+        <option value="0.5">0.5 mm</option>
+        <option value="1">1 mm</option>
+        <option value="2">2 mm</option>
+        <option value="5">5 mm</option>
+        <option value="10">10 mm</option>
+      </select>
+      <button type="button" id="toggle-snap" aria-pressed="true" aria-label="Snap to the grid" title="Snap to the grid"><i data-lucide="magnet"></i></button>
+    </div>
+
     <!-- The title bar, which the window draws itself; its free parts move the window. -->
     <header id="titlebar">
       <div class="group" role="toolbar" aria-label="Edit">

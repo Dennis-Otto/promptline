@@ -20,6 +20,9 @@
   --radius: 14px;
   --radius-control: 8px;
   --titlebar: 52px;
+  --ruler: 20px;
+  --ruler-background: rgb(250 250 252 / 92%);
+  --ruler-text: rgb(60 60 67 / 70%);
   --gap: 12px;
 }
 
@@ -34,6 +37,8 @@
     --material-solid: rgb(40 40 44);
     --border: rgb(255 255 255 / 10%);
     --shadow: 0 8px 32px rgb(0 0 0 / 40%), 0 1px 3px rgb(0 0 0 / 30%);
+    --ruler-background: rgb(36 36 40 / 92%);
+    --ruler-text: rgb(235 235 245 / 60%);
   }
 }
 
@@ -142,6 +147,8 @@ svg.lucide {
   padding: 0 calc(env(titlebar-area-x, 0px) + 140px) 0
     calc(env(titlebar-area-x, 0px) + 84px);
   app-region: drag;
+  /* With the rulers, a frame around the canvas, as in the programs of CAD. */
+  background: var(--ruler-background);
 }
 
 #titlebar .group {
@@ -171,8 +178,8 @@ svg.lucide {
 
 #tools {
   position: fixed;
-  top: calc(var(--titlebar) + var(--gap));
-  left: var(--gap);
+  top: calc(var(--titlebar) + var(--ruler) + var(--gap));
+  left: calc(var(--ruler) + var(--gap));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -191,7 +198,7 @@ svg.lucide {
 
 #sidebar {
   position: fixed;
-  top: calc(var(--titlebar) + var(--gap));
+  top: calc(var(--titlebar) + var(--ruler) + var(--gap));
   right: var(--gap);
   bottom: var(--gap);
   width: 320px;
@@ -566,4 +573,106 @@ body.thinking .composer button {
     #d70015 45% 55%,
     transparent 55%
   );
+}
+
+/* The rulers: thin strips along the top and the left of the canvas, as in CAD. */
+.ruler,
+#ruler-corner {
+  position: fixed;
+  background: var(--ruler-background);
+  pointer-events: none;
+}
+
+#ruler-x {
+  top: var(--titlebar);
+  left: var(--ruler);
+  right: 0;
+  width: calc(100% - var(--ruler));
+  height: var(--ruler);
+  border-bottom: 0.5px solid var(--separator);
+}
+
+#ruler-y {
+  top: calc(var(--titlebar) + var(--ruler));
+  left: 0;
+  bottom: 0;
+  width: var(--ruler);
+  height: calc(100% - var(--titlebar) - var(--ruler));
+  border-right: 0.5px solid var(--separator);
+}
+
+#ruler-corner {
+  top: var(--titlebar);
+  left: 0;
+  width: var(--ruler);
+  height: var(--ruler);
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  color: var(--ruler-text);
+  border-right: 0.5px solid var(--separator);
+  border-bottom: 0.5px solid var(--separator);
+}
+
+/* The status bar: numbers in tabular figures, as the readouts of an instrument. */
+#statusbar {
+  position: fixed;
+  left: calc(var(--ruler) + var(--gap));
+  bottom: var(--gap);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#statusbar .readout {
+  display: inline-flex;
+  gap: 6px;
+  min-width: 64px;
+}
+
+#statusbar .axis,
+#statusbar .unit {
+  color: var(--text-secondary);
+}
+
+#statusbar output {
+  min-width: 44px;
+  text-align: right;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+#statusbar .divider {
+  width: 0.5px;
+  height: 16px;
+  background: var(--separator);
+}
+
+#statusbar button {
+  width: 26px;
+  height: 24px;
+}
+
+#statusbar button svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+
+#statusbar button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+#grid-spacing {
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 4px;
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
 }
