@@ -10,12 +10,58 @@
     <script type="module" src="./index.js"></script>
   </head>
   <body>
-    <main id="workspace">
-      <canvas id="canvas" aria-label="The canvas of the document"></canvas>
-    </main>
-    <aside id="chat" aria-label="Chat">
-      <h2>Chat</h2>
-      <p>The chat with Claude Code or Codex comes with the agent bridge of the milestone <em>Core and chat</em>.</p>
+    <!-- The content: the canvas fills the window, beneath everything else. -->
+    <canvas id="canvas" aria-label="Canvas"></canvas>
+
+    <!-- The title bar, which the window draws itself; its free parts move the window. -->
+    <header id="titlebar">
+      <div class="group" role="toolbar" aria-label="Edit">
+        <button type="button" data-command="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
+        <button type="button" data-command="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><i data-lucide="redo-2"></i></button>
+      </div>
+      <h1 id="title">Untitled</h1>
+      <div class="group" role="toolbar" aria-label="View">
+        <button type="button" data-command="zoom-out" aria-label="Zoom out" title="Zoom out"><i data-lucide="zoom-out"></i></button>
+        <button type="button" data-command="zoom-fit" aria-label="Fit the artboard" title="Fit the artboard"><i data-lucide="scan"></i></button>
+        <button type="button" data-command="zoom-in" aria-label="Zoom in" title="Zoom in"><i data-lucide="zoom-in"></i></button>
+        <button type="button" data-command="sidebar" aria-label="Show or hide the sidebar" aria-pressed="true" title="Sidebar"><i data-lucide="panel-right"></i></button>
+      </div>
+    </header>
+
+    <!-- The tools, floating at the left edge. -->
+    <nav id="tools" class="glass" role="toolbar" aria-label="Tools" aria-orientation="vertical">
+      <button type="button" data-tool="select" aria-pressed="true" title="Select (V)" aria-label="Select"><i data-lucide="mouse-pointer-2"></i></button>
+      <button type="button" data-tool="pen" aria-pressed="false" title="Pen (P)" aria-label="Pen"><i data-lucide="pen-tool"></i></button>
+      <button type="button" data-tool="rectangle" aria-pressed="false" title="Rectangle (R)" aria-label="Rectangle"><i data-lucide="square"></i></button>
+      <button type="button" data-tool="ellipse" aria-pressed="false" title="Ellipse (E)" aria-label="Ellipse"><i data-lucide="circle"></i></button>
+      <button type="button" data-tool="text" aria-pressed="false" title="Text (T)" aria-label="Text"><i data-lucide="type"></i></button>
+      <button type="button" data-tool="hand" aria-pressed="false" title="Hand (H)" aria-label="Hand"><i data-lucide="hand"></i></button>
+    </nav>
+
+    <!-- The sidebar, floating at the right edge: the chat, the layers and the inspector. -->
+    <aside id="sidebar" class="glass" aria-label="Sidebar">
+      <div class="segmented" role="tablist" aria-label="Panels">
+        <button type="button" role="tab" data-panel="chat" aria-selected="true"><i data-lucide="message-square"></i>Chat</button>
+        <button type="button" role="tab" data-panel="layers" aria-selected="false"><i data-lucide="layers"></i>Layers</button>
+        <button type="button" role="tab" data-panel="inspector" aria-selected="false"><i data-lucide="sliders-horizontal"></i>Inspector</button>
+      </div>
+      <section class="panel" id="panel-chat" role="tabpanel" aria-label="Chat">
+        <div class="empty">
+          <i data-lucide="sparkles"></i>
+          <p>Describe what to draw, and Claude Code or Codex draws it on the canvas.</p>
+          <p class="hint">The chat arrives with the agent bridge.</p>
+        </div>
+        <form class="composer" aria-label="Message">
+          <input type="text" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" disabled>
+          <button type="submit" aria-label="Send" disabled><i data-lucide="arrow-up"></i></button>
+        </form>
+      </section>
+      <section class="panel" id="panel-layers" role="tabpanel" aria-label="Layers" hidden>
+        <ul id="layers" class="list"></ul>
+      </section>
+      <section class="panel" id="panel-inspector" role="tabpanel" aria-label="Inspector" hidden>
+        <p class="hint">Select an object to see its properties.</p>
+      </section>
     </aside>
   </body>
 </html>

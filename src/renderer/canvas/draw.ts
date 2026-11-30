@@ -11,9 +11,24 @@ import type {
 import type { Canvas, Kit, Paint } from "./kit.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
-export const BACKGROUND = "#e7e9ee";
-export const ARTBOARD = "#ffffff";
-export const ARTBOARD_EDGE = "#b4b9c4";
+/** The colours of the canvas around the document, which the appearance chooses. */
+export interface CanvasColors {
+  readonly background: string;
+  readonly artboard: string;
+  readonly edge: string;
+}
+
+export const LIGHT: CanvasColors = {
+  background: "#e9e9ee",
+  artboard: "#ffffff",
+  edge: "#c7c7cc",
+};
+/** In the dark, the white of the artboard is softened, so that it doesn't glow. */
+export const DARK: CanvasColors = {
+  background: "#1c1c1e",
+  artboard: "#e8e8ea",
+  edge: "#3a3a3c",
+};
 
 export interface Drawn {
   /** The objects drawn, and those that the canvas can't draw yet, such as text. */
@@ -104,8 +119,9 @@ export function drawDocument(
   canvas: Canvas,
   document: Document,
   view: View,
+  colors: CanvasColors = LIGHT,
 ): Drawn {
-  canvas.clear(kit.parseColorString(BACKGROUND));
+  canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
   canvas.save();
   canvas.concat(rows(toScreen));
@@ -115,8 +131,8 @@ export function drawDocument(
     document.artboard.width,
     document.artboard.height,
   );
-  const boardFill = paint(kit, ARTBOARD, "fill");
-  const boardEdge = paint(kit, ARTBOARD_EDGE, "stroke", 1 / view.scale);
+  const boardFill = paint(kit, colors.artboard, "fill");
+  const boardEdge = paint(kit, colors.edge, "stroke", 1 / view.scale);
   canvas.drawRect(board, boardFill);
   canvas.drawRect(board, boardEdge);
   boardFill.delete();

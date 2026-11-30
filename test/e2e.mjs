@@ -3,8 +3,16 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
-/** The canvas draws the welcome document with CanvasKit, and the page reaches only window.app.document. */
+/** Fails with what the page shows instead of what it should. */
+function expect(ok, what) {
+  if (!ok) {
+    throw new Error(what);
+  }
+}
+
 export default async function test(page) {
+  // The canvas draws the welcome document with CanvasKit: 3 shapes, and 1 text that
+  // waits for the text tool.
   // The canvas draws, or the page says why it couldn't.
   await page.waitForFunction(
     () =>
@@ -20,15 +28,42 @@ export default async function test(page) {
   const drawn = await page.evaluate(() => ({
     ...document.querySelector("#canvas").dataset,
   }));
-  if (drawn.objects !== "3" || drawn.skipped !== "1") {
-    throw new Error(
-      `The canvas drew ${JSON.stringify(drawn)}, not the 3 shapes and 1 text of the welcome document.`,
-    );
-  }
+  expect(
+    drawn.objects === "3" && drawn.skipped === "1",
+    `The canvas drew ${JSON.stringify(drawn)}, not the 3 shapes and 1 text of the welcome document.`,
+  );
+
+  // The page reaches only the calls of window.app.
   const calls = await page.evaluate(() => Object.keys(globalThis.app ?? {}));
-  if (calls.join() !== "document") {
-    throw new Error(
-      `The page reaches more than window.app.document: ${calls.join(", ")}`,
-    );
-  }
+  expect(
+    calls.join() === "document,appearance",
+    `The page reaches more than window.app.document and .appearance: ${calls.join(", ")}`,
+  );
+
+  // The layers, from the top, and the icons of Lucide in place of their placeholders.
+  const layers = await page.$$eval("#layers .layer .name", (names) =>
+    names.map((name) => name.textContent),
+  );
+  expect(
+    layers.join() === "Engrave,Cut",
+    `The panel of the layers lists ${layers.join(", ")}`,
+  );
+  const placeholders = await page.$$eval(
+    "i[data-lucide]",
+    (icons) => icons.length,
+  );
+  expect(placeholders === 0, `${placeholders} icons were not drawn.`);
+
+  // A key chooses its tool, and a tab its panel.
+  await page.keyboard.press("r");
+  const pressed = await page.getAttribute(
+    'button[data-tool="rectangle"]',
+    "aria-pressed",
+  );
+  expect(pressed === "true", "The key R didn't choose the rectangle.");
+  await page.click('[data-panel="layers"]');
+  expect(
+    await page.isVisible("#panel-layers"),
+    "The tab Layers didn't show the panel of the layers.",
+  );
 }

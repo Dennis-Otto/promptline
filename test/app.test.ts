@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { type ElectronApi, startApp } from "../src/main/app.ts";
+import {
+  accentColor,
+  type ElectronApi,
+  startApp,
+  TITLE_BAR,
+  windowChrome,
+} from "../src/main/app.ts";
 
 type Listener = (...args: never[]) => unknown;
 
@@ -70,6 +76,7 @@ function fakeElectron(
         },
       },
     },
+    systemPreferences: { getAccentColor: () => "ff2d55ff" },
     autoUpdater: {
       checkForUpdatesAndNotify: () => {
         calls.push("update");
@@ -228,5 +235,44 @@ describe("startApp", () => {
     await fake.becomeReady();
     assert.equal(warned.mock.callCount(), 1);
     assert.match(String(warned.mock.calls[0]?.arguments[1]), /offline/);
+  });
+
+  it("gives the page the accent colour of the system and its name", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32");
+    await fake.becomeReady();
+    assert.deepEqual(fake.handlers.get("appearance")?.(), {
+      accent: "#ff2d55",
+      platform: "win32",
+    });
+  });
+});
+
+describe("windowChrome", () => {
+  it("puts the traffic lights of macOS into the title bar, and the buttons elsewhere over its end", () => {
+    assert.deepEqual(windowChrome("darwin"), {
+      titleBarStyle: "hidden",
+      trafficLightPosition: { x: 18, y: 18 },
+    });
+    assert.deepEqual(windowChrome("linux").titleBarOverlay, {
+      color: "#00000000",
+      symbolColor: "#808080",
+      height: TITLE_BAR,
+    });
+  });
+});
+
+describe("accentColor", () => {
+  it("reads #rrggbb from the RRGGBBAA of Electron, and none where it fails", () => {
+    assert.equal(accentColor({ getAccentColor: () => "0A84FFFF" }), "#0a84ff");
+    assert.equal(accentColor({ getAccentColor: () => "" }), null);
+    assert.equal(
+      accentColor({
+        getAccentColor: () => {
+          throw new Error("not on Linux");
+        },
+      }),
+      null,
+    );
   });
 });

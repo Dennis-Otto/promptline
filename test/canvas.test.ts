@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import fc from "fast-check";
-import {
-  ARTBOARD,
-  BACKGROUND,
-  drawDocument,
-} from "../src/renderer/canvas/draw.ts";
+import { DARK, drawDocument, LIGHT } from "../src/renderer/canvas/draw.ts";
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
   fit,
@@ -18,7 +14,16 @@ import {
   viewMatrix,
   zoom,
 } from "../src/renderer/canvas/view.ts";
-import { mount } from "../src/renderer/page.ts";
+import {
+  accentOf,
+  canvasColors,
+  escapeHtml,
+  layerRows,
+  mount,
+  PANELS,
+  TOOLS,
+  toolForKey,
+} from "../src/renderer/page.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -35,6 +40,19 @@ describe("the view", () => {
     assert.equal(view.offsetY, MARGIN);
     assert.equal(view.offsetX, (1000 - 300 * view.scale) / 2);
     assert.equal(fit({ width: 1, height: 1 }, 1e6, 1e6).scale, MAX_SCALE);
+    // In the part that the controls leave free.
+    const free = fit({ width: 300, height: 200 }, 1000, 600, {
+      top: 64,
+      right: 344,
+      bottom: 0,
+      left: 72,
+    });
+    assert.equal(
+      free.scale,
+      Math.min((1000 - 416 - 64) / 300, (600 - 64 - 64) / 200),
+    );
+    assert.equal(free.offsetX, 72 + (1000 - 416 - 300 * free.scale) / 2);
+    assert.equal(free.offsetY, 64 + (600 - 64 - 200 * free.scale) / 2);
     assert.equal(fit({ width: 1e6, height: 1e6 }, 10, 10).scale, MIN_SCALE);
   });
 
@@ -131,9 +149,11 @@ describe("drawDocument", () => {
     const fake = fakeKit();
     const drawn = drawDocument(fake.kit, fake.canvas, welcomeDocument(), view);
     assert.deepEqual(drawn, { objects: 3, skipped: 1 });
-    assert.equal(fake.calls[0], `clear ${JSON.stringify(BACKGROUND)}`);
-    assert.ok(fake.calls.includes(`rect [0,0,300,200] fill:${ARTBOARD}:0`));
-    assert.ok(fake.calls.includes("rect [0,0,300,200] stroke:#b4b9c4:0.5"));
+    assert.equal(fake.calls[0], `clear ${JSON.stringify(LIGHT.background)}`);
+    assert.ok(
+      fake.calls.includes(`rect [0,0,300,200] fill:${LIGHT.artboard}:0`),
+    );
+    assert.ok(fake.calls.includes("rect [0,0,300,200] stroke:#c7c7cc:0.5"));
     // The frame with its rounded corners, the star from its path, the circle around its centre.
     assert.ok(fake.calls.includes("rrect [0,0,260,160,8] stroke:#d6336c:0.1"));
     assert.ok(
@@ -209,32 +229,105 @@ describe("drawDocument", () => {
 });
 
 describe("mount", () => {
-  it("draws the document of the app and marks the canvas with what it drew", async () => {
+  const api = (document: Document) => ({
+    document: async () => document,
+    appearance: async () => ({ accent: null, platform: "linux" }),
+  });
+
+  it("draws the document of the app, lists its layers and marks the canvas", async () => {
     const canvas = { dataset: {} as Record<string, string> };
+    const layers = { innerHTML: "" };
     const root = {
-      querySelector: () => canvas,
+      querySelector: (selector: string) =>
+        selector === "#canvas" ? canvas : layers,
     } as unknown as globalThis.Document;
     const document = welcomeDocument();
     let painted: Document | undefined;
-    await mount(root, { document: async () => document }, (shown) => {
-      painted = shown;
+    const shown = await mount(root, api(document), (drawn) => {
+      painted = drawn;
       return { objects: 3, skipped: 1 };
     });
+    assert.equal(shown, document);
     assert.equal(painted, document);
     assert.deepEqual(canvas.dataset, { objects: "3", skipped: "1" });
+    assert.equal(layers.innerHTML, layerRows(document));
   });
 
-  it("says when the page lacks its canvas", async () => {
+  it("says when the page lacks its canvas or its layers", async () => {
     const root = {
       querySelector: () => null,
     } as unknown as globalThis.Document;
     await assert.rejects(
-      mount(root, { document: async () => createDocument() }, () => ({
-        objects: 0,
-        skipped: 0,
-      })),
-      /lacks the canvas #canvas/,
+      mount(root, api(createDocument()), () => ({ objects: 0, skipped: 0 })),
+      /lacks the canvas #canvas or the list #layers/,
     );
+  });
+});
+
+describe("the page", () => {
+  const key = (k: string, more = {}) => ({
+    key: k,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    inField: false,
+    ...more,
+  });
+
+  it("chooses a tool by its key, but not with a modifier or in a field", () => {
+    assert.equal(toolForKey(key("r")), "rectangle");
+    assert.equal(toolForKey(key("V")), "select");
+    assert.equal(toolForKey(key("x")), null);
+    assert.equal(toolForKey(key("r", { ctrlKey: true })), null);
+    assert.equal(toolForKey(key("r", { metaKey: true })), null);
+    assert.equal(toolForKey(key("r", { altKey: true })), null);
+    assert.equal(toolForKey(key("r", { inField: true })), null);
+    assert.deepEqual(
+      TOOLS.map((tool) => tool.key),
+      ["v", "p", "r", "e", "t", "h"],
+    );
+    assert.deepEqual(
+      PANELS.map((panel) => panel.id),
+      ["chat", "layers", "inspector"],
+    );
+  });
+
+  it("lists the layers from the top, with their process and number of objects, safely", () => {
+    let document = welcomeDocument();
+    document = apply(document, {
+      type: "update-layer",
+      id: "layer-1",
+      patch: { name: '<b>"Cut" & co</b>', visible: false },
+    }).document;
+    const rows = layerRows(document);
+    assert.ok(
+      rows.indexOf('data-layer="engrave"') <
+        rows.indexOf('data-layer="layer-1"'),
+    );
+    assert.ok(
+      rows.includes(
+        '<span class="process process-engrave-vector">Engrave</span>',
+      ),
+    );
+    assert.ok(
+      rows.includes(
+        '<li class="layer hidden" data-layer="layer-1"><span class="name">&lt;b&gt;&quot;Cut&quot; &amp; co&lt;/b&gt;</span>',
+      ),
+    );
+    assert.ok(rows.includes('aria-label="3 objects">3</span>'));
+    assert.equal(escapeHtml("it's"), "it&#39;s");
+  });
+
+  it("takes the accent of the system where it has one, and the colours of the appearance", () => {
+    assert.equal(
+      accentOf({ accent: "#ff2d55", platform: "darwin" }),
+      "#ff2d55",
+    );
+    assert.equal(accentOf({ accent: null, platform: "linux" }), "#0a84ff");
+    assert.equal(accentOf({ accent: "red", platform: "linux" }), "#0a84ff");
+    assert.equal(canvasColors(false), LIGHT);
+    assert.equal(canvasColors(true), DARK);
+    assert.notEqual(DARK.artboard, "#ffffff");
   });
 });
 
