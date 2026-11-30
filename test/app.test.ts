@@ -920,3 +920,45 @@ describe("the window of the app", () => {
     assert.deepEqual([window.fullScreen, prevented], [false, 2]);
   });
 });
+
+describe("the chat without its server", () => {
+  it("says why when the MCP server didn't start, and the app runs on", async () => {
+    const fake = fakeElectron(false);
+    const agents: AgentHost = {
+      configFile: () => "mcp.json",
+      spawn: () => {
+        throw new Error("no agent may start without the server");
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      async () => {
+        throw new Error("listen EACCES: permission denied 127.0.0.1:47321");
+      },
+      {},
+      agents,
+    );
+    await fake.becomeReady();
+    assert.equal(fake.windows.length, 1);
+    const sent: unknown[][] = [];
+    await fake.handlers.get("chat")?.(
+      ...([
+        { sender: { send: (...args: unknown[]) => sent.push(args) } },
+        "Hi",
+      ] as never[]),
+    );
+    assert.deepEqual(sent, [
+      [
+        "chat-event",
+        {
+          type: "error",
+          message:
+            "The chat can't reach the drawing, since the MCP server of Promptline didn't start: listen EACCES: permission denied 127.0.0.1:47321",
+        },
+      ],
+    ]);
+  });
+});

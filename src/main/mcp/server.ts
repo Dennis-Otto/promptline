@@ -87,7 +87,7 @@ async function body(request: IncomingMessage): Promise<unknown> {
 }
 
 /** Starts the server on 127.0.0.1, and resolves once it listens. */
-export function startMcp(options: McpOptions): Promise<RunningMcp> {
+export async function startMcp(options: McpOptions): Promise<RunningMcp> {
   const http = createServer(async (request, response) => {
     const url = new URL(String(request.url), "http://127.0.0.1");
     if (url.pathname !== PATH) {
@@ -130,17 +130,37 @@ export function startMcp(options: McpOptions): Promise<RunningMcp> {
     await server.connect(transport);
     await transport.handleRequest(request, response, parsed);
   });
-  return new Promise((resolve) => {
-    http.listen(options.port ?? 0, "127.0.0.1", () => {
-      const { port } = http.address() as AddressInfo;
-      resolve({
-        url: `http://127.0.0.1:${port}${PATH}`,
-        close: () =>
-          new Promise<void>((done) => {
-            http.closeAllConnections();
-            http.close(() => done());
-          }),
-      });
+  const listen = (port: number) =>
+    new Promise<number>((resolve, reject) => {
+      const failed = (error: Error) => {
+        http.off("listening", listening);
+        reject(error);
+      };
+      const listening = () => {
+        http.off("error", failed);
+        resolve((http.address() as AddressInfo).port);
+      };
+      http.once("error", failed);
+      http.once("listening", listening);
+      http.listen(port, "127.0.0.1");
     });
-  });
+  let port: number;
+  try {
+    port = await listen(options.port ?? 0);
+  } catch (error) {
+    // Another Promptline has the port: this one takes a free one, which its own chat
+    // reaches by its URL, while other clients keep talking to the first.
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") {
+      throw error;
+    }
+    port = await listen(0);
+  }
+  return {
+    url: `http://127.0.0.1:${port}${PATH}`,
+    close: () =>
+      new Promise<void>((done) => {
+        http.closeAllConnections();
+        http.close(() => done());
+      }),
+  };
 }

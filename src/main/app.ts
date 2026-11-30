@@ -430,11 +430,15 @@ export function startApp(
     const clients = mcpClients(environment);
     const chatToken = randomUUID();
     clients.set(chatToken, "Claude Code");
+    // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
       clients,
       changed,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
+    }).catch((error: Error) => {
+      console.warn("The MCP server didn't start:", error);
+      return error;
     });
     let chatSession: string | null = null;
     // A message of the chat: Claude Code works on it, and the page shows each event.
@@ -442,8 +446,15 @@ export function startApp(
       if (!agents || typeof prompt !== "string" || !prompt.trim()) {
         return;
       }
-      const { url } = await served;
-      const config = agents.configFile(mcpConfig(url, chatToken));
+      const running = await served;
+      if (running instanceof Error) {
+        event.sender.send("chat-event", {
+          type: "error",
+          message: text("chat.noServer", { reason: running.message }),
+        });
+        return;
+      }
+      const config = agents.configFile(mcpConfig(running.url, chatToken));
       for await (const chat of askClaude(
         (args) => agents.spawn(args, settings.claudeCommand),
         prompt,

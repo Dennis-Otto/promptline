@@ -326,3 +326,27 @@ describe("the MCP server", () => {
     await failing.close();
   });
 });
+
+describe("the port of the MCP server", () => {
+  it("takes a free one when another Promptline has its port, and fails on a port that can't be", async () => {
+    const workspace = () => ({
+      history: new History(createDocument()),
+      clients: new Map([["t".repeat(16), "Test"]]),
+      changed: () => {},
+    });
+    const first = await startMcp({ ...workspace(), port: 0 });
+    const port = Number(new URL(first.url).port);
+    const second = await startMcp({ ...workspace(), port });
+    try {
+      assert.notEqual(new URL(second.url).port, String(port));
+      assert.ok(Number(new URL(second.url).port) > 0);
+    } finally {
+      await second.close();
+      await first.close();
+    }
+    await assert.rejects(
+      startMcp({ ...workspace(), port: 70_000 }),
+      RangeError,
+    );
+  });
+});

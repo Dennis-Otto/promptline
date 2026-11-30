@@ -57,10 +57,13 @@ const EN = {
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
   "chat.working": "Working",
+  "chat.thinking": "Claude Code is working…",
   "chat.stopped": "The agent stopped before it was done.",
   "chat.notStarted":
     "Claude Code didn't start ({reason}). Install it and sign in once with: claude",
   "chat.ended": "Claude Code ended with {code}.",
+  "chat.noServer":
+    "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
   "chat.endedWith": "Claude Code ended with {code}: {detail}.",
   "chat.tool.get_document": "Read the document",
   "chat.tool.add_shape": "Add a shape",
@@ -226,10 +229,13 @@ const DE: Record<MessageKey, string> = {
   "chat.placeholder": "Zeichne eine Box von 10 × 8 cm …",
   "chat.send": "Senden",
   "chat.working": "Läuft",
+  "chat.thinking": "Claude Code arbeitet …",
   "chat.stopped": "Der Agent hat aufgehört, bevor er fertig war.",
   "chat.notStarted":
     "Claude Code ist nicht gestartet ({reason}). Installiere es und melde dich einmal an mit: claude",
   "chat.ended": "Claude Code endete mit {code}.",
+  "chat.noServer":
+    "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
   "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
   "chat.tool.get_document": "Dokument lesen",
   "chat.tool.add_shape": "Form hinzufügen",
