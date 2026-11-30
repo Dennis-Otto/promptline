@@ -6,8 +6,10 @@
  *
  * Where the system gives the canvas no context of WebGL, the canvas is still free,
  * and CanvasKit draws on it in software on the CPU, as on a computer without a GPU,
- * in a virtual machine or over a remote desktop. A context that the system takes
- * away is made anew once it gives it back.
+ * in a virtual machine or over a remote desktop. Where the system takes the context
+ * away, such as when its GPU resets, the canvas draws on in software at once, on a
+ * layer of its own above it: a canvas bound to WebGL takes no other drawing, and
+ * the system may never give the context back.
  */
 import type { Surface, Value } from "./kit.ts";
 
@@ -42,7 +44,7 @@ export interface Surfaces {
    * never deletes it.
    */
   surface(canvas: HTMLCanvasElement, width: number, height: number): Surface;
-  /** The system took the context of WebGL away: the next drawing makes it anew. */
+  /** The system took the context of WebGL away: the canvas draws on in software. */
   lost(): void;
 }
 
@@ -55,9 +57,20 @@ function handleOf(kit: SurfaceKit, canvas: HTMLCanvasElement): number {
   }
 }
 
-export function surfaces(kit: SurfaceKit): Surfaces {
+/**
+ * The surfaces of the canvas of the page.
+ *
+ * @param layer makes the canvas above the canvas of the page that software draws on
+ *   once the system took WebGL away; it lets the pointer through to the canvas below.
+ */
+export function surfaces(
+  kit: SurfaceKit,
+  layer: () => HTMLCanvasElement,
+): Surfaces {
   let renderer: Renderer = "webgl";
   let context: GrContext | null = null;
+  /** The canvas that software draws on: the page's, or the layer after a loss. */
+  let target: HTMLCanvasElement | null = null;
   let current: { surface: Surface; width: number; height: number } | null =
     null;
   return {
@@ -77,13 +90,18 @@ export function surfaces(kit: SurfaceKit): Surfaces {
         // Without a context, the canvas isn't bound to WebGL and can draw in software.
         if (handle <= 0) {
           renderer = "software";
+          target = canvas;
         } else {
           context = kit.MakeWebGLContext(handle);
         }
       }
+      if (target && target !== canvas) {
+        target.width = width;
+        target.height = height;
+      }
       const made =
         renderer === "software"
-          ? kit.MakeSWCanvasSurface(canvas)
+          ? kit.MakeSWCanvasSurface(target as HTMLCanvasElement)
           : context &&
             kit.MakeOnScreenGLSurface(
               context,
@@ -105,6 +123,10 @@ export function surfaces(kit: SurfaceKit): Surfaces {
       // The surface and the context went with the context of WebGL; nothing to delete.
       current = null;
       context = null;
+      if (renderer === "webgl") {
+        renderer = "software";
+        target = layer();
+      }
     },
   };
 }

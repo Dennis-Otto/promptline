@@ -11,7 +11,9 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  newId,
   PROCESSES,
+  topOpenLayer,
 } from "../../shared/document/model.ts";
 import type {
   ObjectPatch,
@@ -72,18 +74,6 @@ export function summary(document: Document) {
   };
 }
 
-/** A new id for an object of a kind, which the document doesn't have yet. */
-export function newId(document: Document, prefix: string): string {
-  let n = 1;
-  while (
-    document.objects[`${prefix}-${n}`] ||
-    document.layers.some((layer) => layer.id === `${prefix}-${n}`)
-  ) {
-    n += 1;
-  }
-  return `${prefix}-${n}`;
-}
-
 /** Commits one step of the agent, tells the window, and returns the document after it. */
 function step(
   workspace: Workspace,
@@ -104,7 +94,7 @@ function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
     return id;
   }
-  const open = [...document.layers].reverse().find((layer) => !layer.locked);
+  const open = topOpenLayer(document);
   if (!open) {
     throw new DocumentError(
       "Every layer is locked; name a layer, or unlock one first.",

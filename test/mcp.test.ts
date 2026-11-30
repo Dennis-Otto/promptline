@@ -3,17 +3,13 @@ import { after, before, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
-import {
-  newId,
-  type summary,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { type summary, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   type Document,
   DocumentError,
+  newId,
   type Rect,
 } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";

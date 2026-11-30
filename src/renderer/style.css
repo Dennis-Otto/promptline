@@ -52,12 +52,18 @@ body {
   user-select: none;
 }
 
-#canvas {
+#canvas,
+#canvas-software {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* The layer that software draws on once WebGL is gone, which lets the pointer through. */
+#canvas-software {
+  pointer-events: none;
 }
 
 /* A failure as the page starts, above the canvas that couldn't start. */
@@ -449,4 +455,17 @@ body.sidebar-hidden #sidebar {
 
 body.thinking .composer button {
   opacity: 0.5;
+}
+
+/* The pointer says what a drag on the canvas does. */
+#canvas:is([data-active-tool="rectangle"], [data-active-tool="ellipse"]) {
+  cursor: crosshair;
+}
+
+#canvas[data-active-tool="hand"] {
+  cursor: grab;
+}
+
+#canvas[data-active-tool="hand"]:active {
+  cursor: grabbing;
 }

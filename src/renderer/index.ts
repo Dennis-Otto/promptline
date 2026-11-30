@@ -23,15 +23,24 @@ import {
   ZoomOut,
 } from "lucide";
 import type { Document } from "../shared/document/model.ts";
+import { applyAll } from "../shared/document/operations.ts";
 import { drawDocument } from "./canvas/draw.ts";
 import { surfaces } from "./canvas/surface.ts";
-import { fit, type Insets, pan, type View, zoom } from "./canvas/view.ts";
+import {
+  fit,
+  type Insets,
+  pan,
+  toDocument,
+  type View,
+  zoom,
+} from "./canvas/view.ts";
 import { showFailure } from "./failure.ts";
 import {
   type AppApi,
   accentOf,
   canvasColors,
   chatEventHtml,
+  historyForKey,
   layerRows,
   mount,
   type Panel,
@@ -39,6 +48,7 @@ import {
   toolForKey,
   userMessageHtml,
 } from "./page.ts";
+import { dragBox, type Edit, shapeEdit, shapeOfTool } from "./tools/shapes.ts";
 
 declare global {
   interface Window {
@@ -81,18 +91,25 @@ addEventListener("unhandledrejection", (event) =>
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
-const drawing = surfaces(kit);
+// Software draws on a layer above the canvas once the system took WebGL away from it;
+// the layer lets the pointer through, so that the canvas keeps every event.
+const drawing = surfaces(kit, () => {
+  const layer = document.createElement("canvas");
+  layer.id = "canvas-software";
+  layer.setAttribute("aria-hidden", "true");
+  canvas.after(layer);
+  return layer;
+});
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 let view: View | undefined;
-// The system may take the context of WebGL away, such as when its GPU resets; the
-// canvas draws again with a new one once it gives it back.
-canvas.addEventListener("webglcontextlost", (event) => {
-  event.preventDefault();
+// The system may take the context of WebGL away, such as when its GPU resets, and
+// may never give it back: the canvas draws on in software at once.
+canvas.addEventListener("webglcontextlost", () => {
   drawing.lost();
+  repaint();
 });
-canvas.addEventListener("webglcontextrestored", () => repaint());
 
 /** The parts of the canvas that the title bar, the tools and the sidebar cover, in pixels of the canvas. */
 function insets(): Insets {
@@ -117,8 +134,8 @@ function insets(): Insets {
   };
 }
 
-function paint(shown: Document) {
-  current = shown;
+/** Draws a document, the current one or a preview of a step, and marks the canvas. */
+function draw(shown: Document) {
   const ratio = window.devicePixelRatio;
   // One surface for every drawing at this size, as surface.ts keeps it.
   const surface = drawing.surface(
@@ -136,7 +153,14 @@ function paint(shown: Document) {
     canvasColors(dark.matches),
   );
   surface.flush();
+  canvas.dataset.objects = String(drawn.objects);
+  canvas.dataset.skipped = String(drawn.skipped);
   return drawn;
+}
+
+function paint(shown: Document) {
+  current = shown;
+  return draw(shown);
 }
 
 function repaint(next?: View) {
@@ -147,13 +171,26 @@ function repaint(next?: View) {
 }
 
 const shown = await mount(document, window.app, paint);
+document
+  .querySelector<HTMLElement>("[data-command=undo]")
+  ?.setAttribute(
+    "title",
+    appearance.platform === "darwin" ? "Undo (⌘Z)" : "Undo (Ctrl+Z)",
+  );
+document
+  .querySelector<HTMLElement>("[data-command=redo]")
+  ?.setAttribute(
+    "title",
+    appearance.platform === "darwin" ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Y)",
+  );
 (document.querySelector("#title") as HTMLElement).textContent = "Welcome";
 document.title = `Welcome — ${shown.layers.length} layers`;
-// An agent changed the document: draw it, and list its layers, again.
+// A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
-  paint(changed);
+  // The lists first, so that they show the document whether the canvas can draw or not.
   (document.querySelector("#layers") as HTMLElement).innerHTML =
     layerRows(changed);
+  paint(changed);
 });
 
 function chooseTool(tool: Tool) {
@@ -192,6 +229,10 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   );
   const middle = [canvas.width / 2, canvas.height / 2] as const;
   switch (button?.dataset.command) {
+    case "undo":
+      return void window.app.undo();
+    case "redo":
+      return void window.app.redo();
     case "zoom-in":
       return view && repaint(zoom(view, 1.25, ...middle));
     case "zoom-out":
@@ -209,17 +250,111 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   }
 });
 addEventListener("keydown", (event) => {
-  const tool = toolForKey({
-    ...event,
+  const keys = {
     key: event.key,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
     inField:
       event.target instanceof Element &&
       event.target.matches("input, textarea"),
-  });
+  };
+  const step = historyForKey(keys, appearance.platform);
+  if (step) {
+    event.preventDefault();
+    void window.app[step]();
+    return;
+  }
+  if (event.key === "Escape" && gesture) {
+    gesture = null;
+    repaint();
+    return;
+  }
+  const tool = toolForKey(keys);
   if (tool) {
     chooseTool(tool);
   }
 });
+
+// A drag on the canvas: a shape tool spans a shape, whose preview follows the pointer
+// until letting go commits it as a step; the hand pans the view.
+type Gesture =
+  | { kind: "shape"; from: [number, number]; edit: Edit | null }
+  | { kind: "pan"; x: number; y: number };
+let gesture: Gesture | null = null;
+const pointIn = (event: PointerEvent, shown: View) =>
+  toDocument(
+    shown,
+    event.offsetX * window.devicePixelRatio,
+    event.offsetY * window.devicePixelRatio,
+  );
+canvas.addEventListener("pointerdown", (event) => {
+  if (!(view && current) || event.button !== 0) {
+    return;
+  }
+  const tool = canvas.dataset.activeTool;
+  if (shapeOfTool(tool)) {
+    gesture = { kind: "shape", from: pointIn(event, view), edit: null };
+  } else if (tool === "hand") {
+    gesture = { kind: "pan", x: event.clientX, y: event.clientY };
+  } else {
+    return;
+  }
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!(gesture && view && current)) {
+    return;
+  }
+  if (gesture.kind === "pan") {
+    const ratio = window.devicePixelRatio;
+    const moved = pan(
+      view,
+      (event.clientX - gesture.x) * ratio,
+      (event.clientY - gesture.y) * ratio,
+    );
+    gesture = { kind: "pan", x: event.clientX, y: event.clientY };
+    repaint(moved);
+    return;
+  }
+  const kind = shapeOfTool(canvas.dataset.activeTool);
+  const box =
+    kind &&
+    dragBox({
+      from: gesture.from,
+      to: pointIn(event, view),
+      square: event.shiftKey,
+      centred: event.altKey,
+    });
+  gesture.edit = kind && box ? shapeEdit(current, kind, box) : null;
+  draw(
+    gesture.edit
+      ? applyAll(current, gesture.edit.operations).document
+      : current,
+  );
+});
+const finish = async (event: PointerEvent) => {
+  const done = gesture;
+  gesture = null;
+  if (canvas.hasPointerCapture(event.pointerId)) {
+    canvas.releasePointerCapture(event.pointerId);
+  }
+  if (done?.kind === "shape" && done.edit && event.type === "pointerup") {
+    const refused = await window.app.edit(
+      done.edit.label,
+      done.edit.operations,
+    );
+    if (refused) {
+      console.warn("The document refused the shape:", refused);
+      repaint();
+    }
+  } else if (done?.kind === "shape") {
+    repaint();
+  }
+};
+canvas.addEventListener("pointerup", finish);
+canvas.addEventListener("pointercancel", finish);
 canvas.addEventListener(
   "wheel",
   (event) => {
