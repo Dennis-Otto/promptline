@@ -80,6 +80,8 @@
           <p class="hint" data-i18n="chat.plan">Claude Code works with your own plan, through the tools of Promptline only.</p>
         </div>
         <ol id="messages" class="messages" aria-live="polite"></ol>
+        <!-- While the agent works: three dots that pulse, below the last message. -->
+        <p class="working" role="status"><span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span><span data-i18n="chat.thinking">Claude Code is working…</span></p>
         <form class="composer" aria-label="Message" data-i18n-label="chat.message">
           <input type="text" name="prompt" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" data-i18n-placeholder="chat.placeholder" data-i18n-label="chat.message" autocomplete="off">
           <button type="submit" aria-label="Send" data-i18n-label="chat.send"><i data-lucide="arrow-up"></i></button>
