@@ -26,7 +26,7 @@ import {
   type Settings,
 } from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
-import { electronDialogs } from "./dialogs.ts";
+import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
@@ -496,7 +496,15 @@ export function startApp(
     }
     project = new Project(
       history,
-      electronDialogs(dialog, () => BrowserWindow.getFocusedWindow(), text),
+      electronDialogs(
+        dialog,
+        () =>
+          BrowserWindow.getFocusedWindow() ??
+          BrowserWindow.getAllWindows()[0] ??
+          null,
+        text,
+        pageAlerts(ipcMain),
+      ),
       app.getVersion(),
       changed,
       text,

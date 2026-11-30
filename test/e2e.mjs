@@ -47,6 +47,13 @@ export default async function test(page, app) {
       (settings) => window.app.setSettings(settings),
       original,
     );
+    // A test that failed half way leaves changes; the window closes without asking,
+    // so that no question waits for an answer that never comes.
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.removeAllListeners("close");
+      }
+    });
   }
 }
 
@@ -80,7 +87,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "appearance,chat,contextMenu,document,edit,fileMenu,onChatEvent,onDocumentChanged,onMenuCommand,onOpenSettings,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
+      "answerAlert,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onMenuCommand,onOpenSettings,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -307,6 +314,27 @@ async function steps(page, app) {
   expect(
     (await title()) === "Untitled — Edited",
     `The title of the changed project is "${await title()}".`,
+  );
+  // A new document asks first what to do with the changes, as a sheet of the page,
+  // not as a message box of the system; Cancel keeps them.
+  await page.evaluate(() => {
+    void window.app.project("new");
+  });
+  await page.waitForSelector("#alert[open]");
+  const asked = await page.textContent("#alert-title");
+  expect(
+    asked === "Do you want to save the changes to Untitled?",
+    `The sheet asks "${asked}".`,
+  );
+  const order = await page.$$eval("#alert .alert-buttons button", (buttons) =>
+    buttons.map((button) => button.textContent).join(),
+  );
+  expect(order === "Don't Save,Cancel,Save", `The sheet offers ${order}.`);
+  await page.click('#alert button[data-answer="2"]');
+  await page.waitForSelector("#alert[open]", { state: "detached" });
+  expect(
+    (await title()) === "Untitled — Edited",
+    `Cancel didn't keep the changes: the title is "${await title()}".`,
   );
   await page.evaluate(() => window.app.project("save"));
   const name = file.split(/[\\/]/).pop().replace(".promptline", "");

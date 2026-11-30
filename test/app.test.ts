@@ -38,6 +38,7 @@ function fakeElectron(
   const nativeTheme = { themeSource: "system" };
   let locale = "en-US";
   let dialogAnswer = 2;
+  const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
@@ -57,11 +58,23 @@ function fakeElectron(
     maximized = false;
     fullScreen = false;
     shown = false;
+    /** Whether its page still loads, which leaves the alerts to the system. */
+    loading = true;
     webContents = {
       send: (...args: unknown[]) => sent.push(args),
       on: (event: string, listener: Listener) =>
         this.contentsListeners.set(event, listener),
+      once: (event: string, listener: Listener) =>
+        this.contentsListeners.set(event, listener),
+      removeListener: (event: string) => this.contentsListeners.delete(event),
+      isLoading: () => this.loading,
     };
+    isDestroyed() {
+      return false;
+    }
+    removeListener(event: string) {
+      this.onceListeners.delete(event);
+    }
     once(event: string, listener: Listener) {
       this.onceListeners.set(event, listener);
     }
@@ -123,6 +136,9 @@ function fakeElectron(
     ipcMain: {
       handle: (channel: string, handler: Listener) =>
         handlers.set(channel, handler),
+      on: (channel: string, listener: Listener) =>
+        ipcListeners.set(channel, listener),
+      removeListener: (channel: string) => ipcListeners.delete(channel),
     },
     net: {
       fetch: (url: string) => {
@@ -207,6 +223,7 @@ function fakeElectron(
     windows,
     fetched,
     handlers,
+    ipcListeners,
     appListeners,
     contentsListeners,
     contents,
@@ -665,6 +682,32 @@ describe("the project of the app", () => {
     assert.equal(window.closed, 1);
     close(event);
     assert.equal(prevented, 2);
+  });
+
+  it("asks in its page once the page is there, which answers for it", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    const close = window.listeners.get("close") as (event: object) => void;
+    close({ preventDefault: () => {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    const [channel, alert] = fake.sent.at(-1) as [string, { id: number }];
+    assert.equal(channel, "alert");
+    assert.match(
+      JSON.stringify(alert),
+      /"buttons":\["Save","Don't Save","Cancel"\]/,
+    );
+    fake.ipcListeners.get("alert-answer")?.(
+      ...([{ sender: window.webContents }, alert.id, 1] as never[]),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(window.closed, 1);
   });
 });
 

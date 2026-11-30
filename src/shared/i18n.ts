@@ -145,6 +145,7 @@ const EN = {
   "file.saveButton": "Save",
   "file.dontSave": "Don't Save",
   "file.cancel": "Cancel",
+  "file.ok": "OK",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
   // The settings.
@@ -323,6 +324,7 @@ const DE: Record<MessageKey, string> = {
   "file.saveButton": "Speichern",
   "file.dontSave": "Nicht speichern",
   "file.cancel": "Abbrechen",
+  "file.ok": "OK",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "settings.title": "Einstellungen",

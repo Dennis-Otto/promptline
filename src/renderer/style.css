@@ -1065,3 +1065,87 @@ body.thinking .working {
   height: 18px;
   accent-color: var(--accent);
 }
+
+/* An alert: a small sheet in the middle of the window, its icon beside the question,
+   and its buttons in a row at the bottom right. */
+#alert {
+  width: min(420px, calc(100vw - 48px));
+  padding: 20px 20px 16px;
+  color: inherit;
+}
+
+#alert::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+.alert-body {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.alert-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+#alert .alert-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.alert-warning {
+  color: #ff9f0a;
+}
+
+.alert-error {
+  color: #ff453a;
+}
+
+#alert h2 {
+  margin: 2px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+#alert p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.alert-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+#alert .alert-buttons button {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  background: var(--fill);
+  font-size: 13px;
+}
+
+#alert .alert-buttons button.other {
+  margin-right: auto;
+}
+
+#alert .alert-buttons button.default {
+  background: var(--accent);
+  color: white;
+  font-weight: 500;
+}
+
+#alert .alert-buttons button.default:hover {
+  filter: brightness(1.08);
+}
