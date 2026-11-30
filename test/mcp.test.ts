@@ -198,6 +198,49 @@ describe("the tools", () => {
     assert.deepEqual(fresh.call("redo"), { redone: null });
   });
 
+  it("move a layer in the order from the top, and objects between layers", () => {
+    const { space, call } = workspace();
+    const ids = () => space.history.document.layers.map((layer) => layer.id);
+    assert.deepEqual(ids(), ["layer-1", "engrave"]);
+    assert.deepEqual(call("move_layer", { id: "layer-1", position: 0 }), {
+      id: "layer-1",
+      position: 0,
+    });
+    assert.deepEqual(ids(), ["engrave", "layer-1"]);
+    assert.deepEqual(call("move_layer", { id: "layer-1", position: 7 }), {
+      id: "layer-1",
+      position: 1,
+    });
+    assert.deepEqual(ids(), ["layer-1", "engrave"]);
+    assert.throws(
+      () => call("move_layer", { id: "nowhere", position: 0 }),
+      DocumentError,
+    );
+    const before = space.history.document;
+    const engraved = before.layers[1]?.objects ?? [];
+    const [first, second] = engraved as [string, string];
+    assert.deepEqual(
+      call("move_objects", { ids: [second, first], layer: "layer-1" }),
+      { moved: [second, first], layer: "layer-1" },
+    );
+    const after = space.history.document;
+    assert.deepEqual(after.layers[0]?.objects.slice(-2), [second, first]);
+    assert.ok(!after.layers[1]?.objects.includes(first));
+    // Onto its own layer it goes to the top of it; undo brings back all at once.
+    call("move_objects", { ids: [first, second], layer: "layer-1" });
+    assert.deepEqual(space.history.document.layers[0]?.objects.slice(-2), [
+      first,
+      second,
+    ]);
+    call("undo");
+    call("undo");
+    assert.deepEqual(space.history.document, before);
+    assert.throws(
+      () => call("move_objects", { ids: [first], layer: "nowhere" }),
+      DocumentError,
+    );
+  });
+
   it("make ids that neither an object nor a layer has", () => {
     let document = createDocument();
     assert.equal(newId(document, "layer"), "layer-2");

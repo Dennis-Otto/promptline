@@ -292,6 +292,74 @@ describe("drawDocument", () => {
   });
 });
 
+describe("the outlines that a laser cuts", () => {
+  it("come over every fill, whatever the order of the layers", () => {
+    // The welcome document cuts its frame on the bottom layer; a filled box on the
+    // engraving layer above lies over it.
+    let document: Document = welcomeDocument();
+    document = apply(document, {
+      type: "add-object",
+      layer: "engrave",
+      index: 0,
+      object: {
+        id: "box",
+        kind: "rect",
+        name: "Box",
+        transform: IDENTITY,
+        style: { fill: "#a5d8ff", stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 300,
+        height: 200,
+        cornerRadius: 0,
+      },
+    }).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, document, {
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    });
+    const box = fake.calls.indexOf("rect [0,0,300,200] fill:#a5d8ff:0");
+    const frame = fake.calls.indexOf(
+      "rrect [0,0,260,160,8] stroke:#d6336c:0.1",
+    );
+    assert.ok(box >= 0 && frame > box, "the frame to cut comes after the fill");
+  });
+
+  it("count as skipped where their path doesn't parse, and score as well as cut", () => {
+    let document: Document = createDocument();
+    document = apply(document, {
+      type: "update-layer",
+      id: "layer-1",
+      patch: { process: "score" },
+    }).document;
+    document = apply(document, {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "p",
+        kind: "path",
+        name: "",
+        transform: IDENTITY,
+        style: DEFAULT_STYLE,
+        process: null,
+        d: "M0 0 L1 1",
+      },
+    }).document;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    assert.deepEqual(
+      drawDocument(fakeKit().kit, fakeKit().canvas, document, view),
+      { objects: 1, skipped: 0 },
+    );
+    const broken = fakeKit(false);
+    assert.deepEqual(drawDocument(broken.kit, broken.canvas, document, view), {
+      objects: 0,
+      skipped: 1,
+    });
+  });
+});
+
 describe("the selection on the canvas", () => {
   it("measures the bounds of a path with CanvasKit, and none of a path it can't read", () => {
     const fake = fakeKit();
@@ -522,14 +590,22 @@ describe("the page", () => {
     );
     assert.ok(
       rows.includes(
-        '<span class="process process-engrave-vector">Engrave</span>',
+        '<select class="process process-engrave-vector" data-act="process"',
+      ),
+    );
+    assert.ok(rows.includes('<option value="engrave-vector" selected>Engrave'));
+    assert.ok(
+      rows.includes(
+        '<li class="layer hidden" data-layer="layer-1" draggable="true">',
       ),
     );
     assert.ok(
       rows.includes(
-        '<li class="layer hidden" data-layer="layer-1"><span class="name">&lt;b&gt;&quot;Cut&quot; &amp; co&lt;/b&gt;</span>',
+        '<span class="name" title="Double-click to rename">&lt;b&gt;&quot;Cut&quot; &amp; co&lt;/b&gt;</span>',
       ),
     );
+    assert.ok(rows.includes('data-act="visible" aria-pressed="false"'));
+    assert.ok(!rows.includes("disabled"));
     assert.ok(rows.includes('aria-label="3 objects">3</span>'));
     assert.equal(escapeHtml("it's"), "it&#39;s");
   });

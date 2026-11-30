@@ -185,6 +185,17 @@ export function drawDocument(
 
   let objects = 0;
   let skipped = 0;
+  // The outlines that a laser cuts or scores come last, over every fill: whatever the
+  // order of the layers, a fill never hides a line that the machine will cut.
+  const outlines: { object: DrawObject; drawn: boolean }[] = [];
+  const draw = (object: DrawObject, each: Paint) => {
+    canvas.save();
+    canvas.concat(rows(multiply(toScreen, object.transform)));
+    const drawn = shape(kit, canvas, object, each);
+    canvas.restore();
+    each.delete();
+    return drawn;
+  };
   for (const layer of document.layers) {
     if (!layer.visible) {
       continue;
@@ -194,29 +205,44 @@ export function drawDocument(
       if (!object) {
         continue;
       }
-      canvas.save();
-      canvas.concat(rows(multiply(toScreen, object.transform)));
-      const paints: Paint[] = [];
+      const process = object.process ?? layer.process;
+      const cuts = process === "cut" || process === "score";
+      let drawn = true;
       if (object.style.fill) {
-        paints.push(paint(kit, object.style.fill, "fill"));
+        drawn = draw(object, paint(kit, object.style.fill, "fill"));
+      }
+      if (object.style.stroke && cuts) {
+        outlines.push({ object, drawn });
+        continue;
       }
       if (object.style.stroke) {
         // A stroke of 0 mm is a hairline, as thin as the screen draws.
-        paints.push(
-          paint(kit, object.style.stroke, "stroke", object.style.strokeWidth),
+        const stroke = paint(
+          kit,
+          object.style.stroke,
+          "stroke",
+          object.style.strokeWidth,
         );
+        drawn = draw(object, stroke) && drawn;
       }
-      let drawn = true;
-      for (const each of paints) {
-        drawn = shape(kit, canvas, object, each) && drawn;
-        each.delete();
-      }
-      canvas.restore();
       if (drawn) {
         objects += 1;
       } else {
         skipped += 1;
       }
+    }
+  }
+  for (const { object, drawn } of outlines) {
+    const stroke = paint(
+      kit,
+      object.style.stroke as string,
+      "stroke",
+      object.style.strokeWidth,
+    );
+    if (draw(object, stroke) && drawn) {
+      objects += 1;
+    } else {
+      skipped += 1;
     }
   }
   return { objects, skipped };

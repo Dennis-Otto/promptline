@@ -110,6 +110,44 @@ async function steps(page, app) {
     await page.isVisible("#panel-layers"),
     "The tab Layers didn't show the panel of the layers.",
   );
+  // The panel of the layers: the eye hides a layer, a double click renames it, the
+  // plus adds one on top, and undo takes each step back.
+  const names = () =>
+    page.$$eval("#layers .layer .name", (cells) =>
+      cells.map((cell) => cell.textContent).join(),
+    );
+  const rowOf = (name) => `#layers .layer:has(.name:text-is("${name}"))`;
+  await page.click(`${rowOf("Engrave")} [data-act="visible"]`);
+  await page.waitForSelector(`#layers .layer.hidden[data-layer="engrave"]`);
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(
+    `#layers .layer:not(.hidden)[data-layer="engrave"]`,
+  );
+  await page.dblclick(`${rowOf("Cut")} .name`);
+  await page.fill("#layers input.rename", "Outline");
+  await page.press("#layers input.rename", "Enter");
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("#layers .layer .name")].some(
+      (cell) => cell.textContent === "Outline",
+    ),
+  );
+  await page.click("#add-layer");
+  await page.waitForFunction(
+    () => document.querySelectorAll("#layers .layer").length === 3,
+  );
+  const added = await names();
+  expect(
+    added === "Layer 3,Engrave,Outline",
+    `The panel lists ${added} after a rename and a new layer.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("#layers .layer .name")]
+        .map((cell) => cell.textContent)
+        .join() === "Engrave,Cut",
+  );
 
   // The status bar shows the zoom, and where the pointer is on the artboard in mm;
   // its magnet turns snapping to the grid off, so that the drags below land exactly

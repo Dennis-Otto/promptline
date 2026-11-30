@@ -15,9 +15,10 @@ import {
   PROCESSES,
   topOpenLayer,
 } from "../../shared/document/model.ts";
-import type {
-  ObjectPatch,
-  Operation,
+import {
+  apply,
+  type ObjectPatch,
+  type Operation,
 } from "../../shared/document/operations.ts";
 
 /** The document that the tools work on, and who calls them. */
@@ -320,6 +321,63 @@ export const TOOLS: readonly Tool[] = [
         { type: "update-layer", id, patch },
       ]);
       return { id, changed: Object.keys(patch) };
+    },
+  }),
+  tool({
+    name: "move_layer",
+    title: "Move a layer",
+    description:
+      "Moves a layer to a place in the order of the layers, counted from the top as get_document lists them: 0 is the top layer, whose objects cover those below. Cut and score lines show above everything whatever the order.",
+    input: {
+      id: z.string(),
+      position: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe("The place from the top: 0 for the top layer"),
+    },
+    readOnly: false,
+    run: (workspace, { id, position }) => {
+      const document = workspace.history.document;
+      const layer = document.layers.find((each) => each.id === id);
+      if (!layer) {
+        throw new DocumentError(`The document has no layer ${id}.`);
+      }
+      const count = document.layers.length;
+      const index = Math.max(0, count - 1 - Math.min(position, count - 1));
+      step(workspace, `Move the layer ${layer.name}`, [
+        { type: "move-layer", id, index },
+      ]);
+      return { id, position: count - 1 - index };
+    },
+  }),
+  tool({
+    name: "move_objects",
+    title: "Move objects to a layer",
+    description:
+      "Moves objects onto a layer, above its other objects, in the order of the ids; the objects keep their place on the artboard and take the process of that layer unless they have their own.",
+    input: {
+      ids: z.array(z.string()).min(1),
+      layer: z.string().describe("The id of the layer to move them to"),
+    },
+    readOnly: false,
+    run: (workspace, { ids, layer }) => {
+      let document = workspace.history.document;
+      const operations: Operation[] = [];
+      for (const id of ids) {
+        const target = document.layers.find((each) => each.id === layer);
+        const here = target?.objects.includes(id) ? 1 : 0;
+        const operation: Operation = {
+          type: "move-object",
+          id,
+          layer,
+          index: (target?.objects.length ?? 0) - here,
+        };
+        document = apply(document, operation).document;
+        operations.push(operation);
+      }
+      step(workspace, `Move ${ids.length} object(s) to ${layer}`, operations);
+      return { moved: ids, layer };
     },
   }),
   tool({

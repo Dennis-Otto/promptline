@@ -3,7 +3,8 @@
  * decides: the canvas fills it, and the toolbar, the tools and the sidebar float above.
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
-import type { Document, Process } from "../shared/document/model.ts";
+
+import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import {
   MESSAGES,
@@ -13,6 +14,8 @@ import {
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
+import { escapeHtml } from "./html.ts";
+import { layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 
 /** What the main process tells the page about the system. */
@@ -253,39 +256,6 @@ export function fileForKey(
   }
 }
 
-const ESCAPED: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-/** Text as HTML shows it, whatever it holds. */
-export function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (character) => ESCAPED[character] as string);
-}
-
-/** The label of a process in the list of the layers; a dash for none. */
-function processLabel(process: Process, text: Text): string {
-  return process === "none" ? "—" : text(`process.${process}`);
-}
-
-/** The rows of the panel of the layers, the top layer first, as the canvas stacks them. */
-export function layerRows(document: Document, text: Text = ENGLISH): string {
-  return [...document.layers]
-    .reverse()
-    .map(
-      (layer) =>
-        `<li class="layer${layer.visible ? "" : " hidden"}" data-layer="${escapeHtml(layer.id)}">` +
-        `<span class="name">${escapeHtml(layer.name)}</span>` +
-        `<span class="process process-${layer.process}">${escapeHtml(processLabel(layer.process, text))}</span>` +
-        `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
-        "</li>",
-    )
-    .join("");
-}
-
 /** The colours of the canvas, for the light or the dark appearance. */
 export function canvasColors(dark: boolean): CanvasColors {
   return dark ? DARK : LIGHT;
@@ -320,3 +290,6 @@ export async function mount(
   layers.innerHTML = layerRows(document, text);
   return document;
 }
+
+// The callers of page.ts keep these where they found them.
+export { escapeHtml, layerRows };
