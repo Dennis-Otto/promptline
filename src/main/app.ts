@@ -209,6 +209,32 @@ export function startApp(
         event.sender.send("chat-event", chat);
       }
     });
+    // A step by hand: the history checks it, as every step of an agent, and commits it.
+    ipcMain.handle("edit", (_event, request: unknown) => {
+      const { label, operations } = (request ?? {}) as Record<string, unknown>;
+      if (typeof label !== "string" || !Array.isArray(operations)) {
+        return "A step needs a label and a list of operations.";
+      }
+      try {
+        changed(
+          history.commit({ label, author: { kind: "user" }, operations }),
+        );
+        return null;
+      } catch (error) {
+        // A DocumentError, or the TypeError of an operation that is no operation.
+        return (error as Error).message;
+      }
+    });
+    // Undo and redo take the newest step, whoever made it, by hand or an agent.
+    for (const command of ["undo", "redo"] as const) {
+      ipcMain.handle(command, () => {
+        const label = history[command]();
+        if (label !== null) {
+          changed(history.document);
+        }
+        return label;
+      });
+    }
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,
