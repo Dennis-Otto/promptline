@@ -3,6 +3,8 @@
  * typing, each change one step of the history. As plain functions, so that the tests
  * run them without a page.
  */
+
+import type { Gradient } from "../shared/document/gradient.ts";
 import type {
   Document,
   DrawObject,
@@ -16,6 +18,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
 import {
@@ -69,6 +72,8 @@ export interface Inspection {
   readonly hint?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** The gradient of one shape, or null for its plain fill; absent for text and several. */
+  readonly gradient?: { readonly value: Gradient | null };
 }
 
 /** Sizes of the artboard in mm, as the user takes them most. */
@@ -250,7 +255,9 @@ export function inspect(
       field("stroke", object.style.stroke ?? "", "color", text),
       field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
     ],
-    ...(box ? { contour } : {}),
+    ...(box
+      ? { contour, gradient: { value: object.style.gradient ?? null } }
+      : {}),
   };
 }
 
@@ -258,6 +265,7 @@ export function inspect(
 export function inspectorHtml(
   inspection: Inspection | null,
   locale: Locale = "en",
+  selectedStop: number | null = null,
 ): string {
   const text = textOf(locale);
   if (!inspection) {
@@ -311,7 +319,11 @@ export function inspectorHtml(
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
-    `<form class="fields">${fields}</form>${actions}${contour}${hint}`
+    `<form class="fields">${fields}</form>` +
+    (inspection.gradient
+      ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
+      : "") +
+    `${actions}${contour}${hint}`
   );
 }
 
@@ -419,13 +431,16 @@ export const PALETTE = [
  * any other colour; the current colour is marked.
  */
 export function colorPickerHtml(
-  field: "fill" | "stroke",
+  field: "fill" | "stroke" | "stop",
   current: string,
   locale: Locale = "en",
 ): string {
   const chosen = current.toLowerCase();
   const text = textOf(locale);
-  const name = within(text(`field.${field}`), locale);
+  const name = within(
+    field === "stop" ? text("gradient.color") : text(`field.${field}`),
+    locale,
+  );
   const cell = (color: string | null, label: string) => {
     const value = color ?? "";
     const pressed = value === chosen ? "true" : "false";
@@ -540,27 +555,35 @@ export function fieldEdit(
   return sizeEdit(document, ids[0] as Id, key, value, text);
 }
 
-function styleEdit<K extends keyof Style>(
+function styleEdit<K extends "fill" | "stroke" | "strokeWidth">(
   document: Document,
   ids: readonly Id[],
   key: K,
   value: Style[K],
 ): Edit | null {
-  const changed = ids.filter(
-    (id) => (document.objects[id] as DrawObject).style[key] !== value,
-  );
+  const changed = ids.filter((id) => {
+    const style = (document.objects[id] as DrawObject).style;
+    return style[key] !== value || (key === "fill" && Boolean(style.gradient));
+  });
   if (changed.length === 0) {
     return null;
   }
   return {
     label: `Change the ${LABELS[key].toLowerCase()}`,
-    operations: changed.map((id) => ({
-      type: "update-object",
-      id,
-      patch: {
-        style: { ...(document.objects[id] as DrawObject).style, [key]: value },
-      },
-    })),
+    operations: changed.map((id) => {
+      const style = (document.objects[id] as DrawObject).style;
+      // A colour of the fill takes the place of a gradient.
+      return {
+        type: "update-object",
+        id,
+        patch: {
+          style:
+            key === "fill" && style.gradient
+              ? { ...style, fill: value as string | null, gradient: null }
+              : { ...style, [key]: value },
+        },
+      };
+    }),
   };
 }
 

@@ -46,7 +46,7 @@ import {
   type Document,
   IDENTITY,
 } from "../src/shared/document/model.ts";
-import { apply } from "../src/shared/document/operations.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
@@ -124,6 +124,9 @@ function fakeKit(pathParses = true) {
     setStrokeWidth(width: number) {
       this.width = width;
     }
+    setShader(shader: string) {
+      this.color = shader;
+    }
     delete() {
       deleted += 1;
     }
@@ -135,6 +138,33 @@ function fakeKit(pathParses = true) {
     Color4f: (r: number, g: number, b: number, a: number) =>
       `rgba(${[r, g, b].map((part) => Math.round(part * 255)).join(",")},${Math.round(a * 1000) / 1000})`,
     XYWHRect: (x: number, y: number, w: number, h: number) => [x, y, w, h],
+    TileMode: { Clamp: "clamp" },
+    Shader: {
+      MakeLinearGradient: (
+        start: number[],
+        end: number[],
+        colors: string[],
+        offsets: number[],
+      ) =>
+        Object.assign(
+          new String(
+            `linear(${start.join(",")} ${end.join(",")} ${colors.join(",")} ${offsets.join(",")})`,
+          ),
+          { delete: () => calls.push("shader.delete") },
+        ),
+      MakeRadialGradient: (
+        centre: number[],
+        radius: number,
+        colors: string[],
+        offsets: number[],
+      ) =>
+        Object.assign(
+          new String(
+            `radial(${centre.join(",")} ${radius} ${colors.join(",")} ${offsets.join(",")})`,
+          ),
+          { delete: () => calls.push("shader.delete") },
+        ),
+    },
     RRectXY: (rect: number[], rx: number) => [...rect, rx],
     Path: {
       MakeFromSVGString: (d: string) =>
@@ -358,6 +388,81 @@ describe("the outlines that a laser cuts", () => {
       objects: 0,
       skipped: 1,
     });
+  });
+});
+
+describe("gradients on the canvas", () => {
+  it("fill with a shader over the box of the shape, linear or radial", () => {
+    const fake = fakeKit();
+    const stops = [
+      { offset: 1, color: "#ffffff" },
+      { offset: 0, color: "#000000" },
+    ];
+    let document = welcomeDocument();
+    document = applyAll(document, [
+      {
+        type: "update-object",
+        id: "frame",
+        patch: {
+          style: {
+            fill: "#000000",
+            stroke: null,
+            strokeWidth: 0,
+            gradient: { kind: "linear", angle: 0, stops },
+          },
+        },
+      },
+      {
+        type: "update-object",
+        id: "circle",
+        patch: {
+          style: {
+            fill: "#000000",
+            stroke: null,
+            strokeWidth: 0,
+            gradient: { kind: "radial", angle: 0, stops },
+          },
+        },
+      },
+      {
+        type: "update-object",
+        id: "star",
+        patch: {
+          d: "M",
+          style: {
+            fill: "#123456",
+            stroke: null,
+            strokeWidth: 0,
+            gradient: { kind: "linear", angle: 90, stops },
+          },
+        },
+      },
+    ]).document;
+    drawDocument(fake.kit, fake.canvas, document, {
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    });
+    assert.ok(
+      fake.calls.includes(
+        "rrect [0,0,260,160,8] fill:linear(0,80 260,80 #000000,#ffffff 0,1):0",
+      ),
+    );
+    assert.ok(
+      fake.calls.some((call) =>
+        call.startsWith("oval [-40,-40,80,80] fill:radial(0,0 56.5685"),
+      ),
+    );
+    // A path without a box takes the first colour.
+    assert.ok(
+      fake.calls.some(
+        (call) => call.startsWith("path ") && call.endsWith("fill:#000000:0"),
+      ),
+    );
+    assert.equal(
+      fake.calls.filter((call) => call === "shader.delete").length,
+      2,
+    );
   });
 });
 

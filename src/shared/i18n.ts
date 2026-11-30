@@ -149,6 +149,16 @@ const EN = {
   "check.no-process": "The layer {layer} has no process for {count} object(s).",
   "check.hidden":
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
+  "gradient.title": "Gradient",
+  "gradient.none": "None",
+  "gradient.linear": "Linear",
+  "gradient.radial": "Radial",
+  "gradient.stop": "{color} at {offset} %",
+  "gradient.color": "Colour of the marker",
+  "gradient.remove": "Remove colour",
+  "gradient.reverse": "Reverse",
+  "gradient.hint":
+    "A click on the bar adds a colour; drag a marker to move it.",
   "menu.union": "Unite",
   "menu.subtract": "Subtract",
   "menu.intersect": "Intersect",
@@ -373,6 +383,16 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ hat für {count} Objekt(e) keinen Prozess.",
   "check.hidden":
     "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
+  "gradient.title": "Farbverlauf",
+  "gradient.none": "Keiner",
+  "gradient.linear": "Linear",
+  "gradient.radial": "Radial",
+  "gradient.stop": "{color} bei {offset} %",
+  "gradient.color": "Farbe der Markierung",
+  "gradient.remove": "Farbe entfernen",
+  "gradient.reverse": "Umkehren",
+  "gradient.hint":
+    "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
   "menu.union": "Vereinen",
   "menu.subtract": "Subtrahieren",
   "menu.intersect": "Schnittmenge",

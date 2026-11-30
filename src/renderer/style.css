@@ -1275,3 +1275,75 @@ body.thinking .working {
 #check-list .warning .mark {
   background: #e8590c;
 }
+
+/* The gradient of a shape: its kind, its bar with a marker for each colour, its
+   angle and the buttons of the selected marker. */
+#panel-inspector .gradient {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#panel-inspector .gradient .title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .gradient-kind {
+  display: flex;
+  gap: 4px;
+}
+
+#panel-inspector .gradient-kind button,
+#panel-inspector .gradient-tools button:not(.swatch) {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
+#panel-inspector .gradient-kind button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#panel-inspector .gradient-bar {
+  position: relative;
+  height: 22px;
+  margin: 4px 8px 6px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  cursor: copy;
+}
+
+#panel-inspector .gradient-bar .stop {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid white;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 40%),
+    0 1px 3px rgb(0 0 0 / 30%);
+  transform: translate(-50%, -50%);
+  cursor: ew-resize;
+}
+
+#panel-inspector .gradient-bar .stop[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 1px 3px rgb(0 0 0 / 30%);
+}
+
+#panel-inspector .gradient-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+#panel-inspector .gradient-tools .field {
+  width: 110px;
+}

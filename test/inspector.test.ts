@@ -401,6 +401,49 @@ describe("a value typed into the inspector", () => {
     );
   });
 
+  it("shows the gradient of one shape, and a fill colour takes its place", () => {
+    const gradient = {
+      kind: "linear" as const,
+      angle: 45,
+      stops: [
+        { offset: 0, color: "#ffff00" },
+        { offset: 1, color: "#800080" },
+      ],
+    };
+    const shaded = applyAll(welcome, [
+      {
+        type: "update-object",
+        id: "frame",
+        patch: {
+          style: { fill: "#ffff00", stroke: null, strokeWidth: 0, gradient },
+        },
+      },
+    ]).document;
+    const inspection = inspect(shaded, ["frame"], bounds);
+    assert.deepEqual(inspection.gradient, { value: gradient });
+    assert.equal(
+      inspect(welcome, ["frame", "circle"], bounds).gradient,
+      undefined,
+    );
+    assert.equal(inspect(welcome, ["title"], bounds).gradient, undefined);
+    const html = inspectorHtml(inspection, "en", 1);
+    assert.match(html, /<div class="gradient-bar"/);
+    assert.match(html, /data-pick="stop" data-color="#800080"/);
+    // The same colour as the fill still takes the gradient away.
+    const plain = fieldEdit(shaded, ["frame"], "fill", "#ffff00", bounds);
+    const after = applyAll(shaded, (plain as Edit).operations).document;
+    assert.deepEqual(after.objects.frame?.style, {
+      fill: "#ffff00",
+      stroke: null,
+      strokeWidth: 0,
+      gradient: null,
+    });
+    assert.match(
+      colorPickerHtml("stop", "#FF0000"),
+      /aria-label="The colour of the marker"/,
+    );
+  });
+
   it("turns an object to the angle typed, about the middle of its box", () => {
     const turned = after(
       fieldEdit(welcome, ["frame"], "rotation", "90", bounds),
