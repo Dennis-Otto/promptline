@@ -244,7 +244,7 @@ describe("the main process in German", () => {
       "Speichern",
       "Speichern unter …",
       undefined,
-      "SVG importieren …",
+      "Importieren …",
       "Als SVG exportieren …",
     ]);
     const bar = menuBar(

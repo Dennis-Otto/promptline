@@ -664,7 +664,7 @@ describe("the project of the app", () => {
         "Save",
         "Save As…",
         undefined,
-        "Import SVG…",
+        "Import…",
         "Export as SVG…",
       ],
     );

@@ -13,6 +13,11 @@ import {
 } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
+  type PictureSize,
+  pictureMm,
+  pictureSize,
+} from "../shared/document/image.ts";
+import {
   createDocument,
   type Document,
   newId,
@@ -126,6 +131,53 @@ export class Project {
   }
 
   /**
+   * Imports a picture onto a new layer on top, named after the file, for raster
+   * engraving, at its size in mm from its density, from the corner of the artboard.
+   */
+  #importPicture(name: string, data: Buffer, size: PictureSize): boolean {
+    const document = this.#history.document;
+    const layer = newId(document, "layer");
+    const id = newId(document, "image");
+    const { width, height } = pictureMm(size);
+    this.#history.commit({
+      label: `Import ${name}`,
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-layer",
+          layer: {
+            id: layer,
+            name: name.replace(/\.(png|jpe?g)$/i, ""),
+            visible: true,
+            locked: false,
+            process: "engrave-raster",
+            objects: [],
+          },
+          index: document.layers.length,
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id,
+            kind: "image",
+            name: name.replace(/\.(png|jpe?g)$/i, ""),
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width,
+            height,
+            src: `data:image/${size.type};base64,${data.toString("base64")}`,
+          },
+        },
+      ],
+    });
+    this.#changed(this.#history.document);
+    return true;
+  }
+
+  /**
    * Imports the shapes of an SVG file onto a new layer on top, named after the file,
    * as one step that undo takes back; says what the file had that Promptline can't
    * draw yet.
@@ -144,10 +196,16 @@ export class Project {
       return false;
     };
     let imported: ReturnType<typeof importSvg>;
+    let data: Buffer;
     try {
-      const data = await readFile(file);
+      data = await readFile(file);
       if (data.length > MAX_IMPORT) {
         return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
+      }
+      // A picture comes in as it is, at its size; anything else is read as SVG.
+      const picture = pictureSize(new Uint8Array(data));
+      if (picture) {
+        return this.#importPicture(name, data, picture);
       }
       imported = importSvg(data.toString("utf8"));
     } catch (error) {
