@@ -106,16 +106,16 @@ button {
   transition: background 120ms ease;
 }
 
-button:hover:not(:disabled) {
+button:where(:hover:not(:disabled)) {
   background: var(--fill-hover);
 }
 
-button:focus-visible {
+button:where(:focus-visible) {
   outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 1px;
 }
 
-button:disabled {
+button:where(:disabled) {
   opacity: 0.4;
 }
 
