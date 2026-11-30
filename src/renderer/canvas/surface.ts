@@ -7,7 +7,8 @@
  * Where the system gives the canvas no context of WebGL, the canvas is still free,
  * and CanvasKit draws on it in software on the CPU, as on a computer without a GPU,
  * in a virtual machine or over a remote desktop. A context that the system takes
- * away is made anew once it gives it back.
+ * away, such as when its GPU resets, is made anew once it gives it back; until then
+ * the canvas doesn't draw, since a context made on a lost one fails.
  */
 import type { Surface, Value } from "./kit.ts";
 
@@ -39,11 +40,17 @@ export interface Surfaces {
   /**
    * The surface of the canvas at its size in pixels, which sets the size of the canvas;
    * the same surface for each drawing while the size stays. The caller flushes it, and
-   * never deletes it.
+   * never deletes it. Null while the system has taken the context of WebGL away.
    */
-  surface(canvas: HTMLCanvasElement, width: number, height: number): Surface;
-  /** The system took the context of WebGL away: the next drawing makes it anew. */
+  surface(
+    canvas: HTMLCanvasElement,
+    width: number,
+    height: number,
+  ): Surface | null;
+  /** The system took the context of WebGL away: the canvas waits until it is back. */
   lost(): void;
+  /** The system gave the context back: the next drawing makes it anew. */
+  restored(): void;
 }
 
 /** The handle of the context of WebGL of the canvas, or 0 where the system gives none. */
@@ -58,6 +65,7 @@ function handleOf(kit: SurfaceKit, canvas: HTMLCanvasElement): number {
 export function surfaces(kit: SurfaceKit): Surfaces {
   let renderer: Renderer = "webgl";
   let context: GrContext | null = null;
+  let away = false;
   let current: { surface: Surface; width: number; height: number } | null =
     null;
   return {
@@ -65,6 +73,9 @@ export function surfaces(kit: SurfaceKit): Surfaces {
       return renderer;
     },
     surface(canvas, width, height) {
+      if (away) {
+        return null;
+      }
       if (current && current.width === width && current.height === height) {
         return current.surface;
       }
@@ -105,6 +116,10 @@ export function surfaces(kit: SurfaceKit): Surfaces {
       // The surface and the context went with the context of WebGL; nothing to delete.
       current = null;
       context = null;
+      away = true;
+    },
+    restored() {
+      away = false;
     },
   };
 }
