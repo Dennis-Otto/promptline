@@ -123,6 +123,16 @@ button:where(:hover:not(:disabled)) {
   background: var(--fill-hover);
 }
 
+/* The list of a select opens as a popup of the system, which takes the colours of
+   its options: they need a solid background of their own, or a dark list shows light
+   text on light grey. The options keep the colour of the text, not that of a chip. */
+select option,
+select optgroup {
+  background-color: var(--material-solid);
+  color: var(--text);
+  font-weight: 400;
+}
+
 button:where(:focus-visible) {
   outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 1px;
