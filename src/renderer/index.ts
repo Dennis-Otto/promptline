@@ -81,19 +81,23 @@ addEventListener("unhandledrejection", (event) =>
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
-const drawing = surfaces(kit);
+// Software draws on a layer above the canvas once the system took WebGL away from it;
+// the layer lets the pointer through, so that the canvas keeps every event.
+const drawing = surfaces(kit, () => {
+  const layer = document.createElement("canvas");
+  layer.id = "canvas-software";
+  layer.setAttribute("aria-hidden", "true");
+  canvas.after(layer);
+  return layer;
+});
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 let view: View | undefined;
-// The system may take the context of WebGL away, such as when its GPU resets; the
-// canvas draws again with a new one once it gives it back.
-canvas.addEventListener("webglcontextlost", (event) => {
-  event.preventDefault();
+// The system may take the context of WebGL away, such as when its GPU resets, and
+// may never give it back: the canvas draws on in software at once.
+canvas.addEventListener("webglcontextlost", () => {
   drawing.lost();
-});
-canvas.addEventListener("webglcontextrestored", () => {
-  drawing.restored();
   repaint();
 });
 
@@ -130,10 +134,6 @@ function paint(shown: Document) {
     Math.round(canvas.clientHeight * ratio),
   );
   canvas.dataset.renderer = drawing.renderer;
-  if (!surface) {
-    // The system has the context of WebGL away; the canvas draws again once it is back.
-    return { objects: 0, skipped: 0 };
-  }
   view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
   const drawn = drawDocument(
     kit,
