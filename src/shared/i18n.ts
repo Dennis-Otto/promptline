@@ -204,6 +204,11 @@ const EN = {
   "file.textsLeft": "{file} lacks {count} text(s).",
   "file.textsWhy":
     "Promptline turns text into paths once the text tool comes. Until then, set it in xTool Studio: {names}.",
+  "file.import": "Import SVG…",
+  "file.notImported": "{file} couldn't be imported.",
+  "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.importLeft": "{file} came in without some of its elements.",
+  "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   // The settings.
   "settings.title": "Settings",
   "settings.close": "Close the settings",
@@ -441,6 +446,11 @@ const DE: Record<MessageKey, string> = {
   "file.textsLeft": "In „{file}“ fehlen {count} Text(e).",
   "file.textsWhy":
     "Promptline wandelt Text erst mit dem Text-Werkzeug in Pfade um. Setze ihn bis dahin in xTool Studio: {names}.",
+  "file.import": "SVG importieren …",
+  "file.notImported": "„{file}“ konnte nicht importiert werden.",
+  "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
+  "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "settings.title": "Einstellungen",
   "settings.close": "Einstellungen schließen",
   "settings.closeShort": "Schließen",

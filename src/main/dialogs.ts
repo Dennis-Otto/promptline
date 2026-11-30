@@ -142,6 +142,16 @@ export function electronDialogs(
       );
       return result.canceled || !result.filePath ? null : result.filePath;
     },
+    importFrom: async () => {
+      const result = await show(
+        dialog.showOpenDialog as Show<Electron.OpenDialogReturnValue>,
+        {
+          filters: [{ name: "SVG", extensions: ["svg"] }],
+          properties: ["openFile"],
+        },
+      );
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
     warned: async (title, detail) => {
       await ask({
         kind: "warning",
