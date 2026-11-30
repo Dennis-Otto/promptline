@@ -5,6 +5,8 @@
  * CanvasKit under the name "canvaskit", which canvaskit.d.ts declares.
  */
 
+import type { SurfaceKit } from "./surface.ts";
+
 /** An opaque value of CanvasKit, such as a colour or a rectangle. */
 export type Value = unknown;
 
@@ -47,7 +49,4 @@ export interface Surface {
 }
 
 /** CanvasKit as its loader gives it, with the surfaces of a canvas. */
-export interface CanvasKit extends Kit {
-  MakeWebGLCanvasSurface(canvas: HTMLCanvasElement): Surface | null;
-  MakeSWCanvasSurface(canvas: HTMLCanvasElement): Surface | null;
-}
+export interface CanvasKit extends Kit, SurfaceKit {}
