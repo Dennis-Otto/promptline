@@ -75,13 +75,18 @@ describe("the surface of the canvas", () => {
     assert.deepEqual([counts.contexts, counts.surfacesDeleted], [1, 1]);
   });
 
-  it("makes the context anew once the system took it away, without deleting the lost one", () => {
+  it("waits while the system has the context away, and makes it anew once it is back", () => {
     const { kit, counts } = fakeKit("works");
     const page = canvas();
     const made = surfaces(kit);
     made.surface(page, 800, 600);
     made.lost();
-    made.surface(page, 800, 600);
+    // A context made on a lost one fails, so the canvas doesn't draw meanwhile.
+    assert.equal(made.surface(page, 800, 600), null);
+    assert.equal(made.surface(page, 1024, 768), null);
+    assert.equal(counts.contexts, 1);
+    made.restored();
+    assert.ok(made.surface(page, 800, 600));
     assert.deepEqual([counts.contexts, counts.surfacesDeleted], [2, 0]);
   });
 

@@ -92,7 +92,10 @@ canvas.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();
   drawing.lost();
 });
-canvas.addEventListener("webglcontextrestored", () => repaint());
+canvas.addEventListener("webglcontextrestored", () => {
+  drawing.restored();
+  repaint();
+});
 
 /** The parts of the canvas that the title bar, the tools and the sidebar cover, in pixels of the canvas. */
 function insets(): Insets {
@@ -127,6 +130,10 @@ function paint(shown: Document) {
     Math.round(canvas.clientHeight * ratio),
   );
   canvas.dataset.renderer = drawing.renderer;
+  if (!surface) {
+    // The system has the context of WebGL away; the canvas draws again once it is back.
+    return { objects: 0, skipped: 0 };
+  }
   view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
   const drawn = drawDocument(
     kit,
@@ -151,9 +158,10 @@ const shown = await mount(document, window.app, paint);
 document.title = `Welcome — ${shown.layers.length} layers`;
 // An agent changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
-  paint(changed);
+  // The lists first, so that they show the document whether the canvas can draw or not.
   (document.querySelector("#layers") as HTMLElement).innerHTML =
     layerRows(changed);
+  paint(changed);
 });
 
 function chooseTool(tool: Tool) {
