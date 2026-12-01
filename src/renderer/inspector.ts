@@ -47,6 +47,7 @@ import {
   formulaEdit,
   valuesOf,
 } from "../shared/document/parametric.ts";
+import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import {
   formatNumber,
   type Locale,
@@ -133,12 +134,51 @@ export interface Inspection {
   readonly hint?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** The numbers of a repeat of the selection, as its fields show them. */
+  readonly repeat?: RepeatFields;
   /** The parameters of the document, below the artboard. */
   readonly parameters?: readonly ParameterRow[];
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
+}
+
+/** The numbers of a repeat as its fields show them, before they are read. */
+export interface RepeatFields {
+  readonly columns: string;
+  readonly rows: string;
+  readonly gap: string;
+  readonly count: string;
+  readonly radius: string;
+}
+
+/** A row of three, 5 mm apart; six around a circle of 30 mm. */
+export const DEFAULT_REPEAT: RepeatFields = {
+  columns: "3",
+  rows: "1",
+  gap: "5",
+  count: "6",
+  radius: "30",
+};
+
+/** A repeat from its fields, as a grid or around a circle; why not where a field is wrong. */
+export function readRepeat(
+  fields: RepeatFields,
+  kind: "grid" | "circle",
+  locale: Locale = "en",
+): Repeat | string {
+  const number = (typed: string) => parseMm(typed) ?? Number.NaN;
+  const repeat: Repeat =
+    kind === "grid"
+      ? {
+          kind,
+          columns: number(fields.columns),
+          rows: number(fields.rows),
+          gap: number(fields.gap),
+        }
+      : { kind, count: number(fields.count), radius: number(fields.radius) };
+  return repeatProblem(repeat, 1) ? textOf(locale)("refused.repeat") : repeat;
 }
 
 /**
@@ -270,6 +310,7 @@ export function inspect(
   pathBounds: PathBounds,
   locale: Locale = "en",
   contour = "2",
+  repeat: RepeatFields = DEFAULT_REPEAT,
 ): Inspection {
   const inspection = inspectPlain(
     document,
@@ -287,6 +328,7 @@ export function inspect(
           ...inspection,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
+          repeat,
         };
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
@@ -503,6 +545,20 @@ export function inspectorHtml(
         })
         .join("")}</div>`
     : "";
+  // A repeat: a grid of columns and rows with a gap, or a number around a circle.
+  const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
+    `<label class="field field-${unit ? "mm" : "text"}"><span class="label">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
+    `<input name="repeat-${key}" value="${escapeHtml(value)}" spellcheck="false" autocomplete="off" inputmode="decimal">${unit ? '<span class="unit">mm</span>' : ""}</label>`;
+  const repeat = inspection.repeat
+    ? `<div class="repeat"><span class="title">${escapeHtml(text("inspector.repeat"))}</span>` +
+      repeatField("columns", inspection.repeat.columns, false) +
+      repeatField("rows", inspection.repeat.rows, false) +
+      repeatField("gap", inspection.repeat.gap, true) +
+      `<button type="button" data-act="repeat:grid">${escapeHtml(text("inspector.grid"))}</button>` +
+      repeatField("count", inspection.repeat.count, false) +
+      repeatField("radius", inspection.repeat.radius, true) +
+      `<span></span><button type="button" data-act="repeat:circle">${escapeHtml(text("inspector.circle"))}</button></div>`
+    : "";
   // The contour at a distance: its field, and a button for each side.
   const contour =
     inspection.contour === undefined
@@ -525,7 +581,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${actions}${contour}${hint}${parameters}`
+    `${align}${actions}${contour}${repeat}${hint}${parameters}`
   );
 }
 

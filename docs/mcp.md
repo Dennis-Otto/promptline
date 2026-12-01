@@ -18,6 +18,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
 | `remove_objects` | objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly; a group moves as one, one alone lines up on the artboard |
+| `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
