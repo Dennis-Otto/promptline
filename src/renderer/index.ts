@@ -3301,11 +3301,18 @@ document.addEventListener("mousedown", (event) => {
     closeFonts();
   }
 });
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && fontMenu) {
-    closeFonts();
-  }
-});
+// Escape closes the list alone, before the canvas takes it to clear the selection.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && fontMenu) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      closeFonts();
+    }
+  },
+  true,
+);
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {
   if (!current) {
