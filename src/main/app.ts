@@ -9,6 +9,10 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
 import { History } from "../shared/document/history.ts";
@@ -28,10 +32,18 @@ import {
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
+import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
+import {
+  readRecent,
+  recentLabels,
+  withoutRecent,
+  withRecent,
+  writeRecent,
+} from "./recent.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import {
   MIN_HEIGHT,
@@ -70,6 +82,8 @@ export interface AppPaths {
   settings?: string;
   /** The file of the place of the window, for its next start; without it, it isn't kept. */
   window?: string;
+  /** The file of the projects opened last; without it, they stay in memory. */
+  recent?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -125,11 +139,21 @@ export function mcpClients(
   );
 }
 
+/** The projects of the menu Open Recent, the newest first, and what its items do. */
+export interface RecentMenu {
+  readonly files: readonly string[];
+  open(file: string): void;
+  clear(): void;
+}
+
 /** The items of the menu File, which run a command of the project. */
 export function fileMenu(
   run: (command: ProjectCommand) => void,
   text: Text = textOf("en"),
+  recent?: RecentMenu,
 ): Electron.MenuItemConstructorOptions[] {
+  const files = recent?.files ?? [];
+  const labels = recentLabels(files);
   return [
     {
       label: text("file.new"),
@@ -140,6 +164,23 @@ export function fileMenu(
       label: text("file.open"),
       accelerator: "CmdOrCtrl+O",
       click: () => run("open"),
+    },
+    {
+      label: text("file.openRecent"),
+      submenu:
+        files.length === 0
+          ? [{ label: text("file.noRecent"), enabled: false }]
+          : [
+              ...files.map((file, at) => ({
+                label: labels[at] as string,
+                click: () => (recent as RecentMenu).open(file),
+              })),
+              { type: "separator" as const },
+              {
+                label: text("file.clearRecent"),
+                click: () => (recent as RecentMenu).clear(),
+              },
+            ],
     },
     { type: "separator" },
     {
@@ -174,6 +215,7 @@ export function menuBar(
   run: (command: ProjectCommand) => void,
   openSettings: () => void,
   text: Text = textOf("en"),
+  recent?: RecentMenu,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -199,7 +241,7 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text),
+        ...fileMenu(run, text, recent),
         { type: "separator" },
         { role: "close" },
       ],
@@ -433,6 +475,7 @@ export function startApp(
     ipcMain.handle("document", () => history.document);
     // Each window draws the document again after each step, and shows the title of
     // the project; on macOS the window marks its changes and its file too.
+    let recent = paths.recent ? readRecent(paths.recent) : [];
     const changed = (document: Document) => {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("document-changed", document);
@@ -441,6 +484,10 @@ export function startApp(
           window.setDocumentEdited(project.dirty);
           window.setRepresentedFilename(project.file ?? "");
         }
+      }
+      // A project opened or saved goes to the top of Open Recent.
+      if (project?.file && project.file !== recent[0]) {
+        remember(withRecent(recent, project.file, platform));
       }
     };
     // The chat's agent gets a token of its own, which no other client knows.
@@ -533,6 +580,27 @@ export function startApp(
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);
+    // The projects opened or saved last, for the menu Open Recent; one that is gone
+    // leaves it when it can't be opened.
+    const remember = (files: string[]) => {
+      recent = files;
+      if (paths.recent) {
+        writeRecent(paths.recent, files);
+      }
+      setMenuBar();
+    };
+    const recentMenu: RecentMenu = {
+      get files() {
+        return recent;
+      },
+      open: (file) =>
+        void opened.open(file).then((done) => {
+          if (!done && !existsSync(file)) {
+            remember(withoutRecent(recent, file));
+          }
+        }),
+      clear: () => remember([]),
+    };
     // The page asks for the title, runs a command of the menu File, or opens the menu
     // under its button.
     ipcMain.handle("project", async (_event, command: unknown) => {
@@ -543,7 +611,7 @@ export function startApp(
     });
     ipcMain.handle("file-menu", (event, x: unknown, y: unknown) => {
       const window = BrowserWindow.fromWebContents(event.sender);
-      Menu.buildFromTemplate(fileMenu(run, text)).popup({
+      Menu.buildFromTemplate(fileMenu(run, text, recentMenu)).popup({
         ...(window ? { window } : {}),
         x: Math.round(Number(x)) || 0,
         y: Math.round(Number(y)) || 0,
@@ -568,6 +636,7 @@ export function startApp(
                     "open-settings",
                   ),
                 text,
+                recentMenu,
               ),
             )
           : null,
@@ -578,6 +647,35 @@ export function startApp(
     ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
       writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
     );
+    // The fonts of the system, and a font file that the user loads.
+    const fonts = fontLibrary(() =>
+      fontFolders(platform, environment, homedir()),
+    );
+    ipcMain.handle("fonts", () => fonts.families());
+    ipcMain.handle("font-bytes", (_event, family: unknown) =>
+      fonts.bytes(family),
+    );
+    ipcMain.handle("load-font", async (event) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const options = {
+        properties: ["openFile" as const],
+        filters: [
+          { name: text("fonts.kind"), extensions: ["ttf", "otf", "woff"] },
+        ],
+      };
+      const chosen = await (window
+        ? dialog.showOpenDialog(window, options)
+        : dialog.showOpenDialog(options));
+      const file = chosen.canceled ? undefined : chosen.filePaths[0];
+      if (!file) {
+        return null;
+      }
+      const bytes = await readFile(file).catch(() => null);
+      const loaded = bytes
+        ? loadedFont(new Uint8Array(bytes), path.basename(file))
+        : `${path.basename(file)} couldn't be read.`;
+      return typeof loaded === "string" ? { why: loaded } : loaded;
+    });
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,

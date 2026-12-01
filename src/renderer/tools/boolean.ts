@@ -31,6 +31,8 @@ export interface Geometry {
   combine(a: string, b: string, op: BooleanOp): string | null;
   /** The outline at a distance: outside where positive, inside where negative; null where nothing is left. */
   offset(d: string, distance: number): string | null;
+  /** The area that a stroke of a width along an outline covers, as a filled outline. */
+  stroke(d: string, width: number): string | null;
 }
 
 /** The labels of the steps, which stay English as those of the history. */
@@ -157,6 +159,65 @@ export function offsetEdit(
   }
   return {
     label: `Offset ${operations.length} object(s) by ${distance} mm`,
+    operations,
+  };
+}
+
+/**
+ * The step that turns the stroke of each selected shape into the area that it covers,
+ * filled in the colour of the stroke and without one, in the place of the shape: as a
+ * laser cuts or engraves a line of a width. Null where no shape has a stroke.
+ */
+export function strokeEdit(
+  document: Document,
+  ids: readonly Id[],
+  geometry: Geometry,
+): Edit | null {
+  let running = document;
+  const operations: Operation[] = [];
+  for (const id of stacked(document, ids)) {
+    const object = document.objects[id] as DrawObject;
+    const { stroke, strokeWidth } = object.style;
+    // The width on the artboard: as the transform scales it.
+    const [a, b, c, d] = object.transform;
+    const width = strokeWidth * Math.sqrt(Math.abs(a * d - b * c));
+    const outline =
+      stroke && strokeWidth > 0 && object.kind !== "image"
+        ? geometry.outline(object)
+        : null;
+    const area = outline === null ? null : geometry.stroke(outline, width);
+    if (area === null) {
+      continue;
+    }
+    const layer = running.layers.find((each) =>
+      each.objects.includes(id),
+    ) as Document["layers"][number];
+    const index = layer.objects.indexOf(id);
+    const removal: Operation = { type: "remove-object", id };
+    running = apply(running, removal).document;
+    const addition: Operation = {
+      type: "add-object",
+      layer: layer.id,
+      index,
+      object: {
+        id: newId(running, "path"),
+        kind: "path",
+        name: object.name,
+        transform: IDENTITY,
+        style: { fill: stroke, stroke: null, strokeWidth: 0 },
+        process: object.process,
+        ...(object.group ? { group: object.group } : {}),
+        d: area,
+      },
+    };
+    running = apply(running, addition).document;
+    operations.push(removal, addition);
+  }
+  if (operations.length === 0) {
+    return null;
+  }
+  return {
+    label: `Outline the stroke of ${operations.length / 2} object(s)`,
     operations,
   };
 }

@@ -108,6 +108,24 @@ describe("align and distribute", () => {
     );
   });
 
+  it("space two or more by a gap, the first staying where it is", () => {
+    const document = three();
+    const spaced = alignEdit(document, ["a", "b"], "horizontal", boxOf, 5);
+    assert.equal(spaced?.label, "Space horizontally by 5 mm");
+    const after = applyAll(document, spaced?.operations ?? []).document;
+    // a reaches from 10 to 30: b starts 5 mm after it.
+    assert.equal(after.objects.b?.transform[4], 35);
+    // One under another by their middles: a stays (10 to 20), c (20 mm high) comes
+    // 2 mm below it, then b.
+    const made = alignEdit(document, ["a", "b", "c"], "vertical", boxOf, 2);
+    const stacked = applyAll(document, made?.operations ?? []).document;
+    assert.deepEqual(
+      ["a", "b", "c"].map((id) => stacked.objects[id]?.transform[5]),
+      [10, 44, 22],
+    );
+    assert.equal(alignEdit(document, ["a"], "horizontal", boxOf, 5), null);
+  });
+
   it("move a group as one, and skip what has no box or isn't there", () => {
     const grouped = applyAll(three(), [
       { type: "add-group", group: { id: "g", name: "Pair" } },
@@ -147,6 +165,11 @@ describe("align and distribute", () => {
     ]);
     assert.equal(space.history.document.objects.b?.transform[5], 5);
     assert.deepEqual(call({ ids: ["a", "b", "c"], how: "top" }).moved, []);
+    assert.deepEqual(
+      call({ ids: ["a", "b"], how: "horizontal", gap: 0 }).moved,
+      ["b"],
+    );
+    assert.equal(space.history.document.objects.b?.transform[4], 30);
   });
 
   it("are buttons of the inspector, distributing from three on", () => {
@@ -163,5 +186,20 @@ describe("align and distribute", () => {
       /<div class="align"><button type="button" data-act="align:left" aria-label="Linksbündig ausrichten" title="Linksbündig ausrichten"><svg class="lucide"/,
     );
     assert.match(html, /data-act="align:vertical"/);
+    // From two on, a gap and its two buttons.
+    assert.equal(inspect(document, ["a"], bounds).spacing, undefined);
+    const two = inspect(
+      document,
+      ["a", "b"],
+      bounds,
+      "de",
+      "2",
+      undefined,
+      "7,5",
+    );
+    assert.match(
+      inspectorHtml(two, "de"),
+      /<div class="spacing"><label class="field field-mm"><span class="label">Abstand<\/span><input name="spacing" value="7,5"[^>]*><span class="unit">mm<\/span><\/label><button type="button" data-act="space:horizontal" aria-label="Nebeneinander, mit dem Abstand"/,
+    );
   });
 });

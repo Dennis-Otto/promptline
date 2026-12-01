@@ -24,6 +24,7 @@ export const MENU_COMMANDS = [
   "flip-vertical",
   "edit-points",
   "break-apart",
+  "join",
   "finger-box",
   "polygon",
   "star",
@@ -35,6 +36,8 @@ export const MENU_COMMANDS = [
   "intersect",
   "exclude",
   "zoom-fit",
+  "zoom-selection",
+  "zoom-actual",
   "grid",
   "snap",
 ] as const;
@@ -67,6 +70,8 @@ export interface MenuState {
   readonly editable?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
+  /** Whether the selection has open paths whose ends meet, which it can join. */
+  readonly joinable?: boolean;
 }
 
 /**
@@ -129,16 +134,31 @@ export function contextMenu(
         accelerator: "Shift+CmdOrCtrl+[",
       },
       SEPARATOR,
+      {
+        id: "zoom-selection",
+        label: text("menu.zoomSelection"),
+        accelerator: "Shift+2",
+      },
+      SEPARATOR,
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
-      ...(state.editable || state.breakable
+      ...(state.editable || state.breakable || state.joinable
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
               : []),
             ...(state.breakable
               ? [{ id: "break-apart", label: text("menu.breakApart") } as const]
+              : []),
+            ...(state.joinable
+              ? [
+                  {
+                    id: "join",
+                    label: text("menu.join"),
+                    accelerator: "CmdOrCtrl+J",
+                  } as const,
+                ]
               : []),
             SEPARATOR,
           ]
@@ -188,7 +208,12 @@ export function contextMenu(
     { id: "hinge", label: text("menu.hinge") },
     { id: "finger-box", label: text("menu.fingerBox") },
     SEPARATOR,
-    { id: "zoom-fit", label: text("menu.zoomFit") },
+    { id: "zoom-fit", label: text("menu.zoomFit"), accelerator: "Shift+1" },
+    {
+      id: "zoom-actual",
+      label: text("menu.zoomActual"),
+      accelerator: "Shift+0",
+    },
     { id: "grid", label: text("menu.grid"), checked: state.gridShown },
     { id: "snap", label: text("menu.snap"), checked: state.snapping },
     SEPARATOR,
@@ -225,6 +250,8 @@ export function commandForKey(
       return event.shiftKey ? null : "select-all";
     case "g":
       return event.shiftKey ? "ungroup" : "group";
+    case "j":
+      return event.shiftKey ? null : "join";
     case "]":
     case "}":
       return event.shiftKey ? "front" : "forward";

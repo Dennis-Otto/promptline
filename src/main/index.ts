@@ -88,6 +88,7 @@ startApp(
     preload: path.join(here, "..", "preload", "index.cjs"),
     settings: path.join(app.getPath("userData"), "settings.json"),
     window: path.join(app.getPath("userData"), "window.json"),
+    recent: path.join(app.getPath("userData"), "recent.json"),
   },
   undefined,
   undefined,

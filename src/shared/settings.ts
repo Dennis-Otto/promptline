@@ -42,6 +42,8 @@ export interface Settings {
   readonly mcpPort: number;
   /** Whether an installed app looks for a newer release by itself. */
   readonly checkForUpdates: boolean;
+  /** How wide the sidebar is, in pixels, as its left edge was dragged. */
+  readonly sidebarWidth: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -56,7 +58,11 @@ export const DEFAULT_SETTINGS: Settings = {
   claudeCommand: "claude",
   mcpPort: 47321,
   checkForUpdates: true,
+  sidebarWidth: 320,
 };
+
+/** The narrowest and the widest that the sidebar can be dragged, in pixels. */
+export const SIDEBAR_LIMITS = [260, 1600] as const;
 
 /** A length in mm that a setting takes: from 0.01 to 1000, rounded to a hundredth. */
 function length(value: unknown, minimum: number): number | null {
@@ -87,6 +93,16 @@ const CHECKS: {
   nudge: (value) => length(value, 0.01),
   bigNudge: (value) => length(value, 0.01),
   copyOffset: (value) => length(value, 0),
+  // Whole pixels, also as the field of the sheet gives them, as text.
+  sidebarWidth: (value) => {
+    const width = typeof value === "string" ? Number(value) : value;
+    return typeof width === "number" &&
+      Number.isInteger(width) &&
+      width >= SIDEBAR_LIMITS[0] &&
+      width <= SIDEBAR_LIMITS[1]
+      ? width
+      : null;
+  },
   // A command without quotes or line breaks, which the command line of Windows quotes.
   claudeCommand: (value) =>
     typeof value === "string" &&

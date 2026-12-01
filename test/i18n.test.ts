@@ -168,8 +168,9 @@ describe("the page in German", () => {
       "Füllung",
       "Kontur",
       "Konturstärke",
+      "Haltestege",
     ]);
-    assert.equal(inspection?.fields.at(-1)?.value, "0,5");
+    assert.equal(inspection?.fields.at(-2)?.value, "0,5");
     assert.equal(
       inspect(welcome, ["frame", "circle"], bounds, "de")?.title,
       "2 Objekte",
@@ -241,6 +242,7 @@ describe("the main process in German", () => {
     assert.deepEqual(labels, [
       "Neu",
       "Öffnen …",
+      "Zuletzt geöffnet",
       undefined,
       "Speichern",
       "Speichern unter …",

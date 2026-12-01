@@ -37,20 +37,41 @@ export function fit(
   height: number,
   insets: Insets = NO_INSETS,
 ): View {
+  return fitBox(
+    { x: 0, y: 0, width: artboard.width, height: artboard.height },
+    width,
+    height,
+    insets,
+  );
+}
+
+/** The least size in mm that a box fills the canvas with, so that a line or a point keeps some room. */
+export const LEAST_FIT = 1;
+
+/**
+ * The view that shows a box of the artboard in mm, such as that of the selection, in the
+ * middle of the free part of the canvas, as large as it fits.
+ */
+export function fitBox(
+  box: { x: number; y: number; width: number; height: number },
+  width: number,
+  height: number,
+  insets: Insets = NO_INSETS,
+): View {
   const free = {
     width: width - insets.left - insets.right,
     height: height - insets.top - insets.bottom,
   };
   const scale = clampScale(
     Math.min(
-      (free.width - 2 * MARGIN) / artboard.width,
-      (free.height - 2 * MARGIN) / artboard.height,
+      (free.width - 2 * MARGIN) / Math.max(box.width, LEAST_FIT),
+      (free.height - 2 * MARGIN) / Math.max(box.height, LEAST_FIT),
     ),
   );
   return {
     scale,
-    offsetX: insets.left + (free.width - artboard.width * scale) / 2,
-    offsetY: insets.top + (free.height - artboard.height * scale) / 2,
+    offsetX: insets.left + free.width / 2 - (box.x + box.width / 2) * scale,
+    offsetY: insets.top + free.height / 2 - (box.y + box.height / 2) * scale,
   };
 }
 

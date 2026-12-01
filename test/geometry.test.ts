@@ -8,6 +8,7 @@ import {
   DocumentError,
   type DrawObject,
 } from "../src/shared/document/model.ts";
+import { apply } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
 
@@ -106,9 +107,12 @@ describe("the picture of the window", () => {
 });
 
 describe("the tools of geometry", () => {
-  function workspace(geometry?: Workspace["geometry"]) {
+  function workspace(
+    geometry?: Workspace["geometry"],
+    document = welcomeDocument(),
+  ) {
     const space: Workspace = {
-      history: new History(welcomeDocument()),
+      history: new History(document),
       client: "Test agent",
       changed: () => {},
       ...(geometry ? { geometry } : {}),
@@ -120,6 +124,18 @@ describe("the tools of geometry", () => {
     };
     return { space, call };
   }
+
+  it("ask the window to outline the strokes of shapes", async () => {
+    const asked: GeometryRequest[] = [];
+    const { call } = workspace(async (request) => {
+      asked.push(request);
+      return { label: "Outline the stroke of 1 object(s)", operations: [] };
+    });
+    assert.deepEqual(await call("outline_stroke", { ids: ["Frame"] }), {
+      added: [],
+    });
+    assert.deepEqual(asked, [{ kind: "stroke", ids: ["frame"] }]);
+  });
 
   it("commit the step of the window as one of the agent, the shapes named by names", async () => {
     const asked: GeometryRequest[] = [];
@@ -186,6 +202,78 @@ describe("the tools of geometry", () => {
     await assert.rejects(
       alone.call("add_contour", { ids: ["star"], distance: 2 }),
       DocumentError,
+    );
+  });
+
+  it("engrave a picture in raster through the window, or put it back", async () => {
+    const PIXEL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const withPicture = apply(welcomeDocument(), {
+      type: "add-object",
+      layer: "engrave",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Photo",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 10,
+        height: 10,
+        src: PIXEL,
+      } as never,
+    }).document;
+    const asked: GeometryRequest[] = [];
+    const { space, call } = workspace(async (request) => {
+      asked.push(request);
+      return {
+        label: "Engrave Photo (atkinson)",
+        operations: [
+          {
+            type: "update-object",
+            id: "photo",
+            patch: { raster: { mode: "atkinson" }, original: PIXEL },
+          },
+        ],
+      };
+    }, withPicture);
+    assert.deepEqual(
+      await call("engrave_picture", { id: "Photo", mode: "atkinson" }),
+      {
+        id: "photo",
+        mode: "atkinson",
+      },
+    );
+    assert.deepEqual(
+      space.history.document.objects.photo?.kind === "image" &&
+        space.history.document.objects.photo.raster,
+      { mode: "atkinson" },
+    );
+    await call("engrave_picture", {
+      id: "photo",
+      mode: "threshold",
+      threshold: 100,
+    });
+    await call("engrave_picture", { id: "photo", mode: "none" });
+    assert.deepEqual(asked, [
+      { kind: "engrave", ids: ["photo"], raster: { mode: "atkinson" } },
+      {
+        kind: "engrave",
+        ids: ["photo"],
+        raster: { mode: "threshold", threshold: 100 },
+      },
+      { kind: "engrave", ids: ["photo"], raster: null },
+    ]);
+    // Only a picture; and a picture that is as it came says so.
+    await assert.rejects(
+      call("engrave_picture", { id: "star", mode: "grey" }),
+      /no picture/,
+    );
+    const nothing = workspace(async () => null, withPicture);
+    await assert.rejects(
+      nothing.call("engrave_picture", { id: "photo", mode: "none" }),
+      /Photo shows its picture as it came already/,
     );
   });
 });
