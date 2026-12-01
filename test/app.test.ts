@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -608,6 +609,65 @@ describe("the steps by hand", () => {
     assert.equal(typeof call({ label: "x", operations: [null] }), "string");
     assert.equal(fake.served[0]?.history.steps.length, 0);
     assert.equal(fake.sent.length, 0);
+  });
+});
+
+describe("the fonts of the app", () => {
+  it("lists the fonts of the system, gives their bytes, and loads a font file", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{ sender: {} }, ...args] as never[]));
+    assert.ok(Array.isArray(await call("fonts")));
+    assert.equal(await call("font-bytes", "Nothing"), null);
+    const dialog = fake.electron.dialog as unknown as {
+      showOpenDialog: (...args: unknown[]) => Promise<unknown>;
+    };
+    // Cancelled, nothing; a font, its family and data; else why not.
+    assert.equal(await call("load-font"), null);
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-"));
+    const font = path.join(folder, "Mine.woff");
+    writeFileSync(
+      font,
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-400-normal.woff",
+        ),
+      ),
+    );
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [font],
+    });
+    assert.equal(
+      ((await call("load-font")) as { family: string }).family,
+      "Inter",
+    );
+    const junk = path.join(folder, "junk.ttf");
+    writeFileSync(junk, "no font");
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [junk],
+    });
+    assert.match(
+      String(((await call("load-font")) as { why: string }).why),
+      /no font/,
+    );
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [path.join(folder, "gone.ttf")],
+    });
+    assert.match(
+      String(((await call("load-font")) as { why: string }).why),
+      /couldn't be read/,
+    );
+    // Without a window, the dialog stands alone.
+    fake.windows.length = 0;
+    assert.match(
+      String(((await call("load-font")) as { why: string }).why),
+      /couldn't be read/,
+    );
   });
 });
 
