@@ -7,6 +7,7 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Dialogs,
   MAX_IMPORT,
+  PICTURE_DPI,
   Project,
   type Unsaved,
 } from "../src/main/project.ts";
@@ -359,6 +360,34 @@ describe("the project of the window", () => {
     });
     assert.equal(await failing.opened.export(), false);
     assert.equal(failing.asked.at(-1), "failed deep.svg couldn't be exported.");
+  });
+
+  it("exports the artboard as PNG at 300 dpi as the window draws it, and says why not", async () => {
+    const history = new History(welcomeDocument());
+    const file = path.join(folder, "Plate.PNG");
+    const answered = dialogs({ exportTo: file });
+    const asked: number[] = [];
+    const drawn = new Project(
+      history,
+      answered.fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      async (document, dpi) => {
+        assert.equal(document, history.document);
+        asked.push(dpi);
+        return new Uint8Array([137, 80, 78, 71]);
+      },
+    );
+    assert.equal(await drawn.export(), true);
+    assert.deepEqual(asked, [PICTURE_DPI]);
+    assert.deepEqual([...readFileSync(file)], [137, 80, 78, 71]);
+    // Without a window, or where it can't draw, nothing is written and the user learns why.
+    const lost = dialogs({ exportTo: path.join(folder, "Lost.png") });
+    const windowless = new Project(history, lost.fake, "0.1.0", () => {});
+    assert.equal(await windowless.export(), false);
+    assert.equal(lost.asked.at(-1), "failed Lost.png couldn't be exported.");
+    assert.equal(existsSync(path.join(folder, "Lost.png")), false);
   });
 
   it("opens a project in place of the document, without the steps of the old one", async () => {

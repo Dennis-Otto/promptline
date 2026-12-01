@@ -26,6 +26,13 @@ export interface AskedGeometry {
   readonly document: Document;
 }
 
+/** A picture of the artboard that the export asks for, at a density in dots per inch. */
+export interface AskedPicture {
+  readonly id: number;
+  readonly document: Document;
+  readonly dpi: number;
+}
+
 /** The step that the page computed, or null where nothing would change. */
 export type GeometryAnswer = {
   readonly label: string;

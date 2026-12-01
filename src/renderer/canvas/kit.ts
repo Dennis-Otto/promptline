@@ -54,6 +54,8 @@ export interface PathBuilder {
 export interface KitImage {
   width(): number;
   height(): number;
+  /** The picture encoded, as PNG unless asked otherwise, or null where that fails. */
+  encodeToBytes(): Uint8Array | null;
   delete(): void;
 }
 
@@ -108,12 +110,16 @@ export interface Kit {
   };
   TileMode: { Clamp: Value };
   MakeImageFromEncoded(bytes: Uint8Array): KitImage | null;
+  /** A surface in memory, off the screen, or null where it can't be made. */
+  MakeSurface(width: number, height: number): Surface | null;
   StrokeCap: { Round: Value };
 }
 
 export interface Surface {
   getCanvas(): Canvas;
   flush(): void;
+  /** What the surface shows now, as a picture. */
+  makeImageSnapshot(): KitImage;
   delete(): void;
 }
 

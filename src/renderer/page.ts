@@ -9,6 +9,7 @@ import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type {
   AskedGeometry,
+  AskedPicture,
   GeometryAnswer,
 } from "../shared/geometry-request.ts";
 import {
@@ -74,6 +75,10 @@ export interface AppApi {
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
   answerGeometry(id: number, answer: GeometryAnswer): void;
+  /** Calls the listener with each picture of the artboard that the export asks for. */
+  onPicture(listener: (asked: AskedPicture) => void): void;
+  /** Answers with the picture as PNG, or with why the page couldn't draw it. */
+  answerPicture(id: number, answer: Uint8Array | string): void;
 }
 
 export type FileCommand =
