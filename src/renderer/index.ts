@@ -136,6 +136,7 @@ import {
   type Geometry,
   offsetEdit,
 } from "./tools/boolean.ts";
+import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -1385,6 +1386,14 @@ async function run(command: MenuCommand) {
     case "back":
       await commit(arrangeEdit(current, selection, command));
       return;
+    case "break-apart": {
+      const made = breakApartEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = made.ids;
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1479,6 +1488,7 @@ canvas.addEventListener("contextmenu", (event) => {
         gridShown,
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
+        breakable: breakable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
