@@ -54,6 +54,7 @@ import { alertHtml } from "./alert.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
+  drawGuides,
   drawPoints,
   drawSelection,
   type PointsOverlay,
@@ -155,6 +156,7 @@ import {
   ungroupEdit,
   withGroups,
 } from "./tools/groups.ts";
+import { type Guide, smartSnap } from "./tools/guides.ts";
 import {
   addAnchor,
   closesAt,
@@ -320,6 +322,8 @@ text = textOf(locale);
 let gridSetting: GridSetting = "auto";
 let gridShown = true;
 let snapping = true;
+/** The smart guides of the move under way. */
+let guides: Guide[] = [];
 /** The pointer on the artboard in mm, which the rulers and the status bar show. */
 let pointer: [number, number] | null = null;
 const accent = accentOf(appearance);
@@ -478,6 +482,9 @@ function draw(shown: Document) {
     ratio,
     canvas.dataset.activeTool === "select" && !points ? frameOf(boxes) : null,
   );
+  if (guides.length > 0) {
+    drawGuides(kit, surface.getCanvas(), guides, view, ratio);
+  }
   const overlay = overlayOf();
   if (overlay) {
     drawPoints(kit, surface.getCanvas(), overlay, view, accent, ratio);
@@ -808,7 +815,14 @@ type Gesture =
     }
   | { kind: "rotate"; box: Box; from: [number, number]; edit: Edit | null }
   | { kind: "shape"; from: [number, number]; edit: Edit | null }
-  | { kind: "move"; from: [number, number]; edit: Edit | null }
+  | {
+      kind: "move";
+      from: [number, number];
+      edit: Edit | null;
+      /** The box of the selection when the move began, and those of the others. */
+      start: Box | null;
+      others: Box[];
+    }
   | { kind: "pan"; x: number; y: number }
   | { kind: "points"; ref: PointRef; edit: Edit | null };
 let gesture: Gesture | null = null;
@@ -889,7 +903,24 @@ canvas.addEventListener("pointerdown", (event) => {
     if (!hit || !selection.includes(hit)) {
       return;
     }
-    gesture = { kind: "move", from: point, edit: null };
+    // The boxes that the selection lines up with: the other objects that show.
+    const moving = new Set(stillThere(current, selection));
+    const shownLayers = current.layers.filter((layer) => layer.visible);
+    const others = shownLayers.flatMap((layer) =>
+      layer.objects.flatMap((id) => {
+        const box = moving.has(id)
+          ? null
+          : boundsOf(current?.objects[id] as DrawObject, measure);
+        return box ? [box] : [];
+      }),
+    );
+    gesture = {
+      kind: "move",
+      from: point,
+      edit: null,
+      start: selectionFrame(),
+      others,
+    };
   } else if (tool === "hand") {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
   } else {
@@ -998,10 +1029,25 @@ canvas.addEventListener("pointermove", (event) => {
     // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
     const step = snapStep();
-    const [dx, dy] = step
+    let [dx, dy] = step
       ? snapToGrid([x - gesture.from[0], y - gesture.from[1]], step)
       : [x - gesture.from[0], y - gesture.from[1]];
-    gesture.edit = moveEdit(current, selection, dx, dy);
+    // Smart guides: the edges and the middle line up with those of the others,
+    // within six pixels, before the grid.
+    guides = [];
+    const start = gesture.start;
+    if (snapping && start) {
+      const lined = smartSnap(
+        { ...start, x: start.x + dx, y: start.y + dy },
+        gesture.others,
+        current.artboard,
+        (6 * window.devicePixelRatio) / view.scale,
+      );
+      dx += lined.dx;
+      dy += lined.dy;
+      guides = lined.guides;
+    }
+    gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
     draw(
       gesture.edit
         ? applyAll(current, gesture.edit.operations).document
@@ -1031,6 +1077,7 @@ canvas.addEventListener("pointermove", (event) => {
 const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
+  guides = [];
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
@@ -1369,7 +1416,8 @@ async function run(command: MenuCommand) {
       openBoxSheet();
       return;
     case "polygon":
-    case "star": {
+    case "star":
+    case "hinge": {
       const edit = generatedEdit(current, command, pointer ?? [50, 50]);
       const added = edit?.operations[0];
       if (added?.type === "add-object") {

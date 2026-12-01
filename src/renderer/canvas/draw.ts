@@ -3,6 +3,7 @@
  * decides: the artboard, then each visible layer from the bottom up, each object in
  * its transform, filled and stroked as its style says.
  */
+
 import {
   type Gradient,
   gradientGeometry,
@@ -14,6 +15,7 @@ import type {
   Matrix,
   Picture,
 } from "../../shared/document/model.ts";
+import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
 import type { Canvas, Kit, KitImage, Paint } from "./kit.ts";
@@ -548,4 +550,35 @@ export function drawPoints(
   line.delete();
   white.delete();
   filled.delete();
+}
+
+/** The colour of the smart guides, apart from the accent of the selection. */
+export const GUIDE_COLOR = "#ff2d55";
+
+/** The smart guides while the selection moves, a line of a pixel each. */
+export function drawGuides(
+  kit: Kit,
+  canvas: Canvas,
+  guides: readonly Guide[],
+  view: View,
+  ratio = 1,
+): void {
+  const line = paint(kit, GUIDE_COLOR, "stroke", ratio);
+  for (const guide of guides) {
+    const at =
+      guide.at * view.scale +
+      (guide.axis === "x" ? view.offsetX : view.offsetY);
+    const from =
+      guide.from * view.scale +
+      (guide.axis === "x" ? view.offsetY : view.offsetX);
+    const to =
+      guide.to * view.scale +
+      (guide.axis === "x" ? view.offsetY : view.offsetX);
+    if (guide.axis === "x") {
+      canvas.drawLine(at, from, at, to, line);
+    } else {
+      canvas.drawLine(from, at, to, at, line);
+    }
+  }
+  line.delete();
 }

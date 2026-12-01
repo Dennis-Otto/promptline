@@ -91,6 +91,9 @@ export type FieldKey =
   | "radius"
   | "outer"
   | "inner"
+  | "slit"
+  | "bridge"
+  | "spacing"
   | "boxWidth"
   | "depth"
   | "boxHeight"
@@ -218,6 +221,9 @@ const LABELS: Record<FieldKey, string> = {
   radius: "Radius",
   outer: "Outer radius",
   inner: "Inner radius",
+  slit: "Slit",
+  bridge: "Bridge",
+  spacing: "Spacing",
   boxWidth: "Width",
   depth: "Depth",
   boxHeight: "Height",
@@ -454,11 +460,17 @@ function inspectPlain(
           field("sides", String(generator.sides), "text", text),
           field("radius", mm(generator.radius), "mm", text),
         ]
-      : [
-          field("points", String(generator.points), "text", text),
-          field("outer", mm(generator.outer), "mm", text),
-          field("inner", mm(generator.inner), "mm", text),
-        ];
+      : generator.type === "star"
+        ? [
+            field("points", String(generator.points), "text", text),
+            field("outer", mm(generator.outer), "mm", text),
+            field("inner", mm(generator.inner), "mm", text),
+          ]
+        : [
+            field("slit", mm(generator.slit), "mm", text),
+            field("bridge", mm(generator.bridge), "mm", text),
+            field("spacing", mm(generator.spacing), "mm", text),
+          ];
   // A text: its words and its size first, which its outline follows.
   const words =
     object.kind === "text"
@@ -871,7 +883,10 @@ export function fieldEdit(
     key === "points" ||
     key === "radius" ||
     key === "outer" ||
-    key === "inner"
+    key === "inner" ||
+    key === "slit" ||
+    key === "bridge" ||
+    key === "spacing"
   ) {
     const only = stillThere(document, selection);
     const object =
