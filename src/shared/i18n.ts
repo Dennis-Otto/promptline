@@ -265,6 +265,16 @@ const EN = {
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.qrCode": "QR Code…",
   "menu.testGrid": "Material Test Grid",
+  "series.title": "Series",
+  "series.make": "Make the Series",
+  "series.cancel": "Cancel",
+  "series.rows": "Lines",
+  "series.hint":
+    "A copy of the selection for each line, its texts filled where they say {fields}, nested on the artboard",
+  "series.fields":
+    "One line each, or a table whose first line names the columns {fields}. Each line makes a copy, nested on the artboard.",
+  "series.left":
+    "{count} didn't fit on the artboard; make it larger, or make fewer at once.",
   "menu.importPicture": "Import a Picture…",
   "qr.title": "QR code",
   "qr.text": "Text or address",
@@ -878,6 +888,16 @@ const DE: Record<MessageKey, string> = {
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.qrCode": "QR-Code …",
   "menu.testGrid": "Materialtest",
+  "series.title": "Serie",
+  "series.make": "Serie erstellen",
+  "series.cancel": "Abbrechen",
+  "series.rows": "Zeilen",
+  "series.hint":
+    "Eine Kopie der Auswahl für jede Zeile, ihre Texte gefüllt, wo sie {fields} sagen, auf der Arbeitsfläche verschachtelt",
+  "series.fields":
+    "Eine Zeile je Kopie, oder eine Tabelle, deren erste Zeile die Spalten {fields} nennt. Jede Zeile wird eine Kopie, verschachtelt auf der Arbeitsfläche.",
+  "series.left":
+    "{count} passten nicht auf die Arbeitsfläche: Vergrößere sie oder mach weniger auf einmal.",
   "menu.importPicture": "Bild importieren …",
   "qr.title": "QR-Code",
   "qr.text": "Text oder Adresse",

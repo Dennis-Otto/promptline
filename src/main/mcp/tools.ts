@@ -83,6 +83,11 @@ import {
 } from "../../shared/document/qr.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
+import {
+  placeholders,
+  seriesEdit,
+  seriesRows,
+} from "../../shared/document/series.ts";
 import { makeSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
@@ -895,6 +900,63 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
       };
+    },
+  }),
+  tool({
+    name: "make_series",
+    title: "Make a series of a design",
+    description:
+      "Makes a series of a design, such as a name plate for each name of a list or each order of a table: the design (the objects named, else all of them) takes the first line, a copy takes each other, and the texts of each say the values of its line where they say {Name} or the name of another column. Lines are one value each, or a table whose first line names the columns, split by tabs, semicolons or commas; file takes them from a file of the chat, such as a CSV of orders. All copies are nested on the artboard, each a group of its own. Returns how many there are, and how many didn't fit.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the design"),
+      lines: z.string().optional().describe("The names, or a table of orders"),
+      file: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a file of the chat with the lines, such as a CSV",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, lines, file }) => {
+      const document = workspace.history.document;
+      const design = (ids ?? Object.keys(document.objects)).map((each) =>
+        objectId(document, each),
+      );
+      if (file !== undefined && !workspace.attachment) {
+        throw new DocumentError("Only the chat of Promptline sends files.");
+      }
+      const input =
+        file === undefined
+          ? (lines ?? "")
+          : new TextDecoder().decode(
+              (workspace.attachment as (file: string) => Uint8Array)(file),
+            );
+      const rows = seriesRows(input, placeholders(document, design));
+      // The fonts of the texts, for their outlines with the new words.
+      const fonts = new Map<string, Awaited<ReturnType<typeof fontFor>>>();
+      for (const id of design) {
+        const object = document.objects[id];
+        if (object?.kind === "text" && !fonts.has(object.fontFamily)) {
+          fonts.set(
+            object.fontFamily,
+            await fontFor(workspace, document, object.fontFamily),
+          );
+        }
+      }
+      const made = seriesEdit(document, design, rows, (object, words) =>
+        outlineOf(
+          fonts.get(object.fontFamily) as Awaited<ReturnType<typeof fontFor>>,
+          words,
+          object.fontSize,
+          straightLayout(object),
+        ),
+      );
+      step(workspace, made.label, made.operations);
+      return { copies: rows.length, left: made.left };
     },
   }),
   tool({

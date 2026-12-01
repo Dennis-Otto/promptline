@@ -121,6 +121,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a) => `Materialtest mit ${a} Feldern hinzufügen`,
   ],
   [/^Set the material (.+)$/, (a) => `Material ${a} setzen`],
+  [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
   [
     /^Set the laser of (.+) to (.+) % at (.+) mm\/s$/,
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,

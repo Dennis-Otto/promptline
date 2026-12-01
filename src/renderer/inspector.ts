@@ -67,6 +67,7 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
+import { placeholders } from "../shared/document/series.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
@@ -226,6 +227,8 @@ export interface Inspection {
   readonly align?: readonly Alignment[];
   /** What the buttons that align line up on, as their title says. */
   readonly alignTitle?: string;
+  /** The placeholders of the texts of the selection, such as Name, which a series fills. */
+  readonly series?: readonly string[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
   /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
@@ -547,6 +550,9 @@ export function inspect(
           ),
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
+          ...(placeholders(document, ids).length > 0
+            ? { series: placeholders(document, ids) }
+            : {}),
         };
   // The constraints of one path, each to remove from the list.
   const only = ids.length === 1 ? document.objects[ids[0] as Id] : undefined;
@@ -1004,6 +1010,10 @@ export function inspectorHtml(
       ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
       : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
+  // A series of the design, where its texts have placeholders such as {Name}.
+  const series = inspection.series
+    ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
+    : "";
   const align = inspection.align
     ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
@@ -1082,7 +1092,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}` +
+    `${series}${align}${spacing}${actions}` +
     // What is used less folds away, each group as it was left.
     groupHtml(
       "bend",
