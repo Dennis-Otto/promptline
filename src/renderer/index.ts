@@ -35,7 +35,7 @@ import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
-import type { Raster } from "../shared/document/dither.ts";
+import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
@@ -1440,6 +1440,29 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   // The angle of a linear gradient, in degrees.
+  // The adjustments of an engraved picture, which the page engraves anew.
+  if (
+    input.name === "threshold" ||
+    input.name === "brightness" ||
+    input.name === "contrast" ||
+    input.name === "gamma"
+  ) {
+    const id = stillThere(current, selection)[0] as string;
+    const picture = current.objects[id];
+    const typed = parseMm(input.value);
+    if (picture?.kind !== "image" || !picture.raster) {
+      return;
+    }
+    const raster = { ...picture.raster, [input.name]: typed ?? Number.NaN };
+    if (rasterProblem(raster)) {
+      input.setAttribute("aria-invalid", "true");
+      input.title = text("refused.raster");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    engraveAs(id, raster);
+    return;
+  }
   // The words and the size of a text, whose outline the font of the page gives.
   if (
     input.name === "text" ||
@@ -1922,16 +1945,21 @@ inspector.addEventListener("click", (event) => {
       selection = [...ids, ...made.ids];
       void commit(made);
     } else if (what.startsWith("raster:")) {
-      // A picture engraved by the page, which has CanvasKit, or as it came.
+      // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
+      // keeps the adjustments, and Invert swaps light and dark.
       const mode = what.slice("raster:".length);
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
-      const raster = mode === "none" ? null : ({ mode } as unknown as Raster);
-      const src =
-        raster && picture?.kind === "image"
-          ? engravePicture(kit, picture, raster)
-          : null;
-      void commit(rasterEdit(current, id, raster, src));
+      const before = picture?.kind === "image" ? picture.raster : undefined;
+      const raster =
+        mode === "none"
+          ? null
+          : mode === "invert"
+            ? before
+              ? { ...before, invert: !before.invert }
+              : null
+            : ({ ...before, mode } as Raster);
+      engraveAs(id, raster);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
       const edit = textEdit(
@@ -2518,6 +2546,18 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Engraves a picture as the raster says, or brings it back as it came, as one step. */
+function engraveAs(id: string, raster: Raster | null) {
+  if (!current) {
+    return;
+  }
+  const picture = current.objects[id];
+  const src =
+    raster && picture?.kind === "image"
+      ? engravePicture(kit, picture, raster)
+      : null;
+  void commit(rasterEdit(current, id, raster, src));
+}
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
 const PATH_OPS = {
   union: "Union",

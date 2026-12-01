@@ -4,6 +4,7 @@ import { engravePicture, rasterEdit } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import { inspect } from "../src/renderer/inspector.ts";
 import {
+  adjust,
   engrave,
   engravingSize,
   greys,
@@ -125,6 +126,36 @@ describe("raster engraving", () => {
     assert.equal(huge.width, huge.height);
   });
 
+  it("adjusts the greys first: gamma, contrast, brightness, and inverts them", () => {
+    const at = (value: number, raster: Parameters<typeof adjust>[1]) =>
+      Math.round(
+        (adjust(new Float32Array([value]), raster)[0] as number) * 10,
+      ) / 10;
+    assert.equal(at(64, { mode: "grey" }), 64);
+    assert.equal(at(63.75, { mode: "grey", gamma: 2 }), 127.5);
+    assert.equal(at(100, { mode: "grey", contrast: 100 }), 72.5);
+    assert.equal(at(100, { mode: "grey", brightness: 10 }), 125.5);
+    assert.equal(at(250, { mode: "grey", brightness: 100 }), 255);
+    assert.equal(at(5, { mode: "grey", brightness: -100 }), 0);
+    assert.equal(at(55, { mode: "grey", invert: true }), 200);
+    // The engraving takes them: a light grey inverted comes out dark.
+    assert.equal(
+      blacks(
+        engrave(flat(200, 2, 2), 2, 2, { mode: "threshold", invert: true }),
+      ),
+      4,
+    );
+    assert.match(
+      String(rasterProblem({ mode: "grey", brightness: 101 })),
+      /brightness is -100 to 100/,
+    );
+    assert.match(String(rasterProblem({ mode: "grey", gamma: 0 })), /gamma/);
+    assert.match(
+      String(rasterProblem({ mode: "grey", invert: "yes" })),
+      /inverted/,
+    );
+  });
+
   it("keeps the picture as it came beside its engraving, which undo and Original take back", () => {
     const document = withPicture();
     const engraved = rasterEdit(document, "photo", { mode: "atkinson" }, PIXEL);
@@ -157,6 +188,33 @@ describe("raster engraving", () => {
         .actions?.filter((action) => action.pressed)
         .map((action) => [action.act, action.label]),
       [["raster:atkinson", "Atkinson"]],
+    );
+    // Engraved, it shows the adjustments, and the threshold where that is the mode.
+    assert.deepEqual(
+      inspect(after, ["photo"], bounds)
+        .fields.slice(-3)
+        .map((each) => [each.key, each.value]),
+      [
+        ["brightness", "0"],
+        ["contrast", "0"],
+        ["gamma", "1"],
+      ],
+    );
+    const thresholded = applyAll(document, [
+      {
+        type: "update-object",
+        id: "photo",
+        patch: {
+          original: PIXEL,
+          raster: { mode: "threshold", invert: true },
+        },
+      },
+    ]).document;
+    const shown = inspect(thresholded, ["photo"], bounds);
+    assert.equal(shown.fields.at(-4)?.key, "threshold");
+    assert.equal(
+      shown.actions?.find((action) => action.act === "raster:invert")?.pressed,
+      true,
     );
     assert.equal(
       inspect(document, ["photo"], bounds).actions?.find(

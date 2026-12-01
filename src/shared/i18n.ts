@@ -216,6 +216,13 @@ const EN = {
   "textAlign.right": "Right",
   "refused.lineHeight":
     "The line height takes a number of more than 0, such as 1.2.",
+  "raster.invert": "Invert",
+  "field.threshold": "Threshold",
+  "field.brightness": "Brightness",
+  "field.contrast": "Contrast",
+  "field.gamma": "Gamma",
+  "refused.raster":
+    "Brightness and contrast take -100 to 100, gamma 0.1 to 10, the threshold 0 to 255.",
   "kind.box": "Box with finger joints",
   "field.boxWidth": "Width",
   "field.depth": "Depth",
@@ -578,6 +585,13 @@ const DE: Record<MessageKey, string> = {
   "textAlign.center": "Mitte",
   "textAlign.right": "Rechts",
   "refused.lineHeight": "Die Zeilenhöhe nimmt eine Zahl über 0, etwa 1,2.",
+  "raster.invert": "Invertieren",
+  "field.threshold": "Schwellwert",
+  "field.brightness": "Helligkeit",
+  "field.contrast": "Kontrast",
+  "field.gamma": "Gamma",
+  "refused.raster":
+    "Helligkeit und Kontrast nehmen -100 bis 100, Gamma 0,1 bis 10, der Schwellwert 0 bis 255.",
   "kind.box": "Box mit Fingerzinken",
   "field.boxWidth": "Breite",
   "field.depth": "Tiefe",
