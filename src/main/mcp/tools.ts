@@ -1182,7 +1182,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_fonts",
     title: "List the fonts",
     description:
-      "Names the fonts that a text can take: Inter, which Promptline brings, those that the document keeps, which go with its file, and those of this computer, each family once.",
+      'Names the fonts that a text can take: Inter, which Promptline brings, those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold".',
     input: {},
     readOnly: true,
     run: async (workspace) => ({
