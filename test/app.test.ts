@@ -184,6 +184,18 @@ function fakeElectron(
       showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
       showMessageBox: async () => ({ response: dialogAnswer }),
     },
+    clipboard: {
+      read: async () => [],
+      readText: async () => "<svg></svg>",
+      write: async () => {},
+      writeText: async () => {},
+    },
+    ClipboardItem: class {
+      payloads: unknown;
+      constructor(payloads: unknown) {
+        this.payloads = payloads;
+      }
+    },
     autoUpdater: {
       checkForUpdatesAndNotify: () => {
         calls.push("update");
@@ -603,6 +615,22 @@ describe("the project of the app", () => {
   const hide = [
     { type: "update-layer", id: "engrave", patch: { visible: false } },
   ];
+
+  it("reads and writes the clipboard of the system for the page", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("read-clipboard")?.(...([{}] as never[])),
+      { svg: "<svg></svg>", picture: null },
+    );
+    assert.equal(
+      await fake.handlers.get("write-clipboard")?.(
+        ...([{}, "<svg></svg>"] as never[]),
+      ),
+      true,
+    );
+  });
 
   it("tells the page its title, and runs the commands of the menu File", async () => {
     const fake = fakeElectron(false);

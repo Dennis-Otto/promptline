@@ -26,6 +26,7 @@ import {
   type Settings,
 } from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
+import { readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { pageGeometry, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
@@ -54,6 +55,8 @@ export type ElectronApi = Pick<
   | "dialog"
   | "nativeTheme"
   | "screen"
+  | "clipboard"
+  | "ClipboardItem"
 > & {
   autoUpdater: { checkForUpdatesAndNotify(): Promise<unknown> };
 };
@@ -295,6 +298,8 @@ export function startApp(
     dialog,
     nativeTheme,
     screen,
+    clipboard,
+    ClipboardItem,
   } = electron;
   /** The project of the window, once the app is ready. */
   let project: Project | undefined;
@@ -568,6 +573,11 @@ export function startApp(
           : null,
       );
     setMenuBar();
+    // The clipboard of the system, which other drawing programs share.
+    ipcMain.handle("read-clipboard", () => readClipboard(clipboard));
+    ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
+      writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
+    );
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,

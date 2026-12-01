@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -1237,6 +1237,42 @@ async function steps(page, app) {
       ) === n,
     total,
     { timeout: 5_000 },
+  );
+  // What another program copied, the SVG of a rectangle on the clipboard of the
+  // system, pastes as a shape of its own; undo takes it back. The text that the
+  // clipboard held before comes back afterwards.
+  const clipboardBefore = await app.evaluate(({ clipboard }) =>
+    clipboard.readText(),
+  );
+  await app.evaluate(({ clipboard }) =>
+    clipboard.writeText(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="1" y="2" width="5" height="4"/></svg>',
+    ),
+  );
+  await page.keyboard.press(`${mod}+v`);
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    total,
+    { timeout: 5_000 },
+  );
+  await app.evaluate(
+    ({ clipboard }, text) => clipboard.writeText(text),
+    clipboardBefore,
   );
 
   // The pen: two clicks and a drag set two corners and a smooth point, Enter ends the
