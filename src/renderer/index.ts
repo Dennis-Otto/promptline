@@ -197,6 +197,7 @@ import {
   pointHtml,
   type RepeatFields,
   readRepeat,
+  steppedNumber,
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
@@ -1038,6 +1039,35 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     }
   }
 });
+// In a field of a number, the arrow keys up and down step it, as one change.
+addEventListener(
+  "keydown",
+  (event) => {
+    const input = event.target as HTMLInputElement;
+    const mode = input?.getAttribute?.("inputmode");
+    if (
+      !(mode === "decimal" || mode === "numeric") ||
+      event.ctrlKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+    const stepped = steppedNumber(
+      input.value,
+      event.key,
+      { shift: event.shiftKey, alt: event.altKey },
+      locale,
+    );
+    if (stepped === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    input.value = stepped;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  },
+  true,
+);
 addEventListener("keydown", (event) => {
   const keys = {
     key: event.key,
