@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,undo,undoTurn,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,turnBefore,undo,undoTurn,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -221,6 +221,18 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await turn();
+  // Before, held down, shows the drawing before the turn, and lets go of it after.
+  await page.hover("#messages .turn-row:not(.done) .before");
+  await page.mouse.down();
+  await page.waitForSelector(
+    '#messages .turn-row:not(.done) .before[aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.mouse.up();
+  await page.waitForSelector(
+    '#messages .turn-row:not(.done) .before[aria-pressed="false"]',
+    { timeout: 5_000 },
+  );
   await page.$eval("#messages .turn-row:not(.done) .keep", (button) =>
     button.click(),
   );

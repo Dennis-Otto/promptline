@@ -138,6 +138,23 @@ export class History {
     return undone;
   }
 
+  /**
+   * The document as it was before the newest steps of an agent, at most a count of
+   * them and only while they are its, as undoAgent would leave it, without taking any
+   * step back: for a look at what the turn changed.
+   */
+  beforeAgent(count: number, client: string): Document {
+    let document = this.#document;
+    for (const step of [...this.#done].reverse().slice(0, count)) {
+      const author = step.transaction.author;
+      if (author.kind !== "agent" || author.client !== client) {
+        break;
+      }
+      document = applyAll(document, step.inverses).document;
+    }
+    return document;
+  }
+
   /** Applies the step that undo took back last; its label, or null without one. */
   redo(): string | null {
     const step = this.#undone.pop();

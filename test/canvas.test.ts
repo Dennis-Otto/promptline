@@ -967,6 +967,7 @@ describe("mount", () => {
     stopChat: async () => {},
     copyText: async () => true,
     undoTurn: async () => 0,
+    turnBefore: async () => document,
     onChatReplaced: () => {},
   });
 

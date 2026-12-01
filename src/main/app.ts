@@ -681,6 +681,12 @@ export function startApp(
       return historyList(history);
     });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
+    // The drawing before the steps of the turn of the agent, for a look at what it changed.
+    ipcMain.handle("turn-before", (_event, count: unknown) =>
+      Number.isInteger(count) && (count as number) > 0
+        ? history.beforeAgent(count as number, "Claude Code")
+        : history.document,
+    );
     // The steps of the turn of the agent in the chat, taken back as long as they are its.
     ipcMain.handle("undo-turn", (_event, count: unknown) => {
       if (!(Number.isInteger(count) && (count as number) > 0)) {

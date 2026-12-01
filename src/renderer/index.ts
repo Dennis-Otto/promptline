@@ -1954,6 +1954,37 @@ window.app.onChatEvent((event) => {
     );
   }
 });
+// While Before is held, the canvas shows the drawing as it was before the turn.
+let showingBefore = false;
+messages.addEventListener("pointerdown", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(".before");
+  const row = button?.closest<HTMLElement>(".turn-row");
+  if (!(button && row)) {
+    return;
+  }
+  showingBefore = true;
+  button.setPointerCapture(event.pointerId);
+  button.setAttribute("aria-pressed", "true");
+  void window.app.turnBefore(Number(row.dataset.count)).then((before) => {
+    if (showingBefore) {
+      draw(before);
+    }
+  });
+});
+for (const name of ["pointerup", "pointercancel"] as const) {
+  messages.addEventListener(name, (event) => {
+    if (!showingBefore) {
+      return;
+    }
+    showingBefore = false;
+    (event.target as Element)
+      .closest(".before")
+      ?.setAttribute("aria-pressed", "false");
+    if (current) {
+      draw(current);
+    }
+  });
+}
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
   const copy = target.closest<HTMLElement>(".copy");
