@@ -1077,7 +1077,7 @@ export const TOOLS: readonly Tool[] = [
     name: "constrain_side",
     title: "Constrain a side of a path",
     description:
-      "Keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular, at an angle in degrees (its size; the way it turns stays as the side lies) or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular, angle) and one size (length, equal): a new one takes the place of the old one of its sort.",
+      "Pins the point `from` of a path where it is (kind pin, which needs no side), or keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular, at an angle in degrees (its size; the way it turns stays as the side lies) or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular, angle) and one size (length, equal): a new one takes the place of the old one of its sort.",
     input: {
       id: z.string().describe("The id or the name of a path"),
       from: z.number().int().nonnegative(),

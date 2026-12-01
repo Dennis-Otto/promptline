@@ -56,6 +56,7 @@ import {
   nextPoint,
   pathConstraints,
   pathFreedom,
+  pins,
   pointIndex,
   pointsOf,
   relates,
@@ -4205,23 +4206,18 @@ function selectedPointHtml(shown: Document): string {
         (next ? Math.hypot(next[0] - anchor.at[0], next[1] - anchor.at[1]) : 0),
     ),
   );
-  return pointHtml(
-    toWorld(object.transform, anchor.at),
-    object.name,
-    locale,
-    to === null
-      ? null
-      : {
-          kinds: kept.map((each) => each.kind),
-          length: constrainLength,
-          angle: constrainAngle,
-          relating: relating?.from === from ? relating.kind : null,
-          problem: constraintProblem,
-          freedom: solver
-            ? pathFreedom(parts, pathConstraints(object), solver)
-            : null,
-        },
-  );
+  return pointHtml(toWorld(object.transform, anchor.at), object.name, locale, {
+    kinds: kept.map((each) => each.kind),
+    length: constrainLength,
+    angle: constrainAngle,
+    relating: relating?.from === from ? relating.kind : null,
+    problem: constraintProblem,
+    freedom: solver
+      ? pathFreedom(parts, pathConstraints(object), solver)
+      : null,
+    placed: pathConstraints(object).some(pins),
+    hasSide: to !== null,
+  });
 }
 
 // The geometry that the chat asks for: the page computes the step on the document
