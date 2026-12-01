@@ -278,3 +278,63 @@ export function parsePath(d: string): Draft[] | null {
   }
   return parts;
 }
+
+/** A number of mm as path data writes it: at most three decimals. */
+function number(value: number): string {
+  return String(Math.round(value * 1000) / 1000 + 0);
+}
+
+function pair(point: Point, origin: Point): string {
+  return `${number(point[0] - origin[0])} ${number(point[1] - origin[1])}`;
+}
+
+/** The segment from one point to the next: a line, or a cubic curve where either has a handle. */
+function segment(from: Anchor, to: Anchor, origin: Point): string {
+  if (!(from.out || to.in)) {
+    return `L ${pair(to.at, origin)}`;
+  }
+  return `C ${pair(from.out ?? from.at, origin)} ${pair(to.in ?? to.at, origin)} ${pair(to.at, origin)}`;
+}
+
+/** The path data of the draft as SVG writes it, in mm, from an origin. */
+export function pathData(draft: Draft, origin: Point = [0, 0]): string {
+  const [first, ...rest] = draft.anchors as [Anchor, ...Anchor[]];
+  const parts = [`M ${pair(first.at, origin)}`];
+  let previous = first;
+  for (const anchor of rest) {
+    parts.push(segment(previous, anchor, origin));
+    previous = anchor;
+  }
+  if (draft.closed) {
+    if (previous.out || first.in) {
+      parts.push(segment(previous, first, origin));
+    }
+    parts.push("Z");
+  }
+  return parts.join(" ");
+}
+
+/** Numbers of the data to a ten-thousandth of a mm, as the pen writes them. */
+function tidy(point: Point): Point {
+  return [
+    Math.round(point[0] * 10_000) / 10_000 + 0,
+    Math.round(point[1] * 10_000) / 10_000 + 0,
+  ];
+}
+
+/** The parts as path data again. */
+export function toPathData(parts: readonly Draft[]): string {
+  return parts
+    .filter((part) => part.anchors.length > 0)
+    .map((part) =>
+      pathData({
+        closed: part.closed,
+        anchors: part.anchors.map((anchor) => ({
+          at: tidy(anchor.at),
+          ...(anchor.in ? { in: tidy(anchor.in) } : {}),
+          ...(anchor.out ? { out: tidy(anchor.out) } : {}),
+        })),
+      }),
+    )
+    .join(" ");
+}

@@ -5,7 +5,7 @@ import {
   breakApartEdit,
   breakable,
   pieces,
-} from "../src/renderer/tools/break.ts";
+} from "../src/shared/document/break.ts";
 import {
   createDocument,
   DEFAULT_STYLE,

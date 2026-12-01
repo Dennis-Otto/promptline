@@ -27,6 +27,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
+| `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
+| `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |

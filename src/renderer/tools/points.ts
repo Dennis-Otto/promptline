@@ -20,10 +20,10 @@ import {
   type Draft,
   type Point,
   parsePath,
+  toPathData,
 } from "../../shared/document/path-data.ts";
-import { pathData } from "./pen.ts";
 
-export { arcCurves, parsePath };
+export { arcCurves, parsePath, toPathData };
 
 import type { Edit } from "./shapes.ts";
 
@@ -32,31 +32,6 @@ export interface PointRef {
   readonly part: number;
   readonly index: number;
   readonly what: "at" | "in" | "out";
-}
-
-/** Numbers of the data to a ten-thousandth of a mm, as the pen writes them. */
-function tidy(point: Point): Point {
-  return [
-    Math.round(point[0] * 10_000) / 10_000 + 0,
-    Math.round(point[1] * 10_000) / 10_000 + 0,
-  ];
-}
-
-/** The parts as path data again. */
-export function toPathData(parts: readonly Draft[]): string {
-  return parts
-    .filter((part) => part.anchors.length > 0)
-    .map((part) =>
-      pathData({
-        closed: part.closed,
-        anchors: part.anchors.map((anchor) => ({
-          at: tidy(anchor.at),
-          ...(anchor.in ? { in: tidy(anchor.in) } : {}),
-          ...(anchor.out ? { out: tidy(anchor.out) } : {}),
-        })),
-      }),
-    )
-    .join(" ");
 }
 
 /** How far a handle of a quarter of an ellipse reaches, as a share of its radius. */

@@ -34,9 +34,11 @@ import {
 import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
+import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { joinable, joinEdit } from "../shared/document/join.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
@@ -166,7 +168,6 @@ import {
   offsetEdit,
   strokeEdit,
 } from "./tools/boolean.ts";
-import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -188,7 +189,6 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
-import { joinable, joinEdit } from "./tools/join.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {

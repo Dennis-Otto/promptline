@@ -11,12 +11,17 @@ import {
   type DrawObject,
   type Id,
   newId,
-} from "../../shared/document/model.ts";
-import { apply, type Operation } from "../../shared/document/operations.ts";
-import { type Draft, parsePath } from "../../shared/document/path-data.ts";
-import { stacked } from "./boolean.ts";
-import { toPathData } from "./points.ts";
-import type { Edit } from "./shapes.ts";
+  stacked,
+} from "./model.ts";
+import { apply, type Operation } from "./operations.ts";
+
+/** A step of the history, as the window and the chat commit it. */
+interface Edit {
+  readonly label: string;
+  readonly operations: Operation[];
+}
+
+import { type Draft, parsePath, toPathData } from "./path-data.ts";
 
 interface Bounds {
   readonly left: number;
