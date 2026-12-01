@@ -14,7 +14,7 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   type IconNode,
-  Variable,
+  Variable as VariableIcon,
 } from "lucide";
 import {
   ALIGNMENTS,
@@ -1186,7 +1186,7 @@ export function parameterRows(
 /** The button beside a field that opens the parameters to put into it. */
 function variablesButton(field: string, text: Text): string {
   const label = escapeHtml(text("parameters.insert"));
-  return `<button type="button" class="variables" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(Variable)}</button>`;
+  return `<button type="button" class="variables" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(VariableIcon)}</button>`;
 }
 
 /** A parameter as the list of a field offers it: its name and its value now. */

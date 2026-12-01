@@ -142,6 +142,55 @@ button:where(:disabled) {
   opacity: 0.4;
 }
 
+/* The list of the parameters under a field, each with its value; a click puts it in. */
+.variables-menu {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  min-width: 180px;
+  max-width: 320px;
+  max-height: 260px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 8px;
+}
+
+:where(.variables-menu) button {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+:where(.variables-menu) button:hover,
+:where(.variables-menu) button:focus-visible {
+  background: var(--accent);
+  color: white;
+}
+
+:where(.variables-menu) .name {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+:where(.variables-menu) .value {
+  color: inherit;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.variables-menu) .hint {
+  max-width: 260px;
+  margin: 4px 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 svg.lucide {
   width: 18px;
   height: 18px;
@@ -1633,53 +1682,4 @@ body.thinking .working {
 #panel-inspector button.variables svg.lucide {
   width: 13px;
   height: 13px;
-}
-
-/* The list of the parameters under a field, each with its value; a click puts it in. */
-.variables-menu {
-  position: fixed;
-  z-index: 50;
-  display: grid;
-  min-width: 180px;
-  max-width: 320px;
-  max-height: 260px;
-  padding: 4px;
-  overflow-y: auto;
-  border-radius: 8px;
-}
-
-.variables-menu button {
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  padding: 5px 8px;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  text-align: left;
-}
-
-.variables-menu button:hover,
-.variables-menu button:focus-visible {
-  background: var(--accent);
-  color: white;
-}
-
-.variables-menu .name {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  overflow-wrap: anywhere;
-}
-
-.variables-menu .value {
-  color: inherit;
-  opacity: 0.7;
-  font-variant-numeric: tabular-nums;
-}
-
-.variables-menu .hint {
-  max-width: 260px;
-  margin: 4px 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
 }
