@@ -3,6 +3,7 @@
  * its box, and letting go adds it to the top layer that isn't locked, as one step of
  * the history. As plain functions, so that the tests run them without a canvas.
  */
+import { generatorPath } from "../../shared/document/generator.ts";
 import {
   DEFAULT_STYLE,
   type Document,
@@ -133,4 +134,45 @@ export function shapeEdit(
 /** The shape that a tool of the toolbar draws, or null for a tool that draws none. */
 export function shapeOfTool(tool: string | undefined): ShapeKind | null {
   return tool === "rectangle" ? "rect" : tool === "ellipse" ? "ellipse" : null;
+}
+
+/**
+ * The step that puts a parametric polygon or star where the pointer is, on the top
+ * layer that isn't locked, which the inspector then changes; null without an open
+ * layer.
+ */
+export function generatedEdit(
+  document: Document,
+  type: "polygon" | "star",
+  at: readonly [number, number],
+): Edit | null {
+  const layer = topOpenLayer(document);
+  if (!layer) {
+    return null;
+  }
+  const generator =
+    type === "polygon"
+      ? ({ type, sides: 6, radius: 20 } as const)
+      : ({ type, points: 5, outer: 20, inner: 8 } as const);
+  const id = newId(document, type);
+  return {
+    label: type === "polygon" ? "Draw a polygon" : "Draw a star",
+    operations: [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: layer.objects.length,
+        object: {
+          id,
+          kind: "path",
+          name: id,
+          transform: [1, 0, 0, 1, at[0], at[1]],
+          style: DEFAULT_STYLE,
+          process: null,
+          d: generatorPath(generator),
+          generator,
+        },
+      },
+    ],
+  };
 }

@@ -5,6 +5,7 @@
  * operations.ts makes a new one.
  */
 
+import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 
 /** The version of the format of a document, which the project file names. */
@@ -92,6 +93,8 @@ export interface Path extends Common {
   readonly kind: "path";
   /** The data of the path as in SVG, in mm. */
   readonly d: string;
+  /** The parametric shape that the path is drawn from, such as a polygon. */
+  readonly generator?: Generator;
 }
 
 export interface Text extends Common {
@@ -329,6 +332,14 @@ export function checkObject(object: DrawObject): void {
       });
       break;
     case "path":
+      if (object.generator !== undefined) {
+        const problem = generatorProblem(object.generator);
+        if (problem) {
+          throw new DocumentError(
+            `The shape of ${what} makes none: ${problem}.`,
+          );
+        }
+      }
       if (!/^[Mm]/.test(object.d.trim())) {
         throw new DocumentError(
           `The path data of ${what} starts with a move, M or m, as in SVG.`,

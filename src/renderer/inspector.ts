@@ -5,6 +5,11 @@
  */
 
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
+import {
+  type Generator,
+  generatorPath,
+  generatorProblem,
+} from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type {
   Document,
@@ -56,6 +61,11 @@ export type FieldKey =
   | "pointY"
   | "text"
   | "fontSize"
+  | "sides"
+  | "points"
+  | "radius"
+  | "outer"
+  | "inner"
   | "artboardWidth"
   | "artboardHeight";
 
@@ -124,6 +134,11 @@ const LABELS: Record<FieldKey, string> = {
   pointY: "Point Y",
   text: "Text",
   fontSize: "Size",
+  sides: "Corners",
+  points: "Points",
+  radius: "Radius",
+  outer: "Outer radius",
+  inner: "Inner radius",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
@@ -307,6 +322,20 @@ function inspectPlain(
         ),
       ]
     : [];
+  // A parametric shape: the numbers it is drawn from, first.
+  const generator = object.kind === "path" ? object.generator : undefined;
+  const shapeFields = !generator
+    ? []
+    : generator.type === "polygon"
+      ? [
+          field("sides", String(generator.sides), "text", text),
+          field("radius", mm(generator.radius), "mm", text),
+        ]
+      : [
+          field("points", String(generator.points), "text", text),
+          field("outer", mm(generator.outer), "mm", text),
+          field("inner", mm(generator.inner), "mm", text),
+        ];
   // A text: its words and its size first, which its outline follows.
   const words =
     object.kind === "text"
@@ -324,8 +353,9 @@ function inspectPlain(
   }
   return {
     title: object.name,
-    detail: text(`kind.${object.kind}`),
+    detail: text(generator ? `kind.${generator.type}` : `kind.${object.kind}`),
     fields: [
+      ...shapeFields,
       ...words,
       ...position,
       ...size,
@@ -626,6 +656,36 @@ export function fieldEdit(
           }),
         ),
         ...(plain?.operations ?? []),
+      ],
+    };
+  }
+  // The numbers of a parametric shape, whose outline they draw again.
+  if (
+    key === "sides" ||
+    key === "points" ||
+    key === "radius" ||
+    key === "outer" ||
+    key === "inner"
+  ) {
+    const only = stillThere(document, selection);
+    const object =
+      only.length === 1 ? document.objects[only[0] as Id] : undefined;
+    const value = parseMm(typed);
+    if (object?.kind !== "path" || !object.generator) {
+      return null;
+    }
+    const generator = { ...object.generator, [key]: value } as Generator;
+    if (value === null || generatorProblem(generator)) {
+      return text("refused.shape");
+    }
+    return {
+      label: `Change the ${LABELS[key].toLowerCase()}`,
+      operations: [
+        {
+          type: "update-object",
+          id: object.id,
+          patch: { generator, d: generatorPath(generator) },
+        },
       ],
     };
   }

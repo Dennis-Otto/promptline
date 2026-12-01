@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { boxEdit } from "../../shared/document/box.ts";
 import { checkDocument } from "../../shared/document/check.ts";
+import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
@@ -271,9 +272,28 @@ export const TOOLS: readonly Tool[] = [
     name: "add_shape",
     title: "Add a shape",
     description:
-      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y) or a path (SVG path data in mm, moved by x, y) to a layer, by default the top one that isn't locked. Returns its id.",
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id.",
     input: {
-      kind: z.enum(["rect", "ellipse", "path"]),
+      kind: z.enum(["rect", "ellipse", "path", "polygon", "star"]),
+      sides: z
+        .number()
+        .int()
+        .min(3)
+        .optional()
+        .describe("The corners of a polygon"),
+      points: z
+        .number()
+        .int()
+        .min(3)
+        .optional()
+        .describe("The points of a star"),
+      radius: mm("The radius of the corners of a polygon")
+        .positive()
+        .optional(),
+      outer: mm("The radius of the points of a star").positive().optional(),
+      inner: mm("The radius of the inner corners of a star")
+        .positive()
+        .optional(),
       x: mm("The horizontal position"),
       y: mm("The vertical position"),
       width: mm("The width of a rectangle").positive().optional(),
@@ -334,6 +354,27 @@ export const TOOLS: readonly Tool[] = [
           kind: "ellipse",
           radiusX: args.radiusX,
           radiusY: args.radiusY,
+        };
+      } else if (args.kind === "polygon" || args.kind === "star") {
+        // A parametric shape keeps the numbers it is drawn from, centred on x, y.
+        const generator =
+          args.kind === "polygon"
+            ? {
+                type: "polygon" as const,
+                sides: args.sides ?? 6,
+                radius: args.radius ?? 20,
+              }
+            : {
+                type: "star" as const,
+                points: args.points ?? 5,
+                outer: args.outer ?? 20,
+                inner: args.inner ?? 8,
+              };
+        object = {
+          ...common,
+          kind: "path",
+          d: generatorPath(generator),
+          generator,
         };
       } else {
         if (args.d === undefined) {

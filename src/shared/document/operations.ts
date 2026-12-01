@@ -276,7 +276,11 @@ export function apply(document: Document, operation: Operation): Applied {
       }
       // A group is the one key that an object may lack and still take.
       const unknown = Object.keys(operation.patch).filter(
-        (key) => !(key in object) && key !== "group" && key !== "formulas",
+        (key) =>
+          !(key in object) &&
+          key !== "group" &&
+          key !== "formulas" &&
+          !(key === "generator" && object.kind === "path"),
       );
       if (unknown.length > 0) {
         throw new DocumentError(
