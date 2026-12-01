@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -800,6 +800,14 @@ async function steps(page, app) {
     shapesNow,
     { timeout: 5_000 },
   );
+  // Its font: the button lists the fonts, each with the words in it; Inter, which
+  // Promptline brings, shows its preview, and Escape closes the list.
+  await page.click("#panel-inspector [data-font]");
+  await page.waitForSelector('.font-menu [data-preview="Inter"] svg path', {
+    timeout: 5_000,
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".font-menu", { state: "detached" });
   // Its lines line up in the middle, a step that undo takes back first.
   await page.click('#panel-inspector [data-act="textAlign:center"]');
   await page.waitForSelector(
