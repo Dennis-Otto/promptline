@@ -100,6 +100,10 @@ export type FieldKey =
   | "arc"
   | "tabs"
   | "tabWidth"
+  | "threshold"
+  | "brightness"
+  | "contrast"
+  | "gamma"
   | "sides"
   | "points"
   | "radius"
@@ -237,6 +241,10 @@ const LABELS: Record<FieldKey, string> = {
   arc: "Arc",
   tabs: "Tabs",
   tabWidth: "Tab width",
+  threshold: "Threshold",
+  brightness: "Brightness",
+  contrast: "Contrast",
+  gamma: "Gamma",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -538,18 +546,49 @@ function inspectPlain(
       : {};
   if (object.kind === "image") {
     // How it is engraved: as it came, in grey, or in dots of black and white.
-    const chosen = object.raster?.mode ?? "none";
+    const raster = object.raster;
+    const chosen = raster?.mode ?? "none";
+    // Engraved, its greys can be adjusted before the dots are made.
+    const number = (value: number) => formatNumber(locale, formatMm(value));
+    const adjustments = raster
+      ? [
+          ...(raster.mode === "threshold"
+            ? [
+                field(
+                  "threshold",
+                  number(raster.threshold ?? 128),
+                  "text",
+                  text,
+                ),
+              ]
+            : []),
+          field("brightness", number(raster.brightness ?? 0), "text", text),
+          field("contrast", number(raster.contrast ?? 0), "text", text),
+          field("gamma", number(raster.gamma ?? 1), "text", text),
+        ]
+      : [];
     return {
       title: object.name,
       detail: text("kind.image"),
-      fields: [...position, ...size, ...rotation],
+      fields: [...position, ...size, ...rotation, ...adjustments],
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
-      actions: (["none", ...RASTER_MODES] as const).map((mode) => ({
-        act: `raster:${mode}`,
-        label: text(`raster.${mode}`),
-        pressed: mode === chosen,
-      })),
+      actions: [
+        ...(["none", ...RASTER_MODES] as const).map((mode) => ({
+          act: `raster:${mode}`,
+          label: text(`raster.${mode}`),
+          pressed: mode === chosen,
+        })),
+        ...(raster
+          ? [
+              {
+                act: "raster:invert",
+                label: text("raster.invert"),
+                pressed: !!raster.invert,
+              },
+            ]
+          : []),
+      ],
     };
   }
   return {
@@ -1033,7 +1072,11 @@ export function fieldEdit(
     key === "fontSize" ||
     key === "letterSpacing" ||
     key === "lineHeight" ||
-    key === "arc"
+    key === "arc" ||
+    key === "threshold" ||
+    key === "brightness" ||
+    key === "contrast" ||
+    key === "gamma"
   ) {
     return null;
   }
