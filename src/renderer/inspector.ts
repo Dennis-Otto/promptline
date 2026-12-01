@@ -5,6 +5,22 @@
  */
 
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
+  type IconNode,
+} from "lucide";
+import {
+  ALIGNMENTS,
+  type Alignment,
+  DISTRIBUTIONS,
+} from "../shared/document/align.ts";
+import {
   type BoxSize,
   boxProblem,
   boxRebuild,
@@ -39,6 +55,7 @@ import {
 } from "../shared/i18n.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
+import { iconSvg } from "./layers.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
 import {
   boundsOf,
@@ -118,15 +135,24 @@ export interface Inspection {
   readonly contour?: string;
   /** The parameters of the document, below the artboard. */
   readonly parameters?: readonly ParameterRow[];
+  /** The buttons that align the selection, or distribute it where it has three or more. */
+  readonly align?: readonly Alignment[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
 }
 
-/** Sizes of the artboard in mm, as the user takes them most. */
+/**
+ * Sizes of the artboard in mm, as the user takes them most: paper, and the machines
+ * of xTool that Promptline is made for, as xTool gives them: the working area of the
+ * X1, the print area of the O1 on its standard baseplate, and the 12-inch mat of the C1.
+ */
 export const ARTBOARD_PRESETS = [
   { name: "A4", width: 210, height: 297 },
   { name: "A3", width: 297, height: 420 },
   { name: "300 × 200", width: 300, height: 200 },
+  { name: "X1", width: 615, height: 320 },
+  { name: "O1", width: 330, height: 420 },
+  { name: "C1", width: 304.8, height: 304.8 },
 ] as const;
 
 /** The margin around the content when the artboard fits it, in mm. */
@@ -253,14 +279,23 @@ export function inspect(
     contour,
   );
   const ids = stillThere(document, selection);
+  // Any selection lines up, alone on the artboard; three or more also spread out.
+  const aligned =
+    ids.length === 0
+      ? inspection
+      : {
+          ...inspection,
+          align:
+            ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
+        };
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
   if (!formulas) {
-    return inspection;
+    return aligned;
   }
   return {
-    ...inspection,
-    fields: inspection.fields.map((each) =>
+    ...aligned,
+    fields: aligned.fields.map((each) =>
       formulas[each.key] === undefined
         ? each
         : { ...each, formula: formulas[each.key] as string },
@@ -459,6 +494,15 @@ export function inspectorHtml(
         )
         .join("")}</div>`
     : "";
+  // The buttons that align or distribute, as icons with their names as tooltips.
+  const align = inspection.align
+    ? `<div class="align">${inspection.align
+        .map((how) => {
+          const label = escapeHtml(text(`align.${how}`));
+          return `<button type="button" data-act="align:${how}" aria-label="${label}" title="${label}">${iconSvg(ALIGN_ICONS[how])}</button>`;
+        })
+        .join("")}</div>`
+    : "";
   // The contour at a distance: its field, and a button for each side.
   const contour =
     inspection.contour === undefined
@@ -481,9 +525,21 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${actions}${contour}${hint}${parameters}`
+    `${align}${actions}${contour}${hint}${parameters}`
   );
 }
+
+/** The icons of Lucide for aligning and distributing. */
+const ALIGN_ICONS: Record<Alignment, IconNode> = {
+  left: AlignStartVertical,
+  center: AlignCenterVertical,
+  right: AlignEndVertical,
+  top: AlignStartHorizontal,
+  middle: AlignCenterHorizontal,
+  bottom: AlignEndHorizontal,
+  horizontal: AlignHorizontalSpaceAround,
+  vertical: AlignVerticalSpaceAround,
+};
 
 /** The step that sets the size of the artboard, to a hundredth of a mm; null where it stays. */
 export function artboardEdit(

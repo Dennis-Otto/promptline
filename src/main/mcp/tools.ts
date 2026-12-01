@@ -5,8 +5,13 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 import { z } from "zod";
+import {
+  ALIGNMENTS,
+  alignEdit,
+  DISTRIBUTIONS,
+} from "../../shared/document/align.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
-import { checkDocument } from "../../shared/document/check.ts";
+import { boxOf, checkDocument } from "../../shared/document/check.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
@@ -600,6 +605,32 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "align_objects",
+    title: "Align or distribute objects",
+    description:
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical). A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
+    },
+    readOnly: false,
+    run: (workspace, { ids, how }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
+      const made = alignEdit(document, found, how, boxOf);
+      if (!made) {
+        return { moved: [] };
+      }
+      step(workspace, made.label, made.operations);
+      return {
+        // Each of its operations moves one object.
+        moved: made.operations.map(
+          (operation) => (operation as { id: string }).id,
+        ),
+      };
+    },
+  }),
+  tool({
     name: "move_objects",
     title: "Move objects to a layer",
     description:
@@ -924,7 +955,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_artboard",
     title: "Set the artboard",
     description:
-      "Sets the size of the artboard, such as the working area of a machine.",
+      "Sets the size of the artboard, such as the working area of a machine: the xTool X1 takes 615 × 320 mm, the O1 330 × 420 mm on its standard baseplate, and the C1 its mat of 304.8 × 304.8 mm.",
     input: {
       width: mm("The width").positive(),
       height: mm("The height").positive(),

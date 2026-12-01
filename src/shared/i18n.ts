@@ -193,6 +193,14 @@ const EN = {
   "inspector.outer": "Outside sizes",
   "refused.box":
     "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
+  "align.left": "Align left edges",
+  "align.center": "Align centres",
+  "align.right": "Align right edges",
+  "align.top": "Align top edges",
+  "align.middle": "Align middles",
+  "align.bottom": "Align bottom edges",
+  "align.horizontal": "Distribute horizontally",
+  "align.vertical": "Distribute vertically",
   "refused.shape":
     "The shape takes 3 to 360 corners and radii of more than 0 mm.",
   "parameters.title": "Parameters",
@@ -493,6 +501,14 @@ const DE: Record<MessageKey, string> = {
   "inspector.outer": "Außenmaße",
   "refused.box":
     "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
+  "align.left": "Linksbündig ausrichten",
+  "align.center": "Horizontal zentrieren",
+  "align.right": "Rechtsbündig ausrichten",
+  "align.top": "Oben ausrichten",
+  "align.middle": "Vertikal zentrieren",
+  "align.bottom": "Unten ausrichten",
+  "align.horizontal": "Horizontal verteilen",
+  "align.vertical": "Vertikal verteilen",
   "refused.shape": "Die Form nimmt 3 bis 360 Ecken und Radien über 0 mm.",
   "parameters.title": "Parameter",
   "parameters.hint":
