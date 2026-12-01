@@ -89,18 +89,20 @@ function shift(box: Box, on: Box, how: Alignment): [number, number] {
 
 /**
  * The step that aligns or distributes the objects; null where nothing moves, as for
- * fewer than three to distribute.
+ * fewer than three to distribute. With a gap in mm, two or more are spaced by it, the
+ * first staying where it is.
  */
 export function alignEdit(
   document: Document,
   ids: readonly Id[],
   how: Alignment,
   boxOf: BoxOf,
+  exactGap?: number,
 ): { label: string; operations: Operation[] } | null {
   const units = unitsOf(document, ids, boxOf);
   const moves: { ids: Id[]; by: [number, number] }[] = [];
   if (how === "horizontal" || how === "vertical") {
-    if (units.length < 3) {
+    if (units.length < (exactGap === undefined ? 3 : 2)) {
       return null;
     }
     // The outer two stay; the others go between them with equal gaps.
@@ -117,8 +119,9 @@ export function alignEdit(
     const last = sorted.at(-1) as (typeof sorted)[number];
     const span = start(last.box) + size(last.box) - start(first.box);
     const gap =
+      exactGap ??
       (span - sorted.reduce((sum, unit) => sum + size(unit.box), 0)) /
-      (sorted.length - 1);
+        (sorted.length - 1);
     let at = start(first.box);
     for (const unit of sorted) {
       const by = at - start(unit.box);
@@ -164,7 +167,9 @@ export function alignEdit(
   return {
     label:
       how === "horizontal" || how === "vertical"
-        ? `Distribute ${how}ly`
+        ? exactGap === undefined
+          ? `Distribute ${how}ly`
+          : `Space ${how}ly by ${exactGap} mm`
         : `Align ${how}`,
     operations,
   };

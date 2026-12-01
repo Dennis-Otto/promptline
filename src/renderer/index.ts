@@ -664,6 +664,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     locale,
     contourDistance,
     repeatFields,
+    spacingGap,
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -1429,9 +1430,13 @@ inspector.addEventListener("change", (event) => {
   if (input.name === "parameter-new") {
     return;
   }
-  // The distance of the contour waits for its buttons.
+  // The distance of the contour waits for its buttons, and so does the gap.
   if (input.name === "offset") {
     contourDistance = input.value;
+    return;
+  }
+  if (input.name === "spacing") {
+    spacingGap = input.value;
     return;
   }
   // So do the numbers of a repeat.
@@ -1939,6 +1944,23 @@ inspector.addEventListener("click", (event) => {
           stillThere(current, selection),
           what.slice("align:".length) as Alignment,
           (object) => boundsOf(object, measure),
+        ),
+      );
+    } else if (what.startsWith("space:")) {
+      const gap = parseMm(spacingGap);
+      if (gap === null || gap < 0) {
+        inspector
+          .querySelector('input[name="spacing"]')
+          ?.setAttribute("aria-invalid", "true");
+        return;
+      }
+      void commit(
+        alignEdit(
+          current,
+          stillThere(current, selection),
+          what.slice("space:".length) as Alignment,
+          (object) => boundsOf(object, measure),
+          gap,
         ),
       );
     } else if (what === "nest") {
@@ -2582,6 +2604,8 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** The gap that Space spaces the selection by, as typed. */
+let spacingGap = "5";
 /** Engraves a picture as the raster says, or brings it back as it came, as one step. */
 function engraveAs(id: string, raster: Raster | null) {
   if (!current) {

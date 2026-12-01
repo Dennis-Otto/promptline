@@ -161,6 +161,8 @@ export interface Inspection {
   readonly repeat?: RepeatFields;
   /** The parameters of the document, below the artboard. */
   readonly parameters?: readonly ParameterRow[];
+  /** The gap that the selection of two or more is spaced by, as its field shows it. */
+  readonly spacing?: string;
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
@@ -346,6 +348,7 @@ export function inspect(
   locale: Locale = "en",
   contour = "2",
   repeat: RepeatFields = DEFAULT_REPEAT,
+  spacing = "5",
 ): Inspection {
   const inspection = inspectPlain(
     document,
@@ -364,6 +367,7 @@ export function inspect(
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
           repeat,
+          ...(ids.length >= 2 ? { spacing } : {}),
         };
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
@@ -677,6 +681,19 @@ export function inspectorHtml(
         })
         .join("")}</div>`
     : "";
+  // Two or more spaced by a gap, side by side or one under another.
+  const spacing =
+    inspection.spacing === undefined
+      ? ""
+      : `<div class="spacing"><label class="field field-mm"><span class="label">${escapeHtml(text("inspector.spacing"))}</span>` +
+        `<input name="spacing" value="${escapeHtml(inspection.spacing)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+        (["horizontal", "vertical"] as const)
+          .map((how) => {
+            const label = escapeHtml(text(`inspector.space.${how}`));
+            return `<button type="button" data-act="space:${how}" aria-label="${label}" title="${label}">${iconSvg(ALIGN_ICONS[how])}</button>`;
+          })
+          .join("") +
+        "</div>";
   // A repeat: a grid of columns and rows with a gap, or a number around a circle.
   const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
     `<label class="field field-${unit ? "mm" : "text"}"><span class="label">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
@@ -718,7 +735,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${actions}${contour}${repeat}${hint}${parameters}`
+    `${align}${spacing}${actions}${contour}${repeat}${hint}${parameters}`
   );
 }
 

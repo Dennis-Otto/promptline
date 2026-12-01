@@ -694,16 +694,21 @@ export const TOOLS: readonly Tool[] = [
     name: "align_objects",
     title: "Align or distribute objects",
     description:
-      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical). A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
+      gap: mm(
+        "For horizontal or vertical: the space between the objects, instead of spreading them between the outer two",
+      )
+        .nonnegative()
+        .optional(),
     },
     readOnly: false,
-    run: (workspace, { ids, how }) => {
+    run: (workspace, { ids, how, gap }) => {
       const document = workspace.history.document;
       const found = ids.map((ref) => objectId(document, ref));
-      const made = alignEdit(document, found, how, boxOf);
+      const made = alignEdit(document, found, how, boxOf, gap);
       if (!made) {
         return { moved: [] };
       }
