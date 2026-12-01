@@ -86,6 +86,7 @@ import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { makeSolver } from "../shared/document/solver.ts";
+import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   FONT_FAMILY,
@@ -2124,6 +2125,11 @@ inspector.addEventListener("change", (event) => {
     constrainAngle = input.value;
     return;
   }
+  // How many to spread along a side waits for its button.
+  if (input.name === "spread-count") {
+    spreadCount = input.value;
+    return;
+  }
   if (input.name === "spacing") {
     spacingGap = input.value;
     return;
@@ -2920,6 +2926,16 @@ inspector.addEventListener("click", (event) => {
       // The next click on a side of a path takes it; Escape gives it up.
       followPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+    } else if (what === "follow:spread") {
+      const id = stillThere(current, selection)[0] as string;
+      const made = spreadEdit(current, id, Number(spreadCount.trim()));
+      if (typeof made === "string") {
+        act.title = made;
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      selection = made.ids;
+      void commit(made);
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -3693,6 +3709,7 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 let contourDistance = "2";
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
+let spreadCount = "3";
 /** The radius that Round rounds the corners of paths by, as typed. */
 let roundRadius = "2";
 /** Engraves a picture as the raster says, or brings it back as it came, as one step. */

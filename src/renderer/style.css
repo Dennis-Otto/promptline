@@ -2357,3 +2357,11 @@ body.resizing-sidebar {
   outline: 1px dashed var(--accent);
   outline-offset: 1px;
 }
+
+/* How many copies to spread along the side, with its button. */
+.follow-spread {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  margin-top: 6px;
+}

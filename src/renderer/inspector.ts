@@ -488,9 +488,10 @@ export function inspect(
   if (!formulas) {
     return listed;
   }
+  // The fields with their formulas, and all else that the inspection lists.
   return {
-    ...aligned,
-    fields: aligned.fields.map((each) =>
+    ...listed,
+    fields: listed.fields.map((each) =>
       formulas[each.key] === undefined
         ? each
         : { ...each, formula: formulas[each.key] as string },
@@ -902,6 +903,7 @@ function followRow(inspection: Inspection, text: Text): string {
     `<input name="${name}" value="${escapeHtml(value)}"${placeholder ? ` placeholder="${escapeHtml(placeholder)}" title="${escapeHtml(text("follow.turnHint"))}"` : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
   return label
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
+        `<div class="follow-spread"><label class="field field-text"><span class="label">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
         `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
     : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button></div>`;
 }

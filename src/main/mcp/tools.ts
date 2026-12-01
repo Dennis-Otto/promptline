@@ -67,6 +67,7 @@ import {
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import { makeSolver } from "../../shared/document/solver.ts";
+import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   FONT_FAMILY,
@@ -1237,6 +1238,36 @@ export const TOOLS: readonly Tool[] = [
         image: picture,
         text: `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi${ids ? `, only ${ids.join(", ")}` : ""}.`,
       } satisfies ToolImage;
+    },
+  }),
+  tool({
+    name: "spread_along_side",
+    title: "Spread copies of an object along its side",
+    description:
+      "Spreads an object that follows a side (see follow_side) and copies of it evenly along that side, `count` in all, each at the middle of its share of the side, such as a row of holes along the edge of a panel; each copy follows the side as the object does, so that the row keeps its spacing when the side changes. Returns the ids of all of them, the object first.",
+    input: {
+      id: z
+        .string()
+        .describe("The id or the name of an object that follows a side"),
+      count: z
+        .number()
+        .int()
+        .min(2)
+        .max(MAX_ALONG)
+        .describe("How many along the side, the object included"),
+    },
+    readOnly: false,
+    run: (workspace, { id, count }) => {
+      const made = spreadEdit(
+        workspace.history.document,
+        objectId(workspace.history.document, id),
+        count,
+      );
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return { ids: made.ids };
     },
   }),
   tool({

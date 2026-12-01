@@ -34,6 +34,8 @@ An object can follow a side of another path or of a rectangle, whose sides count
 
 In the inspector, "Follow a side" waits for a click on a side of a path or a rectangle, and Escape gives it up. The row then names the side, with fields for along, across and the turn, and a button that lets it go. The canvas marks where a selected object keeps its centre. Dragging the object slides it along its side, at the distance across where it was dropped, and turning it keeps its new angle to the side.
 
+"Spread along the side" makes a row of them: the object and copies of it, as many as its count says, evenly along the side, each at the middle of its share and each following the side, so that the row keeps its spacing when the side changes.
+
 An object can follow one that follows, a few rounds deep; a ring of them stops there. A path never moves for its follower: this is a relation, not a constraint of the solver.
 
-Agents use `follow_side` with `path`, `side`, `at`, `offset` and `turn`, and without `path` to let go.
+Agents use `follow_side` with `path`, `side`, `at`, `offset` and `turn`, and without `path` to let go, and `spread_along_side` with a `count`.
