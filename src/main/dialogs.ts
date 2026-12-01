@@ -153,7 +153,7 @@ export function electronDialogs(
           filters: [
             {
               name: text("file.importKind"),
-              extensions: ["svg", "png", "jpg", "jpeg"],
+              extensions: ["svg", "dxf", "png", "jpg", "jpeg"],
             },
           ],
           properties: ["openFile"],
