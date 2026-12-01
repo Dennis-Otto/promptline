@@ -83,6 +83,49 @@ function infoOf(kit: Kit, width: number, height: number) {
   };
 }
 
+/**
+ * A part of a picture as it came, in mm of the picture, cut out at the pixels of the
+ * picture, as a data URL of PNG; null where CanvasKit can't.
+ */
+export function croppedPicture(
+  kit: Kit,
+  picture: Picture,
+  area: { x: number; y: number; width: number; height: number },
+): string | null {
+  const image = kit.MakeImageFromEncoded(
+    bytesOf(picture.original ?? picture.src),
+  );
+  if (!image) {
+    return null;
+  }
+  const sx = image.width() / picture.width;
+  const sy = image.height() / picture.height;
+  const width = Math.max(1, Math.round(area.width * sx));
+  const height = Math.max(1, Math.round(area.height * sy));
+  const surface = kit.MakeSurface(width, height);
+  if (!surface) {
+    image.delete();
+    return null;
+  }
+  const smooth = new kit.Paint();
+  smooth.setAntiAlias(true);
+  surface
+    .getCanvas()
+    .drawImageRect(
+      image,
+      kit.XYWHRect(area.x * sx, area.y * sy, area.width * sx, area.height * sy),
+      kit.XYWHRect(0, 0, width, height),
+      smooth,
+    );
+  smooth.delete();
+  image.delete();
+  const snapshot = surface.makeImageSnapshot();
+  const png = snapshot.encodeToBytes();
+  snapshot.delete();
+  surface.delete();
+  return png ? urlOf(png) : null;
+}
+
 /** The picture engraved as the raster says, as a data URL of PNG; null where CanvasKit can't. */
 export function engravePicture(
   kit: Kit,

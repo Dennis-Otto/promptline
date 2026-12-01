@@ -41,6 +41,7 @@ import { checkDocument, type Finding } from "../shared/document/check.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
+import { cropArea, cropEdit } from "../shared/document/image.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import type {
   Document,
@@ -89,6 +90,7 @@ import {
   RULER_GUIDE_COLOR,
 } from "./canvas/draw.ts";
 import {
+  croppedPicture,
   engravePicture,
   pictureDrawing,
   pictureOutline,
@@ -643,7 +645,7 @@ function draw(shown: Document) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
   canvas.dataset.snapped = snapMark ? snapMark.join(",") : "";
-  if (gesture?.kind === "marquee") {
+  if (gesture?.kind === "marquee" || gesture?.kind === "crop") {
     drawMarquee(
       kit,
       surface.getCanvas(),
@@ -998,6 +1000,11 @@ addEventListener("keydown", (event) => {
     void window.app[step]();
     return;
   }
+  // Escape ends cropping before it does anything else.
+  if (event.key === "Escape" && cropping) {
+    setCropping(null);
+    return;
+  }
   if (event.key === "Escape" && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
@@ -1078,7 +1085,8 @@ type Gesture =
       selected: readonly string[];
       extend: boolean;
     }
-  | { kind: "points"; ref: PointRef; edit: Edit | null };
+  | { kind: "points"; ref: PointRef; edit: Edit | null }
+  | { kind: "crop"; from: [number, number]; to: [number, number] };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
   toDocument(
@@ -1119,6 +1127,46 @@ const snappedIn = (event: PointerEvent, shown: View) => {
   const step = snapStep();
   return step ? snapToGrid(point, step) : point;
 };
+// Cropping a picture: its button starts it, a drag frames the part to keep, Escape ends it.
+let cropping: string | null = null;
+function setCropping(id: string | null) {
+  cropping = id;
+  if (id) {
+    canvas.dataset.cropping = id;
+  } else {
+    delete canvas.dataset.cropping;
+  }
+  repaint();
+}
+function cropTo(from: [number, number], to: [number, number]) {
+  const picture = current && cropping ? current.objects[cropping] : undefined;
+  const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
+  const cropped =
+    picture?.kind === "image" && area
+      ? croppedPicture(kit, picture, area)
+      : null;
+  if (!(current && cropping && picture?.kind === "image" && area && cropped)) {
+    repaint();
+    return;
+  }
+  // An engraved picture is engraved again from its part as it came.
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({
+          ...rest,
+          src: cropped,
+          width: area.width,
+          height: area.height,
+        }))(picture),
+        picture.raster,
+      )
+    : null;
+  const edit = cropEdit(current, cropping, area, cropped, engraved);
+  setCropping(null);
+  void commit(edit);
+}
+
 // The guides of the rulers: a drag out of the top ruler places a horizontal one, out
 // of the left ruler a vertical one; a guide dragged back onto a ruler goes away. They
 // land on the grid while snapping is on, else on a tenth of a mm.
@@ -1199,6 +1247,13 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (!(view && current) || event.button !== 0) {
+    return;
+  }
+  // While a picture is cropped, a drag frames the part that it keeps.
+  if (cropping) {
+    const at = pointIn(event, view);
+    gesture = { kind: "crop", from: at, to: at };
+    canvas.setPointerCapture(event.pointerId);
     return;
   }
   const tool = canvas.dataset.activeTool;
@@ -1415,6 +1470,11 @@ canvas.addEventListener("pointermove", (event) => {
     repaint(moved);
     return;
   }
+  if (gesture.kind === "crop") {
+    gesture.to = pointIn(event, view);
+    draw(current);
+    return;
+  }
   if (gesture.kind === "marquee") {
     gesture.to = pointIn(event, view);
     // A click that hardly moves stays a click, which only cleared the selection.
@@ -1502,6 +1562,10 @@ const finish = async (event: PointerEvent) => {
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
+  }
+  if (done?.kind === "crop") {
+    cropTo(done.from, done.to);
+    return;
   }
   if (done?.kind === "marquee") {
     repaint();
@@ -2318,6 +2382,8 @@ inspector.addEventListener("click", (event) => {
       }
       selection = [...ids, ...made.ids];
       void commit(made);
+    } else if (what === "crop") {
+      setCropping(stillThere(current, selection)[0] ?? null);
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;

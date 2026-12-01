@@ -1,8 +1,12 @@
 /**
  * Pictures as Promptline takes them in: PNG and JPEG, whose size in pixels and whose
  * density the header of the file says, so that a picture comes in at its real size
- * in mm, as a laser engraves it. Plain functions over the bytes, without a decoder.
+ * in mm, as a laser engraves it. Plain functions over the bytes, without a decoder;
+ * and the part of a picture that a crop keeps.
  */
+
+import type { Document, Id, Picture } from "./model.ts";
+import type { Operation } from "./operations.ts";
 
 /** The density that a picture without one is taken to have, as the screens of Windows. */
 export const DEFAULT_DPI = 96;
@@ -115,5 +119,96 @@ export function pictureMm(size: PictureSize): {
   return {
     width: round((size.width * 25.4) / size.dpi[0]),
     height: round((size.height * 25.4) / size.dpi[1]),
+  };
+}
+
+/** A part of a picture in its own mm, from its top left corner. */
+export interface CropArea {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The smallest part of a picture that a crop keeps, in mm. */
+export const MIN_CROP = 0.5;
+
+/**
+ * The part of a picture that a drag on the artboard frames: the corners in the
+ * picture's own mm, the box around them, kept within the picture; null where the
+ * picture's transform has no inverse or less than half a mm is left either way.
+ */
+export function cropArea(
+  picture: Picture,
+  from: readonly [number, number],
+  to: readonly [number, number],
+): CropArea | null {
+  const [a, b, c, d, e, f] = picture.transform;
+  const determinant = a * d - b * c;
+  if (determinant === 0) {
+    return null;
+  }
+  const local = ([x, y]: readonly [number, number]) => {
+    const [dx, dy] = [x - e, y - f];
+    return [
+      (d * dx - c * dy) / determinant,
+      (a * dy - b * dx) / determinant,
+    ] as const;
+  };
+  const [x0, y0] = local(from);
+  const [x1, y1] = local(to);
+  const clamp = (value: number, most: number) =>
+    Math.min(most, Math.max(0, value));
+  const left = clamp(Math.min(x0, x1), picture.width);
+  const right = clamp(Math.max(x0, x1), picture.width);
+  const top = clamp(Math.min(y0, y1), picture.height);
+  const bottom = clamp(Math.max(y0, y1), picture.height);
+  return right - left < MIN_CROP || bottom - top < MIN_CROP
+    ? null
+    : { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * The step that keeps a part of a picture, in its place on the artboard: the part as
+ * it came, and engraved where the picture was engraved and the page could make it;
+ * null for one that is gone.
+ */
+export function cropEdit(
+  document: Document,
+  id: Id,
+  area: CropArea,
+  cropped: string,
+  engraved: string | null,
+): { label: string; operations: Operation[] } | null {
+  const picture = document.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const [a, b, c, d, e, f] = picture.transform;
+  const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
+  const kept = picture.raster && engraved !== null;
+  return {
+    label: `Crop ${picture.name}`,
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: {
+          width: tidy(area.width),
+          height: tidy(area.height),
+          transform: [
+            a,
+            b,
+            c,
+            d,
+            tidy(e + a * area.x + c * area.y),
+            tidy(f + b * area.x + d * area.y),
+          ],
+          src: kept ? engraved : cropped,
+          original: kept ? cropped : undefined,
+          raster: kept ? picture.raster : undefined,
+        },
+      },
+    ],
   };
 }
