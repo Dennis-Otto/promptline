@@ -5,6 +5,7 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 
+import opentype from "opentype.js";
 import { z } from "zod";
 import {
   ALIGNMENTS,
@@ -44,6 +45,7 @@ import { documentSvg } from "../../shared/document/svg.ts";
 import {
   FONT_FAMILY,
   layoutOf,
+  type OutlineFont,
   TEXT_ALIGNS,
   type TextLayout,
   textOutline,
@@ -87,7 +89,23 @@ export interface Workspace {
   changed(document: Document): void;
   /** The geometry of the window, which combines shapes and draws contours. */
   readonly geometry?: AskGeometry | undefined;
+  /** The fonts of this computer, for texts in another font than Inter. */
+  readonly fonts?: FontSource | undefined;
 }
+
+/** Where the fonts of this computer come from: their families, and the bytes of one. */
+export interface FontSource {
+  families(): Promise<readonly { family: string; style: string }[]>;
+  bytes(family: string): Promise<Uint8Array | null>;
+}
+
+const fontFamily = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "The font of a text: Inter, which Promptline brings, a font of the document or one of this computer, as list_fonts names them",
+  );
 
 export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
   readonly name: string;
@@ -481,6 +499,7 @@ export const TOOLS: readonly Tool[] = [
           'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, such as {"width": "length - 2*thickness"}; null takes a formula away',
         ),
       fontSize: mm("The size of the font of a text").positive().optional(),
+      fontFamily,
       ...textLayout,
       locked: z
         .boolean()
@@ -518,7 +537,68 @@ export const TOOLS: readonly Tool[] = [
       if (rest.tabs === null) {
         patch.tabs = undefined;
       }
-      // Other words, size or layout give a text its outline anew.
+      // The rest of the change, once a text has its outline.
+      const finish = () => {
+        if (x !== undefined || y !== undefined) {
+          const [a, b, c, d, e, f] = object.transform;
+          patch.transform = [a, b, c, d, x ?? e, y ?? f];
+        }
+        if (
+          fill !== undefined ||
+          stroke !== undefined ||
+          strokeWidth !== undefined ||
+          shade !== undefined
+        ) {
+          // A fill colour takes the place of a gradient, unless the call gives one.
+          const next =
+            shade === undefined
+              ? fill === undefined
+                ? object.style.gradient
+                : null
+              : gradientOf(shade);
+          patch.style = {
+            fill: next
+              ? (next.stops[0]?.color as string)
+              : fill === undefined
+                ? object.style.fill
+                : fill,
+            stroke: stroke === undefined ? object.style.stroke : stroke,
+            strokeWidth: strokeWidth ?? object.style.strokeWidth,
+            ...(next === undefined ? {} : { gradient: next }),
+          };
+        }
+        const { formulas, ...plain } = patch as Record<string, unknown> & {
+          formulas?: Record<FormulaKey, string | null>;
+        };
+        let running = document;
+        const operations: Operation[] = [];
+        const run = (operation: Operation) => {
+          running = apply(running, operation).document;
+          operations.push(operation);
+        };
+        if (Object.keys(plain).length > 0) {
+          run({
+            type: "update-object",
+            id: object.id,
+            patch: plain as ObjectPatch,
+          });
+        }
+        for (const [key, formula] of Object.entries(formulas ?? {})) {
+          const edit = formulaEdit(
+            running,
+            [object.id],
+            key as FormulaKey,
+            formula,
+          );
+          if (typeof edit === "string") {
+            throw new DocumentError(edit);
+          }
+          edit.operations.forEach(run);
+        }
+        step(workspace, `Change ${object.name}`, operations);
+        return { id: object.id, changed: Object.keys(patch) };
+      };
+      // Other words, size, layout or font give a text its outline anew, in its font.
       if (
         object.kind === "text" &&
         (rest.text !== undefined ||
@@ -526,72 +606,24 @@ export const TOOLS: readonly Tool[] = [
           rest.letterSpacing !== undefined ||
           rest.lineHeight !== undefined ||
           rest.align !== undefined ||
-          rest.arc !== undefined)
+          rest.arc !== undefined ||
+          rest.fontFamily !== undefined)
       ) {
-        patch.d = outlineOf(
-          rest.text ?? object.text,
-          rest.fontSize ?? object.fontSize,
-          { ...layoutOf(object), ...layoutOf(rest) },
+        const text = object;
+        return then(
+          fontFor(workspace, document, rest.fontFamily ?? text.fontFamily),
+          (font) => {
+            patch.d = outlineOf(
+              font,
+              rest.text ?? text.text,
+              rest.fontSize ?? text.fontSize,
+              { ...layoutOf(text), ...layoutOf(rest) },
+            );
+            return finish();
+          },
         );
       }
-      if (x !== undefined || y !== undefined) {
-        const [a, b, c, d, e, f] = object.transform;
-        patch.transform = [a, b, c, d, x ?? e, y ?? f];
-      }
-      if (
-        fill !== undefined ||
-        stroke !== undefined ||
-        strokeWidth !== undefined ||
-        shade !== undefined
-      ) {
-        // A fill colour takes the place of a gradient, unless the call gives one.
-        const next =
-          shade === undefined
-            ? fill === undefined
-              ? object.style.gradient
-              : null
-            : gradientOf(shade);
-        patch.style = {
-          fill: next
-            ? (next.stops[0]?.color as string)
-            : fill === undefined
-              ? object.style.fill
-              : fill,
-          stroke: stroke === undefined ? object.style.stroke : stroke,
-          strokeWidth: strokeWidth ?? object.style.strokeWidth,
-          ...(next === undefined ? {} : { gradient: next }),
-        };
-      }
-      const { formulas, ...plain } = patch as Record<string, unknown> & {
-        formulas?: Record<FormulaKey, string | null>;
-      };
-      let running = document;
-      const operations: Operation[] = [];
-      const run = (operation: Operation) => {
-        running = apply(running, operation).document;
-        operations.push(operation);
-      };
-      if (Object.keys(plain).length > 0) {
-        run({
-          type: "update-object",
-          id: object.id,
-          patch: plain as ObjectPatch,
-        });
-      }
-      for (const [key, formula] of Object.entries(formulas ?? {})) {
-        const edit = formulaEdit(
-          running,
-          [object.id],
-          key as FormulaKey,
-          formula,
-        );
-        if (typeof edit === "string") {
-          throw new DocumentError(edit);
-        }
-        edit.operations.forEach(run);
-      }
-      step(workspace, `Change ${object.name}`, operations);
-      return { id: object.id, changed: Object.keys(patch) };
+      return finish();
     },
   }),
   tool({
@@ -988,15 +1020,31 @@ export const TOOLS: readonly Tool[] = [
       geometryStep(workspace, { kind: "stroke", ids }),
   }),
   tool({
+    name: "list_fonts",
+    title: "List the fonts",
+    description:
+      "Names the fonts that a text can take: Inter, which Promptline brings, those that the document keeps, which go with its file, and those of this computer, each family once.",
+    input: {},
+    readOnly: true,
+    run: async (workspace) => ({
+      promptline: [FONT_FAMILY],
+      document: Object.keys(workspace.history.document.fonts ?? {}),
+      computer: ((await workspace.fonts?.families()) ?? []).map(
+        (each) => each.family,
+      ),
+    }),
+  }),
+  tool({
     name: "add_text",
     title: "Write a text",
     description:
-      "Writes a text in Inter from its top left corner at x, y, in a size of font in mm (10 unless given), filled black unless a fill is given. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
+      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), filled black unless a fill is given. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
     input: {
       text: z.string().min(1).describe("The words; a new line starts a line"),
       x: mm("The horizontal position"),
       y: mm("The vertical position"),
       fontSize: mm("The size of the font").positive().optional(),
+      fontFamily,
       ...textLayout,
       name: z.string().optional(),
       layer: z.string().optional().describe("The id of the layer"),
@@ -1004,37 +1052,44 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, args) => {
-      const document = workspace.history.document;
-      const id = newId(document, "text");
-      const layout = layoutOf(args);
-      const fontSize = args.fontSize ?? 10;
-      if (args.name !== undefined) {
-        checkFreeName(document, args.name, id);
-      }
-      const object: DrawObject = {
-        id,
-        kind: "text",
-        name: args.name ?? id,
-        transform: [1, 0, 0, 1, args.x, args.y],
-        style: {
-          fill: args.fill === undefined ? "#000000" : args.fill,
-          stroke: args.stroke ?? null,
-          strokeWidth: args.strokeWidth ?? 0,
+      const family = args.fontFamily ?? FONT_FAMILY;
+      return then(
+        fontFor(workspace, workspace.history.document, family),
+        (font) => {
+          const document = workspace.history.document;
+          const id = newId(document, "text");
+          const layout = layoutOf(args);
+          const fontSize = args.fontSize ?? 10;
+          if (args.name !== undefined) {
+            checkFreeName(document, args.name, id);
+          }
+          const object: DrawObject = {
+            id,
+            kind: "text",
+            name: args.name ?? id,
+            transform: [1, 0, 0, 1, args.x, args.y],
+            style: {
+              fill: args.fill === undefined ? "#000000" : args.fill,
+              stroke: args.stroke ?? null,
+              strokeWidth: args.strokeWidth ?? 0,
+            },
+            process: null,
+            text: args.text,
+            fontFamily: family,
+            fontSize,
+            ...layout,
+            d: outlineOf(font, args.text, fontSize, layout),
+          };
+          const layer = targetLayer(document, args.layer);
+          const index =
+            document.layers.find((each) => each.id === layer)?.objects.length ??
+            0;
+          step(workspace, `Write ${object.name}`, [
+            { type: "add-object", object, layer, index },
+          ]);
+          return { id, layer };
         },
-        process: null,
-        text: args.text,
-        fontFamily: FONT_FAMILY,
-        fontSize,
-        ...layout,
-        d: outlineOf(args.text, fontSize, layout),
-      };
-      const layer = targetLayer(document, args.layer);
-      const index =
-        document.layers.find((each) => each.id === layer)?.objects.length ?? 0;
-      step(workspace, `Write ${object.name}`, [
-        { type: "add-object", object, layer, index },
-      ]);
-      return { id, layer };
+      );
     },
   }),
   tool({
@@ -1235,17 +1290,73 @@ async function geometryStep(
   };
 }
 
-/** The outline of a text in the font of Promptline; a DocumentError where no glyph draws. */
+/** The outline of a text in a font; a DocumentError where no glyph draws. */
 function outlineOf(
+  font: OutlineFont,
   text: string,
   fontSize: number,
   layout: TextLayout = {},
 ): string {
-  const d = textOutline(mainFont(), text, fontSize, layout);
+  const d = textOutline(font, text, fontSize, layout);
   if (!d) {
     throw new DocumentError(
       "The text has no letter that draws, such as only spaces.",
     );
   }
   return d;
+}
+
+/** The fonts parsed, by where their bytes came from, so that each is read once. */
+const parsedFonts = new Map<string, OutlineFont>();
+
+function parsedFont(key: string, bytes: Uint8Array): OutlineFont {
+  let font = parsedFonts.get(key);
+  if (!font) {
+    font = opentype.parse(new Uint8Array(bytes).buffer) as OutlineFont;
+    parsedFonts.set(key, font);
+  }
+  return font;
+}
+
+/**
+ * The font of a family for the outline of a text: Inter, which Promptline brings, a
+ * font that the document keeps, or one of this computer, read from its file, which
+ * takes a promise; a DocumentError for a family there is none of.
+ */
+function fontFor(
+  workspace: Workspace,
+  document: Document,
+  family: string,
+): OutlineFont | Promise<OutlineFont> {
+  if (family === FONT_FAMILY) {
+    return mainFont();
+  }
+  const kept = document.fonts?.[family];
+  if (kept) {
+    return parsedFont(
+      kept.src,
+      Buffer.from(kept.src.slice(kept.src.indexOf(",") + 1), "base64"),
+    );
+  }
+  const missing = () =>
+    new DocumentError(
+      `There is no font ${family}: Inter, the fonts of the document and those of this computer are, as list_fonts names them.`,
+    );
+  if (!workspace.fonts) {
+    throw missing();
+  }
+  return workspace.fonts.bytes(family).then((bytes) => {
+    if (!bytes) {
+      throw missing();
+    }
+    return parsedFont(`system:${family}`, bytes);
+  });
+}
+
+/** A value, or that of a promise, passed on: at once where it is there. */
+function then<T, U>(
+  value: T | Promise<T>,
+  next: (value: T) => U,
+): U | Promise<U> {
+  return value instanceof Promise ? value.then(next) : next(value);
 }
