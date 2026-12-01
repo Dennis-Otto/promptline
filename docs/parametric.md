@@ -26,13 +26,13 @@ Agents use `constrain_side`, which returns the degrees of freedom left, and `unc
 
 ## Objects that follow a side
 
-An object can follow a side of another path. It keeps its centre on a point of that side and moves with it whenever the path moves or changes, in the same step, so that one undo takes both back. An example is a hole that stays at the middle of the side of a panel.
+An object can follow a side of another path or of a rectangle, whose sides count clockwise from its top. It keeps its centre on a point of that side and moves with it whenever the path moves or changes, in the same step, so that one undo takes both back. An example is a hole that stays at the middle of the side of a panel.
 
 - **Where along the side:** a share of its length, from 0 % at the point where it starts to 100 % at the next.
 - **How far across it:** a distance in mm; positive is inside a path drawn clockwise, as rectangles and boxes are.
 - **At what angle:** where asked, the object keeps an angle to the side and turns with it, such as a slot that stays across the edge of a panel. Empty keeps its own angle.
 
-In the inspector, "Follow a side" waits for a click on a side of a path, and Escape gives it up. The row then names the side, with fields for along, across and the turn, and a button that lets it go. The canvas marks where a selected object keeps its centre. Dragging the object slides it along its side, at the distance across where it was dropped, and turning it keeps its new angle to the side.
+In the inspector, "Follow a side" waits for a click on a side of a path or a rectangle, and Escape gives it up. The row then names the side, with fields for along, across and the turn, and a button that lets it go. The canvas marks where a selected object keeps its centre. Dragging the object slides it along its side, at the distance across where it was dropped, and turning it keeps its new angle to the side.
 
 An object can follow one that follows, a few rounds deep; a ring of them stops there. A path never moves for its follower: this is a relation, not a constraint of the solver.
 

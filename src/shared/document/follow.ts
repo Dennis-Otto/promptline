@@ -20,13 +20,40 @@ function sideOf(
   follow: Follow,
 ): { path: DrawObject; a: Point; b: Point } | null {
   const path = document.objects[follow.id];
-  const parts = path?.kind === "path" ? parsePath(path.d) : null;
-  const to = parts ? nextPoint(parts, follow.side) : null;
-  if (!(path && parts && to !== null)) {
+  const corners = path ? cornersOf(path) : null;
+  const to = corners ? corners.next(follow.side) : null;
+  if (!(path && corners && to !== null)) {
     return null;
   }
-  const points = pointsOf(parts);
+  const { points } = corners;
   return { path, a: points[follow.side] as Point, b: points[to] as Point };
+}
+
+/**
+ * The points where the sides of an object start, in its own coordinates, and the point
+ * where each side ends: those of a path, or the corners of a rectangle clockwise from
+ * its top left, its rounded corners left out; null for an object without sides.
+ */
+function cornersOf(
+  object: DrawObject,
+): { points: Point[]; next: (side: number) => number | null } | null {
+  if (object.kind === "rect") {
+    const { width, height } = object;
+    return {
+      points: [
+        [0, 0],
+        [width, 0],
+        [width, height],
+        [0, height],
+      ],
+      next: (side) =>
+        Number.isInteger(side) && side >= 0 && side < 4 ? (side + 1) % 4 : null,
+    };
+  }
+  const parts = object.kind === "path" ? parsePath(object.d) : null;
+  return parts
+    ? { points: pointsOf(parts), next: (side) => nextPoint(parts, side) }
+    : null;
 }
 
 /** An angle in degrees from -180 up to 180. */
@@ -126,15 +153,12 @@ export function slideFollow(
   follow: Follow,
   point: Point,
 ): Follow | null {
-  const path = document.objects[follow.id];
-  const parts = path?.kind === "path" ? parsePath(path.d) : null;
-  const to = parts ? nextPoint(parts, follow.side) : null;
-  const local = path ? toPath(path, point) : null;
-  if (!(parts && to !== null && local)) {
+  const side = sideOf(document, follow);
+  const local = side ? toPath(side.path, point) : null;
+  if (!(side && local)) {
     return null;
   }
-  const points = pointsOf(parts);
-  const [a, b] = [points[follow.side] as Point, points[to] as Point];
+  const { a, b } = side;
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const length = Math.hypot(dx, dy);
   if (length === 0) {
@@ -257,15 +281,15 @@ export function nearestSide(
   path: DrawObject,
   point: Point,
 ): { side: number; at: number; distance: number } | null {
-  const parts = path.kind === "path" ? parsePath(path.d) : null;
+  const corners = cornersOf(path);
   const local = toPath(path, point);
-  if (!(parts && local)) {
+  if (!(corners && local)) {
     return null;
   }
-  const points = pointsOf(parts);
+  const { points } = corners;
   let best: { side: number; at: number; distance: number } | null = null;
   for (const [side, start] of points.entries()) {
-    const to = nextPoint(parts, side);
+    const to = corners.next(side);
     if (to === null) {
       continue;
     }
