@@ -1,0 +1,87 @@
+/**
+ * The marks of the constraints on the canvas while the points of a path are edited:
+ * at the middle of each side that constraints keep, what they keep, short, as a
+ * drawing of CAD marks it: ↔ horizontal, ↕ vertical, a length in mm, ∥ parallel, ⊥
+ * perpendicular, = as long as, an angle in degrees, the other side by its number from
+ * 1 as the list of the inspector counts it; and a pin at each pinned point. Plain
+ * functions in the coordinates of the path, so that the tests run them.
+ */
+import {
+  nextPoint,
+  pins,
+  pointsOf,
+  type SideConstraint,
+} from "../shared/document/constraints.ts";
+import type { Draft, Point } from "../shared/document/path-data.ts";
+import { formatNumber, type Locale } from "../shared/i18n.ts";
+
+/** A mark: where it stands in the coordinates of the path, and what it says; a pin has no words. */
+export interface ConstraintMark {
+  readonly at: Point;
+  readonly text: string;
+  readonly pin?: boolean;
+}
+
+/** What a constraint of a side says on the canvas. */
+function markText(constraint: SideConstraint, locale: Locale): string {
+  const number = (value: number) =>
+    formatNumber(locale, String(Math.round(value * 100) / 100));
+  const other = `S${(constraint.other ?? 0) + 1}`;
+  switch (constraint.kind) {
+    case "horizontal":
+      return "↔";
+    case "vertical":
+      return "↕";
+    case "length":
+      return `${number(constraint.length as number)} mm`;
+    case "parallel":
+      return `∥ ${other}`;
+    case "perpendicular":
+      return `⊥ ${other}`;
+    case "equal":
+      return `= ${other}`;
+    default:
+      return `${number(Math.abs(constraint.angle as number))}° ${other}`;
+  }
+}
+
+/**
+ * The marks of the constraints of a path: one at the middle of each kept side, with
+ * what each of its constraints says, and one at each pinned point; none past the end
+ * of a part.
+ */
+export function constraintMarks(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+  locale: Locale = "en",
+): ConstraintMark[] {
+  const points = pointsOf(parts);
+  const sides = new Map<number, string[]>();
+  const marks: ConstraintMark[] = [];
+  for (const constraint of constraints) {
+    if (pins(constraint)) {
+      const at = points[constraint.from];
+      if (at) {
+        marks.push({ at, text: "", pin: true });
+      }
+      continue;
+    }
+    if (nextPoint(parts, constraint.from) !== null) {
+      sides.set(constraint.from, [
+        ...(sides.get(constraint.from) ?? []),
+        markText(constraint, locale),
+      ]);
+    }
+  }
+  for (const [from, said] of sides) {
+    const [a, b] = [
+      points[from] as Point,
+      points[nextPoint(parts, from) as number] as Point,
+    ];
+    marks.push({
+      at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+      text: said.join(" · "),
+    });
+  }
+  return marks;
+}

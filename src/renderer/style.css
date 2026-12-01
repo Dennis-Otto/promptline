@@ -2252,3 +2252,40 @@ body.resizing-sidebar {
   width: 13px;
   height: 13px;
 }
+
+/* The marks of the constraints on the canvas: small chips in the accent, which the
+   pointer goes through. */
+#marks {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.constraint-mark {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px white;
+  color: white;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.constraint-mark.pin {
+  padding: 2px;
+  border-radius: 50%;
+  transform: translate(6px, -130%);
+}
+
+.lucide.mark-icon {
+  width: 11px;
+  height: 11px;
+}

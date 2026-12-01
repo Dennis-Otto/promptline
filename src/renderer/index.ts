@@ -18,6 +18,7 @@ import {
   PanelRight,
   Paperclip,
   PenTool,
+  Pin,
   Plus,
   Redo2,
   Ruler,
@@ -184,6 +185,7 @@ import {
 import {
   addLayerEdit,
   duplicateLayerEdit,
+  iconSvg,
   layerObjects,
   layerPatchEdit,
   mergeDownEdit,
@@ -191,6 +193,7 @@ import {
   removeLayerEdit,
 } from "./layers.ts";
 import { localize } from "./localize.ts";
+import { constraintMarks } from "./marks.ts";
 import {
   commandForKey,
   contextMenu,
@@ -744,6 +747,7 @@ function draw(shown: Document) {
   if (overlay) {
     drawPoints(kit, surface.getCanvas(), overlay, view, accent, ratio);
   }
+  showMarks(ratio);
   canvas.dataset.selected = selected.join(" ");
   markTree(selected);
   // The points being edited: how many, and where the first is in pixels of the page.
@@ -4023,6 +4027,44 @@ function syncPoints(shown: Document) {
   }
 }
 /** The points and the handles of the selected one, on the artboard. */
+/**
+ * The marks of the constraints of the path whose points are edited, where the canvas
+ * shows its sides and points, in pixels of the page; none without points.
+ */
+function showMarks(ratio: number) {
+  // Looked up here, as the first paint comes before this part of the module runs.
+  const marksLayer = document.querySelector("#marks") as HTMLElement;
+  const object = points && current?.objects[points.id];
+  if (!(points && object && view)) {
+    marksLayer.replaceChildren();
+    return;
+  }
+  const shown = view;
+  const marks = constraintMarks(
+    points.preview ?? points.parts,
+    pathConstraints(object),
+    locale,
+  );
+  marksLayer.replaceChildren(
+    ...marks.map((mark) => {
+      const element = document.createElement("span");
+      element.className = mark.pin ? "constraint-mark pin" : "constraint-mark";
+      const [x, y] = toWorld(object.transform, mark.at);
+      element.style.left = `${(x * shown.scale + shown.offsetX) / ratio}px`;
+      element.style.top = `${(y * shown.scale + shown.offsetY) / ratio}px`;
+      if (mark.pin) {
+        element.innerHTML = iconSvg(Pin).replace(
+          'class="lucide"',
+          'class="lucide mark-icon"',
+        );
+      } else {
+        element.textContent = mark.text;
+      }
+      return element;
+    }),
+  );
+  marksLayer.dataset.marks = String(marks.length);
+}
 function pointsOverlay(): PointsOverlay | null {
   const object = points && current?.objects[points.id];
   if (!(points && object)) {

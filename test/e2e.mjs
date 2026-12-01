@@ -417,6 +417,13 @@ async function steps(page, app) {
   await page.waitForSelector(".constraints .freedom[data-freedom]", {
     timeout: 5_000,
   });
+  // The canvas marks the side that the constraint keeps.
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#marks .constraint-mark")?.textContent === "↔",
+    null,
+    { timeout: 5_000 },
+  );
   await page.click('[data-act="constrain:horizontal"]');
   await page.waitForSelector(
     '[data-act="constrain:horizontal"][aria-pressed="false"]',
@@ -445,7 +452,9 @@ async function steps(page, app) {
   await page.click('[data-panel="layers"]');
   await page.keyboard.press("Escape");
   await page.waitForFunction(
-    () => document.querySelector("#canvas").dataset.points === undefined,
+    () =>
+      document.querySelector("#canvas").dataset.points === undefined &&
+      document.querySelectorAll("#marks .constraint-mark").length === 0,
     null,
     { timeout: 5_000 },
   );
