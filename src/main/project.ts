@@ -76,6 +76,7 @@ export const PROJECT_COMMANDS = [
   "export",
   "import",
   "open-in-xtool",
+  "sample",
 ] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
@@ -107,6 +108,8 @@ export class Project {
   readonly #xtool: OpenInXtool;
   /** The folder of the projects for xTool Studio; a private one, made at the first, where none. */
   #folder: string | null;
+  /** The sample project that the menu opens as a copy, if the app brings one. */
+  #sample: string | null;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -125,7 +128,9 @@ export class Project {
     kerf: MakeUpForKerf = async (document) => document,
     xtool: OpenInXtool = () => "xTool Studio isn't available here.",
     folder: string | null = null,
+    sample: string | null = null,
   ) {
+    this.#sample = sample;
     this.#xtool = xtool;
     this.#folder = folder;
     this.#kerf = kerf;
@@ -179,6 +184,8 @@ export class Project {
         return this.import();
       case "open-in-xtool":
         return this.openInXtool();
+      case "sample":
+        return this.openSample();
     }
   }
 
@@ -507,18 +514,43 @@ export class Project {
     if (!file) {
       return false;
     }
-    let opened: { document: Document; chat: ChatLog };
+    const opened = await this.#read(file);
+    if (!opened) {
+      return false;
+    }
+    this.#replace(opened.document, file, opened.chat);
+    return true;
+  }
+
+  /**
+   * Opens the sample project as a copy without a file, once the changes of this one
+   * are safe, so that saving it asks where and its own file stays as it is.
+   */
+  async openSample(): Promise<boolean> {
+    if (!(this.#sample && (await this.mayLeave()))) {
+      return false;
+    }
+    const opened = await this.#read(this.#sample);
+    if (!opened) {
+      return false;
+    }
+    this.#replace(opened.document, null, opened.chat);
+    return true;
+  }
+
+  /** A project read from its file; null where it can't be, which a dialog says. */
+  async #read(
+    file: string,
+  ): Promise<{ document: Document; chat: ChatLog } | null> {
     try {
-      opened = unpackProjectFile(new Uint8Array(await readFile(file)));
+      return unpackProjectFile(new Uint8Array(await readFile(file)));
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
         (error as Error).message,
       );
-      return false;
+      return null;
     }
-    this.#replace(opened.document, file, opened.chat);
-    return true;
   }
 
   /** The project as its file would hold it, with its chat, for the copy that recovery keeps. */

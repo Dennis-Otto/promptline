@@ -3,6 +3,8 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
 /** Fails with what the page shows instead of what it should. */
 function expect(ok, what) {
   if (!ok) {
@@ -59,6 +61,29 @@ export default async function test(page, app) {
       `An option of a select in the dark is ${option.join(" on ")}.`,
     );
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
+    // Promptline starts empty; the steps draw on the shapes of the welcome drawing
+    // of the tests, put in as one step.
+    expect(
+      (await page.$eval("#canvas", (canvas) => canvas.dataset.objects)) === "0",
+      "Promptline doesn't start with an empty artboard.",
+    );
+    const welcome = welcomeDocument();
+    await page.evaluate(
+      (operations) => window.app.edit("Welcome", operations),
+      welcome.layers.flatMap((layer) =>
+        layer.objects.map((id, index) => ({
+          type: "add-object",
+          layer: layer.id,
+          index,
+          object: welcome.objects[id],
+        })),
+      ),
+    );
+    await page.waitForFunction(
+      (count) => document.querySelector("#canvas").dataset.objects === count,
+      String(Object.keys(welcome.objects).length),
+      { timeout: 5_000 },
+    );
     // The groups of the inspector start closed; one opened stays open, here and
     // after a restart. The steps then find every group open.
     const panel = await page.$eval(
@@ -2189,4 +2214,26 @@ async function steps(page, app) {
   } finally {
     await page.evaluate((settings) => window.app.setSettings(settings), found);
   }
+
+  // The sample project opens from the menu as a copy without a file, its changes
+  // given up first: the name large in the middle, among dozens of ornaments.
+  void page.evaluate(() => window.app.project("sample"));
+  const sheet = await page
+    .waitForSelector("#alert[open]", { timeout: 3_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (sheet) {
+    // Don't Save, the first of the sheet's buttons.
+    await page.click("#alert .alert-buttons button:first-child");
+  }
+  await page.waitForFunction(
+    async () =>
+      Object.values((await window.app.document()).objects).some(
+        (object) => object.kind === "text" && object.text === "Promptline",
+      ) && document.querySelector("#title")?.textContent === "Untitled",
+    null,
+    { timeout: 10_000 },
+  );
 }

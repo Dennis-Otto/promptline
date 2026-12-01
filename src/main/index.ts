@@ -123,6 +123,7 @@ startApp(
   },
   {
     renderer: path.join(here, "..", "renderer"),
+    sample: path.join(here, "..", "examples", "Promptline.promptline"),
     preload: path.join(here, "..", "preload", "index.cjs"),
     settings: path.join(app.getPath("userData"), "settings.json"),
     window: path.join(app.getPath("userData"), "window.json"),

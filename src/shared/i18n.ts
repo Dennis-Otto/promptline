@@ -488,6 +488,7 @@ const EN = {
   // The menu File, the menu bar of macOS and the dialogs of the project.
   "file.new": "New",
   "file.open": "Open…",
+  "file.sample": "Open the Sample Project",
   "file.openRecent": "Open Recent",
   "file.noRecent": "No Recent Projects",
   "file.clearRecent": "Clear Menu",
@@ -1069,6 +1070,7 @@ const DE: Record<MessageKey, string> = {
   "menu.outlineView": "Pfadansicht",
   "file.new": "Neu",
   "file.open": "Öffnen …",
+  "file.sample": "Beispielprojekt öffnen",
   "file.openRecent": "Zuletzt geöffnet",
   "file.noRecent": "Keine zuletzt geöffneten Projekte",
   "file.clearRecent": "Liste leeren",
