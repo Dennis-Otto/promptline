@@ -2761,6 +2761,19 @@ inspector.addEventListener("click", (event) => {
       void commit(made);
     } else if (what === "crop") {
       setCropping(stillThere(current, selection)[0] ?? null);
+    } else if (what.startsWith("unconstrain:")) {
+      // A constraint of the list of the selected path, taken off.
+      const [, from, kind] = what.split(":");
+      const id = stillThere(current, selection)[0] as string;
+      const made = unconstrainEdit(
+        current,
+        id,
+        Number(from),
+        kind as ConstraintKind,
+      );
+      if (typeof made !== "string") {
+        void commit(made);
+      }
     } else if (what.startsWith("constrain:")) {
       const selected = points?.selected;
       const path = points ? current.objects[points.id] : undefined;
