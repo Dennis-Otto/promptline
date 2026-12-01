@@ -14,56 +14,147 @@ import { type Point, parsePath } from "./path-data.ts";
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
-/** The path and the two points of the side that an object follows; null where it is gone. */
-function sideOf(
-  document: Document,
-  follow: Follow,
-): { path: DrawObject; a: Point; b: Point } | null {
+/**
+ * A side of an object, in the coordinates of the object: the point at a share of its
+ * way, the direction of the way there, and the share, the distance and the distance
+ * across of the place on it nearest to a point.
+ */
+interface Way {
+  readonly path: DrawObject;
+  place(at: number): Point;
+  along(at: number): Point;
+  nearest(point: Point): {
+    at: number;
+    distance: number;
+    offset: number | undefined;
+  };
+}
+
+/** The side that an object follows; null where it is gone. */
+function sideOf(document: Document, follow: Follow): Way | null {
   const path = document.objects[follow.id];
-  const corners = path ? cornersOf(path) : null;
-  const to = corners ? corners.next(follow.side) : null;
-  if (!(path && corners && to !== null)) {
-    return null;
-  }
-  const { points } = corners;
-  return { path, a: points[follow.side] as Point, b: points[to] as Point };
+  return (
+    (path ? waysOf(path) : []).find(({ side }) => side === follow.side)?.way ??
+    null
+  );
+}
+
+/** How far across a way a point is, to the right of it as the screen shows it, y down. */
+function across(along: Point, from: Point, point: Point): number {
+  const length = Math.hypot(along[0], along[1]) || 1;
+  return (
+    (along[0] * (point[1] - from[1]) - along[1] * (point[0] - from[0])) / length
+  );
+}
+
+/** A straight side from one point to another. */
+function line(path: DrawObject, a: Point, b: Point): Way {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const squared = dx * dx + dy * dy;
+  return {
+    path,
+    place: (at) => [a[0] + dx * at, a[1] + dy * at],
+    along: () => [dx, dy],
+    nearest: (point) => {
+      const at =
+        squared === 0
+          ? 0
+          : Math.min(
+              1,
+              Math.max(
+                0,
+                ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / squared,
+              ),
+            );
+      return {
+        at,
+        distance: Math.hypot(
+          point[0] - (a[0] + dx * at),
+          point[1] - (a[1] + dy * at),
+        ),
+        offset: squared === 0 ? undefined : across([dx, dy], a, point),
+      };
+    },
+  };
 }
 
 /**
- * The points where the sides of an object start, in its own coordinates, and the point
- * where each side ends: those of a path, or the corners of a rectangle clockwise from
- * its top left, its rounded corners left out; null for an object without sides.
+ * The way round an ellipse, clockwise on the screen from the point on the right of
+ * its centre; its share is the share of the turn, so that copies spread along it sit
+ * at even angles.
  */
-function cornersOf(
-  object: DrawObject,
-): { points: Point[]; next: (side: number) => number | null } | null {
+function round(path: DrawObject, rx: number, ry: number): Way {
+  const angle = (at: number) => 2 * Math.PI * at;
+  const place = (at: number): Point => [
+    rx * Math.cos(angle(at)),
+    ry * Math.sin(angle(at)),
+  ];
+  const along = (at: number): Point => [
+    -rx * Math.sin(angle(at)),
+    ry * Math.cos(angle(at)),
+  ];
+  return {
+    path,
+    place,
+    along,
+    nearest: (point) => {
+      const turn =
+        Math.atan2(point[1] / (ry || 1), point[0] / (rx || 1)) / (2 * Math.PI);
+      const at = turn < 0 ? turn + 1 : turn;
+      const on = place(at);
+      return {
+        at,
+        distance: Math.hypot(point[0] - on[0], point[1] - on[1]),
+        offset: across(along(at), on, point),
+      };
+    },
+  };
+}
+
+/**
+ * The sides of an object by their numbers: those of a path, the four of a rectangle
+ * clockwise from its top, its rounded corners left out, and the one way round an
+ * ellipse; none for others.
+ */
+function waysOf(object: DrawObject): { side: number; way: Way }[] {
+  if (object.kind === "ellipse") {
+    return [{ side: 0, way: round(object, object.radiusX, object.radiusY) }];
+  }
+  let points: Point[];
+  let next: (side: number) => number | null;
   if (object.kind === "rect") {
     const { width, height } = object;
-    return {
-      points: [
-        [0, 0],
-        [width, 0],
-        [width, height],
-        [0, height],
-      ],
-      next: (side) =>
-        Number.isInteger(side) && side >= 0 && side < 4 ? (side + 1) % 4 : null,
-    };
+    points = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+    ];
+    next = (side) => (side + 1) % 4;
+  } else {
+    const parts = object.kind === "path" ? parsePath(object.d) : null;
+    if (!parts) {
+      return [];
+    }
+    points = pointsOf(parts);
+    next = (side) => nextPoint(parts, side);
   }
-  const parts = object.kind === "path" ? parsePath(object.d) : null;
-  return parts
-    ? { points: pointsOf(parts), next: (side) => nextPoint(parts, side) }
-    : null;
+  return points.flatMap((start, side) => {
+    const to = next(side);
+    return to === null
+      ? []
+      : [{ side, way: line(object, start, points[to] as Point) }];
+  });
 }
 
 /** An angle in degrees from -180 up to 180. */
 const normal = (degrees: number) =>
   ((((degrees + 180) % 360) + 360) % 360) - 180;
 
-/** The way of a side on the artboard, in degrees, as the screen shows it with y down. */
-function sideAngle(side: { path: DrawObject; a: Point; b: Point }): number {
+/** The way of a side on the artboard at a share of it, in degrees, as the screen shows it with y down. */
+function sideAngle(side: Way, at: number): number {
   const [m0, m1, m2, m3] = side.path.transform;
-  const [x, y] = [side.b[0] - side.a[0], side.b[1] - side.a[1]];
+  const [x, y] = side.along(at);
   return (Math.atan2(m1 * x + m3 * y, m0 * x + m2 * y) * 180) / Math.PI;
 }
 
@@ -82,7 +173,11 @@ export function turnOf(
 ): number | null {
   const side = sideOf(document, follow);
   return side
-    ? Math.round(normal(angleOf(transform) - sideAngle(side)) * 100) / 100 + 0
+    ? Math.round(
+        normal(angleOf(transform) - sideAngle(side, follow.at)) * 100,
+      ) /
+        100 +
+        0
     : null;
 }
 
@@ -92,15 +187,14 @@ export function followPoint(document: Document, follow: Follow): Point | null {
   if (!side) {
     return null;
   }
-  const { path, a, b } = side;
-  // Across the side by its distance, to the right of the way from its start as the
-  // screen shows it, y down: inside a path drawn clockwise, as a rectangle is.
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  // Across the side by its distance, to the right of the way as the screen shows it,
+  // y down: inside a path drawn clockwise, as a rectangle and an ellipse are.
+  const { path } = side;
+  const [px, py] = side.place(follow.at);
+  const [tx, ty] = side.along(follow.at);
+  const length = Math.hypot(tx, ty) || 1;
   const offset = follow.offset ?? 0;
-  const [x, y] = [
-    a[0] + (b[0] - a[0]) * follow.at - ((b[1] - a[1]) / length) * offset,
-    a[1] + (b[1] - a[1]) * follow.at + ((b[0] - a[0]) / length) * offset,
-  ];
+  const [x, y] = [px - (ty / length) * offset, py + (tx / length) * offset];
   const [m0, m1, m2, m3, m4, m5] = path.transform;
   return [m0 * x + m2 * y + m4, m1 * x + m3 * y + m5];
 }
@@ -158,19 +252,15 @@ export function slideFollow(
   if (!(side && local)) {
     return null;
   }
-  const { a, b } = side;
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  const length = Math.hypot(dx, dy);
-  if (length === 0) {
+  const nearest = side.nearest(local);
+  if (nearest.offset === undefined) {
     return { ...follow, at: 0 };
   }
-  const [px, py] = [local[0] - a[0], local[1] - a[1]];
-  const at = Math.min(1, Math.max(0, (px * dx + py * dy) / length / length));
-  const offset = Math.round(((dx * py - dy * px) / length) * 100) / 100 + 0;
+  const offset = Math.round(nearest.offset * 100) / 100 + 0;
   const { offset: _, ...rest } = follow;
   return {
     ...rest,
-    at: Math.round(at * 1000) / 1000,
+    at: Math.round(nearest.at * 1000) / 1000,
     ...(offset ? { offset } : {}),
   };
 }
@@ -253,7 +343,9 @@ function turnedTransform(
   const by =
     follow.turn === undefined
       ? 0
-      : normal(sideAngle(side) + follow.turn - angleOf(object.transform));
+      : normal(
+          sideAngle(side, follow.at) + follow.turn - angleOf(object.transform),
+        );
   if (Math.abs(by) < 1e-6) {
     return object.transform;
   }
@@ -281,36 +373,13 @@ export function nearestSide(
   path: DrawObject,
   point: Point,
 ): { side: number; at: number; distance: number } | null {
-  const corners = cornersOf(path);
   const local = toPath(path, point);
-  if (!(corners && local)) {
+  if (!local) {
     return null;
   }
-  const { points } = corners;
   let best: { side: number; at: number; distance: number } | null = null;
-  for (const [side, start] of points.entries()) {
-    const to = corners.next(side);
-    if (to === null) {
-      continue;
-    }
-    const end = points[to] as Point;
-    const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
-    const length = dx * dx + dy * dy;
-    const at =
-      length === 0
-        ? 0
-        : Math.min(
-            1,
-            Math.max(
-              0,
-              ((local[0] - start[0]) * dx + (local[1] - start[1]) * dy) /
-                length,
-            ),
-          );
-    const distance = Math.hypot(
-      local[0] - (start[0] + dx * at),
-      local[1] - (start[1] + dy * at),
-    );
+  for (const { side, way } of waysOf(path)) {
+    const { at, distance } = way.nearest(local);
     if (!best || distance < best.distance) {
       best = { side, at: Math.round(at * 1000) / 1000, distance };
     }

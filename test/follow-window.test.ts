@@ -66,7 +66,7 @@ describe("following a side from the window", () => {
       ),
       null,
     );
-    // A rectangle has four sides, clockwise from its top; an ellipse has none.
+    // A rectangle has four sides, clockwise from its top; a picture has none.
     const rect = {
       ...panel,
       kind: "rect",
@@ -76,10 +76,7 @@ describe("following a side from the window", () => {
     assert.deepEqual(nearestSide(rect, [112, 50])?.side, 1);
     assert.deepEqual(nearestSide(rect, [60, 85])?.side, 2);
     assert.equal(
-      nearestSide(
-        { ...panel, kind: "ellipse" } as unknown as DrawObject,
-        [0, 0],
-      ),
+      nearestSide({ ...panel, kind: "image" } as unknown as DrawObject, [0, 0]),
       null,
     );
     assert.equal(

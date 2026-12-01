@@ -98,9 +98,12 @@ describe("the marks of objects that follow a side", () => {
       at: [35, 20],
       text: "S1 · 25 %",
     });
-    // Over nothing, over the object itself, or over one without sides: none.
+    // Over nothing or over the object itself: none; over a circle, its way round.
     assert.equal(pickMark(document, "hole", null, [35, 18]), null);
     assert.equal(pickMark(document, "panel", "panel", [35, 18]), null);
-    assert.equal(pickMark(document, "panel", "hole", [0, 0]), null);
+    assert.deepEqual(pickMark(document, "panel", "hole", [0, 0]), {
+      at: [5, 0],
+      text: "S1 · 0 %",
+    });
   });
 });
