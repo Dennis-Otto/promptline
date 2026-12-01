@@ -29,6 +29,8 @@ describe("the context menu", () => {
       "Send Backward",
       "Send to Back",
       "—",
+      "Zoom to Selection",
+      "—",
       "Flip Horizontally",
       "Flip Vertically",
       "—",
