@@ -18,6 +18,8 @@
     <canvas id="ruler-y" class="ruler" aria-hidden="true"></canvas>
     <div id="ruler-corner" aria-hidden="true">mm</div>
 
+    <!-- The size of a shape being drawn or scaled, or how far a move goes, beside the pointer. -->
+    <output id="size-tag" class="glass" hidden></output>
     <!-- The status bar: where the pointer is, the zoom, and the grid. -->
     <div id="statusbar" class="glass" role="toolbar" aria-label="Status" data-i18n-label="status.status">
       <span class="readout" title="The position of the pointer on the artboard" data-i18n-title="status.pointer"><span class="axis">X</span><output id="cursor-x">–</output></span>
@@ -38,6 +40,7 @@
         <option value="10">10 mm</option>
       </select>
       <button type="button" id="toggle-snap" aria-pressed="true" aria-label="Snap to the grid" title="Snap to the grid" data-i18n-label="status.snap" data-i18n-title="status.snap"><i data-lucide="magnet"></i></button>
+      <button type="button" id="toggle-outline" aria-pressed="false" aria-label="Outline view" title="Outline view" data-i18n-label="status.outline" data-i18n-title="status.outline"><i data-lucide="square-dashed"></i></button>
       <span class="divider"></span>
       <button type="button" id="check" class="ok" aria-haspopup="dialog" aria-expanded="false" aria-label="Check for the machine" title="Check for the machine" data-i18n-label="check.title" data-i18n-title="check.title"><i data-lucide="shield-check"></i><span class="count"></span></button>
     </div>
@@ -76,9 +79,10 @@
     <aside id="sidebar" class="glass" aria-label="Sidebar" data-i18n-label="window.sidebar">
       <button type="button" id="sidebar-grip" aria-label="Drag to make the sidebar wider or narrower" title="Drag to make the sidebar wider or narrower" data-i18n-label="window.resizeSidebar" data-i18n-title="window.resizeSidebar"></button>
       <div class="segmented" role="tablist" aria-label="Panels" data-i18n-label="panels.panels">
-        <button type="button" role="tab" data-panel="chat" aria-selected="true"><i data-lucide="message-square"></i><span data-i18n="panels.chat">Chat</span></button>
-        <button type="button" role="tab" data-panel="layers" aria-selected="false"><i data-lucide="layers"></i><span data-i18n="panels.layers">Layers</span></button>
-        <button type="button" role="tab" data-panel="inspector" aria-selected="false"><i data-lucide="sliders-horizontal"></i><span data-i18n="panels.inspector">Inspector</span></button>
+        <button type="button" role="tab" data-panel="chat" title="Chat" data-i18n-title="panels.chat" aria-selected="true"><i data-lucide="message-square"></i><span data-i18n="panels.chat">Chat</span></button>
+        <button type="button" role="tab" data-panel="layers" title="Layers" data-i18n-title="panels.layers" aria-selected="false"><i data-lucide="layers"></i><span data-i18n="panels.layers">Layers</span></button>
+        <button type="button" role="tab" data-panel="inspector" title="Inspector" data-i18n-title="panels.inspector" aria-selected="false"><i data-lucide="sliders-horizontal"></i><span data-i18n="panels.inspector">Inspector</span></button>
+        <button type="button" role="tab" data-panel="history" title="History" data-i18n-title="panels.history" aria-selected="false"><i data-lucide="history"></i><span data-i18n="panels.history">History</span></button>
       </div>
       <section class="panel" id="panel-chat" role="tabpanel" aria-label="Chat" data-i18n-label="panels.chat">
         <div class="empty">
@@ -103,6 +107,9 @@
       <section class="panel" id="panel-inspector" role="tabpanel" aria-label="Inspector" data-i18n-label="panels.inspector" hidden>
         <p class="hint" data-i18n="inspector.hint">Select an object to see its properties.</p>
       </section>
+      <section class="panel" id="panel-history" role="tabpanel" aria-label="History" data-i18n-label="panels.history" hidden>
+        <ul id="history" class="list"></ul>
+      </section>
     </aside>
     <!-- An alert of the main process, such as unsaved changes, as a sheet above the window. -->
     <dialog id="alert" class="glass" aria-labelledby="alert-title" aria-describedby="alert-detail"></dialog>
@@ -114,6 +121,14 @@
       <form id="box-form" method="dialog"></form>
     </dialog>
     <!-- The settings of the app, as a sheet above the window. -->
+    <!-- The shortcuts of the window, which F1 or ? opens. -->
+    <dialog id="shortcuts" class="glass" aria-labelledby="shortcuts-title">
+      <header>
+        <h2 id="shortcuts-title" data-i18n="shortcuts.title">Keyboard Shortcuts</h2>
+        <button type="button" data-close aria-label="Close the shortcuts" title="Close" data-i18n-label="shortcuts.close" data-i18n-title="settings.closeShort"><i data-lucide="x"></i></button>
+      </header>
+      <div class="shortcut-list"></div>
+    </dialog>
     <dialog id="settings" class="glass" aria-labelledby="settings-title">
       <header>
         <h2 id="settings-title" data-i18n="settings.title">Settings</h2>

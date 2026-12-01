@@ -24,6 +24,8 @@ describe("the context menu", () => {
       "Paste in Place",
       "Duplicate",
       "Delete",
+      "Copy Style",
+      "Paste Style",
       "—",
       "Bring to Front",
       "Bring Forward",
@@ -31,6 +33,9 @@ describe("the context menu", () => {
       "Send to Back",
       "—",
       "Zoom to Selection",
+      "—",
+      "Select Same Colors",
+      "Select Same Process",
       "—",
       "Flip Horizontally",
       "Flip Vertically",
@@ -70,6 +75,7 @@ describe("the context menu", () => {
       "Actual Size",
       "Show the Grid",
       "Snap to the Grid",
+      "Outline View",
       "—",
       "Undo",
       "Redo",
@@ -82,6 +88,7 @@ describe("the context menu", () => {
     assert.deepEqual(checked, [
       ["grid", false],
       ["snap", true],
+      ["outline-view", false],
     ]);
     // Every command of a menu is one that the page runs.
     for (const item of items) {

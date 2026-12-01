@@ -584,6 +584,24 @@ describe("the steps by hand", () => {
     assert.ok(history.document.objects["rect-9"]);
     assert.equal(call("redo"), null);
     assert.equal(fake.sent.length, 6);
+    // The list of the history goes back to the start and forward again, and each
+    // window draws it; a position out of reach changes nothing.
+    assert.deepEqual(call("history"), {
+      done: [{ label: "Draw a rectangle", agent: null }],
+      undone: [],
+    });
+    assert.deepEqual(call("history-go", 0), {
+      done: [],
+      undone: [{ label: "Draw a rectangle", agent: null }],
+    });
+    assert.equal(history.document.objects["rect-9"], undefined);
+    assert.equal(fake.sent.length, 8);
+    for (const position of [0, 5, "1"]) {
+      call("history-go", position);
+    }
+    assert.equal(fake.sent.length, 8);
+    call("history-go", 1);
+    assert.ok(history.document.objects["rect-9"]);
   });
 
   it("says why it refuses a step, and changes nothing", async () => {

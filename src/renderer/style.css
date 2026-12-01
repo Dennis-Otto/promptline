@@ -313,6 +313,7 @@ svg.lucide {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  container: sidebar / inline-size;
 }
 
 body.sidebar-hidden #sidebar {
@@ -327,7 +328,7 @@ body.sidebar-hidden #sidebar {
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 2px;
   margin: 10px;
   padding: 2px;
@@ -895,6 +896,25 @@ body.thinking .working {
   position: fixed;
   background: var(--ruler-background);
   pointer-events: none;
+}
+
+/* A drag out of a ruler places a guide across the artboard. */
+#ruler-x {
+  pointer-events: auto;
+  cursor: row-resize;
+}
+
+#ruler-y {
+  pointer-events: auto;
+  cursor: col-resize;
+}
+
+body[data-guide-drag="y"] {
+  cursor: row-resize;
+}
+
+body[data-guide-drag="x"] {
+  cursor: col-resize;
 }
 
 #ruler-x {
@@ -1711,7 +1731,9 @@ body.thinking .working {
   font-size: 12px;
 }
 
-/* The button beside a field that takes a formula, which lists the parameters. */
+/* The button beside a field that takes a formula, which lists the parameters, and the
+   chain in the width that keeps the proportions of the size. */
+#panel-inspector button.ratio,
 #panel-inspector button.variables {
   display: grid;
   flex: none;
@@ -1724,12 +1746,18 @@ body.thinking .working {
   color: var(--text-secondary);
 }
 
+#panel-inspector button.ratio:hover,
 #panel-inspector button.variables:hover,
 #panel-inspector button.variables[aria-expanded="true"] {
   background: var(--fill);
   color: var(--text);
 }
 
+#panel-inspector button.ratio[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+#panel-inspector button.ratio svg.lucide,
 #panel-inspector button.variables svg.lucide {
   width: 13px;
   height: 13px;
@@ -1854,4 +1882,149 @@ body.resizing-sidebar {
   margin: 0;
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+
+/* The size or the offset beside the pointer while a drag changes the drawing. */
+#size-tag {
+  position: fixed;
+  z-index: 40;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
+@container sidebar (width < 440px) {
+  .segmented button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The list of the history: the newest step at the top, those undone paler above it. */
+#history .step button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 26px;
+  height: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12px;
+  text-align: start;
+}
+
+#history .step button:hover {
+  background: var(--fill);
+}
+
+#history .step .icon {
+  display: grid;
+  color: var(--text-secondary);
+}
+
+#history .step .icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+#history .step .label {
+  overflow-wrap: anywhere;
+}
+
+#history .step .who {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#history .step.undone button {
+  opacity: 0.45;
+}
+
+#history .step[aria-current="step"] button {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  font-weight: 600;
+}
+
+/* The sheet of the shortcuts: the groups side by side where there is room. */
+#shortcuts {
+  width: min(720px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  padding: 0;
+  color: inherit;
+  overflow: hidden;
+}
+
+#shortcuts[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#shortcuts::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#shortcuts header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px 20px;
+}
+
+#shortcuts h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#shortcuts header [data-close] {
+  width: 28px;
+  height: 28px;
+}
+
+#shortcuts .shortcut-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px 24px;
+  padding: 0 20px 20px;
+  overflow: auto;
+}
+
+#shortcuts h3 {
+  margin: 8px 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#shortcuts .shortcut-list dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+#shortcuts .shortcut-list dd {
+  margin: 0;
+  text-align: end;
+}
+
+#shortcuts kbd {
+  padding: 1px 6px;
+  border: 0.5px solid var(--border);
+  border-radius: 4px;
+  background: var(--fill);
+  font: inherit;
+  white-space: nowrap;
 }

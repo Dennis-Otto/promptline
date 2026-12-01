@@ -15,6 +15,8 @@ import {
   AlignVerticalSpaceAround,
   ChevronDown,
   type IconNode,
+  Link2,
+  Unlink2,
   Variable as VariableIcon,
 } from "lucide";
 import {
@@ -44,7 +46,11 @@ import type {
   Id,
   Style,
 } from "../shared/document/model.ts";
-import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
+import {
+  applyAll,
+  type ObjectPatch,
+  type Operation,
+} from "../shared/document/operations.ts";
 import {
   FORMULA_KEYS,
   type FormulaKey,
@@ -608,6 +614,8 @@ function inspectPlain(
               },
             ]
           : []),
+        // Traced into a drawing of its dark shapes, as paths to cut or engrave.
+        { act: "trace", label: text("inspector.trace") },
       ],
     };
   }
@@ -645,6 +653,7 @@ export function inspectorHtml(
   inspection: Inspection | null,
   locale: Locale = "en",
   selectedStop: number | null = null,
+  keepRatio = false,
 ): string {
   const text = textOf(locale);
   if (!inspection) {
@@ -675,6 +684,11 @@ export function inspectorHtml(
         // A field that takes a formula offers the parameters to put into it.
         ((FORMULA_KEYS as readonly string[]).includes(each.key)
           ? variablesButton(each.key, text)
+          : "") +
+        // The chain in the width keeps the proportions of the size.
+        (each.key === "width" &&
+        inspection.fields.some((other) => other.key === "height")
+          ? ratioButton(keepRatio, text)
           : "") +
         `${unit}</label>`
       );
@@ -966,6 +980,7 @@ export function fieldEdit(
   pathBounds: PathBounds,
   locale: Locale = "en",
   transformPath: TransformPath = () => null,
+  keepRatio = false,
 ): Edit | string | null {
   const text = textOf(locale);
   // The numbers of a box, whose panels they draw again.
@@ -1017,6 +1032,7 @@ export function fieldEdit(
       pathBounds,
       locale,
       transformPath,
+      keepRatio,
     );
     if (typeof plain === "string") {
       return plain;
@@ -1182,9 +1198,22 @@ export function fieldEdit(
       return text("refused.size");
     }
     const box = boxOf(document, ids, pathBounds) as Box;
-    return key === "width"
-      ? resizeEdit(document, ids, box, value, box.height, transformPath)
-      : resizeEdit(document, ids, box, box.width, value, transformPath);
+    // With the proportions kept, the other side follows; a flat side stays flat.
+    const [width, height] =
+      key === "width"
+        ? [value, keepRatio ? (box.height * value) / box.width : box.height]
+        : [keepRatio ? (box.width * value) / box.height : box.width, value];
+    return resizeEdit(
+      document,
+      ids,
+      box,
+      Number.isFinite(width) ? width : box.width,
+      Number.isFinite(height) ? height : box.height,
+      transformPath,
+    );
+  }
+  if ((key === "width" || key === "height") && keepRatio) {
+    return ratioEdit(document, ids[0] as Id, key, value, text);
   }
   // The place of a point of a path is the page's to set, which knows the points.
   if (key === "pointX" || key === "pointY") {
@@ -1228,6 +1257,40 @@ function styleEdit<K extends "fill" | "stroke" | "strokeWidth">(
         },
       };
     }),
+  };
+}
+
+/** The size of a rectangle, an ellipse or a picture with its proportions kept: both sides, as one step. */
+function ratioEdit(
+  document: Document,
+  id: Id,
+  key: "width" | "height",
+  typed: number,
+  text: Text,
+): Edit | string | null {
+  const object = document.objects[id] as DrawObject;
+  const size =
+    object.kind === "ellipse"
+      ? { width: object.radiusX * 2, height: object.radiusY * 2 }
+      : object.kind === "rect" || object.kind === "image"
+        ? { width: object.width, height: object.height }
+        : null;
+  const first = sizeEdit(document, id, key, typed, text);
+  if (!size || first === null || typeof first === "string") {
+    return first;
+  }
+  const other = key === "width" ? "height" : "width";
+  const resized = applyAll(document, first.operations).document;
+  const second = sizeEdit(
+    resized,
+    id,
+    other,
+    (size[other] * typed) / size[key],
+    text,
+  ) as Edit | null;
+  return {
+    label: "Change the size",
+    operations: [...first.operations, ...(second?.operations ?? [])],
   };
 }
 
@@ -1373,6 +1436,11 @@ export function parameterRows(
 
 /** The parameters as HTML: a row for each, and a row that adds one. */
 /** The button beside a field that opens the parameters to put into it. */
+function ratioButton(keepRatio: boolean, text: Text): string {
+  const label = escapeHtml(text("inspector.keepRatio"));
+  return `<button type="button" class="ratio" data-ratio aria-pressed="${keepRatio}" aria-label="${label}" title="${label}">${iconSvg(keepRatio ? Link2 : Unlink2)}</button>`;
+}
+
 function variablesButton(field: string, text: Text): string {
   const label = escapeHtml(text("parameters.insert"));
   return `<button type="button" class="variables" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(VariableIcon)}</button>`;

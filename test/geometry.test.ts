@@ -205,6 +205,68 @@ describe("the tools of geometry", () => {
     );
   });
 
+  it("trace a picture into a drawing through the window", async () => {
+    const PIXEL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAAAJRU5ErkJggg==";
+    const withPicture = apply(welcomeDocument(), {
+      type: "add-object",
+      layer: "engrave",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Photo",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 10,
+        height: 10,
+        src: PIXEL,
+      } as never,
+    }).document;
+    const asked: GeometryRequest[] = [];
+    const { space, call } = workspace(async (request) => {
+      asked.push(request);
+      return {
+        label: "Trace Photo",
+        operations: [
+          {
+            type: "add-object",
+            layer: "engrave",
+            index: 1,
+            object: {
+              id: `path-${asked.length}`,
+              kind: "path",
+              name: "Photo traced",
+              transform: [1, 0, 0, 1, 0, 0],
+              style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+              process: null,
+              d: "M0 0 L1 0 L1 1 Z",
+            },
+          },
+        ],
+      };
+    }, withPicture);
+    assert.deepEqual(await call("trace_picture", { id: "Photo" }), {
+      id: "path-1",
+    });
+    await call("trace_picture", { id: "photo", threshold: 200 });
+    assert.deepEqual(asked, [
+      { kind: "trace", ids: ["photo"], threshold: 128 },
+      { kind: "trace", ids: ["photo"], threshold: 200 },
+    ]);
+    assert.ok(space.history.document.objects["path-1"]);
+    await assert.rejects(
+      call("trace_picture", { id: "star" }),
+      /only a picture is traced/,
+    );
+    const nothing = workspace(async () => null, withPicture);
+    await assert.rejects(
+      nothing.call("trace_picture", { id: "photo" }),
+      /Nothing in Photo is dark enough/,
+    );
+  });
+
   it("engrave a picture in raster through the window, or put it back", async () => {
     const PIXEL =
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

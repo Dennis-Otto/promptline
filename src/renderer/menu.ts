@@ -13,9 +13,13 @@ export const MENU_COMMANDS = [
   "copy",
   "paste",
   "paste-in-place",
+  "copy-style",
+  "paste-style",
   "duplicate",
   "delete",
   "select-all",
+  "select-same-color",
+  "select-same-process",
   "front",
   "forward",
   "backward",
@@ -40,6 +44,8 @@ export const MENU_COMMANDS = [
   "zoom-actual",
   "grid",
   "snap",
+  "clear-guides",
+  "outline-view",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -62,12 +68,18 @@ const SEPARATOR = { separator: true } as const;
 export interface MenuState {
   readonly selected: number;
   readonly canPaste: boolean;
+  /** Whether a style was copied, which Paste Style gives the selection. */
+  readonly canPasteStyle?: boolean;
   readonly gridShown: boolean;
   readonly snapping: boolean;
   /** Whether the selection has a group, which it can take apart. */
   readonly grouped?: boolean;
   /** Whether the selection is one shape whose points can be edited. */
   readonly editable?: boolean;
+  /** Whether the document has guides of the rulers, which the menu can clear. */
+  readonly guides?: boolean;
+  /** Whether the canvas shows only the outlines. */
+  readonly outlineView?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
@@ -112,6 +124,12 @@ export function contextMenu(
         accelerator: "CmdOrCtrl+D",
       },
       { id: "delete", label: text("menu.delete"), accelerator: "Delete" },
+      { id: "copy-style", label: text("menu.copyStyle") },
+      {
+        id: "paste-style",
+        label: text("menu.pasteStyle"),
+        enabled: state.canPasteStyle ?? false,
+      },
       SEPARATOR,
       {
         id: "front",
@@ -139,6 +157,9 @@ export function contextMenu(
         label: text("menu.zoomSelection"),
         accelerator: "Shift+2",
       },
+      SEPARATOR,
+      { id: "select-same-color", label: text("menu.selectSameColor") },
+      { id: "select-same-process", label: text("menu.selectSameProcess") },
       SEPARATOR,
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
@@ -216,6 +237,14 @@ export function contextMenu(
     },
     { id: "grid", label: text("menu.grid"), checked: state.gridShown },
     { id: "snap", label: text("menu.snap"), checked: state.snapping },
+    {
+      id: "outline-view",
+      label: text("menu.outlineView"),
+      checked: state.outlineView ?? false,
+    },
+    ...(state.guides
+      ? [{ id: "clear-guides", label: text("menu.clearGuides") } as const]
+      : []),
     SEPARATOR,
     ...history,
   ];

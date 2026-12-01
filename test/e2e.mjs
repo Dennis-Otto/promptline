@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -366,6 +366,48 @@ async function steps(page, app) {
     (await page.getAttribute("#toggle-snap", "aria-pressed")) === "false",
     "The magnet didn't turn snapping off.",
   );
+  // The outline view shows only the paths, as hairlines, and back.
+  for (const shown of ["true", "false"]) {
+    await page.click("#toggle-outline");
+    await page.waitForFunction(
+      (value) => document.querySelector("#canvas").dataset.outline === value,
+      shown,
+      { timeout: 5_000 },
+    );
+  }
+
+  // A drag out of the top ruler places a guide across the artboard, and a drag of it
+  // back onto the ruler with the selection tool takes it away, each as a step; without
+  // snapping, the guide lands where the pointer let go.
+  await page.keyboard.press("v");
+  const rulerBox = await page.locator("#ruler-x").boundingBox();
+  const guideX = rulerBox.x + rulerBox.width * 0.6;
+  const guideY = rulerBox.y + rulerBox.height + 140;
+  const guideCount = (n) =>
+    page.waitForFunction(
+      (count) => document.querySelector("#canvas").dataset.guides === count,
+      String(n),
+      { timeout: 5_000 },
+    );
+  await page.mouse.move(guideX, rulerBox.y + rulerBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(guideX, guideY, { steps: 5 });
+  await page.mouse.up();
+  await guideCount(1);
+  await page.mouse.move(guideX + 40, guideY);
+  await page.mouse.down();
+  await page.mouse.move(guideX + 40, rulerBox.y + rulerBox.height / 2, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  await guideCount(0);
+  await page.keyboard.press("r");
+
+  // F1 shows the sheet of the shortcuts, which Escape closes again.
+  await page.keyboard.press("F1");
+  await page.waitForSelector("#shortcuts[open] .shortcut-list kbd");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#shortcuts", { state: "hidden" });
 
   // A drag with the rectangle draws one on the top layer, as a step that undo takes
   // back and redo applies again; the panel of the layers counts the objects.
@@ -374,7 +416,15 @@ async function steps(page, app) {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y + 30, { steps: 4 });
+  // While it draws, the tag beside the pointer shows its size.
+  const tag = await page.textContent("#size-tag");
+  expect(
+    /^\d+\.\d × \d+\.\d mm$/.test(tag) &&
+      !(await page.locator("#size-tag").isHidden()),
+    `The tag beside the pointer shows "${tag}" while a rectangle is drawn.`,
+  );
   await page.mouse.up();
+  await page.waitForSelector("#size-tag", { state: "hidden" });
   await page.waitForFunction(
     (n) => document.querySelector("#layers .layer .count")?.textContent === n,
     String(before + 1),
@@ -396,6 +446,38 @@ async function steps(page, app) {
     String(before + 1),
     { timeout: 5_000 },
   );
+
+  // The list of the history shows the step at the top, as the current one by the
+  // user; a click on the row below goes back before it, and one on it forward again.
+  await page.click('[data-panel="history"]');
+  await page.waitForSelector('#history .step[aria-current="step"]');
+  const newest = await page.$eval(
+    '#history .step[aria-current="step"] button',
+    (button) => ({
+      step: Number(button.dataset.step),
+      who: button.querySelector(".who")?.textContent,
+    }),
+  );
+  expect(
+    newest.step > 0 && newest.who === "You",
+    `The history shows the newest step as ${JSON.stringify(newest)}.`,
+  );
+  await page.click(`#history [data-step="${newest.step - 1}"]`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before),
+    { timeout: 5_000 },
+  );
+  await page.waitForSelector(
+    `#history .step.undone [data-step="${newest.step}"]`,
+  );
+  await page.click(`#history [data-step="${newest.step}"]`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before + 1),
+    { timeout: 5_000 },
+  );
+  await page.click('[data-panel="layers"]');
   const drawnAfter = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );

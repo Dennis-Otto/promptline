@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Grid3x3,
   Hand,
+  History as HistoryIcon,
   Layers,
   Magnet,
   MessageSquare,
@@ -25,6 +26,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  SquareDashed,
   Type,
   Undo2,
   X,
@@ -34,10 +36,17 @@ import {
 import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
+import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
-import type { Document, DrawObject } from "../shared/document/model.ts";
+import type { HistoryList } from "../shared/document/history.ts";
+import { joinable, joinEdit } from "../shared/document/join.ts";
+import type {
+  Document,
+  DrawObject,
+  RulerGuide,
+} from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -52,6 +61,7 @@ import {
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
+import { tracedEdit } from "../shared/document/trace.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -71,12 +81,15 @@ import {
   drawMeasure,
   drawPoints,
   drawSelection,
+  drawSnapMark,
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
+  RULER_GUIDE_COLOR,
 } from "./canvas/draw.ts";
 import {
   engravePicture,
+  pictureDrawing,
   pictureOutline,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -114,6 +127,7 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
+import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import {
   actionEdit,
@@ -159,6 +173,8 @@ import {
   zoomForKey,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
+import { shortcutsHtml } from "./shortcuts.ts";
+import { offsetText, sizeText } from "./size-tag.ts";
 import {
   type BooleanOp,
   booleanEdit,
@@ -166,16 +182,19 @@ import {
   offsetEdit,
   strokeEdit,
 } from "./tools/boolean.ts";
-import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
   arrangeEdit,
   type Copied,
+  type CopiedStyle,
   clipboardSvg,
+  copiedStyle,
   copyOf,
   duplicateEdit,
   pastedEdit,
   pasteEdit,
+  pasteStyleEdit,
   selectAll,
+  selectSame,
 } from "./tools/edit.ts";
 import {
   dropEdit,
@@ -187,8 +206,16 @@ import {
   ungroupEdit,
   withGroups,
 } from "./tools/groups.ts";
-import { type Guide, smartSnap } from "./tools/guides.ts";
-import { joinable, joinEdit } from "./tools/join.ts";
+import {
+  draggedGuides,
+  type Guide,
+  type GuideDrag,
+  guideEdit,
+  rulerBoxes,
+  rulerGuideAt,
+  rulerLines,
+  smartSnap,
+} from "./tools/guides.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -232,6 +259,7 @@ import {
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
+import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
 import { newTextEdit, textEdit } from "./tools/text.ts";
 import {
   cursorOf,
@@ -256,9 +284,11 @@ createIcons({
     Circle,
     FolderOpen,
     Grid3x3,
+    SquareDashed,
     Settings: SettingsIcon,
     X,
     Hand,
+    History: HistoryIcon,
     Layers,
     Plus,
     ShieldCheck,
@@ -355,7 +385,11 @@ locale = resolveLocale(settings.language, navigator.language);
 text = textOf(locale);
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
+/** The style that Copy Style took, which Paste Style gives the selection. */
+let styleCopied: CopiedStyle | null = null;
 let gridShown = true;
+/** Whether the canvas shows only the outlines, as hairlines. */
+let outlineView = false;
 let snapping = true;
 /** The line that the tool Measure measures, from where it went down to where it is. */
 let measuring: {
@@ -383,16 +417,20 @@ function shownBoxes(
   shown: Document,
   without: ReadonlySet<string> = new Set(),
 ): Box[] {
-  return shown.layers
-    .filter((layer) => layer.visible)
-    .flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const box = without.has(id)
-          ? null
-          : boundsOf(shown.objects[id] as DrawObject, measure);
-        return box ? [box] : [];
-      }),
-    );
+  return [
+    ...shown.layers
+      .filter((layer) => layer.visible)
+      .flatMap((layer) =>
+        layer.objects.flatMap((id) => {
+          const box = without.has(id)
+            ? null
+            : boundsOf(shown.objects[id] as DrawObject, measure);
+          return box ? [box] : [];
+        }),
+      ),
+    // The guides of the rulers, which moves and new shapes snap to too.
+    ...rulerBoxes(shown.guides ?? [], shown.artboard),
+  ];
 }
 /**
  * A point of a new shape where it lines up with the edges and the middles of the
@@ -557,8 +595,23 @@ function draw(shown: Document) {
     gridShown
       ? { spacing, strength: minorStrength(spacing, view.scale / ratio) }
       : null,
+    outlineView,
   );
+  canvas.dataset.outline = String(outlineView);
   drawRulers(view);
+  // The guides of the rulers, with the one being dragged where it is.
+  const rulerGuides = guideDrag
+    ? draggedGuides(shown.guides ?? [], guideDrag)
+    : (shown.guides ?? []);
+  drawGuides(
+    kit,
+    surface.getCanvas(),
+    rulerLines(rulerGuides, view, canvas.width, canvas.height),
+    view,
+    ratio,
+    RULER_GUIDE_COLOR,
+  );
+  canvas.dataset.guides = String(shown.guides?.length ?? 0);
   zoomOutput.textContent = `${zoomPercent(view.scale, ratio)} %`;
   const selected = stillThere(shown, selection);
   const boxes = selected.flatMap((id) => {
@@ -577,6 +630,10 @@ function draw(shown: Document) {
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
   }
+  if (snapMark) {
+    drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
+  }
+  canvas.dataset.snapped = snapMark ? snapMark.join(",") : "";
   if (gesture?.kind === "marquee") {
     drawMarquee(
       kit,
@@ -651,6 +708,8 @@ function paintSwatches(root: ParentNode) {
  * and a field that the user is typing in keeps what they typed.
  */
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
+/** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
+let keepRatio = false;
 function showInspector(shown: Document, selected: readonly string[]) {
   const focused =
     document.activeElement instanceof HTMLInputElement &&
@@ -676,7 +735,8 @@ function showInspector(shown: Document, selected: readonly string[]) {
     selectedStop = null;
   }
   inspector.innerHTML =
-    selectedPointHtml(shown) + inspectorHtml(inspection, locale, selectedStop);
+    selectedPointHtml(shown) +
+    inspectorHtml(inspection, locale, selectedStop, keepRatio);
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -748,7 +808,26 @@ window.app.onProjectChanged(showTitle);
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
   showLayers(changed);
+  void showHistory();
   paint(changed);
+});
+
+// The list of the history, while its panel shows: a click on a step goes to it.
+const historyList = document.querySelector("#history") as HTMLUListElement;
+async function showHistory(list?: HistoryList) {
+  if ((document.querySelector("#panel-history") as HTMLElement).hidden) {
+    return;
+  }
+  historyList.innerHTML = historyHtml(
+    list ?? (await window.app.history()),
+    locale,
+  );
+}
+historyList.addEventListener("click", (event) => {
+  const step = (event.target as Element).closest<HTMLElement>("[data-step]");
+  if (step) {
+    void window.app.goToStep(Number(step.dataset.step)).then(showHistory);
+  }
 });
 
 function chooseTool(tool: Tool) {
@@ -773,6 +852,7 @@ function showPanel(panel: Panel) {
   for (const section of document.querySelectorAll<HTMLElement>(".panel")) {
     section.hidden = section.id !== `panel-${panel}`;
   }
+  void showHistory();
 }
 
 document.querySelector("#tools")?.addEventListener("click", (event) => {
@@ -852,8 +932,14 @@ addEventListener("keydown", (event) => {
       event.target instanceof Element &&
       event.target.matches("input, textarea, select"),
   };
-  // The sheet of the settings keeps the keys to itself while it is open.
-  if (settingsSheet.open) {
+  // The sheets of the settings and of the shortcuts keep the keys while they are open.
+  if (settingsSheet.open || shortcutsSheet.open) {
+    return;
+  }
+  // F1, or ? outside a field, shows the shortcuts.
+  if (event.key === "F1" || (event.key === "?" && !keys.inField)) {
+    event.preventDefault();
+    openShortcuts();
     return;
   }
   // Ctrl+, opens the settings where the page runs the shortcuts; macOS has its menu.
@@ -990,12 +1076,103 @@ const pointIn = (event: PointerEvent, shown: View) =>
     event.offsetX * window.devicePixelRatio,
     event.offsetY * window.devicePixelRatio,
   );
-/** The point under the pointer, on the nearest line of the grid while snapping is on. */
+/**
+ * The point under the pointer while snapping is on: a corner, a point of a path or a
+ * middle of another object within six pixels, marked by a square; else on the nearest
+ * line of the grid.
+ */
+let snapMark: [number, number] | null = null;
+let snapCache: { document: Document; without: string; points: Point[] } | null =
+  null;
 const snappedIn = (event: PointerEvent, shown: View) => {
   const point = pointIn(event, shown);
+  snapMark = null;
+  if (snapping && current) {
+    const without = selection.join("|");
+    if (snapCache?.document !== current || snapCache.without !== without) {
+      snapCache = {
+        document: current,
+        without,
+        points: documentPoints(current, selection),
+      };
+    }
+    const near = nearestPoint(
+      point,
+      snapCache.points,
+      (6 * window.devicePixelRatio) / shown.scale,
+    );
+    if (near) {
+      snapMark = [near[0], near[1]];
+      return snapMark;
+    }
+  }
   const step = snapStep();
   return step ? snapToGrid(point, step) : point;
 };
+// The guides of the rulers: a drag out of the top ruler places a horizontal one, out
+// of the left ruler a vertical one; a guide dragged back onto a ruler goes away. They
+// land on the grid while snapping is on, else on a tenth of a mm.
+let guideDrag: GuideDrag | null = null;
+function guidePlace(event: PointerEvent, axis: "x" | "y"): number | null {
+  const ruler = (axis === "y" ? rulerX : rulerY).getBoundingClientRect();
+  const box = canvas.getBoundingClientRect();
+  if (
+    !view ||
+    (axis === "y" ? event.clientY < ruler.bottom : event.clientX < ruler.right)
+  ) {
+    return null;
+  }
+  const ratio = window.devicePixelRatio;
+  const [x, y] = toDocument(
+    view,
+    (event.clientX - box.left) * ratio,
+    (event.clientY - box.top) * ratio,
+  );
+  const step = snapStep() || 0.1;
+  return Math.round((axis === "x" ? x : y) / step) * step + 0;
+}
+function startGuide(
+  axis: "x" | "y",
+  index: number | null,
+  event: PointerEvent,
+  holder: HTMLElement,
+) {
+  guideDrag = { axis, index, at: guidePlace(event, axis) };
+  holder.setPointerCapture(event.pointerId);
+  document.body.dataset.guideDrag = axis;
+  repaint();
+}
+for (const [ruler, axis] of [
+  [rulerX, "y"],
+  [rulerY, "x"],
+] as const) {
+  ruler.addEventListener("pointerdown", (event) => {
+    if (current && view && event.button === 0) {
+      startGuide(axis, null, event, ruler);
+    }
+  });
+}
+addEventListener("pointermove", (event) => {
+  if (guideDrag) {
+    guideDrag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
+    repaint();
+  }
+});
+addEventListener("pointerup", (event) => {
+  if (!(guideDrag && current)) {
+    return;
+  }
+  const drag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
+  guideDrag = null;
+  delete document.body.dataset.guideDrag;
+  const edit = guideEdit(current, drag);
+  if (edit) {
+    void commit(edit);
+  } else {
+    repaint();
+  }
+});
+
 // The middle button pans with every tool, as in the programs of drawing and of CAD;
 // the cursor grabs while it does.
 canvas.addEventListener("mousedown", (event) => {
@@ -1035,6 +1212,17 @@ canvas.addEventListener("pointerdown", (event) => {
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
     const point = pointIn(event, view);
+    // A guide of the rulers under the pointer moves, or goes back into its ruler.
+    const onGuide = rulerGuideAt(
+      current.guides ?? [],
+      point,
+      (4 * window.devicePixelRatio) / view.scale,
+    );
+    if (!points && onGuide !== null) {
+      const guide = current.guides?.[onGuide] as RulerGuide;
+      startGuide(guide.axis, onGuide, event, canvas);
+      return;
+    }
     if (points && pointsDown(event, point)) {
       return;
     }
@@ -1102,6 +1290,23 @@ canvas.addEventListener("pointerdown", (event) => {
   }
   canvas.setPointerCapture(event.pointerId);
 });
+// The tag beside the pointer while a drag draws, scales or moves; hidden otherwise.
+const sizeTag = document.querySelector("#size-tag") as HTMLOutputElement;
+function showSizeTag(event: PointerEvent, words: string | null) {
+  sizeTag.hidden = words === null;
+  sizeTag.textContent = words ?? "";
+  sizeTag.style.left = `${event.clientX + 14}px`;
+  sizeTag.style.top = `${event.clientY + 18}px`;
+}
+/** The frame of the selection in a document, such as one that a drag shows. */
+function frameIn(shown: Document): Box | null {
+  return frameOf(
+    stillThere(shown, selection).flatMap((id) => {
+      const box = boundsOf(shown.objects[id] as DrawObject, measure);
+      return box ? [box] : [];
+    }),
+  );
+}
 canvas.addEventListener("pointermove", (event) => {
   if (view) {
     // The status bar and the rulers show where the pointer is, in mm.
@@ -1156,11 +1361,12 @@ canvas.addEventListener("pointermove", (event) => {
       { uniform: event.shiftKey, centred: event.altKey },
       transformPath,
     );
-    draw(
-      gesture.edit
-        ? applyAll(current, gesture.edit.operations).document
-        : current,
-    );
+    const scaled = gesture.edit
+      ? applyAll(current, gesture.edit.operations).document
+      : current;
+    const frame = frameIn(scaled);
+    showSizeTag(event, frame && sizeText(frame, locale));
+    draw(scaled);
     return;
   }
   if (gesture?.kind === "rotate" && view && current) {
@@ -1249,6 +1455,7 @@ canvas.addEventListener("pointermove", (event) => {
       guides = lined.guides;
     }
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
+    showSizeTag(event, gesture.edit && offsetText(dx, dy, locale));
     draw(
       gesture.edit
         ? applyAll(current, gesture.edit.operations).document
@@ -1269,6 +1476,7 @@ canvas.addEventListener("pointermove", (event) => {
       centred: event.altKey,
     });
   gesture.edit = kind && box ? shapeEdit(current, kind, box) : null;
+  showSizeTag(event, box ? sizeText(box, locale) : null);
   draw(
     gesture.edit
       ? applyAll(current, gesture.edit.operations).document
@@ -1279,6 +1487,8 @@ const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
   guides = [];
+  sizeTag.hidden = true;
+  snapMark = null;
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
@@ -1355,6 +1565,15 @@ const snapButton = document.querySelector("#toggle-snap") as HTMLButtonElement;
 const spacingSelect = document.querySelector(
   "#grid-spacing",
 ) as HTMLSelectElement;
+// The outline view: each shape as the hairline of its outline, the paths of the laser.
+const outlineButton = document.querySelector(
+  "#toggle-outline",
+) as HTMLButtonElement;
+outlineButton.addEventListener("click", () => {
+  outlineView = !outlineView;
+  outlineButton.setAttribute("aria-pressed", String(outlineView));
+  repaint();
+});
 gridButton.addEventListener("click", () => {
   gridShown = !gridShown;
   gridButton.setAttribute("aria-pressed", String(gridShown));
@@ -1560,6 +1779,7 @@ inspector.addEventListener("change", (event) => {
     measure,
     locale,
     transformPath,
+    keepRatio,
   );
   if (typeof edit === "string") {
     input.setAttribute("aria-invalid", "true");
@@ -1647,6 +1867,23 @@ async function run(command: MenuCommand) {
     case "select-all":
       selection = selectAll(current);
       repaint();
+      return;
+    case "select-same-color":
+    case "select-same-process":
+      selection = selectSame(
+        current,
+        selection,
+        command === "select-same-color" ? "color" : "process",
+      );
+      repaint();
+      return;
+    case "copy-style":
+      styleCopied = copiedStyle(current, selection);
+      return;
+    case "paste-style":
+      if (styleCopied) {
+        await commit(pasteStyleEdit(current, selection, styleCopied));
+      }
       return;
     case "front":
     case "forward":
@@ -1750,6 +1987,15 @@ async function run(command: MenuCommand) {
     case "snap":
       snapButton.click();
       return;
+    case "clear-guides":
+      await commit({
+        label: "Clear the guides",
+        operations: [{ type: "set-guides", guides: [] }],
+      });
+      return;
+    case "outline-view":
+      outlineButton.click();
+      return;
   }
 }
 window.app.onMenuCommand((command) => void run(command));
@@ -1777,8 +2023,11 @@ canvas.addEventListener("contextmenu", (event) => {
       {
         selected: selection.length,
         canPaste: copied.length > 0,
+        canPasteStyle: styleCopied !== null,
         gridShown,
         snapping,
+        guides: (shown.guides ?? []).length > 0,
+        outlineView,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
         joinable: joinable(shown, selection),
@@ -1920,13 +2169,27 @@ document.addEventListener("mousedown", (event) => {
     closeVariables();
   }
 });
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && variablesMenu) {
-    closeVariables();
-  }
-});
+// Escape closes the list alone, before the canvas takes it to clear the selection.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && variablesMenu) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      closeVariables();
+    }
+  },
+  true,
+);
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  // The chain in the width: a typed width or height keeps the proportions, or not.
+  if (target.closest("button[data-ratio]")) {
+    event.preventDefault();
+    keepRatio = !keepRatio;
+    repaint();
+    return;
+  }
   const opener = target.closest<HTMLElement>("button.variables");
   if (opener) {
     if (opener.getAttribute("aria-expanded") === "true") {
@@ -2000,6 +2263,30 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       selection = [...ids, ...made.ids];
+      void commit(made);
+    } else if (what === "trace") {
+      // The dark shapes of a picture as a drawing above it, at its threshold or 128.
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      const d =
+        picture?.kind === "image"
+          ? pictureDrawing(kit, picture, picture.raster?.threshold ?? 128)
+          : null;
+      const made =
+        d && picture
+          ? tracedEdit(
+              current,
+              id,
+              d,
+              text("inspector.tracedOf", { name: picture.name }),
+            )
+          : null;
+      if (!made) {
+        act.title = text("inspector.traceNothing");
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      selection = [made.id];
       void commit(made);
     } else if (what.startsWith("raster:")) {
       // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
@@ -2120,6 +2407,9 @@ addEventListener("keydown", (event) => {
 // them; each change goes to the main process, which checks and keeps it, and the
 // canvas takes it up at once.
 const settingsSheet = document.querySelector("#settings") as HTMLDialogElement;
+const shortcutsSheet = document.querySelector(
+  "#shortcuts",
+) as HTMLDialogElement;
 const settingsForm = document.querySelector(
   "#settings-form",
 ) as HTMLFormElement;
@@ -2219,6 +2509,15 @@ window.app.onOpenSettings(openSettings);
 settingsSheet
   .querySelector("[data-close]")
   ?.addEventListener("click", () => settingsSheet.close());
+// The sheet of the shortcuts, in the language and with the keys of the system.
+function openShortcuts() {
+  (shortcutsSheet.querySelector(".shortcut-list") as HTMLElement).innerHTML =
+    shortcutsHtml(appearance.platform, locale);
+  shortcutsSheet.showModal();
+}
+shortcutsSheet
+  .querySelector("[data-close]")
+  ?.addEventListener("click", () => shortcutsSheet.close());
 settingsForm.addEventListener("submit", (event) => event.preventDefault());
 settingsForm.addEventListener("change", async (event) => {
   const control = event.target as HTMLInputElement;
@@ -3295,6 +3594,22 @@ function answerOf(asked: Document, request: GeometryRequest) {
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
+  } else if (request.kind === "trace") {
+    const id = request.ids[0] as string;
+    const picture = asked.objects[id];
+    const d =
+      picture?.kind === "image"
+        ? pictureDrawing(kit, picture, request.threshold)
+        : null;
+    edit =
+      d && picture
+        ? tracedEdit(
+            asked,
+            id,
+            d,
+            text("inspector.tracedOf", { name: picture.name }),
+          )
+        : null;
   } else {
     const picture = asked.objects[request.ids[0] as string];
     const src =

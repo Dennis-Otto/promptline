@@ -258,6 +258,7 @@ export function drawDocument(
   view: View,
   colors: CanvasColors = LIGHT,
   grid: Grid | null = null,
+  outline = false,
 ): Drawn {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
@@ -311,6 +312,32 @@ export function drawDocument(
     for (const id of layer.objects) {
       const object = document.objects[id];
       if (!object) {
+        continue;
+      }
+      // The outline view: each shape as the hairline of its outline, a picture as its frame.
+      if (outline) {
+        const color =
+          object.style.stroke ??
+          object.style.gradient?.stops[0]?.color ??
+          object.style.fill ??
+          colors.edge;
+        const line = paint(kit, color, "stroke", 0);
+        const shown =
+          object.kind === "image"
+            ? draw(
+                {
+                  ...object,
+                  kind: "rect",
+                  cornerRadius: 0,
+                } as unknown as Exclude<DrawObject, Picture>,
+                line,
+              )
+            : draw(tabbed(object), line);
+        if (shown) {
+          objects += 1;
+        } else {
+          skipped += 1;
+        }
         continue;
       }
       if (object.kind === "image") {
@@ -562,6 +589,24 @@ export function drawPoints(
 
 /** The colour of the smart guides, apart from the accent of the selection. */
 export const GUIDE_COLOR = "#ff2d55";
+/** The colour of the guides of the rulers, which stay: a cyan apart from the smart guides. */
+export const RULER_GUIDE_COLOR = "#00a6d6";
+
+/** The point that the pointer snapped to: a small square around it, in the colour of the guides. */
+export function drawSnapMark(
+  kit: Kit,
+  canvas: Canvas,
+  [x, y]: readonly [number, number],
+  view: View,
+  ratio = 1,
+): void {
+  const line = paint(kit, GUIDE_COLOR, "stroke", ratio);
+  const half = 4 * ratio;
+  const sx = x * view.scale + view.offsetX;
+  const sy = y * view.scale + view.offsetY;
+  canvas.drawRect(kit.XYWHRect(sx - half, sy - half, 2 * half, 2 * half), line);
+  line.delete();
+}
 
 /** The smart guides while the selection moves, a line of a pixel each. */
 export function drawGuides(
@@ -570,8 +615,9 @@ export function drawGuides(
   guides: readonly Guide[],
   view: View,
   ratio = 1,
+  color = GUIDE_COLOR,
 ): void {
-  const line = paint(kit, GUIDE_COLOR, "stroke", ratio);
+  const line = paint(kit, color, "stroke", ratio);
   for (const guide of guides) {
     const at =
       guide.at * view.scale +

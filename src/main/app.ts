@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
-import { History } from "../shared/document/history.ts";
+import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
 import {
@@ -494,6 +494,10 @@ export function startApp(
     const clients = mcpClients(environment);
     const chatToken = randomUUID();
     clients.set(chatToken, "Claude Code");
+    // The fonts of the system, read at the first ask, for the page and for the chat.
+    const fonts = fontLibrary(() =>
+      fontFolders(platform, environment, homedir()),
+    );
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -503,6 +507,7 @@ export function startApp(
         ipcMain,
         () => BrowserWindow.getAllWindows()[0] ?? null,
       ),
+      fonts,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
@@ -551,6 +556,15 @@ export function startApp(
         // A DocumentError, or the TypeError of an operation that is no operation.
         return (error as Error).message;
       }
+    });
+    // The list of the history: the steps done and undone, each with its author, and
+    // a click on one goes back or forward to it.
+    ipcMain.handle("history", () => historyList(history));
+    ipcMain.handle("history-go", (_event, position: unknown) => {
+      if (typeof position === "number" && history.goTo(position) > 0) {
+        changed(history.document);
+      }
+      return historyList(history);
     });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
     for (const command of ["undo", "redo"] as const) {
@@ -648,9 +662,6 @@ export function startApp(
       writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
     );
     // The fonts of the system, and a font file that the user loads.
-    const fonts = fontLibrary(() =>
-      fontFolders(platform, environment, homedir()),
-    );
     ipcMain.handle("fonts", () => fonts.families());
     ipcMain.handle("font-bytes", (_event, family: unknown) =>
       fonts.bytes(family),

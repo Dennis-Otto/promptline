@@ -17,6 +17,7 @@ import {
   type Group,
   type Layer,
   type Parameter,
+  type RulerGuide,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -69,6 +70,13 @@ export function documentFrom(data: unknown): Document {
   }
   for (const [family, font] of Object.entries(fonts)) {
     operations.push({ type: "set-font", family, font });
+  }
+  // The guides of the rulers.
+  if (raw.guides !== undefined) {
+    operations.push({
+      type: "set-guides",
+      guides: raw.guides as RulerGuide[],
+    });
   }
   // The groups first, which the objects name.
   const groups = (raw.groups ?? {}) as Record<string, Group>;

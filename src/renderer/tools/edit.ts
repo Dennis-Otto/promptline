@@ -9,6 +9,7 @@ import {
   type Id,
   type Layer,
   newId,
+  processOf,
   topOpenLayer,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
@@ -229,6 +230,86 @@ export function selectAll(document: Document): Id[] {
     .flatMap((layer) =>
       layer.objects.filter((id) => !document.objects[id]?.locked),
     );
+}
+
+/** What Select Same compares: the colours of fill and stroke, or the process. */
+export type Sameness = "color" | "process";
+
+/**
+ * The objects that a click could select which match the first of the selection: in
+ * the colours of its fill, its gradient and its stroke, or in what the machine does
+ * with it; the selection as it is without one.
+ */
+export function selectSame(
+  document: Document,
+  selection: readonly Id[],
+  by: Sameness,
+): Id[] {
+  const first = stillThere(document, selection)[0];
+  if (first === undefined) {
+    return [...selection];
+  }
+  const key = (id: Id) => {
+    const style = (document.objects[id] as DrawObject).style;
+    return by === "color"
+      ? JSON.stringify([style.fill, style.gradient ?? null, style.stroke])
+      : processOf(document, id);
+  };
+  const wanted = key(first);
+  return selectAll(document).filter((id) => key(id) === wanted);
+}
+
+/** The look and the process of an object, which Copy Style takes and Paste Style gives. */
+export interface CopiedStyle {
+  readonly style: DrawObject["style"];
+  readonly process: DrawObject["process"];
+}
+
+/** The style of the first of the selection, or null without one. */
+export function copiedStyle(
+  document: Document,
+  selection: readonly Id[],
+): CopiedStyle | null {
+  const first = stillThere(document, selection)[0];
+  const object = first === undefined ? undefined : document.objects[first];
+  return object ? { style: object.style, process: object.process } : null;
+}
+
+/**
+ * The step that gives the selection a copied style: the fill, the gradient, the stroke
+ * and its width, and the process; a picture takes the process alone. Null where
+ * nothing changes.
+ */
+export function pasteStyleEdit(
+  document: Document,
+  selection: readonly Id[],
+  copied: CopiedStyle,
+): Edit | null {
+  const operations: Operation[] = stillThere(document, selection).flatMap(
+    (id) => {
+      const object = document.objects[id] as DrawObject;
+      const patch = {
+        ...(object.kind === "image" ? {} : { style: copied.style }),
+        process: copied.process,
+      };
+      const same =
+        JSON.stringify([
+          object.kind === "image" ? null : object.style,
+          object.process,
+        ]) ===
+        JSON.stringify([
+          object.kind === "image" ? null : copied.style,
+          copied.process,
+        ]);
+      return same ? [] : [{ type: "update-object", id, patch } as Operation];
+    },
+  );
+  return operations.length === 0
+    ? null
+    : {
+        label: `Paste the style onto ${operations.length} object(s)`,
+        operations,
+      };
 }
 
 /** The selection as SVG, as other drawing programs paste it, in mm on its artboard. */

@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pictureOutline } from "../src/renderer/canvas/engrave.ts";
+import {
+  pictureDrawing,
+  pictureOutline,
+} from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import { inspect } from "../src/renderer/inspector.ts";
-import { DEFAULT_STYLE, type Picture } from "../src/shared/document/model.ts";
+import {
+  DEFAULT_STYLE,
+  type Document,
+  type Picture,
+} from "../src/shared/document/model.ts";
 import {
   loopsOf,
   maskOf,
   simplified,
+  tracedEdit,
   traceOutline,
   turning,
 } from "../src/shared/document/trace.ts";
@@ -126,7 +134,7 @@ describe("the outline of what a picture shows", () => {
 });
 
 describe("the sticker contour of a picture", () => {
-  function fakeKit(readable = true) {
+  function fakeKit(readable = true, grey = 255) {
     const calls: string[] = [];
     class Paint {
       setAntiAlias() {}
@@ -152,7 +160,7 @@ describe("the sticker contour of a picture", () => {
           }),
           // All of it shows, as an opaque picture would.
           makeImageSnapshot: () => ({
-            readPixels: () => new Uint8Array(width * height * 4).fill(255),
+            readPixels: () => new Uint8Array(width * height * 4).fill(grey),
             delete: () => {},
           }),
           delete: () => {},
@@ -183,6 +191,71 @@ describe("the sticker contour of a picture", () => {
     const large = fakeKit();
     pictureOutline(large.kit, { ...picture, width: 1000, height: 1000 });
     assert.deepEqual(large.calls[0], "surface 2000 2000");
+  });
+
+  it("traces a picture into a drawing of its dark shapes at 10 dots per mm, on white", () => {
+    const white = fakeKit();
+    assert.equal(pictureDrawing(white.kit, picture), null);
+    assert.deepEqual(white.calls, ["surface 20 10", "clear #ffffff"]);
+    assert.equal(
+      pictureDrawing(fakeKit(true, 0).kit, picture),
+      "M5 5 L7 5 L7 6 L5 6 Z",
+    );
+    // A grey of 100 is dark below 128, and light below 50.
+    assert.ok(pictureDrawing(fakeKit(true, 100).kit, picture));
+    assert.equal(pictureDrawing(fakeKit(true, 100).kit, picture, 50), null);
+    assert.equal(pictureDrawing(fakeKit(false).kit, picture), null);
+    const large = fakeKit();
+    pictureDrawing(large.kit, { ...picture, width: 1000, height: 1000 });
+    assert.deepEqual(large.calls[0], "surface 2000 2000");
+  });
+
+  it("puts the drawing right above the picture, in its group, as one step", () => {
+    const layer = {
+      id: "l",
+      name: "Layer",
+      visible: true,
+      locked: false,
+      process: "engrave-vector",
+      objects: ["photo", "other"],
+    };
+    const document = {
+      version: 1,
+      units: "mm",
+      artboard: { width: 100, height: 100 },
+      layers: [layer],
+      objects: {
+        photo: { ...picture, group: "g" },
+        other: { ...picture, id: "other", kind: "rect", cornerRadius: 0 },
+      },
+      groups: { g: { id: "g", name: "Group" } },
+    } as unknown as Document;
+    const made = tracedEdit(document, "photo", "M0 0 L1 1 Z", "Photo traced");
+    assert.ok(made);
+    assert.equal(made.label, "Trace Photo");
+    const added = made.operations[0] as {
+      index: number;
+      object: { name: string; group: string; style: { fill: string } };
+    };
+    assert.equal(added.index, 1);
+    assert.equal(added.object.group, "g");
+    assert.equal(added.object.style.fill, "#000000");
+    assert.equal(tracedEdit(document, "other", "M0 0", "x"), null);
+    assert.equal(tracedEdit(document, "gone", "M0 0", "x"), null);
+    const loose = {
+      ...document,
+      objects: { ...document.objects, photo: picture },
+    } as Document;
+    assert.equal(
+      (
+        (
+          tracedEdit(loose, "photo", "M0 0", "x") as {
+            operations: { object: { group?: string } }[];
+          }
+        ).operations[0] as { object: { group?: string } }
+      ).object.group,
+      undefined,
+    );
   });
 
   it("has a contour in the inspector, as shapes do", () => {
