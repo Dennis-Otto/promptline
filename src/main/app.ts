@@ -582,8 +582,9 @@ export function startApp(
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
-            ...(Array.isArray(files) ? files : []).map(({ name }) => ({
+            ...(Array.isArray(files) ? files : []).map(({ name, thumb }) => ({
               name,
+              thumb,
             })),
           ],
         });

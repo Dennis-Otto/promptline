@@ -158,10 +158,16 @@ function toolLabel(name: string, text: Text): string {
 export interface ChatChip {
   readonly name: string;
   readonly kind?: ReferenceKind | undefined;
+  /** The preview of a picture, in place of the paperclip. */
+  readonly thumb?: string | undefined;
 }
 
 /** The icon before the name of a chip: the paperclip of a file, or the kind of an object. */
 function chipIcon(chip: ChatChip): string {
+  // The preview of a picture, which the page made as a PNG in a data URL.
+  if (chip.thumb) {
+    return `<img class="file-thumb" src="${escapeHtml(chip.thumb)}" alt="">`;
+  }
   return (chip.kind ? kindIcon(chip.kind) : iconSvg(Paperclip)).replace(
     'class="lucide"',
     'class="lucide file-icon"',

@@ -2106,6 +2106,14 @@ body.resizing-sidebar {
   height: 14px;
 }
 
+.file-thumb {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
 .composer .remove-file {
   flex: none;
   width: 20px;
