@@ -3164,6 +3164,18 @@ inspector.addEventListener("click", (event) => {
           { type: "update-object", id, patch: { centres: undefined } },
         ],
       });
+    } else if (what === "helper") {
+      // Every selected object only helps to draw, or none does any more.
+      const ids = stillThere(current, selection);
+      const helper = !ids.every((id) => current?.objects[id]?.helper === true);
+      void commit({
+        label: helper ? "Make objects helpers" : "Make helpers objects again",
+        operations: ids.map((id) => ({
+          type: "update-object" as const,
+          id,
+          patch: { helper },
+        })),
+      });
     } else if (what === "arcFrom:pick") {
       // The next click on a circle, an ellipse or a path takes its radius.
       arcFromPicking = stillThere(current, selection)[0] ?? null;

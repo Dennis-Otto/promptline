@@ -48,6 +48,7 @@ import {
   PROCESSES,
   topOpenLayer,
   withOnly,
+  withoutHelpers,
 } from "../../shared/document/model.ts";
 import { nestEdit } from "../../shared/document/nest.ts";
 import {
@@ -417,10 +418,10 @@ export const TOOLS: readonly Tool[] = [
     name: "export_svg",
     title: "Read the SVG for xTool Studio",
     description:
-      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process. Lists the objects that it leaves out, such as text before the text tool. To save it, the user chooses File > Export as SVG.",
+      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. To save it, the user chooses File > Export as SVG.",
     input: {},
     readOnly: true,
-    run: (workspace) => documentSvg(workspace.history.document),
+    run: (workspace) => documentSvg(withoutHelpers(workspace.history.document)),
   }),
   tool({
     name: "add_shape",
@@ -601,6 +602,12 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe(
           "Whether the canvas leaves the object alone, as a material outline",
+        ),
+      helper: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the object only helps to draw, such as a line to measure from: it stays in the project, but no export, length of the cuts or check takes it",
         ),
       tabs: z
         .object({
