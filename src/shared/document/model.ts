@@ -79,6 +79,12 @@ export interface Follow {
   readonly side: number;
   /** From 0 at the start of the side to 1 at its end. */
   readonly at: number;
+  /**
+   * How far from the side, in mm across it: to the right of the way from the point
+   * `side` to the next as the screen shows it where positive, which is inside a path
+   * drawn clockwise, as a rectangle is; on the side where none.
+   */
+  readonly offset?: number;
 }
 
 /** Why a relation to a side is wrong, or null for one that is right. */
@@ -90,9 +96,11 @@ export function followProblem(follows: unknown, self: Id): string | null {
     (raw.side as number) >= 0 &&
     typeof raw.at === "number" &&
     raw.at >= 0 &&
-    raw.at <= 1
+    raw.at <= 1 &&
+    (raw.offset === undefined ||
+      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000))
     ? null
-    : "it names another path, a point where a side starts, and a share of its length from 0 to 1";
+    : "it names another path, a point where a side starts, a share of its length from 0 to 1, and a distance from the side of at most 1000 mm";
 }
 
 /** A named parameter of the document, whose expression formulas refer to. */

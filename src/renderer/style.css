@@ -2343,3 +2343,11 @@ body.resizing-sidebar {
   margin-top: 8px;
   font-size: 12px;
 }
+
+/* Where along its side, and how far across it, the one object follows. */
+.follow-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}

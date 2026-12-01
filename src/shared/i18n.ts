@@ -352,10 +352,16 @@ const EN = {
   "constraints.determinedPlaced": "Fully determined",
   "constraints.list": "Constraints",
   "follow.label": "Follows side {side} of {path} at {share} %",
+  "follow.labelOffset":
+    "Follows side {side} of {path} at {share} %, {offset} mm across",
   "follow.pick": "Follow a side",
   "follow.pickHint":
     "Then click a side of a path, which the object keeps its centre on",
   "follow.release": "Let go of the side",
+  "follow.at": "Along",
+  "follow.offset": "Across",
+  "refused.follow":
+    "Along takes 0 to 100 %, across at most 1000 mm either way.",
   "constraints.remove": "Remove: {what}",
   "constraints.item.horizontal": "Side {side}: horizontal",
   "constraints.item.vertical": "Side {side}: vertical",
@@ -856,10 +862,16 @@ const DE: Record<MessageKey, string> = {
   "constraints.determinedPlaced": "Vollständig bestimmt",
   "constraints.list": "Bedingungen",
   "follow.label": "Folgt Seite {side} von {path} bei {share} %",
+  "follow.labelOffset":
+    "Folgt Seite {side} von {path} bei {share} %, {offset} mm daneben",
   "follow.pick": "An eine Seite heften",
   "follow.pickHint":
     "Dann auf eine Seite eines Pfads klicken, auf der das Objekt seine Mitte hält",
   "follow.release": "Von der Seite lösen",
+  "follow.at": "Entlang",
+  "follow.offset": "Quer",
+  "refused.follow":
+    "Entlang nimmt 0 bis 100 %, quer höchstens 1000 mm in jede Richtung.",
   "constraints.remove": "Entfernen: {what}",
   "constraints.item.horizontal": "Seite {side}: waagerecht",
   "constraints.item.vertical": "Seite {side}: senkrecht",

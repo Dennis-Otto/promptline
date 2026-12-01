@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
-import { nearestSide } from "../src/shared/document/follow.ts";
+import { followWith, nearestSide } from "../src/shared/document/follow.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -92,10 +92,30 @@ describe("following a side from the window", () => {
     );
     assert.deepEqual(held.follow, {
       label: "Folgt Seite 2 von Panel bei 50 %",
+      at: "50",
+      offset: "0",
     });
     assert.match(
       inspectorHtml(held, "de"),
+      /<div class="follow-fields"><label class="field field-mm"><span class="label">Entlang<\/span><input name="follow-at" value="50"[^>]*><span class="unit">%<\/span><\/label><label class="field field-mm"><span class="label">Quer<\/span><input name="follow-offset" value="0"[^>]*><span class="unit">mm<\/span><\/label><\/div>/,
+    );
+    assert.match(
+      inspectorHtml(held, "de"),
       /<span>Folgt Seite 2 von Panel bei 50 %<\/span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="Von der Seite lösen"/,
+    );
+    // A distance from the side, in the words of the locale.
+    assert.deepEqual(
+      inspect(
+        plate({ id: "panel", side: 1, at: 0.5, offset: 2.5 }),
+        ["hole"],
+        bounds,
+        "de",
+      ).follow,
+      {
+        label: "Folgt Seite 2 von Panel bei 50 %, 2,5 mm daneben",
+        at: "50",
+        offset: "2,5",
+      },
     );
     // Several objects, or none, show neither.
     assert.equal(inspect(plate(), ["hole", "panel"], bounds).follow, undefined);
@@ -103,5 +123,29 @@ describe("following a side from the window", () => {
       inspectorHtml(inspect(plate(), [], bounds)).includes("follow-row"),
       false,
     );
+  });
+
+  it("takes a share in percent and a distance in mm from the fields", () => {
+    const follow = { id: "panel", side: 1, at: 0.5, offset: 2 };
+    assert.deepEqual(followWith(follow, "at", 12.34), { ...follow, at: 0.123 });
+    assert.deepEqual(followWith(follow, "offset", -3.456), {
+      ...follow,
+      offset: -3.46,
+    });
+    // 0 keeps the centre on the side.
+    assert.deepEqual(followWith(follow, "offset", 0), {
+      id: "panel",
+      side: 1,
+      at: 0.5,
+    });
+    for (const [field, value] of [
+      ["at", 101],
+      ["at", -1],
+      ["offset", 1000.01],
+      ["offset", null],
+      ["at", Number.NaN],
+    ] as const) {
+      assert.equal(followWith(follow, field, value), null);
+    }
   });
 });
