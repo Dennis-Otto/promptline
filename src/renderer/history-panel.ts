@@ -1,0 +1,53 @@
+/**
+ * The list of the history in the sidebar: each step with what it did and who did it,
+ * the user or an agent of the chat, the newest at the top; the steps that undo took
+ * back stand above the current one, paler, until a new step drops them. A click on a
+ * step goes back or forward to it, and the bottom row is the document as it opened.
+ */
+import { FolderOpen, Sparkles, User } from "lucide";
+import type { HistoryList } from "../shared/document/history.ts";
+import { type Locale, textOf } from "../shared/i18n.ts";
+import { escapeHtml } from "./html.ts";
+import { iconSvg } from "./layers.ts";
+
+/** The rows of the list, each going to its position: how many steps are done after it. */
+export function historyHtml(list: HistoryList, locale: Locale = "en"): string {
+  const text = textOf(locale);
+  const current = list.done.length;
+  const row = (
+    position: number,
+    label: string,
+    icon: string,
+    who: string,
+    undone: boolean,
+  ) =>
+    `<li class="step${undone ? " undone" : ""}"${position === current ? ' aria-current="step"' : ""}>` +
+    `<button type="button" data-step="${position}" title="${escapeHtml(text("history.goTo", { label }))}">` +
+    `<span class="icon" aria-hidden="true">${icon}</span>` +
+    `<span class="label">${escapeHtml(label)}</span>` +
+    `<span class="who">${escapeHtml(who)}</span></button></li>`;
+  const step = (
+    entry: HistoryList["done"][number],
+    position: number,
+    undone: boolean,
+  ) =>
+    row(
+      position,
+      entry.label,
+      iconSvg(entry.agent === null ? User : Sparkles),
+      entry.agent ?? text("history.you"),
+      undone,
+    );
+  // The undone steps from the farthest down to the next, then the done ones from the newest.
+  const undone = list.undone
+    .map((entry, at) => step(entry, current + at + 1, true))
+    .reverse();
+  const done = list.done
+    .map((entry, at) => step(entry, at + 1, false))
+    .reverse();
+  return [
+    ...undone,
+    ...done,
+    row(0, text("history.start"), iconSvg(FolderOpen), "", false),
+  ].join("");
+}

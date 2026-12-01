@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Grid3x3,
   Hand,
+  History as HistoryIcon,
   Layers,
   Magnet,
   MessageSquare,
@@ -37,6 +38,7 @@ import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Raster } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import type { HistoryList } from "../shared/document/history.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
@@ -112,6 +114,7 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
+import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import {
   actionEdit,
@@ -255,6 +258,7 @@ createIcons({
     Settings: SettingsIcon,
     X,
     Hand,
+    History: HistoryIcon,
     Layers,
     Plus,
     ShieldCheck,
@@ -705,7 +709,26 @@ window.app.onProjectChanged(showTitle);
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
   showLayers(changed);
+  void showHistory();
   paint(changed);
+});
+
+// The list of the history, while its panel shows: a click on a step goes to it.
+const historyList = document.querySelector("#history") as HTMLUListElement;
+async function showHistory(list?: HistoryList) {
+  if ((document.querySelector("#panel-history") as HTMLElement).hidden) {
+    return;
+  }
+  historyList.innerHTML = historyHtml(
+    list ?? (await window.app.history()),
+    locale,
+  );
+}
+historyList.addEventListener("click", (event) => {
+  const step = (event.target as Element).closest<HTMLElement>("[data-step]");
+  if (step) {
+    void window.app.goToStep(Number(step.dataset.step)).then(showHistory);
+  }
 });
 
 function chooseTool(tool: Tool) {
@@ -730,6 +753,7 @@ function showPanel(panel: Panel) {
   for (const section of document.querySelectorAll<HTMLElement>(".panel")) {
     section.hidden = section.id !== `panel-${panel}`;
   }
+  void showHistory();
 }
 
 document.querySelector("#tools")?.addEventListener("click", (event) => {

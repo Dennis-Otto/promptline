@@ -313,6 +313,7 @@ svg.lucide {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  container: sidebar / inline-size;
 }
 
 body.sidebar-hidden #sidebar {
@@ -327,7 +328,7 @@ body.sidebar-hidden #sidebar {
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 2px;
   margin: 10px;
   padding: 2px;
@@ -1820,4 +1821,64 @@ body.resizing-sidebar {
   padding: 6px;
   overflow-y: auto;
   border-radius: 10px;
+}
+
+/* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
+@container sidebar (width < 440px) {
+  .segmented button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The list of the history: the newest step at the top, those undone paler above it. */
+#history .step button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 26px;
+  height: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12px;
+  text-align: start;
+}
+
+#history .step button:hover {
+  background: var(--fill);
+}
+
+#history .step .icon {
+  display: grid;
+  color: var(--text-secondary);
+}
+
+#history .step .icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+#history .step .label {
+  overflow-wrap: anywhere;
+}
+
+#history .step .who {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#history .step.undone button {
+  opacity: 0.45;
+}
+
+#history .step[aria-current="step"] button {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  font-weight: 600;
 }

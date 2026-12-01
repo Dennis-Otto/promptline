@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
-import { History } from "../shared/document/history.ts";
+import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
 import {
@@ -508,6 +508,15 @@ export function startApp(
         // A DocumentError, or the TypeError of an operation that is no operation.
         return (error as Error).message;
       }
+    });
+    // The list of the history: the steps done and undone, each with its author, and
+    // a click on one goes back or forward to it.
+    ipcMain.handle("history", () => historyList(history));
+    ipcMain.handle("history-go", (_event, position: unknown) => {
+      if (typeof position === "number" && history.goTo(position) > 0) {
+        changed(history.document);
+      }
+      return historyList(history);
     });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
     for (const command of ["undo", "redo"] as const) {

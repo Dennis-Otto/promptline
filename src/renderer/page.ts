@@ -6,6 +6,7 @@
 
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
+import type { HistoryList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type {
@@ -49,6 +50,10 @@ export interface AppApi {
   undo(): Promise<string | null>;
   /** Applies the step that undo took back last; its label, or null without one. */
   redo(): Promise<string | null>;
+  /** The steps done and undone, for the list of the history. */
+  history(): Promise<HistoryList>;
+  /** Goes back or forward to as many steps done, 0 for the document as it opened; the list then. */
+  goToStep(position: number): Promise<HistoryList>;
   /** Runs a command of the menu File, if any, and gives the title of the project. */
   project(command?: FileCommand): Promise<string>;
   /** Calls the listener with the title of the project after each change. */
@@ -217,6 +222,7 @@ export const PANELS = [
   { id: "chat", label: "Chat", icon: "message-square" },
   { id: "layers", label: "Layers", icon: "layers" },
   { id: "inspector", label: "Inspector", icon: "sliders-horizontal" },
+  { id: "history", label: "History", icon: "history" },
 ] as const;
 export type Panel = (typeof PANELS)[number]["id"];
 
