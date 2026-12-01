@@ -88,6 +88,7 @@ const FIELDS: Record<string, string> = {
   brightness: "Helligkeit",
   contrast: "Kontrast",
   gamma: "Gamma",
+  sharpen: "Schärfe",
   points: "Zacken",
   radius: "Radius",
   "outer radius": "Außenradius",

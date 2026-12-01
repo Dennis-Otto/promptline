@@ -28,7 +28,7 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
-import { RASTER_MODES } from "../../shared/document/dither.ts";
+import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
@@ -1972,10 +1972,20 @@ export const TOOLS: readonly Tool[] = [
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
-      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg, atkinson), by an ordered pattern or at a threshold, 10 dots per mm. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
+      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg, atkinson), by an ordered pattern or at a threshold, 10 dots per mm. optimize sets what suits most pictures for a laser at once — Atkinson's dots, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
     input: {
       id: z.string(),
-      mode: z.enum([...RASTER_MODES, "none"]),
+      mode: z.enum([...RASTER_MODES, "none"]).optional(),
+      optimize: z
+        .enum(["light", "dark"])
+        .optional()
+        .describe("Sets what suits a laser on a light or a dark material"),
+      levels: z.boolean().optional(),
+      sharpen: z.number().min(0).max(3).optional(),
+      contrast: z.number().min(-100).max(100).optional(),
+      brightness: z.number().min(-100).max(100).optional(),
+      gamma: z.number().min(0.1).max(10).optional(),
+      invert: z.boolean().optional(),
       threshold: z
         .number()
         .min(0)
@@ -1986,7 +1996,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: async (workspace, { id, mode, threshold }) => {
+    run: async (workspace, { id, mode, optimize, ...numbers }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -2002,11 +2012,23 @@ export const TOOLS: readonly Tool[] = [
           raster:
             mode === "none"
               ? null
-              : { mode, ...(threshold === undefined ? {} : { threshold }) },
+              : {
+                  ...(optimize ? engravingRaster(optimize) : {}),
+                  ...(mode ? { mode } : {}),
+                  ...Object.fromEntries(
+                    Object.entries(numbers).filter(
+                      ([, value]) => value !== undefined,
+                    ),
+                  ),
+                  mode: mode ?? (optimize ? "atkinson" : "floyd-steinberg"),
+                },
         },
         `Nothing would change: ${picture.name} shows its picture as it came already.`,
       );
-      return { id: picture.id, mode };
+      return {
+        id: picture.id,
+        mode: mode ?? (optimize ? "atkinson" : "floyd-steinberg"),
+      };
     },
   }),
   tool({

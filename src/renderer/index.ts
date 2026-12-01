@@ -76,7 +76,11 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
-import { type Raster, rasterProblem } from "../shared/document/dither.ts";
+import {
+  engravingRaster,
+  type Raster,
+  rasterProblem,
+} from "../shared/document/dither.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -2673,7 +2677,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "threshold" ||
     input.name === "brightness" ||
     input.name === "contrast" ||
-    input.name === "gamma"
+    input.name === "gamma" ||
+    input.name === "sharpen"
   ) {
     const id = stillThere(current, selection)[0] as string;
     const picture = current.objects[id];
@@ -3965,11 +3970,14 @@ inspector.addEventListener("click", (event) => {
       const raster =
         mode === "none"
           ? null
-          : mode === "invert"
-            ? before
-              ? { ...before, invert: !before.invert }
-              : null
-            : ({ ...before, mode } as Raster);
+          : mode === "optimize"
+            ? // What suits a laser, on a dark material where it was inverted.
+              engravingRaster(before?.invert ? "dark" : "light")
+            : mode === "invert" || mode === "levels"
+              ? before
+                ? { ...before, [mode]: !before[mode] }
+                : null
+              : ({ ...before, mode } as Raster);
       engraveAs(id, raster);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;

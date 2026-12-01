@@ -327,6 +327,59 @@ describe("the tools of geometry", () => {
       threshold: 100,
     });
     await call("engrave_picture", { id: "photo", mode: "none" });
+    // Optimised for a laser at once, on a dark material, with a number changed; or
+    // adjusted alone, in the dots of Floyd and Steinberg.
+    assert.deepEqual(
+      await call("engrave_picture", {
+        id: "photo",
+        optimize: "dark",
+        sharpen: 2,
+      }),
+      { id: "photo", mode: "atkinson" },
+    );
+    assert.deepEqual(
+      await call("engrave_picture", {
+        id: "photo",
+        optimize: "light",
+        mode: "ordered",
+      }),
+      { id: "photo", mode: "ordered" },
+    );
+    assert.deepEqual(
+      await call("engrave_picture", { id: "photo", contrast: 20 }),
+      { id: "photo", mode: "floyd-steinberg" },
+    );
+    assert.deepEqual(asked.slice(-3), [
+      {
+        kind: "engrave",
+        ids: ["photo"],
+        raster: {
+          mode: "atkinson",
+          levels: true,
+          sharpen: 2,
+          contrast: 15,
+          gamma: 1.3,
+          invert: true,
+        },
+      },
+      {
+        kind: "engrave",
+        ids: ["photo"],
+        raster: {
+          mode: "ordered",
+          levels: true,
+          sharpen: 1,
+          contrast: 15,
+          gamma: 1.3,
+        },
+      },
+      {
+        kind: "engrave",
+        ids: ["photo"],
+        raster: { mode: "floyd-steinberg", contrast: 20 },
+      },
+    ]);
+    asked.length = 3;
     assert.deepEqual(asked, [
       { kind: "engrave", ids: ["photo"], raster: { mode: "atkinson" } },
       {

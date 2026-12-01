@@ -122,6 +122,7 @@ export type FieldKey =
   | "brightness"
   | "contrast"
   | "gamma"
+  | "sharpen"
   | "sides"
   | "points"
   | "radius"
@@ -346,6 +347,7 @@ const LABELS: Record<FieldKey, string> = {
   brightness: "Brightness",
   contrast: "Contrast",
   gamma: "Gamma",
+  sharpen: "Sharpen",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -828,6 +830,7 @@ function inspectPlain(
           field("brightness", number(raster.brightness ?? 0), "text", text),
           field("contrast", number(raster.contrast ?? 0), "text", text),
           field("gamma", number(raster.gamma ?? 1), "text", text),
+          field("sharpen", number(raster.sharpen ?? 0), "text", text),
         ]
       : [];
     return {
@@ -849,8 +852,15 @@ function inspectPlain(
                 label: text("raster.invert"),
                 pressed: !!raster.invert,
               },
+              {
+                act: "raster:levels",
+                label: text("raster.levels"),
+                pressed: !!raster.levels,
+              },
             ]
           : []),
+        // What suits most pictures for a laser, at once.
+        { act: "raster:optimize", label: text("raster.optimize") },
         // Traced into a drawing of its dark shapes, as paths to cut or engrave.
         { act: "trace", label: text("inspector.trace") },
         // Traced in colours, one drawing of each, for a color cutter.
@@ -1606,7 +1616,8 @@ export function fieldEdit(
     key === "threshold" ||
     key === "brightness" ||
     key === "contrast" ||
-    key === "gamma"
+    key === "gamma" ||
+    key === "sharpen"
   ) {
     return null;
   }

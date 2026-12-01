@@ -281,7 +281,9 @@ describe("the pictures of Codex", () => {
     assert.deepEqual(added, [path.join(run, "a.png")]);
     assert.match(shown[0]?.[0]?.url ?? "", /^data:image\/png;base64,/);
     assert.deepEqual(
-      made.seen.args.filter((arg) => /from-[0-9]./.test(arg)),
+      made.seen.args.filter((arg) =>
+        /^from-[0-9].(png|jpg)$/.test(path.basename(arg)),
+      ),
       [path.join(folder, "from-1.png"), path.join(folder, "from-2.jpg")],
     );
     // Without Codex, or a way to start it, the chat says so.
