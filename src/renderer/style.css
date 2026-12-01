@@ -1829,3 +1829,29 @@ body.resizing-sidebar {
   overflow-y: auto;
   border-radius: 10px;
 }
+
+/* The length of the paths that the machine follows, by process. */
+#panel-inspector .lengths {
+  margin-top: 12px;
+}
+
+#panel-inspector .lengths .title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .lengths dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+#panel-inspector .lengths dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}

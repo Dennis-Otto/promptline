@@ -36,6 +36,7 @@ import {
   generatorProblem,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { processLengths } from "../shared/document/length.ts";
 import type {
   Document,
   DrawObject,
@@ -167,6 +168,11 @@ export interface Inspection {
   readonly align?: readonly Alignment[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
+  /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
+  readonly lengths?: readonly {
+    readonly label: string;
+    readonly value: string;
+  }[];
 }
 
 /** The numbers of a repeat as its fields show them, before they are read. */
@@ -358,12 +364,22 @@ export function inspect(
     contour,
   );
   const ids = stillThere(document, selection);
+  // The length of the paths, of the selection or of the whole document.
+  const text = textOf(locale);
+  const lengths = processLengths(
+    document,
+    ids.length > 0 ? ids : undefined,
+  ).map(({ process, length }) => ({
+    label: text(`process.${process}`),
+    value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
+  }));
+  const measured = lengths.length > 0 ? { ...inspection, lengths } : inspection;
   // Any selection lines up, alone on the artboard; three or more also spread out.
   const aligned =
     ids.length === 0
-      ? inspection
+      ? measured
       : {
-          ...inspection,
+          ...measured,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
           repeat,
@@ -723,6 +739,14 @@ export function inspectorHtml(
   const parameters = inspection.parameters
     ? parametersHtml(inspection.parameters, text)
     : "";
+  const lengths = inspection.lengths
+    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${inspection.lengths
+        .map(
+          (each) =>
+            `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,
+        )
+        .join("")}</dl></div>`
+    : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
@@ -735,7 +759,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}${contour}${repeat}${hint}${parameters}`
+    `${align}${spacing}${actions}${contour}${repeat}${lengths}${hint}${parameters}`
   );
 }
 
