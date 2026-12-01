@@ -421,6 +421,8 @@ function loadSolver() {
 }
 /** The length that Keep keeps the side of the selected point at, as typed. */
 let constrainLength = "";
+/** The angle in degrees that the field of the side holds, for the next angle to another side. */
+let constrainAngle = "90";
 /** The font that the page brings, Inter, once it is read; texts wait for it. */
 let font: OutlineFont | null = null;
 /** A text just written, which the inspector gives its words once the document has it. */
@@ -1798,6 +1800,10 @@ inspector.addEventListener("change", (event) => {
   }
   if (input.name === "constrain-length") {
     constrainLength = input.value;
+    return;
+  }
+  if (input.name === "constrain-angle") {
+    constrainAngle = input.value;
     return;
   }
   if (input.name === "spacing") {
@@ -3694,6 +3700,7 @@ function pointsDown(event: PointerEvent, point: [number, number]): boolean {
       kind,
       from,
       other: pointIndex(points.parts, hit.part, hit.index),
+      ...(kind === "angle" ? { angle: parseMm(constrainAngle) ?? 90 } : {}),
     });
     repaint();
     return true;
@@ -3866,6 +3873,10 @@ function selectedPointHtml(shown: Document): string {
       : [];
   const next = to === null ? null : pointsOf(parts)[to];
   const length = kept.find((each) => each.kind === "length")?.length;
+  const angle = kept.find((each) => each.kind === "angle")?.angle;
+  if (angle !== undefined) {
+    constrainAngle = formatNumber(locale, Math.abs(angle));
+  }
   constrainLength = formatNumber(
     locale,
     formatMm(
@@ -3882,6 +3893,7 @@ function selectedPointHtml(shown: Document): string {
       : {
           kinds: kept.map((each) => each.kind),
           length: constrainLength,
+          angle: constrainAngle,
           relating: relating?.from === from ? relating.kind : null,
           problem: constraintProblem,
         },

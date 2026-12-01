@@ -51,20 +51,27 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
         const id = `c${index}`;
         const ends = { id, p1_id: `p${side.from}`, p2_id: `p${side.to}` };
         if (side.with) {
+          // From the other side to this one, as an angle turns.
           const lines = {
             id,
-            l1_id: `l${side.from}`,
-            l2_id: `l${side.with[0]}`,
+            l1_id: `l${side.with[0]}`,
+            l2_id: `l${side.from}`,
           };
-          return {
-            ...lines,
-            type:
-              side.kind === "parallel"
-                ? "parallel"
-                : side.kind === "perpendicular"
-                  ? "perpendicular_ll"
-                  : "equal_length",
-          };
+          return side.kind === "angle"
+            ? {
+                ...lines,
+                type: "l2l_angle_ll",
+                angle: ((side.angle as number) * Math.PI) / 180,
+              }
+            : {
+                ...lines,
+                type:
+                  side.kind === "parallel"
+                    ? "parallel"
+                    : side.kind === "perpendicular"
+                      ? "perpendicular_ll"
+                      : "equal_length",
+              };
         }
         return side.kind === "length"
           ? { ...ends, type: "p2p_distance", distance: side.length as number }

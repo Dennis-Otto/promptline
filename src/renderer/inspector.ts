@@ -1370,6 +1370,7 @@ export function pointHtml(
   side: {
     kinds: readonly string[];
     length: string;
+    angle?: string;
     relating?: string | null;
     problem?: string | null;
   } | null = null,
@@ -1395,6 +1396,9 @@ export function pointHtml(
             `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind) || side.relating === kind}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
         )
         .join("") +
+      `<label class="field field-deg"><span class="label">${escapeHtml(text("constraints.angle"))}</span>` +
+      `<input name="constrain-angle" value="${escapeHtml(side.angle ?? "90")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>` +
+      `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keep"))}</button>` +
       (side.relating
         ? `<p class="hint" role="status">${escapeHtml(text("constraints.pick"))}</p>`
         : side.problem

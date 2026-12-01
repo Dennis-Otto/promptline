@@ -143,6 +143,49 @@ describe("constraints between two sides of a path", () => {
     near(angle(side(flat, 0), side(flat, 1)).cos, 0);
   });
 
+  it("keep a side at an angle to another, turned the way it lies", () => {
+    for (const [d, sign] of [
+      ["M0 0 L40 0 L60 20", 1],
+      ["M0 0 L40 0 L60 -20", -1],
+    ] as const) {
+      const { made, document } = step(withPath(d), {
+        kind: "angle",
+        from: 1,
+        other: 0,
+        angle: 60,
+      });
+      assert.equal(made.label, "Keep a side at 60° to another");
+      assert.deepEqual(pathConstraints(document.objects.p), [
+        { kind: "angle", from: 1, other: 0, angle: sign * 60 },
+      ]);
+      const [x, y] = side(document, 1);
+      near(Math.atan2(y, x), (sign * Math.PI) / 3);
+    }
+    // Half a turn has no way to turn; an angle beyond it is half a turn.
+    const back = step(withPath("M0 0 L40 0 L60 -20"), {
+      kind: "angle",
+      from: 1,
+      other: 0,
+      angle: 270,
+    });
+    assert.equal(back.made.label, "Keep a side at 180° to another");
+    assert.equal(pathConstraints(back.document.objects.p)[0]?.angle, 180);
+    assert.equal(
+      constraintsProblem([{ kind: "angle", from: 1, other: 0, angle: -180 }]),
+      constraintsProblem([{ kind: "angle", from: 1, other: 0 }]),
+    );
+    assert.match(
+      String(
+        constraintsProblem([{ kind: "parallel", from: 1, other: 0, angle: 5 }]),
+      ),
+      /angle/,
+    );
+    assert.equal(
+      constraintsProblem([{ kind: "angle", from: 1, other: 0, angle: 180 }]),
+      null,
+    );
+  });
+
   it("leave out a relation to a side that the path no longer has", () => {
     const parts = parsePath("M0 0 L10 0 L10 10") as Draft[];
     assert.deepEqual(
@@ -216,6 +259,14 @@ describe("constraints between two sides of a path", () => {
       call({ id: "p", from: 1, kind: "equal" }),
       /needs the other/,
     );
+    await assert.rejects(
+      call({ id: "p", from: 1, kind: "angle", other: 0 }),
+      /needs its angle/,
+    );
+    assert.deepEqual(
+      await call({ id: "p", from: 1, kind: "angle", other: 0, angle: 90 }),
+      { id: "p", constraints: 2 },
+    );
   });
 
   it("wait in the inspector for the other side, and tell why one failed", () => {
@@ -223,10 +274,16 @@ describe("constraints between two sides of a path", () => {
       kinds: ["parallel"],
       length: "1",
       relating: "equal",
+      angle: "45",
     });
+    assert.match(html, /name="constrain-angle" value="45"/);
+    assert.match(
+      pointHtml([0, 0], "Plate", "en", { kinds: ["angle"], length: "1" }),
+      /name="constrain-angle" value="90".*data-act="constrain:angle" aria-pressed="true"/,
+    );
     assert.match(
       html,
-      /data-act="constrain:parallel" aria-pressed="true">Parallel<\/button><button type="button" data-act="constrain:perpendicular" aria-pressed="false">Rechtwinklig<\/button><button type="button" data-act="constrain:equal" aria-pressed="true">Gleich lang<\/button><p class="hint" role="status">Klicke den Punkt/,
+      /data-act="constrain:parallel" aria-pressed="true">Parallel<\/button><button type="button" data-act="constrain:perpendicular" aria-pressed="false">Rechtwinklig<\/button><button type="button" data-act="constrain:equal" aria-pressed="true">Gleich lang<\/button>.*<p class="hint" role="status">Klicke den Punkt/,
     );
     assert.match(
       pointHtml([0, 0], "Plate", "en", {

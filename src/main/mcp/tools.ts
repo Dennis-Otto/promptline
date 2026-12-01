@@ -1057,7 +1057,7 @@ export const TOOLS: readonly Tool[] = [
     name: "constrain_side",
     title: "Constrain a side of a path",
     description:
-      "Keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular) and one size (length, equal): a new one takes the place of the old one of its sort.",
+      "Keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular, at an angle in degrees (its size; the way it turns stays as the side lies) or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular, angle) and one size (length, equal): a new one takes the place of the old one of its sort.",
     input: {
       id: z.string().describe("The id or the name of a path"),
       from: z.number().int().nonnegative(),
@@ -1071,13 +1071,22 @@ export const TOOLS: readonly Tool[] = [
         .nonnegative()
         .optional()
         .describe(
-          "For parallel, perpendicular and equal: the point that starts the other side",
+          "For parallel, perpendicular, equal and angle: the point that starts the other side",
         ),
+      angle: z
+        .number()
+        .positive()
+        .max(180)
+        .optional()
+        .describe("For the kind angle: the angle to the other side in degrees"),
     },
     readOnly: false,
-    run: async (workspace, { id, from, kind, length, other }) => {
+    run: async (workspace, { id, from, kind, length, other, angle }) => {
       if (kind === "length" && length === undefined) {
         throw new DocumentError("A side of a length needs its length.");
+      }
+      if (kind === "angle" && angle === undefined) {
+        throw new DocumentError("A side at an angle needs its angle.");
       }
       if (relates(kind) && other === undefined) {
         throw new DocumentError(`A side ${kind} to another needs the other.`);
@@ -1092,6 +1101,7 @@ export const TOOLS: readonly Tool[] = [
           from,
           ...(kind === "length" ? { length } : {}),
           ...(relates(kind) ? { other } : {}),
+          ...(kind === "angle" ? { angle } : {}),
         } as never,
         await solverOf(),
       );

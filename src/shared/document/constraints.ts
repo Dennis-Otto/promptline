@@ -1,7 +1,7 @@
 /**
  * Constraints on the sides of a path, the third stage of decision 0040: a side from a
  * point to the next stays horizontal, vertical, or of a length in mm, or parallel,
- * perpendicular or as long as another side of the path, and the points
+ * perpendicular, at an angle to or as long as another side of the path, and the points
  * of the path move to keep them whenever one of them moves, solved by planegcs, the
  * solver of FreeCAD's sketches. A point is named by its place among all the points of
  * the path, part by part. Plain functions around the solver, which loads its WASM once.
@@ -17,6 +17,7 @@ export const CONSTRAINT_KINDS = [
   "parallel",
   "perpendicular",
   "equal",
+  "angle",
 ] as const;
 export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number];
 
@@ -25,6 +26,7 @@ export const RELATION_KINDS: readonly ConstraintKind[] = [
   "parallel",
   "perpendicular",
   "equal",
+  "angle",
 ];
 
 /** The kinds that keep the size of a side; the others keep its direction. */
@@ -36,8 +38,13 @@ export interface SideConstraint {
   readonly from: number;
   /** The length in mm, for the kind length. */
   readonly length?: number;
-  /** The point that starts the other side, for parallel, perpendicular and equal. */
+  /** The point that starts the other side, for parallel, perpendicular, equal and angle. */
   readonly other?: number;
+  /**
+   * For the kind angle: the angle in degrees from the other side to this one, above
+   * -180 and up to 180, its sign as the axes of the document turn.
+   */
+  readonly angle?: number;
 }
 
 /** Whether a kind keeps a side as another side is. */
@@ -65,11 +72,18 @@ export function constraintsProblem(constraints: unknown): string | null {
         : raw.length !== undefined) ||
       (relates(raw.kind as ConstraintKind)
         ? !point(raw.other) || raw.other === raw.from
-        : raw.other !== undefined)
+        : raw.other !== undefined) ||
+      (raw.kind === "angle"
+        ? !(
+            typeof raw.angle === "number" &&
+            raw.angle > -180 &&
+            raw.angle <= 180
+          )
+        : raw.angle !== undefined)
     );
   });
   return wrong
-    ? "each is horizontal, vertical, length, parallel, perpendicular or equal, from a point, a length above 0 mm for length, another point for the last three"
+    ? "each is horizontal, vertical, length, parallel, perpendicular, equal or angle, from a point, a length above 0 mm for length, another point for the last four, an angle above -180 and up to 180 degrees for angle"
     : null;
 }
 
@@ -160,6 +174,12 @@ export function constraintsAfterRemove(
   );
 }
 
+/** A direction turned by an angle in radians, as the axes of the document turn. */
+function turned([x, y]: Point, angle: number): Point {
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return [x * cos - y * sin, x * sin + y * cos];
+}
+
 /** The points of the parts, all in a row. */
 export function pointsOf(parts: readonly Draft[]): Point[] {
   return parts.flatMap((part) => part.anchors.map((anchor) => anchor.at));
@@ -203,6 +223,8 @@ export interface SolverSide {
   readonly from: number;
   readonly to: number;
   readonly length?: number;
+  /** For the kind angle: in degrees, from the other side to this one. */
+  readonly angle?: number;
   readonly with?: readonly [number, number];
 }
 
@@ -218,8 +240,14 @@ export function constrainedParts(
     if (to === null) {
       return [];
     }
-    const { kind, from, length, other } = constraint;
-    const side = { kind, from, to, ...(length ? { length } : {}) };
+    const { kind, from, length, other, angle } = constraint;
+    const side = {
+      kind,
+      from,
+      to,
+      ...(length ? { length } : {}),
+      ...(angle === undefined ? {} : { angle }),
+    };
     if (other === undefined) {
       return [side];
     }
@@ -237,14 +265,16 @@ export function constrainedParts(
  * The step that keeps a side of a path as a constraint says, in place of one of the
  * same side that says otherwise, and moves the points to keep them all, the point
  * where the side starts staying; why not where the path has no such side or the
- * constraints contradict each other. A polygon or a star becomes a plain path.
+ * constraints contradict each other. A polygon or a star becomes a plain path. An
+ * angle is taken as its size, turned the way that the side lies now from the other.
  */
 export function constrainEdit(
   document: Document,
   id: Id,
-  constraint: SideConstraint,
+  asked: SideConstraint,
   solve: Solver,
 ): { label: string; operations: Operation[] } | string {
+  let constraint = asked;
   const path = document.objects[id];
   const parts = path?.kind === "path" ? parsePath(path.d) : null;
   if (
@@ -262,6 +292,27 @@ export function constrainEdit(
   ) {
     return "The other point starts no other side of the path.";
   }
+  const points = pointsOf(parts);
+  const to = nextPoint(parts, constraint.from) as number;
+  const [start, end] = [points[constraint.from] as Point, points[to] as Point];
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+  const own = Math.hypot(dx, dy);
+  // The other side, for a relation: its direction and its length.
+  const [ox, oy] =
+    otherTo === null
+      ? [1, 0]
+      : [
+          (points[otherTo] as Point)[0] -
+            (points[constraint.other as number] as Point)[0],
+          (points[otherTo] as Point)[1] -
+            (points[constraint.other as number] as Point)[1],
+        ];
+  const size = Math.min(Math.abs(constraint.angle ?? 0), 180);
+  if (constraint.kind === "angle") {
+    // Turned from the other side the way that the side lies now: the sign of the cross.
+    const turns = ox * dy - oy * dx < 0 && size !== 180 ? -1 : 1;
+    constraint = { ...constraint, angle: turns * size };
+  }
   // A side keeps one direction and one size: a constraint takes the place of the one
   // of the same sort on the side, and of the same relation the other way round.
   const sizes = (kind: ConstraintKind) => SIZE_KINDS.includes(kind);
@@ -277,21 +328,6 @@ export function constrainEdit(
   ];
   // The side turned or stretched to the new constraint first, its length kept, so that
   // the solver starts near what is meant and a side never shrinks to a point.
-  const to = nextPoint(parts, constraint.from) as number;
-  const points = pointsOf(parts);
-  const [start, end] = [points[constraint.from] as Point, points[to] as Point];
-  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
-  const own = Math.hypot(dx, dy);
-  // The other side, for a relation: its direction and its length.
-  const [ox, oy] =
-    otherTo === null
-      ? [1, 0]
-      : [
-          (points[otherTo] as Point)[0] -
-            (points[constraint.other as number] as Point)[0],
-          (points[otherTo] as Point)[1] -
-            (points[constraint.other as number] as Point)[1],
-        ];
   const others = Math.hypot(ox, oy);
   const unit = (x: number, y: number): Point => {
     const size = Math.hypot(x, y);
@@ -309,7 +345,12 @@ export function constrainEdit(
           ? facing(unit(ox, oy))
           : constraint.kind === "perpendicular"
             ? facing(unit(-oy, ox))
-            : unit(dx, dy);
+            : constraint.kind === "angle"
+              ? turned(
+                  unit(ox, oy),
+                  ((constraint.angle as number) * Math.PI) / 180,
+                )
+              : unit(dx, dy);
   const length =
     constraint.kind === "length"
       ? (constraint.length as number)
@@ -332,9 +373,11 @@ export function constrainEdit(
         ? `Keep a side ${constraint.length} mm long`
         : constraint.kind === "equal"
           ? "Keep a side as long as another"
-          : relates(constraint.kind)
-            ? `Keep a side ${constraint.kind} to another`
-            : `Keep a side ${constraint.kind}`,
+          : constraint.kind === "angle"
+            ? `Keep a side at ${size}° to another`
+            : relates(constraint.kind)
+              ? `Keep a side ${constraint.kind} to another`
+              : `Keep a side ${constraint.kind}`,
     operations: [
       {
         type: "update-object",
