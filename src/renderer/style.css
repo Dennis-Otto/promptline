@@ -1874,3 +1874,15 @@ body.resizing-sidebar {
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
+
+/* The size or the offset beside the pointer while a drag changes the drawing. */
+#size-tag {
+  position: fixed;
+  z-index: 40;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
