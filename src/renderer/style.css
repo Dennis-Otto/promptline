@@ -627,6 +627,8 @@ body.sidebar-hidden #sidebar {
   padding: 7px 11px;
   border-radius: 14px;
   white-space: pre-wrap;
+  /* A path or a command without spaces breaks rather than run over what follows. */
+  overflow-wrap: anywhere;
   user-select: text;
 }
 

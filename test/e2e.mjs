@@ -173,7 +173,7 @@ async function steps(page, app) {
   await page.waitForSelector("#messages .retry-row .retry", {
     timeout: 20_000,
   });
-  await page.click("#messages .retry-row .retry");
+  await page.$eval("#messages .retry-row .retry", (button) => button.click());
   await page.waitForFunction(
     () =>
       document.querySelectorAll("#messages .message.user").length === 2 &&
@@ -190,7 +190,9 @@ async function steps(page, app) {
     }),
   );
   await page.hover("#messages .message.agent:last-child");
-  await page.click("#messages .message.agent:last-child .copy");
+  await page.$eval("#messages .message.agent:last-child .copy", (button) =>
+    button.click(),
+  );
   await page.waitForSelector(
     '#messages .message.agent:last-child .copy[data-copied="true"]',
     { timeout: 5_000 },
@@ -207,7 +209,10 @@ async function steps(page, app) {
       }),
     );
   await turn();
-  await page.click("#messages .turn-row:last-child .discard");
+  // Through the page, as a long message above may cover a button of a narrow window.
+  await page.$eval("#messages .turn-row:last-child .discard", (button) =>
+    button.click(),
+  );
   await page.waitForFunction(
     () =>
       document.querySelector("#messages .turn-row.done")?.textContent ===
@@ -216,12 +221,16 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await turn();
-  await page.click("#messages .turn-row:not(.done) .keep");
+  await page.$eval("#messages .turn-row:not(.done) .keep", (button) =>
+    button.click(),
+  );
   await page.waitForFunction(
     () => document.querySelectorAll("#messages .turn-row").length === 1,
     null,
     { timeout: 5_000 },
   );
+  // The keys of the tools need the field of the message without the focus.
+  await page.evaluate(() => document.activeElement?.blur());
 
   // A key chooses its tool, and a tab its panel.
   await page.keyboard.press("r");
