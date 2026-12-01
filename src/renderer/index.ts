@@ -34,6 +34,7 @@ import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
+import { parameterEdit } from "../shared/document/parametric.ts";
 import { type OutlineFont, textOutline } from "../shared/document/text.ts";
 import {
   formatNumber,
@@ -1139,6 +1140,22 @@ inspector.addEventListener("change", (event) => {
   if (!current) {
     return;
   }
+  // The expression of a parameter, which every field that names it follows.
+  if (input.name === "parameter-expression") {
+    const name =
+      input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
+    if (name) {
+      commitParameter(input, parameterEdit(current, name, input.value));
+    }
+    return;
+  }
+  // A new parameter waits for its button, or Enter in its value.
+  if (input.name === "parameter-name") {
+    return;
+  }
+  if (input.name === "parameter-new") {
+    return;
+  }
   // The distance of the contour waits for its buttons.
   if (input.name === "offset") {
     contourDistance = input.value;
@@ -1433,7 +1450,9 @@ inspector.addEventListener("click", (event) => {
   const act = target.closest<HTMLElement>("button[data-act]");
   if (act && current) {
     const what = act.dataset.act as string;
-    if (what.startsWith("gradient:")) {
+    if (what.startsWith("parameter:")) {
+      changeParameter(what, act);
+    } else if (what.startsWith("gradient:")) {
       void changeGradient(what.slice("gradient:".length));
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
@@ -2598,4 +2617,56 @@ async function placeText(at: [number, number]) {
   chooseTool("select");
   showPanel("inspector");
   await commit(edit);
+}
+
+// The parameters below the artboard: a value or a formula for each, one that is new,
+// and one that goes; each change computes every field that names it, in one step.
+/** Commits the step of a parameter, or marks the field with why not. */
+function commitParameter(
+  field: HTMLElement,
+  edit: ReturnType<typeof parameterEdit>,
+) {
+  if (typeof edit === "string") {
+    field.setAttribute("aria-invalid", "true");
+    field.title = edit;
+    return;
+  }
+  field.removeAttribute("aria-invalid");
+  void commit(edit);
+}
+// Enter in the value of a new parameter adds it, as its button does.
+inspector.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (event.key === "Enter" && input.name === "parameter-new") {
+    event.preventDefault();
+    changeParameter("parameter:add", input);
+  }
+});
+function changeParameter(what: string, from: HTMLElement) {
+  if (!current) {
+    return;
+  }
+  if (what === "parameter:remove") {
+    const name =
+      from.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
+    if (name) {
+      commitParameter(from, parameterEdit(current, name, null));
+    }
+    return;
+  }
+  const name = inspector.querySelector<HTMLInputElement>(
+    'input[name="parameter-name"]',
+  );
+  const value = inspector.querySelector<HTMLInputElement>(
+    'input[name="parameter-new"]',
+  );
+  if (name && value && name.value.trim() && value.value.trim()) {
+    const edit = parameterEdit(current, name.value.trim(), value.value);
+    // Taken, the row is empty for the next one.
+    if (edit && typeof edit !== "string") {
+      name.value = "";
+      value.value = "";
+    }
+    commitParameter(value, edit);
+  }
 }

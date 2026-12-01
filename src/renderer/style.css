@@ -1452,3 +1452,72 @@ body.thinking .working {
 #panel-inspector .field:has(input[name="text"]) {
   grid-column: 1 / -1;
 }
+
+/* A field whose value comes from a formula shows the formula, in the accent. */
+#panel-inspector .field input[value^="="] {
+  color: var(--accent);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* The parameters below the artboard: name, value or formula, its value, and a row
+   that adds one. */
+#panel-inspector .parameters {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+#panel-inspector .parameters .title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .parameters ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#panel-inspector .parameters li,
+#panel-inspector .add-parameter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+
+#panel-inspector .add-parameter {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+
+#panel-inspector .parameters input {
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+#panel-inspector .parameters input[aria-invalid="true"] {
+  outline: 1px solid #e03131;
+}
+
+#panel-inspector .parameters output {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#panel-inspector .parameters button {
+  height: 26px;
+  padding: 0 8px;
+  background: var(--fill);
+  font-size: 12px;
+}

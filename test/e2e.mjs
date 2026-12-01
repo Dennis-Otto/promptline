@@ -745,6 +745,46 @@ async function steps(page, app) {
         ?.textContent === "300 × 200 mm",
   );
 
+  // Below the artboard, a parameter: added by its name and value; the frame's width
+  // takes it by a formula with =, and follows it when it changes. Undo takes the three
+  // steps back.
+  await page.fill('input[name="parameter-name"]', "Breite");
+  await page.fill('input[name="parameter-new"]', "120");
+  await page.click('#panel-inspector [data-act="parameter:add"]');
+  await page.waitForSelector('#panel-inspector [data-parameter="Breite"]');
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="frame"]');
+  await page.click('[data-panel="inspector"]');
+  await page.fill('input[name="width"]', "=Breite");
+  await page.press('input[name="width"]', "Enter");
+  await page.waitForFunction(
+    () => document.querySelector('input[name="width"]')?.value === "=Breite",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(
+    '#panel-inspector input[name="parameter-expression"]',
+  );
+  await page.fill('input[name="parameter-expression"]', "150");
+  await page.press('input[name="parameter-expression"]', "Enter");
+  await page.waitForFunction(
+    async () => {
+      const document = await window.app.document();
+      return document.objects.frame?.width === 150;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  for (let step = 0; step < 3; step += 1) {
+    await page.evaluate(() => window.app.undo());
+  }
+  await page.waitForSelector('#panel-inspector [data-parameter="Breite"]', {
+    state: "detached",
+  });
+
   // The project: saved where the dialog says, with its name in the title, then a new
   // document, and the saved one opened again. The dialogs answer in the main process.
   const file = await app.evaluate(() =>

@@ -160,6 +160,16 @@ const EN = {
   "gradient.hint":
     "A click on the bar adds a colour; drag a marker to move it.",
   "menu.editPoints": "Edit Points",
+  "parameters.title": "Parameters",
+  "parameters.hint":
+    "Fields of numbers take formulas of them, such as =width/2 - kerf; a change of a parameter changes every field that names it.",
+  "parameters.name": "Name",
+  "parameters.expression": "Value or formula",
+  "parameters.add": "Add",
+  "parameters.remove": "Remove {name}",
+  "refused.formulaOne": "A formula takes one object at a time.",
+  "refused.formulaSize":
+    "A formula of the size takes a rectangle, an ellipse or a picture.",
   "textTool.default": "Text",
   "field.text": "Text",
   "field.fontSize": "Size",
@@ -411,6 +421,16 @@ const DE: Record<MessageKey, string> = {
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
   "menu.editPoints": "Punkte bearbeiten",
+  "parameters.title": "Parameter",
+  "parameters.hint":
+    "Zahlenfelder nehmen Formeln daraus, etwa =Breite/2 - Kerf; ändert sich ein Parameter, ändert sich jedes Feld, das ihn nennt.",
+  "parameters.name": "Name",
+  "parameters.expression": "Wert oder Formel",
+  "parameters.add": "Hinzufügen",
+  "parameters.remove": "{name} entfernen",
+  "refused.formulaOne": "Eine Formel nimmt ein Objekt auf einmal.",
+  "refused.formulaSize":
+    "Eine Formel der Größe nimmt ein Rechteck, eine Ellipse oder ein Bild.",
   "textTool.default": "Text",
   "field.text": "Text",
   "field.fontSize": "Größe",

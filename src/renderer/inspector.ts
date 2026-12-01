@@ -4,6 +4,7 @@
  * run them without a page.
  */
 
+import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type {
   Document,
@@ -11,7 +12,13 @@ import type {
   Id,
   Style,
 } from "../shared/document/model.ts";
-import type { ObjectPatch } from "../shared/document/operations.ts";
+import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
+import {
+  FORMULA_KEYS,
+  type FormulaKey,
+  formulaEdit,
+  valuesOf,
+} from "../shared/document/parametric.ts";
 import {
   formatNumber,
   type Locale,
@@ -57,6 +64,16 @@ export interface Field {
   readonly label: string;
   readonly value: string;
   readonly kind: "mm" | "color" | "deg" | "text";
+  /** The formula of the field, which it shows in place of its value. */
+  readonly formula?: string;
+}
+
+/** A parameter of the document as the inspector lists it. */
+export interface ParameterRow {
+  readonly name: string;
+  readonly expression: string;
+  /** Its value, as the language writes it, or why it has none. */
+  readonly value: string;
 }
 
 /** A button below the fields, such as a size of the artboard, by what it does. */
@@ -76,6 +93,8 @@ export interface Inspection {
   readonly hint?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** The parameters of the document, below the artboard. */
+  readonly parameters?: readonly ParameterRow[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
 }
@@ -180,6 +199,7 @@ function artboardInspection(document: Document, locale: Locale): Inspection {
       { act: "fit", label: text("inspector.fit", { margin: FIT_MARGIN }) },
     ],
     hint: text("inspector.artboardHint"),
+    parameters: parameterRows(document, locale),
   };
 }
 
@@ -190,6 +210,36 @@ export function inspect(
   pathBounds: PathBounds,
   locale: Locale = "en",
   contour = "2",
+): Inspection {
+  const inspection = inspectPlain(
+    document,
+    selection,
+    pathBounds,
+    locale,
+    contour,
+  );
+  const ids = stillThere(document, selection);
+  const formulas =
+    ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
+  if (!formulas) {
+    return inspection;
+  }
+  return {
+    ...inspection,
+    fields: inspection.fields.map((each) =>
+      formulas[each.key] === undefined
+        ? each
+        : { ...each, formula: formulas[each.key] as string },
+    ),
+  };
+}
+
+function inspectPlain(
+  document: Document,
+  selection: readonly Id[],
+  pathBounds: PathBounds,
+  locale: Locale,
+  contour: string,
 ): Inspection {
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
@@ -300,7 +350,7 @@ export function inspectorHtml(
   if (!inspection) {
     return `<p class="hint">${escapeHtml(text("inspector.hint"))}</p>`;
   }
-  const fields = inspection.fields
+  const fields = withFormulas(inspection.fields)
     .map((each) => {
       // The swatch of a colour is a button, which opens the picker of colours.
       const swatch =
@@ -321,7 +371,7 @@ export function inspectorHtml(
           : "";
       return (
         `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
-        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}" spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>${unit}</label>`
+        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>${unit}</label>`
       );
     })
     .join("");
@@ -345,6 +395,9 @@ export function inspectorHtml(
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";
+  const parameters = inspection.parameters
+    ? parametersHtml(inspection.parameters, text)
+    : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
@@ -352,7 +405,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${actions}${contour}${hint}`
+    `${actions}${contour}${hint}${parameters}`
   );
 }
 
@@ -516,6 +569,66 @@ export function fieldEdit(
   transformPath: TransformPath = () => null,
 ): Edit | string | null {
   const text = textOf(locale);
+  // A formula in a field: kept by the object, its value computed from the parameters.
+  const formulaKey = (FORMULA_KEYS as readonly string[]).includes(key)
+    ? (key as FormulaKey)
+    : null;
+  const selected = stillThere(document, selection);
+  if (formulaKey && isFormula(typed) && selected.length > 0) {
+    if (selected.length > 1) {
+      return text("refused.formulaOne");
+    }
+    const object = document.objects[selected[0] as Id] as DrawObject;
+    if (
+      (formulaKey === "width" || formulaKey === "height") &&
+      !["rect", "ellipse", "image"].includes(object.kind)
+    ) {
+      return text("refused.formulaSize");
+    }
+    return formulaEdit(document, selected, formulaKey, typed);
+  }
+  // A plain number takes the place of a formula.
+  const dropped =
+    formulaKey && !isFormula(typed)
+      ? selected.filter(
+          (id) => document.objects[id]?.formulas?.[formulaKey] !== undefined,
+        )
+      : [];
+  if (dropped.length > 0) {
+    const plain = fieldEdit(
+      withoutFormulas(document, dropped, formulaKey as FormulaKey),
+      selection,
+      key,
+      typed,
+      pathBounds,
+      locale,
+      transformPath,
+    );
+    if (typeof plain === "string") {
+      return plain;
+    }
+    return {
+      label: plain?.label ?? `Change the ${LABELS[key].toLowerCase()}`,
+      operations: [
+        ...dropped.map(
+          (id): Operation => ({
+            type: "update-object",
+            id,
+            patch: {
+              formulas: without(
+                (document.objects[id] as DrawObject).formulas as Record<
+                  string,
+                  string
+                >,
+                formulaKey as string,
+              ),
+            },
+          }),
+        ),
+        ...(plain?.operations ?? []),
+      ],
+    };
+  }
   // The words and the size of a text are the page's to set, which has the font.
   if (key === "text" || key === "fontSize") {
     return null;
@@ -702,5 +815,85 @@ export function pointHtml(
   ).replace(
     '<header class="inspect-head">',
     '<header class="inspect-head point">',
+  );
+}
+
+function without(
+  formulas: Readonly<Record<string, string>>,
+  key: string,
+): Record<string, string> {
+  const { [key]: _gone, ...rest } = formulas;
+  return rest;
+}
+
+/** The document as if the objects had no formula in the field, to compute a plain value. */
+function withoutFormulas(
+  document: Document,
+  ids: readonly Id[],
+  key: FormulaKey,
+): Document {
+  const objects = { ...document.objects };
+  for (const id of ids) {
+    const object = objects[id] as DrawObject;
+    objects[id] = {
+      ...object,
+      formulas: without(object.formulas as Record<string, string>, key),
+    };
+  }
+  return { ...document, objects };
+}
+
+/** The fields as they show their formulas: = and the formula, in place of the value. */
+function withFormulas(fields: readonly Field[]): Field[] {
+  return fields.map((each) =>
+    each.formula === undefined ? each : { ...each, value: `=${each.formula}` },
+  );
+}
+
+/** The parameters of the document, by name, each with its value or why it has none. */
+export function parameterRows(
+  document: Document,
+  locale: Locale = "en",
+): ParameterRow[] {
+  let values: Map<string, number> | null = null;
+  let problem = "";
+  try {
+    values = valuesOf(document);
+  } catch (error) {
+    problem = (error as FormulaError).message;
+  }
+  return Object.values(document.parameters ?? {})
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((parameter) => {
+      const value = values?.get(parameter.name);
+      return {
+        name: parameter.name,
+        expression: parameter.expression,
+        value:
+          value === undefined
+            ? problem
+            : formatNumber(locale, String(Math.round(value * 1000) / 1000)),
+      };
+    });
+}
+
+/** The parameters as HTML: a row for each, and a row that adds one. */
+function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
+  const items = rows
+    .map(
+      (row) =>
+        `<li data-parameter="${escapeHtml(row.name)}"><span class="name">${escapeHtml(row.name)}</span>` +
+        `<input name="parameter-expression" value="${escapeHtml(row.expression)}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.expression"))}">` +
+        `<output>${escapeHtml(row.value)}</output>` +
+        `<button type="button" data-act="parameter:remove" aria-label="${escapeHtml(text("parameters.remove", { name: row.name }))}">×</button></li>`,
+    )
+    .join("");
+  return (
+    `<div class="parameters"><span class="title">${escapeHtml(text("parameters.title"))}</span>` +
+    `<ul>${items}</ul>` +
+    `<div class="add-parameter"><input name="parameter-name" placeholder="${escapeHtml(text("parameters.name"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.name"))}">` +
+    `<input name="parameter-new" placeholder="${escapeHtml(text("parameters.expression"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.expression"))}">` +
+    `<button type="button" data-act="parameter:add">${escapeHtml(text("parameters.add"))}</button></div>` +
+    `<p class="hint">${escapeHtml(text("parameters.hint"))}</p></div>`
   );
 }
