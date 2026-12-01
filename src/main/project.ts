@@ -7,6 +7,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { documentDxf } from "../shared/document/dxf.ts";
+import { importDxf } from "../shared/document/dxf-import.ts";
 import {
   EXTENSION,
   packProject,
@@ -217,7 +218,9 @@ export class Project {
       if (picture) {
         return this.#importPicture(name, data, picture);
       }
-      imported = importSvg(data.toString("utf8"));
+      imported = /\.dxf$/i.test(name)
+        ? importDxf(data.toString("utf8"))
+        : importSvg(data.toString("utf8"));
     } catch (error) {
       return fail((error as Error).message);
     }
@@ -240,7 +243,7 @@ export class Project {
         type: "add-layer",
         layer: {
           id: layer,
-          name: name.replace(/\.svg$/i, ""),
+          name: name.replace(/\.(svg|dxf)$/i, ""),
           visible: true,
           locked: false,
           process: "none",
