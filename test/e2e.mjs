@@ -862,6 +862,31 @@ async function steps(page, app) {
     state: "detached",
   });
 
+  // The left edge of the sidebar: a drag of 200 pixels to the left makes it as much
+  // wider, and its fields take more columns; a double click brings back 320 pixels.
+  const sidebarBox = await page.locator("#sidebar").boundingBox();
+  const gripBox = await page.locator("#sidebar-grip").boundingBox();
+  await page.mouse.move(gripBox.x + 3, gripBox.y + gripBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gripBox.x - 197, gripBox.y + gripBox.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  const wider = await page.locator("#sidebar").boundingBox();
+  expect(
+    Math.abs(wider.width - sidebarBox.width - 200) <= 2,
+    `The sidebar is ${wider.width} pixels wide after the drag, not ${sidebarBox.width + 200}.`,
+  );
+  await page.dblclick("#sidebar-grip");
+  await page.waitForFunction(
+    () =>
+      Math.round(
+        document.querySelector("#sidebar").getBoundingClientRect().width,
+      ) === 320,
+    null,
+    { timeout: 5_000 },
+  );
+
   // The project: saved where the dialog says, with its name in the title, then a new
   // document, and the saved one opened again. The dialogs answer in the main process.
   const file = await app.evaluate(() =>

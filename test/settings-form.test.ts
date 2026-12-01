@@ -51,13 +51,17 @@ describe("the sheet of the settings", () => {
       html,
       /name="mcpPort" id="setting-mcpPort" inputmode="numeric" value="47321"/,
     );
+    assert.match(
+      html,
+      /name="sidebarWidth" id="setting-sidebarWidth" inputmode="numeric" value="320"><span class="unit">px<\/span>/,
+    );
     assert.match(html, /value="C:\\Tools\\&lt;claude&gt;.cmd"/);
     assert.match(html, /<label for="setting-theme">Appearance<\/label>/);
     assert.match(
       html,
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 11);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 12);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {
