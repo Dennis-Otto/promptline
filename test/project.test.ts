@@ -272,6 +272,31 @@ describe("the project of the window", () => {
     assert.equal(again.history.document.layers.at(-1)?.id, "layer-3");
   });
 
+  it("imports a picture onto a layer for raster engraving, at its size from its density", async () => {
+    // A PNG of one pixel, as small as one is.
+    const pixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const file = path.join(folder, "Photo.png");
+    writeFileSync(file, pixel);
+    const { history, opened, asked } = project({ importFrom: file });
+    assert.equal(await opened.import(), true);
+    const top = history.document.layers.at(-1);
+    assert.equal(top?.name, "Photo");
+    assert.equal(top?.process, "engrave-raster");
+    const photo = history.document.objects[top?.objects[0] as string];
+    assert.equal(photo?.kind, "image");
+    assert.ok(photo?.kind === "image");
+    // One pixel at 96 dpi is a 96th of an inch.
+    assert.deepEqual([photo.width, photo.height], [0.26, 0.26]);
+    assert.equal(
+      photo.src,
+      `data:image/png;base64,${pixel.toString("base64")}`,
+    );
+    assert.deepEqual(asked, ["import"]);
+  });
+
   it("imports nothing when the user cancels, and says why an import fails", async () => {
     assert.equal(await project({}).opened.import(), false);
     // Nothing to draw, no SVG, and a place out of every range, which the document refuses.

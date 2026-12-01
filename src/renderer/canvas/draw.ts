@@ -12,10 +12,11 @@ import type {
   Document,
   DrawObject,
   Matrix,
+  Picture,
 } from "../../shared/document/model.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
-import type { Canvas, Kit, Paint } from "./kit.ts";
+import type { Canvas, Kit, KitImage, Paint } from "./kit.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
 /** The colours of the canvas around the document, which the appearance chooses. */
@@ -127,6 +128,47 @@ function gradientPaint(
   return result;
 }
 
+/** The pictures that CanvasKit decoded, by their data, the newest last. */
+const pictures = new Map<string, KitImage | null>();
+/** The most pictures that stay decoded. */
+export const PICTURES = 16;
+
+/**
+ * Draws a picture into its box, decoded once and kept for the next drawing; false for
+ * data that CanvasKit can't decode.
+ */
+function drawPicture(kit: Kit, canvas: Canvas, picture: Picture): boolean {
+  let image = pictures.get(picture.src);
+  if (image === undefined) {
+    const base64 = picture.src.slice(picture.src.indexOf(",") + 1);
+    image = kit.MakeImageFromEncoded(
+      Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
+    );
+    pictures.set(picture.src, image);
+    if (pictures.size > PICTURES) {
+      const [oldest, decoded] = pictures.entries().next().value as [
+        string,
+        KitImage | null,
+      ];
+      decoded?.delete();
+      pictures.delete(oldest);
+    }
+  }
+  if (!image) {
+    return false;
+  }
+  const smooth = new kit.Paint();
+  smooth.setAntiAlias(true);
+  canvas.drawImageRect(
+    image,
+    kit.XYWHRect(0, 0, image.width(), image.height()),
+    kit.XYWHRect(0, 0, picture.width, picture.height),
+    smooth,
+  );
+  smooth.delete();
+  return true;
+}
+
 /** A paint of a colour as red, green, blue and alpha, for the lines of the grid. */
 function rgbaPaint(
   kit: Kit,
@@ -156,7 +198,7 @@ function setUp(
 function shape(
   kit: Kit,
   canvas: Canvas,
-  object: DrawObject,
+  object: Exclude<DrawObject, Picture>,
   with_: Paint,
 ): boolean {
   switch (object.kind) {
@@ -235,8 +277,9 @@ export function drawDocument(
   let skipped = 0;
   // The outlines that a laser cuts or scores come last, over every fill: whatever the
   // order of the layers, a fill never hides a line that the machine will cut.
-  const outlines: { object: DrawObject; drawn: boolean }[] = [];
-  const draw = (object: DrawObject, each: Paint) => {
+  const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
+    [];
+  const draw = (object: Exclude<DrawObject, Picture>, each: Paint) => {
     canvas.save();
     canvas.concat(rows(multiply(toScreen, object.transform)));
     const drawn = shape(kit, canvas, object, each);
@@ -251,6 +294,18 @@ export function drawDocument(
     for (const id of layer.objects) {
       const object = document.objects[id];
       if (!object) {
+        continue;
+      }
+      if (object.kind === "image") {
+        canvas.save();
+        canvas.concat(rows(multiply(toScreen, object.transform)));
+        const shown = drawPicture(kit, canvas, object);
+        canvas.restore();
+        if (shown) {
+          objects += 1;
+        } else {
+          skipped += 1;
+        }
         continue;
       }
       const process = object.process ?? layer.process;

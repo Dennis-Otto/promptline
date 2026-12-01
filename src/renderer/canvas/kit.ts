@@ -50,7 +50,15 @@ export interface PathBuilder {
   detachAndDelete(): Path;
 }
 
+/** A picture that CanvasKit decoded. */
+export interface KitImage {
+  width(): number;
+  height(): number;
+  delete(): void;
+}
+
 export interface Canvas {
+  drawImageRect(image: KitImage, from: Value, to: Value, paint: Paint): void;
   clear(color: Value): void;
   save(): number;
   restore(): void;
@@ -99,6 +107,7 @@ export interface Kit {
     ): Shader;
   };
   TileMode: { Clamp: Value };
+  MakeImageFromEncoded(bytes: Uint8Array): KitImage | null;
   StrokeCap: { Round: Value };
 }
 

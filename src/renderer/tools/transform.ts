@@ -171,6 +171,12 @@ function transformedObject(
         radiusX: tidy(object.radiusX * scaleX),
         radiusY: tidy(object.radiusY * sy),
       };
+    case "image":
+      return {
+        transform,
+        width: tidy(object.width * scaleX),
+        height: tidy(object.height * sy),
+      };
     case "path": {
       if (scaleX === 1 && sy === 1) {
         return { transform };

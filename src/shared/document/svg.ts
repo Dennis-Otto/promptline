@@ -94,6 +94,8 @@ function elementOf(
       return `<ellipse${common} rx="${svgNumber(object.radiusX)}" ry="${svgNumber(object.radiusY)}"/>`;
     case "path":
       return `<path${common} d="${escapeXml(object.d)}"/>`;
+    case "image":
+      return `<image${common} width="${svgNumber(object.width)}" height="${svgNumber(object.height)}" preserveAspectRatio="none" href="${object.src}"/>`;
     case "text":
       return null;
   }

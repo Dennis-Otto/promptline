@@ -146,7 +146,12 @@ export function electronDialogs(
       const result = await show(
         dialog.showOpenDialog as Show<Electron.OpenDialogReturnValue>,
         {
-          filters: [{ name: "SVG", extensions: ["svg"] }],
+          filters: [
+            {
+              name: text("file.importKind"),
+              extensions: ["svg", "png", "jpg", "jpeg"],
+            },
+          ],
           properties: ["openFile"],
         },
       );

@@ -816,6 +816,39 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // A PNG comes in as a picture on a layer of raster engraving, which CanvasKit
+  // decodes and the canvas draws.
+  const pngFile = file.replace(/\.promptline$/, ".png");
+  await app.evaluate(({ dialog }, chosen) => {
+    process
+      .getBuiltinModule("node:fs")
+      .writeFileSync(
+        chosen,
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      );
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, pngFile);
+  await page.evaluate(() => window.app.project("import"));
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.objects ===
+        String(Number(n) + 1) &&
+      document.querySelectorAll("#layers .layer").length === 3,
+    drawnShapes,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelectorAll("#layers .layer").length === 2,
+    null,
+    { timeout: 5_000 },
+  );
 
   // A right click on the canvas beside the artboard opens the menu of the canvas,
   // natively, which the main process records here instead of showing; its Select All
