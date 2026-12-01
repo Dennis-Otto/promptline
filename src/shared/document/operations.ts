@@ -310,7 +310,10 @@ export function apply(document: Document, operation: Operation): Applied {
           key !== "locked" &&
           key !== "tabs" &&
           key !== "formulas" &&
-          !(key === "generator" && object.kind === "path") &&
+          !(
+            (key === "generator" || key === "constraints") &&
+            object.kind === "path"
+          ) &&
           !(
             (key === "original" || key === "raster") &&
             object.kind === "image"

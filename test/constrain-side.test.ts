@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { before, describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  constrainEdit,
+  pointsOf,
+  type Solver,
+} from "../src/shared/document/constraints.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  DocumentError,
+} from "../src/shared/document/model.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { type Draft, parsePath } from "../src/shared/document/path-data.ts";
+import { makeSolver } from "../src/shared/document/solver.ts";
+
+function withPath(d: string): Document {
+  return apply(createDocument(), {
+    type: "add-object",
+    layer: "layer-1",
+    index: 0,
+    object: {
+      id: "p",
+      kind: "path",
+      name: "Bracket",
+      transform: [1, 0, 0, 1, 0, 0],
+      style: DEFAULT_STYLE,
+      process: "cut",
+      d,
+      generator: { type: "polygon", sides: 3, radius: 5 },
+    } as never,
+  }).document;
+}
+const near = (actual: number | undefined, expected: number) =>
+  assert.ok(
+    actual !== undefined && Math.abs(actual - expected) < 1e-3,
+    `${actual} is not ${expected}`,
+  );
+
+describe("constraining a side of a path", () => {
+  let solve: Solver;
+  before(async () => {
+    solve = await makeSolver();
+  });
+
+  it("keeps the side as one step, the path keeping its constraints and losing its numbers", () => {
+    const document = withPath("M0 0 L30 7 L30 40");
+    const edit = constrainEdit(
+      document,
+      "p",
+      { kind: "horizontal", from: 0 },
+      solve,
+    );
+    assert.ok(typeof edit !== "string");
+    assert.equal(edit.label, "Keep a side horizontal");
+    const after = applyAll(document, edit.operations).document.objects.p;
+    assert.ok(after?.kind === "path");
+    assert.equal(after.generator, undefined);
+    assert.deepEqual(after.constraints, [{ kind: "horizontal", from: 0 }]);
+    const [a, b] = pointsOf(parsePath(after.d) as Draft[]);
+    near(a?.[1], 0);
+    near(b?.[1], 0);
+    // Vertical takes the place of horizontal on that side; a length goes beside it.
+    const turned = applyAll(document, edit.operations).document;
+    const vertical = constrainEdit(
+      turned,
+      "p",
+      { kind: "vertical", from: 0 },
+      solve,
+    );
+    assert.ok(typeof vertical !== "string");
+    const long = applyAll(turned, vertical.operations).document;
+    const sized = constrainEdit(
+      long,
+      "p",
+      { kind: "length", from: 0, length: 20 },
+      solve,
+    );
+    assert.ok(typeof sized !== "string");
+    assert.equal(sized.label, "Keep a side 20 mm long");
+    const kept = applyAll(long, sized.operations).document.objects.p;
+    assert.ok(kept?.kind === "path");
+    assert.deepEqual(kept.constraints, [
+      { kind: "vertical", from: 0 },
+      { kind: "length", from: 0, length: 20 },
+    ]);
+  });
+
+  it("turns a side the way it points, and a side of no length to the right", () => {
+    const back = withPath("M10 10 L0 9 L1 0");
+    const left = constrainEdit(
+      back,
+      "p",
+      { kind: "horizontal", from: 0 },
+      solve,
+    );
+    assert.ok(typeof left !== "string");
+    const leftward = pointsOf(
+      parsePath(
+        (applyAll(back, left.operations).document.objects.p as { d: string }).d,
+      ) as Draft[],
+    );
+    assert.ok((leftward[1]?.[0] ?? 0) < 10);
+    const up = constrainEdit(back, "p", { kind: "vertical", from: 1 }, solve);
+    assert.ok(typeof up !== "string");
+    const flat = withPath("M0 0 L0 0 L5 5");
+    for (const constraint of [
+      { kind: "horizontal", from: 0 },
+      { kind: "length", from: 0, length: 3 },
+    ] as const) {
+      const made = constrainEdit(flat, "p", constraint, solve);
+      assert.ok(typeof made !== "string", constraint.kind);
+    }
+  });
+
+  it("says why where there is no side, or the constraints contradict each other", () => {
+    const document = withPath("M0 0 L10 0");
+    assert.match(
+      String(
+        constrainEdit(document, "p", { kind: "vertical", from: 1 }, solve),
+      ),
+      /starts no side/,
+    );
+    assert.match(
+      String(
+        constrainEdit(document, "gone", { kind: "vertical", from: 0 }, solve),
+      ),
+      /starts no side/,
+    );
+    const both = {
+      ...document,
+      objects: {
+        p: {
+          ...(document.objects.p as object),
+          constraints: [{ kind: "length", from: 0, length: 10 }],
+        },
+      },
+    } as unknown as Document;
+    // Horizontal and vertical at once can't keep a length of 10 mm.
+    const flat = constrainEdit(
+      both,
+      "p",
+      { kind: "horizontal", from: 0 },
+      solve,
+    );
+    assert.ok(typeof flat !== "string");
+    const fake: Solver = () => null;
+    assert.match(
+      String(constrainEdit(document, "p", { kind: "vertical", from: 0 }, fake)),
+      /contradict/,
+    );
+    assert.throws(
+      () =>
+        applyAll(document, [
+          {
+            type: "update-object",
+            id: "p",
+            patch: { constraints: [{ kind: "round", from: 0 }] } as never,
+          },
+        ]),
+      DocumentError,
+    );
+  });
+
+  it("comes from the chat, as one step of the agent", async () => {
+    const space: Workspace = {
+      history: new History(withPath("M0 0 L30 7 L30 40")),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "constrain_side");
+    assert.ok(tool);
+    const call = (args: Record<string, unknown>) =>
+      tool.run(space, args as never) as Promise<unknown>;
+    assert.deepEqual(
+      await call({ id: "Bracket", from: 0, kind: "length", length: 50 }),
+      { id: "p", constraints: 1 },
+    );
+    assert.deepEqual(await call({ id: "p", from: 1, kind: "vertical" }), {
+      id: "p",
+      constraints: 2,
+    });
+    await assert.rejects(
+      call({ id: "p", from: 0, kind: "length" }),
+      /needs its length/,
+    );
+    await assert.rejects(
+      call({ id: "p", from: 5, kind: "vertical" }),
+      DocumentError,
+    );
+  });
+});

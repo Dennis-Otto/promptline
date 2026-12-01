@@ -5,7 +5,9 @@
  * solver of FreeCAD's sketches. A point is named by its place among all the points of
  * the path, part by part. Plain functions around the solver, which loads its WASM once.
  */
-import type { Draft, Point } from "./path-data.ts";
+import type { Document, Id } from "./model.ts";
+import type { Operation } from "./operations.ts";
+import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
 
 export const CONSTRAINT_KINDS = ["horizontal", "vertical", "length"] as const;
 export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number];
@@ -120,4 +122,74 @@ export function constrainedParts(
   }
   const solved = solve(pointsOf(parts), sides, fixed);
   return solved ? movedParts(parts, solved) : null;
+}
+
+/**
+ * The step that keeps a side of a path as a constraint says, in place of one of the
+ * same side that says otherwise, and moves the points to keep them all, the point
+ * where the side starts staying; why not where the path has no such side or the
+ * constraints contradict each other. A polygon or a star becomes a plain path.
+ */
+export function constrainEdit(
+  document: Document,
+  id: Id,
+  constraint: SideConstraint,
+  solve: Solver,
+): { label: string; operations: Operation[] } | string {
+  const path = document.objects[id];
+  const parts = path?.kind === "path" ? parsePath(path.d) : null;
+  if (
+    path?.kind !== "path" ||
+    !parts ||
+    nextPoint(parts, constraint.from) === null
+  ) {
+    return "That point starts no side of a path.";
+  }
+  // Horizontal and vertical take each other's place on a side; a length its length.
+  const replaces = (other: SideConstraint) =>
+    other.from === constraint.from &&
+    (other.kind === constraint.kind ||
+      (other.kind !== "length" && constraint.kind !== "length"));
+  const constraints = [
+    ...(path.constraints ?? []).filter((other) => !replaces(other)),
+    constraint,
+  ];
+  // The side turned or stretched to the new constraint first, its length kept, so that
+  // the solver starts near what is meant and a side never shrinks to a point.
+  const to = nextPoint(parts, constraint.from) as number;
+  const points = pointsOf(parts);
+  const [start, end] = [points[constraint.from] as Point, points[to] as Point];
+  const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+  const length = constraint.length ?? (Math.hypot(dx, dy) || 1);
+  const along: Point =
+    constraint.kind === "horizontal"
+      ? [dx < 0 ? -1 : 1, 0]
+      : constraint.kind === "vertical"
+        ? [0, dy < 0 ? -1 : 1]
+        : Math.hypot(dx, dy) === 0
+          ? [1, 0]
+          : [dx / Math.hypot(dx, dy), dy / Math.hypot(dx, dy)];
+  points[to] = [start[0] + along[0] * length, start[1] + along[1] * length];
+  const solved = constrainedParts(
+    movedParts(parts, points),
+    constraints,
+    [constraint.from],
+    solve,
+  );
+  if (!solved) {
+    return "The constraints of the path contradict each other.";
+  }
+  return {
+    label:
+      constraint.kind === "length"
+        ? `Keep a side ${constraint.length} mm long`
+        : `Keep a side ${constraint.kind}`,
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: { d: toPathData(solved), constraints, generator: undefined },
+      },
+    ],
+  };
 }
