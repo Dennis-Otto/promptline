@@ -21,7 +21,7 @@ import { tabbedPath } from "../../shared/document/tabs.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
-import type { Canvas, Kit, KitImage, Paint } from "./kit.ts";
+import type { Canvas, Kit, KitImage, Paint, Path } from "./kit.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
 /** The colours of the canvas around the document, which the appearance chooses. */
@@ -203,6 +203,50 @@ function setUp(
   result.setStrokeWidth(width);
 }
 
+/** How many parsed paths the canvas keeps, the ones drawn last. */
+export const KEPT_PATHS = 2000;
+
+/**
+ * The paths of the canvas, parsed from their data once and kept while they are drawn:
+ * a large path parsed again at each frame, such as the grain of the sample, is what
+ * slows a drawing down. The ones drawn longest ago go, and free their memory.
+ */
+const parsedPaths = new WeakMap<Kit, Map<string, Path | null>>();
+export function keptPath(kit: Kit, d: string): Path | null {
+  let kept = parsedPaths.get(kit);
+  if (!kept) {
+    kept = new Map();
+    parsedPaths.set(kit, kept);
+  }
+  const known = kept.get(d);
+  if (known !== undefined) {
+    // Drawn now: the last to go.
+    kept.delete(d);
+    kept.set(d, known);
+    return known;
+  }
+  const path = kit.Path.MakeFromSVGString(d);
+  kept.set(d, path);
+  if (kept.size > KEPT_PATHS) {
+    const [oldest, gone] = kept.entries().next().value as [string, Path | null];
+    kept.delete(oldest);
+    gone?.delete();
+  }
+  return path;
+}
+
+/** The outline of a shape with tabs, kept for the object as long as it stays the same. */
+const tabbedOutlines = new WeakMap<object, string | null>();
+function tabbedOutline(object: Exclude<DrawObject, Picture>): string | null {
+  if (!object.tabs) {
+    return null;
+  }
+  if (!tabbedOutlines.has(object)) {
+    tabbedOutlines.set(object, tabbedPath(object, object.tabs));
+  }
+  return tabbedOutlines.get(object) as string | null;
+}
+
 /** Draws one object with a paint, where the canvas knows how; false where it doesn't. */
 function shape(
   kit: Kit,
@@ -235,22 +279,20 @@ function shape(
       );
       return true;
     case "path": {
-      const path = kit.Path.MakeFromSVGString(object.d);
+      const path = keptPath(kit, object.d);
       if (!path) {
         return false;
       }
       canvas.drawPath(path, with_);
-      path.delete();
       return true;
     }
     case "text": {
       // A text draws its outline, which its font gave it.
-      const path = object.d ? kit.Path.MakeFromSVGString(object.d) : null;
+      const path = object.d ? keptPath(kit, object.d) : null;
       if (!path) {
         return false;
       }
       canvas.drawPath(path, with_);
-      path.delete();
       return true;
     }
   }
@@ -300,7 +342,7 @@ export function drawDocument(
   const tabbed = (
     object: Exclude<DrawObject, Picture>,
   ): Exclude<DrawObject, Picture> => {
-    const d = object.tabs ? tabbedPath(object, object.tabs) : null;
+    const d = tabbedOutline(object);
     return d ? { ...object, kind: "path", d } : object;
   };
   const draw = (object: Exclude<DrawObject, Picture>, each: Paint) => {
