@@ -12,6 +12,7 @@ import {
   Hand,
   History as HistoryIcon,
   Layers,
+  Link,
   Magnet,
   MessageSquare,
   MousePointer2,
@@ -195,7 +196,7 @@ import {
   removeLayerEdit,
 } from "./layers.ts";
 import { localize } from "./localize.ts";
-import { constraintMarks } from "./marks.ts";
+import { constraintMarks, followMarks } from "./marks.ts";
 import {
   commandForKey,
   contextMenu,
@@ -4144,7 +4145,21 @@ function showMarks(ratio: number) {
   const marksLayer = document.querySelector("#marks") as HTMLElement;
   const object = points && current?.objects[points.id];
   if (!(points && object && view)) {
-    marksLayer.replaceChildren();
+    // Without points: where each selected object that follows a side keeps its centre.
+    const shown = view;
+    const follows =
+      shown && current ? followMarks(current, selection, locale) : [];
+    marksLayer.replaceChildren(
+      ...follows.map((mark) => {
+        const element = document.createElement("span");
+        element.className = "constraint-mark follow";
+        element.style.left = `${(mark.at[0] * (shown as View).scale + (shown as View).offsetX) / ratio}px`;
+        element.style.top = `${(mark.at[1] * (shown as View).scale + (shown as View).offsetY) / ratio}px`;
+        element.innerHTML = `${iconSvg(Link).replace('class="lucide"', 'class="lucide mark-icon"')}<span>${escapeHtml(mark.text)}</span>`;
+        return element;
+      }),
+    );
+    marksLayer.dataset.marks = String(follows.length);
     return;
   }
   const shown = view;

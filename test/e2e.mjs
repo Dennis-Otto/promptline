@@ -570,6 +570,14 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The canvas marks the point of the side that the selected circle follows.
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#marks .constraint-mark.follow")?.textContent ===
+      "S1 · 50 %",
+    null,
+    { timeout: 5_000 },
+  );
   await page.$eval('[data-act="follow:release"]', (button) => button.click());
   await page.waitForSelector('[data-act="follow:pick"]', { timeout: 5_000 });
   // Choosing a side waits for a click on one, which Escape gives up.

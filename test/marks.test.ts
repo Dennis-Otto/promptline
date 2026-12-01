@@ -51,3 +51,47 @@ describe("the marks of the constraints on the canvas", () => {
     assert.deepEqual(constraintMarks(PLATE, []), []);
   });
 });
+
+describe("the marks of objects that follow a side", () => {
+  it("stand where each selected one keeps its centre, with the side and the share", async () => {
+    const { applyAll } = await import("../src/shared/document/operations.ts");
+    const { createDocument, DEFAULT_STYLE } = await import(
+      "../src/shared/document/model.ts"
+    );
+    const { followMarks } = await import("../src/renderer/marks.ts");
+    const base = { style: DEFAULT_STYLE, process: null };
+    const document = applyAll(createDocument(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "panel",
+          kind: "path",
+          name: "Panel",
+          transform: [1, 0, 0, 1, 10, 20],
+          d: "M0 0 L100 0 L100 60 L0 60 Z",
+          ...base,
+        } as never,
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 1,
+        object: {
+          id: "hole",
+          kind: "ellipse",
+          name: "Hole",
+          transform: [1, 0, 0, 1, 0, 0],
+          radiusX: 5,
+          radiusY: 5,
+          follows: { id: "panel", side: 1, at: 0.25 },
+          ...base,
+        } as never,
+      },
+    ]).document;
+    assert.deepEqual(followMarks(document, ["hole", "panel", "gone"], "de"), [
+      { at: [110, 35], text: "S2 · 25 %" },
+    ]);
+  });
+});
