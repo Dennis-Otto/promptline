@@ -366,6 +366,15 @@ async function steps(page, app) {
     (await page.getAttribute("#toggle-snap", "aria-pressed")) === "false",
     "The magnet didn't turn snapping off.",
   );
+  // The outline view shows only the paths, as hairlines, and back.
+  for (const shown of ["true", "false"]) {
+    await page.click("#toggle-outline");
+    await page.waitForFunction(
+      (value) => document.querySelector("#canvas").dataset.outline === value,
+      shown,
+      { timeout: 5_000 },
+    );
+  }
 
   // A drag out of the top ruler places a guide across the artboard, and a drag of it
   // back onto the ruler with the selection tool takes it away, each as a step; without

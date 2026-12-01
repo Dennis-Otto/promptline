@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  SquareDashed,
   Type,
   Undo2,
   X,
@@ -271,6 +272,7 @@ createIcons({
     Circle,
     FolderOpen,
     Grid3x3,
+    SquareDashed,
     Settings: SettingsIcon,
     X,
     Hand,
@@ -371,6 +373,8 @@ text = textOf(locale);
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
 let gridShown = true;
+/** Whether the canvas shows only the outlines, as hairlines. */
+let outlineView = false;
 let snapping = true;
 /** The line that the tool Measure measures, from where it went down to where it is. */
 let measuring: {
@@ -576,7 +580,9 @@ function draw(shown: Document) {
     gridShown
       ? { spacing, strength: minorStrength(spacing, view.scale / ratio) }
       : null,
+    outlineView,
   );
+  canvas.dataset.outline = String(outlineView);
   drawRulers(view);
   // The guides of the rulers, with the one being dragged where it is.
   const rulerGuides = guideDrag
@@ -1483,6 +1489,15 @@ const snapButton = document.querySelector("#toggle-snap") as HTMLButtonElement;
 const spacingSelect = document.querySelector(
   "#grid-spacing",
 ) as HTMLSelectElement;
+// The outline view: each shape as the hairline of its outline, the paths of the laser.
+const outlineButton = document.querySelector(
+  "#toggle-outline",
+) as HTMLButtonElement;
+outlineButton.addEventListener("click", () => {
+  outlineView = !outlineView;
+  outlineButton.setAttribute("aria-pressed", String(outlineView));
+  repaint();
+});
 gridButton.addEventListener("click", () => {
   gridShown = !gridShown;
   gridButton.setAttribute("aria-pressed", String(gridShown));
@@ -1874,6 +1889,9 @@ async function run(command: MenuCommand) {
         operations: [{ type: "set-guides", guides: [] }],
       });
       return;
+    case "outline-view":
+      outlineButton.click();
+      return;
   }
 }
 window.app.onMenuCommand((command) => void run(command));
@@ -1904,6 +1922,7 @@ canvas.addEventListener("contextmenu", (event) => {
         gridShown,
         snapping,
         guides: (shown.guides ?? []).length > 0,
+        outlineView,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
         joinable: joinable(shown, selection),
