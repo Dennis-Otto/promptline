@@ -85,7 +85,6 @@ describe("the inspector", () => {
       "fontSize",
       "letterSpacing",
       "lineHeight",
-      "arc",
       "x",
       "y",
       "rotation",
