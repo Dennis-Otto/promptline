@@ -126,6 +126,7 @@ describe("the dialogs of the project", () => {
       filters: [
         { name: "SVG for xTool Studio", extensions: ["svg"] },
         { name: "DXF for laser software", extensions: ["dxf"] },
+        { name: "PNG picture, 300 dpi", extensions: ["png"] },
       ],
     });
     const cancelled = electronDialogs(fakeDialog({}).dialog, () => null);
