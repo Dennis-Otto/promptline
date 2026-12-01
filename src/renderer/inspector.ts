@@ -69,6 +69,7 @@ import {
   formulaEdit,
   valuesOf,
 } from "../shared/document/parametric.ts";
+import type { Price } from "../shared/document/price.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { placeholders } from "../shared/document/series.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
@@ -88,6 +89,7 @@ import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { priceHtml } from "./price-view.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
 import {
   boundsOf,
@@ -266,6 +268,8 @@ export interface Inspection {
   readonly cutOrder?: boolean;
   /** Whether the selection has a size, which dimension lines can show. */
   readonly dimension?: boolean;
+  /** The price of the job, with nothing selected, as the window reckons it from the settings. */
+  readonly price?: Price;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -1262,7 +1266,7 @@ export function inspectorHtml(
       Boolean(inspection.follow?.label || inspection.follow?.centre),
     ) +
     (inspection.helper === undefined
-      ? lengths
+      ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
       : groupHtml(
           "laser",
           text("group.laser"),

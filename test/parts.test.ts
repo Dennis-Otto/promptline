@@ -234,7 +234,8 @@ describe("the parts in the window", () => {
       "Scale",
       (d) => d,
     );
-    const patch = (scaled?.operations[0] as unknown as { patch: Path }).patch;
+    assert.ok(scaled);
+    const patch = (scaled.operations[0] as unknown as { patch: Path }).patch;
     assert.deepEqual(patch.generator, {
       ...PART_DEFAULTS.gear,
       module: 4,

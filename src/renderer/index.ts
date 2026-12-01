@@ -110,6 +110,7 @@ import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import { priceOf } from "../shared/document/price.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
@@ -934,6 +935,8 @@ function paintSwatches(root: ParentNode) {
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
 /** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
 let keepRatio = false;
+/** How many pieces the price in the inspector is reckoned for. */
+let quantity = 1;
 function showInspector(shown: Document, selected: readonly string[]) {
   const focused =
     document.activeElement instanceof HTMLInputElement &&
@@ -960,9 +963,20 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
+  // With nothing selected, the price of the job by the rates of the settings.
+  const price =
+    selected.length === 0 && inspection
+      ? priceOf(shown, settings, quantity)
+      : null;
   inspector.innerHTML =
     selectedPointHtml(shown) +
-    inspectorHtml(inspection, locale, selectedStop, keepRatio, openGroups());
+    inspectorHtml(
+      price && inspection ? { ...inspection, price } : inspection,
+      locale,
+      selectedStop,
+      keepRatio,
+      openGroups(),
+    );
   // What is selected anew fades in; a change of the same selection doesn't move.
   const inspected = selected.join(" ");
   if (inspected !== lastInspected) {
@@ -2681,6 +2695,12 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   if (input.name === "parameter-new") {
+    return;
+  }
+  // The quantity of the price, which the inspector reckons anew.
+  if (input.name === "quantity") {
+    quantity = Math.max(1, Math.round(Number(input.value)) || 1);
+    showInspector(current, stillThere(current, selection));
     return;
   }
   // The distance of the contour waits for its buttons, and so do the gap and the radius.

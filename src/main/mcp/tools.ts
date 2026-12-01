@@ -87,6 +87,12 @@ import {
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
 import {
+  DEFAULT_RATES,
+  MAX_QUANTITY,
+  priceOf,
+  type Rates,
+} from "../../shared/document/price.ts";
+import {
   MAX_QR_TEXT,
   QR_LEVELS,
   qrModules,
@@ -172,6 +178,8 @@ function timeOf(document: Document) {
 
 export interface Workspace {
   readonly history: History;
+  /** The rates of the settings that a price is reckoned by; the defaults without it. */
+  readonly rates?: (() => Rates) | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
@@ -1001,6 +1009,55 @@ export const TOOLS: readonly Tool[] = [
       );
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
+    },
+  }),
+  tool({
+    name: "estimate_price",
+    title: "Estimate the price of the job",
+    description:
+      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Returns each part of it, the price per piece and the total, in €, for the quantity.",
+    input: {
+      quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
+      hourlyRate: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per hour of the machine"),
+      setupCost: z.number().min(0).optional().describe("€ per order"),
+      materialPrice: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per m² of material"),
+      margin: z.number().min(0).optional().describe("The markup in percent"),
+    },
+    readOnly: true,
+    run: (workspace, { quantity, ...given }) => {
+      const base = workspace.rates?.() ?? DEFAULT_RATES;
+      const rates: Rates = {
+        hourlyRate: given.hourlyRate ?? base.hourlyRate,
+        setupCost: given.setupCost ?? base.setupCost,
+        materialPrice: given.materialPrice ?? base.materialPrice,
+        margin: given.margin ?? base.margin,
+      };
+      const price = priceOf(workspace.history.document, rates, quantity ?? 1);
+      if (!price) {
+        throw new DocumentError(
+          "The design has no part that the machine makes.",
+        );
+      }
+      const cents = (value: number) => Math.round(value * 100) / 100;
+      return {
+        quantity: price.quantity,
+        rates,
+        areaMm2: Math.round(price.area),
+        seconds: Math.round(price.seconds),
+        materialEach: cents(price.material),
+        laserEach: cents(price.laser),
+        setup: cents(price.setup),
+        each: cents(price.each),
+        total: cents(price.total),
+      };
     },
   }),
   tool({

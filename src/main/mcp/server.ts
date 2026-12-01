@@ -39,6 +39,8 @@ export interface McpOptions {
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
+  /** The rates of the settings, for estimate_price. */
+  readonly rates?: Workspace["rates"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -149,6 +151,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       picture: options.picture,
       attachment: options.attachment,
       generate: options.generate,
+      rates: options.rates,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

@@ -31,6 +31,10 @@ describe("the checks of the settings", () => {
       mcpPort: "50000",
       checkForUpdates: false,
       sidebarWidth: "480",
+      hourlyRate: 45,
+      setupCost: "7,5",
+      materialPrice: 30,
+      margin: 25,
     });
     assert.deepEqual(refused, []);
     assert.deepEqual(settings, {
@@ -47,6 +51,10 @@ describe("the checks of the settings", () => {
       mcpPort: 50000,
       checkForUpdates: false,
       sidebarWidth: 480,
+      hourlyRate: 45,
+      setupCost: 7.5,
+      materialPrice: 30,
+      margin: 25,
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));

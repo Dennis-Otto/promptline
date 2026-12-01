@@ -47,8 +47,25 @@ export interface JobTime {
 const middle = (box: { x: number; y: number; width: number; height: number }) =>
   [box.x + box.width / 2, box.y + box.height / 2] as const;
 
+/** The times and the orders found, by document, which never changes once made. */
+const times = new WeakMap<Document, JobTime>();
+const orders = new WeakMap<
+  Document,
+  { label: string; operations: Operation[] } | null
+>();
+
 /** How long the laser runs the document, by the laser of each layer. */
 export function jobTime(document: Document): JobTime {
+  const known = times.get(document);
+  if (known) {
+    return known;
+  }
+  const time = timeOf(document);
+  times.set(document, time);
+  return time;
+}
+
+function timeOf(document: Document): JobTime {
   const shown = withoutHelpers(document);
   const byProcess = new Map<Process, number>();
   let travel = 0;
@@ -154,6 +171,20 @@ export function cutOrder(document: Document, ids: readonly Id[]): Id[] {
 
 /** The step that puts each layer that cuts in its order; null where it is in it already. */
 export function cutOrderEdit(
+  document: Document,
+): { label: string; operations: Operation[] } | null {
+  if (orders.has(document)) {
+    return orders.get(document) as {
+      label: string;
+      operations: Operation[];
+    } | null;
+  }
+  const edit = orderOf(document);
+  orders.set(document, edit);
+  return edit;
+}
+
+function orderOf(
   document: Document,
 ): { label: string; operations: Operation[] } | null {
   const operations: Operation[] = document.layers
