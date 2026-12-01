@@ -6,6 +6,7 @@ import {
   followOperations,
   followPoint,
   followWith,
+  nearestSide,
   slideFollow,
   slideOperations,
   turnOf,
@@ -18,6 +19,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { spreadEdit } from "../src/shared/document/spread.ts";
 
 const base = { style: DEFAULT_STYLE, process: null };
 
@@ -160,7 +162,7 @@ describe("an object that follows a side of a path", () => {
     for (const wrong of [
       { id: "hole", path: "panel", side: 4 },
       { id: "panel", path: "panel", side: 0 },
-      { id: "panel", path: "hole", side: 0 },
+      { id: "panel", path: "hole", side: 1 },
     ]) {
       assert.throws(() => call(wrong), /starts no side of another path/);
     }
@@ -484,6 +486,84 @@ describe("an object that follows a side of a path", () => {
     // A rectangle has four sides only.
     assert.throws(
       () => call({ id: "hole", path: "board", side: 4 }),
+      /starts no side of another path/,
+    );
+  });
+
+  it("follows the way round a circle, clockwise from its right, and spreads round it", () => {
+    const document = applyAll(plate(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 2,
+        object: {
+          id: "lid",
+          kind: "ellipse",
+          name: "Lid",
+          transform: [1, 0, 0, 1, 100, 100],
+          radiusX: 50,
+          radiusY: 50,
+          ...base,
+        } as never,
+      },
+    ]).document;
+    const { space, call } = chat(document);
+    // A quarter round is at the bottom of the screen; 5 mm inside is 5 mm up.
+    call({ id: "hole", path: "Lid", side: 0, at: 0.25, offset: 5 });
+    assert.deepEqual(centre(space.history.document, "hole"), [100, 145]);
+    // The lid gets bigger; the hole stays 5 mm inside its bottom.
+    space.history.commit({
+      label: "Bigger",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "lid",
+          patch: { radiusX: 80, radiusY: 80 },
+        },
+      ],
+    });
+    assert.deepEqual(centre(space.history.document, "hole"), [100, 175]);
+    // Dragged to 60 mm right of the centre, it slides to the start, 20 mm inside.
+    space.history.commit({
+      label: "Drag",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "hole",
+          patch: { transform: [1, 0, 0, 1, 160, 100] },
+        },
+      ],
+    });
+    assert.deepEqual(space.history.document.objects.hole?.follows, {
+      id: "lid",
+      side: 0,
+      at: 0,
+      offset: 20,
+    });
+    // Four round it, at even angles, all 60 mm from the centre.
+    const made = spreadEdit(space.history.document, "hole", 4);
+    assert.ok(typeof made !== "string");
+    space.history.commit({ ...made, author: { kind: "user" } });
+    for (const id of made.ids) {
+      const [x, y] = centre(space.history.document, id) as [number, number];
+      assert.ok(Math.abs(Math.hypot(x - 100, y - 100) - 60) < 1e-3);
+    }
+    // A circle has one way round, and its nearest place to a point above it is 3/4 round.
+    const lid = space.history.document.objects.lid as DrawObject;
+    assert.deepEqual(nearestSide(lid, [100, 0]), {
+      side: 0,
+      at: 0.75,
+      distance: 20,
+    });
+    assert.equal(
+      nearestSide({ ...lid, radiusX: 0, radiusY: 0 } as DrawObject, [100, 0])
+        ?.at,
+      0.75,
+    );
+    assert.throws(
+      () => call({ id: "hole", path: "lid", side: 1 }),
       /starts no side of another path/,
     );
   });

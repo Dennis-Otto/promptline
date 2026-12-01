@@ -26,7 +26,7 @@ Agents use `constrain_side`, which returns the degrees of freedom left, and `unc
 
 ## Objects that follow a side
 
-An object can follow a side of another path or of a rectangle, whose sides count clockwise from its top. It keeps its centre on a point of that side and moves with it whenever the path moves or changes, in the same step, so that one undo takes both back. An example is a hole that stays at the middle of the side of a panel.
+An object can follow a side of another path or of a rectangle, whose sides count clockwise from its top, or the way round a circle or an ellipse, clockwise from its right. It keeps its centre on a point of that side and moves with it whenever the path moves or changes, in the same step, so that one undo takes both back. An example is a hole that stays at the middle of the side of a panel.
 
 - **Where along the side:** a share of its length, from 0 % at the point where it starts to 100 % at the next.
 - **How far across it:** a distance in mm; positive is inside a path drawn clockwise, as rectangles and boxes are.
