@@ -156,5 +156,10 @@ describe("the layout of a text", () => {
     assert.equal(changed.lineHeight, 1.5);
     assert.equal(changed.align, "center");
     assert.notEqual(changed.d, written.d);
+    // The side alone outlines the text anew too.
+    call("update_object", { id, align: "right" });
+    const right = space.history.document.objects[id] as Text;
+    assert.equal(right.align, "right");
+    assert.notEqual(right.d, changed.d);
   });
 });
