@@ -92,6 +92,7 @@ import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
+  fitBox,
   type Insets,
   pan,
   toDocument,
@@ -148,6 +149,7 @@ import {
   type Tool,
   toolForKey,
   userMessageHtml,
+  zoomForKey,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import {
@@ -739,6 +741,25 @@ function fitArtboard() {
   }
 }
 
+/** Zooms to the box of the selection; to the artboard when nothing is selected. */
+function zoomToSelection() {
+  if (!current) {
+    return;
+  }
+  const shown = current;
+  const box = frameOf(
+    stillThere(shown, selection).flatMap((id) => {
+      const each = boundsOf(shown.objects[id] as DrawObject, measure);
+      return each ? [each] : [];
+    }),
+  );
+  if (!box) {
+    fitArtboard();
+    return;
+  }
+  repaint(fitBox(box, canvas.width, canvas.height, insets()));
+}
+
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
@@ -860,6 +881,12 @@ addEventListener("keydown", (event) => {
   if (command) {
     event.preventDefault();
     void run(command);
+    return;
+  }
+  const zoomTo = zoomForKey({ ...keys, code: event.code });
+  if (zoomTo) {
+    event.preventDefault();
+    void run(zoomTo);
     return;
   }
   const tool = toolForKey(keys);
@@ -1598,6 +1625,9 @@ async function run(command: MenuCommand) {
     }
     case "zoom-fit":
       fitArtboard();
+      return;
+    case "zoom-selection":
+      zoomToSelection();
       return;
     case "grid":
       gridButton.click();
