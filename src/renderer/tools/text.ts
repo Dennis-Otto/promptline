@@ -109,7 +109,8 @@ export function textEdit(
   const sameLayout =
     layout.letterSpacing === before.letterSpacing &&
     layout.lineHeight === before.lineHeight &&
-    layout.align === before.align;
+    layout.align === before.align &&
+    layout.arc === before.arc;
   if (text === object.text && fontSize === object.fontSize && sameLayout) {
     return null;
   }

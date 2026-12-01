@@ -40,6 +40,11 @@ export interface TextLayout {
   readonly lineHeight?: number;
   /** Which side the lines of a text of several line up on, the left unless given. */
   readonly align?: TextAlign;
+  /**
+   * The radius in mm of the circle that the text runs along, its middle at the top;
+   * less than 0 for a text along the bottom of a circle; 0 or none for a straight one.
+   */
+  readonly arc?: number;
 }
 
 /** Why a layout is wrong, or null for one that is right. */
@@ -59,6 +64,9 @@ export function layoutProblem(layout: TextLayout): string | null {
   if (layout.align !== undefined && !TEXT_ALIGNS.includes(layout.align)) {
     return "it lines up on the left, the center or the right";
   }
+  if (layout.arc !== undefined && !Number.isFinite(layout.arc)) {
+    return "the radius of its arc is a length in mm";
+  }
   return null;
 }
 
@@ -67,8 +75,10 @@ export function layoutOf(text: {
   readonly letterSpacing?: number | undefined;
   readonly lineHeight?: number | undefined;
   readonly align?: TextAlign | undefined;
+  readonly arc?: number | undefined;
 }): TextLayout {
   return {
+    ...(text.arc === undefined ? {} : { arc: text.arc }),
     ...(text.letterSpacing === undefined
       ? {}
       : { letterSpacing: text.letterSpacing }),
@@ -109,6 +119,16 @@ export function textOutline(
   });
   const widest = Math.max(...lines.map((line) => line.width));
   const parts: string[] = [];
+  const radius = layout.arc ?? 0;
+  if (Math.abs(radius) > 1e-9) {
+    return arcOutline(lines, widest, radius, {
+      font,
+      fontSize,
+      scale,
+      lineHeight,
+      align: layout.align,
+    });
+  }
   lines.forEach(({ glyphs, width }, row) => {
     const baseline = font.ascender * scale + row * fontSize * lineHeight;
     const offset =
@@ -121,6 +141,89 @@ export function textOutline(
       const data = glyph.getPath(x + offset, baseline, fontSize).toPathData(3);
       if (data) {
         parts.push(data);
+      }
+    }
+  });
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+
+/** Path data of absolute commands, as opentype.js writes them, each point moved. */
+export function movedPath(
+  d: string,
+  move: (x: number, y: number) => readonly [number, number],
+): string {
+  const tokens = d.match(/[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? [];
+  const out: string[] = [];
+  let pending: number[] = [];
+  for (const token of tokens) {
+    if (/[A-Za-z]/.test(token)) {
+      out.push(token);
+      continue;
+    }
+    pending.push(Number(token));
+    if (pending.length === 2) {
+      const [x, y] = move(pending[0] as number, pending[1] as number);
+      out.push(`${tidy(x)} ${tidy(y)}`);
+      pending = [];
+    }
+  }
+  return out.join(" ");
+}
+
+/**
+ * The outline of lines along a circle: the middle of the widest line at the top of it
+ * (or at its bottom for a radius below 0), each glyph turned with the circle, each
+ * further line a line height further down; from the top left corner, as a straight
+ * text is.
+ */
+function arcOutline(
+  lines: readonly {
+    readonly glyphs: readonly { glyph: OutlineGlyph; x: number }[];
+    readonly width: number;
+  }[],
+  widest: number,
+  radius: number,
+  {
+    font,
+    fontSize,
+    scale,
+    lineHeight,
+    align,
+  }: {
+    font: OutlineFont;
+    fontSize: number;
+    scale: number;
+    lineHeight: number;
+    align: TextAlign | undefined;
+  },
+): string | null {
+  const parts: string[] = [];
+  const top = font.ascender * scale;
+  lines.forEach(({ glyphs, width }, row) => {
+    // The circle of this line: a line further down lies closer to the centre of a
+    // top arc, and further from that of a bottom one.
+    const around = radius - row * fontSize * lineHeight;
+    const offset =
+      align === "center"
+        ? (widest - width) / 2
+        : align === "right"
+          ? widest - width
+          : 0;
+    for (const { glyph, x } of glyphs) {
+      const advance = (glyph.advanceWidth ?? 0) * scale;
+      const angle = (x + offset + advance / 2 - widest / 2) / around;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const data = glyph.getPath(-advance / 2, 0, fontSize).toPathData(3);
+      if (data) {
+        parts.push(
+          movedPath(data, (px, py) => [
+            px * cos - py * sin + around * sin + widest / 2,
+            px * sin + py * cos + radius - around * cos + top,
+          ]),
+        );
       }
     }
   });

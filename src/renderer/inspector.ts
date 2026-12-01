@@ -90,6 +90,7 @@ export type FieldKey =
   | "fontSize"
   | "letterSpacing"
   | "lineHeight"
+  | "arc"
   | "sides"
   | "points"
   | "radius"
@@ -222,6 +223,7 @@ const LABELS: Record<FieldKey, string> = {
   fontSize: "Size",
   letterSpacing: "Letter spacing",
   lineHeight: "Line height",
+  arc: "Arc",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -494,6 +496,7 @@ function inspectPlain(
             "text",
             text,
           ),
+          field("arc", mm(object.arc ?? 0), "mm", text),
         ]
       : [];
   // The side that the lines of a text line up on.
@@ -953,7 +956,8 @@ export function fieldEdit(
     key === "text" ||
     key === "fontSize" ||
     key === "letterSpacing" ||
-    key === "lineHeight"
+    key === "lineHeight" ||
+    key === "arc"
   ) {
     return null;
   }
