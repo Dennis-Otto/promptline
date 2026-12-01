@@ -52,6 +52,7 @@ import {
   relates,
   type SideConstraint,
   type Solver,
+  unconstrainEdit,
 } from "../shared/document/constraints.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -2495,6 +2496,40 @@ inspector.addEventListener("click", (event) => {
       const kind = what.slice("constrain:".length) as ConstraintKind;
       const from = pointIndex(points.parts, selected.part, selected.index);
       constraintProblem = null;
+      // A button of a constraint that the side keeps frees it again, unless the field of
+      // its length or its angle says something new, which it keeps in its place.
+      const kept = pathConstraints(path).find(
+        (each) => each.from === from && each.kind === kind,
+      );
+      if (kept && relating?.kind !== kind) {
+        const typed = parseMm(
+          kind === "angle" ? constrainAngle : constrainLength,
+        );
+        const was =
+          kind === "angle" ? Math.abs(kept.angle ?? 0) : (kept.length ?? 0);
+        const changed =
+          (kind === "length" || kind === "angle") &&
+          typed !== null &&
+          Math.abs(typed - was) >= 0.01;
+        if (!changed) {
+          const freed = unconstrainEdit(current, points.id, from, kind);
+          // The side keeps the constraint, which unconstrainEdit frees.
+          void commit(freed as Edit);
+          return;
+        }
+        if (kind === "angle") {
+          constraintProblem = constrain({
+            kind,
+            from,
+            ...(kept.other === undefined ? {} : { other: kept.other }),
+            angle: typed as number,
+          });
+          if (constraintProblem) {
+            repaint();
+          }
+          return;
+        }
+      }
       if (relates(kind)) {
         // The other side comes from the next click on a point; again, and it doesn't.
         relating = relating?.kind === kind ? null : { kind, from };

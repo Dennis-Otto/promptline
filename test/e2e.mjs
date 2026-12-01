@@ -310,11 +310,22 @@ async function steps(page, app) {
     timeout: 10_000,
   });
   // The side from the selected point keeps a constraint, which the solver of the page,
-  // planegcs as WebAssembly, solves at once; undo takes it back.
+  // planegcs as WebAssembly, solves at once; the button again frees the side, and undo
+  // takes both back.
   await page.click('[data-act="constrain:horizontal"]');
   await page.waitForSelector(
     '[data-act="constrain:horizontal"][aria-pressed="true"]',
     { timeout: 10_000 },
+  );
+  await page.click('[data-act="constrain:horizontal"]');
+  await page.waitForSelector(
+    '[data-act="constrain:horizontal"][aria-pressed="false"]',
+    { timeout: 10_000 },
+  );
+  const freed = await page.evaluate(() => window.app.undo());
+  expect(
+    freed === "Free a side of horizontal",
+    `Freeing a side made "${freed}".`,
   );
   const kept = await page.evaluate(() => window.app.undo());
   expect(

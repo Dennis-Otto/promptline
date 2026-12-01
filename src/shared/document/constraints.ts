@@ -400,3 +400,32 @@ export function constrainEdit(
     ],
   };
 }
+
+/**
+ * The step that frees a side of a path of its constraints of a kind, or of all of
+ * them; the points stay where they are. Why not where the side keeps none such.
+ */
+export function unconstrainEdit(
+  document: Document,
+  id: Id,
+  from: number,
+  kind?: ConstraintKind,
+): { label: string; operations: Operation[] } | string {
+  const kept = pathConstraints(document.objects[id]);
+  const freed = (each: SideConstraint) =>
+    each.from === from && (kind === undefined || each.kind === kind);
+  if (!kept.some(freed)) {
+    return "That side keeps no such constraint.";
+  }
+  const left = kept.filter((each) => !freed(each));
+  return {
+    label: kind ? `Free a side of ${kind}` : "Free a side",
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: { constraints: left.length > 0 ? left : undefined },
+      },
+    ],
+  };
+}
