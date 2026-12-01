@@ -215,6 +215,32 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The lock of an object in its row of the tree: Select All leaves it out then, and
+  // undo takes the lock back.
+  await page.hover('#layers .node[data-object="frame"]');
+  await page.click(
+    '#layers .node[data-object="frame"] [data-act="lock-object"]',
+  );
+  await page.waitForSelector(
+    '#layers .node[data-object="frame"] [data-act="lock-object"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${ctrl}+a`);
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 3,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(
+    '#layers .node[data-object="frame"] [data-act="lock-object"][aria-pressed="false"]',
+    { timeout: 5_000 },
+  );
   // Enter shows the points of the selected star; a drag moves its first point, a
   // double click on it makes a curve of the corner, each one step; Escape ends it.
   await page.click('#layers .node[data-object="star"]');
@@ -770,6 +796,36 @@ async function steps(page, app) {
     shapesNow,
     { timeout: 5_000 },
   );
+
+  // The tool Measure: a drag across tells the distance and the angle in the status
+  // bar, 0 degrees for a line to the right, and changes nothing of the document.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("m");
+  await page.mouse.move(
+    board.x + board.width * 0.4,
+    board.y + board.height * 0.6,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    board.x + board.width * 0.6,
+    board.y + board.height * 0.6,
+    {
+      steps: 5,
+    },
+  );
+  await page.mouse.up();
+  const measured = await page.evaluate(() => ({
+    text: document.querySelector("#measured").textContent,
+    hidden: document.querySelector("#measured").hidden,
+    objects: document.querySelector("#canvas").dataset.objects,
+  }));
+  expect(
+    /^\d+(\.\d+)? mm · 0°$/.test(measured.text) &&
+      !measured.hidden &&
+      measured.objects === shapesNow,
+    `The tool Measure showed ${JSON.stringify(measured)}.`,
+  );
+  await page.keyboard.press("v");
 
   // Without a selection the inspector shows the artboard: a width typed with a comma
   // sets it, a preset takes its turn, and undo takes each step back.

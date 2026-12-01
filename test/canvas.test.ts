@@ -7,6 +7,7 @@ import {
   drawDocument,
   drawGuides,
   drawMarquee,
+  drawMeasure,
   drawPoints,
   drawSelection,
   GUIDE_COLOR,
@@ -49,6 +50,7 @@ import {
   toolForKey,
   userMessageHtml,
 } from "../src/renderer/page.ts";
+import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -330,6 +332,40 @@ describe("the selection rectangle", () => {
       [
         "rect [12,9,6,8] fill:#0a84ff@0.12:0",
         "rect [12,9,6,8] stroke:#0a84ff:2",
+      ],
+    );
+    assert.equal(fake.deleted(), 2);
+  });
+});
+
+describe("the tool Measure", () => {
+  it("tells the distance and the angle counter-clockwise from the right", () => {
+    assert.deepEqual(measurement([0, 0], [3, -4]), {
+      distance: 5,
+      angle: (Math.atan2(4, 3) * 180) / Math.PI,
+    });
+    assert.equal(measurement([0, 0], [-1, 0]).angle, 180);
+    assert.equal(measurementText([10, 10], [20, 0]), "14.14 mm · 45°");
+    assert.equal(measurementText([0, 0], [0, 2.5], "de"), "2,5 mm · -90°");
+  });
+
+  it("draws its line and marks its ends", () => {
+    const fake = fakeKit();
+    drawMeasure(
+      fake.kit,
+      fake.canvas,
+      [0, 0],
+      [10, 5],
+      { scale: 2, offsetX: 10, offsetY: 5 },
+      "#0a84ff",
+      1,
+    );
+    assert.deepEqual(
+      fake.calls.filter((call) => /^(line|oval) /.test(call)),
+      [
+        "line 10 5 30 15 stroke:#0a84ff:1",
+        "oval [7,2,6,6] fill:#0a84ff:0",
+        "oval [27,12,6,6] fill:#0a84ff:0",
       ],
     );
     assert.equal(fake.deleted(), 2);
@@ -840,7 +876,7 @@ describe("the page", () => {
     assert.equal(toolForKey(key("r", { inField: true })), null);
     assert.deepEqual(
       TOOLS.map((tool) => tool.key),
-      ["v", "p", "r", "e", "t", "h"],
+      ["v", "p", "r", "e", "t", "m", "h"],
     );
     assert.deepEqual(
       PANELS.map((panel) => panel.id),

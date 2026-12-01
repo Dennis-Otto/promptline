@@ -61,6 +61,8 @@ interface Common {
   readonly process: Process | null;
   /** The group that the object belongs to, which the canvas selects as one. */
   readonly group?: Id | null;
+  /** Whether the canvas leaves the object alone: no click selects or moves it. */
+  readonly locked?: boolean;
   /** The formulas of its fields, by the key of the field, without their =. */
   readonly formulas?: Readonly<Record<string, string>>;
 }
@@ -330,6 +332,9 @@ export function checkObject(object: DrawObject): void {
     throw new DocumentError(`The formulas of ${what} are text.`);
   }
   checkProcess(object.process, what, { optional: true });
+  if (object.locked !== undefined && typeof object.locked !== "boolean") {
+    throw new DocumentError(`Whether ${what} is locked is true or false.`);
+  }
   switch (object.kind) {
     case "rect":
       checkLength(object.width, `The width of ${what}`, { positive: true });

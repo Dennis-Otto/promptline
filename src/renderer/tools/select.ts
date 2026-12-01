@@ -147,7 +147,11 @@ export function objectAt(
     }
     for (const id of [...layer.objects].reverse()) {
       const object = document.objects[id];
-      if (object && hits(object, point, tolerance, pathBounds)) {
+      if (
+        object &&
+        !object.locked &&
+        hits(object, point, tolerance, pathBounds)
+      ) {
         return id;
       }
     }
@@ -206,6 +210,8 @@ export function moveEdit(
 ): Edit | null {
   const round = exact ? exactly : snap;
   const [x, y] = [round(dx), round(dy)];
+  // A locked object stays where it is.
+  ids = ids.filter((id) => !document.objects[id]?.locked);
   if (ids.length === 0 || (x === 0 && y === 0)) {
     return null;
   }

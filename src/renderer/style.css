@@ -1708,3 +1708,20 @@ body.resizing-sidebar {
   cursor: ew-resize;
   user-select: none;
 }
+
+/* The lock of an object: shown when it is locked, and on hover to lock it. */
+#layers .node .lock {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  visibility: hidden;
+}
+
+#layers .node:hover .lock,
+#layers .node .lock[aria-pressed="true"] {
+  visibility: visible;
+}
