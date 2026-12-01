@@ -739,6 +739,15 @@ describe("the chat of the app", () => {
       "chat-event",
       { type: "changes", count: 1 },
     ]);
+    // A look before the turn shows the layer as it was, and takes nothing back.
+    const engrave = (document: unknown) =>
+      (document as { layers: { id: string; visible: boolean }[] }).layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible;
+    const before = fake.handlers.get("turn-before");
+    assert.equal(engrave(before?.(...([{}, 1] as never[]))), true);
+    assert.equal(engrave(before?.(...([{}, "all"] as never[]))), false);
+    assert.equal(engrave(fake.served[0]?.history.document), false);
     const undo = fake.handlers.get("undo-turn");
     assert.equal(undo?.(...([{}, "all"] as never[])), 0);
     assert.equal(undo?.(...([{}, 1] as never[])), 1);

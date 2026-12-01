@@ -53,6 +53,8 @@ export interface AppApi {
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
   ): Promise<void>;
+  /** The drawing before the steps of the turn of the agent, which nothing takes back. */
+  turnBefore(count: number): Promise<Document>;
   /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
   undoTurn(count: number): Promise<number>;
   /** Ends the turn of the agent that runs. */
@@ -263,7 +265,7 @@ export function chatEventHtml(
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
     case "changes":
       // The steps of the turn, which the user keeps or takes back at once.
-      return `<li class="turn-row" data-count="${event.count}"><span>${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><button type="button" class="keep">${escapeHtml(text("chat.keep"))}</button><button type="button" class="discard">${escapeHtml(text("chat.discard"))}</button></li>`;
+      return `<li class="turn-row" data-count="${event.count}"><span>${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><button type="button" class="before" title="${escapeHtml(text("chat.beforeHint"))}">${escapeHtml(text("chat.before"))}</button><button type="button" class="keep">${escapeHtml(text("chat.keep"))}</button><button type="button" class="discard">${escapeHtml(text("chat.discard"))}</button></li>`;
     case "done":
       return event.ok
         ? null

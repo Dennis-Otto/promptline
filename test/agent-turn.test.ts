@@ -40,10 +40,29 @@ describe("the steps of a turn of the agent", () => {
     assert.equal(history.undoAgent(1, "Claude Code"), 0);
   });
 
+  it("leave a look at the drawing before them, which takes nothing back", () => {
+    const history = new History(welcomeDocument());
+    const start = history.document;
+    history.commit(hide({ kind: "user" }));
+    const mine = history.document;
+    history.commit(show(claude));
+    const shown = history.document;
+    history.commit(hide(claude));
+    const now = history.document;
+    assert.deepEqual(history.beforeAgent(1, "Claude Code"), shown);
+    assert.deepEqual(history.beforeAgent(5, "Claude Code"), mine);
+    assert.notDeepEqual(mine, start);
+    // Nothing went back.
+    assert.equal(history.document, now);
+    assert.equal(history.steps.length, 3);
+    history.commit(show({ kind: "agent", client: "Codex" }));
+    assert.equal(history.beforeAgent(2, "Claude Code"), history.document);
+  });
+
   it("show after the turn with a button that keeps them and one that takes them back", () => {
     assert.equal(
       chatEventHtml({ type: "changes", count: 3 }, textOf("de")),
-      '<li class="turn-row" data-count="3"><span>Schritte des Agenten: 3</span><button type="button" class="keep">Behalten</button><button type="button" class="discard">Verwerfen</button></li>',
+      '<li class="turn-row" data-count="3"><span>Schritte des Agenten: 3</span><button type="button" class="before" title="Gedrückt halten, um die Zeichnung vor dem Zug zu sehen">Vorher</button><button type="button" class="keep">Behalten</button><button type="button" class="discard">Verwerfen</button></li>',
     );
   });
 });

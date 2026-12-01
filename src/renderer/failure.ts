@@ -26,7 +26,7 @@ export function showFailure(
   }
   root.body.dataset.failure = message;
   const notice = root.createElement("p");
-  notice.className = "failure";
+  notice.className = "start-failure";
   notice.setAttribute("role", "alert");
   notice.textContent = textOf(locale)("failure.canvas", { reason: message });
   root.body.append(notice);

@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld("app", {
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
+    // The drawing before the steps of the turn of the agent, for a look at it.
+    turnBefore: (count: number): Promise<unknown> =>
+        ipcRenderer.invoke("turn-before", count),
     // Takes back the steps of the turn of the agent, as many as it made.
     undoTurn: (count: number): Promise<unknown> =>
         ipcRenderer.invoke("undo-turn", count),

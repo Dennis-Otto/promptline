@@ -72,7 +72,7 @@ body {
 }
 
 /* A failure as the page starts, above the canvas that couldn't start. */
-.failure {
+.start-failure {
   position: fixed;
   top: 50%;
   left: 50%;
@@ -2308,6 +2308,7 @@ body.resizing-sidebar {
   list-style: none;
 }
 
+.turn-row .before,
 .turn-row .keep,
 .turn-row .discard {
   padding: 3px 9px;
@@ -2322,4 +2323,13 @@ body.resizing-sidebar {
 
 .turn-row .discard {
   color: var(--accent);
+}
+
+.turn-row .before {
+  color: var(--text-secondary);
+}
+
+.turn-row .before[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
 }
