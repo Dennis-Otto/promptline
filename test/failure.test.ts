@@ -30,7 +30,7 @@ describe("a failure as the page starts", () => {
     showFailure(root, new Error("A second one."));
     assert.equal(root.body.dataset.failure, "No WebGL.");
     assert.equal(appended.length, 1);
-    assert.equal(appended[0]?.className, "failure");
+    assert.equal(appended[0]?.className, "start-failure");
     assert.equal(appended[0]?.role, "alert");
     assert.equal(
       appended[0]?.textContent,
