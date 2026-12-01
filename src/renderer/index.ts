@@ -1329,7 +1329,8 @@ async function run(command: MenuCommand) {
       openBoxSheet();
       return;
     case "polygon":
-    case "star": {
+    case "star":
+    case "hinge": {
       const edit = generatedEdit(current, command, pointer ?? [50, 50]);
       const added = edit?.operations[0];
       if (added?.type === "add-object") {

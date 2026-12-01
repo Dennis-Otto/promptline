@@ -1079,6 +1079,46 @@ async function steps(page, app) {
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
+  // Its Living Hinge puts the slits of a hinge where the pointer is, as one object;
+  // undo takes it back.
+  const menusBefore = await app.evaluate(() => globalThis.recordedMenus.length);
+  await page.mouse.click(box.x + box.width / 2, box.y + 86, {
+    button: "right",
+  });
+  for (
+    let tries = 0;
+    tries < 50 &&
+    (await app.evaluate(() => globalThis.recordedMenus.length)) === menusBefore;
+    tries += 1
+  ) {
+    await page.waitForTimeout(100);
+  }
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Living Hinge")
+      .click(),
+  );
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    total,
+    { timeout: 5_000 },
+  );
   await page.mouse.click(box.x + box.width / 2, box.y + 86, {
     button: "right",
   });

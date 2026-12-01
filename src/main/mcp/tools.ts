@@ -279,7 +279,14 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id.",
     input: {
-      kind: z.enum(["rect", "ellipse", "path", "polygon", "star"]),
+      kind: z.enum(["rect", "ellipse", "path", "polygon", "star", "hinge"]),
+      slit: mm("How long a slit of a hinge is").positive().optional(),
+      bridge: mm("How much material stays between two slits of a hinge")
+        .positive()
+        .optional(),
+      spacing: mm("How far the columns of slits of a hinge lie apart")
+        .positive()
+        .optional(),
       sides: z
         .number()
         .int()
@@ -359,6 +366,22 @@ export const TOOLS: readonly Tool[] = [
           kind: "ellipse",
           radiusX: args.radiusX,
           radiusY: args.radiusY,
+        };
+      } else if (args.kind === "hinge") {
+        // A living hinge fills its area from x, y with columns of slits, to cut.
+        const generator = {
+          type: "hinge" as const,
+          width: args.width ?? 50,
+          height: args.height ?? 40,
+          slit: args.slit ?? 15,
+          bridge: args.bridge ?? 3,
+          spacing: args.spacing ?? 2,
+        };
+        object = {
+          ...common,
+          kind: "path",
+          d: generatorPath(generator),
+          generator,
         };
       } else if (args.kind === "polygon" || args.kind === "star") {
         // A parametric shape keeps the numbers it is drawn from, centred on x, y.
