@@ -2333,3 +2333,13 @@ body.resizing-sidebar {
   background: var(--accent);
   color: white;
 }
+
+/* What the one object follows, or the button that chooses a side of a path. */
+.follow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}

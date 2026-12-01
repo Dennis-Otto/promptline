@@ -184,6 +184,8 @@ export interface Inspection {
     readonly label: string;
     readonly value: string;
   }[];
+  /** What the one object follows, as the inspector says it, or null for none yet. */
+  readonly follow?: { readonly label: string | null };
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
     readonly from: number;
@@ -420,18 +422,40 @@ export function inspect(
         };
   // The constraints of one path, each to remove from the list.
   const only = ids.length === 1 ? document.objects[ids[0] as Id] : undefined;
+  // The side of a path that the one object follows, or the button to choose one.
+  const follows = only?.follows;
+  const followed = follows ? document.objects[follows.id] : undefined;
+  const following = only
+    ? {
+        ...aligned,
+        follow: {
+          label:
+            follows && followed
+              ? text("follow.label", {
+                  side: follows.side + 1,
+                  path: followed.name,
+                  share: formatNumber(
+                    locale,
+                    String(Math.round(follows.at * 100)),
+                  ),
+                })
+              : null,
+        },
+      }
+    : aligned;
   const kept = only?.kind === "path" ? (only.constraints ?? []) : [];
   const listed =
     kept.length > 0
       ? {
           ...aligned,
+          ...following,
           constraints: kept.map((each) => ({
             from: each.from,
             kind: each.kind,
             label: constraintLabel(each, locale),
           })),
         }
-      : aligned;
+      : following;
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
   if (!formulas) {
@@ -830,8 +854,19 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${constraintList(inspection, text)}${hint}${parameters}`
+    `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${followRow(inspection, text)}${constraintList(inspection, text)}${hint}${parameters}`
   );
+}
+
+/** What the one object follows, with the button that lets it go, or the button that chooses a side. */
+function followRow(inspection: Inspection, text: Text): string {
+  if (!inspection.follow) {
+    return "";
+  }
+  const { label } = inspection.follow;
+  return label
+    ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>`
+    : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button></div>`;
 }
 
 /** The list of the constraints of a path, each with the button that takes it off. */

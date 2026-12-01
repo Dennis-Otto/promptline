@@ -60,3 +60,53 @@ export function followOperations(document: Document): Operation[] {
     ];
   });
 }
+
+/**
+ * The side of a path nearest to a point on the artboard, and the share of its length
+ * where the point is nearest to it, from 0 to 1; null for a path without sides or
+ * whose transform can't be turned back.
+ */
+export function nearestSide(
+  path: DrawObject,
+  point: Point,
+): { side: number; at: number; distance: number } | null {
+  const parts = path.kind === "path" ? parsePath(path.d) : null;
+  const [a, b, c, d, e, f] = path.transform;
+  const det = a * d - b * c;
+  if (!parts || det === 0) {
+    return null;
+  }
+  // The point in the coordinates of the path.
+  const [x, y] = [point[0] - e, point[1] - f];
+  const local: Point = [(d * x - c * y) / det, (a * y - b * x) / det];
+  const points = pointsOf(parts);
+  let best: { side: number; at: number; distance: number } | null = null;
+  for (const [side, start] of points.entries()) {
+    const to = nextPoint(parts, side);
+    if (to === null) {
+      continue;
+    }
+    const end = points[to] as Point;
+    const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+    const length = dx * dx + dy * dy;
+    const at =
+      length === 0
+        ? 0
+        : Math.min(
+            1,
+            Math.max(
+              0,
+              ((local[0] - start[0]) * dx + (local[1] - start[1]) * dy) /
+                length,
+            ),
+          );
+    const distance = Math.hypot(
+      local[0] - (start[0] + dx * at),
+      local[1] - (start[1] + dy * at),
+    );
+    if (!best || distance < best.distance) {
+      best = { side, at: Math.round(at * 1000) / 1000, distance };
+    }
+  }
+  return best;
+}

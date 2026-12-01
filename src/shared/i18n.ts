@@ -351,6 +351,11 @@ const EN = {
   "constraints.freedomPlaced": "Degrees of freedom left: {count}",
   "constraints.determinedPlaced": "Fully determined",
   "constraints.list": "Constraints",
+  "follow.label": "Follows side {side} of {path} at {share} %",
+  "follow.pick": "Follow a side",
+  "follow.pickHint":
+    "Then click a side of a path, which the object keeps its centre on",
+  "follow.release": "Let go of the side",
   "constraints.remove": "Remove: {what}",
   "constraints.item.horizontal": "Side {side}: horizontal",
   "constraints.item.vertical": "Side {side}: vertical",
@@ -850,6 +855,11 @@ const DE: Record<MessageKey, string> = {
   "constraints.freedomPlaced": "Offene Freiheitsgrade: {count}",
   "constraints.determinedPlaced": "Vollständig bestimmt",
   "constraints.list": "Bedingungen",
+  "follow.label": "Folgt Seite {side} von {path} bei {share} %",
+  "follow.pick": "An eine Seite heften",
+  "follow.pickHint":
+    "Dann auf eine Seite eines Pfads klicken, auf der das Objekt seine Mitte hält",
+  "follow.release": "Von der Seite lösen",
   "constraints.remove": "Entfernen: {what}",
   "constraints.item.horizontal": "Seite {side}: waagerecht",
   "constraints.item.vertical": "Seite {side}: senkrecht",

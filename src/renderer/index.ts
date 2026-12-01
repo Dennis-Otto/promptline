@@ -66,6 +66,7 @@ import {
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
+import { nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
@@ -2531,6 +2532,50 @@ document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
   void window.app.contextMenu(layerMenu(index > 0, locale));
 });
 
+// The object that waits for the click on a side of a path to follow, after its button.
+let followPicking: string | null = null;
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(followPicking && view && current && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const follower = followPicking;
+    const point = pointIn(event, view);
+    const hit = objectAt(
+      current,
+      point,
+      (6 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    const path = hit && hit !== follower ? current.objects[hit] : undefined;
+    const side = path ? nearestSide(path, point) : null;
+    if (!(path && side)) {
+      return;
+    }
+    followPicking = null;
+    void commit({
+      label: "Keep an object on a side",
+      operations: [
+        {
+          type: "update-object",
+          id: follower,
+          patch: { follows: { id: path.id, side: side.side, at: side.at } },
+        },
+      ],
+    });
+  },
+  true,
+);
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && followPicking) {
+    followPicking = null;
+    repaint();
+  }
+});
+
 // A right click selects what is under the pointer, as a left click does, unless it is
 // selected already, and opens the menu of the selection, or of the canvas.
 canvas.addEventListener("contextmenu", (event) => {
@@ -2814,6 +2859,18 @@ inspector.addEventListener("click", (event) => {
       void commit(made);
     } else if (what === "crop") {
       setCropping(stillThere(current, selection)[0] ?? null);
+    } else if (what === "follow:pick") {
+      // The next click on a side of a path takes it; Escape gives it up.
+      followPicking = stillThere(current, selection)[0] ?? null;
+      act.setAttribute("aria-pressed", "true");
+    } else if (what === "follow:release") {
+      const id = stillThere(current, selection)[0] as string;
+      void commit({
+        label: "Let an object go of its side",
+        operations: [
+          { type: "update-object", id, patch: { follows: undefined } },
+        ],
+      });
     } else if (what.startsWith("unconstrain:")) {
       // A constraint of the list of the selected path, taken off.
       const [, from, kind] = what.split(":");

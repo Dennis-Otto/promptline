@@ -550,6 +550,39 @@ async function steps(page, app) {
   });
   await page.click('[data-panel="layers"]');
 
+  // An object follows a side of a path: the inspector says which, and lets it go.
+  await page.evaluate(() =>
+    window.app.edit("Follow", [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { follows: { id: "star", side: 0, at: 0.5 } },
+      },
+    ]),
+  );
+  await page.click('#layers .node[data-object="circle"] .name');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector(".follow-row span")
+        ?.textContent?.startsWith("Follows side 1 of Star"),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.$eval('[data-act="follow:release"]', (button) => button.click());
+  await page.waitForSelector('[data-act="follow:pick"]', { timeout: 5_000 });
+  // Choosing a side waits for a click on one, which Escape gives up.
+  await page.$eval('[data-act="follow:pick"]', (button) => button.click());
+  await page.waitForSelector('[data-act="follow:pick"][aria-pressed="true"]', {
+    timeout: 5_000,
+  });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.click('[data-panel="layers"]');
+
   // Shift+2 zooms to the selection, here the star alone, and Shift+1 back to the
   // artboard, as the steps below expect it.
   await page.keyboard.press("Shift+Digit1");
