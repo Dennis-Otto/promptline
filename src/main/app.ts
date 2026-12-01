@@ -494,6 +494,10 @@ export function startApp(
     const clients = mcpClients(environment);
     const chatToken = randomUUID();
     clients.set(chatToken, "Claude Code");
+    // The fonts of the system, read at the first ask, for the page and for the chat.
+    const fonts = fontLibrary(() =>
+      fontFolders(platform, environment, homedir()),
+    );
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -503,6 +507,7 @@ export function startApp(
         ipcMain,
         () => BrowserWindow.getAllWindows()[0] ?? null,
       ),
+      fonts,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
@@ -648,9 +653,6 @@ export function startApp(
       writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
     );
     // The fonts of the system, and a font file that the user loads.
-    const fonts = fontLibrary(() =>
-      fontFolders(platform, environment, homedir()),
-    );
     ipcMain.handle("fonts", () => fonts.families());
     ipcMain.handle("font-bytes", (_event, family: unknown) =>
       fonts.bytes(family),

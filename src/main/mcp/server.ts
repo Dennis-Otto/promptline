@@ -14,7 +14,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { History } from "../../shared/document/history.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
 import type { AskGeometry } from "../geometry.ts";
-import { TOOLS, type Workspace } from "./tools.ts";
+import { type FontSource, TOOLS, type Workspace } from "./tools.ts";
 
 export const PATH = "/mcp";
 
@@ -26,6 +26,8 @@ export interface McpOptions {
   readonly changed: (document: Document) => void;
   /** The geometry of the window, for the tools that combine shapes or draw contours. */
   readonly geometry?: AskGeometry | undefined;
+  /** The fonts of this computer, for texts in another font than Inter. */
+  readonly fonts?: FontSource | undefined;
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -119,6 +121,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       client,
       changed: options.changed,
       geometry: options.geometry,
+      fonts: options.fonts,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,
