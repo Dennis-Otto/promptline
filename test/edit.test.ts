@@ -83,6 +83,38 @@ describe("duplicate, copy and paste", () => {
     const closed = lock(locked, "engrave");
     assert.equal(pasteEdit(closed, copied), null);
   });
+
+  it("copy a whole group as a group of its own, and some of one or a gone one loose", () => {
+    const grouped = applyAll(welcome, [
+      { type: "add-group", group: { id: "pair", name: "Pair 1" } },
+      { type: "update-object", id: "frame", patch: { group: "pair" } },
+      { type: "update-object", id: "circle", patch: { group: "pair" } },
+    ]).document;
+    const whole = duplicateEdit(grouped, ["frame", "circle"]);
+    const doubled = after(whole?.edit, grouped);
+    const [one, two] = (whole?.ids ?? []).map((id) => doubled.objects[id]);
+    assert.equal(one?.group, "group-1");
+    assert.equal(two?.group, "group-1");
+    assert.equal(doubled.groups?.["group-1"]?.name, "Pair 2");
+    assert.equal(doubled.objects.frame?.group, "pair");
+    // One of the pair alone comes loose.
+    const some = duplicateEdit(grouped, ["frame"]);
+    const loose = after(some?.edit, grouped).objects[some?.ids[0] as string];
+    assert.equal(loose?.group, undefined);
+    // A group that is gone by the time of the paste leaves the copies loose.
+    const copied = copyOf(grouped, ["frame", "circle"]);
+    const ungrouped = applyAll(grouped, [
+      { type: "update-object", id: "frame", patch: { group: null } },
+      { type: "update-object", id: "circle", patch: { group: null } },
+      { type: "remove-group", id: "pair" },
+    ]).document;
+    const pasted = pasteEdit(ungrouped, copied);
+    const back = after(pasted?.edit, ungrouped);
+    assert.deepEqual(
+      pasted?.ids.map((id) => back.objects[id]?.group),
+      [undefined, undefined],
+    );
+  });
 });
 
 describe("the order of the objects", () => {
