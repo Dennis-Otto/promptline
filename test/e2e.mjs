@@ -737,6 +737,14 @@ async function steps(page, app) {
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "297 × 210 mm",
   );
+  // The working area of the xTool X1.
+  await page.click('#panel-inspector [data-act="preset:X1"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "615 × 320 mm",
+  );
+  await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
