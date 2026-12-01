@@ -3,7 +3,12 @@
  * its box, and letting go adds it to the top layer that isn't locked, as one step of
  * the history. As plain functions, so that the tests run them without a canvas.
  */
-import { generatorPath } from "../../shared/document/generator.ts";
+import {
+  type Generator,
+  generatorPath,
+  PART_DEFAULTS,
+  type Part,
+} from "../../shared/document/generator.ts";
 import {
   DEFAULT_STYLE,
   type Document,
@@ -137,14 +142,22 @@ export function shapeOfTool(tool: string | undefined): ShapeKind | null {
   return tool === "rectangle" ? "rect" : tool === "ellipse" ? "ellipse" : null;
 }
 
+/** What the name of the step says of each shape that is not its own word. */
+const DRAWN: Partial<Record<Generator["type"], string>> = {
+  hinge: "living hinge",
+  comb: "kerf comb",
+  dovetail: "dovetail joint",
+  tslot: "T-slot",
+};
+
 /**
- * The step that puts a parametric polygon or star where the pointer is, on the top
+ * The step that puts a parametric shape or part where the pointer is, on the top
  * layer that isn't locked, which the inspector then changes; null without an open
- * layer.
+ * layer. A hinge and the parts of the workshop are cut, whatever their layer does.
  */
 export function generatedEdit(
   document: Document,
-  type: "polygon" | "star" | "hinge",
+  type: "polygon" | "star" | "hinge" | Part["type"],
   at: readonly [number, number],
 ): Edit | null {
   const layer = topOpenLayer(document);
@@ -152,22 +165,28 @@ export function generatedEdit(
     return null;
   }
   // A hinge for plywood of 3 mm: slits of 15 mm, bridges of 3 mm, 2 mm apart.
-  const generator =
-    type === "polygon"
-      ? ({ type, sides: 6, radius: 20 } as const)
-      : type === "star"
-        ? ({ type, points: 5, outer: 20, inner: 8 } as const)
-        : ({
-            type,
-            width: 50,
-            height: 40,
-            slit: 15,
-            bridge: 3,
-            spacing: 2,
-          } as const);
-  const id = newId(document, type === "hinge" ? "path" : type);
+  const generator: Generator =
+    type !== "polygon" && type !== "star" && type !== "hinge"
+      ? PART_DEFAULTS[type]
+      : type === "polygon"
+        ? ({ type, sides: 6, radius: 20 } as const)
+        : type === "star"
+          ? ({ type, points: 5, outer: 20, inner: 8 } as const)
+          : ({
+              type,
+              width: 50,
+              height: 40,
+              slit: 15,
+              bridge: 3,
+              spacing: 2,
+            } as const);
+  const cuts = type !== "polygon" && type !== "star";
+  const id = newId(
+    document,
+    type === "polygon" || type === "star" ? type : "path",
+  );
   return {
-    label: `Draw a ${type === "hinge" ? "living hinge" : type}`,
+    label: `Draw a ${DRAWN[type] ?? type}`,
     operations: [
       {
         type: "add-object",
@@ -178,12 +197,11 @@ export function generatedEdit(
           kind: "path",
           name: id,
           transform: [1, 0, 0, 1, at[0], at[1]],
-          // A hinge is cut, in the red of cutting, whatever its layer engraves.
-          style:
-            type === "hinge"
-              ? { fill: null, stroke: "#e03131", strokeWidth: 0.1 }
-              : DEFAULT_STYLE,
-          process: type === "hinge" ? "cut" : null,
+          // A hinge or a part is cut, in the red of cutting, whatever its layer engraves.
+          style: cuts
+            ? { fill: null, stroke: "#e03131", strokeWidth: 0.1 }
+            : DEFAULT_STYLE,
+          process: cuts ? "cut" : null,
           d: generatorPath(generator),
           generator,
         },

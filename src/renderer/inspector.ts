@@ -46,6 +46,7 @@ import {
   type Generator,
   generatorPath,
   generatorProblem,
+  type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
@@ -134,6 +135,29 @@ export type FieldKey =
   | "slit"
   | "bridge"
   | "spacing"
+  | "teeth"
+  | "module"
+  | "bore"
+  | "material"
+  | "slots"
+  | "slotStep"
+  | "slotDepth"
+  | "boardLength"
+  | "boardBreadth"
+  | "tails"
+  | "tailDepth"
+  | "tailAngle"
+  | "screw"
+  | "screwLength"
+  | "nut"
+  | "nutThickness"
+  | "nutAt"
+  | "tagLength"
+  | "tagBreadth"
+  | "tagCorner"
+  | "hole"
+  | "diameter"
+  | "scallops"
   | "boxWidth"
   | "depth"
   | "boxHeight"
@@ -365,6 +389,29 @@ const LABELS: Record<FieldKey, string> = {
   slit: "Slit",
   bridge: "Bridge",
   spacing: "Spacing",
+  teeth: "Teeth",
+  module: "Module",
+  bore: "Bore",
+  material: "Material",
+  slots: "Slots",
+  slotStep: "Step",
+  slotDepth: "Slot depth",
+  boardLength: "Board length",
+  boardBreadth: "Board width",
+  tails: "Tails",
+  tailDepth: "Tail depth",
+  tailAngle: "Tail angle",
+  screw: "Screw",
+  screwLength: "Screw length",
+  nut: "Nut",
+  nutThickness: "Nut thickness",
+  nutAt: "Nut at",
+  tagLength: "Length",
+  tagBreadth: "Width",
+  tagCorner: "Corners",
+  hole: "Hole",
+  diameter: "Diameter",
+  scallops: "Scallops",
   boxWidth: "Width",
   depth: "Depth",
   boxHeight: "Height",
@@ -374,6 +421,51 @@ const LABELS: Record<FieldKey, string> = {
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
+
+/** The fields of each part of the workshop, in the order the inspector shows them. */
+const PART_KEYS: Record<
+  Part["type"],
+  readonly (readonly [FieldKey, Field["kind"]])[]
+> = {
+  gear: [
+    ["teeth", "text"],
+    ["module", "mm"],
+    ["bore", "mm"],
+  ],
+  comb: [
+    ["material", "mm"],
+    ["slots", "text"],
+    ["slotStep", "mm"],
+    ["slotDepth", "mm"],
+  ],
+  dovetail: [
+    ["boardLength", "mm"],
+    ["boardBreadth", "mm"],
+    ["tails", "text"],
+    ["tailDepth", "mm"],
+    ["tailAngle", "deg"],
+  ],
+  tslot: [
+    ["screw", "mm"],
+    ["screwLength", "mm"],
+    ["nut", "mm"],
+    ["nutThickness", "mm"],
+    ["nutAt", "mm"],
+  ],
+  tag: [
+    ["tagLength", "mm"],
+    ["tagBreadth", "mm"],
+    ["tagCorner", "mm"],
+    ["hole", "mm"],
+  ],
+  coaster: [
+    ["diameter", "mm"],
+    ["scallops", "text"],
+  ],
+};
+const PART_FIELD_KEYS: ReadonlySet<string> = new Set(
+  Object.values(PART_KEYS).flatMap((keys) => keys.map(([key]) => key)),
+);
 
 /** A length as the inspector shows it: at most two decimals, without trailing zeros. */
 export function formatMm(value: number): string {
@@ -794,11 +886,28 @@ function inspectPlain(
             field("outer", mm(generator.outer), "mm", text),
             field("inner", mm(generator.inner), "mm", text),
           ]
-        : [
-            field("slit", mm(generator.slit), "mm", text),
-            field("bridge", mm(generator.bridge), "mm", text),
-            field("spacing", mm(generator.spacing), "mm", text),
-          ];
+        : generator.type === "hinge"
+          ? [
+              field("slit", mm(generator.slit), "mm", text),
+              field("bridge", mm(generator.bridge), "mm", text),
+              field("spacing", mm(generator.spacing), "mm", text),
+            ]
+          : PART_KEYS[generator.type].map(([key, kind]) =>
+              field(
+                key,
+                kind === "text"
+                  ? String(
+                      (generator as unknown as Record<string, number>)[key],
+                    )
+                  : mm(
+                      (generator as unknown as Record<string, number>)[
+                        key
+                      ] as number,
+                    ),
+                kind,
+                text,
+              ),
+            );
   // The tabs of a shape, which hold it in the material.
   const tabFields =
     object.kind === "rect" ||
@@ -1586,6 +1695,7 @@ export function fieldEdit(
   }
   // The numbers of a parametric shape, whose outline they draw again.
   if (
+    PART_FIELD_KEYS.has(key) ||
     key === "sides" ||
     key === "points" ||
     key === "radius" ||

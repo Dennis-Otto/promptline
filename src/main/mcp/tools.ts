@@ -34,7 +34,13 @@ import {
 } from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
-import { generatorPath } from "../../shared/document/generator.ts";
+import {
+  type Generator,
+  generatorPath,
+  generatorProblem,
+  PART_DEFAULTS,
+  PART_TYPES,
+} from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
@@ -995,6 +1001,74 @@ export const TOOLS: readonly Tool[] = [
       );
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
+    },
+  }),
+  tool({
+    name: "add_part",
+    title: "Add or change a part of the workshop",
+    description:
+      "Adds a parametric part to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. The parts and their numbers (lengths in mm), each with its default: gear (teeth 20, module 2, bore 5; involute teeth, centred at x, y), comb (material 3, slots 6, slotStep 0.05, slotDepth 8; a kerf test: each slot a step narrower than the material, the one that holds tight tells the kerf), dovetail (boardLength 80, boardBreadth 40, tails 3, tailDepth 6, tailAngle 10 degrees; two boards side by side, tails and sockets), tslot (screw 3, screwLength 12, nut 5.7, nutThickness 2.6, nutAt 5; the slot of a screw and its nut, open at the top at x, y, to subtract from the edge of a board), tag (tagLength 60, tagBreadth 25, tagCorner 4, hole 5), coaster (diameter 95, scallops 12, 0 for a plain circle; centred). Returns its id.",
+    input: {
+      type: z.enum(PART_TYPES),
+      numbers: z
+        .record(z.string(), z.number())
+        .optional()
+        .describe("The numbers that differ from the defaults, by name"),
+      id: z
+        .string()
+        .optional()
+        .describe("The id or name of a part whose numbers change"),
+      x: mm("Where it goes across").optional(),
+      y: mm("Where it goes down").optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { type, numbers, id, x, y, layer }) => {
+      const document = workspace.history.document;
+      const before = id ? document.objects[objectId(document, id)] : undefined;
+      const start =
+        before?.kind === "path" && before.generator?.type === type
+          ? before.generator
+          : PART_DEFAULTS[type];
+      const generator = { ...start, ...numbers, type } as Generator;
+      const problem = generatorProblem(generator);
+      if (problem) {
+        throw new DocumentError(`The ${type} is wrong: ${problem}.`);
+      }
+      if (before) {
+        step(workspace, `Change the ${type}`, [
+          {
+            type: "update-object",
+            id: before.id,
+            patch: { generator, d: generatorPath(generator) },
+          },
+        ]);
+        return { id: before.id };
+      }
+      const made = newId(document, "path");
+      const target = targetLayer(document, layer);
+      step(workspace, `Add a ${type}`, [
+        {
+          type: "add-object",
+          layer: target,
+          index: (
+            document.layers.find((each) => each.id === target) as {
+              objects: readonly string[];
+            }
+          ).objects.length,
+          object: {
+            id: made,
+            kind: "path",
+            name: made,
+            transform: [1, 0, 0, 1, x ?? 50, y ?? 50],
+            style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+            process: "cut",
+            d: generatorPath(generator),
+            generator,
+          },
+        },
+      ]);
+      return { id: made };
     },
   }),
   tool({

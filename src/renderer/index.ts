@@ -3174,7 +3174,13 @@ async function run(command: MenuCommand) {
     }
     case "polygon":
     case "star":
-    case "hinge": {
+    case "hinge":
+    case "gear":
+    case "comb":
+    case "dovetail":
+    case "tslot":
+    case "tag":
+    case "coaster": {
       const edit = generatedEdit(current, command, pointer ?? [50, 50]);
       const added = edit?.operations[0];
       if (added?.type === "add-object") {

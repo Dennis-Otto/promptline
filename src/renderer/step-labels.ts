@@ -17,6 +17,12 @@ const EXACT: Record<string, string> = {
   "Draw a polygon": "Vieleck zeichnen",
   "Draw a star": "Stern zeichnen",
   "Draw a living hinge": "Biegescharnier zeichnen",
+  "Draw a gear": "Zahnrad zeichnen",
+  "Draw a kerf comb": "Fugen-Testkamm zeichnen",
+  "Draw a dovetail joint": "Schwalbenschwanz-Verbindung zeichnen",
+  "Draw a T-slot": "T-Nut zeichnen",
+  "Draw a tag": "Anhänger zeichnen",
+  "Draw a coaster": "Untersetzer zeichnen",
   "Change the text": "Text ändern",
   "Change the size of the text": "Schriftgröße ändern",
   "Change the font of the text": "Schrift ändern",
@@ -62,6 +68,16 @@ const EXACT: Record<string, string> = {
   "Align bottom": "Unten ausrichten",
 };
 
+/** The parts of the workshop, as the chat adds or changes them. */
+const PARTS: Record<string, string> = {
+  gear: "Zahnrad",
+  comb: "Fugen-Testkamm",
+  dovetail: "Schwalbenschwanz-Verbindung",
+  tslot: "T-Nut",
+  tag: "Anhänger",
+  coaster: "Untersetzer",
+};
+
 /** The names of the fields that a step changes, as `Change the …` names them. */
 const FIELDS: Record<string, string> = {
   x: "X",
@@ -100,6 +116,27 @@ const FIELDS: Record<string, string> = {
   thickness: "Materialstärke",
   finger: "Zinken",
   kerf: "Fuge",
+  teeth: "Zähne",
+  module: "Modul",
+  bore: "Bohrung",
+  material: "Material",
+  slots: "Schlitze",
+  step: "Schritt",
+  "slot depth": "Schlitztiefe",
+  "board length": "Brettlänge",
+  "board width": "Brettbreite",
+  tails: "Zinken",
+  "tail depth": "Zinkentiefe",
+  "tail angle": "Zinkenwinkel",
+  screw: "Schraube",
+  "screw length": "Schraubenlänge",
+  nut: "Mutter",
+  "nut thickness": "Mutterdicke",
+  "nut at": "Mutter bei",
+  length: "Länge",
+  hole: "Loch",
+  diameter: "Durchmesser",
+  scallops: "Bögen",
   "artboard width": "Breite der Arbeitsfläche",
   "artboard height": "Höhe der Arbeitsfläche",
 };
@@ -124,6 +161,14 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
   [/^Order the cuts inside out$/, () => "Schnittreihenfolge optimieren"],
   [/^Add the dimensions (.+)$/, (a) => `Maße ${a} hinzufügen`],
+  [
+    /^Add a (gear|comb|dovetail|tslot|tag|coaster)$/,
+    (a) => `${PARTS[a]} hinzufügen`,
+  ],
+  [
+    /^Change the (gear|comb|dovetail|tslot|tag|coaster)$/,
+    (a) => `${PARTS[a]} ändern`,
+  ],
   [
     /^Set the laser of (.+) to (.+) % at (.+) mm\/s$/,
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,
