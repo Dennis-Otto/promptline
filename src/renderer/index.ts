@@ -168,6 +168,7 @@ import {
   zoomForKey,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
+import { offsetText, sizeText } from "./size-tag.ts";
 import {
   type BooleanOp,
   booleanEdit,
@@ -1210,6 +1211,23 @@ canvas.addEventListener("pointerdown", (event) => {
   }
   canvas.setPointerCapture(event.pointerId);
 });
+// The tag beside the pointer while a drag draws, scales or moves; hidden otherwise.
+const sizeTag = document.querySelector("#size-tag") as HTMLOutputElement;
+function showSizeTag(event: PointerEvent, words: string | null) {
+  sizeTag.hidden = words === null;
+  sizeTag.textContent = words ?? "";
+  sizeTag.style.left = `${event.clientX + 14}px`;
+  sizeTag.style.top = `${event.clientY + 18}px`;
+}
+/** The frame of the selection in a document, such as one that a drag shows. */
+function frameIn(shown: Document): Box | null {
+  return frameOf(
+    stillThere(shown, selection).flatMap((id) => {
+      const box = boundsOf(shown.objects[id] as DrawObject, measure);
+      return box ? [box] : [];
+    }),
+  );
+}
 canvas.addEventListener("pointermove", (event) => {
   if (view) {
     // The status bar and the rulers show where the pointer is, in mm.
@@ -1264,11 +1282,12 @@ canvas.addEventListener("pointermove", (event) => {
       { uniform: event.shiftKey, centred: event.altKey },
       transformPath,
     );
-    draw(
-      gesture.edit
-        ? applyAll(current, gesture.edit.operations).document
-        : current,
-    );
+    const scaled = gesture.edit
+      ? applyAll(current, gesture.edit.operations).document
+      : current;
+    const frame = frameIn(scaled);
+    showSizeTag(event, frame && sizeText(frame, locale));
+    draw(scaled);
     return;
   }
   if (gesture?.kind === "rotate" && view && current) {
@@ -1357,6 +1376,7 @@ canvas.addEventListener("pointermove", (event) => {
       guides = lined.guides;
     }
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
+    showSizeTag(event, gesture.edit && offsetText(dx, dy, locale));
     draw(
       gesture.edit
         ? applyAll(current, gesture.edit.operations).document
@@ -1377,6 +1397,7 @@ canvas.addEventListener("pointermove", (event) => {
       centred: event.altKey,
     });
   gesture.edit = kind && box ? shapeEdit(current, kind, box) : null;
+  showSizeTag(event, box ? sizeText(box, locale) : null);
   draw(
     gesture.edit
       ? applyAll(current, gesture.edit.operations).document
@@ -1387,6 +1408,7 @@ const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
   guides = [];
+  sizeTag.hidden = true;
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);

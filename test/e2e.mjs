@@ -401,7 +401,15 @@ async function steps(page, app) {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y + 30, { steps: 4 });
+  // While it draws, the tag beside the pointer shows its size.
+  const tag = await page.textContent("#size-tag");
+  expect(
+    /^\d+\.\d × \d+\.\d mm$/.test(tag) &&
+      !(await page.locator("#size-tag").isHidden()),
+    `The tag beside the pointer shows "${tag}" while a rectangle is drawn.`,
+  );
   await page.mouse.up();
+  await page.waitForSelector("#size-tag", { state: "hidden" });
   await page.waitForFunction(
     (n) => document.querySelector("#layers .layer .count")?.textContent === n,
     String(before + 1),
