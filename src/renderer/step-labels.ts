@@ -122,6 +122,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   ],
   [/^Set the material (.+)$/, (a) => `Material ${a} setzen`],
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
+  [/^Order the cuts inside out$/, () => "Schnittreihenfolge optimieren"],
   [
     /^Set the laser of (.+) to (.+) % at (.+) mm\/s$/,
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,

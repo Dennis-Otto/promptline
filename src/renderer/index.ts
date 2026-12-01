@@ -85,6 +85,7 @@ import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
+import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import {
   laserProblem,
@@ -3740,6 +3741,11 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
+    } else if (what === "cut-order") {
+      const edit = cutOrderEdit(current);
+      if (edit) {
+        void commit(edit);
+      }
     } else if (what === "series") {
       openSeriesSheet(placeholders(current, stillThere(current, selection)));
     } else if (what === "nest") {

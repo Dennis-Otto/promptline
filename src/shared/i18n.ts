@@ -178,6 +178,10 @@ const EN = {
   "layers.duplicate": "Duplicate Layer",
   "layers.mergeDown": "Merge Down",
   "inspector.lengths": "Length of the paths",
+  "inspector.time": "Time of the job",
+  "inspector.cutOrder": "Order the Cuts",
+  "inspector.cutOrderHint":
+    "Cuts the holes of a part before the part, and goes from each to the nearest next",
   "process.cut": "Cut",
   "process.score": "Score",
   "process.engrave-vector": "Engrave",
@@ -802,6 +806,10 @@ const DE: Record<MessageKey, string> = {
   "layers.duplicate": "Ebene duplizieren",
   "layers.mergeDown": "Mit der Ebene darunter zusammenführen",
   "inspector.lengths": "Länge der Wege",
+  "inspector.time": "Laufzeit",
+  "inspector.cutOrder": "Schnittreihenfolge optimieren",
+  "inspector.cutOrderHint":
+    "Schneidet die Löcher eines Teils vor dem Teil und fährt von jedem zum nächstgelegenen",
   "process.cut": "Schneiden",
   "process.score": "Ritzen",
   "process.engrave-vector": "Gravieren",

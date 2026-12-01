@@ -39,6 +39,7 @@ import {
   pictureSize,
   withinPicture,
 } from "../../shared/document/image.ts";
+import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
@@ -145,6 +146,20 @@ const solverOf = () => {
 };
 
 /** The document that the tools work on, and who calls them. */
+
+/** How long the laser runs a document, in whole seconds, as the tools say it. */
+function timeOf(document: Document) {
+  const time = jobTime(document);
+  return {
+    seconds: Math.round(time.seconds),
+    processes: time.processes.map(({ process, seconds }) => ({
+      process,
+      seconds: Math.round(seconds),
+    })),
+    travelMm: Math.round(time.travel),
+  };
+}
+
 export interface Workspace {
   readonly history: History;
   /** The name of the client of the agent, which the history keeps with each step. */
@@ -447,7 +462,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, which with its speed tells how long a job takes.",
+      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {},
     readOnly: true,
     run: (workspace) => ({
@@ -458,7 +473,26 @@ export const TOOLS: readonly Tool[] = [
           mm: Math.round(length * 10) / 10,
         }),
       ),
+      time: timeOf(workspace.history.document),
     }),
+  }),
+  tool({
+    name: "order_cuts",
+    title: "Order the cuts",
+    description:
+      "Puts the objects of each layer that cuts in the order the laser cuts best: the holes and inner parts of a part before the part, which would fall and move once cut free, and from each to the nearest next, which keeps the moves short. Returns whether the order changed, and the time of the job after it.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      const edit = cutOrderEdit(workspace.history.document);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return {
+        changed: edit !== null,
+        time: timeOf(workspace.history.document),
+      };
+    },
   }),
   tool({
     name: "set_guides",

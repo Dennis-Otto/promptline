@@ -47,6 +47,7 @@ import {
   generatorProblem,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { processLengths } from "../shared/document/length.ts";
 import type {
   Document,
@@ -236,6 +237,8 @@ export interface Inspection {
     readonly label: string;
     readonly value: string;
   }[];
+  /** Whether the layers that cut may be put in a better order: inside out, short moves. */
+  readonly cutOrder?: boolean;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -471,8 +474,22 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
+  // Of the whole document, how long the laser runs it, and whether its cuts may go in a better order.
+  const whole = ids.length === 0;
+  const seconds = whole ? jobTime(document).seconds : 0;
+  const rows =
+    seconds > 0
+      ? [
+          ...lengths,
+          { label: text("inspector.time"), value: `≈ ${spokenTime(seconds)}` },
+        ]
+      : lengths;
+  const ordered =
+    whole && cutOrderEdit(document)
+      ? { ...inspection, cutOrder: true }
+      : inspection;
   const listedLengths =
-    lengths.length > 0 ? { ...inspection, lengths } : inspection;
+    rows.length > 0 ? { ...ordered, lengths: rows } : ordered;
   // The objects that only help to draw, which no export takes.
   const counted =
     ids.length > 0
@@ -1078,7 +1095,11 @@ export function inspectorHtml(
           (each) =>
             `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,
         )
-        .join("")}</dl></div>`
+        .join("")}</dl>${
+        inspection.cutOrder
+          ? `<div class="actions"><button type="button" data-act="cut-order" title="${escapeHtml(text("inspector.cutOrderHint"))}">${escapeHtml(text("inspector.cutOrder"))}</button></div>`
+          : ""
+      }</div>`
     : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
