@@ -1,0 +1,392 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { describe, it } from "node:test";
+import {
+  FONT_FILE,
+  knownFont,
+  learnFont,
+  mainFont,
+  mainLayout,
+} from "../src/main/font.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import {
+  alongEdit,
+  alongOperations,
+  alongSlides,
+  curveOf,
+  shareAt,
+} from "../src/shared/document/along.ts";
+import { boxOf } from "../src/shared/document/check.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  type Along,
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+
+const font = mainFont();
+const base = { style: DEFAULT_STYLE, process: null };
+
+/** A ring of 40 mm round 100, 100, a line of 200 mm at y 300, and a text far off. */
+function board(
+  words = "HELLO",
+  layout: Record<string, unknown> = {},
+): Document {
+  return applyAll(createDocument(), [
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "ring",
+        kind: "ellipse",
+        name: "Ring",
+        transform: [1, 0, 0, 1, 100, 100],
+        radiusX: 40,
+        radiusY: 40,
+        ...base,
+      } as never,
+    },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 1,
+      object: {
+        id: "line",
+        kind: "path",
+        name: "Line",
+        transform: [1, 0, 0, 1, 0, 300],
+        d: "M0 0 L200 0",
+        ...base,
+      } as never,
+    },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 2,
+      object: {
+        id: "label",
+        kind: "text",
+        name: "Label",
+        transform: [1, 0, 0, 1, 400, 400],
+        text: words,
+        fontFamily: "Inter",
+        fontSize: 8,
+        d: "M0 0 L1 1",
+        ...layout,
+        ...base,
+      } as never,
+    },
+  ]).document;
+}
+
+/** The document without its ring, as after the ring was removed. */
+function withoutRing(document: Document): Document {
+  return applyAll(document, [{ type: "remove-object", id: "ring" }]).document;
+}
+
+const boxIn = (document: Document, id = "label") => {
+  const box = boxOf(document.objects[id] as DrawObject);
+  assert.ok(box);
+  return box;
+};
+
+/** The document with the text along a curve, as one step makes it. */
+function along(document: Document, how: Along): Document {
+  const made = alongEdit(document, "label", how, font);
+  assert.ok(typeof made !== "string", String(made));
+  return applyAll(document, made.operations).document;
+}
+
+describe("a text along a curve", () => {
+  it("stands on the top of a circle at three quarters of its way round, and on a line", () => {
+    const top = along(board(), { id: "ring", at: 0.75 });
+    const box = boxIn(top);
+    assert.ok(Math.abs(box.x + box.width / 2 - 100) < 2, JSON.stringify(box));
+    // Its letters stand outward, above the top of the ring at y 60.
+    assert.ok(box.y + box.height <= 64 && box.y < 56, JSON.stringify(box));
+    assert.deepEqual(top.objects.label?.transform, [1, 0, 0, 1, 0, 0]);
+    // On a line, above it; 5 mm higher with a distance; below it the other way round.
+    const line = boxIn(along(board(), { id: "line" }));
+    assert.ok(line.y + line.height <= 300.5 && line.y < 295);
+    const lifted = boxIn(along(board(), { id: "line", offset: 5 }));
+    assert.ok(
+      Math.abs(lifted.y + lifted.height - (line.y + line.height) + 5) < 0.01,
+    );
+    const flipped = boxIn(along(board(), { id: "line", flip: true }));
+    assert.ok(flipped.y >= 299.5 && flipped.y + flipped.height > 305);
+    // At the start of an open line it is held to the line; round a circle it goes on.
+    // Its middle at the start of an open line, the text goes on straight before it.
+    const start = boxIn(along(board(), { id: "line", at: 0 }));
+    assert.ok(start.x < -5 && start.width > 20, JSON.stringify(start));
+    const end = boxIn(along(board(), { id: "line", at: 1 }));
+    assert.ok(end.x + end.width > 205, JSON.stringify(end));
+    const round = boxIn(along(board(), { id: "ring", at: 0 }));
+    assert.ok(round.x > 130);
+  });
+
+  it("reads from the left along the bottom of a circle where flipped, at the same place", () => {
+    const bottom = boxIn(along(board(), { id: "ring", at: 0.25, flip: true }));
+    // On the bottom of the ring at y 140, its letters standing inward, above it.
+    assert.ok(
+      Math.abs(bottom.x + bottom.width / 2 - 100) < 2,
+      JSON.stringify(bottom),
+    );
+    assert.ok(
+      bottom.y > 125 && bottom.y + bottom.height < 144,
+      JSON.stringify(bottom),
+    );
+    // The share of the curve where it was clicked, for the middle of the text.
+    assert.equal(shareAt(board(), { id: "ring" }, [100, 55]), 0.75);
+    assert.equal(shareAt(board(), { id: "gone" }, [0, 0]), null);
+  });
+
+  it("lays further lines below the first, on their side", () => {
+    for (const align of ["left", "center", "right"]) {
+      const lines = boxIn(
+        along(board("AB\nC", { align, letterSpacing: 0.5, lineHeight: 1.5 }), {
+          id: "line",
+        }),
+      );
+      assert.ok(lines.y + lines.height > 301, align);
+    }
+    // Along the longest part of a path of several, past a point that makes no way.
+    const parts = applyAll(board(), [
+      {
+        type: "update-object",
+        id: "line",
+        patch: { d: "M0 0 L10 0 M0 50 L100 50 L100 50 L200 50 M0 90 L5 90" },
+      },
+    ]).document;
+    const longest = boxIn(along(parts, { id: "line" }));
+    assert.ok(
+      Math.abs(longest.y + longest.height - 350) < 1,
+      JSON.stringify(longest),
+    );
+  });
+
+  it("follows its curve in the same step, and a drag slides it along", () => {
+    const history = new History(board());
+    history.layout = mainLayout;
+    const made = alongEdit(
+      history.document,
+      "label",
+      { id: "ring", at: 0.75 },
+      font,
+    );
+    assert.ok(typeof made !== "string");
+    history.commit({ ...made, author: { kind: "user" } });
+    const before = boxIn(history.document);
+    history.commit({
+      label: "Bigger",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "ring",
+          patch: { radiusX: 60, radiusY: 60 },
+        },
+      ],
+    });
+    assert.ok(boxIn(history.document).y < before.y - 15);
+    assert.equal(history.steps.at(-1)?.operations.length, 2);
+    history.undo();
+    assert.deepEqual(boxIn(history.document), before);
+    // Dragged to the right of the ring, it slides there, and stands on it again.
+    history.commit({
+      label: "Drag",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "label",
+          patch: { transform: [1, 0, 0, 1, 45, 45] },
+        },
+      ],
+    });
+    const text = history.document.objects.label;
+    assert.ok(text?.kind === "text");
+    assert.ok((text.along?.at ?? 0) < 0.75 && (text.along?.at ?? 0) > 0.85 - 1);
+    assert.deepEqual(text.transform, [1, 0, 0, 1, 0, 0]);
+  });
+
+  it("asks for a text, another curve with a length, and a letter that draws", () => {
+    const document = board();
+    assert.match(
+      alongEdit(document, "ring", { id: "line" }, font) as string,
+      /one text/,
+    );
+    assert.match(
+      alongEdit(document, "label", { id: "label" }, font) as string,
+      /no other path/,
+    );
+    assert.match(
+      alongEdit(document, "label", { id: "gone" }, font) as string,
+      /no other path/,
+    );
+    const dot = applyAll(document, [
+      { type: "update-object", id: "line", patch: { d: "M5 5 L5 5" } },
+    ]).document;
+    assert.equal(curveOf(dot, { id: "line" }), null);
+    assert.match(
+      alongEdit(board("   "), "label", { id: "line" }, font) as string,
+      /no letter that draws/,
+    );
+    for (const [wrong, message] of [
+      [{ id: "label" }, /runs along is wrong/],
+      [{ id: "ring", at: 2 }, /share of its length from 0 to 1/],
+      [{ id: "ring", offset: 2000 }, /at most 1000 mm/],
+      [{ id: "ring", flip: "yes" }, /the other way round/],
+      [null, /runs along is wrong/],
+    ] as const) {
+      assert.throws(
+        () =>
+          applyAll(document, [
+            {
+              type: "update-object",
+              id: "label",
+              patch: { along: wrong } as never,
+            },
+          ]),
+        message,
+      );
+    }
+  });
+
+  it("changes nothing where it is placed, its curve is gone, or its font unknown", () => {
+    const placed = along(board(), { id: "ring" });
+    assert.deepEqual(
+      alongOperations(placed, () => font),
+      [],
+    );
+    assert.deepEqual(
+      alongOperations(placed, () => null),
+      [],
+    );
+    const gone = withoutRing(placed);
+    assert.deepEqual(
+      alongOperations(gone, () => font),
+      [],
+    );
+    // A move that says where it runs, one of a text along none, or to the same place.
+    const moved = (patch: Record<string, unknown>): Operation[] => [
+      { type: "update-object", id: "label", patch: patch as never },
+    ];
+    assert.deepEqual(
+      alongSlides(
+        placed,
+        moved({ transform: [1, 0, 0, 1, 0, 0], along: { id: "ring" } }),
+      ),
+      [],
+    );
+    assert.deepEqual(
+      alongSlides(board(), moved({ transform: [1, 0, 0, 1, 0, 0] })),
+      [],
+    );
+    assert.deepEqual(
+      alongSlides(gone, moved({ transform: [1, 0, 0, 1, 0, 0] })),
+      [],
+    );
+    assert.deepEqual(
+      alongSlides(placed, moved({ transform: [1, 0, 0, 1, 0, 0] })),
+      [],
+    );
+  });
+
+  it("knows Inter, the fonts of the document, and those of the computer it read", () => {
+    const document = board();
+    assert.equal(knownFont(document, "Inter"), mainFont());
+    assert.equal(knownFont(document, "Mine"), null);
+    const bytes = readFileSync(
+      createRequire(import.meta.url).resolve(FONT_FILE),
+    );
+    const kept = {
+      ...document,
+      fonts: {
+        Kept: {
+          family: "Kept",
+          src: `data:font/woff;base64,${bytes.toString("base64")}`,
+        },
+      },
+    } as Document;
+    assert.ok(knownFont(kept, "Kept"));
+    learnFont("Mine", null);
+    learnFont("Broken", new Uint8Array([1, 2, 3]));
+    assert.equal(knownFont(document, "Broken"), null);
+    learnFont("Mine", new Uint8Array(bytes));
+    assert.ok(knownFont(document, "Mine"));
+    // The layout of the main process puts a text in a font it knows onto its curve.
+    const moved = applyAll(along(board(), { id: "ring" }), [
+      {
+        type: "update-object",
+        id: "ring",
+        patch: { radiusX: 50, radiusY: 50 },
+      },
+    ]).document;
+    assert.equal(mainLayout(moved).length, 1);
+  });
+
+  it("is a tool of the chat, which also lets it go", async () => {
+    const space: Workspace = {
+      history: new History(board()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "text_along");
+    assert.ok(tool);
+    const run = async (args: Record<string, unknown>) =>
+      tool.run(space, args as never);
+    await run({ id: "Label", curve: "Ring", at: 0.25, offset: 2, flip: true });
+    assert.deepEqual(
+      space.history.document.objects.label?.kind === "text" &&
+        space.history.document.objects.label.along,
+      {
+        id: "ring",
+        at: 0.25,
+        offset: 2,
+        flip: true,
+      },
+    );
+    await run({ id: "label", curve: "line" });
+    const box = boxIn(space.history.document);
+    await run({ id: "label" });
+    const free = space.history.document.objects.label;
+    assert.ok(free?.kind === "text");
+    assert.equal(free.along, undefined);
+    assert.ok(Math.abs((free.transform[4] as number) - box.x) < 0.01);
+    await assert.rejects(run({ id: "ring", curve: "line" }), /That is no text/);
+    await assert.rejects(run({ id: "label", curve: "label" }), /no other path/);
+  });
+
+  it("says in the inspector which curve it runs along, where, and whether flipped", () => {
+    const document = along(board(), {
+      id: "ring",
+      at: 0.25,
+      offset: 1.5,
+      flip: true,
+    });
+    const html = inspectorHtml(
+      inspect(document, ["label"], () => null, "de"),
+      "de",
+    );
+    assert.match(
+      html,
+      /data-act="along:pick" aria-pressed="true"[^>]*>An Kurve<\/button><\/div><div class="follow-row"><span>Läuft an Ring entlang<\/span><button type="button" class="remove-constraint" data-act="along:release"/,
+    );
+    assert.match(html, /<input name="along-at" value="25"/);
+    assert.match(html, /<input name="along-offset" value="1,5"/);
+    assert.match(html, /data-act="along:flip" aria-pressed="true">Umdrehen/);
+    assert.match(html, /data-act="bend:none" aria-pressed="false"/);
+    // A curve that is gone is named by its id.
+    const gone = withoutRing(document);
+    assert.equal(
+      inspect(gone, ["label"], () => null).bend?.along?.label,
+      "Runs along ring",
+    );
+  });
+});

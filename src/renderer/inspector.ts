@@ -169,6 +169,13 @@ export interface Inspection {
     readonly direction: BendDirection;
     readonly degrees: number | null;
     readonly radius: string;
+    /** The curve that the text runs along instead, as its row and fields show it. */
+    readonly along?: {
+      readonly label: string;
+      readonly at: string;
+      readonly offset: string;
+      readonly flip: boolean;
+    };
   };
   readonly title: string;
   readonly detail: string;
@@ -444,6 +451,26 @@ export function inspect(
               locale,
               String(Math.round(Math.abs(alone.arc ?? 0) * 100) / 100),
             ),
+            ...(alone.along
+              ? {
+                  along: {
+                    label: text("along.label", {
+                      name:
+                        document.objects[alone.along.id]?.name ??
+                        alone.along.id,
+                    }),
+                    at: formatNumber(
+                      locale,
+                      String(Math.round((alone.along.at ?? 0.5) * 1000) / 10),
+                    ),
+                    offset: formatNumber(
+                      locale,
+                      String(Math.round((alone.along.offset ?? 0) * 100) / 100),
+                    ),
+                    flip: alone.along.flip === true,
+                  },
+                }
+              : {}),
           },
         }
       : counted;
@@ -944,11 +971,26 @@ function bendRow(inspection: Inspection, text: Text): string {
   if (!inspection.bend) {
     return "";
   }
-  const { direction, degrees, radius } = inspection.bend;
-  const kinds = BEND_DIRECTIONS.map(
-    (each) =>
-      `<button type="button" class="bend-option" data-act="bend:${each}" aria-pressed="${each === direction}">${escapeHtml(text(`bend.${each}`))}</button>`,
-  ).join("");
+  const { direction, degrees, radius, along } = inspection.bend;
+  const kinds =
+    BEND_DIRECTIONS.map(
+      (each) =>
+        `<button type="button" class="bend-option" data-act="bend:${each}" aria-pressed="${!along && each === direction}">${escapeHtml(text(`bend.${each}`))}</button>`,
+    ).join("") +
+    `<button type="button" class="bend-option" data-act="along:pick" aria-pressed="${Boolean(along)}" title="${escapeHtml(text("along.pickHint"))}">${escapeHtml(text("along.pick"))}</button>`;
+  if (along) {
+    return (
+      `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
+      `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
+      `<div class="follow-row"><span>${escapeHtml(along.label)}</span><button type="button" class="remove-constraint" data-act="along:release" aria-label="${escapeHtml(text("along.release"))}" title="${escapeHtml(text("along.release"))}">${iconSvg(X)}</button></div>` +
+      `<div class="along-fields">` +
+      `<label class="field field-mm"><span class="label">${escapeHtml(text("along.at"))}</span><input name="along-at" value="${escapeHtml(along.at)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">%</span></label>` +
+      `<label class="field field-mm"><span class="label">${escapeHtml(text("along.offset"))}</span><input name="along-offset" value="${escapeHtml(along.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      "</div>" +
+      `<button type="button" class="bend-option bend-half" data-act="along:flip" aria-pressed="${along.flip}">${escapeHtml(text("along.flip"))}</button>` +
+      "</div>"
+    );
+  }
   const angle =
     degrees === null
       ? ""

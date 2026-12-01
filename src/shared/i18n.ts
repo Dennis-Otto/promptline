@@ -282,6 +282,16 @@ const EN = {
   "bend.half": "Half circle",
   "bend.radius": "Radius",
   "refused.bend": "The radius of a bent text is a length above 0 mm.",
+  "along.pick": "Along a curve",
+  "along.pickHint":
+    "Then click a path, a rectangle or a circle, which the text runs along and follows",
+  "along.label": "Runs along {name}",
+  "along.release": "Let go of the curve",
+  "along.at": "Middle at",
+  "along.offset": "Above it",
+  "along.flip": "Flip",
+  "refused.along":
+    "The middle takes 0 to 100 %, the distance above the curve at most 1000 mm.",
   "textAlign.left": "Left",
   "textAlign.center": "Centre",
   "textAlign.right": "Right",
@@ -816,6 +826,16 @@ const DE: Record<MessageKey, string> = {
   "bend.half": "Halbkreis",
   "bend.radius": "Radius",
   "refused.bend": "Der Radius eines gebogenen Texts ist eine Länge über 0 mm.",
+  "along.pick": "An Kurve",
+  "along.pickHint":
+    "Dann auf einen Pfad, ein Rechteck oder einen Kreis klicken, an dem der Text entlangläuft und dem er folgt",
+  "along.label": "Läuft an {name} entlang",
+  "along.release": "Von der Kurve lösen",
+  "along.at": "Mitte bei",
+  "along.offset": "Abstand",
+  "along.flip": "Umdrehen",
+  "refused.along":
+    "Die Mitte nimmt 0 bis 100 %, der Abstand zur Kurve höchstens 1000 mm.",
   "textAlign.left": "Links",
   "textAlign.center": "Mitte",
   "textAlign.right": "Rechts",

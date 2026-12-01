@@ -877,6 +877,7 @@ describe("the fonts of the app", () => {
       fake.handlers.get(name)?.(...([{ sender: {} }, ...args] as never[]));
     assert.ok(Array.isArray(await call("fonts")));
     assert.equal(await call("font-bytes", "Nothing"), null);
+    assert.equal(await call("font-bytes", 5), null);
     const dialog = fake.electron.dialog as unknown as {
       showOpenDialog: (...args: unknown[]) => Promise<unknown>;
     };

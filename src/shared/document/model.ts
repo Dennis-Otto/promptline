@@ -195,6 +195,36 @@ export interface Text extends Common {
   readonly align?: TextAlign;
   /** The radius of the circle that the text runs along, as its layout says. */
   readonly arc?: number;
+  /** The curve that the text runs along instead, as the history keeps it on it. */
+  readonly along?: Along | undefined;
+}
+
+/**
+ * The relation of a text that runs along another path, rectangle or ellipse: its
+ * letters stand on it, its middle at a share of its length, and it follows it.
+ */
+export interface Along {
+  readonly id: Id;
+  /** Where the middle of the text is, from 0 at the start of the curve to 1 at its end; 0.5 unless given. */
+  readonly at?: number;
+  /** How far above the curve the letters stand, in mm; on it where none. */
+  readonly offset?: number;
+  /** Whether the text runs the other way round, as along the bottom of a circle. */
+  readonly flip?: boolean;
+}
+
+/** Why the curve of a text is wrong, or null for one that is right. */
+export function alongProblem(along: unknown, self: Id): string | null {
+  const raw = (along ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    raw.id !== self &&
+    (raw.at === undefined ||
+      (typeof raw.at === "number" && raw.at >= 0 && raw.at <= 1)) &&
+    (raw.offset === undefined ||
+      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000)) &&
+    (raw.flip === undefined || typeof raw.flip === "boolean")
+    ? null
+    : "it names another path, rectangle or ellipse, a share of its length from 0 to 1, a distance from it of at most 1000 mm, and whether it runs the other way round";
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
@@ -572,6 +602,14 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `The layout of ${what} is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.along !== undefined) {
+        const problem = alongProblem(object.along, object.id);
+        if (problem) {
+          throw new DocumentError(
+            `The curve that ${what} runs along is wrong: ${problem}.`,
           );
         }
       }

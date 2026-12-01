@@ -2380,10 +2380,12 @@ body.resizing-sidebar {
 
 #panel-inspector .bend-kind {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
 #panel-inspector .bend-option {
+  white-space: nowrap;
   height: 26px;
   padding: 0 10px;
   background: var(--fill);
@@ -2410,4 +2412,11 @@ body.resizing-sidebar {
 
 #panel-inspector .bend-half {
   justify-self: start;
+}
+
+/* Where a text runs along its curve, and how far above it. */
+.along-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }

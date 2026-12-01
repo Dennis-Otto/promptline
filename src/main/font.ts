@@ -2,10 +2,14 @@
  * The font that Promptline brings, Inter, for the outlines of the texts that the chat
  * writes: read once from its package, as the page reads its own copy.
  */
+
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import opentype from "opentype.js";
-import type { OutlineFont } from "../shared/document/text.ts";
+import { alongOperations } from "../shared/document/along.ts";
+import type { Document } from "../shared/document/model.ts";
+import type { Operation } from "../shared/document/operations.ts";
+import { FONT_FAMILY, type OutlineFont } from "../shared/document/text.ts";
 
 /** The file of the font in its package. */
 export const FONT_FILE = "@fontsource/inter/files/inter-latin-400-normal.woff";
@@ -23,4 +27,54 @@ export function mainFont(): OutlineFont {
     );
   }
   return font;
+}
+
+/** The fonts read once, by where their bytes came from. */
+const known = new Map<string, OutlineFont>();
+
+/** A font parsed from its bytes, once for each key. */
+export function parsedOnce(key: string, bytes: Uint8Array): OutlineFont {
+  let parsed = known.get(key);
+  if (!parsed) {
+    parsed = opentype.parse(new Uint8Array(bytes).buffer) as OutlineFont;
+    known.set(key, parsed);
+  }
+  return parsed;
+}
+
+/**
+ * The font of a family that the main process has at hand, at once: Inter, a font that
+ * the document keeps, or one of this computer that it has read before; null for one
+ * that it hasn't, which `learnFont` reads.
+ */
+export function knownFont(
+  document: Document,
+  family: string,
+): OutlineFont | null {
+  if (family === FONT_FAMILY) {
+    return mainFont();
+  }
+  const kept = document.fonts?.[family];
+  return kept
+    ? parsedOnce(
+        kept.src,
+        Buffer.from(kept.src.slice(kept.src.indexOf(",") + 1), "base64"),
+      )
+    : (known.get(`system:${family}`) ?? null);
+}
+
+/** Keeps a font of this computer that the main process read, for the texts along a curve. */
+export function learnFont(family: string, bytes: Uint8Array | null): void {
+  if (bytes) {
+    try {
+      parsedOnce(`system:${family}`, bytes);
+    } catch {
+      // A file that is no font draws no text; the window says so.
+    }
+  }
+}
+
+/** What each step brings for the texts along a curve, in the fonts that the main process knows. */
+export function mainLayout(document: Document): Operation[] {
+  return alongOperations(document, (family) => knownFont(document, family));
 }

@@ -88,7 +88,7 @@ export function layoutOf(text: {
 }
 
 /** The glyphs of each line of a text where they start, and the width of each line. */
-function laidLines(
+export function laidLines(
   font: OutlineFont,
   text: string,
   scale: number,

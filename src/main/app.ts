@@ -41,6 +41,7 @@ import {
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
+import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
@@ -352,6 +353,8 @@ export function startApp(
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
+  // Each step puts the texts along a curve onto it, in the fonts that the app knows.
+  history.layout = mainLayout;
   const {
     app,
     BrowserWindow,
@@ -809,9 +812,14 @@ export function startApp(
     );
     // The fonts of the system, and a font file that the user loads.
     ipcMain.handle("fonts", () => fonts.families());
-    ipcMain.handle("font-bytes", (_event, family: unknown) =>
-      fonts.bytes(family),
-    );
+    // The main process keeps each font it reads, for the texts along a curve.
+    ipcMain.handle("font-bytes", async (_event, family: unknown) => {
+      const bytes = await fonts.bytes(family);
+      if (typeof family === "string") {
+        learnFont(family, bytes);
+      }
+      return bytes;
+    });
     ipcMain.handle("load-font", async (event) => {
       const window = BrowserWindow.fromWebContents(event.sender);
       const options = {

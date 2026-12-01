@@ -45,6 +45,11 @@ import {
 } from "../shared/attachments.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
+import {
+  alongEdit,
+  shareAt,
+  straightLayout,
+} from "../shared/document/along.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
@@ -77,7 +82,12 @@ import type {
   DrawObject,
   RulerGuide,
 } from "../shared/document/model.ts";
-import { MAX_KERF, newId, topOpenLayer } from "../shared/document/model.ts";
+import {
+  type Along,
+  MAX_KERF,
+  newId,
+  topOpenLayer,
+} from "../shared/document/model.ts";
 import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
@@ -2202,6 +2212,32 @@ inspector.addEventListener("change", (event) => {
     engraveAs(id, raster);
     return;
   }
+  // Where along its curve a text runs, and how far above it.
+  if (input.name === "along-at" || input.name === "along-offset") {
+    const id = stillThere(current, selection)[0] as string;
+    const object = current.objects[id];
+    const typed = parseMm(input.value);
+    const along = object?.kind === "text" ? object.along : undefined;
+    const next =
+      along && typed !== null
+        ? input.name === "along-at"
+          ? typed >= 0 && typed <= 100
+            ? { ...along, at: Math.round(typed * 10) / 1000 }
+            : null
+          : Math.abs(typed) <= 1000
+            ? { ...along, offset: typed }
+            : null
+        : null;
+    const made = next ? alongTo(id, next) : null;
+    if (!made) {
+      input.setAttribute("aria-invalid", "true");
+      input.title = text("refused.along");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(made);
+    return;
+  }
   // The angle of a bent text, from its slider, as one step when it is let go.
   if (input.name === "bend-angle") {
     bending = false;
@@ -2686,6 +2722,43 @@ addEventListener("keydown", (event) => {
   }
 });
 
+// The text that waits for the click on a curve to run along.
+let alongPicking: string | null = null;
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(alongPicking && view && current && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const text = alongPicking;
+    const point = pointIn(event, view);
+    const hit = objectAt(
+      current,
+      point,
+      (6 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    // The middle of the text goes where the curve was clicked.
+    const at =
+      hit && hit !== text ? shareAt(current, { id: hit }, point) : null;
+    const made = hit && at !== null ? alongTo(text, { id: hit, at }) : null;
+    if (!made) {
+      return;
+    }
+    alongPicking = null;
+    void commit(made);
+  },
+  true,
+);
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && alongPicking) {
+    alongPicking = null;
+    repaint();
+  }
+});
+
 // The object that waits for the click on another object to keep its centre on.
 let centrePicking: string | null = null;
 canvas.addEventListener(
@@ -3030,10 +3103,29 @@ inspector.addEventListener("click", (event) => {
           { type: "update-object", id, patch: { centres: undefined } },
         ],
       });
-    } else if (what.startsWith("bend:")) {
-      // Straight, up or down; a text bent anew spans a half circle, one bent turns over.
+    } else if (what === "along:pick") {
+      // The next click on a path, a rectangle or a circle takes it; Escape gives it up.
+      alongPicking = stillThere(current, selection)[0] ?? null;
+      act.setAttribute("aria-pressed", "true");
+    } else if (what === "along:release") {
+      const id = stillThere(current, selection)[0] as string;
+      void commit(unbent(current, id));
+    } else if (what === "along:flip") {
       const id = stillThere(current, selection)[0] as string;
       const object = current.objects[id];
+      const along = object?.kind === "text" ? object.along : undefined;
+      if (along) {
+        void commit(alongTo(id, { ...along, flip: !along.flip }));
+      }
+    } else if (what.startsWith("bend:")) {
+      // Straight, up or down; a text bent anew spans a half circle, one bent turns over.
+      // A text along a curve goes back to a line of its own first.
+      const id = stillThere(current, selection)[0] as string;
+      const released = unbent(current, id);
+      const base = released
+        ? applyAll(current, released.operations).document
+        : current;
+      const object = base.objects[id];
       const width = object ? widthOf(object) : null;
       if (!(object?.kind === "text" && width)) {
         return;
@@ -3049,13 +3141,20 @@ inspector.addEventListener("click", (event) => {
               : how === "up"
                 ? Math.abs(object.arc ?? 0)
                 : -Math.abs(object.arc ?? 0);
-      const edit = textEdit(current, id, { arc }, outline, {
+      const edit = textEdit(base, id, { arc }, outline, {
         size: text("refused.size"),
         empty: text("refused.text"),
         layout: text("refused.lineHeight"),
       });
-      if (typeof edit !== "string") {
-        void commit(edit);
+      if (edit && typeof edit !== "string") {
+        void commit(
+          released
+            ? {
+                label: edit.label,
+                operations: [...released.operations, ...edit.operations],
+              }
+            : edit,
+        );
       }
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
@@ -4744,6 +4843,53 @@ async function fontFor(family: string): Promise<OutlineFont | null> {
     return null;
   }
 }
+/**
+ * The step that runs the text with an id along a curve as given, in the font that the
+ * page has read; null before it has, or where the curve won't do.
+ */
+function alongTo(id: string, along: Along) {
+  const object = current?.objects[id];
+  const font = object?.kind === "text" ? fonts.get(object.fontFamily) : null;
+  const made =
+    current && font ? alongEdit(current, id, along, font) : "no font yet";
+  return typeof made === "string" ? null : made;
+}
+
+/**
+ * The step that brings a text along a curve back to a line of its own, where its box
+ * is now; null for one that runs along none, or whose font the page hasn't read.
+ */
+function unbent(document: Document, id: string) {
+  const object = document.objects[id];
+  if (!(object?.kind === "text" && object.along)) {
+    return null;
+  }
+  const box = boundsOf(object, measure);
+  const d = outline(
+    object.text,
+    object.fontSize,
+    straightLayout(object),
+    object.fontFamily,
+  );
+  return d
+    ? {
+        label: "Let a text go of its curve",
+        operations: [
+          {
+            type: "update-object" as const,
+            id,
+            patch: {
+              along: undefined,
+              arc: undefined,
+              d,
+              transform: [1, 0, 0, 1, box?.x ?? 0, box?.y ?? 0] as const,
+            },
+          },
+        ],
+      }
+    : null;
+}
+
 /** The width of the widest line of a text, straight, in a font that the page has read. */
 function widthOf(object: DrawObject): number | null {
   const font = object.kind === "text" ? fonts.get(object.fontFamily) : null;
