@@ -1006,6 +1006,37 @@ async function steps(page, app) {
     total,
     { timeout: 5_000 },
   );
+  // The box keeps its numbers: selected, the inspector shows them, a new height draws
+  // the panels again, and the button Lid adds a sixth panel.
+  await page.click('[data-panel="inspector"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "Box with finger joints",
+    null,
+    { timeout: 5_000 },
+  );
+  const boxHeight = '#panel-inspector input[name="boxHeight"]';
+  await page.fill(boxHeight, "45");
+  await page.press(boxHeight, "Enter");
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "45",
+    boxHeight,
+    { timeout: 5_000 },
+  );
+  await page.click('#panel-inspector [data-act="box:lid"]');
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 6,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.mouse.click(box.x + box.width / 2, box.y + 86, {
     button: "right",

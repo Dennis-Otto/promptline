@@ -5,7 +5,7 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 import { z } from "zod";
-import { boxEdit } from "../../shared/document/box.ts";
+import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { checkDocument } from "../../shared/document/check.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
@@ -871,6 +871,53 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.label, made.operations);
       return { group: made.group, panels: made.panels };
+    },
+  }),
+  tool({
+    name: "update_box",
+    title: "Change a box with finger joints",
+    description:
+      "Changes the numbers of a box that add_finger_box made: those given, while the others stay. Its panels are drawn again from them in a row from where the first one is, a lid added or taken away. Returns the ids of the panels.",
+    input: {
+      group: z.string().describe("The id or the unique name of the group"),
+      width: mm("The width").optional(),
+      depth: mm("The depth").optional(),
+      height: mm("The height").optional(),
+      thickness: mm("The thickness of the material").positive().optional(),
+      finger: mm("About how wide a finger is").positive().optional(),
+      kerf: mm("The width of the cut of the laser").nonnegative().optional(),
+      lid: z.boolean().optional(),
+      outer: z.boolean().optional().describe("Whether the sizes are outside"),
+    },
+    readOnly: false,
+    run: (workspace, { group: wanted, ...changes }) => {
+      const document = workspace.history.document;
+      const groups = Object.values(document.groups ?? {});
+      const named = groups.filter((each) => each.name === wanted);
+      const group =
+        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+      if (!group?.box) {
+        throw new DocumentError(
+          `The document has no box ${wanted}; add_finger_box makes one.`,
+        );
+      }
+      const given = Object.fromEntries(
+        Object.entries(changes).filter(([, value]) => value !== undefined),
+      );
+      let made: ReturnType<typeof boxRebuild>;
+      try {
+        made = boxRebuild(document, group.id, { ...group.box, ...given });
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      const after = workspace.history.document;
+      return {
+        group: group.id,
+        panels: after.layers.flatMap((layer) =>
+          layer.objects.filter((id) => after.objects[id]?.group === group.id),
+        ),
+      };
     },
   }),
   tool({
