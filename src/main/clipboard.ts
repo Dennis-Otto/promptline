@@ -97,3 +97,18 @@ export async function writeClipboard(
   }
   return true;
 }
+
+/** The most characters of a text that the chat copies. */
+export const MAX_COPIED_TEXT = 1_000_000;
+
+/** Puts a text, such as a reply of the agent, onto the clipboard as plain text; false for anything else. */
+export async function copyText(
+  clipboard: ClipboardLike,
+  text: unknown,
+): Promise<boolean> {
+  if (typeof text !== "string" || text.length > MAX_COPIED_TEXT) {
+    return false;
+  }
+  await clipboard.writeText(text);
+  return true;
+}

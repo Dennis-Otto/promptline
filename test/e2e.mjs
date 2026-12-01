@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -396,6 +396,16 @@ async function steps(page, app) {
     kept === "Keep a side horizontal",
     `The constraint on a side made "${kept}".`,
   );
+  // Pin holds the selected point where it is, as one step.
+  await page.click('[data-act="constrain:pin"]');
+  await page.waitForSelector(
+    '[data-act="constrain:pin"][aria-pressed="true"]',
+    {
+      timeout: 10_000,
+    },
+  );
+  const pinnedStep = await page.evaluate(() => window.app.undo());
+  expect(pinnedStep === "Pin a point", `Pinning a point made "${pinnedStep}".`);
   await page.click('[data-panel="layers"]');
   await page.keyboard.press("Escape");
   await page.waitForFunction(

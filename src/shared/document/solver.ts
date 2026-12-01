@@ -104,10 +104,10 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
       return [solved.x, solved.y];
     });
   };
-  // The degrees of freedom that the constraints leave, the first point fixed, as the
-  // solver of FreeCAD counts them once it has solved; none where they contradict.
-  const freedom: NonNullable<Solver["freedom"]> = (points, sides) => {
-    load(points, sides, [0]);
+  // The degrees of freedom that the constraints leave, the points named fixed staying,
+  // as the solver of FreeCAD counts them once it has solved; none where they contradict.
+  const freedom: NonNullable<Solver["freedom"]> = (points, sides, fixed) => {
+    load(points, sides, fixed);
     const status = gcs.solve(Algorithm.DogLeg);
     const system = gcs.gcs as unknown as {
       dof(): number;

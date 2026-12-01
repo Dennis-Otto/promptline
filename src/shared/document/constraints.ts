@@ -6,7 +6,7 @@
  * solver of FreeCAD's sketches. A point is named by its place among all the points of
  * the path, part by part. Plain functions around the solver, which loads its WASM once.
  */
-import type { Document, DrawObject, Id } from "./model.ts";
+import type { Document, DrawObject, Id, Path } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
 
@@ -18,6 +18,7 @@ export const CONSTRAINT_KINDS = [
   "perpendicular",
   "equal",
   "angle",
+  "pin",
 ] as const;
 export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number];
 
@@ -45,6 +46,16 @@ export interface SideConstraint {
    * -180 and up to 180, its sign as the axes of the document turn.
    */
   readonly angle?: number;
+  /**
+   * For the kind pin, which holds the point `from` itself rather than a side: where the
+   * point stays, in the coordinates of the path.
+   */
+  readonly at?: readonly [number, number];
+}
+
+/** Whether a constraint pins its point rather than keeping a side. */
+export function pins(constraint: SideConstraint): boolean {
+  return constraint.kind === "pin";
 }
 
 /** Whether a kind keeps a side as another side is. */
@@ -79,11 +90,18 @@ export function constraintsProblem(constraints: unknown): string | null {
             raw.angle > -180 &&
             raw.angle <= 180
           )
-        : raw.angle !== undefined)
+        : raw.angle !== undefined) ||
+      (raw.kind === "pin"
+        ? !(
+            Array.isArray(raw.at) &&
+            raw.at.length === 2 &&
+            raw.at.every((value) => Number.isFinite(value))
+          )
+        : raw.at !== undefined)
     );
   });
   return wrong
-    ? "each is horizontal, vertical, length, parallel, perpendicular, equal or angle, from a point, a length above 0 mm for length, another point for the last four, an angle above -180 and up to 180 degrees for angle"
+    ? "each is horizontal, vertical, length, parallel, perpendicular, equal, angle or pin, from a point, a length above 0 mm for length, another point for parallel, perpendicular, equal and angle, an angle above -180 and up to 180 degrees for angle, and where its point stays, two numbers, for pin"
     : null;
 }
 
@@ -137,7 +155,7 @@ export function constraintsAfterInsert(
 ): SideConstraint[] {
   const moved = (point: number) => (point >= at ? point + 1 : point);
   return constraints.flatMap((each) =>
-    each.from === at - 1 || each.other === at - 1
+    !pins(each) && (each.from === at - 1 || each.other === at - 1)
       ? []
       : [
           {
@@ -162,7 +180,8 @@ export function constraintsAfterRemove(
     point === at || nextPoint(parts, point) === at;
   const moved = (point: number) => (point > at ? point - 1 : point);
   return constraints.flatMap((each) =>
-    gone(each.from) || (each.other !== undefined && gone(each.other))
+    (pins(each) ? each.from === at : gone(each.from)) ||
+    (each.other !== undefined && gone(each.other))
       ? []
       : [
           {
@@ -186,7 +205,9 @@ export function keptSides(
   constraints: readonly SideConstraint[],
 ): [Point, Point][] {
   const points = pointsOf(parts);
-  const starts = new Set(constraints.map((each) => each.from));
+  const starts = new Set(
+    constraints.filter((each) => !pins(each)).map((each) => each.from),
+  );
   return [...starts].flatMap((from): [Point, Point][] => {
     const to = nextPoint(parts, from);
     return to === null ? [] : [[points[from] as Point, points[to] as Point]];
@@ -230,12 +251,13 @@ export type Solver = ((
   fixed: readonly number[],
 ) => Point[] | null) & {
   /**
-   * The degrees of freedom that the constraints of the sides leave the points, the
-   * first one fixed; null where the constraints contradict each other.
+   * The degrees of freedom that the constraints of the sides leave the points, those
+   * named fixed staying; null where the constraints contradict each other.
    */
   readonly freedom?: (
     points: readonly Point[],
     sides: readonly SolverSide[],
+    fixed: readonly number[],
   ) => number | null;
 };
 
@@ -258,11 +280,68 @@ export function constrainedParts(
   solve: Solver,
 ): Draft[] | null {
   const sides = solverSides(parts, constraints);
+  const { points, held } = pinned(parts, constraints);
   if (sides.length === 0) {
-    return [...parts];
+    return held.length > 0 ? movedParts(parts, points) : [...parts];
   }
-  const solved = solve(pointsOf(parts), sides, fixed);
-  return solved ? movedParts(parts, solved) : null;
+  const solved = solve(points, sides, [...new Set([...fixed, ...held])]);
+  // A constraint between points that are both held, the solver leaves as it is.
+  return solved && sides.every((side) => holds(solved, side))
+    ? movedParts(parts, solved)
+    : null;
+}
+
+/** How near a constraint has to hold: a ten-thousandth of a mm, a millionth of a turn. */
+const NEAR = 1e-4;
+
+/** Whether the points keep a side as its constraint says. */
+export function holds(points: readonly Point[], side: SolverSide): boolean {
+  const vector = (from: number, to: number): Point => [
+    (points[to] as Point)[0] - (points[from] as Point)[0],
+    (points[to] as Point)[1] - (points[from] as Point)[1],
+  ];
+  const [x, y] = vector(side.from, side.to);
+  const [ox, oy] = side.with ? vector(side.with[0], side.with[1]) : [1, 0];
+  const [size, others] = [Math.hypot(x, y), Math.hypot(ox, oy)];
+  const sine = (x * oy - y * ox) / (size * others || 1);
+  const cosine = (x * ox + y * oy) / (size * others || 1);
+  switch (side.kind) {
+    case "horizontal":
+      return Math.abs(y) < NEAR;
+    case "vertical":
+      return Math.abs(x) < NEAR;
+    case "length":
+      return Math.abs(size - (side.length as number)) < NEAR;
+    case "parallel":
+      return Math.abs(sine) < NEAR;
+    case "perpendicular":
+      return Math.abs(cosine) < NEAR;
+    case "equal":
+      return Math.abs(size - others) < NEAR;
+    default: {
+      // An angle from the other side to this one, either way round the half turn.
+      const turn =
+        Math.atan2(-sine, cosine) - ((side.angle as number) * Math.PI) / 180;
+      return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < 1e-6;
+    }
+  }
+}
+
+/** The points of the parts with each pinned one where its pin holds it, and which those are. */
+export function pinned(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+): { points: Point[]; held: number[] } {
+  const points = pointsOf(parts);
+  const held = constraints.flatMap((each) =>
+    pins(each) && each.from < points.length ? [each.from] : [],
+  );
+  for (const each of constraints) {
+    if (pins(each) && each.from < points.length) {
+      points[each.from] = [...(each.at as readonly [number, number])];
+    }
+  }
+  return { points, held };
 }
 
 /** The constraints as sides for the solver, by the points of the parts; those past the end of a part left out. */
@@ -271,6 +350,9 @@ export function solverSides(
   constraints: readonly SideConstraint[],
 ): SolverSide[] {
   return constraints.flatMap((constraint): SolverSide[] => {
+    if (pins(constraint)) {
+      return [];
+    }
     const to = nextPoint(parts, constraint.from);
     if (to === null) {
       return [];
@@ -292,18 +374,65 @@ export function solverSides(
 }
 
 /**
- * The degrees of freedom that a path keeps beside its place, with its constraints: 0
- * where they determine it fully; null without points, or where the solver can't say.
+ * The degrees of freedom that a path keeps with its constraints, beside its place unless
+ * a pin holds it: 0 where they determine it fully; null without points, or where the
+ * solver can't say.
  */
 export function pathFreedom(
   parts: readonly Draft[],
   constraints: readonly SideConstraint[],
   solve: Solver,
 ): number | null {
-  const points = pointsOf(parts);
+  const { points, held } = pinned(parts, constraints);
   return points.length > 0 && solve.freedom
-    ? solve.freedom(points, solverSides(parts, constraints))
+    ? solve.freedom(
+        points,
+        solverSides(parts, constraints),
+        held.length > 0 ? held : [0],
+      )
     : null;
+}
+
+/**
+ * The step that pins a point of a path where it is, or where the pin says, in place of
+ * a pin of the same point; the other points move to keep every constraint.
+ */
+function pinEdit(
+  path: Path,
+  id: Id,
+  parts: readonly Draft[],
+  asked: SideConstraint,
+  solve: Solver,
+): { label: string; operations: Operation[] } | string {
+  const point = pointsOf(parts)[asked.from];
+  if (!point) {
+    return "The path has no such point to pin.";
+  }
+  const pin: SideConstraint = {
+    kind: "pin",
+    from: asked.from,
+    at: asked.at ?? [point[0], point[1]],
+  };
+  const constraints = [
+    ...(path.constraints ?? []).filter(
+      (other) => !(pins(other) && other.from === asked.from),
+    ),
+    pin,
+  ];
+  const solved = constrainedParts(parts, constraints, [], solve);
+  if (!solved) {
+    return "The constraints of the path contradict each other.";
+  }
+  return {
+    label: "Pin a point",
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: { d: toPathData(solved), constraints, generator: undefined },
+      },
+    ],
+  };
 }
 
 /**
@@ -322,11 +451,13 @@ export function constrainEdit(
   let constraint = asked;
   const path = document.objects[id];
   const parts = path?.kind === "path" ? parsePath(path.d) : null;
-  if (
-    path?.kind !== "path" ||
-    !parts ||
-    nextPoint(parts, constraint.from) === null
-  ) {
+  if (path?.kind !== "path" || !parts) {
+    return "That point starts no side of a path.";
+  }
+  if (pins(constraint)) {
+    return pinEdit(path, id, parts, constraint, solve);
+  }
+  if (nextPoint(parts, constraint.from) === null) {
     return "That point starts no side of a path.";
   }
   const otherTo =
@@ -362,7 +493,8 @@ export function constrainEdit(
   // of the same sort on the side, and of the same relation the other way round.
   const sizes = (kind: ConstraintKind) => SIZE_KINDS.includes(kind);
   const replaces = (other: SideConstraint) =>
-    (other.from === constraint.from &&
+    (!pins(other) &&
+      other.from === constraint.from &&
       sizes(other.kind) === sizes(constraint.kind)) ||
     (other.kind === constraint.kind &&
       other.from === constraint.other &&
@@ -403,10 +535,11 @@ export function constrainEdit(
         ? others || 1
         : own || 1;
   points[to] = [start[0] + along[0] * length, start[1] + along[1] * length];
+  // The point where the side starts stays, unless pins hold the path in its place.
   const solved = constrainedParts(
     movedParts(parts, points),
     constraints,
-    [constraint.from],
+    constraints.some(pins) ? [] : [constraint.from],
     solve,
   );
   if (!solved) {

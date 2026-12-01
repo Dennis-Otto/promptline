@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.send("alert-answer", id, response),
     // The clipboard of the system, which other drawing programs share.
     readClipboard: (): Promise<unknown> => ipcRenderer.invoke("read-clipboard"),
+    copyText: (text: string): Promise<unknown> =>
+        ipcRenderer.invoke("copy-text", text),
     writeClipboard: (svg: string): Promise<unknown> =>
         ipcRenderer.invoke("write-clipboard", svg),
     // The fonts of the system, and a font file that the user loads.

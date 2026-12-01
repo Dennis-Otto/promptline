@@ -1381,43 +1381,57 @@ export function pointHtml(
     problem?: string | null;
     /** The degrees of freedom that the path keeps beside its place, where the solver knows them. */
     freedom?: number | null;
+    /** Whether a pin holds the path in its place, so that the freedom counts the place too. */
+    placed?: boolean;
+    /** Whether the point starts a side, which an end of an open part doesn't. */
+    hasSide?: boolean;
   } | null = null,
 ): string {
   const text = textOf(locale);
   const mm = (value: number) => formatNumber(locale, formatMm(value));
-  // The side from the point to the next, which constraints keep.
+  // The point itself, which a pin holds, and the side from it to the next, which
+  // constraints keep; an end of an open part has no side.
   const sideHtml = side
-    ? `<div class="contour constraints"><span class="title">${escapeHtml(text("constraints.side"))}</span>` +
-      (["horizontal", "vertical"] as const)
-        .map(
-          (kind) =>
-            `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind)}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
-        )
-        .join("") +
-      `<label class="field field-mm"><span class="label">${escapeHtml(text("constraints.length"))}</span>` +
-      `<input name="constrain-length" value="${escapeHtml(side.length)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-      `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button>` +
-      // As another side: the button waits for the click on the point that starts it.
-      (["parallel", "perpendicular", "equal"] as const)
-        .map(
-          (kind) =>
-            `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind) || side.relating === kind}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
-        )
-        .join("") +
-      `<label class="field field-deg"><span class="label">${escapeHtml(text("constraints.angle"))}</span>` +
-      `<input name="constrain-angle" value="${escapeHtml(side.angle ?? "90")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>` +
-      `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keep"))}</button>` +
+    ? `<div class="contour constraints"><span class="title">${escapeHtml(text("constraints.point"))}</span>` +
+      `<button type="button" data-act="constrain:pin" aria-pressed="${side.kinds.includes("pin")}" title="${escapeHtml(text("constraints.pinHint"))}">${escapeHtml(text("constraints.pin"))}</button>` +
+      (side.hasSide === false
+        ? ""
+        : `<span class="title">${escapeHtml(text("constraints.side"))}</span>` +
+          (["horizontal", "vertical"] as const)
+            .map(
+              (kind) =>
+                `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind)}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
+            )
+            .join("") +
+          `<label class="field field-mm"><span class="label">${escapeHtml(text("constraints.length"))}</span>` +
+          `<input name="constrain-length" value="${escapeHtml(side.length)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+          `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button>` +
+          // As another side: the button waits for the click on the point that starts it.
+          (["parallel", "perpendicular", "equal"] as const)
+            .map(
+              (kind) =>
+                `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind) || side.relating === kind}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
+            )
+            .join("") +
+          `<label class="field field-deg"><span class="label">${escapeHtml(text("constraints.angle"))}</span>` +
+          `<input name="constrain-angle" value="${escapeHtml(side.angle ?? "90")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>` +
+          `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keep"))}</button>`) +
       (side.relating
         ? `<p class="hint" role="status">${escapeHtml(text("constraints.pick"))}</p>`
         : side.problem
           ? `<p class="hint" role="alert">${escapeHtml(side.problem)}</p>`
           : "") +
-      // How much of the path its constraints leave free, beside its place.
+      // How much of the path its constraints leave free, beside its place unless a pin
+      // holds it there.
       (typeof side.freedom === "number"
         ? `<p class="hint freedom" data-freedom="${side.freedom}">${escapeHtml(
-            side.freedom === 0
-              ? text("constraints.determined")
-              : text("constraints.freedom", { count: side.freedom }),
+            side.placed
+              ? side.freedom === 0
+                ? text("constraints.determinedPlaced")
+                : text("constraints.freedomPlaced", { count: side.freedom })
+              : side.freedom === 0
+                ? text("constraints.determined")
+                : text("constraints.freedom", { count: side.freedom }),
           )}</p>`
         : "") +
       "</div>"

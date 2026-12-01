@@ -896,6 +896,11 @@ describe("the project of the app", () => {
       ),
       true,
     );
+    // A reply of the chat goes as plain text.
+    assert.equal(
+      await fake.handlers.get("copy-text")?.(...([{}, "Done"] as never[])),
+      true,
+    );
   });
 
   it("tells the page its title, and runs the commands of the menu File", async () => {
