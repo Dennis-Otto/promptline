@@ -135,8 +135,9 @@ describe("raster engraving", () => {
     assert.deepEqual(picture.raster, { mode: "atkinson" });
     // Engraved again, it starts from the picture as it came.
     const again = rasterEdit(after, "photo", { mode: "grey" }, PIXEL);
+    assert.ok(again);
     assert.deepEqual(
-      (again?.operations[0] as unknown as { patch: { original: string } }).patch
+      (again.operations[0] as unknown as { patch: { original: string } }).patch
         .original,
       PIXEL,
     );
