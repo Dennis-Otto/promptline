@@ -4,7 +4,7 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
-import { Paperclip, X } from "lucide";
+import { Copy, Paperclip, X } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
@@ -101,6 +101,8 @@ export interface AppApi {
   readClipboard(): Promise<Pasted>;
   /** Puts the SVG of what Promptline copied onto the clipboard of the system. */
   writeClipboard(svg: string): Promise<boolean>;
+  /** Puts a text of the chat onto the clipboard as plain text. */
+  copyText(text: string): Promise<boolean>;
   /** The families of the fonts of the system, read once. */
   fonts(): Promise<{ family: string; style: string }[]>;
   /** The file of a family of the system as bytes, or null for one it hasn't. */
@@ -250,7 +252,8 @@ export function chatEventHtml(
 ): string | null {
   switch (event.type) {
     case "text":
-      return `<li class="message agent">${markdownHtml(event.text)}</li>`;
+      // With a button that copies what the agent wrote, as it wrote it.
+      return `<li class="message agent" data-text="${escapeHtml(event.text)}">${markdownHtml(event.text)}<button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button></li>`;
     case "tool":
       return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
     case "error":

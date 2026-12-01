@@ -2170,3 +2170,52 @@ body.resizing-sidebar {
 .layer .kerf-input[aria-invalid="true"] {
   outline: 1px solid #ff3b30;
 }
+
+/* The button that copies a reply of the agent, in its corner, shown on hover. */
+.message.agent {
+  position: relative;
+}
+
+.message .copy {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-secondary);
+  opacity: 0;
+}
+
+.message.agent:hover .copy,
+.message .copy:focus-visible {
+  opacity: 1;
+}
+
+.message .copy[data-copied="true"] {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.message .copy .lucide {
+  width: 13px;
+  height: 13px;
+}
+
+/* After a turn that failed or was stopped: the last message once more. */
+.retry-row {
+  list-style: none;
+}
+
+.retry-row .retry {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+}

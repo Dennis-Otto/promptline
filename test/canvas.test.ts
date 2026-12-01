@@ -965,6 +965,7 @@ describe("mount", () => {
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
+    copyText: async () => true,
     onChatReplaced: () => {},
   });
 
@@ -1178,9 +1179,10 @@ describe("the chat", () => {
       userMessageHtml("<b>Box</b>"),
       '<li class="message user">&lt;b&gt;Box&lt;/b&gt;</li>',
     );
-    assert.equal(
-      chatEventHtml({ type: "text", text: "Done & dusted" }),
-      '<li class="message agent"><p>Done &amp; dusted</p></li>',
+    // The reply keeps its own text for the button that copies it.
+    assert.match(
+      chatEventHtml({ type: "text", text: "Done & dusted" }) ?? "",
+      /^<li class="message agent" data-text="Done &amp; dusted"><p>Done &amp; dusted<\/p><button type="button" class="copy" title="Copy" aria-label="Copy"><svg class="lucide"[\s\S]*<\/button><\/li>$/,
     );
     assert.equal(
       chatEventHtml({ type: "tool", id: "t1", name: "add_shape", input: {} }),

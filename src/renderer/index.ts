@@ -1937,14 +1937,45 @@ function showChat(log: ChatLog) {
     showEntry(entry);
   }
 }
-window.app.onChatEvent(showEntry);
+window.app.onChatEvent((event) => {
+  showEntry(event);
+  // A turn that failed or was stopped may go again, with what went with it.
+  if (
+    lastMessage &&
+    (event.type === "error" || (event.type === "done" && !event.ok))
+  ) {
+    show(
+      `<li class="retry-row"><button type="button" class="retry">${escapeHtml(text("chat.retry"))}</button></li>`,
+    );
+  }
+});
+messages.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const copy = target.closest<HTMLElement>(".copy");
+  const message = copy?.closest<HTMLElement>("[data-text]");
+  if (copy && message) {
+    void window.app.copyText(message.dataset.text ?? "").then((copied) => {
+      copy.dataset.copied = String(copied);
+      setTimeout(() => delete copy.dataset.copied, 1500);
+    });
+    return;
+  }
+  if (target.closest(".retry") && lastMessage) {
+    for (const row of messages.querySelectorAll(".retry-row")) {
+      row.remove();
+    }
+    void send(lastMessage.prompt, lastMessage.items);
+  }
+});
 window.app.onChatReplaced(showChat);
 void window.app.chatLog().then(showChat);
 (composer.querySelector(".stop") as HTMLElement).addEventListener(
   "click",
   () => void window.app.stopChat(),
 );
-composer.addEventListener("submit", async (event) => {
+/** The last message, which a turn that failed sends again with what went with it. */
+let lastMessage: { prompt: string; items: Pending[] } | null = null;
+composer.addEventListener("submit", (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
   if (
@@ -1953,20 +1984,28 @@ composer.addEventListener("submit", async (event) => {
   ) {
     return;
   }
-  // The objects that are still there, by their names now.
-  const items = pending.filter(
+  const items = pending;
+  pending = [];
+  showPending();
+  input.value = "";
+  fitInput();
+  void send(prompt, items);
+});
+/** Sends a message with its files and the objects that are still there, by their names now. */
+async function send(prompt: string, waiting: readonly Pending[]) {
+  if (document.body.classList.contains("thinking")) {
+    return;
+  }
+  const items = waiting.filter(
     (item) => "file" in item || referenceOf(item.object.id),
   );
+  lastMessage = { prompt, items };
   const chips = items.map(chipOf);
   const references = items.flatMap((item, at) =>
     "object" in item
       ? [{ ...item.object, name: (chips[at] as ChatChip).name }]
       : [],
   );
-  pending = [];
-  showPending();
-  input.value = "";
-  fitInput();
   show(userMessageHtml(prompt, chips));
   document.body.classList.add("thinking");
   try {
@@ -1987,7 +2026,7 @@ composer.addEventListener("submit", async (event) => {
   } finally {
     document.body.classList.remove("thinking");
   }
-});
+}
 
 // A value typed into the inspector: Enter or leaving the field commits it as a step,
 // and a value that the field doesn't take says why.

@@ -39,7 +39,7 @@ import {
   type Settings,
 } from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
-import { readClipboard, writeClipboard } from "./clipboard.ts";
+import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
@@ -766,6 +766,10 @@ export function startApp(
     ipcMain.handle("read-clipboard", () => readClipboard(clipboard));
     ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
       writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
+    );
+    // A text of the chat, such as a reply of the agent, as plain text.
+    ipcMain.handle("copy-text", (_event, text: unknown) =>
+      copyText(clipboard, text),
     );
     // The fonts of the system, and a font file that the user loads.
     ipcMain.handle("fonts", () => fonts.families());
