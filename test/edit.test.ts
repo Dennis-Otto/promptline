@@ -8,6 +8,7 @@ import {
   duplicateEdit,
   pasteEdit,
   selectAll,
+  selectSame,
 } from "../src/renderer/tools/edit.ts";
 import type { Edit } from "../src/renderer/tools/shapes.ts";
 import type { Document, Rect } from "../src/shared/document/model.ts";
@@ -178,5 +179,36 @@ describe("select all", () => {
   it("selects what a click could: on the layers that are visible and not locked", () => {
     assert.deepEqual(selectAll(welcome), ["frame", "star", "circle", "title"]);
     assert.deepEqual(selectAll(lock(welcome, "engrave")), ["frame"]);
+  });
+
+  it("selects the same colors or the same process as the first of the selection", () => {
+    // The star, the circle and the text are engraved; only the frame is cut.
+    assert.deepEqual(selectSame(welcome, ["star"], "process"), [
+      "star",
+      "circle",
+      "title",
+    ]);
+    assert.deepEqual(selectSame(welcome, ["frame", "star"], "process"), [
+      "frame",
+    ]);
+    // Each has colours of its own, until the circle takes those of the star.
+    assert.deepEqual(selectSame(welcome, ["star"], "color"), ["star"]);
+    const alike = applyAll(welcome, [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { style: welcome.objects.star?.style },
+      },
+    ] as never).document;
+    assert.deepEqual(selectSame(alike, ["circle"], "color"), [
+      "star",
+      "circle",
+    ]);
+    // Only what a click could select, and nothing without a selection.
+    assert.deepEqual(
+      selectSame(lock(welcome, "engrave"), ["star"], "process"),
+      [],
+    );
+    assert.deepEqual(selectSame(welcome, ["gone"], "color"), ["gone"]);
   });
 });

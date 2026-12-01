@@ -173,6 +173,7 @@ import {
   pastedEdit,
   pasteEdit,
   selectAll,
+  selectSame,
 } from "./tools/edit.ts";
 import {
   dropEdit,
@@ -1604,6 +1605,15 @@ async function run(command: MenuCommand) {
       return;
     case "select-all":
       selection = selectAll(current);
+      repaint();
+      return;
+    case "select-same-color":
+    case "select-same-process":
+      selection = selectSame(
+        current,
+        selection,
+        command === "select-same-color" ? "color" : "process",
+      );
       repaint();
       return;
     case "front":
