@@ -251,7 +251,8 @@ svg.lucide {
   inset: 0 0 auto;
   height: var(--titlebar);
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
   padding: 0 calc(env(titlebar-area-x, 0px) + 140px) 0
     calc(env(titlebar-area-x, 0px) + 84px);
@@ -279,10 +280,102 @@ svg.lucide {
   color: var(--accent);
 }
 
-#title {
+/* The title of the project, for the screen reader; the tabs show it. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The tabs of the documents, in the middle of the title bar: the free space beside
+   them still moves the window. */
+#documents {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+#doc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  app-region: no-drag;
+}
+
+#doc-tabs .doc-tab {
+  display: flex;
+  flex: 0 1 200px;
+  align-items: center;
+  gap: 6px;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: default;
+}
+
+#doc-tabs .doc-tab:hover {
+  background: var(--fill);
+}
+
+#doc-tabs .doc-tab[aria-selected="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  color: var(--text);
+}
+
+#doc-tabs .doc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#doc-tabs .doc-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+#doc-tabs .doc-tab .doc-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  visibility: hidden;
+}
+
+#doc-tabs .doc-tab:hover .doc-close,
+#doc-tabs .doc-tab[aria-selected="true"] .doc-close {
+  visibility: visible;
+}
+
+#doc-tabs .doc-tab .doc-close:hover {
+  background: var(--fill);
+}
+
+#doc-tabs .doc-tab .doc-close svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+
+#doc-tabs .doc-new {
+  flex: none;
+  width: 28px;
 }
 
 #tools {

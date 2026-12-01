@@ -61,6 +61,55 @@ export default async function test(page, app) {
       `An option of a select in the dark is ${option.join(" on ")}.`,
     );
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
+    // The documents in tabs: the sample project first, and an empty one beside it
+    // to work on. A click shows the other, which keeps its own drawing; a new tab
+    // comes beside and goes again with the command that closes it.
+    await page.waitForFunction(
+      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+      null,
+      { timeout: 10_000 },
+    );
+    const names = await page.$$eval("#doc-tabs .doc-name", (all) =>
+      all.map((each) => each.textContent).join(),
+    );
+    expect(
+      names === "Sample Project,Untitled",
+      `Promptline starts with the tabs ${names}.`,
+    );
+    await page.click("#doc-tabs [data-tab]:first-child");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#title")?.textContent === "Sample Project" &&
+        Number(document.querySelector("#canvas").dataset.objects) > 20,
+      null,
+      { timeout: 5_000 },
+    );
+    await page.click("#doc-tabs [data-tab]:nth-child(2)");
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
+          ?.getAttribute("aria-selected") === "true" &&
+        document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.click("#doc-tabs [data-new-tab]");
+    await page.waitForFunction(
+      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 3,
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
+        document
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
+          ?.getAttribute("aria-selected") === "true",
+      null,
+      { timeout: 5_000 },
+    );
     // Promptline starts empty; the steps draw on the shapes of the welcome drawing
     // of the tests, put in as one step.
     expect(
@@ -162,7 +211,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,turnBefore,undo,undoTurn,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,closeTab,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,project,readClipboard,redo,selectTab,setSettings,settings,stopChat,tabs,turnBefore,undo,undoTurn,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -1599,10 +1648,10 @@ async function steps(page, app) {
     (await title()) === "Untitled — Edited",
     `The title of the changed project is "${await title()}".`,
   );
-  // A new document asks first what to do with the changes, as a sheet of the page,
+  // Closing the tab asks first what to do with the changes, as a sheet of the page,
   // not as a message box of the system; Cancel keeps them.
   await page.evaluate(() => {
-    void window.app.project("new");
+    void window.app.project("close-tab");
   });
   await page.waitForSelector("#alert[open]");
   const asked = await page.textContent("#alert-title");
@@ -1633,8 +1682,10 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // A new document comes in a tab of its own, with a layer to cut and one to
+  // engrave; the project opened takes the place of that new tab.
   const fresh = await page.$$eval("#layers .layer", (rows) => rows.length);
-  expect(fresh === 1, `A new document has ${fresh} layers, not 1.`);
+  expect(fresh === 2, `A new document has ${fresh} layers, not 2.`);
   await page.evaluate(() => window.app.project("open"));
   await page.waitForFunction(
     (n) =>
@@ -2215,25 +2266,21 @@ async function steps(page, app) {
     await page.evaluate((settings) => window.app.setSettings(settings), found);
   }
 
-  // The sample project opens from the menu as a copy without a file, its changes
-  // given up first: the name large in the middle, among dozens of ornaments.
-  void page.evaluate(() => window.app.project("sample"));
-  const sheet = await page
-    .waitForSelector("#alert[open]", { timeout: 3_000 })
-    .then(
-      () => true,
-      () => false,
-    );
-  if (sheet) {
-    // Don't Save, the first of the sheet's buttons.
-    await page.click("#alert .alert-buttons button:first-child");
-  }
+  // The sample project opens from the menu as a copy without a file, in a tab of
+  // its own: the name large in the middle, among dozens of ornaments.
+  const tabsBefore = await page.$$eval(
+    "#doc-tabs [data-tab]",
+    (all) => all.length,
+  );
+  await page.evaluate(() => window.app.project("sample"));
   await page.waitForFunction(
-    async () =>
+    async (count) =>
       Object.values((await window.app.document()).objects).some(
         (object) => object.kind === "text" && object.text === "Promptline",
-      ) && document.querySelector("#title")?.textContent === "Untitled",
-    null,
+      ) &&
+      document.querySelector("#title")?.textContent === "Sample Project" &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count,
+    tabsBefore + 1,
     { timeout: 10_000 },
   );
 }

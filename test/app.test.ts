@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { strToU8, zipSync } from "fflate";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
   type AgentHost,
@@ -11,6 +12,7 @@ import {
   type ElectronApi,
   MCP_PORT,
   mcpClients,
+  menuBar,
   nativeItems,
   startApp,
   TITLE_BAR,
@@ -433,6 +435,10 @@ describe("the MCP server of the app", () => {
     assert.deepEqual(fake.sent, [
       ["document-changed", options.history.document],
       ["project-changed", "Untitled"],
+      [
+        "tabs-changed",
+        { active: 1, tabs: [{ id: 1, name: "Untitled", dirty: false }] },
+      ],
     ]);
     // The geometry asks the window, whose page still loads here.
     assert.deepEqual(
@@ -811,17 +817,20 @@ describe("the steps by hand", () => {
     );
     assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
     assert.ok(history.document.objects["rect-9"]);
-    assert.deepEqual(fake.sent.at(-1), [
-      "project-changed",
-      "Untitled — Edited",
+    assert.deepEqual(fake.sent.slice(-2), [
+      ["project-changed", "Untitled — Edited"],
+      [
+        "tabs-changed",
+        { active: 1, tabs: [{ id: 1, name: "Untitled", dirty: true }] },
+      ],
     ]);
-    assert.equal(fake.sent.length, 2);
+    assert.equal(fake.sent.length, 3);
     assert.equal(call("undo"), "Draw a rectangle");
     assert.equal(history.document.objects["rect-9"], undefined);
     assert.equal(call("redo"), "Draw a rectangle");
     assert.ok(history.document.objects["rect-9"]);
     assert.equal(call("redo"), null);
-    assert.equal(fake.sent.length, 6);
+    assert.equal(fake.sent.length, 9);
     // The list of the history goes back to the start and forward again, and each
     // window draws it; a position out of reach changes nothing.
     assert.deepEqual(call("history"), {
@@ -833,11 +842,11 @@ describe("the steps by hand", () => {
       undone: [{ label: "Draw a rectangle", agent: null }],
     });
     assert.equal(history.document.objects["rect-9"], undefined);
-    assert.equal(fake.sent.length, 8);
+    assert.equal(fake.sent.length, 12);
     for (const position of [0, 5, "1"]) {
       call("history-go", position);
     }
-    assert.equal(fake.sent.length, 8);
+    assert.equal(fake.sent.length, 12);
     call("history-go", 1);
     assert.ok(history.document.objects["rect-9"]);
   });
@@ -978,10 +987,16 @@ describe("the project of the app", () => {
     );
     // Save As, cancelled in the fake dialog, leaves the project as it was.
     assert.equal(await call("save-as"), "Untitled — Edited");
-    // New, with the answer Don't Save, starts an empty document.
-    fake.answer(1);
+    // New opens an empty document in a tab of its own, beside the one with changes.
     assert.equal(await call("new"), "Untitled");
-    assert.equal(fake.served[0]?.history.document.layers.length, 1);
+    assert.equal(fake.served[0]?.history.document.layers.length, 2);
+    const tabs = (await fake.handlers.get("tabs")?.(...([{}] as never[]))) as {
+      tabs: { dirty: boolean }[];
+    };
+    assert.deepEqual(
+      tabs.tabs.map((tab) => tab.dirty),
+      [true, false],
+    );
     // A PNG asks the window to draw it, whose page still loads here: nothing is written.
     const png = path.join(tmpdir(), `promptline-${process.pid}.png`);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
@@ -1037,6 +1052,9 @@ describe("the project of the app", () => {
         "Import…",
         "Export…",
         "Open in xTool Studio",
+        undefined,
+        "New Tab",
+        "Close Tab",
         undefined,
         "Settings…",
         "Keyboard Shortcuts",
@@ -1108,6 +1126,86 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     recentItems().at(-1)?.click?.();
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
+  });
+
+  it("opens the sample in the first tab, and gives back each tab that a crash left", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-tabs-"));
+    const sample = path.join(folder, "Promptline.promptline");
+    writeFileSync(sample, packProject(welcomeDocument(), "sample"));
+    const recovery = path.join(folder, "recovery.promptline");
+    const one = packProject(welcomeDocument(), "0.1.0");
+    writeFileSync(
+      recovery,
+      zipSync({
+        "tabs.json": strToU8("2"),
+        "tab-1.promptline": one,
+        "tab-2.promptline": one,
+      }),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, sample, recovery },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      () => {},
+    );
+    await fake.becomeReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const list = () =>
+      fake.handlers.get("tabs")?.(...([{}] as never[])) as {
+        tabs: { name: string; dirty: boolean }[];
+      };
+    assert.deepEqual(
+      list().tabs.map((tab) => tab.name),
+      ["Sample Project", "Untitled"],
+    );
+    fake.answer(0);
+    (fake.windows[0]?.contentsListeners.get("did-finish-load") as () => void)();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(
+      list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
+      ["Sample Project false", "Untitled true", "Untitled true"],
+    );
+    // A tab is chosen and closed by its id; the page names only numbers.
+    const select = fake.handlers.get("tab-select");
+    const close = fake.handlers.get("tab-close");
+    assert.equal(select?.(...([{}, "1"] as never[])), false);
+    assert.equal(await close?.(...([{}, "1"] as never[])), false);
+    assert.equal(select?.(...([{}, 1] as never[])), true);
+    assert.equal(await close?.(...([{}, 1] as never[])), true);
+    assert.equal(list().tabs.length, 2);
+    // The commands of the tabs come from the page as those of the menu File do.
+    await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
+    // A project opened comes in a tab of its own, beside those with changes.
+    (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
+      async () => ({ canceled: false, filePaths: [sample] });
+    await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
+    assert.deepEqual(
+      list().tabs.map((tab) => tab.name),
+      ["Untitled", "Untitled", "Promptline"],
+    );
+    // The menu bar of macOS runs the commands of the tabs too.
+    const ran: string[] = [];
+    for (const menu of menuBar(
+      (command) => ran.push(command),
+      () => {},
+    )) {
+      for (const item of (menu.submenu ?? []) as { click?: () => void }[]) {
+        item.click?.();
+      }
+    }
+    for (const command of [
+      "new-tab",
+      "close-tab",
+      "next-tab",
+      "previous-tab",
+    ]) {
+      assert.ok(ran.includes(command), command);
+    }
   });
 
   it("offers back the changes that a crash left, and keeps a copy while there are changes", async () => {

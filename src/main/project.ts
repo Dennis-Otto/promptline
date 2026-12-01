@@ -88,6 +88,14 @@ export type MakeUpForKerf = (
   document: Document,
 ) => Promise<Document | { unavailable: string }>;
 
+/** The file, the name and the revision of the last save of a project, while it is parked. */
+export interface ProjectState {
+  readonly file: string | null;
+  /** Whether it is the sample, named in the language of the window. */
+  readonly named: "sample" | null;
+  readonly saved: number;
+}
+
 /** Where the chat of the project lives, which its file keeps and which opening it replaces. */
 export interface ChatHolder {
   get(): ChatLog;
@@ -96,6 +104,8 @@ export interface ChatHolder {
 
 export class Project {
   #file: string | null = null;
+  /** Whether a project without a file is the sample, which is named in the language of the window. */
+  #named: "sample" | null = null;
   #saved: number;
   readonly #history: History;
   readonly #dialogs: Dialogs;
@@ -146,9 +156,41 @@ export class Project {
 
   /** The name of the file without its extension, or Untitled before the first save. */
   get name(): string {
-    return this.#file
-      ? path.basename(this.#file).replace(new RegExp(`\\.${EXTENSION}$`), "")
-      : this.#text("window.untitled");
+    return this.#nameOf(this.#file, this.#named);
+  }
+
+  #nameOf(file: string | null, named: "sample" | null): string {
+    return file
+      ? path.basename(file).replace(new RegExp(`\\.${EXTENSION}$`), "")
+      : this.#text(named === "sample" ? "file.sampleName" : "window.untitled");
+  }
+
+  /** Whether it is a new document as it began: no file, no name, no steps to save. */
+  get pristine(): boolean {
+    return this.#file === null && this.#named === null && !this.dirty;
+  }
+
+  /** Its file, its name and the revision of its last save, parked with its history. */
+  park(): ProjectState {
+    return { file: this.#file, named: this.#named, saved: this.#saved };
+  }
+
+  /** Takes up a project that was parked; its history is taken up on its own. */
+  resume(state: ProjectState): void {
+    this.#file = state.file;
+    this.#named = state.named;
+    this.#saved = state.saved;
+  }
+
+  /** The name and whether it has changes, of a parked project at its revision. */
+  describe(
+    state: ProjectState,
+    revision: number,
+  ): { name: string; dirty: boolean } {
+    return {
+      name: this.#nameOf(state.file, state.named),
+      dirty: revision !== state.saved,
+    };
   }
 
   get file(): string | null {
@@ -534,7 +576,7 @@ export class Project {
     if (!opened) {
       return false;
     }
-    this.#replace(opened.document, null, opened.chat);
+    this.#replace(opened.document, null, opened.chat, "sample");
     return true;
   }
 
@@ -595,10 +637,12 @@ export class Project {
     document: Document,
     file: string | null,
     chat: ChatLog = EMPTY_CHAT,
+    named: "sample" | null = null,
   ): void {
     this.#chat.set(chat);
     this.#history.reset(document);
     this.#file = file;
+    this.#named = named;
     this.#saved = this.#history.revision;
     this.#changed(document);
   }

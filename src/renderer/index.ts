@@ -172,6 +172,7 @@ import {
   zoom,
 } from "./canvas/view.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
+import { type TabList, tabForKey, tabsHtml } from "./doc-tabs.ts";
 import { showFailure } from "./failure.ts";
 import {
   barColors,
@@ -968,6 +969,70 @@ function showTitle(title: string) {
 }
 showTitle(await window.app.project());
 window.app.onProjectChanged(showTitle);
+// The tabs of the documents: each keeps its view and its selection while another is
+// worked on, and a tab seen for the first time shows its whole artboard.
+const docTabs = document.querySelector("#doc-tabs") as HTMLElement;
+const tabViews = new Map<
+  number,
+  { view: View | undefined; selection: string[] }
+>();
+let shownTab: number | null = null;
+function showTabs(list: TabList) {
+  docTabs.innerHTML = tabsHtml(list, locale);
+  if (list.active === shownTab) {
+    return;
+  }
+  if (shownTab !== null) {
+    tabViews.set(shownTab, { view, selection });
+  }
+  const first = shownTab === null;
+  shownTab = list.active;
+  for (const id of tabViews.keys()) {
+    if (!list.tabs.some((tab) => tab.id === id)) {
+      tabViews.delete(id);
+    }
+  }
+  const kept = tabViews.get(list.active);
+  selection = kept?.selection ?? [];
+  if (kept?.view) {
+    view = kept.view;
+    repaint();
+  } else if (!first) {
+    fitArtboard();
+  }
+}
+showTabs(await window.app.tabs());
+window.app.onTabsChanged(showTabs);
+docTabs.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const close = target.closest<HTMLElement>("[data-close-tab]");
+  if (close) {
+    void window.app.closeTab(Number(close.dataset.closeTab));
+  } else if (target.closest("[data-new-tab]")) {
+    void window.app.project("new-tab");
+  } else {
+    const tab = target.closest<HTMLElement>("[data-tab]");
+    if (tab) {
+      void window.app.selectTab(Number(tab.dataset.tab));
+    }
+  }
+});
+// The middle button closes a tab, as in a browser.
+docTabs.addEventListener("auxclick", (event) => {
+  const tab = (event.target as Element).closest<HTMLElement>("[data-tab]");
+  if (event.button === 1 && tab) {
+    void window.app.closeTab(Number(tab.dataset.tab));
+  }
+});
+// The arrow keys go from tab to tab in the tab bar.
+docTabs.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    event.preventDefault();
+    void window.app.project(
+      event.key === "ArrowRight" ? "next-tab" : "previous-tab",
+    );
+  }
+});
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
@@ -1244,6 +1309,12 @@ addEventListener("keydown", (event) => {
   if (file) {
     event.preventDefault();
     void window.app.project(file);
+    return;
+  }
+  const tabCommand = tabForKey(keys, appearance.platform);
+  if (tabCommand) {
+    event.preventDefault();
+    void window.app.project(tabCommand);
     return;
   }
   const step = historyForKey(keys, appearance.platform);

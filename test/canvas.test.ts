@@ -1029,6 +1029,13 @@ describe("mount", () => {
     goToStep: async () => ({ done: [], undone: [] }),
     project: async () => "Untitled",
     onProjectChanged: () => {},
+    tabs: async () => ({
+      tabs: [{ id: 1, name: "Untitled", dirty: false }],
+      active: 1,
+    }),
+    selectTab: async () => false,
+    closeTab: async () => false,
+    onTabsChanged: () => {},
     fileMenu: async () => {},
     contextMenu: async () => {},
     onMenuCommand: () => {},
