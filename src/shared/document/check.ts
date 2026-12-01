@@ -178,16 +178,15 @@ export function boxOf(
         [-object.radiusX, object.radiusY],
       ];
       break;
-    case "path": {
-      const outline = outlineOf(object.d);
+    case "path":
+    case "text": {
+      const outline = object.d ? outlineOf(object.d) : null;
       if (!outline || outline.points.length === 0) {
         return null;
       }
       local = [...outline.points];
       break;
     }
-    case "text":
-      return null;
   }
   const [a, b, c, d, e, f] = object.transform;
   const xs = local.map(([px, py]) => a * px + c * py + e);
@@ -253,7 +252,7 @@ export function checkDocument(document: Document): Finding[] {
       if (process === "none") {
         continue;
       }
-      if (object.kind === "text") {
+      if (object.kind === "text" && !object.d) {
         texts.push(object.id);
         continue;
       }

@@ -95,8 +95,8 @@ async function steps(page, app) {
     ...document.querySelector("#canvas").dataset,
   }));
   expect(
-    drawn.objects === "3" && drawn.skipped === "1",
-    `The canvas drew ${JSON.stringify(drawn)}, not the 3 shapes and 1 text of the welcome document.`,
+    drawn.objects === "4" && drawn.skipped === "0",
+    `The canvas drew ${JSON.stringify(drawn)}, not the 3 shapes and the title of the welcome document.`,
   );
 
   // The page reaches only the calls of window.app.
@@ -351,8 +351,8 @@ async function steps(page, app) {
     () => document.querySelector("#canvas").dataset.objects,
   );
   expect(
-    drawnAfter === "4",
-    `The canvas drew ${drawnAfter} shapes after the rectangle by hand, not 4.`,
+    drawnAfter === "5",
+    `The canvas drew ${drawnAfter} shapes after the rectangle by hand, not 5.`,
   );
 
   // The select tool picks the rectangle by its outline, moves it by a drag, and
@@ -609,18 +609,32 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
-  // The check in the status bar counts one warning, the text that the export can't
-  // take yet; its list names it, and a click on it selects the text.
+  // The check in the status bar is green while all is ready; with the circle beyond
+  // the artboard it counts an error, its list names it, and a click selects it.
   expect(
-    (await page.getAttribute("#check", "class")) === "warning" &&
-      (await page.textContent("#check .count")) === "1",
+    (await page.getAttribute("#check", "class")) === "ok" &&
+      (await page.textContent("#check .count")) === "",
     `The check shows "${await page.getAttribute("#check", "class")}" with "${await page.textContent("#check .count")}".`,
   );
+  await page.evaluate(() =>
+    window.app.edit("Beyond", [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { transform: [1, 0, 0, 1, 290, 100] },
+      },
+    ]),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "error",
+    null,
+    { timeout: 5_000 },
+  );
   await page.click("#check");
-  await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
+  await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const finding = await page.textContent("#check-list .finding");
   expect(
-    finding.includes("1 text(s) stay out of the export"),
+    finding.includes("1 object(s) reach beyond the artboard"),
     `The check lists "${finding}".`,
   );
   await page.click("#check-list .finding");
@@ -628,8 +642,14 @@ async function steps(page, app) {
     (await page.isHidden("#check-list")) &&
       (await page.evaluate(
         () => document.querySelector("#canvas").dataset.selected,
-      )) === "title",
-    "A click on the finding didn't select the text.",
+      )) === "circle",
+    "A click on the finding didn't select the circle.",
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "ok",
+    null,
+    { timeout: 5_000 },
   );
 
   // The chat's geometry: the main process sends the page a request with the document,
@@ -654,6 +674,43 @@ async function steps(page, app) {
       answered.answer?.label === "Unite 2 objects" &&
       answered.answer.operations.length === 3,
     `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
+  );
+
+  // The text tool: a click writes "Text" there and gives its words to the inspector,
+  // selected to type over; Enter takes new words, and the canvas draws one more
+  // shape. Undo takes both steps back.
+  const shapesNow = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("t");
+  const board = await page.locator("#canvas").boundingBox();
+  await page.mouse.click(
+    board.x + board.width * 0.5,
+    board.y + board.height * 0.3,
+  );
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("name") === "text",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.type("Laser");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector('input[name="text"]')?.value === "Laser" &&
+      document.querySelector("#canvas").dataset.objects ===
+        String(Number(n) + 1),
+    shapesNow,
+    { timeout: 5_000 },
+  );
+  const wrote = await page.evaluate(() => window.app.undo());
+  expect(wrote === "Change the text", `The words of the text made "${wrote}".`);
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    shapesNow,
+    { timeout: 5_000 },
   );
 
   // Without a selection the inspector shows the artboard: a width typed with a comma
@@ -755,23 +812,13 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
-  // Export as SVG writes the file for xTool Studio in mm, and a sheet says that its
-  // text is missing until the text tool comes; the project keeps its own file.
+  // Export as SVG writes the file for xTool Studio in mm, text as paths; the project
+  // keeps its own file.
   const svgFile = file.replace(/\.promptline$/, ".svg");
   await app.evaluate(({ dialog }, chosen) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
   }, svgFile);
-  await page.evaluate(() => {
-    void window.app.project("export");
-  });
-  await page.waitForSelector("#alert[open]");
-  const lacks = await page.textContent("#alert-title");
-  expect(
-    lacks.endsWith(".svg lacks 1 text(s)."),
-    `The sheet after the export says "${lacks}".`,
-  );
-  await page.click('#alert button[data-answer="0"]');
-  await page.waitForSelector("#alert[open]", { state: "detached" });
+  await page.evaluate(() => window.app.project("export"));
   const svg = await app.evaluate(
     (_electron, path) =>
       process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),

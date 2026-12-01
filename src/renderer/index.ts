@@ -29,10 +29,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
+import opentype from "opentype.js";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
+import { type OutlineFont, textOutline } from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -178,6 +180,7 @@ import {
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
+import { newTextEdit, textEdit } from "./tools/text.ts";
 import {
   cursorOf,
   dragAngle,
@@ -270,6 +273,10 @@ let points: {
   preview: Draft[] | null;
   selected: PointRef | null;
 } | null = null;
+/** The font that the page brings, Inter, once it is read; texts wait for it. */
+let font: OutlineFont | null = null;
+/** A text just written, which the inspector gives its words once the document has it. */
+let pendingText: string | null = null;
 /** The groups that the tree of the objects shows folded. */
 const collapsedGroups = new Set<string>();
 /** The marker of the gradient in the inspector that the user selected, if any. */
@@ -483,6 +490,9 @@ function draw(shown: Document) {
 
 function paint(shown: Document) {
   current = shown;
+  if (pendingText && shown.objects[pendingText]) {
+    selection = [pendingText];
+  }
   selection = stillThere(shown, selection);
   syncPoints(shown);
   if (shown !== checked) {
@@ -529,6 +539,14 @@ function showInspector(shown: Document, selected: readonly string[]) {
       again.value = focused.value;
     }
     again.focus();
+  }
+  // A text just written: its words, selected to type over.
+  if (pendingText && shown.objects[pendingText]) {
+    pendingText = null;
+    const words =
+      inspector.querySelector<HTMLInputElement>('input[name="text"]');
+    words?.focus();
+    words?.select();
   }
 }
 
@@ -804,6 +822,10 @@ canvas.addEventListener("pointerdown", (event) => {
   const tool = canvas.dataset.activeTool;
   if (tool === "pen") {
     penDown(event);
+    return;
+  }
+  if (tool === "text") {
+    void placeText(snappedIn(event, view));
     return;
   }
   if (shapeOfTool(tool)) {
@@ -1123,6 +1145,33 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   // The angle of a linear gradient, in degrees.
+  // The words and the size of a text, whose outline the font of the page gives.
+  if (input.name === "text" || input.name === "fontSize") {
+    const id = stillThere(current, selection)[0];
+    const size = input.name === "fontSize" ? parseMm(input.value) : undefined;
+    const edit = id
+      ? textEdit(
+          current,
+          id,
+          input.name === "text"
+            ? { text: input.value }
+            : { fontSize: size ?? Number.NaN },
+          outline,
+          {
+            size: text("refused.size"),
+            empty: text("refused.text"),
+          },
+        )
+      : null;
+    if (typeof edit === "string") {
+      input.setAttribute("aria-invalid", "true");
+      input.title = edit;
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(edit);
+    return;
+  }
   // The place of the selected point of a path.
   if ((input.name === "pointX" || input.name === "pointY") && points) {
     const object = current.objects[points.id];
@@ -1921,8 +1970,9 @@ const geometry: Geometry = {
           2 * object.radiusY,
         ),
       );
-    } else if (object.kind === "path") {
-      const path = kit.Path.MakeFromSVGString(object.d);
+    } else if (object.kind === "path" || (object.kind === "text" && object.d)) {
+      // A text takes part by its outline, as a path.
+      const path = kit.Path.MakeFromSVGString(object.d as string);
       if (!path) {
         return null;
       }
@@ -2521,3 +2571,31 @@ window.app.onGeometry(({ id, request, document: asked }) => {
     edit ? { label: edit.label, operations: edit.operations } : null,
   );
 });
+
+// The text tool: a click writes a text there, which the inspector then changes; its
+// outline comes from the font that the page brings.
+void fetch("fonts/Inter-Regular.woff")
+  .then((response) => response.arrayBuffer())
+  .then((bytes) => {
+    font = opentype.parse(bytes);
+  })
+  .catch((error: Error) => console.warn("The font didn't load:", error));
+/** The outline of a text in the font of the page, or null before it is read. */
+function outline(words: string, fontSize: number): string | null {
+  return font ? textOutline(font, words, fontSize) : null;
+}
+/** Writes a text at a point and gives its words to the inspector, selected to type over. */
+async function placeText(at: [number, number]) {
+  if (!current) {
+    return;
+  }
+  const edit = newTextEdit(current, at, text("textTool.default"), outline);
+  const added = edit?.operations[0];
+  if (!(edit && added?.type === "add-object")) {
+    return;
+  }
+  pendingText = added.object.id;
+  chooseTool("select");
+  showPanel("inspector");
+  await commit(edit);
+}

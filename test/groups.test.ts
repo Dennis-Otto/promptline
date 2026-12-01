@@ -132,7 +132,7 @@ describe("groups in the document", () => {
     const { svg } = documentSvg(grouped);
     assert.match(
       svg,
-      /<g id="group-1" data-name="Shapes">\n {6}<path id="star"[^\n]*\n {6}<ellipse id="circle"[^\n]*\n {4}<\/g>\n {4}<rect id="title"|<g id="group-1" data-name="Shapes">\n {6}<path id="star"[^\n]*\n {6}<ellipse id="circle"[^\n]*\n {4}<\/g>\n {2}<\/g>/,
+      /<g id="group-1" data-name="Shapes">\n {6}<path id="star"[^\n]*\n {6}<ellipse id="circle"[^\n]*\n {4}<\/g>\n {4}<path id="title"/,
     );
   });
 });

@@ -17,7 +17,12 @@ describe("the SVG for xTool Studio", () => {
       /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="300mm" height="200mm" viewBox="0 0 300 200">\n/,
     );
     assert.ok(svg.endsWith("</svg>\n"));
-    assert.deepEqual(skipped, ["Title"]);
+    assert.deepEqual(skipped, []);
+    // Text goes out as its outline.
+    assert.match(
+      svg,
+      /<path id="title" data-name="Title" transform="translate\(30 26\)" fill="#212529" stroke="none" d="M2\.168 11\.625/,
+    );
   });
 
   it("groups each layer from the bottom up, with its name and process", () => {

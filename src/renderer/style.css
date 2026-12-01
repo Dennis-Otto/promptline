@@ -1447,3 +1447,8 @@ body.thinking .working {
   padding-bottom: 12px;
   border-bottom: 0.5px solid var(--separator);
 }
+
+/* The words of a text take the full width of the inspector. */
+#panel-inspector .field:has(input[name="text"]) {
+  grid-column: 1 / -1;
+}

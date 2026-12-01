@@ -30,7 +30,7 @@ function localBounds(
     case "path":
       return pathBounds(object.d);
     case "text":
-      return null;
+      return object.d ? pathBounds(object.d) : null;
   }
 }
 
@@ -115,8 +115,9 @@ export function hits(
         Math.abs(radius - 1) * Math.min(object.radiusX, object.radiusY);
       return (filled && radius <= 1) || edge <= tolerance;
     }
-    case "path": {
-      const bounds = pathBounds(object.d);
+    case "path":
+    case "text": {
+      const bounds = object.d ? pathBounds(object.d) : null;
       return (
         bounds !== null &&
         x >= bounds[0] - tolerance &&
@@ -127,8 +128,6 @@ export function hits(
     }
     case "image":
       return x >= 0 && y >= 0 && x <= object.width && y <= object.height;
-    case "text":
-      return false;
   }
 }
 

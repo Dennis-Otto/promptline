@@ -47,6 +47,8 @@ export type FieldKey =
   | "rotation"
   | "pointX"
   | "pointY"
+  | "text"
+  | "fontSize"
   | "artboardWidth"
   | "artboardHeight";
 
@@ -54,7 +56,7 @@ export interface Field {
   readonly key: FieldKey;
   readonly label: string;
   readonly value: string;
-  readonly kind: "mm" | "color" | "deg";
+  readonly kind: "mm" | "color" | "deg" | "text";
 }
 
 /** A button below the fields, such as a size of the artboard, by what it does. */
@@ -101,6 +103,8 @@ const LABELS: Record<FieldKey, string> = {
   rotation: "Rotation",
   pointX: "Point X",
   pointY: "Point Y",
+  text: "Text",
+  fontSize: "Size",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
@@ -253,6 +257,14 @@ export function inspect(
         ),
       ]
     : [];
+  // A text: its words and its size first, which its outline follows.
+  const words =
+    object.kind === "text"
+      ? [
+          field("text", object.text, "text", text),
+          field("fontSize", mm(object.fontSize), "mm", text),
+        ]
+      : [];
   if (object.kind === "image") {
     return {
       title: object.name,
@@ -264,6 +276,7 @@ export function inspect(
     title: object.name,
     detail: text(`kind.${object.kind}`),
     fields: [
+      ...words,
       ...position,
       ...size,
       ...rotation,
@@ -308,7 +321,7 @@ export function inspectorHtml(
           : "";
       return (
         `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
-        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}" spellcheck="false" autocomplete="off"${each.kind === "color" ? "" : ' inputmode="decimal"'}${placeholder}>${unit}</label>`
+        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}" spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>${unit}</label>`
       );
     })
     .join("");
@@ -503,6 +516,10 @@ export function fieldEdit(
   transformPath: TransformPath = () => null,
 ): Edit | string | null {
   const text = textOf(locale);
+  // The words and the size of a text are the page's to set, which has the font.
+  if (key === "text" || key === "fontSize") {
+    return null;
+  }
   if (key === "artboardWidth" || key === "artboardHeight") {
     const value = parseMm(typed);
     if (value === null) {

@@ -90,6 +90,8 @@ export interface Text extends Common {
   readonly fontFamily: string;
   /** The size of the font in mm. */
   readonly fontSize: number;
+  /** The outline of the text as path data in mm, which the font gave it; none before. */
+  readonly d?: string;
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
@@ -330,6 +332,11 @@ export function checkObject(object: DrawObject): void {
       checkLength(object.fontSize, `The size of the font of ${what}`, {
         positive: true,
       });
+      if (object.d !== undefined && !/^[Mm]/.test(object.d.trim())) {
+        throw new DocumentError(
+          `The outline of ${what} starts with a move, M or m, as in SVG.`,
+        );
+      }
       if (!object.fontFamily) {
         throw new DocumentError(`The text ${object.id} needs a font family.`);
       }

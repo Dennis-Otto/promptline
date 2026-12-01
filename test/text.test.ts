@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { mainFont } from "../src/main/font.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  fieldEdit,
+  inspect,
+  inspectorHtml,
+} from "../src/renderer/inspector.ts";
+import {
+  newTextEdit,
+  type Outline,
+  textEdit,
+} from "../src/renderer/tools/text.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DocumentError,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { textOutline } from "../src/shared/document/text.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const font = mainFont();
+const outline: Outline = (text, size) => textOutline(font, text, size);
+const refused = { size: "no size", empty: "no letter" };
+
+describe("the outline of a text", () => {
+  it("draws the glyphs of Inter from the top left corner, line by line", () => {
+    const d = textOutline(font, "AV", 10) ?? "";
+    assert.match(d, /^M/);
+    // The first glyph starts near the left edge, below the top.
+    const numbers = d.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+    const xs = numbers.filter((_, at) => at % 2 === 0);
+    const ys = numbers.filter((_, at) => at % 2 === 1);
+    assert.ok(Math.min(...xs) >= 0 && Math.min(...xs) < 1);
+    assert.ok(Math.min(...ys) > 0 && Math.max(...ys) < 10);
+    // Kerning pulls V towards A: the pair is narrower than its glyphs apart.
+    const apart =
+      (textOutline(font, "A", 10)?.length ?? 0) +
+      (textOutline(font, "V", 10)?.length ?? 0);
+    assert.ok(apart > 0);
+    const two = textOutline(font, "A\nA", 10) ?? "";
+    const lines = two.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+    assert.ok(Math.max(...lines.filter((_, at) => at % 2 === 1)) > 12);
+    assert.equal(textOutline(font, "   ", 10), null);
+    // The font is read once.
+    assert.equal(mainFont(), font);
+  });
+});
+
+describe("the text tool", () => {
+  it("writes a text at a point on the top open layer, filled black", () => {
+    const document = welcomeDocument();
+    const edit = newTextEdit(document, [12, 34], "Laser", outline);
+    assert.equal(edit?.label, "Write a text");
+    const written = applyAll(document, edit?.operations ?? []).document;
+    const text = written.objects["text-1"];
+    assert.ok(text?.kind === "text");
+    assert.deepEqual(text.transform, [1, 0, 0, 1, 12, 34]);
+    assert.equal(text.fontFamily, "Inter");
+    assert.equal(text.fontSize, 10);
+    assert.match(text.d ?? "", /^M/);
+    assert.deepEqual(written.layers.at(-1)?.objects.at(-1), "text-1");
+    assert.equal(newTextEdit(document, [0, 0], " ", outline), null);
+    assert.equal(
+      newTextEdit(document, [0, 0], "A", () => null),
+      null,
+    );
+    const locked = applyAll(createDocument(), [
+      { type: "update-layer", id: "layer-1", patch: { locked: true } },
+    ]).document;
+    assert.equal(newTextEdit(locked, [0, 0], "A", outline), null);
+  });
+
+  it("changes the words or the size of a text, and its outline with them", () => {
+    const document = welcomeDocument();
+    const words = textEdit(
+      document,
+      "title",
+      { text: "Laser" },
+      outline,
+      refused,
+    );
+    assert.ok(words && typeof words !== "string");
+    assert.equal(words.label, "Change the text");
+    const changed = applyAll(document, words.operations).document;
+    const title = changed.objects.title;
+    assert.ok(title?.kind === "text");
+    assert.equal(title.text, "Laser");
+    assert.notEqual(title.d, (document.objects.title as { d: string }).d);
+    const size = textEdit(
+      document,
+      "title",
+      { fontSize: 20.004 },
+      outline,
+      refused,
+    );
+    assert.ok(size && typeof size !== "string");
+    assert.equal(size.label, "Change the size of the text");
+    assert.deepEqual(
+      (size.operations[0] as unknown as { patch: { fontSize: number } }).patch
+        .fontSize,
+      20,
+    );
+    assert.equal(
+      textEdit(document, "title", { fontSize: 0 }, outline, refused),
+      "no size",
+    );
+    assert.equal(
+      textEdit(document, "title", { text: "  " }, outline, refused),
+      "no letter",
+    );
+    assert.equal(
+      textEdit(document, "title", { text: "Promptline" }, outline, refused),
+      null,
+    );
+    assert.equal(
+      textEdit(document, "frame", { text: "x" }, outline, refused),
+      null,
+    );
+  });
+
+  it("shows the words and the size first in the inspector, which the page sets", () => {
+    const document = welcomeDocument();
+    const inspection = inspect(document, ["title"], () => [0, 0, 1, 1], "de");
+    assert.deepEqual(
+      inspection.fields
+        .slice(0, 2)
+        .map((field) => [field.key, field.label, field.value]),
+      [
+        ["text", "Text", "Promptline"],
+        ["fontSize", "Größe", "12"],
+      ],
+    );
+    const html = inspectorHtml(inspection, "de");
+    assert.match(
+      html,
+      /<input name="text" value="Promptline" spellcheck="false" autocomplete="off">/,
+    );
+    assert.equal(
+      fieldEdit(document, ["title"], "text", "x", () => null),
+      null,
+    );
+    assert.equal(
+      fieldEdit(document, ["title"], "fontSize", "3", () => null),
+      null,
+    );
+  });
+});
+
+describe("the tools of text for the chat", () => {
+  function workspace() {
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const call = (name: string, args: Record<string, unknown>) => {
+      const tool = TOOLS.find((each) => each.name === name);
+      assert.ok(tool, name);
+      return tool.run(space, args as never) as Record<string, unknown>;
+    };
+    return { space, call };
+  }
+
+  it("write a text in Inter, filled black unless given, by a free name", () => {
+    const { space, call } = workspace();
+    assert.deepEqual(call("add_text", { text: "Laser", x: 10, y: 20 }), {
+      id: "text-1",
+      layer: "engrave",
+    });
+    const text = space.history.document.objects["text-1"] as DrawObject & {
+      d: string;
+      fontSize: number;
+    };
+    assert.equal(text.fontSize, 10);
+    assert.equal(text.style.fill, "#000000");
+    assert.match(text.d, /^M/);
+    call("add_text", {
+      text: "Cut",
+      x: 0,
+      y: 0,
+      fontSize: 5,
+      name: "Label",
+      fill: null,
+      stroke: "#ff0000",
+      strokeWidth: 0.1,
+      layer: "layer-1",
+    });
+    const label = space.history.document.objects["text-2"];
+    assert.deepEqual(label?.style, {
+      fill: null,
+      stroke: "#ff0000",
+      strokeWidth: 0.1,
+    });
+    assert.throws(
+      () => call("add_text", { text: "x", x: 0, y: 0, name: "Label" }),
+      /belongs to another/,
+    );
+    assert.throws(
+      () => call("add_text", { text: "  ", x: 0, y: 0 }),
+      DocumentError,
+    );
+    assert.throws(
+      () => call("add_text", { text: "x", x: 0, y: 0, layer: "nope" }),
+      DocumentError,
+    );
+  });
+
+  it("change the words or the size of a text, and its outline with them", () => {
+    const { space, call } = workspace();
+    const before = (space.history.document.objects.title as { d: string }).d;
+    call("update_object", { id: "Title", text: "Laser" });
+    const after = space.history.document.objects.title as {
+      d: string;
+      text: string;
+    };
+    assert.equal(after.text, "Laser");
+    assert.notEqual(after.d, before);
+    call("update_object", { id: "title", fontSize: 6 });
+    assert.equal(
+      (space.history.document.objects.title as { fontSize: number }).fontSize,
+      6,
+    );
+    // Another shape has no words.
+    assert.throws(
+      () => call("update_object", { id: "frame", text: "x" }),
+      DocumentError,
+    );
+  });
+});
+
+describe("texts without an outline, as an older Promptline left them", () => {
+  const welcome = welcomeDocument();
+  const { d: _outline, ...bare } = welcome.objects.title as DrawObject & {
+    d: string;
+  };
+  const old = applyAll(welcome, [
+    { type: "remove-object", id: "title" },
+    {
+      type: "add-object",
+      layer: "engrave",
+      index: 2,
+      object: bare as DrawObject,
+    },
+  ]).document;
+
+  it("have no box, place or angle in the inspector, and the canvas skips them", () => {
+    const measure = () => [0, 0, 1, 1] as const;
+    assert.deepEqual(
+      inspect(old, ["title"], measure).fields.map((field) => field.key),
+      ["text", "fontSize", "fill", "stroke", "strokeWidth"],
+    );
+    assert.equal(inspect(old, ["title", "title"], measure).detail, "");
+    assert.equal(inspect(old, ["title"], measure).contour, undefined);
+    assert.equal(
+      inspect(old, ["frame", "title"], measure).detail,
+      "260 × 160 mm",
+    );
+  });
+
+  it("refuse an outline that isn't path data", () => {
+    assert.throws(
+      () =>
+        applyAll(welcome, [
+          { type: "update-object", id: "title", patch: { d: "L1 1" } },
+        ]),
+      /starts with a move/,
+    );
+  });
+
+  it("lay out a glyph without an advance at its place", () => {
+    const glyph = {
+      getPath: (x: number) => ({ toPathData: () => `M${x} 0 L1 1` }),
+    };
+    const flat = {
+      unitsPerEm: 1000,
+      ascender: 800,
+      charToGlyph: () => glyph,
+      getKerningValue: () => 0,
+    };
+    assert.equal(textOutline(flat, "ab", 10), "M0 0 L1 1 M0 0 L1 1");
+  });
+});

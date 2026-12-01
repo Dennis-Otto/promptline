@@ -45,6 +45,7 @@ import {
   createDocument,
   DEFAULT_STYLE,
   type Document,
+  type DrawObject,
   IDENTITY,
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
@@ -255,7 +256,25 @@ describe("drawDocument", () => {
   it("draws the artboard, then each object of the visible layers, and says what it drew", () => {
     const fake = fakeKit();
     const drawn = drawDocument(fake.kit, fake.canvas, welcomeDocument(), view);
-    assert.deepEqual(drawn, { objects: 3, skipped: 1 });
+    assert.deepEqual(drawn, { objects: 4, skipped: 0 });
+    // A text without an outline, as an older Promptline left it, draws nothing.
+    const { d: _outline, ...bare } = welcomeDocument().objects
+      .title as DrawObject & {
+      d: string;
+    };
+    const old = applyAll(welcomeDocument(), [
+      { type: "remove-object", id: "title" },
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 2,
+        object: bare as DrawObject,
+      },
+    ]).document;
+    assert.deepEqual(drawDocument(fakeKit().kit, fakeKit().canvas, old, view), {
+      objects: 3,
+      skipped: 1,
+    });
     assert.equal(fake.calls[0], `clear ${JSON.stringify(LIGHT.background)}`);
     assert.ok(
       fake.calls.includes(`rect [0,0,300,200] fill:${LIGHT.artboard}:0`),

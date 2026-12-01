@@ -44,12 +44,10 @@ describe("the tools", () => {
     const checked = call("check_document") as {
       findings: { kind: string; ids: string[] }[];
     };
-    assert.deepEqual(checked.findings, [
-      { kind: "text", severity: "warning", ids: ["title"] },
-    ]);
+    assert.deepEqual(checked.findings, []);
     const exported = call("export_svg") as { svg: string; skipped: string[] };
     assert.match(exported.svg, /^<\?xml/);
-    assert.deepEqual(exported.skipped, ["Title"]);
+    assert.deepEqual(exported.skipped, []);
   });
 
   it("add a rectangle, an ellipse and a path to the top open layer, as steps of the agent", () => {

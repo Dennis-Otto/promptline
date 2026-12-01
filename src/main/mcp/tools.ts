@@ -23,7 +23,9 @@ import {
   type Operation,
 } from "../../shared/document/operations.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
+import { FONT_FAMILY, textOutline } from "../../shared/document/text.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import { mainFont } from "../font.ts";
 import type { AskGeometry } from "../geometry.ts";
 
 /** The document that the tools work on, and who calls them. */
@@ -343,6 +345,8 @@ export const TOOLS: readonly Tool[] = [
       radiusY: mm("The vertical radius of an ellipse").positive().optional(),
       d: z.string().optional(),
       name: z.string().optional(),
+      text: z.string().optional().describe("The words of a text"),
+      fontSize: mm("The size of the font of a text").positive().optional(),
       process: process.nullable().optional(),
       ...shapeStyle,
     },
@@ -359,6 +363,16 @@ export const TOOLS: readonly Tool[] = [
       const patch: Record<string, unknown> = Object.fromEntries(
         Object.entries(rest).filter(([, value]) => value !== undefined),
       );
+      // Other words or another size give a text its outline anew.
+      if (
+        object.kind === "text" &&
+        (rest.text !== undefined || rest.fontSize !== undefined)
+      ) {
+        patch.d = outlineOf(
+          rest.text ?? object.text,
+          rest.fontSize ?? object.fontSize,
+        );
+      }
       if (x !== undefined || y !== undefined) {
         const [a, b, c, d, e, f] = object.transform;
         patch.transform = [a, b, c, d, x ?? e, y ?? f];
@@ -642,6 +656,53 @@ export const TOOLS: readonly Tool[] = [
       geometryStep(workspace, { kind: "contour", ids, distance }),
   }),
   tool({
+    name: "add_text",
+    title: "Write a text",
+    description:
+      "Writes a text in Inter from its top left corner at x, y, in a size of font in mm (10 unless given), filled black unless a fill is given. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
+    input: {
+      text: z.string().min(1).describe("The words; a new line starts a line"),
+      x: mm("The horizontal position"),
+      y: mm("The vertical position"),
+      fontSize: mm("The size of the font").positive().optional(),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+      ...shapeStyle,
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      const id = newId(document, "text");
+      const fontSize = args.fontSize ?? 10;
+      if (args.name !== undefined) {
+        checkFreeName(document, args.name, id);
+      }
+      const object: DrawObject = {
+        id,
+        kind: "text",
+        name: args.name ?? id,
+        transform: [1, 0, 0, 1, args.x, args.y],
+        style: {
+          fill: args.fill === undefined ? "#000000" : args.fill,
+          stroke: args.stroke ?? null,
+          strokeWidth: args.strokeWidth ?? 0,
+        },
+        process: null,
+        text: args.text,
+        fontFamily: FONT_FAMILY,
+        fontSize,
+        d: outlineOf(args.text, fontSize),
+      };
+      const layer = targetLayer(document, args.layer);
+      const index =
+        document.layers.find((each) => each.id === layer)?.objects.length ?? 0;
+      step(workspace, `Write ${object.name}`, [
+        { type: "add-object", object, layer, index },
+      ]);
+      return { id, layer };
+    },
+  }),
+  tool({
     name: "set_artboard",
     title: "Set the artboard",
     description:
@@ -716,4 +777,15 @@ async function geometryStep(
       operation.type === "add-object" ? [operation.object.id] : [],
     ),
   };
+}
+
+/** The outline of a text in the font of Promptline; a DocumentError where no glyph draws. */
+function outlineOf(text: string, fontSize: number): string {
+  const d = textOutline(mainFont(), text, fontSize);
+  if (!d) {
+    throw new DocumentError(
+      "The text has no letter that draws, such as only spaces.",
+    );
+  }
+  return d;
 }
