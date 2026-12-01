@@ -5,6 +5,7 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 import { z } from "zod";
+import { boxPanels, type Panel } from "../../shared/document/box.ts";
 import { checkDocument } from "../../shared/document/check.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
@@ -788,6 +789,82 @@ export const TOOLS: readonly Tool[] = [
       return {
         parameters: parameterList(workspace.history.document),
         changed: edit ? edit.operations.length - 1 : 0,
+      };
+    },
+  }),
+  tool({
+    name: "add_finger_box",
+    title: "Add a box with finger joints",
+    description:
+      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given; the outlines grow by half the kerf so that the joints sit tight. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
+    input: {
+      width: mm("The width"),
+      depth: mm("The depth"),
+      height: mm("The height"),
+      thickness: mm("The thickness of the material").positive(),
+      finger: mm("About how wide a finger is").positive().optional(),
+      kerf: mm("The width of the cut of the laser").nonnegative().optional(),
+      lid: z.boolean().optional(),
+      outer: z.boolean().optional().describe("Whether the sizes are outside"),
+      x: mm("The left edge of the row of panels").optional(),
+      y: mm("The top edge of the row of panels").optional(),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { x, y, name, layer: chosen, ...size }) => {
+      let panels: Panel[];
+      try {
+        panels = boxPanels(size);
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      let document = workspace.history.document;
+      let number = 1;
+      while (
+        Object.values(document.groups ?? {}).some(
+          (group) => group.name === `Box ${number}`,
+        )
+      ) {
+        number += 1;
+      }
+      const title = name ?? `Box ${number}`;
+      checkFreeName(document, title, "");
+      const layer = targetLayer(document, chosen);
+      const group = newId(document, "group");
+      const operations: Operation[] = [];
+      const run = (operation: Operation) => {
+        document = apply(document, operation).document;
+        operations.push(operation);
+      };
+      run({ type: "add-group", group: { id: group, name: title } });
+      let left = x ?? 10;
+      for (const panel of panels) {
+        const id = newId(document, "path");
+        const target = document.layers.find((each) => each.id === layer);
+        run({
+          type: "add-object",
+          layer,
+          index: target?.objects.length ?? 0,
+          object: {
+            id,
+            kind: "path",
+            name: `${title} ${panel.name}`,
+            transform: [1, 0, 0, 1, left, y ?? 10],
+            style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+            process: "cut",
+            group,
+            d: panel.d,
+          },
+        });
+        left += panel.width + 5;
+      }
+      step(workspace, `Add ${title}`, operations);
+      return {
+        group,
+        panels: operations.flatMap((operation) =>
+          operation.type === "add-object" ? [operation.object.id] : [],
+        ),
       };
     },
   }),

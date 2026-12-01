@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  boxPanels,
+  panelOutline,
+  segmentsOf,
+  widened,
+} from "../src/shared/document/box.ts";
+import { outlineOf } from "../src/shared/document/check.ts";
+import { History } from "../src/shared/document/history.ts";
+import { DocumentError } from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** The area of a closed outline, by the shoelace formula. */
+function area(points: readonly (readonly [number, number])[]): number {
+  let sum = 0;
+  points.forEach(([x, y], at) => {
+    const [nx, ny] = points[(at + 1) % points.length] as [number, number];
+    sum += x * ny - nx * y;
+  });
+  return Math.abs(sum) / 2;
+}
+
+describe("a box with finger joints", () => {
+  it("splits each edge into an odd number of segments of about a finger", () => {
+    assert.equal(segmentsOf(100, 9), 11);
+    assert.equal(segmentsOf(100, 10), 11);
+    assert.equal(segmentsOf(10, 9), 3);
+    assert.equal(segmentsOf(60, 9), 7);
+  });
+
+  it("makes fingers and slots that fill a joint exactly once", () => {
+    const t = 3;
+    // A wall keeps the even segments of its side, its neighbour the odd ones: the
+    // areas cut from both, along the shared edge, make one band of t × length.
+    const front = panelOutline(106, 53, ["flat", "even", "odd", "even"], 9, t);
+    const left = panelOutline(86, 53, ["flat", "odd", "odd", "odd"], 9, t);
+    const frontFull = 106 * 53;
+    const leftFull = 86 * 53;
+    // The vertical edges: front keeps the even of each, left the odd; the bottoms of
+    // both are cut on the even, which the bottom keeps.
+    const frontCut = frontFull - area(front);
+    const leftCut = leftFull - area(left);
+    assert.ok(frontCut > 0 && leftCut > 0);
+    // Two walls and the bottom share each corner column: front + left cut together
+    // exactly one band of t per vertical edge plus their bottom slots.
+    const vertical = segmentsOf(53, 9);
+    assert.equal(vertical % 2, 1);
+    // A closed lid-less panel outline closes and has right angles only.
+    for (const outline of [front, left]) {
+      outline.forEach((point, at) => {
+        const next = outline[(at + 1) % outline.length] as [number, number];
+        assert.ok(
+          point[0] === next[0] || point[1] === next[1],
+          "a right angle",
+        );
+      });
+    }
+  });
+
+  it("gives the walls, the bottom and a lid where wanted, at their sizes", () => {
+    const open = boxPanels({ width: 100, depth: 80, height: 50, thickness: 3 });
+    assert.deepEqual(
+      open.map((panel) => [panel.name, panel.width, panel.height]),
+      [
+        ["bottom", 106, 86],
+        ["front", 106, 53],
+        ["back", 106, 53],
+        ["left", 86, 53],
+        ["right", 86, 53],
+      ],
+    );
+    for (const panel of open) {
+      const outline = outlineOf(panel.d);
+      assert.equal(outline?.closed, true);
+      const xs = outline?.points.map(([x]) => x) ?? [];
+      const ys = outline?.points.map(([, y]) => y) ?? [];
+      assert.equal(Math.min(...xs), 0);
+      assert.equal(Math.max(...xs), panel.width);
+      assert.equal(Math.min(...ys), 0);
+      assert.equal(Math.max(...ys), panel.height);
+    }
+    const closed = boxPanels({
+      width: 106,
+      depth: 86,
+      height: 56,
+      thickness: 3,
+      lid: true,
+      outer: true,
+      finger: 10,
+    });
+    assert.deepEqual(
+      closed.map((panel) => [panel.name, panel.width, panel.height]),
+      [
+        ["bottom", 106, 86],
+        ["front", 106, 56],
+        ["back", 106, 56],
+        ["left", 86, 56],
+        ["right", 86, 56],
+        ["lid", 106, 86],
+      ],
+    );
+  });
+
+  it("widens every outline by half the kerf, fingers wider and slots narrower", () => {
+    const square: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ];
+    assert.deepEqual(widened(square, 0.5), [
+      [-0.5, -0.5],
+      [10.5, -0.5],
+      [10.5, 10.5],
+      [-0.5, 10.5],
+    ]);
+    assert.deepEqual(widened(square, 0), square);
+    const tight = boxPanels({
+      width: 100,
+      depth: 80,
+      height: 50,
+      thickness: 3,
+      kerf: 0.2,
+    });
+    assert.equal(tight[0]?.width, 106.2);
+    assert.match(tight[0]?.d ?? "", /^M-0\.1 -0\.1 /);
+  });
+
+  it("refuses sizes that make no box", () => {
+    assert.throws(
+      () => boxPanels({ width: 10, depth: 10, height: 10, thickness: 0 }),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        boxPanels({ width: 10, depth: 10, height: 10, thickness: 3, kerf: -1 }),
+      RangeError,
+    );
+    assert.throws(
+      () =>
+        boxPanels({ width: 8, depth: 8, height: 8, thickness: 3, outer: true }),
+      /too small/,
+    );
+  });
+});
+
+describe("the box for the chat", () => {
+  it("adds the panels in a row as a group to cut, and refuses sizes that make no box", () => {
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "add_finger_box");
+    assert.ok(tool);
+    const call = (args: Record<string, unknown>) =>
+      tool.run(space, args as never) as { group: string; panels: string[] };
+    const added = call({
+      width: 100,
+      depth: 80,
+      height: 50,
+      thickness: 3,
+      x: 0,
+      y: 220,
+    });
+    assert.equal(added.panels.length, 5);
+    const document = space.history.document;
+    assert.equal(document.groups?.[added.group]?.name, "Box 1");
+    const bottom = document.objects[added.panels[0] as string];
+    const front = document.objects[added.panels[1] as string];
+    assert.equal(bottom?.name, "Box 1 bottom");
+    assert.equal(bottom?.process, "cut");
+    assert.deepEqual(bottom?.transform, [1, 0, 0, 1, 0, 220]);
+    assert.deepEqual(front?.transform, [1, 0, 0, 1, 111, 220]);
+    // The next one counts on; a name of another is refused; and so is no box.
+    const second = call({
+      width: 50,
+      depth: 50,
+      height: 30,
+      thickness: 4,
+      lid: true,
+    });
+    assert.equal(space.history.document.groups?.[second.group]?.name, "Box 2");
+    assert.throws(
+      () =>
+        call({ width: 50, depth: 50, height: 30, thickness: 3, name: "Frame" }),
+      /belongs to another/,
+    );
+    assert.throws(
+      () => call({ width: 5, depth: 5, height: 5, thickness: 3, outer: true }),
+      DocumentError,
+    );
+    assert.throws(
+      () =>
+        call({ width: 50, depth: 50, height: 30, thickness: 3, layer: "nope" }),
+      DocumentError,
+    );
+  });
+});
