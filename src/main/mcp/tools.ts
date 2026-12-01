@@ -40,7 +40,33 @@ import {
 } from "../../shared/document/parametric.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
-import { FONT_FAMILY, textOutline } from "../../shared/document/text.ts";
+import {
+  FONT_FAMILY,
+  layoutOf,
+  TEXT_ALIGNS,
+  type TextLayout,
+  textOutline,
+} from "../../shared/document/text.ts";
+
+/** The layout of a text, which add_text and update_object take. */
+const textLayout = {
+  letterSpacing: z
+    .number()
+    .optional()
+    .describe("The space added between the letters of a text, in mm"),
+  lineHeight: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      "The distance of the lines as a share of the size, 1.2 unless given",
+    ),
+  align: z
+    .enum(TEXT_ALIGNS)
+    .optional()
+    .describe("Which side the lines of a text line up on"),
+};
+
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import { mainFont } from "../font.ts";
 import type { AskGeometry } from "../geometry.ts";
@@ -448,6 +474,7 @@ export const TOOLS: readonly Tool[] = [
           'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, such as {"width": "length - 2*thickness"}; null takes a formula away',
         ),
       fontSize: mm("The size of the font of a text").positive().optional(),
+      ...textLayout,
       process: process.nullable().optional(),
       ...shapeStyle,
     },
@@ -464,14 +491,19 @@ export const TOOLS: readonly Tool[] = [
       const patch: Record<string, unknown> = Object.fromEntries(
         Object.entries(rest).filter(([, value]) => value !== undefined),
       );
-      // Other words or another size give a text its outline anew.
+      // Other words, size or layout give a text its outline anew.
       if (
         object.kind === "text" &&
-        (rest.text !== undefined || rest.fontSize !== undefined)
+        (rest.text !== undefined ||
+          rest.fontSize !== undefined ||
+          rest.letterSpacing !== undefined ||
+          rest.lineHeight !== undefined ||
+          rest.align !== undefined)
       ) {
         patch.d = outlineOf(
           rest.text ?? object.text,
           rest.fontSize ?? object.fontSize,
+          { ...layoutOf(object), ...layoutOf(rest) },
         );
       }
       if (x !== undefined || y !== undefined) {
@@ -884,6 +916,7 @@ export const TOOLS: readonly Tool[] = [
       x: mm("The horizontal position"),
       y: mm("The vertical position"),
       fontSize: mm("The size of the font").positive().optional(),
+      ...textLayout,
       name: z.string().optional(),
       layer: z.string().optional().describe("The id of the layer"),
       ...shapeStyle,
@@ -892,6 +925,7 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, args) => {
       const document = workspace.history.document;
       const id = newId(document, "text");
+      const layout = layoutOf(args);
       const fontSize = args.fontSize ?? 10;
       if (args.name !== undefined) {
         checkFreeName(document, args.name, id);
@@ -910,7 +944,8 @@ export const TOOLS: readonly Tool[] = [
         text: args.text,
         fontFamily: FONT_FAMILY,
         fontSize,
-        d: outlineOf(args.text, fontSize),
+        ...layout,
+        d: outlineOf(args.text, fontSize, layout),
       };
       const layer = targetLayer(document, args.layer);
       const index =
@@ -1121,8 +1156,12 @@ async function geometryStep(
 }
 
 /** The outline of a text in the font of Promptline; a DocumentError where no glyph draws. */
-function outlineOf(text: string, fontSize: number): string {
-  const d = textOutline(mainFont(), text, fontSize);
+function outlineOf(
+  text: string,
+  fontSize: number,
+  layout: TextLayout = {},
+): string {
+  const d = textOutline(mainFont(), text, fontSize, layout);
   if (!d) {
     throw new DocumentError(
       "The text has no letter that draws, such as only spaces.",

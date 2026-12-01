@@ -43,7 +43,12 @@ import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
-import { type OutlineFont, textOutline } from "../shared/document/text.ts";
+import {
+  type OutlineFont,
+  type TextAlign,
+  type TextLayout,
+  textOutline,
+} from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -1243,20 +1248,26 @@ inspector.addEventListener("change", (event) => {
   }
   // The angle of a linear gradient, in degrees.
   // The words and the size of a text, whose outline the font of the page gives.
-  if (input.name === "text" || input.name === "fontSize") {
+  if (
+    input.name === "text" ||
+    input.name === "fontSize" ||
+    input.name === "letterSpacing" ||
+    input.name === "lineHeight"
+  ) {
     const id = stillThere(current, selection)[0];
-    const size = input.name === "fontSize" ? parseMm(input.value) : undefined;
+    const number = parseMm(input.value) ?? Number.NaN;
     const edit = id
       ? textEdit(
           current,
           id,
           input.name === "text"
             ? { text: input.value }
-            : { fontSize: size ?? Number.NaN },
+            : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
             empty: text("refused.text"),
+            layout: text("refused.lineHeight"),
           },
         )
       : null;
@@ -1617,6 +1628,16 @@ inspector.addEventListener("click", (event) => {
           ? engravePicture(kit, picture, raster)
           : null;
       void commit(rasterEdit(current, id, raster, src));
+    } else if (what.startsWith("textAlign:")) {
+      const id = stillThere(current, selection)[0] as string;
+      const edit = textEdit(
+        current,
+        id,
+        { align: what.slice("textAlign:".length) as TextAlign },
+        outline,
+        { size: text("refused.size"), empty: text("refused.text") },
+      );
+      void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -2769,8 +2790,12 @@ void fetch("fonts/Inter-Regular.woff")
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
 /** The outline of a text in the font of the page, or null before it is read. */
-function outline(words: string, fontSize: number): string | null {
-  return font ? textOutline(font, words, fontSize) : null;
+function outline(
+  words: string,
+  fontSize: number,
+  layout?: TextLayout,
+): string | null {
+  return font ? textOutline(font, words, fontSize, layout) : null;
 }
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {

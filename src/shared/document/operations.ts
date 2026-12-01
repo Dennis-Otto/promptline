@@ -297,6 +297,12 @@ export function apply(document: Document, operation: Operation): Applied {
           !(
             (key === "original" || key === "raster") &&
             object.kind === "image"
+          ) &&
+          !(
+            (key === "letterSpacing" ||
+              key === "lineHeight" ||
+              key === "align") &&
+            object.kind === "text"
           ),
       );
       if (unknown.length > 0) {
