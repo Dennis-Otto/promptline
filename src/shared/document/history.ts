@@ -22,9 +22,17 @@ export interface Transaction {
   readonly operations: readonly Operation[];
 }
 
-interface Step {
+export interface Step {
   readonly transaction: Transaction;
   readonly inverses: readonly Operation[];
+}
+
+/** All that a history holds, parked while the window works on another document. */
+export interface HistoryState {
+  readonly document: Document;
+  readonly done: readonly Step[];
+  readonly undone: readonly Step[];
+  readonly revision: number;
 }
 
 export class History {
@@ -61,6 +69,24 @@ export class History {
     this.#done.length = 0;
     this.#undone.length = 0;
     this.#revision += 1;
+  }
+
+  /** What the history holds now, to take up again with resume. */
+  park(): HistoryState {
+    return {
+      document: this.#document,
+      done: [...this.#done],
+      undone: [...this.#undone],
+      revision: this.#revision,
+    };
+  }
+
+  /** Takes up a history that was parked, with its steps and its revision. */
+  resume(state: HistoryState): void {
+    this.#document = state.document;
+    this.#done.splice(0, this.#done.length, ...state.done);
+    this.#undone.splice(0, this.#undone.length, ...state.undone);
+    this.#revision = state.revision;
   }
 
   /** The steps that undo can take back, the newest last. */

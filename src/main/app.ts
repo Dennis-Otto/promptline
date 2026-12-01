@@ -41,6 +41,12 @@ import {
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
+import {
+  TAB_COMMANDS,
+  type TabCommand,
+  Tabs,
+  unpackTabs,
+} from "./document-tabs.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
@@ -167,9 +173,12 @@ export interface RecentMenu {
   clear(): void;
 }
 
+/** A command of the menus: of the project, or of its tabs. */
+export type AppCommand = ProjectCommand | TabCommand;
+
 /** The items of the menu File, which run a command of the project. */
 export function fileMenu(
-  run: (command: ProjectCommand) => void,
+  run: (command: AppCommand) => void,
   text: Text = textOf("en"),
   recent?: RecentMenu,
 ): Electron.MenuItemConstructorOptions[] {
@@ -233,6 +242,17 @@ export function fileMenu(
       label: text("xtool.open"),
       click: () => run("open-in-xtool"),
     },
+    { type: "separator" },
+    {
+      label: text("tabs.new"),
+      accelerator: "CmdOrCtrl+T",
+      click: () => run("new-tab"),
+    },
+    {
+      label: text("tabs.close"),
+      accelerator: "CmdOrCtrl+W",
+      click: () => run("close-tab"),
+    },
   ];
 }
 
@@ -241,7 +261,7 @@ export function fileMenu(
  * menu bar: the menu File, the settings, the sheet of the shortcuts, and quitting.
  */
 export function appMenu(
-  run: (command: ProjectCommand) => void,
+  run: (command: AppCommand) => void,
   openSettings: () => void,
   showShortcuts: () => void,
   text: Text = textOf("en"),
@@ -266,7 +286,7 @@ export function appMenu(
  * menu bar, and the page runs the shortcuts and opens the menu File from its title bar.
  */
 export function menuBar(
-  run: (command: ProjectCommand) => void,
+  run: (command: AppCommand) => void,
   openSettings: () => void,
   text: Text = textOf("en"),
   recent?: RecentMenu,
@@ -297,7 +317,8 @@ export function menuBar(
       submenu: [
         ...fileMenu(run, text, recent),
         { type: "separator" },
-        { role: "close" },
+        // Cmd+W closes the tab; the window closes with Shift.
+        { role: "close", accelerator: "Shift+Cmd+W" },
       ],
     },
     // Undo and redo of the document are the page's, which leaves those of a field to it.
@@ -313,7 +334,20 @@ export function menuBar(
     // Full screen, with its shortcut of macOS, Ctrl+Cmd+F.
     {
       label: text("file.view"),
-      submenu: [{ role: "togglefullscreen" }],
+      submenu: [
+        { role: "togglefullscreen" },
+        { type: "separator" },
+        {
+          label: text("tabs.next"),
+          accelerator: "Ctrl+Tab",
+          click: () => run("next-tab"),
+        },
+        {
+          label: text("tabs.previous"),
+          accelerator: "Ctrl+Shift+Tab",
+          click: () => run("previous-tab"),
+        },
+      ],
     },
     { role: "windowMenu" },
   ];
@@ -408,6 +442,8 @@ export function startApp(
   } = electron;
   /** The project of the window, once the app is ready. */
   let project: Project | undefined;
+  // The documents of the window, each in a tab, once the project is made.
+  let tabs: Tabs | undefined;
   // The chat of the project, which the app keeps once it is ready.
   let chatHolder: ChatHolder | undefined;
 
@@ -467,13 +503,13 @@ export function startApp(
           maximized: window.isMaximized() || window.isFullScreen(),
         });
       }
-      if (leaving || !project?.dirty) {
+      if (leaving || !tabs?.dirty) {
         // Closed as the user wanted: no copy for after a crash.
         recovery?.clear();
         return;
       }
       event.preventDefault();
-      void project.mayLeave().then((may) => {
+      void (tabs as Tabs).mayLeave().then((may) => {
         if (may) {
           leaving = true;
           recovery?.clear();
@@ -560,6 +596,7 @@ export function startApp(
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("document-changed", document);
         window.webContents.send("project-changed", project?.title);
+        window.webContents.send("tabs-changed", tabs?.list());
         if (platform === "darwin" && project) {
           window.setDocumentEdited(project.dirty);
           window.setRepresentedFilename(project.file ?? "");
@@ -782,7 +819,35 @@ export function startApp(
       paths.sample ?? null,
     );
     const opened = project;
-    const run = (command: ProjectCommand) => void opened.run(command);
+    // Each document in a tab: a new one, one opened and the sample come in a tab of
+    // their own, unless the tab worked on is new as it began; an agent at work keeps
+    // its tab.
+    const tabbed = new Tabs(
+      history,
+      opened,
+      chatHolder as ChatHolder,
+      () => startDocument(locale),
+      () => changed(history.document),
+      () => turn !== null,
+    );
+    tabs = tabbed;
+    const runCommand = async (command: AppCommand): Promise<boolean> => {
+      if (TAB_COMMANDS.includes(command as TabCommand)) {
+        return tabbed.run(command as TabCommand);
+      }
+      if (command === "new") {
+        return tabbed.run("new-tab");
+      }
+      if (command === "open") {
+        const file = await dialogs.open();
+        return file ? tabbed.open(() => opened.open(file)) : false;
+      }
+      if (command === "sample") {
+        return tabbed.open(() => opened.openSample());
+      }
+      return opened.run(command as ProjectCommand);
+    };
+    const run = (command: AppCommand) => void runCommand(command);
     // The projects opened or saved last, for the menu Open Recent; one that is gone
     // leaves it when it can't be opened.
     const remember = (files: string[]) => {
@@ -797,21 +862,34 @@ export function startApp(
         return recent;
       },
       open: (file) =>
-        void opened.open(file).then((done) => {
-          if (!done && !existsSync(file)) {
-            remember(withoutRecent(recent, file));
-          }
-        }),
+        void tabbed
+          .open(() => opened.open(file))
+          .then((done) => {
+            if (!done && !existsSync(file)) {
+              remember(withoutRecent(recent, file));
+            }
+          }),
       clear: () => remember([]),
     };
     // The page asks for the title, runs a command of the menu File, or opens the menu
     // under its button.
     ipcMain.handle("project", async (_event, command: unknown) => {
-      if (PROJECT_COMMANDS.includes(command as ProjectCommand)) {
-        await opened.run(command as ProjectCommand);
+      if (
+        PROJECT_COMMANDS.includes(command as ProjectCommand) ||
+        TAB_COMMANDS.includes(command as TabCommand)
+      ) {
+        await runCommand(command as AppCommand);
       }
       return opened.title;
     });
+    // The tab bar: the tabs, and a tab chosen or closed by its id.
+    ipcMain.handle("tabs", () => tabbed.list());
+    ipcMain.handle("tab-select", (_event, id: unknown) =>
+      typeof id === "number" ? tabbed.select(id) : false,
+    );
+    ipcMain.handle("tab-close", (_event, id: unknown) =>
+      typeof id === "number" ? tabbed.close(id) : false,
+    );
     // The selection alone, which the page names, exported as the menu File does.
     ipcMain.handle("export-selection", async (_event, ids: unknown) =>
       Array.isArray(ids) &&
@@ -905,6 +983,12 @@ export function startApp(
       accent: accentColor(systemPreferences),
       platform,
     }));
+    // The sample project in the first tab, and a new document beside it to work on.
+    void opened.openSample().then((done) => {
+      if (done) {
+        tabbed.add();
+      }
+    });
     // A copy that a crash left is offered back once the page shows, then dropped; the
     // changes are kept every two minutes from now on.
     const left = recovery?.load() ?? null;
@@ -916,8 +1000,14 @@ export function startApp(
           void dialogs.recover().then((restore) => {
             if (restore) {
               try {
-                const restored = unpackProjectFile(left);
-                opened.restore(restored.document, restored.chat);
+                // Each tab with changes comes back in a tab of its own.
+                for (const [index, copy] of unpackTabs(left).entries()) {
+                  const restored = unpackProjectFile(copy);
+                  if (index > 0) {
+                    tabbed.add();
+                  }
+                  opened.restore(restored.document, restored.chat);
+                }
               } catch (error) {
                 console.warn("The copy of the changes was broken:", error);
               }
@@ -927,7 +1017,20 @@ export function startApp(
       );
     }
     if (recovery) {
-      every(() => keepRecovery(opened, recovery), RECOVERY_INTERVAL);
+      const version = app.getVersion();
+      every(
+        () =>
+          keepRecovery(
+            {
+              get dirty() {
+                return tabbed.dirty;
+              },
+              packed: () => tabbed.packed(version),
+            },
+            recovery,
+          ),
+        RECOVERY_INTERVAL,
+      );
     }
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

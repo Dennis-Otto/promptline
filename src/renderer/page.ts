@@ -30,6 +30,7 @@ import {
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
+import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
@@ -81,6 +82,14 @@ export interface AppApi {
   exportSelection(ids: readonly string[]): Promise<boolean>;
   /** Calls the listener with the title of the project after each change. */
   onProjectChanged(listener: (title: string) => void): void;
+  /** The tabs of the documents and the one worked on. */
+  tabs(): Promise<TabList>;
+  /** Works on the document of another tab; false while an agent works. */
+  selectTab(id: number): Promise<boolean>;
+  /** Closes a tab once its changes are safe; false where the user cancels. */
+  closeTab(id: number): Promise<boolean>;
+  /** Calls the listener with the tabs after each change. */
+  onTabsChanged(listener: (tabs: TabList) => void): void;
   /** Opens the menu File at the point of the window. */
   fileMenu(x: number, y: number): Promise<void>;
   /** Shows the context menu with the items, as a native menu of the system. */
@@ -130,7 +139,12 @@ export type FileCommand =
   | "save-as"
   | "export"
   | "import"
-  | "open-in-xtool";
+  | "open-in-xtool"
+  | "sample"
+  | "new-tab"
+  | "close-tab"
+  | "next-tab"
+  | "previous-tab";
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =

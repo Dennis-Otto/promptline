@@ -172,6 +172,7 @@ import {
   zoom,
 } from "./canvas/view.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
+import { type TabList, tabForKey, tabsHtml } from "./doc-tabs.ts";
 import { showFailure } from "./failure.ts";
 import {
   barColors,
@@ -466,6 +467,14 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/** The selection that the inspector showed last; a new one fades in. */
+let lastInspected = "";
+/** The number of the glide of the view; a newer one, or a view set by hand, ends it. */
+let gliding = 0;
+/** How many steps the list of the history showed last, so that a new one comes in; -1 before the first. */
+let shownSteps = -1;
+/** The tabs that the tab bar showed last, so that a new one grows in. */
+let knownTabs = new Set<number>();
 /** The path whose points the select tool edits, its parts, and the selected point. */
 let points: {
   id: string;
@@ -901,6 +910,12 @@ function showInspector(shown: Document, selected: readonly string[]) {
   inspector.innerHTML =
     selectedPointHtml(shown) +
     inspectorHtml(inspection, locale, selectedStop, keepRatio, openGroups());
+  // What is selected anew fades in; a change of the same selection doesn't move.
+  const inspected = selected.join(" ");
+  if (inspected !== lastInspected) {
+    lastInspected = inspected;
+    animate(inspector, "refresh");
+  }
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -936,9 +951,49 @@ async function commit(edit: Edit | null) {
 
 function repaint(next?: View) {
   if (current) {
+    if (next) {
+      // A view set by hand ends a glide.
+      gliding += 1;
+    }
     view = next ?? view;
     paint(current);
   }
+}
+
+/**
+ * Moves the view to another in a quarter of a second, zooming evenly, as the zoom
+ * buttons, fitting the artboard or the selection, and another tab do; at once where
+ * the system asks for less motion.
+ */
+function glide(target: View) {
+  const from = view;
+  if (
+    !(from && current) ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    repaint(target);
+    return;
+  }
+  gliding += 1;
+  const mine = gliding;
+  const start = performance.now();
+  const step = (now: number) => {
+    if (mine !== gliding || !current) {
+      return;
+    }
+    const t = Math.min(1, (now - start) / 260);
+    const eased = 1 - (1 - t) ** 3;
+    view = {
+      scale: from.scale * (target.scale / from.scale) ** eased,
+      offsetX: from.offsetX + (target.offsetX - from.offsetX) * eased,
+      offsetY: from.offsetY + (target.offsetY - from.offsetY) * eased,
+    };
+    paint(current);
+    if (t < 1) {
+      requestAnimationFrame(step);
+    }
+  };
+  requestAnimationFrame(step);
 }
 
 /** Puts the texts of the language into the page, and its name onto the page. */
@@ -968,6 +1023,79 @@ function showTitle(title: string) {
 }
 showTitle(await window.app.project());
 window.app.onProjectChanged(showTitle);
+// The tabs of the documents: each keeps its view and its selection while another is
+// worked on, and a tab seen for the first time shows its whole artboard.
+const docTabs = document.querySelector("#doc-tabs") as HTMLElement;
+const tabViews = new Map<
+  number,
+  { view: View | undefined; selection: string[] }
+>();
+let shownTab: number | null = null;
+function showTabs(list: TabList) {
+  docTabs.innerHTML = tabsHtml(list, locale);
+  // A tab that wasn't there before grows in, after the first that the page shows.
+  for (const tab of list.tabs) {
+    if (knownTabs.size > 0 && !knownTabs.has(tab.id)) {
+      const element = docTabs.querySelector(`[data-tab="${tab.id}"]`);
+      if (element) {
+        animate(element, "enter");
+      }
+    }
+  }
+  knownTabs = new Set(list.tabs.map((tab) => tab.id));
+  if (list.active === shownTab) {
+    return;
+  }
+  if (shownTab !== null) {
+    tabViews.set(shownTab, { view, selection });
+  }
+  const first = shownTab === null;
+  shownTab = list.active;
+  for (const id of tabViews.keys()) {
+    if (!list.tabs.some((tab) => tab.id === id)) {
+      tabViews.delete(id);
+    }
+  }
+  const kept = tabViews.get(list.active);
+  selection = kept?.selection ?? [];
+  if (kept?.view) {
+    glide(kept.view);
+  } else if (!first) {
+    fitArtboard();
+  }
+}
+showTabs(await window.app.tabs());
+window.app.onTabsChanged(showTabs);
+docTabs.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const close = target.closest<HTMLElement>("[data-close-tab]");
+  if (close) {
+    void window.app.closeTab(Number(close.dataset.closeTab));
+  } else if (target.closest("[data-new-tab]")) {
+    void window.app.project("new-tab");
+  } else {
+    const tab = target.closest<HTMLElement>("[data-tab]");
+    if (tab) {
+      void window.app.selectTab(Number(tab.dataset.tab));
+    }
+  }
+});
+// The middle button closes a tab, as in a browser.
+docTabs.addEventListener("auxclick", (event) => {
+  const tab = (event.target as Element).closest<HTMLElement>("[data-tab]");
+  if (event.button === 1 && tab) {
+    void window.app.closeTab(Number(tab.dataset.tab));
+  }
+});
+// The arrow keys go from tab to tab in the tab bar.
+docTabs.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    event.preventDefault();
+    void window.app.project(
+      event.key === "ArrowRight" ? "next-tab" : "previous-tab",
+    );
+  }
+});
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
@@ -982,10 +1110,17 @@ async function showHistory(list?: HistoryList) {
   if ((document.querySelector("#panel-history") as HTMLElement).hidden) {
     return;
   }
-  historyList.innerHTML = historyHtml(
-    list ?? (await window.app.history()),
-    locale,
-  );
+  const shown = list ?? (await window.app.history());
+  const steps = shown.done.length;
+  historyList.innerHTML = historyHtml(shown, locale);
+  // A step that was just done comes in at the top.
+  if (steps > shownSteps && shownSteps >= 0) {
+    const newest = historyList.querySelector('[aria-current="step"]');
+    if (newest) {
+      animate(newest, "enter");
+    }
+  }
+  shownSteps = steps;
 }
 historyList.addEventListener("click", (event) => {
   const step = (event.target as Element).closest<HTMLElement>("[data-step]");
@@ -1010,17 +1145,63 @@ function chooseTool(tool: Tool) {
 }
 
 function showPanel(panel: Panel) {
-  for (const tab of document.querySelectorAll<HTMLElement>("[data-panel]")) {
+  const tabs = [...document.querySelectorAll<HTMLElement>("[data-panel]")];
+  const was = tabs.findIndex(
+    (tab) => tab.getAttribute("aria-selected") === "true",
+  );
+  const now = tabs.findIndex((tab) => tab.dataset.panel === panel);
+  for (const tab of tabs) {
     tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
     if (panel === "inspector") {
       tab.classList.remove("waiting");
     }
   }
   for (const section of document.querySelectorAll<HTMLElement>(".panel")) {
-    section.hidden = section.id !== `panel-${panel}`;
+    const shows = section.id === `panel-${panel}`;
+    // The panel comes in from the side of its tab.
+    if (shows && section.hidden && was !== -1 && was !== now) {
+      animate(section, now > was ? "enter-right" : "enter-left");
+    }
+    section.hidden = !shows;
   }
+  placeIndicator();
   void showHistory();
 }
+
+/** Plays an animation of the CSS once, by its class, again where it played before. */
+function animate(element: Element, name: string) {
+  element.classList.remove(name);
+  // Read the layout, so that the class takes again.
+  void (element as HTMLElement).offsetWidth;
+  element.classList.add(name);
+  // Its own animation ends it, not one of what lies within, whose end bubbles up.
+  const ended = (event: Event) => {
+    if (event.target === element) {
+      element.classList.remove(name);
+      element.removeEventListener("animationend", ended);
+    }
+  };
+  element.addEventListener("animationend", ended);
+}
+
+/** The highlight of the tab chosen in the sidebar, which slides to it; made at the first. */
+function placeIndicator() {
+  const segmented = document.querySelector(".segmented") as HTMLElement;
+  let indicator = segmented.querySelector<HTMLElement>(".segmented-indicator");
+  if (!indicator) {
+    indicator = document.createElement("span");
+    indicator.className = "segmented-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    segmented.prepend(indicator);
+    new ResizeObserver(placeIndicator).observe(segmented);
+  }
+  const chosen = segmented.querySelector<HTMLElement>('[aria-selected="true"]');
+  if (chosen) {
+    indicator.style.width = `${chosen.offsetWidth}px`;
+    indicator.style.translate = `${chosen.offsetLeft}px 0`;
+  }
+}
+placeIndicator();
 
 /**
  * After a selection on the canvas: the inspector where the layers or the history show,
@@ -1054,7 +1235,7 @@ document.querySelector(".segmented")?.addEventListener("click", (event) => {
 });
 function fitArtboard() {
   if (current) {
-    repaint(fit(current.artboard, canvas.width, canvas.height, insets()));
+    glide(fit(current.artboard, canvas.width, canvas.height, insets()));
   }
 }
 
@@ -1074,7 +1255,7 @@ function zoomToSelection() {
     fitArtboard();
     return;
   }
-  repaint(fitBox(box, canvas.width, canvas.height, insets()));
+  glide(fitBox(box, canvas.width, canvas.height, insets()));
 }
 
 // The "+" of the tools: the shapes that are made, a QR code and a picture, as a menu.
@@ -1102,9 +1283,9 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "open-in-xtool":
       return void window.app.project("open-in-xtool");
     case "zoom-in":
-      return view && repaint(zoom(view, 1.25, ...middle));
+      return view && glide(zoom(view, 1.25, ...middle));
     case "zoom-out":
-      return view && repaint(zoom(view, 0.8, ...middle));
+      return view && glide(zoom(view, 0.8, ...middle));
     case "zoom-fit":
       return fitArtboard();
     case "sidebar": {
@@ -1244,6 +1425,12 @@ addEventListener("keydown", (event) => {
   if (file) {
     event.preventDefault();
     void window.app.project(file);
+    return;
+  }
+  const tabCommand = tabForKey(keys, appearance.platform);
+  if (tabCommand) {
+    event.preventDefault();
+    void window.app.project(tabCommand);
     return;
   }
   const step = historyForKey(keys, appearance.platform);

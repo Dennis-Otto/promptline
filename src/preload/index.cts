@@ -53,6 +53,15 @@ contextBridge.exposeInMainWorld("app", {
     onProjectChanged: (listener: (title: string) => void): void => {
         ipcRenderer.on("project-changed", (_event, title) => listener(title));
     },
+    // The tabs of the documents: the list, a tab chosen or closed, and each change.
+    tabs: (): Promise<unknown> => ipcRenderer.invoke("tabs"),
+    selectTab: (id: number): Promise<boolean> =>
+        ipcRenderer.invoke("tab-select", id),
+    closeTab: (id: number): Promise<boolean> =>
+        ipcRenderer.invoke("tab-close", id),
+    onTabsChanged: (listener: (tabs: unknown) => void): void => {
+        ipcRenderer.on("tabs-changed", (_event, tabs) => listener(tabs));
+    },
     fileMenu: (x: number, y: number): Promise<void> =>
         ipcRenderer.invoke("file-menu", x, y),
     // The context menu of the canvas, and the command that the user chose in it.
