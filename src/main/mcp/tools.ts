@@ -87,6 +87,10 @@ import { makeSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
+  defaultTestGrid,
+  testGridEdit,
+} from "../../shared/document/test-grid.ts";
+import {
   FONT_FAMILY,
   layoutOf,
   type OutlineFont,
@@ -892,6 +896,40 @@ export const TOOLS: readonly Tool[] = [
         ),
       };
     },
+  }),
+  tool({
+    name: "add_test_grid",
+    title: "Add a test grid of a material",
+    description:
+      "Adds a test grid for a new material: a square of each power with each speed, each on a layer of its own whose laser has those values, labelled with the powers down the side and the speeds along the top. Engraved or cut once, it shows which values suit the material; the layer of the best square has them. Without powers and speeds it takes those that a process starts with. Returns the group.",
+    input: {
+      process: process.describe("What the squares test, cut, score or engrave"),
+      powers: z.array(z.number().min(1).max(100)).min(1).max(10).optional(),
+      speeds: z.array(z.number().min(0.1).max(1000)).min(1).max(10).optional(),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+    },
+    readOnly: false,
+    run: (workspace, { process: chosen, powers, speeds, x, y }) =>
+      then(
+        fontFor(workspace, workspace.history.document, FONT_FAMILY),
+        (font) => {
+          const start = defaultTestGrid(chosen);
+          const made = testGridEdit(
+            workspace.history.document,
+            {
+              ...start,
+              ...(powers ? { powers } : {}),
+              ...(speeds ? { speeds } : {}),
+              ...(x === undefined ? {} : { x }),
+              ...(y === undefined ? {} : { y }),
+            },
+            (words, size) => outlineOf(font, words, size, {}),
+          );
+          step(workspace, made.label, made.operations);
+          return { group: made.group };
+        },
+      ),
   }),
   tool({
     name: "add_layer",

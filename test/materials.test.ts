@@ -88,9 +88,11 @@ describe("the materials of the laser", () => {
         .operations,
     ).document;
     let counter = 0;
-    const files = unzipSync(
-      documentXs(document, "Plate", 1, () => `id-${(counter += 1)}`).bytes,
-    );
+    const next = () => {
+      counter += 1;
+      return `id-${counter}`;
+    };
+    const files = unzipSync(documentXs(document, "Plate", 1, next).bytes);
     const profiles = JSON.parse(strFromU8(files["profiles.json"] as Uint8Array))
       .profiles as Record<
       string,

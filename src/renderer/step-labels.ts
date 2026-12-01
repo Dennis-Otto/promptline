@@ -116,6 +116,16 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Flip (.+)$/, (a) => `${a} spiegeln`],
   [/^Add the layer (.+)$/, (a) => `Ebene ${a} hinzufügen`],
   [/^Add the QR code of (.+)$/, (a) => `QR-Code für „${a}“ hinzufügen`],
+  [
+    /^Add a test grid of (\d+) squares$/,
+    (a) => `Materialtest mit ${a} Feldern hinzufügen`,
+  ],
+  [/^Set the material (.+)$/, (a) => `Material ${a} setzen`],
+  [
+    /^Set the laser of (.+) to (.+) % at (.+) mm\/s$/,
+    (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,
+  ],
+  [/^Take the laser of (.+) away$/, (a) => `Laserwerte von ${a} entfernen`],
   [/^Add (.+)$/, (a) => `${a} hinzufügen`],
   [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
   [/^Change the (.+)$/, (a) => `${field(a)} ändern`],

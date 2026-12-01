@@ -114,6 +114,7 @@ import { roundEdit } from "../shared/document/round.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
+import { defaultTestGrid, testGridEdit } from "../shared/document/test-grid.ts";
 import {
   FONT_FAMILY,
   type OutlineFont,
@@ -3095,6 +3096,17 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "test-grid": {
+      // A test grid of engraving, the values that a new material starts with.
+      const made = testGridEdit(
+        current,
+        defaultTestGrid("engrave-vector"),
+        (words, size) => outline(words, size),
+      );
+      selection = [];
+      void commit(made);
+      return;
+    }
     case "polygon":
     case "star":
     case "hinge": {
