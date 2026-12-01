@@ -31,10 +31,12 @@ export const MAX_ATTACHMENTS = 10;
 /** The most bytes of one file: 20 MB. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
-/** A file that goes with a message: its name and its bytes. */
+/** A file that goes with a message: its name, its bytes, and for a picture a small preview. */
 export interface Attachment {
   readonly name: string;
   readonly data: Uint8Array;
+  /** A preview of a picture as a PNG in a data URL, which the chat shows in its chip. */
+  readonly thumb?: string | undefined;
 }
 
 /** The ending of a name, in small letters, without its dot; "" for none. */

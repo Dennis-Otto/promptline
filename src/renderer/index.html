@@ -100,6 +100,8 @@
           <input type="text" name="prompt" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" data-i18n-placeholder="chat.placeholder" data-i18n-label="chat.message" autocomplete="off">
           <input type="file" name="files" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.svg,.json,.dxf">
           <button type="submit" aria-label="Send" data-i18n-label="chat.send"><i data-lucide="arrow-up"></i></button>
+          <!-- While the agent works, in place of Send: it ends the turn. -->
+          <button type="button" class="stop" title="Stop" aria-label="Stop" data-i18n-title="chat.stop" data-i18n-label="chat.stop"><i data-lucide="square"></i></button>
         </form>
       </section>
       <section class="panel" id="panel-layers" role="tabpanel" aria-label="Layers" data-i18n-label="panels.layers" hidden>

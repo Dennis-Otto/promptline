@@ -148,9 +148,17 @@ export interface Layer {
   readonly visible: boolean;
   readonly locked: boolean;
   readonly process: Process;
+  /**
+   * The width in mm that the laser burns away where it cuts this layer, which the
+   * export of SVG and DXF makes up for; none unless given.
+   */
+  readonly kerf?: number | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
+
+/** The widest kerf that a layer takes, in mm. */
+export const MAX_KERF = 2;
 
 export interface Artboard {
   readonly width: number;
@@ -485,6 +493,18 @@ export function checkLayer(layer: Layer): void {
     throw new DocumentError("A layer needs an id.");
   }
   checkProcess(layer.process, `the layer ${layer.id}`, { optional: false });
+  if (
+    layer.kerf !== undefined &&
+    !(
+      typeof layer.kerf === "number" &&
+      layer.kerf > 0 &&
+      layer.kerf <= MAX_KERF
+    )
+  ) {
+    throw new DocumentError(
+      `The kerf of the layer ${layer.id} is a width above 0 and at most ${MAX_KERF} mm.`,
+    );
+  }
 }
 
 /** The selected objects from the bottom up, as the canvas stacks them. */

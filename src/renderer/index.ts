@@ -72,7 +72,7 @@ import type {
   DrawObject,
   RulerGuide,
 } from "../shared/document/model.ts";
-import { newId, topOpenLayer } from "../shared/document/model.ts";
+import { MAX_KERF, newId, topOpenLayer } from "../shared/document/model.ts";
 import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
@@ -259,6 +259,7 @@ import {
   rulerLines,
   smartSnap,
 } from "./tools/guides.ts";
+import { kerfEdit } from "./tools/kerf.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -1761,14 +1762,16 @@ const fileInput = composer.querySelector(
 const pendingList = composer.querySelector(".pending-files") as HTMLElement;
 const chatPanel = document.querySelector("#panel-chat") as HTMLElement;
 /** The files and the objects of the document that wait to go with the next message. */
-type Pending = { readonly file: File } | { readonly object: ObjectReference };
+type Pending =
+  | { readonly file: File; thumb?: string }
+  | { readonly object: ObjectReference };
 let pending: Pending[] = [];
 const filesOf = (items: readonly Pending[]) =>
   items.flatMap((item) => ("file" in item ? [item.file] : []));
 /** The chip of a waiting item: an object by its name now, as it may have been renamed. */
 function chipOf(item: Pending): ChatChip {
   if ("file" in item) {
-    return { name: item.file.name };
+    return { name: item.file.name, thumb: item.thumb };
   }
   return {
     name: referenceOf(item.object.id)?.name ?? item.object.name,
@@ -1802,6 +1805,25 @@ function refer(ids: readonly string[]) {
   showPanel("chat");
   input.focus();
 }
+/** A small preview of a picture, as a PNG in a data URL, 40 pixels at most; none for another file. */
+async function thumbnailOf(file: File): Promise<string | undefined> {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+    return undefined;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = 40 / Math.max(bitmap.width, bitmap.height, 1);
+    const shown = document.createElement("canvas");
+    shown.width = Math.max(1, Math.round(bitmap.width * scale));
+    shown.height = Math.max(1, Math.round(bitmap.height * scale));
+    shown.getContext("2d")?.drawImage(bitmap, 0, 0, shown.width, shown.height);
+    bitmap.close();
+    return shown.toDataURL("image/png");
+  } catch {
+    // A picture that the page can't read goes with its paperclip.
+    return undefined;
+  }
+}
 /** Files for the next message; one that can't go says why in the chat. */
 function addFiles(files: Iterable<File>) {
   for (const file of files) {
@@ -1816,7 +1838,14 @@ function addFiles(files: Iterable<File>) {
       // An error always has its line in the chat.
       show(chatEventHtml({ type: "error", message: why }, text) as string);
     } else {
-      pending.push({ file });
+      const item: Pending = { file };
+      pending.push(item);
+      void thumbnailOf(file).then((thumb) => {
+        if (thumb) {
+          item.thumb = thumb;
+          showPending();
+        }
+      });
     }
   }
   showPending();
@@ -1895,6 +1924,10 @@ function showChat(log: ChatLog) {
 window.app.onChatEvent(showEntry);
 window.app.onChatReplaced(showChat);
 void window.app.chatLog().then(showChat);
+(composer.querySelector(".stop") as HTMLElement).addEventListener(
+  "click",
+  () => void window.app.stopChat(),
+);
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
@@ -1909,7 +1942,6 @@ composer.addEventListener("submit", async (event) => {
     (item) => "file" in item || referenceOf(item.object.id),
   );
   const chips = items.map(chipOf);
-  const files = filesOf(items);
   const references = items.flatMap((item, at) =>
     "object" in item
       ? [{ ...item.object, name: (chips[at] as ChatChip).name }]
@@ -1922,10 +1954,17 @@ composer.addEventListener("submit", async (event) => {
   document.body.classList.add("thinking");
   try {
     const sent = await Promise.all(
-      files.map(async (file) => ({
-        name: file.name,
-        data: new Uint8Array(await file.arrayBuffer()),
-      })),
+      items.flatMap((item) =>
+        "file" in item
+          ? [
+              (async () => ({
+                name: item.file.name,
+                data: new Uint8Array(await item.file.arrayBuffer()),
+                thumb: item.thumb,
+              }))(),
+            ]
+          : [],
+      ),
     );
     await window.app.chat(prompt, sent, references);
   } finally {
@@ -3200,6 +3239,18 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
+  // The kerf of a layer that cuts: empty or 0 takes it away.
+  if (current && id && select.dataset.act === "kerf") {
+    const typed = select.value.trim() === "" ? 0 : parseMm(select.value);
+    if (typed === null || typed < 0 || typed > MAX_KERF) {
+      select.setAttribute("aria-invalid", "true");
+      return;
+    }
+    void commit(
+      layerPatchEdit(current, id, { kerf: typed > 0 ? typed : undefined }),
+    );
+    return;
+  }
   if (current && id && select.dataset.act === "process") {
     void commit(
       layerPatchEdit(current, id, {
@@ -4170,6 +4221,8 @@ function answerOf(asked: Document, request: GeometryRequest) {
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
+  } else if (request.kind === "kerf") {
+    edit = kerfEdit(asked, geometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace" && request.colors) {

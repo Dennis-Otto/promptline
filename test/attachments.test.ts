@@ -128,6 +128,13 @@ describe("files that go with a message of the chat", () => {
       userMessageHtml("", [{ name: "Lid", kind: "path" }]),
       /<li class="sent-file object">/,
     );
+    // A picture shows its preview in place of the paperclip.
+    assert.match(
+      pendingFilesHtml([
+        { name: "s.png", thumb: "data:image/png;base64,iVBORw0KGgo=" },
+      ]),
+      /^<li class="pending-file"><img class="file-thumb" src="data:image\/png;base64,iVBORw0KGgo=" alt="">/,
+    );
     // A group shows the folder of the tree.
     const group = pendingFilesHtml([{ name: "Box", kind: "group" }]);
     assert.match(group, /^<li class="pending-file object">/);

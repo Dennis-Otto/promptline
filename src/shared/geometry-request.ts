@@ -51,6 +51,11 @@ export type GeometryRequest =
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];
+    }
+  | {
+      /** The cuts of the layers with a kerf, made up for in a copy for the export. */
+      readonly kind: "kerf";
+      readonly ids: readonly string[];
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */

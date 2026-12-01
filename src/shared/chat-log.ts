@@ -11,6 +11,20 @@ import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
 export interface LoggedChip {
   readonly name: string;
   readonly kind?: ReferenceKind;
+  /** The preview of a picture, a small PNG in a data URL. */
+  readonly thumb?: string;
+}
+
+/** The most characters of the preview of a picture. */
+export const MAX_THUMB = 30_000;
+
+/** A preview of a picture as the chat keeps it: a PNG in a data URL of base64, small; null for anything else. */
+export function thumbOf(value: unknown): string | null {
+  return typeof value === "string" &&
+    value.length <= MAX_THUMB &&
+    /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value)
+    ? value
+    : null;
 }
 
 /** An entry of the chat: a message of the user, or an event of the agent. */
@@ -55,9 +69,11 @@ function chipFrom(raw: unknown): LoggedChip[] {
   if (name === null) {
     return [];
   }
-  return REFERENCE_KINDS.includes(chip.kind as ReferenceKind)
-    ? [{ name, kind: chip.kind as ReferenceKind }]
-    : [{ name }];
+  if (REFERENCE_KINDS.includes(chip.kind as ReferenceKind)) {
+    return [{ name, kind: chip.kind as ReferenceKind }];
+  }
+  const thumb = thumbOf(chip.thumb);
+  return [thumb ? { name, thumb } : { name }];
 }
 
 /** An entry as a file or the agent gives it, with what it shows only; null for no entry. */

@@ -53,6 +53,8 @@ export interface AppApi {
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
   ): Promise<void>;
+  /** Ends the turn of the agent that runs. */
+  stopChat(): Promise<void>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
   /** Calls the listener with the chat of a project that was opened or started. */
@@ -156,10 +158,16 @@ function toolLabel(name: string, text: Text): string {
 export interface ChatChip {
   readonly name: string;
   readonly kind?: ReferenceKind | undefined;
+  /** The preview of a picture, in place of the paperclip. */
+  readonly thumb?: string | undefined;
 }
 
 /** The icon before the name of a chip: the paperclip of a file, or the kind of an object. */
 function chipIcon(chip: ChatChip): string {
+  // The preview of a picture, which the page made as a PNG in a data URL.
+  if (chip.thumb) {
+    return `<img class="file-thumb" src="${escapeHtml(chip.thumb)}" alt="">`;
+  }
   return (chip.kind ? kindIcon(chip.kind) : iconSvg(Paperclip)).replace(
     'class="lucide"',
     'class="lucide file-icon"',

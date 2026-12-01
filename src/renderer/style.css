@@ -445,7 +445,7 @@ body.sidebar-hidden #sidebar {
   grid-template-columns: 14px 24px 24px minmax(0, 1fr) auto 24px;
   grid-template-areas:
     "grip visible locked name count remove"
-    "grip visible locked process process remove";
+    "grip visible locked process kerf remove";
   column-gap: 4px;
   row-gap: 2px;
   align-items: center;
@@ -696,8 +696,22 @@ body.sidebar-hidden #sidebar {
   background: #ff3b30;
 }
 
-body.thinking .composer button {
+body.thinking .composer [type="submit"] {
   opacity: 0.5;
+}
+
+/* While the agent works, the stop button stands in place of Send. */
+.composer .stop {
+  display: none;
+}
+
+body.thinking .composer .stop {
+  display: grid;
+  place-items: center;
+}
+
+body.thinking .composer [type="submit"] {
+  display: none;
 }
 
 /* A tool that is still running turns its dot into a small spinning ring. */
@@ -2092,6 +2106,14 @@ body.resizing-sidebar {
   height: 14px;
 }
 
+.file-thumb {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
 .composer .remove-file {
   flex: none;
   width: 20px;
@@ -2111,4 +2133,36 @@ body.resizing-sidebar {
 #panel-chat.dropping {
   outline: 2px dashed var(--accent);
   outline-offset: -4px;
+}
+
+/* The stop button: a small filled square, as a player stops. */
+.composer .stop .lucide {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+/* The kerf of a layer that cuts, beside its process: a small field in mm. */
+.layer .kerf {
+  display: flex;
+  grid-area: kerf;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.layer .kerf-input {
+  width: 34px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+}
+
+.layer .kerf-input[aria-invalid="true"] {
+  outline: 1px solid #ff3b30;
 }

@@ -8,6 +8,8 @@ import {
   entryFrom,
   logged,
   MAX_CHAT_ENTRIES,
+  MAX_THUMB,
+  thumbOf,
 } from "../src/shared/chat-log.ts";
 import {
   packProject,
@@ -82,6 +84,40 @@ describe("the chat of a project", () => {
         }
       ).text.length,
       100_000,
+    );
+  });
+
+  it("keeps the preview of a picture as a small PNG in a data URL, and nothing else", () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    assert.equal(thumbOf(png), png);
+    for (const wrong of [
+      null,
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      "data:image/png;base64,<script>",
+      `data:image/png;base64,${"A".repeat(MAX_THUMB)}`,
+      "https://example.com/a.png",
+    ]) {
+      assert.equal(thumbOf(wrong), null);
+    }
+    assert.deepEqual(
+      entryFrom({
+        type: "user",
+        prompt: "x",
+        chips: [
+          { name: "a.png", thumb: png },
+          { name: "b.png", thumb: "javascript:alert(1)" },
+          { name: "Lid", kind: "rect", thumb: png },
+        ],
+      }),
+      {
+        type: "user",
+        prompt: "x",
+        chips: [
+          { name: "a.png", thumb: png },
+          { name: "b.png" },
+          { name: "Lid", kind: "rect" },
+        ],
+      },
     );
   });
 

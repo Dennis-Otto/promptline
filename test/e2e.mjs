@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -1259,6 +1259,43 @@ async function steps(page, app) {
   expect(
     dxf.includes("AC1009") && dxf.includes("POLYLINE"),
     "The exported DXF lacks its version or its polylines.",
+  );
+  // A kerf on the layer that cuts, typed in its row: the export asks the window to
+  // move the cut outlines outwards, so that the SVG differs, and undo takes it back.
+  await page.click('[data-panel="layers"]');
+  await page.fill(
+    '#layers .layer[data-layer="layer-1"] input[name="kerf"]',
+    "0,5",
+  );
+  await page.press(
+    '#layers .layer[data-layer="layer-1"] input[name="kerf"]',
+    "Enter",
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector(
+        '#layers .layer[data-layer="layer-1"] input[name="kerf"]',
+      )?.value === "0.5",
+    null,
+    { timeout: 5_000 },
+  );
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
+  }, svgFile);
+  await page.evaluate(() => window.app.project("export"));
+  const kerfed = await app.evaluate(
+    (_electron, path) =>
+      process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),
+    svgFile,
+  );
+  expect(
+    kerfed !== svg && kerfed.includes('data-process="cut"'),
+    "The kerf of the layer that cuts didn't change the exported SVG.",
+  );
+  const kerfStep = await page.evaluate(() => window.app.undo());
+  expect(
+    kerfStep === "Set the kerf of Cut to 0.5 mm",
+    `The kerf was the step "${kerfStep}".`,
   );
   // With a name that ends in .png, the window draws the artboard at 300 dpi.
   const exportedPng = file.replace(/\.promptline$/, ".png");
