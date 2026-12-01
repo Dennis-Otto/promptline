@@ -397,7 +397,9 @@ describe("a text that takes the radius of another object", () => {
   /** The board with a few more shapes to take a radius from. */
   function shapes(): Document {
     const extra = [
-      ["arc", "M0 0 L50 -50 L100 0"],
+      ["arc", "M0 0 Q50 -50 100 0"],
+      ["round", "M0 0 C0 -55 100 -55 100 0 C100 55 0 55 0 0 Z"],
+      ["level", "M0 0 Q50 0 100 0"],
       ["flat", "M0 0 L50 0 L100 0"],
       ["square", "M0 0 L100 0 L100 100 L0 100 Z"],
       ["short", "M0 0 L100 0"],
@@ -452,12 +454,20 @@ describe("a text that takes the radius of another object", () => {
     const document = shapes();
     assert.equal(radiusOf(document, "ring"), 40);
     assert.equal(radiusOf(document, "egg"), 80);
-    assert.ok(Math.abs((radiusOf(document, "arc") as number) - 50) < 1e-9);
-    assert.ok(
-      Math.abs((radiusOf(document, "square") as number) - 50 * Math.SQRT2) <
-        1e-9,
-    );
-    for (const none of ["flat", "short", "box", "label", "gone"]) {
+    // A curve by the circle through its start, its middle and its end, open or closed.
+    assert.ok(Math.abs((radiusOf(document, "arc") as number) - 62.5) < 0.5);
+    const round = radiusOf(document, "round") as number;
+    assert.ok(round > 40 && round < 55, String(round));
+    // Straight sides bend nothing, as a polygon or a star.
+    for (const none of [
+      "flat",
+      "level",
+      "short",
+      "square",
+      "box",
+      "label",
+      "gone",
+    ]) {
       assert.equal(radiusOf(document, none), null, none);
     }
     // With a distance, and down; none where the distance leaves no radius.

@@ -179,7 +179,11 @@ export function radiusOf(document: Document, id: Id): number | null {
       Math.sqrt(Math.abs(a * d - b * c))
     );
   }
-  const line = object.kind === "path" ? longestLine(object) : null;
+  // A path bends only where it has curves: a star or a polygon has no radius.
+  const line =
+    object.kind === "path" && /[CcSsQqTtAa]/.test(object.d)
+      ? longestLine(object)
+      : null;
   if (!line || line.points.length < 3) {
     return null;
   }

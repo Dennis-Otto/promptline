@@ -6,6 +6,7 @@ import {
   DARK,
   drawDocument,
   drawGuides,
+  drawHighlight,
   drawMarquee,
   drawMeasure,
   drawPoints,
@@ -388,6 +389,71 @@ describe("the tool Measure", () => {
 
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
+
+  it("outlines the object that a click would take, a picture by its frame", () => {
+    const fake = fakeKit();
+    const document = welcomeDocument();
+    drawHighlight(
+      fake.kit,
+      fake.canvas,
+      document.objects.circle as DrawObject,
+      view,
+      "#0a84ff",
+      2,
+    );
+    assert.ok(
+      fake.calls.some(
+        (call) => call.startsWith("path") && call.includes("stroke:#0a84ff:4"),
+      ),
+    );
+    const picture = {
+      ...document.objects.frame,
+      kind: "image",
+      transform: [1, 0, 0, 1, 0, 0],
+      width: 10,
+      height: 5,
+    } as unknown as DrawObject;
+    const framed = fakeKit();
+    drawHighlight(framed.kit, framed.canvas, picture, view, "#0a84ff");
+    assert.ok(
+      framed.calls.some((call) =>
+        call.includes('"d":"M10 5 L30 5 L30 15 L10 15 Z"'),
+      ),
+    );
+    // An open line stays open.
+    const open = fakeKit();
+    drawHighlight(
+      open.kit,
+      open.canvas,
+      {
+        ...document.objects.star,
+        d: "M0 0 L10 0",
+        transform: [1, 0, 0, 1, 0, 0],
+      } as DrawObject,
+      view,
+      "#0a84ff",
+    );
+    assert.ok(open.calls.some((call) => call.includes('"d":"M10 5 L30 5"')));
+    // Nothing for a text before its outline, nor where CanvasKit can't read it.
+    const bare = fakeKit();
+    drawHighlight(
+      bare.kit,
+      bare.canvas,
+      { ...document.objects.title, d: undefined } as unknown as DrawObject,
+      view,
+      "#0a84ff",
+    );
+    assert.equal(bare.calls.length, 0);
+    const unread = fakeKit(false);
+    drawHighlight(
+      unread.kit,
+      unread.canvas,
+      document.objects.circle as DrawObject,
+      view,
+      "#0a84ff",
+    );
+    assert.equal(unread.calls.length, 0);
+  });
 
   it("draws an object that only helps as a purple hairline, a picture as its frame", () => {
     const helped = applyAll(welcomeDocument(), [
