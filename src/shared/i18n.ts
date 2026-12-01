@@ -61,6 +61,10 @@ const EN = {
   "panels.chat": "Chat",
   "panels.layers": "Layers",
   "panels.inspector": "Inspector",
+  "panels.history": "History",
+  "history.start": "Opened",
+  "history.you": "You",
+  "history.goTo": "Go back or forward to “{label}”",
   "chat.intro":
     "Describe what to draw, and Claude Code or Codex draws it on the canvas.",
   "chat.plan":
@@ -448,6 +452,10 @@ const DE: Record<MessageKey, string> = {
   "panels.chat": "Chat",
   "panels.layers": "Ebenen",
   "panels.inspector": "Inspektor",
+  "panels.history": "Verlauf",
+  "history.start": "Geöffnet",
+  "history.you": "Du",
+  "history.goTo": "Zurück oder vor zu „{label}“",
   "chat.intro":
     "Beschreibe, was du zeichnen möchtest, und Claude Code oder Codex zeichnet es auf die Zeichenfläche.",
   "chat.plan":

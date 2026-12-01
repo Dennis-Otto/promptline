@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -440,6 +440,38 @@ async function steps(page, app) {
     String(before + 1),
     { timeout: 5_000 },
   );
+
+  // The list of the history shows the step at the top, as the current one by the
+  // user; a click on the row below goes back before it, and one on it forward again.
+  await page.click('[data-panel="history"]');
+  await page.waitForSelector('#history .step[aria-current="step"]');
+  const newest = await page.$eval(
+    '#history .step[aria-current="step"] button',
+    (button) => ({
+      step: Number(button.dataset.step),
+      who: button.querySelector(".who")?.textContent,
+    }),
+  );
+  expect(
+    newest.step > 0 && newest.who === "You",
+    `The history shows the newest step as ${JSON.stringify(newest)}.`,
+  );
+  await page.click(`#history [data-step="${newest.step - 1}"]`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before),
+    { timeout: 5_000 },
+  );
+  await page.waitForSelector(
+    `#history .step.undone [data-step="${newest.step}"]`,
+  );
+  await page.click(`#history [data-step="${newest.step}"]`);
+  await page.waitForFunction(
+    (n) => document.querySelector("#layers .layer .count")?.textContent === n,
+    String(before + 1),
+    { timeout: 5_000 },
+  );
+  await page.click('[data-panel="layers"]');
   const drawnAfter = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );

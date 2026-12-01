@@ -928,6 +928,8 @@ describe("mount", () => {
     edit: async () => null,
     undo: async () => null,
     redo: async () => null,
+    history: async () => ({ done: [], undone: [] }),
+    goToStep: async () => ({ done: [], undone: [] }),
     project: async () => "Untitled",
     onProjectChanged: () => {},
     fileMenu: async () => {},
@@ -1021,7 +1023,7 @@ describe("the page", () => {
     );
     assert.deepEqual(
       PANELS.map((panel) => panel.id),
-      ["chat", "layers", "inspector"],
+      ["chat", "layers", "inspector", "history"],
     );
   });
 

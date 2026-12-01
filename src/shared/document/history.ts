@@ -57,6 +57,30 @@ export class History {
     return this.#done.map((step) => step.transaction);
   }
 
+  /** The steps that undo took back, which redo applies again, the next one first. */
+  get undone(): readonly Transaction[] {
+    return this.#undone.map((step) => step.transaction).reverse();
+  }
+
+  /**
+   * Undoes or redoes steps until as many are done as the position says, 0 for the
+   * document as it opened; how many steps that took, none for a position out of reach.
+   */
+  goTo(position: number): number {
+    const all = this.#done.length + this.#undone.length;
+    if (!Number.isInteger(position) || position < 0 || position > all) {
+      return 0;
+    }
+    const moves = Math.abs(position - this.#done.length);
+    while (this.#done.length > position) {
+      this.undo();
+    }
+    while (this.#done.length < position) {
+      this.redo();
+    }
+    return moves;
+  }
+
   get canUndo(): boolean {
     return this.#done.length > 0;
   }
@@ -111,6 +135,34 @@ export class History {
     this.#revision += 1;
     return step.transaction.label;
   }
+}
+
+/** A step as the list of the history shows it: what it did, and the agent that did it, or null for the user. */
+export interface HistoryEntry {
+  readonly label: string;
+  readonly agent: string | null;
+}
+
+/** The list of the history: the steps done, the oldest first, and those undone, the next first. */
+export interface HistoryList {
+  readonly done: readonly HistoryEntry[];
+  readonly undone: readonly HistoryEntry[];
+}
+
+function entryOf(transaction: Transaction): HistoryEntry {
+  return {
+    label: transaction.label,
+    agent:
+      transaction.author.kind === "agent" ? transaction.author.client : null,
+  };
+}
+
+/** The list of a history, which goes to the window. */
+export function historyList(history: History): HistoryList {
+  return {
+    done: history.steps.map(entryOf),
+    undone: history.undone.map(entryOf),
+  };
 }
 
 /**

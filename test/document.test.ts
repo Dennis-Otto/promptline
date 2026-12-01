@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import fc from "fast-check";
 import {
   History,
+  historyList,
   propose,
   type Transaction,
 } from "../src/shared/document/history.ts";
@@ -628,6 +629,45 @@ describe("History", () => {
     });
     assert.equal(history.canRedo, false);
     assert.equal(history.steps.length, 2);
+  });
+
+  it("goes back or forward to a step, and lists each with its author", () => {
+    const history = new History(sample());
+    const start = history.document;
+    history.commit(move);
+    history.commit({
+      label: "Add one",
+      author: { kind: "agent", client: "Claude Code" },
+      operations: [
+        { type: "add-object", object: rect("a"), layer: "layer-2", index: 0 },
+      ],
+    });
+    const after = history.document;
+    assert.equal(history.goTo(0), 2);
+    assert.deepEqual(history.document, start);
+    assert.deepEqual(
+      history.undone.map((step) => step.label),
+      ["Move the box", "Add one"],
+    );
+    assert.deepEqual(historyList(history), {
+      done: [],
+      undone: [
+        { label: "Move the box", agent: null },
+        { label: "Add one", agent: "Claude Code" },
+      ],
+    });
+    assert.equal(history.goTo(2), 2);
+    assert.deepEqual(history.document, after);
+    assert.equal(history.goTo(1), 1);
+    assert.deepEqual(historyList(history), {
+      done: [{ label: "Move the box", agent: null }],
+      undone: [{ label: "Add one", agent: "Claude Code" }],
+    });
+    // Where it is already, or out of reach, nothing moves.
+    for (const position of [1, -1, 3, 0.5, Number.NaN]) {
+      assert.equal(history.goTo(position), 0);
+    }
+    assert.equal(history.steps.length, 1);
   });
 
   it("keeps the document when a step is refused", () => {
