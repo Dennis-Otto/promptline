@@ -233,6 +233,8 @@ export function transformEdit(
   label: string,
   transformPath: TransformPath,
 ): Edit | null {
+  // A locked object keeps its size, its turn and its place.
+  ids = ids.filter((id) => !document.objects[id]?.locked);
   if (ids.length === 0) {
     return null;
   }

@@ -226,7 +226,9 @@ export function arrangeEdit(
 export function selectAll(document: Document): Id[] {
   return document.layers
     .filter((layer) => layer.visible && !layer.locked)
-    .flatMap((layer) => [...layer.objects]);
+    .flatMap((layer) =>
+      layer.objects.filter((id) => !document.objects[id]?.locked),
+    );
 }
 
 /** The selection as SVG, as other drawing programs paste it, in mm on its artboard. */
