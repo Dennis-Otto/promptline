@@ -361,6 +361,10 @@ const EN = {
   "follow.at": "Along",
   "follow.offset": "Across",
   "follow.turn": "Turn",
+  "follow.count": "Count",
+  "follow.spread": "Spread along the side",
+  "follow.spreadHint":
+    "Copies of the object, evenly along its side with it, each following the side",
   "follow.turnFree": "own",
   "follow.turnHint":
     "The angle to the side, which the object keeps when the side turns; empty keeps its own angle",
@@ -875,6 +879,10 @@ const DE: Record<MessageKey, string> = {
   "follow.at": "Entlang",
   "follow.offset": "Quer",
   "follow.turn": "Drehung",
+  "follow.count": "Anzahl",
+  "follow.spread": "Entlang der Seite verteilen",
+  "follow.spreadHint":
+    "Kopien des Objekts, mit ihm gleichmäßig entlang seiner Seite, jede folgt der Seite",
   "follow.turnFree": "eigene",
   "follow.turnHint":
     "Der Winkel zur Seite, den das Objekt hält, wenn die Seite sich dreht; leer behält seinen eigenen Winkel",
