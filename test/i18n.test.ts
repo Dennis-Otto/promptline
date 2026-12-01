@@ -205,10 +205,11 @@ describe("the page in German", () => {
       "de",
     );
     const labels = menu.map((item) => ("separator" in item ? "—" : item.label));
-    assert.deepEqual(labels.slice(0, 5), [
+    assert.deepEqual(labels.slice(0, 6), [
       "Ausschneiden",
       "Kopieren",
       "Einfügen",
+      "An Originalposition einfügen",
       "Duplizieren",
       "Löschen",
     ]);

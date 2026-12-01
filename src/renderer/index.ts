@@ -1368,6 +1368,16 @@ async function run(command: MenuCommand) {
         await commit(removeEdit(current, selection));
       }
       return;
+    case "paste-in-place": {
+      // What Promptline copied, right where it was.
+      const made = pasteEdit(current, copied, 0);
+      if (made) {
+        await commit(made.edit);
+        selection = made.ids;
+        repaint();
+      }
+      return;
+    }
     case "paste":
     case "duplicate": {
       // What another program copied since comes before what Promptline copied.
