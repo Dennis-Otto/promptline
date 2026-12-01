@@ -55,6 +55,7 @@ const EN = {
   "status.spacing": "The spacing of the grid",
   "status.auto": "Auto",
   "status.snap": "Snap to the grid",
+  "status.outline": "Outline view",
   // The sidebar and its panels.
   "panels.panels": "Panels",
   "panels.chat": "Chat",
@@ -293,6 +294,7 @@ const EN = {
   "menu.zoomSelection": "Zoom to Selection",
   "menu.grid": "Show the Grid",
   "menu.snap": "Snap to the Grid",
+  "menu.outlineView": "Outline View",
   // The menu File, the menu bar of macOS and the dialogs of the project.
   "file.new": "New",
   "file.open": "Open…",
@@ -420,6 +422,7 @@ const DE: Record<MessageKey, string> = {
   "status.spacing": "Der Abstand des Rasters",
   "status.auto": "Auto",
   "status.snap": "Am Raster ausrichten",
+  "status.outline": "Pfadansicht",
   "panels.panels": "Bereiche",
   "panels.chat": "Chat",
   "panels.layers": "Ebenen",
@@ -657,6 +660,7 @@ const DE: Record<MessageKey, string> = {
   "menu.zoomSelection": "Auf Auswahl zoomen",
   "menu.grid": "Raster einblenden",
   "menu.snap": "Am Raster ausrichten",
+  "menu.outlineView": "Pfadansicht",
   "file.new": "Neu",
   "file.open": "Öffnen …",
   "file.save": "Speichern",

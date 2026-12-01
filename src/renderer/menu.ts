@@ -38,6 +38,7 @@ export const MENU_COMMANDS = [
   "zoom-selection",
   "grid",
   "snap",
+  "outline-view",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -66,6 +67,8 @@ export interface MenuState {
   readonly grouped?: boolean;
   /** Whether the selection is one shape whose points can be edited. */
   readonly editable?: boolean;
+  /** Whether the canvas shows only the outlines. */
+  readonly outlineView?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
@@ -200,6 +203,11 @@ export function contextMenu(
     { id: "zoom-fit", label: text("menu.zoomFit"), accelerator: "Shift+1" },
     { id: "grid", label: text("menu.grid"), checked: state.gridShown },
     { id: "snap", label: text("menu.snap"), checked: state.snapping },
+    {
+      id: "outline-view",
+      label: text("menu.outlineView"),
+      checked: state.outlineView ?? false,
+    },
     SEPARATOR,
     ...history,
   ];

@@ -452,6 +452,78 @@ describe("drawDocument", () => {
     assert.ok(!none.calls.some((call) => call.startsWith("line ")));
   });
 
+  it("draws only the outlines as hairlines in the outline view, a picture as its frame", () => {
+    const stops = [
+      { offset: 0, color: "#ff0000" },
+      { offset: 1, color: "#0000ff" },
+    ];
+    const document = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "star",
+        patch: {
+          style: {
+            fill: "#ff0000",
+            stroke: null,
+            strokeWidth: 0,
+            gradient: { kind: "linear", angle: 0, stops },
+          },
+        },
+      },
+      {
+        type: "update-object",
+        id: "title",
+        patch: { style: { fill: null, stroke: null, strokeWidth: 0 } },
+      },
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 10,
+          height: 5,
+          src: "data:image/png;base64,AAAAAA==",
+        },
+      },
+    ] as never).document;
+    const fake = fakeKit();
+    const drawn = drawDocument(
+      fake.kit,
+      fake.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      true,
+    );
+    assert.deepEqual(drawn, { objects: 5, skipped: 0 });
+    const shapes = fake.calls.filter((call) =>
+      /^(path|rect|rrect|oval) /.test(call),
+    );
+    // Only the artboard is filled; every shape is a hairline, of 0 mm.
+    assert.deepEqual(
+      shapes.filter((call) => call.includes(" fill:")),
+      [
+        `rect [0,0,${document.artboard.width},${document.artboard.height}] fill:${LIGHT.artboard}:0`,
+      ],
+    );
+    assert.ok(shapes.includes("rect [0,0,10,5] stroke:#b8bac2:0"));
+    assert.ok(shapes.some((call) => call.endsWith("stroke:#ff0000:0")));
+    assert.ok(!fake.calls.some((call) => call.startsWith("image ")));
+    // A path that CanvasKit can't read is skipped there too.
+    const broken = fakeKit(false);
+    assert.ok(
+      drawDocument(broken.kit, broken.canvas, document, view, LIGHT, null, true)
+        .skipped > 0,
+    );
+  });
+
   it("draws the artboard, then each object of the visible layers, and says what it drew", () => {
     const fake = fakeKit();
     const drawn = drawDocument(fake.kit, fake.canvas, welcomeDocument(), view);

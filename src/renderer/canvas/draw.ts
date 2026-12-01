@@ -258,6 +258,7 @@ export function drawDocument(
   view: View,
   colors: CanvasColors = LIGHT,
   grid: Grid | null = null,
+  outline = false,
 ): Drawn {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
@@ -311,6 +312,32 @@ export function drawDocument(
     for (const id of layer.objects) {
       const object = document.objects[id];
       if (!object) {
+        continue;
+      }
+      // The outline view: each shape as the hairline of its outline, a picture as its frame.
+      if (outline) {
+        const color =
+          object.style.stroke ??
+          object.style.gradient?.stops[0]?.color ??
+          object.style.fill ??
+          colors.edge;
+        const line = paint(kit, color, "stroke", 0);
+        const shown =
+          object.kind === "image"
+            ? draw(
+                {
+                  ...object,
+                  kind: "rect",
+                  cornerRadius: 0,
+                } as unknown as Exclude<DrawObject, Picture>,
+                line,
+              )
+            : draw(tabbed(object), line);
+        if (shown) {
+          objects += 1;
+        } else {
+          skipped += 1;
+        }
         continue;
       }
       if (object.kind === "image") {

@@ -366,6 +366,15 @@ async function steps(page, app) {
     (await page.getAttribute("#toggle-snap", "aria-pressed")) === "false",
     "The magnet didn't turn snapping off.",
   );
+  // The outline view shows only the paths, as hairlines, and back.
+  for (const shown of ["true", "false"]) {
+    await page.click("#toggle-outline");
+    await page.waitForFunction(
+      (value) => document.querySelector("#canvas").dataset.outline === value,
+      shown,
+      { timeout: 5_000 },
+    );
+  }
 
   // A drag with the rectangle draws one on the top layer, as a step that undo takes
   // back and redo applies again; the panel of the layers counts the objects.
