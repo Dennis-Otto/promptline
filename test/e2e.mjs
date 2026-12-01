@@ -797,10 +797,27 @@ async function steps(page, app) {
     `A click on the outline of the rectangle selected "${rectangle}".`,
   );
   // The drag starts on the outline away from the handles, which scale instead.
+  const placeOf = (id) =>
+    page.evaluate(
+      async (id) =>
+        (await window.app.document()).objects[id]?.transform.join(","),
+      id,
+    );
+  const placed = await placeOf(rectangle);
   await page.mouse.move(x + 15, y);
   await page.mouse.down();
   await page.mouse.move(x + 55, y + 10, { steps: 4 });
   await page.mouse.up();
+  // The move is a step of the history in the main process, which the window gets a
+  // moment later: a click before it would still find the rectangle where it was, as
+  // on a slow runner.
+  for (
+    let tries = 0;
+    tries < 50 && (await placeOf(rectangle)) === placed;
+    tries += 1
+  ) {
+    await page.waitForTimeout(100);
+  }
   await page.mouse.click(x, y + 15);
   expect(
     (await selected()) !== rectangle,

@@ -58,6 +58,16 @@ function handleOf(kit: SurfaceKit, canvas: HTMLCanvasElement): number {
 }
 
 /**
+ * Whether a canvas still takes a drawing context of 2D, which software draws with: not
+ * where a context of WebGL bound it on the way to failing, as a context that the
+ * system loses while CanvasKit sets it up.
+ */
+function free(canvas: HTMLCanvasElement): boolean {
+  const get = canvas.getContext as ((kind: string) => unknown) | undefined;
+  return get?.call(canvas, "2d") !== null;
+}
+
+/**
  * The surfaces of the canvas of the page.
  *
  * @param layer makes the canvas above the canvas of the page that software draws on
@@ -87,10 +97,11 @@ export function surfaces(
       canvas.height = height;
       if (renderer === "webgl" && !context) {
         const handle = handleOf(kit, canvas);
-        // Without a context, the canvas isn't bound to WebGL and can draw in software.
+        // Without a context, the canvas draws in software: on itself where WebGL left
+        // it free, else on the layer above it, as after a loss.
         if (handle <= 0) {
           renderer = "software";
-          target = canvas;
+          target = free(canvas) ? canvas : layer();
         } else {
           context = kit.MakeWebGLContext(handle);
         }
