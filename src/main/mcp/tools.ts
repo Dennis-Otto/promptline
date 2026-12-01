@@ -33,7 +33,11 @@ import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
-import { withinPicture } from "../../shared/document/image.ts";
+import {
+  pictureMm,
+  pictureSize,
+  withinPicture,
+} from "../../shared/document/image.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
@@ -137,7 +141,15 @@ export interface Workspace {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for the agent to look at. */
   readonly picture?: AskPicture | undefined;
+  /**
+   * The bytes of a file that was sent with a message of the chat, by its path; a
+   * DocumentError for any other file. Without it, the client can place no picture.
+   */
+  readonly attachment?: ((file: string) => Uint8Array) | undefined;
 }
+
+/** The largest picture that an agent places, as the import takes it. */
+export const MAX_PICTURE = 20 * 1024 * 1024;
 
 /** A result of a tool that is a picture, which the server gives the agent as an image. */
 export interface ToolImage {
@@ -1739,6 +1751,100 @@ export const TOOLS: readonly Tool[] = [
         `${picture.name} couldn't be cropped.`,
       );
       return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "add_picture",
+    title: "Place a picture",
+    description:
+      "Places a picture (PNG or JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. Returns its id, its layer and its size in mm.",
+    input: {
+      file: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of the picture, as the message of the chat names it",
+        ),
+      x: mm("The left edge"),
+      y: mm("The top edge"),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      if (!workspace.attachment) {
+        throw new DocumentError(
+          "This client can place no pictures: only the chat of Promptline sends them.",
+        );
+      }
+      const bytes = workspace.attachment(args.file);
+      if (bytes.length > MAX_PICTURE) {
+        throw new DocumentError(
+          `The picture has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
+        );
+      }
+      const size = pictureSize(bytes);
+      if (!size) {
+        throw new DocumentError("Only a PNG or a JPEG can be placed.");
+      }
+      const document = workspace.history.document;
+      const own = (args.file.split(/[\\/]/).pop() as string).replace(
+        /\.(png|jpe?g)$/i,
+        "",
+      );
+      const name = args.name ?? own;
+      checkFreeName(document, name, "");
+      // The size of its density, or the one given, in its proportions.
+      const natural = pictureMm(size);
+      const width =
+        args.width ??
+        (args.height === undefined
+          ? natural.width
+          : (args.height * natural.width) / natural.height);
+      const height = args.height ?? (width * natural.height) / natural.width;
+      const id = newId(document, "image");
+      const layer = args.layer
+        ? targetLayer(document, args.layer)
+        : newId(document, "layer");
+      step(workspace, `Place ${name}`, [
+        ...(args.layer
+          ? []
+          : [
+              {
+                type: "add-layer" as const,
+                layer: {
+                  id: layer,
+                  name,
+                  visible: true,
+                  locked: false,
+                  process: "engrave-raster" as const,
+                  objects: [],
+                },
+                index: document.layers.length,
+              },
+            ]),
+        {
+          type: "add-object",
+          layer,
+          index:
+            document.layers.find((each) => each.id === layer)?.objects.length ??
+            0,
+          object: {
+            id,
+            kind: "image",
+            name,
+            transform: [1, 0, 0, 1, args.x, args.y],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width,
+            height,
+            src: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
+          },
+        },
+      ]);
+      return { id, layer, width, height };
     },
   }),
   tool({

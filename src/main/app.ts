@@ -39,6 +39,7 @@ import {
   type Settings,
 } from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
+import { attachedFiles } from "./attached.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import {
@@ -630,6 +631,8 @@ export function startApp(
       ipcMain,
       () => BrowserWindow.getAllWindows()[0] ?? null,
     );
+    // The files sent with the chat, which add_picture alone may read.
+    const attached = attachedFiles();
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -637,6 +640,7 @@ export function startApp(
       changed,
       geometry: askGeometry,
       picture: askPicture,
+      attachment: attached.read,
       fonts,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -703,6 +707,9 @@ export function startApp(
         }
         const config = agents.configFile(mcpConfig(running.url, chatToken));
         const paths = files.length > 0 ? agents.attachments(files) : [];
+        for (const saved of paths) {
+          attached.add(saved);
+        }
         const resumed = chatLog.session;
         const before = history.steps.length;
         let done = false;

@@ -132,6 +132,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Delete (.+)$/, (a) => `${a} löschen`],
   [/^Duplicate (.+)$/, (a) => `${a} duplizieren`],
   [/^Paste the style onto (.+)$/, (a) => `Stil auf ${a} übertragen`],
+  [/^Place (.+)$/, (a) => `${a} platzieren`],
   [/^Paste (.+)$/, (a) => `${a} einfügen`],
   [/^Merge (.+) into (.+)$/, (a, b) => `${a} mit ${b} zusammenführen`],
   [/^Group (.+) as (.+)$/, (a, b) => `${a} als ${b} gruppieren`],
