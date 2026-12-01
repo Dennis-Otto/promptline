@@ -888,6 +888,7 @@ describe("the page", () => {
     });
     assert.equal(zoomForKey(shift("Digit1")), "zoom-fit");
     assert.equal(zoomForKey(shift("Digit2")), "zoom-selection");
+    assert.equal(zoomForKey(shift("Digit0")), "zoom-actual");
     assert.equal(zoomForKey(shift("Digit3")), null);
     assert.equal(zoomForKey({ ...shift("Digit2"), shiftKey: false }), null);
     for (const modifier of ["ctrlKey", "metaKey", "altKey", "inField"]) {

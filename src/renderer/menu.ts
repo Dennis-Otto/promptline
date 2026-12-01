@@ -35,6 +35,7 @@ export const MENU_COMMANDS = [
   "exclude",
   "zoom-fit",
   "zoom-selection",
+  "zoom-actual",
   "grid",
   "snap",
 ] as const;
@@ -186,6 +187,11 @@ export function contextMenu(
     { id: "finger-box", label: text("menu.fingerBox") },
     SEPARATOR,
     { id: "zoom-fit", label: text("menu.zoomFit"), accelerator: "Shift+1" },
+    {
+      id: "zoom-actual",
+      label: text("menu.zoomActual"),
+      accelerator: "Shift+0",
+    },
     { id: "grid", label: text("menu.grid"), checked: state.gridShown },
     { id: "snap", label: text("menu.snap"), checked: state.snapping },
     SEPARATOR,

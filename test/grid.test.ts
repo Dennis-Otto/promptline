@@ -11,6 +11,7 @@ import {
   MAX_LINES,
   MIN_MINOR_PIXELS,
   minorStrength,
+  realScale,
   rulerTicks,
   snapToGrid,
   zoomPercent,
@@ -118,6 +119,7 @@ describe("the rulers", () => {
 describe("the status bar", () => {
   it("shows the zoom as the percentage of the real size, and positions with one decimal", () => {
     assert.equal(zoomPercent(96 / 25.4, 1), 100);
+    assert.equal(zoomPercent(realScale(2), 2), 100);
     assert.equal(zoomPercent((2 * 96) / 25.4, 2), 100);
     assert.equal(zoomPercent(96 / 25.4 / 2, 1), 50);
     assert.equal(formatPosition(12.345), "12.3");

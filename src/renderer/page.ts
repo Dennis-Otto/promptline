@@ -232,8 +232,9 @@ export function toolForKey(event: {
 }
 
 /**
- * The zoom that Shift+1 (the artboard) and Shift+2 (the selection) choose, as in other
- * editors; by the place of the key, so that it holds for each layout of the keyboard.
+ * The zoom that Shift+0 (the real size), Shift+1 (the artboard) and Shift+2 (the
+ * selection) choose, as in other editors; by the place of the key, so that it holds for
+ * each layout of the keyboard.
  */
 export function zoomForKey(event: {
   code: string;
@@ -242,7 +243,7 @@ export function zoomForKey(event: {
   metaKey: boolean;
   altKey: boolean;
   inField: boolean;
-}): "zoom-fit" | "zoom-selection" | null {
+}): "zoom-actual" | "zoom-fit" | "zoom-selection" | null {
   if (
     !event.shiftKey ||
     event.ctrlKey ||
@@ -252,11 +253,12 @@ export function zoomForKey(event: {
   ) {
     return null;
   }
-  return event.code === "Digit1"
-    ? "zoom-fit"
-    : event.code === "Digit2"
-      ? "zoom-selection"
-      : null;
+  const zooms = {
+    Digit0: "zoom-actual",
+    Digit1: "zoom-fit",
+    Digit2: "zoom-selection",
+  } as const;
+  return zooms[event.code as keyof typeof zooms] ?? null;
 }
 
 /**
