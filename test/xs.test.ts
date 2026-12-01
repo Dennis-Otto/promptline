@@ -170,6 +170,64 @@ describe("a project of xTool Studio", () => {
         ),
       };
     };
+    // Each processing type has a profile, which a binding gives its objects, so
+    // that the overview of xTool Studio lists their settings.
+    const files = unpack(
+      documentXs(
+        applyAll(welcomeDocument(), [
+          { type: "set-artboard", artboard: { width: 615, height: 320 } },
+        ]).document,
+        "Plate",
+        1000,
+        ids,
+      ).bytes,
+    );
+    const profiles = (
+      files["profiles.json"] as {
+        profiles: Record<
+          string,
+          { processingType: string; values: Record<string, unknown> }
+        >;
+      }
+    ).profiles;
+    const byType = Object.fromEntries(
+      Object.entries(profiles).map(([key, profile]) => [
+        profile.processingType,
+        { key, values: profile.values },
+      ]),
+    );
+    assert.deepEqual(Object.keys(byType).sort(), [
+      "FILL_VECTOR_ENGRAVING",
+      "VECTOR_CUTTING",
+    ]);
+    assert.deepEqual(byType.VECTOR_CUTTING?.values, {
+      power: 1,
+      speed: 20,
+      repeat: 1,
+      processHead: "LASER",
+    });
+    const project = files["project.json"] as { activeCanvasId: string };
+    const mode = (
+      files["devices/device-JS001-1.json"] as {
+        processing: Record<
+          string,
+          {
+            modes: Record<
+              string,
+              {
+                profileRefs: string[];
+                bindings: { baseProfileId: string; displayIds: string[] }[];
+              }
+            >;
+          }
+        >;
+      }
+    ).processing[project.activeCanvasId]?.modes.LASER_PLANE;
+    assert.deepEqual(mode?.profileRefs.sort(), Object.keys(profiles).sort());
+    const cut = mode?.bindings.find(
+      (binding) => binding.baseProfileId === byType.VECTOR_CUTTING?.key,
+    );
+    assert.equal(cut?.displayIds.length, 1);
     // The frame is cut, the star and the circle are engraved.
     assert.deepEqual(on(304.8, 304.8), {
       extId: "DQ003",

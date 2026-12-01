@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
 import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { stepLabel } from "../src/renderer/step-labels.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Picture } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -68,6 +71,16 @@ function placing(files: Record<string, Uint8Array>, reader = true) {
 }
 
 describe("a picture that an agent places", () => {
+  it("is read from the file that the chat saved, and named in the history", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-attached-"));
+    const file = path.join(folder, "Baby.png");
+    writeFileSync(file, pngBytes(10, 10));
+    const attached = attachedFiles();
+    attached.add(file);
+    assert.equal(attached.read(file).length, pngBytes(10, 10).length);
+    assert.equal(stepLabel("Place Baby", "de"), "Baby platzieren");
+  });
+
   const baby = "/chat/1/Baby.png";
 
   it("comes onto a layer of its own for raster engraving, at its size", () => {
