@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { attachedFiles } from "../src/main/attached.ts";
+import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { stepLabel } from "../src/renderer/step-labels.ts";
+import { History } from "../src/shared/document/history.ts";
+import type { Picture } from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** A PNG of the size, at 254 pixels per inch: 10 pixels a mm. */
+function pngBytes(width: number, height: number): Uint8Array {
+  const u32 = (value: number) => [
+    (value >>> 24) & 255,
+    (value >>> 16) & 255,
+    (value >>> 8) & 255,
+    value & 255,
+  ];
+  const chunk = (type: string, data: number[]) => [
+    ...u32(data.length),
+    ...type.split("").map((character) => character.charCodeAt(0)),
+    ...data,
+    0,
+    0,
+    0,
+    0,
+  ];
+  return new Uint8Array([
+    0x89,
+    0x50,
+    0x4e,
+    0x47,
+    0x0d,
+    0x0a,
+    0x1a,
+    0x0a,
+    ...chunk("IHDR", [...u32(width), ...u32(height), 8, 6, 0, 0, 0]),
+    ...chunk("pHYs", [...u32(10_000), ...u32(10_000), 1]),
+    ...chunk("IDAT", [0]),
+    ...chunk("IEND", []),
+  ]);
+}
+
+function placing(files: Record<string, Uint8Array>, reader = true) {
+  // The guard reads a file by its full path.
+  const byPath = new Map(
+    Object.entries(files).map(([file, bytes]) => [path.resolve(file), bytes]),
+  );
+  const attached = attachedFiles((file) => byPath.get(file) as Uint8Array);
+  for (const file of Object.keys(files)) {
+    attached.add(file);
+  }
+  const space: Workspace = {
+    history: new History(welcomeDocument()),
+    client: "Claude Code",
+    changed: () => {},
+    attachment: reader ? attached.read : undefined,
+  };
+  const tool = TOOLS.find((each) => each.name === "add_picture");
+  assert.ok(tool);
+  const call = (args: Record<string, unknown>) =>
+    tool.run(space, args as never) as {
+      id: string;
+      layer: string;
+      width: number;
+      height: number;
+    };
+  return { space, call };
+}
+
+describe("a picture that an agent places", () => {
+  it("is read from the file that the chat saved, and named in the history", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-attached-"));
+    const file = path.join(folder, "Baby.png");
+    writeFileSync(file, pngBytes(10, 10));
+    const attached = attachedFiles();
+    attached.add(file);
+    assert.equal(attached.read(file).length, pngBytes(10, 10).length);
+    assert.equal(stepLabel("Place Baby", "de"), "Baby platzieren");
+  });
+
+  const baby = "/chat/1/Baby.png";
+
+  it("comes onto a layer of its own for raster engraving, at its size", () => {
+    const { space, call } = placing({ [baby]: pngBytes(300, 400) });
+    const placed = call({ file: baby, x: 110, y: 23.5 });
+    assert.deepEqual(
+      { width: placed.width, height: placed.height },
+      { width: 30, height: 40 },
+    );
+    const document = space.history.document;
+    const picture = document.objects[placed.id] as Picture;
+    assert.equal(picture.name, "Baby");
+    assert.deepEqual(picture.transform, [1, 0, 0, 1, 110, 23.5]);
+    assert.match(picture.src, /^data:image\/png;base64,/);
+    const layer = document.layers.find((each) => each.id === placed.layer);
+    assert.equal(layer?.process, "engrave-raster");
+    assert.equal(layer?.name, "Baby");
+    assert.equal(space.history.steps.at(-1)?.label, "Place Baby");
+  });
+
+  it("keeps its proportions where one side is given, and takes both where both are", () => {
+    const { call } = placing({ [baby]: pngBytes(300, 400) });
+    const wide = call({ file: baby, x: 0, y: 0, width: 130, name: "Wide" });
+    assert.deepEqual(
+      [wide.width, Math.round(wide.height * 100) / 100],
+      [130, 173.33],
+    );
+    const high = call({ file: baby, x: 0, y: 0, height: 80, name: "High" });
+    assert.deepEqual([high.width, high.height], [60, 80]);
+    const both = call({
+      file: baby,
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      name: "Square",
+      layer: "engrave",
+    });
+    assert.deepEqual(
+      [both.width, both.height, both.layer],
+      [10, 10, "engrave"],
+    );
+  });
+
+  it("is only one that the chat sent, a PNG or a JPEG of at most 20 MB", () => {
+    const { call } = placing({
+      [baby]: pngBytes(10, 10),
+      "/chat/1/notes.txt": new TextEncoder().encode("hello"),
+      "/chat/1/huge.png": new Uint8Array(MAX_PICTURE + 1),
+    });
+    assert.throws(
+      () => call({ file: "C:/Users/someone/secret.png", x: 0, y: 0 }),
+      /Only a picture sent with a message of the chat/,
+    );
+    assert.throws(
+      () => call({ file: "/chat/1/notes.txt", x: 0, y: 0 }),
+      /Only a PNG or a JPEG/,
+    );
+    assert.throws(
+      () => call({ file: "/chat/1/huge.png", x: 0, y: 0 }),
+      /more than 20 MB/,
+    );
+    const outside = placing({ [baby]: pngBytes(10, 10) }, false);
+    assert.throws(
+      () => outside.call({ file: baby, x: 0, y: 0 }),
+      /only the chat of Promptline sends them/,
+    );
+  });
+});

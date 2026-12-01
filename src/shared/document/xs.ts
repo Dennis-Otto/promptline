@@ -25,6 +25,31 @@ export const XS_PROCESSING: Partial<Record<Process, string>> = {
  * Promptline. The O1 prints and doesn't cut; the C1 cuts with its knife, presses a
  * line where Promptline scores, and prints with ink what Promptline engraves.
  */
+/**
+ * The values that a profile of xTool Studio starts with, by its processing type: for
+ * the laser those that xTool Studio gives a new object, 1 % of the power at 20 mm/s
+ * once, which the user sets for the material before the machine runs; for the ink of
+ * the C1 those of its profile; xTool Studio's own for the others.
+ */
+const LASER_START = {
+  power: 1,
+  speed: 20,
+  repeat: 1,
+  processHead: "LASER",
+} as const;
+export const XS_VALUES: Readonly<Record<string, Record<string, unknown>>> = {
+  VECTOR_CUTTING: LASER_START,
+  VECTOR_ENGRAVING: LASER_START,
+  FILL_VECTOR_ENGRAVING: LASER_START,
+  INK_PRINT: {
+    dpi: 1200,
+    speed: 300,
+    bitmapMode: "grayscale",
+    colorDensity: 100,
+    processHead: "PRINTER",
+  },
+};
+
 export const XS_MACHINES: readonly {
   readonly width: number;
   readonly height: number;
@@ -230,6 +255,22 @@ export function documentXs(
     ...new Set(displays.map((each) => each.layerColor as string)),
   ];
   const deviceId = machine ? `${machine.code}-1` : "";
+  // A profile of each processing type that the objects have, and a binding of the
+  // objects to it, which the overview of the settings of xTool Studio lists.
+  const byType = new Map<string, string[]>();
+  for (const each of displays) {
+    const type = (each.customData as { processingType?: string })
+      .processingType;
+    if (type) {
+      byType.set(type, [...(byType.get(type) ?? []), each.id as string]);
+    }
+  }
+  const profiles = [...byType].map(([type, ids]) => ({
+    id: `profile:${id()}`,
+    binding: `binding:${id()}`,
+    type,
+    ids,
+  }));
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
   const files: Record<string, Uint8Array> = {
     ".format": strToU8("v2"),
@@ -260,7 +301,18 @@ export function documentXs(
       schemaVersion: "2.0.0",
       protocol: "xcs-workspace-v2",
     }),
-    "profiles.json": json({ profiles: {} }),
+    "profiles.json": json({
+      profiles: Object.fromEntries(
+        profiles.map((profile) => [
+          profile.id,
+          {
+            id: profile.id,
+            processingType: profile.type,
+            values: XS_VALUES[profile.type] ?? {},
+          },
+        ]),
+      ),
+    }),
     [`canvases/${canvasId}.json`]: json({
       id: canvasId,
       title: "{panel}1",
@@ -307,9 +359,16 @@ export function documentXs(
             [machine.mode]: {
               ignoredDisplayIds: [],
               data: {},
-              profileRefs: [],
+              profileRefs: profiles.map((profile) => profile.id),
               patches: {},
-              bindings: [],
+              bindings: profiles.map((profile) => ({
+                bindingId: profile.binding,
+                canvasId,
+                mode: machine.mode,
+                baseProfileId: profile.id,
+                displayIds: profile.ids,
+                patchIds: [],
+              })),
             },
           },
         },

@@ -35,6 +35,8 @@ export interface McpOptions {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for render_preview. */
   readonly picture?: AskPicture | undefined;
+  /** The bytes of a file sent with the chat, for add_picture; refused for any other. */
+  readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -143,6 +145,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       geometry: options.geometry,
       fonts: options.fonts,
       picture: options.picture,
+      attachment: options.attachment,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,
