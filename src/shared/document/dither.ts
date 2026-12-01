@@ -1,0 +1,156 @@
+/**
+ * Raster engraving, as milestone 5 of the concept wants it: a photo in grey, or in
+ * dots of black and white that a laser burns or leaves, by error diffusion (Floyd and
+ * Steinberg, Atkinson), by an ordered pattern (Bayer) or at a threshold. On pixels in
+ * RGBA, as CanvasKit reads them, so that the tests run without a page; what is clear
+ * counts as white, the colour of the material that the laser leaves.
+ */
+
+export const RASTER_MODES = [
+  "grey",
+  "threshold",
+  "floyd-steinberg",
+  "atkinson",
+  "ordered",
+] as const;
+export type RasterMode = (typeof RASTER_MODES)[number];
+
+/** How a picture is engraved: its mode, and where black starts for a threshold. */
+export interface Raster {
+  readonly mode: RasterMode;
+  /** The grey from 0 to 255 under which a dot is black, for the threshold. */
+  readonly threshold?: number;
+}
+
+/** The dots per mm that a picture takes for engraving: 10, a line every 0.1 mm. */
+export const DOTS_PER_MM = 10;
+
+/** The most pixels a picture takes, so that a large one can't freeze the window. */
+export const MAX_RASTER_PIXELS = 25_000_000;
+
+/** Why a raster is wrong, or null for one that is right. */
+export function rasterProblem(raster: unknown): string | null {
+  const raw = (raster ?? {}) as Record<string, unknown>;
+  if (!RASTER_MODES.includes(raw.mode as RasterMode)) {
+    return `its mode is one of ${RASTER_MODES.join(", ")}`;
+  }
+  if (
+    raw.threshold !== undefined &&
+    !(
+      typeof raw.threshold === "number" &&
+      raw.threshold >= 0 &&
+      raw.threshold <= 255
+    )
+  ) {
+    return "its threshold is 0 to 255";
+  }
+  return null;
+}
+
+/** The grey of each pixel, 0 black to 255 white, a clear pixel white. */
+export function greys(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): Float32Array {
+  const grey = new Float32Array(width * height);
+  for (let at = 0; at < grey.length; at += 1) {
+    const r = rgba[at * 4] as number;
+    const g = rgba[at * 4 + 1] as number;
+    const b = rgba[at * 4 + 2] as number;
+    const a = (rgba[at * 4 + 3] as number) / 255;
+    // The luminance of Rec. 709, over white where the pixel is clear.
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    grey[at] = luminance * a + 255 * (1 - a);
+  }
+  return grey;
+}
+
+/** The ordered pattern of Bayer of 4 × 4, as thresholds from 0 to 255. */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
+  (value) => ((value + 0.5) * 255) / 16,
+);
+
+/** The neighbours that error diffusion hands the error of a pixel to, with their shares. */
+const DIFFUSION: Record<
+  "floyd-steinberg" | "atkinson",
+  readonly (readonly [number, number, number])[]
+> = {
+  "floyd-steinberg": [
+    [1, 0, 7 / 16],
+    [-1, 1, 3 / 16],
+    [0, 1, 5 / 16],
+    [1, 1, 1 / 16],
+  ],
+  // Atkinson hands on three quarters only, which keeps the light parts light.
+  atkinson: [
+    [1, 0, 1 / 8],
+    [2, 0, 1 / 8],
+    [-1, 1, 1 / 8],
+    [0, 1, 1 / 8],
+    [1, 1, 1 / 8],
+    [0, 2, 1 / 8],
+  ],
+};
+
+/** The pixels engraved as the raster says: grey, or black and white, all opaque. */
+export function engrave(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  raster: Raster,
+): Uint8Array {
+  const grey = greys(rgba, width, height);
+  const out = new Uint8Array(width * height * 4);
+  const threshold = raster.threshold ?? 128;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      const value = grey[at] as number;
+      let level: number;
+      switch (raster.mode) {
+        case "grey":
+          level = Math.round(value);
+          break;
+        case "threshold":
+          level = value < threshold ? 0 : 255;
+          break;
+        case "ordered":
+          level = value < (BAYER[(y % 4) * 4 + (x % 4)] as number) ? 0 : 255;
+          break;
+        default: {
+          level = value < 128 ? 0 : 255;
+          const error = value - level;
+          for (const [dx, dy, share] of DIFFUSION[raster.mode]) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx >= 0 && nx < width && ny < height) {
+              const next = ny * width + nx;
+              grey[next] = (grey[next] as number) + error * share;
+            }
+          }
+        }
+      }
+      out[at * 4] = level;
+      out[at * 4 + 1] = level;
+      out[at * 4 + 2] = level;
+      out[at * 4 + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** The size in pixels that a picture of a size in mm takes for engraving, within the limit. */
+export function engravingSize(
+  widthMm: number,
+  heightMm: number,
+): { width: number; height: number } {
+  let width = Math.max(1, Math.round(widthMm * DOTS_PER_MM));
+  let height = Math.max(1, Math.round(heightMm * DOTS_PER_MM));
+  if (width * height > MAX_RASTER_PIXELS) {
+    const shrink = Math.sqrt(MAX_RASTER_PIXELS / (width * height));
+    width = Math.max(1, Math.floor(width * shrink));
+    height = Math.max(1, Math.floor(height * shrink));
+  }
+  return { width, height };
+}

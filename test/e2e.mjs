@@ -1043,6 +1043,21 @@ async function steps(page, app) {
     drawnShapes,
     { timeout: 5_000 },
   );
+  // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
+  // 10 per mm, which undo takes back to the picture as it came.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="image-1"] .name');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="raster:atkinson"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="raster:atkinson"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(
+    '#panel-inspector [data-act="raster:none"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#layers .layer").length === 2,
