@@ -2,6 +2,7 @@
  * The history of a document: each step a transaction of operations, by the user or by
  * an agent, which undo and redo take as one.
  */
+import { followOperations } from "./follow.ts";
 import type { Document } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -9,6 +10,9 @@ import { applyAll, type Operation } from "./operations.ts";
 export type Author =
   | { readonly kind: "user" }
   | { readonly kind: "agent"; readonly client: string };
+
+/** How many rounds of moves an object that follows another that follows may take. */
+const FOLLOW_ROUNDS = 4;
 
 export interface Transaction {
   /** What the step does, as the menu of undo names it, such as "Move 3 objects". */
@@ -97,12 +101,21 @@ export class History {
     if (transaction.operations.length === 0) {
       return this.#document;
     }
-    const { document, inverses } = applyAll(
-      this.#document,
-      transaction.operations,
-    );
+    // The objects that follow a side go where it is now, in the same step, through a
+    // few rounds for those that follow one that moved; a ring of them stops there.
+    let operations = transaction.operations;
+    let applied = applyAll(this.#document, operations);
+    for (let round = 0; round < FOLLOW_ROUNDS; round += 1) {
+      const moves = followOperations(applied.document);
+      if (moves.length === 0) {
+        break;
+      }
+      operations = [...operations, ...moves];
+      applied = applyAll(this.#document, operations);
+    }
+    const { document, inverses } = applied;
     this.#document = document;
-    this.#done.push({ transaction, inverses });
+    this.#done.push({ transaction: { ...transaction, operations }, inverses });
     this.#undone.length = 0;
     this.#revision += 1;
     return document;
