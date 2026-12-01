@@ -12,7 +12,9 @@ import {
   checkObject,
   type Document,
   DocumentError,
+  type DocumentFont,
   type DrawObject,
+  fontProblem,
   type Group,
   type Id,
   type Layer,
@@ -64,6 +66,12 @@ export type Operation =
       readonly type: "set-parameter";
       readonly name: string;
       readonly parameter: Parameter | null;
+    }
+  | {
+      /** A font that the document keeps, or none of the family. */
+      readonly type: "set-font";
+      readonly family: string;
+      readonly font: DocumentFont | null;
     }
   | { readonly type: "add-group"; readonly group: Group }
   | { readonly type: "remove-group"; readonly id: Id }
@@ -293,6 +301,7 @@ export function apply(document: Document, operation: Operation): Applied {
           !(key in object) &&
           key !== "group" &&
           key !== "locked" &&
+          key !== "tabs" &&
           key !== "formulas" &&
           !(key === "generator" && object.kind === "path") &&
           !(
@@ -302,7 +311,8 @@ export function apply(document: Document, operation: Operation): Applied {
           !(
             (key === "letterSpacing" ||
               key === "lineHeight" ||
-              key === "align") &&
+              key === "align" ||
+              key === "arc") &&
             object.kind === "text"
           ),
       );
@@ -352,6 +362,24 @@ export function apply(document: Document, operation: Operation): Applied {
           layer: from.id,
           index: from.objects.indexOf(operation.id),
         },
+      };
+    }
+    case "set-font": {
+      const { family, font } = operation;
+      const problem = font === null ? null : fontProblem(family, font);
+      if (problem) {
+        throw new DocumentError(`The font ${family} is wrong: ${problem}.`);
+      }
+      const fonts = { ...document.fonts };
+      const before = fonts[family] ?? null;
+      if (font === null) {
+        delete fonts[family];
+      } else {
+        fonts[family] = font;
+      }
+      return {
+        document: { ...document, fonts },
+        inverse: { type: "set-font", family, font: before },
       };
     }
     case "set-parameter": {

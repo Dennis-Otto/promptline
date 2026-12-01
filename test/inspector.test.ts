@@ -53,6 +53,7 @@ describe("the inspector", () => {
       fill: "",
       stroke: "#d6336c",
       strokeWidth: "0.1",
+      tabs: "0",
     });
   });
 
@@ -66,6 +67,7 @@ describe("the inspector", () => {
       fill: "#f59f00",
       stroke: "#000000",
       strokeWidth: "0.5",
+      tabs: "0",
     });
     assert.deepEqual(Object.keys(values(["star"])), [
       "x",
@@ -76,12 +78,14 @@ describe("the inspector", () => {
       "fill",
       "stroke",
       "strokeWidth",
+      "tabs",
     ]);
     assert.deepEqual(Object.keys(values(["title"])), [
       "text",
       "fontSize",
       "letterSpacing",
       "lineHeight",
+      "arc",
       "x",
       "y",
       "rotation",

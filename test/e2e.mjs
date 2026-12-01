@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -504,6 +504,28 @@ async function steps(page, app) {
   // The rectangle alone is selected again, for the steps that follow.
   await page.mouse.click(x + 40, y + 25);
 
+  // Outline stroke puts the area that the stroke covers in the place of the
+  // rectangle, which CanvasKit computes; undo brings the rectangle back.
+  await page.click('#panel-inspector [data-act="outline-stroke"]');
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('#panel-inspector input[name="cornerRadius"]'),
+    null,
+    { timeout: 5_000 },
+  );
+  const outlined = await page.evaluate(() => window.app.undo());
+  expect(
+    outlined === "Outline the stroke of 1 object(s)",
+    `Outline stroke made "${outlined}".`,
+  );
+  // The rectangle is back; the tree selects it again for the steps that follow.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object^="rect"] .name');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector('#panel-inspector input[name="cornerRadius"]', {
+    timeout: 5_000,
+  });
+
   // The swatch of the fill opens the picker of colours, and a colour of its palette
   // fills the rectangle, as one step.
   await page.click('[data-pick="fill"]');
@@ -800,6 +822,14 @@ async function steps(page, app) {
     shapesNow,
     { timeout: 5_000 },
   );
+  // Its font: the button lists the fonts, each with the words in it; Inter, which
+  // Promptline brings, shows its preview, and Escape closes the list.
+  await page.click("#panel-inspector [data-font]");
+  await page.waitForSelector('.font-menu [data-preview="Inter"] svg path', {
+    timeout: 5_000,
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".font-menu", { state: "detached" });
   // Its lines line up in the middle, a step that undo takes back first.
   await page.click('#panel-inspector [data-act="textAlign:center"]');
   await page.waitForSelector(
