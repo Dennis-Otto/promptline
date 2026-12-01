@@ -123,7 +123,7 @@ import {
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { alertHtml } from "./alert.ts";
-import { arcFor, type BendDirection, bendOf } from "./bend.ts";
+import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
@@ -2306,10 +2306,25 @@ inspector.addEventListener("change", (event) => {
   // The angle of a bent text, from its slider, as one step when it is let go.
   if (input.name === "bend-angle") {
     bending = false;
-    const made = bendTo(Number(input.value));
+    const made = bendTo(snapBend(Number(input.value)));
     if (made) {
       void commit(made);
     }
+    return;
+  }
+  // The angle typed beside the slider, at most a whole circle either way.
+  if (input.name === "bend-degrees") {
+    const typed = parseMm(input.value);
+    const made =
+      typed === null
+        ? null
+        : bendTo(Math.max(-MAX_BEND, Math.min(MAX_BEND, typed)));
+    if (!made) {
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(made);
     return;
   }
   // The radius of a bent text, in the direction it bends.
@@ -3286,54 +3301,17 @@ inspector.addEventListener("click", (event) => {
       if (along) {
         void commit(alongTo(id, { ...along, flip: !along.flip }));
       }
-    } else if (what.startsWith("bend:")) {
-      // Straight, up or down; a text bent anew spans a half circle, one bent turns over.
-      // A text along a curve goes back to a line of its own first.
+    } else if (what === "arcFrom:flip") {
+      // The radius taken, along the bottom of the circle or its top again.
       const id = stillThere(current, selection)[0] as string;
-      const released = unbent(current, id);
-      const base = released
-        ? applyAll(current, released.operations).document
-        : current;
-      const object = base.objects[id];
-      const width = object ? widthOf(object) : null;
-      if (!(object?.kind === "text" && width)) {
-        return;
-      }
-      const how = what.slice("bend:".length);
-      if (object.arcFrom && how !== "none") {
+      const object = current.objects[id];
+      if (object?.kind === "text" && object.arcFrom) {
         void commit(
-          radiusFrom(base, id, { ...object.arcFrom, down: how === "down" }),
+          radiusFrom(current, id, {
+            ...object.arcFrom,
+            down: !object.arcFrom.down,
+          }),
         );
-        return;
-      }
-      const arc =
-        how === "none"
-          ? 0
-          : how === "half"
-            ? arcFor(bendOf(object.arc, width).direction, 180, width)
-            : (object.arc ?? 0) === 0
-              ? arcFor(how as BendDirection, 180, width)
-              : how === "up"
-                ? Math.abs(object.arc ?? 0)
-                : -Math.abs(object.arc ?? 0);
-      const edit = textEdit(base, id, { arc }, outline, {
-        size: text("refused.size"),
-        empty: text("refused.text"),
-        layout: text("refused.lineHeight"),
-      });
-      // Straight lets go of the radius that the text took.
-      const free: Operation[] = object.arcFrom
-        ? [{ type: "update-object", id, patch: { arcFrom: undefined } }]
-        : [];
-      if (edit && typeof edit !== "string") {
-        void commit({
-          label: edit.label,
-          operations: [
-            ...(released ? released.operations : []),
-            ...edit.operations,
-            ...free,
-          ],
-        });
       }
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
@@ -5117,8 +5095,8 @@ function widthOf(object: DrawObject): number | null {
 }
 
 /**
- * The step that bends the selected text to span an angle, in the direction it bends;
- * null where none is selected, or its font isn't read yet.
+ * The step that bends the selected text by an angle from the middle of its slider, up
+ * above 0 and down below; null where none is selected, or its font isn't read yet.
  */
 function bendTo(degrees: number) {
   const id = current ? stillThere(current, selection)[0] : undefined;
@@ -5130,7 +5108,7 @@ function bendTo(degrees: number) {
   const edit = textEdit(
     current,
     id,
-    { arc: arcFor(bendOf(object.arc, width).direction, degrees, width) },
+    { arc: arcForSigned(degrees, width) },
     outline,
     {
       size: text("refused.size"),
@@ -5149,11 +5127,15 @@ inspector.addEventListener("input", (event) => {
     return;
   }
   bending = true;
-  const output = input.parentElement?.querySelector("output");
-  if (output) {
-    output.textContent = `${input.value}°`;
+  // The angle beside it follows, straight near the middle as letting go makes it.
+  const snapped = snapBend(Number(input.value));
+  const typed = input.parentElement?.querySelector<HTMLInputElement>(
+    'input[name="bend-degrees"]',
+  );
+  if (typed) {
+    typed.value = String(snapped);
   }
-  const made = bendTo(Number(input.value));
+  const made = bendTo(snapped);
   if (made) {
     draw(applyAll(current, made.operations).document);
   }

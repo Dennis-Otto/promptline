@@ -383,7 +383,7 @@ describe("a text along a curve", () => {
     assert.match(html, /<input name="along-at" value="25"/);
     assert.match(html, /<input name="along-offset" value="1,5"/);
     assert.match(html, /data-act="along:flip" aria-pressed="true">Umdrehen/);
-    assert.match(html, /data-act="bend:none" aria-pressed="false"/);
+    assert.equal(html.includes("bend-angle"), false);
     // A curve that is gone is named by its id.
     const gone = withoutRing(document);
     assert.equal(
@@ -639,7 +639,10 @@ describe("a text that takes the radius of another object", () => {
       /data-act="arcFrom:pick" aria-pressed="true"[^>]*>Radius übernehmen<\/button><\/div><div class="follow-row"><span>Radius von Ring<\/span><button type="button" class="remove-constraint" data-act="arcFrom:release"/,
     );
     assert.match(html, /<input name="arcFrom-offset" value="2,5"/);
-    assert.match(html, /data-act="bend:up" aria-pressed="true"/);
+    assert.match(
+      html,
+      /data-act="arcFrom:flip" aria-pressed="false">Nach unten/,
+    );
     assert.equal(
       inspect(withoutRing(taken), ["label"], () => null).bend?.arcFrom?.label,
       "Radius of ring",

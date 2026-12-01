@@ -2399,7 +2399,7 @@ body.resizing-sidebar {
 
 #panel-inspector .bend-angle {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr 3.5em auto;
   align-items: center;
   gap: 8px;
 }
@@ -2435,4 +2435,11 @@ body.resizing-sidebar {
 #layers .node.helper > .name {
   color: #af52de;
   font-style: italic;
+}
+
+/* The angle beside the slider of a bend, to type. */
+#panel-inspector .bend-angle input[name="bend-degrees"] {
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

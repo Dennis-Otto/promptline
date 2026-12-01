@@ -73,13 +73,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import {
-  BEND_DIRECTIONS,
-  type BendDirection,
-  bendOf,
-  MAX_BEND,
-  MIN_BEND,
-} from "./bend.ts";
+import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
@@ -1006,10 +1000,6 @@ function bendRow(inspection: Inspection, text: Text): string {
   }
   const { direction, degrees, radius, along, arcFrom } = inspection.bend;
   const kinds =
-    BEND_DIRECTIONS.map(
-      (each) =>
-        `<button type="button" class="bend-option" data-act="bend:${each}" aria-pressed="${!along && each === direction}">${escapeHtml(text(`bend.${each}`))}</button>`,
-    ).join("") +
     `<button type="button" class="bend-option" data-act="along:pick" aria-pressed="${Boolean(along)}" title="${escapeHtml(text("along.pickHint"))}">${escapeHtml(text("along.pick"))}</button>` +
     `<button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="${Boolean(arcFrom)}" title="${escapeHtml(text("arcFrom.pickHint"))}">${escapeHtml(text("arcFrom.pick"))}</button>`;
   if (arcFrom) {
@@ -1017,7 +1007,8 @@ function bendRow(inspection: Inspection, text: Text): string {
       `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
       `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
       `<div class="follow-row"><span>${escapeHtml(arcFrom.label)}</span><button type="button" class="remove-constraint" data-act="arcFrom:release" aria-label="${escapeHtml(text("arcFrom.release"))}" title="${escapeHtml(text("arcFrom.release"))}">${iconSvg(X)}</button></div>` +
-      `<div class="along-fields"><label class="field field-mm"><span class="label">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label></div>` +
+      `<div class="along-fields"><label class="field field-mm"><span class="label">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<button type="button" class="bend-option" data-act="arcFrom:flip" aria-pressed="${direction === "down"}">${escapeHtml(text("bend.down"))}</button></div>` +
       "</div>"
     );
   }
@@ -1034,19 +1025,24 @@ function bendRow(inspection: Inspection, text: Text): string {
       "</div>"
     );
   }
+  // One slider from bent down to bent up, straight in its middle, with its angle to type.
+  const signed =
+    degrees === null ? null : direction === "down" ? -degrees : degrees;
   const angle =
-    degrees === null
+    signed === null
       ? ""
       : `<label class="field bend-angle"><span class="label">${escapeHtml(text("bend.angle"))}</span>` +
-        `<input type="range" name="bend-angle" min="${MIN_BEND}" max="${MAX_BEND}" step="1" value="${degrees}"><output>${degrees}°</output></label>` +
-        `<button type="button" class="bend-option bend-half" data-act="bend:half">${escapeHtml(text("bend.half"))}</button>`;
+        `<input type="range" name="bend-angle" min="-${MAX_BEND}" max="${MAX_BEND}" step="1" value="${signed}" list="bend-marks" aria-label="${escapeHtml(text("bend.hint"))}" title="${escapeHtml(text("bend.hint"))}">` +
+        `<datalist id="bend-marks"><option value="0"></option></datalist>` +
+        `<input name="bend-degrees" value="${signed}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>`;
   return (
     `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
-    `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
+    angle +
     (direction === "none"
       ? ""
-      : `${angle}<label class="field field-mm"><span class="label">${escapeHtml(text("bend.radius"))}</span>` +
+      : `<label class="field field-mm"><span class="label">${escapeHtml(text("bend.radius"))}</span>` +
         `<input name="bend-radius" value="${escapeHtml(radius)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>`) +
+    `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
     "</div>"
   );
 }

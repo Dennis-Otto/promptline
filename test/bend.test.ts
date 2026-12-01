@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mainFont } from "../src/main/font.ts";
-import { arcFor, bendOf, MAX_BEND } from "../src/renderer/bend.ts";
+import {
+  arcFor,
+  arcForSigned,
+  bendOf,
+  MAX_BEND,
+  signedBend,
+  snapBend,
+} from "../src/renderer/bend.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import {
   createDocument,
@@ -72,6 +79,21 @@ describe("bending a text", () => {
     }
   });
 
+  it("reads the angle from the middle of its slider, and goes straight near it", () => {
+    const width = 100 * Math.PI;
+    assert.equal(signedBend(100, width), 180);
+    assert.equal(signedBend(-100, width), -180);
+    assert.equal(signedBend(0, width), 0);
+    assert.equal(signedBend(100, null), null);
+    assert.equal(arcForSigned(180, width), 100);
+    assert.equal(arcForSigned(-180, width), -100);
+    assert.equal(arcForSigned(0, width), 0);
+    assert.equal(snapBend(7.9), 0);
+    assert.equal(snapBend(-7), 0);
+    assert.equal(snapBend(8.4), 8);
+    assert.equal(snapBend(-90.6), -91);
+  });
+
   it("spans the angle that it says on its circle", () => {
     const width = textWidth(font, "PROMPTLINE", 10);
     const arc = arcFor("up", 180, width);
@@ -105,20 +127,17 @@ describe("bending a text", () => {
         ),
         "de",
       );
+    // Straight: the slider in its middle, its angle 0, and no radius.
     const straight = html(sign());
     assert.match(
       straight,
-      /<div class="bend"><span class="title">Biegen<\/span><div class="bend-kind" role="group" aria-label="Biegen"><button type="button" class="bend-option" data-act="bend:none" aria-pressed="true">Gerade<\/button><button type="button" class="bend-option" data-act="bend:up" aria-pressed="false">Nach oben<\/button><button type="button" class="bend-option" data-act="bend:down" aria-pressed="false">Nach unten<\/button><button type="button" class="bend-option" data-act="along:pick" aria-pressed="false" title="Dann auf einen Pfad[^"]*">An Kurve<\/button><button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="false" title="[^"]*">Radius übernehmen<\/button><\/div><\/div>/,
+      /<div class="bend"><span class="title">Biegen<\/span><label class="field bend-angle"><span class="label">Winkel<\/span><input type="range" name="bend-angle" min="-360" max="360" step="1" value="0" list="bend-marks"[^>]*><datalist id="bend-marks"><option value="0"><\/option><\/datalist><input name="bend-degrees" value="0"[^>]*><span class="unit">°<\/span><\/label><div class="bend-kind" role="group" aria-label="Biegen"><button type="button" class="bend-option" data-act="along:pick" aria-pressed="false"[^>]*>An Kurve<\/button><button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="false"[^>]*>Radius übernehmen<\/button><\/div><\/div>/,
     );
+    // Up to the right, down to the left, with its radius.
     const up = html(sign(100));
-    assert.match(
-      up,
-      /data-act="bend:up" aria-pressed="true">Nach oben<\/button>/,
-    );
-    assert.match(
-      up,
-      /<input type="range" name="bend-angle" min="5" max="360" step="1" value="180"><output>180°<\/output><\/label><button type="button" class="bend-option bend-half" data-act="bend:half">Halbkreis<\/button>/,
-    );
+    assert.match(up, /name="bend-angle"[^>]* value="180"/);
+    assert.match(up, /<input name="bend-degrees" value="180"/);
+    assert.match(html(sign(-100)), /<input name="bend-degrees" value="-180"/);
     assert.match(up, /<input name="bend-radius" value="100"/);
     // Bent down, before its font is read: the radius, without its angle.
     const down = html(sign(-12.5), () => null);
