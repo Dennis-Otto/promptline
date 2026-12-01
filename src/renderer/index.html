@@ -121,6 +121,14 @@
       <form id="box-form" method="dialog"></form>
     </dialog>
     <!-- The settings of the app, as a sheet above the window. -->
+    <!-- The shortcuts of the window, which F1 or ? opens. -->
+    <dialog id="shortcuts" class="glass" aria-labelledby="shortcuts-title">
+      <header>
+        <h2 id="shortcuts-title" data-i18n="shortcuts.title">Keyboard Shortcuts</h2>
+        <button type="button" data-close aria-label="Close the shortcuts" title="Close" data-i18n-label="shortcuts.close" data-i18n-title="settings.closeShort"><i data-lucide="x"></i></button>
+      </header>
+      <div class="shortcut-list"></div>
+    </dialog>
     <dialog id="settings" class="glass" aria-labelledby="settings-title">
       <header>
         <h2 id="settings-title" data-i18n="settings.title">Settings</h2>

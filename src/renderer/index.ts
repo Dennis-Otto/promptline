@@ -173,6 +173,7 @@ import {
   zoomForKey,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
+import { shortcutsHtml } from "./shortcuts.ts";
 import { offsetText, sizeText } from "./size-tag.ts";
 import {
   type BooleanOp,
@@ -931,8 +932,14 @@ addEventListener("keydown", (event) => {
       event.target instanceof Element &&
       event.target.matches("input, textarea, select"),
   };
-  // The sheet of the settings keeps the keys to itself while it is open.
-  if (settingsSheet.open) {
+  // The sheets of the settings and of the shortcuts keep the keys while they are open.
+  if (settingsSheet.open || shortcutsSheet.open) {
+    return;
+  }
+  // F1, or ? outside a field, shows the shortcuts.
+  if (event.key === "F1" || (event.key === "?" && !keys.inField)) {
+    event.preventDefault();
+    openShortcuts();
     return;
   }
   // Ctrl+, opens the settings where the page runs the shortcuts; macOS has its menu.
@@ -2400,6 +2407,9 @@ addEventListener("keydown", (event) => {
 // them; each change goes to the main process, which checks and keeps it, and the
 // canvas takes it up at once.
 const settingsSheet = document.querySelector("#settings") as HTMLDialogElement;
+const shortcutsSheet = document.querySelector(
+  "#shortcuts",
+) as HTMLDialogElement;
 const settingsForm = document.querySelector(
   "#settings-form",
 ) as HTMLFormElement;
@@ -2499,6 +2509,15 @@ window.app.onOpenSettings(openSettings);
 settingsSheet
   .querySelector("[data-close]")
   ?.addEventListener("click", () => settingsSheet.close());
+// The sheet of the shortcuts, in the language and with the keys of the system.
+function openShortcuts() {
+  (shortcutsSheet.querySelector(".shortcut-list") as HTMLElement).innerHTML =
+    shortcutsHtml(appearance.platform, locale);
+  shortcutsSheet.showModal();
+}
+shortcutsSheet
+  .querySelector("[data-close]")
+  ?.addEventListener("click", () => shortcutsSheet.close());
 settingsForm.addEventListener("submit", (event) => event.preventDefault());
 settingsForm.addEventListener("change", async (event) => {
   const control = event.target as HTMLInputElement;

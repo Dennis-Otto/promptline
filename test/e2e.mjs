@@ -403,6 +403,12 @@ async function steps(page, app) {
   await guideCount(0);
   await page.keyboard.press("r");
 
+  // F1 shows the sheet of the shortcuts, which Escape closes again.
+  await page.keyboard.press("F1");
+  await page.waitForSelector("#shortcuts[open] .shortcut-list kbd");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#shortcuts", { state: "hidden" });
+
   // A drag with the rectangle draws one on the top layer, as a step that undo takes
   // back and redo applies again; the panel of the layers counts the objects.
   const count = () => page.textContent("#layers .layer .count");
