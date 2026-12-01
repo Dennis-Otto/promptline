@@ -3,8 +3,10 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { treeOf } from "../src/renderer/layers.ts";
 import { selectAll } from "../src/renderer/tools/edit.ts";
+import { marqueeSelection } from "../src/renderer/tools/marquee.ts";
 import { moveEdit, objectAt } from "../src/renderer/tools/select.ts";
 import { transformEdit } from "../src/renderer/tools/transform.ts";
+import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import { DocumentError } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
@@ -33,6 +35,16 @@ describe("a locked object", () => {
       "frame",
     );
     assert.equal(selectAll(locked).includes("frame"), false);
+    assert.equal(
+      marqueeSelection(
+        locked,
+        { x: 0, y: 0, width: 300, height: 200 },
+        boxOf,
+        [],
+        false,
+      ).includes("frame"),
+      false,
+    );
     assert.equal(moveEdit(locked, ["frame"], 5, 5), null);
     assert.deepEqual(
       moveEdit(locked, ["frame", "star"], 5, 5)?.operations.map(

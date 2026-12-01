@@ -43,7 +43,9 @@ export function marqueeSelection(
     .filter((layer) => layer.visible && !layer.locked)
     .flatMap((layer) =>
       layer.objects.filter((id) => {
-        const box = boxOf(document.objects[id] as DrawObject);
+        const object = document.objects[id] as DrawObject;
+        // A locked object stays out of it, as out of a click.
+        const box = object.locked ? null : boxOf(object);
         return box !== null && touches(box, rect);
       }),
     );
