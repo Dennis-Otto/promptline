@@ -797,6 +797,36 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // The tool Measure: a drag across tells the distance and the angle in the status
+  // bar, 0 degrees for a line to the right, and changes nothing of the document.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("m");
+  await page.mouse.move(
+    board.x + board.width * 0.4,
+    board.y + board.height * 0.6,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    board.x + board.width * 0.6,
+    board.y + board.height * 0.6,
+    {
+      steps: 5,
+    },
+  );
+  await page.mouse.up();
+  const measured = await page.evaluate(() => ({
+    text: document.querySelector("#measured").textContent,
+    hidden: document.querySelector("#measured").hidden,
+    objects: document.querySelector("#canvas").dataset.objects,
+  }));
+  expect(
+    /^\d+(\.\d+)? mm · 0°$/.test(measured.text) &&
+      !measured.hidden &&
+      measured.objects === shapesNow,
+    `The tool Measure showed ${JSON.stringify(measured)}.`,
+  );
+  await page.keyboard.press("v");
+
   // Without a selection the inspector shows the artboard: a width typed with a comma
   // sets it, a preset takes its turn, and undo takes each step back.
   await page.click("#canvas");

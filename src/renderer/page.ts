@@ -202,6 +202,7 @@ export const TOOLS = [
   { id: "rectangle", label: "Rectangle", key: "r", icon: "square" },
   { id: "ellipse", label: "Ellipse", key: "e", icon: "circle" },
   { id: "text", label: "Text", key: "t", icon: "type" },
+  { id: "measure", label: "Measure", key: "m", icon: "ruler" },
   { id: "hand", label: "Hand", key: "h", icon: "hand" },
 ] as const;
 export type Tool = (typeof TOOLS)[number]["id"];

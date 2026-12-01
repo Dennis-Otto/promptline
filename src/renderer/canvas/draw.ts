@@ -606,3 +606,33 @@ export function drawMarquee(
   fill.delete();
   edge.delete();
 }
+
+/** The line of the tool Measure from one point to another, its ends marked. */
+export function drawMeasure(
+  kit: Kit,
+  canvas: Canvas,
+  from: readonly [number, number],
+  to: readonly [number, number],
+  view: View,
+  accent: string,
+  ratio = 1,
+): void {
+  const screen = ([x, y]: readonly [number, number]) =>
+    [x * view.scale + view.offsetX, y * view.scale + view.offsetY] as const;
+  const [x0, y0] = screen(from);
+  const [x1, y1] = screen(to);
+  const line = paint(kit, accent, "stroke", ratio);
+  const dot = paint(kit, accent, "fill");
+  canvas.drawLine(x0, y0, x1, y1, line);
+  for (const [x, y] of [
+    [x0, y0],
+    [x1, y1],
+  ] as const) {
+    canvas.drawOval(
+      kit.XYWHRect(x - 3 * ratio, y - 3 * ratio, 6 * ratio, 6 * ratio),
+      dot,
+    );
+  }
+  line.delete();
+  dot.delete();
+}
