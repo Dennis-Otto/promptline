@@ -562,6 +562,8 @@ export function drawPoints(
 
 /** The colour of the smart guides, apart from the accent of the selection. */
 export const GUIDE_COLOR = "#ff2d55";
+/** The colour of the guides of the rulers, which stay: a cyan apart from the smart guides. */
+export const RULER_GUIDE_COLOR = "#00a6d6";
 
 /** The smart guides while the selection moves, a line of a pixel each. */
 export function drawGuides(
@@ -570,8 +572,9 @@ export function drawGuides(
   guides: readonly Guide[],
   view: View,
   ratio = 1,
+  color = GUIDE_COLOR,
 ): void {
-  const line = paint(kit, GUIDE_COLOR, "stroke", ratio);
+  const line = paint(kit, color, "stroke", ratio);
   for (const guide of guides) {
     const at =
       guide.at * view.scale +

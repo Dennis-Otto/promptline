@@ -167,6 +167,33 @@ export interface Document {
   readonly parameters?: Readonly<Record<string, Parameter>>;
   /** The fonts that the user loaded, by their families, which the document keeps. */
   readonly fonts?: Readonly<Record<string, DocumentFont>>;
+  /** The guides that the user dragged out of the rulers; a document of an older Promptline has none. */
+  readonly guides?: readonly RulerGuide[];
+}
+
+/** A guide across the artboard: "x" for a vertical line at x = at, "y" for a horizontal one, in mm. */
+export interface RulerGuide {
+  readonly axis: "x" | "y";
+  readonly at: number;
+}
+
+/** The most guides a document keeps. */
+export const MAX_GUIDES = 200;
+
+/** Why the guides of a document are wrong, or null for those that are right. */
+export function guidesProblem(guides: unknown): string | null {
+  if (!Array.isArray(guides) || guides.length > MAX_GUIDES) {
+    return `they are a list of at most ${MAX_GUIDES}`;
+  }
+  const wrong = guides.some((guide: unknown) => {
+    const raw = (guide ?? {}) as Record<string, unknown>;
+    return (
+      (raw.axis !== "x" && raw.axis !== "y") ||
+      typeof raw.at !== "number" ||
+      !Number.isFinite(raw.at)
+    );
+  });
+  return wrong ? "each is an axis, x or y, and a place in mm" : null;
 }
 
 /** A font that the user loaded, as a data URL of TrueType, OpenType or WOFF. */

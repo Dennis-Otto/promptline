@@ -16,12 +16,14 @@ import {
   type DrawObject,
   fontProblem,
   type Group,
+  guidesProblem,
   type Id,
   type Layer,
   layerHolding,
   layerOf,
   objectOf,
   type Parameter,
+  type RulerGuide,
 } from "./model.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
@@ -66,6 +68,11 @@ export type Operation =
       readonly type: "set-parameter";
       readonly name: string;
       readonly parameter: Parameter | null;
+    }
+  | {
+      /** The guides of the rulers, all of them at once. */
+      readonly type: "set-guides";
+      readonly guides: readonly RulerGuide[];
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -362,6 +369,16 @@ export function apply(document: Document, operation: Operation): Applied {
           layer: from.id,
           index: from.objects.indexOf(operation.id),
         },
+      };
+    }
+    case "set-guides": {
+      const problem = guidesProblem(operation.guides);
+      if (problem) {
+        throw new DocumentError(`The guides are wrong: ${problem}.`);
+      }
+      return {
+        document: { ...document, guides: operation.guides },
+        inverse: { type: "set-guides", guides: document.guides ?? [] },
       };
     }
     case "set-font": {
