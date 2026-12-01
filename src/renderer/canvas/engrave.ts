@@ -10,7 +10,7 @@ import {
   type Raster,
 } from "../../shared/document/dither.ts";
 import type { Document, Id, Picture } from "../../shared/document/model.ts";
-import { traceOutline } from "../../shared/document/trace.ts";
+import { traceDrawing, traceOutline } from "../../shared/document/trace.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Kit } from "./kit.ts";
 
@@ -179,6 +179,38 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
         picture.width,
         picture.height,
         picture.transform,
+      )
+    : null;
+}
+
+/** How many pixels per mm a picture is traced into a drawing at: 10, a pixel every 0.1 mm. */
+export const DRAW_TRACE_PER_MM = 10;
+
+/**
+ * A picture traced into a drawing: its dark pixels, below a threshold of grey, as the
+ * outlines of their shapes with their holes, on white, at most 4 million pixels; path
+ * data in mm on the artboard, or null where nothing is dark or CanvasKit can't read it.
+ */
+export function pictureDrawing(
+  kit: Kit,
+  picture: Picture,
+  threshold = 128,
+): string | null {
+  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
+  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
+  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
+  width = Math.max(1, Math.floor(width * shrink));
+  height = Math.max(1, Math.floor(height * shrink));
+  const pixels = picturePixels(kit, picture, width, height, true);
+  return pixels
+    ? traceDrawing(
+        pixels,
+        width,
+        height,
+        picture.width,
+        picture.height,
+        picture.transform,
+        threshold,
       )
     : null;
 }
