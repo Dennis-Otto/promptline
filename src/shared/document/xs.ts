@@ -18,10 +18,55 @@ export const XS_PROCESSING: Partial<Record<Process, string>> = {
   "engrave-vector": "FILL_VECTOR_ENGRAVING",
 };
 
-/** The machines of xTool whose working area the artboard presets have, as xTool Studio names them. */
-export const XS_MACHINES = [
-  { width: 615, height: 320, code: "JS001", extId: "X1" },
-] as const;
+/**
+ * The machines of xTool whose working area the artboard presets have, as xTool Studio
+ * names them: the laser X1, the printer O1 on its standard baseplate and the cutter C1
+ * on its mat, each with the mode of its canvas and how it processes each process of
+ * Promptline. The O1 prints and doesn't cut; the C1 cuts with its knife, presses a
+ * line where Promptline scores, and prints with ink what Promptline engraves.
+ */
+export const XS_MACHINES: readonly {
+  readonly width: number;
+  readonly height: number;
+  readonly code: string;
+  readonly extId: string;
+  readonly mode: string;
+  readonly processing: Partial<Record<Process, string>>;
+}[] = [
+  {
+    width: 615,
+    height: 320,
+    code: "JS001",
+    extId: "X1",
+    mode: "LASER_PLANE",
+    processing: XS_PROCESSING,
+  },
+  {
+    width: 330,
+    height: 420,
+    code: "DT002",
+    extId: "DT002",
+    mode: "UV_PRINT",
+    processing: {
+      score: "VECTOR_PRINT",
+      "engrave-vector": "VECTOR_PRINT",
+      "print-and-cut": "VECTOR_PRINT",
+    },
+  },
+  {
+    width: 304.8,
+    height: 304.8,
+    code: "DQ003",
+    extId: "DQ003",
+    mode: "MULTI_MATERIAL",
+    processing: {
+      cut: "DQ_FINE_CUT",
+      score: "DQ_PRESS_LINE",
+      "engrave-vector": "INK_PRINT",
+      "print-and-cut": "INK_PRINT",
+    },
+  },
+];
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
@@ -38,6 +83,7 @@ function display(
   process: Process,
   zOrder: number,
   id: string,
+  processing: Partial<Record<Process, string>>,
 ): Record<string, unknown> | null {
   const outlines = object.tabs
     ? tabbedPolylines(object, object.tabs)
@@ -78,7 +124,7 @@ function display(
     object.style.fill ??
     "#000000";
   const [x, y] = [tidy(left), tidy(top)];
-  const processingType = XS_PROCESSING[process];
+  const processingType = processing[process];
   return {
     id,
     name: object.name,
@@ -155,6 +201,11 @@ export function documentXs(
   id: () => string,
 ): { bytes: Uint8Array; skipped: string[] } {
   const canvasId = id();
+  const machine = XS_MACHINES.find(
+    (each) =>
+      each.width === document.artboard.width &&
+      each.height === document.artboard.height,
+  );
   const displays: Record<string, unknown>[] = [];
   const skipped: string[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
@@ -165,6 +216,7 @@ export function documentXs(
         object.process ?? layer.process,
         displays.length + 1,
         id(),
+        machine?.processing ?? XS_PROCESSING,
       );
       if (made) {
         displays.push(made);
@@ -177,11 +229,6 @@ export function documentXs(
   const colors = [
     ...new Set(displays.map((each) => each.layerColor as string)),
   ];
-  const machine = XS_MACHINES.find(
-    (each) =>
-      each.width === document.artboard.width &&
-      each.height === document.artboard.height,
-  );
   const deviceId = machine ? `${machine.code}-1` : "";
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
   const files: Record<string, Uint8Array> = {
@@ -255,9 +302,9 @@ export function documentXs(
       processing: {
         [canvasId]: {
           id: canvasId,
-          activeMode: "LASER_PLANE",
+          activeMode: machine.mode,
           modes: {
-            LASER_PLANE: {
+            [machine.mode]: {
               ignoredDisplayIds: [],
               data: {},
               profileRefs: [],
