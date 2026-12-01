@@ -1,0 +1,214 @@
+/**
+ * The names of the steps of the history in the language of the window. A step keeps
+ * its name in English, as the history, the agents and the project file have it; the
+ * list of the history says it in German where the window is in German: whole names
+ * as they are, names with the name of an object or a number by their pattern, and an
+ * English name that none of them knows as it is.
+ */
+import type { Locale } from "../shared/i18n.ts";
+
+/** Names of steps that are always the same. */
+const EXACT: Record<string, string> = {
+  Welcome: "Willkommen",
+  "Write a text": "Text schreiben",
+  "Draw a path": "Pfad zeichnen",
+  "Draw a rectangle": "Rechteck zeichnen",
+  "Draw an ellipse": "Ellipse zeichnen",
+  "Draw a polygon": "Vieleck zeichnen",
+  "Draw a star": "Stern zeichnen",
+  "Draw a living hinge": "Biegescharnier zeichnen",
+  "Change the text": "Text ändern",
+  "Change the size of the text": "Schriftgröße ändern",
+  "Change the font of the text": "Schrift ändern",
+  "Change the layout of the text": "Textlayout ändern",
+  "Change the gradient": "Farbverlauf ändern",
+  "Remove the gradient": "Farbverlauf entfernen",
+  "Change the size": "Größe ändern",
+  "Clear the guides": "Hilfslinien entfernen",
+  "Set the guides": "Hilfslinien setzen",
+  "Set the artboard": "Arbeitsfläche setzen",
+  "Fit the artboard to the content": "Arbeitsfläche an den Inhalt anpassen",
+  "Take the tabs away": "Haltestege entfernen",
+  "Make up for the kerf": "Fuge ausgleichen",
+  "Pin a point": "Punkt festhalten",
+  "Free a side": "Seite freigeben",
+  "Keep a side as long as another": "Seite so lang wie eine andere halten",
+  "Keep a side horizontal": "Seite waagerecht halten",
+  "Keep a side vertical": "Seite senkrecht halten",
+  "Keep a side parallel to another": "Seite parallel zu einer anderen halten",
+  "Keep a side perpendicular to another":
+    "Seite senkrecht zu einer anderen halten",
+  "Keep an object on a side": "Objekt an eine Seite heften",
+  "Let an object go of its side": "Objekt von der Seite lösen",
+  "Move an object along its side": "Objekt entlang der Seite verschieben",
+  "Keep an object on the centre of another":
+    "Objekt auf ein anderes zentrieren",
+  "Let an object go of a centre": "Objekt von der Mitte lösen",
+  "Run a text along a curve": "Text an eine Kurve setzen",
+  "Let a text go of its curve": "Text von der Kurve lösen",
+  "Bend a text by the radius of another object":
+    "Text mit dem Radius eines Objekts biegen",
+  "Keep the radius of a text as it is": "Radius des Texts behalten",
+  "Make objects helpers": "Zu Hilfsobjekten machen",
+  "Make helpers objects again": "Wieder zu Objekten machen",
+  "Add a QR code": "QR-Code hinzufügen",
+  "Distribute horizontally": "Waagerecht verteilen",
+  "Distribute vertically": "Senkrecht verteilen",
+  "Align left": "Links ausrichten",
+  "Align center": "Horizontal zentrieren",
+  "Align right": "Rechts ausrichten",
+  "Align top": "Oben ausrichten",
+  "Align middle": "Vertikal zentrieren",
+  "Align bottom": "Unten ausrichten",
+};
+
+/** The names of the fields that a step changes, as `Change the …` names them. */
+const FIELDS: Record<string, string> = {
+  x: "X",
+  y: "Y",
+  w: "Breite",
+  h: "Höhe",
+  width: "Breite",
+  height: "Höhe",
+  corners: "Ecken",
+  cornerradius: "Eckenradius",
+  fill: "Füllung",
+  stroke: "Kontur",
+  "stroke width": "Konturstärke",
+  strokewidth: "Konturstärke",
+  rotation: "Drehung",
+  size: "Größe",
+  text: "Text",
+  "letter spacing": "Zeichenabstand",
+  "line height": "Zeilenhöhe",
+  arc: "Bogen",
+  tabs: "Haltestege",
+  "tab width": "Stegbreite",
+  threshold: "Schwelle",
+  brightness: "Helligkeit",
+  contrast: "Kontrast",
+  gamma: "Gamma",
+  points: "Zacken",
+  radius: "Radius",
+  "outer radius": "Außenradius",
+  "inner radius": "Innenradius",
+  slit: "Schlitz",
+  bridge: "Steg",
+  spacing: "Abstand",
+  depth: "Tiefe",
+  thickness: "Materialstärke",
+  finger: "Zinken",
+  kerf: "Fuge",
+  "artboard width": "Breite der Arbeitsfläche",
+  "artboard height": "Höhe der Arbeitsfläche",
+};
+
+const field = (name: string) => FIELDS[name.toLowerCase()] ?? name;
+
+/** Names with the name of an object or a number, by their pattern, the first that fits. */
+const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
+  [/^Move the layer (.+)$/, (a) => `Ebene ${a} verschieben`],
+  [/^Move (.+) to (.+)$/, (a, b) => `${a} nach ${b} verschieben`],
+  [/^Move (.+)$/, (a) => `${a} verschieben`],
+  [/^Rotate (.+) by (.+)°$/, (a, b) => `${a} um ${b}° drehen`],
+  [/^Scale (.+)$/, (a) => `${a} skalieren`],
+  [/^Flip (.+)$/, (a) => `${a} spiegeln`],
+  [/^Add the layer (.+)$/, (a) => `Ebene ${a} hinzufügen`],
+  [/^Add the QR code of (.+)$/, (a) => `QR-Code für „${a}“ hinzufügen`],
+  [/^Add (.+)$/, (a) => `${a} hinzufügen`],
+  [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
+  [/^Change the (.+)$/, (a) => `${field(a)} ändern`],
+  [/^Change (.+)$/, (a) => `${a} ändern`],
+  [/^Remove the parameter (.+)$/, (a) => `Parameter ${a} entfernen`],
+  [
+    /^Remove the formula of the (.+)$/,
+    (a) => `Formel von ${field(a)} entfernen`,
+  ],
+  [/^Remove (.+)$/, (a) => `${a} entfernen`],
+  [/^Set the (.+) by a formula$/, (a) => `${field(a)} per Formel setzen`],
+  [/^Set the artboard to (.+)$/, (a) => `Arbeitsfläche auf ${a} setzen`],
+  [/^Set the tabs of (.+)$/, (a) => `Haltestege von ${a} setzen`],
+  [/^Set (.+)$/, (a) => `${a} setzen`],
+  [/^Delete (.+)$/, (a) => `${a} löschen`],
+  [/^Duplicate (.+)$/, (a) => `${a} duplizieren`],
+  [/^Paste the style onto (.+)$/, (a) => `Stil auf ${a} übertragen`],
+  [/^Paste (.+)$/, (a) => `${a} einfügen`],
+  [/^Merge (.+) into (.+)$/, (a, b) => `${a} mit ${b} zusammenführen`],
+  [/^Group (.+) as (.+)$/, (a, b) => `${a} als ${b} gruppieren`],
+  [/^Group (.+)$/, (a) => `${a} gruppieren`],
+  [/^Ungroup (.+)$/, (a) => `Gruppierung von ${a} aufheben`],
+  [/^Rename (.+)$/, (a) => `${a} umbenennen`],
+  [/^Lock (.+)$/, (a) => `${a} sperren`],
+  [/^Unlock (.+)$/, (a) => `${a} entsperren`],
+  [/^Import (.+)$/, (a) => `${a} importieren`],
+  [/^Write (.+)$/, (a) => `${a} schreiben`],
+  [/^Crop (.+)$/, (a) => `${a} zuschneiden`],
+  [/^Restore (.+)$/, (a) => `${a} wiederherstellen`],
+  [/^Engrave (.+) \((.+)\)$/, (a, b) => `${a} gravieren (${b})`],
+  [/^Trace (.+) in colours$/, (a) => `${a} farbig nachzeichnen`],
+  [/^Trace (.+)$/, (a) => `${a} nachzeichnen`],
+  [/^Convert (.+) to a path$/, (a) => `${a} in einen Pfad umwandeln`],
+  [/^Unite (.+)$/, (a) => `${a} vereinen`],
+  [/^Subtract (.+)$/, (a) => `${a} subtrahieren`],
+  [/^Intersect (.+)$/, (a) => `Schnittmenge aus ${a}`],
+  [/^Exclude (.+)$/, (a) => `Überlappung von ${a} ausschließen`],
+  [/^Offset (.+) by (.+) mm$/, (a, b) => `${a} um ${b} mm versetzen`],
+  [
+    /^Outline the stroke of (.+)$/,
+    (a) => `Kontur von ${a} in Fläche umwandeln`,
+  ],
+  [/^Break apart (.+)$/, (a) => `${a} zerlegen`],
+  [/^Join (.+)$/, (a) => `${a} verbinden`],
+  [/^Nest (.+)$/, (a) => `${a} verschachteln`],
+  [/^Repeat (.+)$/, (a) => `${a} wiederholen`],
+  [/^Round (.+)$/, (a) => `${a} abrunden`],
+  [/^Spread (.+) along a side$/, (a) => `${a} entlang der Seite verteilen`],
+  [/^Bring (.+) to the front$/, (a) => `${a} ganz nach vorne`],
+  [/^Bring (.+) forward$/, (a) => `${a} nach vorne`],
+  [/^Send (.+) backward$/, (a) => `${a} nach hinten`],
+  [/^Send (.+) to the back$/, (a) => `${a} ganz nach hinten`],
+  [
+    /^Space (horizontal|vertical)ly by (.+) mm$/,
+    (a, b) =>
+      `${a === "horizontal" ? "Waagerecht" : "Senkrecht"} mit ${b} mm Abstand verteilen`,
+  ],
+  [/^Keep a side (.+) mm long$/, (a) => `Seite auf ${a} mm Länge halten`],
+  [
+    /^Keep a side at (.+)° to another$/,
+    (a) => `Seite im Winkel von ${a}° zu einer anderen halten`,
+  ],
+  [/^Free a side of (.+)$/, (a) => `Seite freigeben (${a})`],
+  [/^Load the font (.+)$/, (a) => `Schrift ${a} laden`],
+];
+
+/** Counts as German says them, in any name. */
+const COUNTS: readonly [RegExp, string][] = [
+  [/\b(\d+) objects\b/g, "$1 Objekte"],
+  [/\b(\d+) object\(s\)/g, "$1 Objekt(e)"],
+  [/\b(\d+) group\(s\)/g, "$1 Gruppe(n)"],
+  [/\b(\d+) part\(s\)/g, "$1 Teil(e)"],
+  [/\b(\d+) path\(s\)/g, "$1 Pfad(e)"],
+  [/\b(\d+) corner\(s\)/g, "$1 Ecke(n)"],
+];
+
+/** The name of a step in the language of the window; as it is in English, or where none fits. */
+export function stepLabel(label: string, locale: Locale): string {
+  if (locale !== "de") {
+    return label;
+  }
+  const exact = EXACT[label];
+  if (exact) {
+    return exact;
+  }
+  const counted = COUNTS.reduce(
+    (text, [pattern, german]) => text.replace(pattern, german),
+    label,
+  );
+  for (const [pattern, german] of PATTERNS) {
+    const found = pattern.exec(counted);
+    if (found) {
+      return german(...found.slice(1));
+    }
+  }
+  return counted;
+}
