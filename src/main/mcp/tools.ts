@@ -15,6 +15,12 @@ import {
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, checkDocument } from "../../shared/document/check.ts";
+import {
+  CONSTRAINT_KINDS,
+  constrainEdit,
+  relates,
+  type Solver,
+} from "../../shared/document/constraints.ts";
 import { RASTER_MODES } from "../../shared/document/dither.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
@@ -53,6 +59,7 @@ import {
 } from "../../shared/document/qr.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
+import { makeSolver } from "../../shared/document/solver.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   FONT_FAMILY,
@@ -91,6 +98,13 @@ const textLayout = {
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import { mainFont } from "../font.ts";
 import type { AskGeometry } from "../geometry.ts";
+
+/** The solver of constraints, loaded once at the first constraint that the chat sets. */
+let solver: Promise<Solver> | null = null;
+const solverOf = () => {
+  solver ??= makeSolver();
+  return solver;
+};
 
 /** The document that the tools work on, and who calls them. */
 export interface Workspace {
@@ -1036,6 +1050,69 @@ export const TOOLS: readonly Tool[] = [
         },
       ]);
       return { id, layer, modules: modules.length };
+    },
+  }),
+  tool({
+    name: "constrain_side",
+    title: "Constrain a side of a path",
+    description:
+      "Keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular, at an angle in degrees (its size; the way it turns stays as the side lies) or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular, angle) and one size (length, equal): a new one takes the place of the old one of its sort.",
+    input: {
+      id: z.string().describe("The id or the name of a path"),
+      from: z.number().int().nonnegative(),
+      kind: z.enum(CONSTRAINT_KINDS),
+      length: mm("For the kind length: the length of the side")
+        .positive()
+        .optional(),
+      other: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+          "For parallel, perpendicular, equal and angle: the point that starts the other side",
+        ),
+      angle: z
+        .number()
+        .positive()
+        .max(180)
+        .optional()
+        .describe("For the kind angle: the angle to the other side in degrees"),
+    },
+    readOnly: false,
+    run: async (workspace, { id, from, kind, length, other, angle }) => {
+      if (kind === "length" && length === undefined) {
+        throw new DocumentError("A side of a length needs its length.");
+      }
+      if (kind === "angle" && angle === undefined) {
+        throw new DocumentError("A side at an angle needs its angle.");
+      }
+      if (relates(kind) && other === undefined) {
+        throw new DocumentError(`A side ${kind} to another needs the other.`);
+      }
+      const document = workspace.history.document;
+      const path = objectId(document, id);
+      const made = constrainEdit(
+        document,
+        path,
+        {
+          kind,
+          from,
+          ...(kind === "length" ? { length } : {}),
+          ...(relates(kind) ? { other } : {}),
+          ...(kind === "angle" ? { angle } : {}),
+        } as never,
+        await solverOf(),
+      );
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      // The step sets the constraints that the path keeps now.
+      const set = (
+        made.operations[0] as unknown as { patch: { constraints: unknown[] } }
+      ).patch.constraints;
+      return { id: path, constraints: set.length };
     },
   }),
   tool({

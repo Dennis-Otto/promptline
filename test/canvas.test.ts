@@ -891,11 +891,13 @@ describe("the points on the canvas", () => {
           { at: [30, 20], selected: true },
         ],
         handles: [{ from: [30, 20], to: [40, 25] }],
+        kept: [{ from: [10, 20], to: [30, 20] }],
       },
       { scale: 2, offsetX: 1, offsetY: 3 },
       "#0a84ff",
     );
     assert.ok(fake.calls.includes("line 61 43 81 53 stroke:#0a84ff:1"));
+    assert.ok(fake.calls.includes("line 21 43 61 43 stroke:#0a84ff:3"));
     const end = HANDLE_END / 2;
     assert.ok(
       fake.calls.includes(
@@ -914,7 +916,17 @@ describe("the points on the canvas", () => {
         `rect [${61 - small},${43 - small},${ANCHOR},${ANCHOR}] fill:#0a84ff:0`,
       ),
     );
-    assert.equal(fake.deleted(), 3);
+    assert.equal(fake.deleted(), 4);
+    // The pen keeps no sides: its points alone.
+    const pen = fakeKit();
+    drawPoints(
+      pen.kit,
+      pen.canvas,
+      { anchors: [{ at: [0, 0] }], handles: [] },
+      { scale: 1, offsetX: 0, offsetY: 0 },
+      "#0a84ff",
+    );
+    assert.equal(pen.calls.filter((call) => call.startsWith("line")).length, 0);
   });
 });
 

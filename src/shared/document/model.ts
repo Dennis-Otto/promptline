@@ -6,6 +6,7 @@
  */
 
 import type { BoxSize } from "./box.ts";
+import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
@@ -105,6 +106,8 @@ export interface Path extends Common {
   readonly d: string;
   /** The parametric shape that the path is drawn from, such as a polygon. */
   readonly generator?: Generator;
+  /** Sides kept horizontal, vertical or of a length as its points move. */
+  readonly constraints?: readonly SideConstraint[] | undefined;
 }
 
 export interface Text extends Common {
@@ -411,6 +414,14 @@ export function checkObject(object: DrawObject): void {
       });
       break;
     case "path":
+      if (object.constraints !== undefined) {
+        const problem = constraintsProblem(object.constraints);
+        if (problem) {
+          throw new DocumentError(
+            `The constraints of ${what} are wrong: ${problem}.`,
+          );
+        }
+      }
       if (object.generator !== undefined) {
         const problem = generatorProblem(object.generator);
         if (problem) {

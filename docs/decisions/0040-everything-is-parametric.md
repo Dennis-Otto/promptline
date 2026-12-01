@@ -27,3 +27,7 @@ Option 1 leaves the relations in the head of the user. Option 2 alone can't keep
 ## Consequences
 
 The document model gets parameters, formulas on the fields of objects, and later constraints and the tree of features, each a new version of the format with the migration of older files; every operation of [decision 0006](0006-every-change-is-an-operation.md) stays the only way to change them, so that undo, the history and the agents work as before. The inspector shows a formula and its value, and the project file keeps both. The fabrication export writes the computed geometry, so that xTool Studio gets plain paths. Two milestones follow: *Parametric design* with parameters, formulas and parametric shapes, and the constraints with their solver.
+
+## Update 2026-12-01: the solver
+
+The constraints use PlaneGCS (`@salusoft89/planegcs`), whose tests on the sides of paths pass and whose license, LGPL-2.0-or-later, the dependency review now allows; the solver of SolveSpace was not needed. The first constraints keep the sides of one path: horizontal, vertical, a length, and parallel, perpendicular, at an angle to or equal in length to another side of the path, in the inspector of the points and with `constrain_side` over MCP. Each side keeps one direction and one size, so that a new constraint takes the place of the old one of its sort. Constraints between objects, tangents, the degrees of freedom on the canvas and the tree of the features come later.
