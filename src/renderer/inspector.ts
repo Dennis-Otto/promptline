@@ -51,6 +51,7 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
+import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
   LINE_HEIGHT,
@@ -97,6 +98,8 @@ export type FieldKey =
   | "letterSpacing"
   | "lineHeight"
   | "arc"
+  | "tabs"
+  | "tabWidth"
   | "sides"
   | "points"
   | "radius"
@@ -232,6 +235,8 @@ const LABELS: Record<FieldKey, string> = {
   letterSpacing: "Letter spacing",
   lineHeight: "Line height",
   arc: "Arc",
+  tabs: "Tabs",
+  tabWidth: "Tab width",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -436,6 +441,7 @@ function inspectPlain(
           label: text(`menu.${op}`),
         })),
         { act: "nest", label: text("inspector.nest") },
+        { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
     };
@@ -491,6 +497,18 @@ function inspectPlain(
             field("bridge", mm(generator.bridge), "mm", text),
             field("spacing", mm(generator.spacing), "mm", text),
           ];
+  // The tabs of a shape, which hold it in the material.
+  const tabFields =
+    object.kind === "rect" ||
+    object.kind === "ellipse" ||
+    object.kind === "path"
+      ? [
+          field("tabs", String(object.tabs?.count ?? 0), "text", text),
+          ...(object.tabs
+            ? [field("tabWidth", mm(object.tabs.width), "mm", text)]
+            : []),
+        ]
+      : [];
   // A text: its words and its size first, which its outline follows.
   const words =
     object.kind === "text"
@@ -546,11 +564,19 @@ function inspectPlain(
       field("fill", object.style.fill ?? "", "color", text),
       field("stroke", object.style.stroke ?? "", "color", text),
       field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
+      ...tabFields,
     ],
     ...(box
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
-    ...sides,
+    // The buttons of a text, and that of a shape with a stroke, which can become
+    // the area that its stroke covers.
+    ...((list) => (list.length > 0 ? { actions: list } : {}))([
+      ...("actions" in sides ? sides.actions : []),
+      ...(object.style.stroke && object.style.strokeWidth > 0
+        ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
+        : []),
+    ]),
     ...(object.kind === "text" ? { font: object.fontFamily } : {}),
   };
 }
@@ -967,6 +993,37 @@ export function fieldEdit(
           id: object.id,
           patch: { generator, d: generatorPath(generator) },
         },
+      ],
+    };
+  }
+  // The tabs of a shape: how many, none for 0, and how wide.
+  if (key === "tabs" || key === "tabWidth") {
+    const only = stillThere(document, selection);
+    const object =
+      only.length === 1 ? document.objects[only[0] as Id] : undefined;
+    const value = parseMm(typed);
+    if (!object || object.kind === "text" || object.kind === "image") {
+      return null;
+    }
+    if (key === "tabs" && value === 0) {
+      return {
+        label: "Take the tabs away",
+        operations: [
+          { type: "update-object", id: object.id, patch: { tabs: undefined } },
+        ],
+      };
+    }
+    const tabs = {
+      count: key === "tabs" ? value : (object.tabs?.count ?? 4),
+      width: key === "tabWidth" ? value : (object.tabs?.width ?? 1),
+    };
+    if (tabsProblem(tabs)) {
+      return text("refused.tabs");
+    }
+    return {
+      label: `Set the tabs of ${object.name}`,
+      operations: [
+        { type: "update-object", id: object.id, patch: { tabs: tabs as Tabs } },
       ],
     };
   }

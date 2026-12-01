@@ -301,6 +301,7 @@ export function apply(document: Document, operation: Operation): Applied {
           !(key in object) &&
           key !== "group" &&
           key !== "locked" &&
+          key !== "tabs" &&
           key !== "formulas" &&
           !(key === "generator" && object.kind === "path") &&
           !(

@@ -54,6 +54,7 @@ import {
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
+import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
   type Locale,
@@ -165,6 +166,7 @@ import {
   booleanEdit,
   type Geometry,
   offsetEdit,
+  strokeEdit,
 } from "./tools/boolean.ts";
 import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
@@ -188,6 +190,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { joinable, joinEdit } from "./tools/join.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -376,8 +379,46 @@ function showMeasured() {
     : "";
   canvas.dataset.measured = output.textContent;
 }
-/** The smart guides of the move under way. */
+/** The smart guides of the move or the drawing under way. */
 let guides: Guide[] = [];
+/** The boxes of the objects on the layers that show, but those left out. */
+function shownBoxes(
+  shown: Document,
+  without: ReadonlySet<string> = new Set(),
+): Box[] {
+  return shown.layers
+    .filter((layer) => layer.visible)
+    .flatMap((layer) =>
+      layer.objects.flatMap((id) => {
+        const box = without.has(id)
+          ? null
+          : boundsOf(shown.objects[id] as DrawObject, measure);
+        return box ? [box] : [];
+      }),
+    );
+}
+/**
+ * A point of a new shape where it lines up with the edges and the middles of the
+ * others and of the artboard, within six pixels, while snapping is on; the guides
+ * show with what.
+ */
+function guided(
+  point: [number, number],
+  others: readonly Box[],
+): [number, number] {
+  guides = [];
+  if (!(snapping && view && current)) {
+    return point;
+  }
+  const lined = smartSnap(
+    { x: point[0], y: point[1], width: 0, height: 0 },
+    others,
+    current.artboard,
+    (6 * window.devicePixelRatio) / view.scale,
+  );
+  guides = lined.guides;
+  return [point[0] + lined.dx, point[1] + lined.dy];
+}
 /** The pointer on the artboard in mm, which the rulers and the status bar show. */
 let pointer: [number, number] | null = null;
 const accent = accentOf(appearance);
@@ -938,7 +979,13 @@ type Gesture =
       edit: Edit | null;
     }
   | { kind: "rotate"; box: Box; from: [number, number]; edit: Edit | null }
-  | { kind: "shape"; from: [number, number]; edit: Edit | null }
+  | {
+      kind: "shape";
+      from: [number, number];
+      edit: Edit | null;
+      /** The boxes of the objects that show, which its corners line up with. */
+      others: Box[];
+    }
   | {
       kind: "move";
       from: [number, number];
@@ -999,7 +1046,14 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (shapeOfTool(tool)) {
-    gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
+    // A new shape starts and ends where it lines up with the others, as a move does.
+    const others = shownBoxes(current);
+    gesture = {
+      kind: "shape",
+      from: guided(snappedIn(event, view), others),
+      edit: null,
+      others,
+    };
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
     const point = pointIn(event, view);
@@ -1049,16 +1103,7 @@ canvas.addEventListener("pointerdown", (event) => {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
-    const moving = new Set(stillThere(current, selection));
-    const shownLayers = current.layers.filter((layer) => layer.visible);
-    const others = shownLayers.flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const box = moving.has(id)
-          ? null
-          : boundsOf(current?.objects[id] as DrawObject, measure);
-        return box ? [box] : [];
-      }),
-    );
+    const others = shownBoxes(current, new Set(stillThere(current, selection)));
     gesture = {
       kind: "move",
       from: point,
@@ -1241,7 +1286,7 @@ canvas.addEventListener("pointermove", (event) => {
     kind &&
     dragBox({
       from: gesture.from,
-      to: snappedIn(event, view),
+      to: guided(snappedIn(event, view), gesture.others),
       square: event.shiftKey,
       centred: event.altKey,
     });
@@ -1602,6 +1647,14 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "join": {
+      const made = joinEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = [made.id];
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1700,6 +1753,7 @@ canvas.addEventListener("contextmenu", (event) => {
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
+        joinable: joinable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
@@ -1923,6 +1977,17 @@ inspector.addEventListener("click", (event) => {
         { size: text("refused.size"), empty: text("refused.text") },
       );
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what === "outline-stroke") {
+      // The areas of the strokes become the selection, as a combination does.
+      const edit = strokeEdit(
+        current,
+        stillThere(current, selection),
+        geometry,
+      );
+      selection = (edit?.operations ?? []).flatMap((operation) =>
+        operation.type === "add-object" ? [operation.object.id] : [],
+      );
+      void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -1934,18 +1999,12 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       // A picture's contour follows what it shows, traced from its pixels.
-      const chosen = stillThere(current, selection);
-      const only =
-        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
-      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          chosen,
+          stillThere(current, selection),
           what === "contour:in" ? -typed : typed,
-          only?.kind === "image"
-            ? { ...geometry, outline: () => traced }
-            : geometry,
+          tracing,
           (name) => text("inspector.contourOf", { name }),
         ),
       );
@@ -2594,6 +2653,30 @@ const geometry: Geometry = {
     path.delete();
     return dataOf(grown);
   },
+  stroke(d, width) {
+    const path = kit.Path.MakeFromSVGString(d);
+    // As the canvas draws a stroke: sharp corners and flat ends, its overlaps united.
+    const stroked = path?.makeStroked({
+      width,
+      join: kit.StrokeJoin.Miter,
+      cap: kit.StrokeCap.Butt,
+    });
+    const area = stroked
+      ? kit.Path.MakeFromOp(stroked, stroked, kit.PathOp.Union)
+      : null;
+    stroked?.delete();
+    path?.delete();
+    return dataOf(area);
+  },
+};
+
+/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+const tracing: Geometry = {
+  ...geometry,
+  outline: (object) =>
+    object.kind === "image"
+      ? pictureOutline(kit, object)
+      : geometry.outline(object),
 };
 /** Combines the selection into one path, which becomes the selection. */
 async function combine(op: BooleanOp) {
@@ -3135,17 +3218,29 @@ function selectedPointHtml(shown: Document): string {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  const edit =
-    request.kind === "combine"
-      ? booleanEdit(asked, request.ids, request.op, geometry)
-      : offsetEdit(asked, request.ids, request.distance, geometry, (name) =>
-          text("inspector.contourOf", { name }),
-        );
-  window.app.answerGeometry(
-    id,
-    edit ? { label: edit.label, operations: edit.operations } : null,
-  );
+  window.app.answerGeometry(id, answerOf(asked, request));
 });
+/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
+function answerOf(asked: Document, request: GeometryRequest) {
+  let edit: Edit | null;
+  if (request.kind === "combine") {
+    edit = booleanEdit(asked, request.ids, request.op, geometry);
+  } else if (request.kind === "contour") {
+    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
+      text("inspector.contourOf", { name }),
+    );
+  } else if (request.kind === "stroke") {
+    edit = strokeEdit(asked, request.ids, geometry);
+  } else {
+    const picture = asked.objects[request.ids[0] as string];
+    const src =
+      request.raster && picture?.kind === "image"
+        ? engravePicture(kit, picture, request.raster)
+        : null;
+    edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
+  }
+  return edit ? { label: edit.label, operations: edit.operations } : null;
+}
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
 window.app.onPicture(({ id, document: asked, dpi }) => {

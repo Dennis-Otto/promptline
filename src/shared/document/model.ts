@@ -9,6 +9,7 @@ import type { BoxSize } from "./box.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 
 /** The version of the format of a document, which the project file names. */
@@ -63,6 +64,8 @@ interface Common {
   readonly group?: Id | null;
   /** Whether the canvas leaves the object alone: no click selects or moves it. */
   readonly locked?: boolean;
+  /** Gaps in the cut of its closed outlines, which keep it in the material. */
+  readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
   readonly formulas?: Readonly<Record<string, string>>;
 }
@@ -359,6 +362,12 @@ export function checkObject(object: DrawObject): void {
   checkProcess(object.process, what, { optional: true });
   if (object.locked !== undefined && typeof object.locked !== "boolean") {
     throw new DocumentError(`Whether ${what} is locked is true or false.`);
+  }
+  if (object.tabs !== undefined) {
+    const problem = tabsProblem(object.tabs);
+    if (problem) {
+      throw new DocumentError(`The tabs of ${what} are wrong: ${problem}.`);
+    }
   }
   switch (object.kind) {
     case "rect":
