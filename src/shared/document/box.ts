@@ -9,6 +9,9 @@
  * joints sit tight. Plain functions, so that the window and the chat make the same.
  */
 
+import { type Document, type Id, newId } from "./model.ts";
+import { apply, type Operation } from "./operations.ts";
+
 export interface BoxSize {
   /** The width, the depth and the height in mm, inside unless `outer`. */
   readonly width: number;
@@ -209,4 +212,63 @@ export function boxPanels(size: BoxSize): Panel[] {
   return lid
     ? [...panels, panel("lid", width, depth, ["even", "even", "even", "even"])]
     : panels;
+}
+
+/**
+ * The step that adds the panels of a box in a row from a corner, to cut, as a group
+ * under a name that no other group has (Box 1, Box 2, …), on a layer; throws a
+ * RangeError for sizes that make no box.
+ */
+export function boxEdit(
+  document: Document,
+  size: BoxSize,
+  place: {
+    readonly x: number;
+    readonly y: number;
+    readonly layer: Id;
+    readonly name?: string;
+  },
+): { label: string; operations: Operation[]; group: Id; panels: Id[] } {
+  const panels = boxPanels(size);
+  let number = 1;
+  while (
+    Object.values(document.groups ?? {}).some(
+      (group) => group.name === `Box ${number}`,
+    )
+  ) {
+    number += 1;
+  }
+  const title = place.name ?? `Box ${number}`;
+  const group = newId(document, "group");
+  let running = document;
+  const operations: Operation[] = [];
+  const run = (operation: Operation) => {
+    running = apply(running, operation).document;
+    operations.push(operation);
+  };
+  run({ type: "add-group", group: { id: group, name: title } });
+  let left = place.x;
+  const ids: Id[] = [];
+  for (const panel of panels) {
+    const id = newId(running, "path");
+    const target = running.layers.find((each) => each.id === place.layer);
+    run({
+      type: "add-object",
+      layer: place.layer,
+      index: target?.objects.length ?? 0,
+      object: {
+        id,
+        kind: "path",
+        name: `${title} ${panel.name}`,
+        transform: [1, 0, 0, 1, left, place.y],
+        style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+        process: "cut",
+        group,
+        d: panel.d,
+      },
+    });
+    ids.push(id);
+    left += panel.width + 5;
+  }
+  return { label: `Add ${title}`, operations, group, panels: ids };
 }
