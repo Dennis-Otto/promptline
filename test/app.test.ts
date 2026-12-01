@@ -1035,6 +1035,7 @@ describe("the project of the app", () => {
         undefined,
         "Import…",
         "Export…",
+        "Open in xTool Studio",
       ],
     );
     for (const item of items) {
