@@ -105,6 +105,26 @@ describe("the surface of the canvas", () => {
     }
   });
 
+  it("draws in software on a layer where WebGL failed after it bound the canvas", () => {
+    for (const webgl of ["none", "throws"] as const) {
+      const { kit, drawnOn } = fakeKit(webgl);
+      const layer = canvas("layer");
+      const bound = Object.assign(canvas(), {
+        getContext: (kind: string) => (kind === "2d" ? null : {}),
+      });
+      const made = surfaces(kit, () => layer);
+      made.surface(bound, 640, 480);
+      assert.equal(made.renderer, "software");
+      assert.deepEqual(drawnOn, ["layer"]);
+      assert.deepEqual([layer.width, layer.height], [640, 480]);
+    }
+    // A canvas that takes a context of 2D draws on itself.
+    const { kit, drawnOn } = fakeKit("none");
+    const free = Object.assign(canvas(), { getContext: () => ({}) });
+    surfaces(kit, () => canvas("layer")).surface(free, 640, 480);
+    assert.deepEqual(drawnOn, ["page"]);
+  });
+
   it("says why when WebGL fails half-way, or there is no software surface", () => {
     for (const webgl of ["no context", "no surface"] as const) {
       assert.throws(
