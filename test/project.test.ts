@@ -271,6 +271,22 @@ describe("the project of the window", () => {
     assert.equal(again.history.document.layers.at(-1)?.id, "layer-3");
   });
 
+  it("imports the shapes of a DXF, by the name of its file, onto a layer named after it", async () => {
+    const file = path.join(folder, "Gear.DXF");
+    writeFileSync(
+      file,
+      "0 SECTION 2 ENTITIES 0 CIRCLE 10 5 20 5 40 5 0 ENDSEC 0 EOF "
+        .split(" ")
+        .join("\n"),
+    );
+    const { history, opened, asked } = project({ importFrom: file });
+    assert.equal(await opened.run("import"), true);
+    const top = history.document.layers.at(-1);
+    assert.equal(top?.name, "Gear");
+    assert.deepEqual(top?.objects, ["ellipse-1"]);
+    assert.deepEqual(asked, ["import"]);
+  });
+
   it("imports a picture onto a layer for raster engraving, at its size from its density", async () => {
     // A PNG of one pixel, as small as one is.
     const pixel = Buffer.from(
