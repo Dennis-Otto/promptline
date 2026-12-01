@@ -120,6 +120,24 @@ export class History {
     return step.transaction.label;
   }
 
+  /**
+   * Takes back the newest steps of an agent, at most a count of them, as long as the
+   * newest step is one of that agent, so that a step of the user in between stays;
+   * how many it took back.
+   */
+  undoAgent(count: number, client: string): number {
+    let undone = 0;
+    while (undone < count) {
+      const author = this.#done.at(-1)?.transaction.author;
+      if (author?.kind !== "agent" || author.client !== client) {
+        break;
+      }
+      this.undo();
+      undone += 1;
+    }
+    return undone;
+  }
+
   /** Applies the step that undo took back last; its label, or null without one. */
   redo(): string | null {
     const step = this.#undone.pop();

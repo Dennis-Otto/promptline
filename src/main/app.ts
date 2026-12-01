@@ -611,6 +611,7 @@ export function startApp(
         const config = agents.configFile(mcpConfig(running.url, chatToken));
         const paths = files.length > 0 ? agents.attachments(files) : [];
         const resumed = chatLog.session;
+        const before = history.steps.length;
         let done = false;
         const stopping = new AbortController();
         turn = stopping;
@@ -631,6 +632,17 @@ export function startApp(
           emit(chat);
         }
         turn = null;
+        // The steps of the agent in this turn, which the chat keeps or takes back.
+        const made = history.steps
+          .slice(before)
+          .filter(
+            (step) =>
+              step.author.kind === "agent" &&
+              step.author.client === "Claude Code",
+          ).length;
+        if (made > 0) {
+          event.sender.send("chat-event", { type: "changes", count: made });
+        }
         // A session that Claude Code no longer has, such as one of a file from another
         // computer, isn't asked for again: the next message starts a new one.
         if (
@@ -669,6 +681,17 @@ export function startApp(
       return historyList(history);
     });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
+    // The steps of the turn of the agent in the chat, taken back as long as they are its.
+    ipcMain.handle("undo-turn", (_event, count: unknown) => {
+      if (!(Number.isInteger(count) && (count as number) > 0)) {
+        return 0;
+      }
+      const undone = history.undoAgent(count as number, "Claude Code");
+      if (undone > 0) {
+        changed(history.document);
+      }
+      return undone;
+    });
     for (const command of ["undo", "redo"] as const) {
       ipcMain.handle(command, () => {
         const label = history[command]();

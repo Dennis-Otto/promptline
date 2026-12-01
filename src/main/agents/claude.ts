@@ -26,7 +26,9 @@ export type ChatEvent =
       readonly text: string;
     }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
-  | { readonly type: "error"; readonly message: string };
+  | { readonly type: "error"; readonly message: string }
+  /** After a turn: how many steps the agent made, which the chat keeps or takes back. */
+  | { readonly type: "changes"; readonly count: number };
 
 /** The name of the MCP server of Promptline in the configuration of the agent. */
 export const SERVER = "promptline";

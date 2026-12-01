@@ -53,6 +53,8 @@ export interface AppApi {
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
   ): Promise<void>;
+  /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
+  undoTurn(count: number): Promise<number>;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   /** The chat of the project, which its file keeps. */
@@ -129,6 +131,7 @@ export type FileCommand =
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =
+  | { readonly type: "changes"; readonly count: number }
   | { readonly type: "session"; readonly id: string }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "thinking" }
@@ -258,6 +261,9 @@ export function chatEventHtml(
       return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
     case "error":
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
+    case "changes":
+      // The steps of the turn, which the user keeps or takes back at once.
+      return `<li class="turn-row" data-count="${event.count}"><span>${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><button type="button" class="keep">${escapeHtml(text("chat.keep"))}</button><button type="button" class="discard">${escapeHtml(text("chat.discard"))}</button></li>`;
     case "done":
       return event.ok
         ? null

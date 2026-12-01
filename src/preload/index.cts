@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld("app", {
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
+    // Takes back the steps of the turn of the agent, as many as it made.
+    undoTurn: (count: number): Promise<unknown> =>
+        ipcRenderer.invoke("undo-turn", count),
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // The chat of the project, which its file keeps, and the chat of one opened or new.

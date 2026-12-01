@@ -2289,3 +2289,29 @@ body.resizing-sidebar {
   width: 11px;
   height: 11px;
 }
+
+/* After a turn that changed the drawing: its steps, kept or taken back at once. */
+.turn-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  list-style: none;
+}
+
+.turn-row .keep,
+.turn-row .discard {
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--fill);
+  font: inherit;
+}
+
+.turn-row .keep {
+  color: var(--text);
+}
+
+.turn-row .discard {
+  color: var(--accent);
+}

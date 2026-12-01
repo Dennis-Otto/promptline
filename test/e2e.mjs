@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,stopChat,undo,undoTurn,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -197,6 +197,31 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
+  // After a turn, its steps are kept or taken back at once; with no step of the agent
+  // on top, nothing of the user's goes.
+  const turn = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+        type: "changes",
+        count: 2,
+      }),
+    );
+  await turn();
+  await page.click("#messages .turn-row:last-child .discard");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#messages .turn-row.done")?.textContent ===
+      "Steps taken back: 0",
+    null,
+    { timeout: 5_000 },
+  );
+  await turn();
+  await page.click("#messages .turn-row:not(.done) .keep");
+  await page.waitForFunction(
+    () => document.querySelectorAll("#messages .turn-row").length === 1,
+    null,
+    { timeout: 5_000 },
+  );
 
   // A key chooses its tool, and a tab its panel.
   await page.keyboard.press("r");

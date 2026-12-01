@@ -1964,6 +1964,23 @@ messages.addEventListener("click", (event) => {
     });
     return;
   }
+  // The steps of a turn of the agent: kept as they are, or taken back at once.
+  const turnRow = target.closest<HTMLElement>(".turn-row");
+  if (turnRow && target.closest(".keep")) {
+    turnRow.remove();
+    return;
+  }
+  if (turnRow && target.closest(".discard")) {
+    void window.app.undoTurn(Number(turnRow.dataset.count)).then((undone) => {
+      turnRow.replaceChildren(
+        Object.assign(document.createElement("span"), {
+          textContent: text("chat.discarded", { count: undone }),
+        }),
+      );
+      turnRow.classList.add("done");
+    });
+    return;
+  }
   if (target.closest(".retry") && lastMessage) {
     for (const row of messages.querySelectorAll(".retry-row")) {
       row.remove();
