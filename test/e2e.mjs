@@ -518,6 +518,10 @@ async function steps(page, app) {
     outlined === "Outline the stroke of 1 object(s)",
     `Outline stroke made "${outlined}".`,
   );
+  // The rectangle is back; the tree selects it again for the steps that follow.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object^="rect"] .name');
+  await page.click('[data-panel="inspector"]');
   await page.waitForSelector('#panel-inspector input[name="cornerRadius"]', {
     timeout: 5_000,
   });

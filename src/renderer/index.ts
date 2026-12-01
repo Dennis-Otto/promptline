@@ -1944,9 +1944,16 @@ inspector.addEventListener("click", (event) => {
       );
       void commit(typeof edit === "string" ? null : edit);
     } else if (what === "outline-stroke") {
-      void commit(
-        strokeEdit(current, stillThere(current, selection), geometry),
+      // The areas of the strokes become the selection, as a combination does.
+      const edit = strokeEdit(
+        current,
+        stillThere(current, selection),
+        geometry,
       );
+      selection = (edit?.operations ?? []).flatMap((operation) =>
+        operation.type === "add-object" ? [operation.object.id] : [],
+      );
+      void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
