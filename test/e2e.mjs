@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -1294,6 +1294,19 @@ async function steps(page, app) {
   await page.evaluate(() => window.app.undo());
   await page.waitForSelector(
     '#panel-inspector [data-act="raster:none"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  // Crop starts the framing of a part, which Escape ends without a step.
+  await page.click('#panel-inspector [data-act="crop"]');
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.cropping === "image-1",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.cropping === undefined,
+    null,
     { timeout: 5_000 },
   );
   await page.evaluate(() => window.app.undo());

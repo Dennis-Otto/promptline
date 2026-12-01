@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld("app", {
     // The project: its title, a command of the menu File, and that menu itself.
     project: (command?: string): Promise<string> =>
         ipcRenderer.invoke("project", command),
+    exportSelection: (ids: readonly string[]): Promise<boolean> =>
+        ipcRenderer.invoke("export-selection", ids),
     onProjectChanged: (listener: (title: string) => void): void => {
         ipcRenderer.on("project-changed", (_event, title) => listener(title));
     },

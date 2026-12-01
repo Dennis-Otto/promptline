@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  faceName,
   fontFolders,
   fontLibrary,
   fontNames,
@@ -61,7 +62,7 @@ describe("the fonts of the system", () => {
     );
   });
 
-  it("are read by their names, each family once, its regular style first", async () => {
+  it("are read by their names, each style once, a regular one by its family alone", async () => {
     assert.deepEqual(fontNames(readFileSync(REGULAR)), {
       family: "Inter",
       style: "Regular",
@@ -97,7 +98,16 @@ describe("the fonts of the system", () => {
         style: "Regular",
         file: path.join(folder, "c-again.woff"),
       },
+      {
+        family: "Inter Bold",
+        style: "Bold",
+        file: path.join(folder, "a-bold.woff"),
+      },
     ]);
+    assert.equal(
+      faceName({ family: "Arial", style: "Bold Italic" }),
+      "Arial Bold Italic",
+    );
     // Read once; the bytes only of a family that it found.
     let reads = 0;
     const library = fontLibrary(
@@ -109,6 +119,7 @@ describe("the fonts of the system", () => {
     );
     assert.deepEqual(await library.families(), [
       { family: "Inter", style: "Regular" },
+      { family: "Inter Bold", style: "Bold" },
     ]);
     assert.equal(
       (await library.bytes("Inter"))?.length,
@@ -127,6 +138,9 @@ describe("the fonts of the system", () => {
 
   it("take a file that the user loads, as a data URL, or say why not", () => {
     const bytes = new Uint8Array(readFileSync(REGULAR));
+    // A bold file goes by its family and its style.
+    const bold = loadedFont(new Uint8Array(readFileSync(BOLD)), "Bold.woff");
+    assert.equal(typeof bold !== "string" && bold.family, "Inter Bold");
     const woff = loadedFont(bytes, "Inter.woff");
     assert.ok(typeof woff !== "string");
     assert.equal(woff.family, "Inter");

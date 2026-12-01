@@ -636,6 +636,14 @@ export function startApp(
       }
       return opened.title;
     });
+    // The selection alone, which the page names, exported as the menu File does.
+    ipcMain.handle("export-selection", async (_event, ids: unknown) =>
+      Array.isArray(ids) &&
+      ids.length > 0 &&
+      ids.every((id) => typeof id === "string")
+        ? opened.export(ids)
+        : false,
+    );
     ipcMain.handle("file-menu", (event, x: unknown, y: unknown) => {
       const window = BrowserWindow.fromWebContents(event.sender);
       Menu.buildFromTemplate(fileMenu(run, text, recentMenu)).popup({

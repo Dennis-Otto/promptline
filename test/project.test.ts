@@ -270,6 +270,29 @@ describe("the project of the window", () => {
     assert.deepEqual(quiet.asked, ["export Untitled.svg"]);
   });
 
+  it("exports the objects named alone, such as the selection", async () => {
+    const { opened } = project({ exportTo: path.join(folder, "Star.svg") });
+    assert.equal(await opened.export(["star"]), true);
+    const svg = readFileSync(path.join(folder, "Star.svg"), "utf8");
+    assert.match(svg, /id="star"/);
+    assert.equal(svg.includes('id="frame"'), false);
+    // As a picture too, which the window draws of the objects alone.
+    const drawn: number[] = [];
+    const picture = new Project(
+      new History(welcomeDocument()),
+      dialogs({ exportTo: path.join(folder, "Star.png") }).fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      async (document) => {
+        drawn.push(Object.keys(document.objects).length);
+        return new Uint8Array([1]);
+      },
+    );
+    assert.equal(await picture.export(["star", "circle"]), true);
+    assert.deepEqual(drawn, [2]);
+  });
+
   it("imports the shapes of an SVG onto a new layer, as one step, and says what it left out", async () => {
     const file = path.join(folder, "Plate.svg");
     writeFileSync(

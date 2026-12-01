@@ -105,8 +105,18 @@ async function filesIn(folder: string, depth = 3): Promise<string[]> {
 }
 
 /**
- * The families of the fonts in the folders, by name, each with the file of its
- * regular style where it has one, and of its first style otherwise.
+ * The name of a style of a family as Promptline lists it: the family alone for its
+ * regular style, else with its style, such as "Arial Bold Italic".
+ */
+export function faceName(names: { family: string; style: string }): string {
+  return names.style === "Regular"
+    ? names.family
+    : `${names.family} ${names.style}`;
+}
+
+/**
+ * The styles of the fonts in the folders, each once by its name, such as "Arial" and
+ * "Arial Bold", with the file of the first that has it, sorted by name.
  */
 export async function systemFonts(
   folders: readonly string[],
@@ -117,14 +127,9 @@ export async function systemFonts(
     for (const file of await filesIn(folder)) {
       const bytes = await readOrNull(file);
       const names = bytes && bytes.length <= MAX_FONT ? fontNames(bytes) : null;
-      if (names) {
-        const known = families.get(names.family);
-        if (
-          !known ||
-          (known.style !== "Regular" && names.style === "Regular")
-        ) {
-          families.set(names.family, { ...names, file });
-        }
+      const name = names ? faceName(names) : null;
+      if (names && name && !families.has(name)) {
+        families.set(name, { family: name, style: names.style, file });
       }
       // A file at a time, so that the app answers while it reads them all.
       await pause();
@@ -161,7 +166,7 @@ export function loadedFont(
       ? "font/woff"
       : "font/ttf";
   return {
-    family: names.family,
+    family: faceName(names),
     src: `data:${kind};base64,${Buffer.from(bytes).toString("base64")}`,
   };
 }

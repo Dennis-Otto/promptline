@@ -20,11 +20,13 @@ import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import { joinEdit } from "../../shared/document/join.ts";
+import { processLengths } from "../../shared/document/length.ts";
 import {
   DEFAULT_STYLE,
   type Document,
   DocumentError,
   type DrawObject,
+  MAX_GUIDES,
   newId,
   PROCESSES,
   topOpenLayer,
@@ -165,6 +167,7 @@ export function summary(document: Document) {
       name: group.name,
     })),
     parameters: parameterList(document),
+    guides: document.guides ?? [],
   };
 }
 
@@ -314,12 +317,43 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again.",
+      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, which with its speed tells how long a job takes.",
     input: {},
     readOnly: true,
     run: (workspace) => ({
       findings: checkDocument(workspace.history.document),
+      lengths: processLengths(workspace.history.document).map(
+        ({ process, length }) => ({
+          process,
+          mm: Math.round(length * 10) / 10,
+        }),
+      ),
     }),
+  }),
+  tool({
+    name: "set_guides",
+    title: "Set the guides of the rulers",
+    description:
+      "Sets the guides across the artboard, all of them at once, as the rulers place them: x for a vertical line at x mm, y for a horizontal one at y mm; moves and new shapes snap to them. An empty list takes them away. get_document lists those there are.",
+    input: {
+      guides: z
+        .array(
+          z.object({
+            axis: z.enum(["x", "y"]),
+            at: z.number().describe("The place in mm"),
+          }),
+        )
+        .max(MAX_GUIDES),
+    },
+    readOnly: false,
+    run: (workspace, { guides }) => {
+      step(
+        workspace,
+        guides.length === 0 ? "Clear the guides" : "Set the guides",
+        [{ type: "set-guides", guides }],
+      );
+      return { guides: guides.length };
+    },
   }),
   tool({
     name: "export_svg",
@@ -1148,7 +1182,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_fonts",
     title: "List the fonts",
     description:
-      "Names the fonts that a text can take: Inter, which Promptline brings, those that the document keeps, which go with its file, and those of this computer, each family once.",
+      'Names the fonts that a text can take: Inter, which Promptline brings, those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold".',
     input: {},
     readOnly: true,
     run: async (workspace) => ({
