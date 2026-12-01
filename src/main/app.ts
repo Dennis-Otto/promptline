@@ -15,6 +15,11 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
+import {
+  type Attachment,
+  attachmentsOf,
+  withAttachments,
+} from "../shared/attachments.ts";
 import { unpackProject } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
@@ -320,6 +325,8 @@ export interface AgentHost {
   spawn(args: readonly string[], command: string): ReturnType<Spawn>;
   /** Writes the configuration where only the user may read it, and returns its path. */
   configFile(content: string): string;
+  /** Saves the files that go with a message where the agent reads them, and returns their paths. */
+  attachments(files: readonly Attachment[]): string[];
 }
 
 /** Starts the app: one window, with the defaults of Electron's security checklist. */
@@ -527,8 +534,17 @@ export function startApp(
     });
     let chatSession: string | null = null;
     // A message of the chat: Claude Code works on it, and the page shows each event.
-    ipcMain.handle("chat", async (event, prompt: unknown) => {
-      if (!agents || typeof prompt !== "string" || !prompt.trim()) {
+    ipcMain.handle("chat", async (event, prompt: unknown, raw: unknown) => {
+      const files = attachmentsOf(raw, text);
+      if (
+        !agents ||
+        typeof prompt !== "string" ||
+        (!prompt.trim() && !(Array.isArray(files) && files.length > 0))
+      ) {
+        return;
+      }
+      if (typeof files === "string") {
+        event.sender.send("chat-event", { type: "error", message: files });
         return;
       }
       const running = await served;
@@ -540,12 +556,14 @@ export function startApp(
         return;
       }
       const config = agents.configFile(mcpConfig(running.url, chatToken));
+      const paths = files.length > 0 ? agents.attachments(files) : [];
       for await (const chat of askClaude(
         (args) => agents.spawn(args, settings.claudeCommand),
-        prompt,
+        withAttachments(prompt.trim(), paths),
         config,
         chatSession,
         text,
+        paths.length > 0,
       )) {
         if (chat.type === "session") {
           chatSession = chat.id;

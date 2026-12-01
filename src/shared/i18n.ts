@@ -94,6 +94,13 @@ const EN = {
   "chat.noServer":
     "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
   "chat.endedWith": "Claude Code ended with {code}: {detail}.",
+  "chat.attach": "Attach files",
+  "chat.removeFile": "Remove {name}",
+  "chat.tooManyFiles": "At most {count} files go with a message.",
+  "chat.noFile": "A file came without its name or its content.",
+  "chat.fileKind":
+    "{name} can't go with a message: only pictures, PDFs and text, such as PNG, JPEG, PDF, SVG, DXF or TXT.",
+  "chat.fileTooLarge": "{name} is larger than {size} MB.",
   "chat.tool.get_document": "Read the document",
   "chat.tool.add_shape": "Add a shape",
   "chat.tool.update_object": "Change an object",
@@ -541,6 +548,13 @@ const DE: Record<MessageKey, string> = {
   "chat.noServer":
     "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
   "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
+  "chat.attach": "Dateien anhängen",
+  "chat.removeFile": "{name} entfernen",
+  "chat.tooManyFiles": "Höchstens {count} Dateien gehen mit einer Nachricht.",
+  "chat.noFile": "Eine Datei kam ohne ihren Namen oder ihren Inhalt.",
+  "chat.fileKind":
+    "{name} kann nicht mit einer Nachricht gehen: nur Bilder, PDFs und Text, etwa PNG, JPEG, PDF, SVG, DXF oder TXT.",
+  "chat.fileTooLarge": "{name} ist größer als {size} MB.",
   "chat.tool.get_document": "Dokument lesen",
   "chat.tool.add_shape": "Form hinzufügen",
   "chat.tool.update_object": "Objekt ändern",

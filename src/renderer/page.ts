@@ -4,8 +4,10 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
+import { Paperclip, X } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
+import type { Attachment } from "../shared/attachments.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -24,7 +26,7 @@ import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import { escapeHtml } from "./html.ts";
-import { layerRows } from "./layers.ts";
+import { iconSvg, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 
 /** What the main process tells the page about the system. */
@@ -40,8 +42,8 @@ export interface AppApi {
   appearance(): Promise<Appearance>;
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
-  /** Sends a message to the agent of the chat. */
-  chat(prompt: string): Promise<void>;
+  /** Sends a message to the agent of the chat, with the files that go with it. */
+  chat(prompt: string, files?: readonly Attachment[]): Promise<void>;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
@@ -137,9 +139,36 @@ function toolLabel(name: string, text: Text): string {
   return key in MESSAGES.en ? text(key) : name;
 }
 
-/** A message of the user in the chat. */
-export function userMessageHtml(prompt: string): string {
-  return `<li class="message user">${escapeHtml(prompt)}</li>`;
+/** The paperclip before the name of a file of the chat. */
+function fileIcon(): string {
+  return iconSvg(Paperclip).replace(
+    'class="lucide"',
+    'class="lucide file-icon"',
+  );
+}
+
+/** A message of the user in the chat, with the names of the files that went with it. */
+export function userMessageHtml(
+  prompt: string,
+  files: readonly string[] = [],
+): string {
+  const list = files.length
+    ? `<ul class="sent-files">${files.map((name) => `<li class="sent-file">${fileIcon()}<span class="file-name">${escapeHtml(name)}</span></li>`).join("")}</ul>`
+    : "";
+  return `<li class="message user">${escapeHtml(prompt)}${list}</li>`;
+}
+
+/** The files waiting to go with the next message, each with a button that takes it off. */
+export function pendingFilesHtml(
+  files: readonly string[],
+  text: Text = ENGLISH,
+): string {
+  return files
+    .map(
+      (name, at) =>
+        `<li class="pending-file">${fileIcon()}<span class="file-name">${escapeHtml(name)}</span><button type="button" class="remove-file" data-remove="${at}" aria-label="${escapeHtml(text("chat.removeFile", { name }))}">${iconSvg(X).replace('class="lucide"', 'class="lucide file-icon"')}</button></li>`,
+    )
+    .join("");
 }
 
 /** Bold and code within a line that escapeHtml already escaped. */

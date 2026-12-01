@@ -16,6 +16,7 @@ import {
   MessageSquare,
   MousePointer2,
   PanelRight,
+  Paperclip,
   PenTool,
   Plus,
   Redo2,
@@ -34,6 +35,11 @@ import {
   ZoomOut,
 } from "lucide";
 import opentype from "opentype.js";
+import {
+  attachable,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS,
+} from "../shared/attachments.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
@@ -197,6 +203,7 @@ import {
   layerRows,
   mount,
   type Panel,
+  pendingFilesHtml,
   sidebarWidth,
   type Tool,
   toolForKey,
@@ -326,6 +333,7 @@ createIcons({
     ShieldCheck,
     Magnet,
     MessageSquare,
+    Paperclip,
     MousePointer2,
     PanelRight,
     PenTool,
@@ -1740,7 +1748,84 @@ new ResizeObserver(() => repaint()).observe(canvas);
 // The chat: a message goes to the agent, and each of its events shows as it comes.
 const messages = document.querySelector("#messages") as HTMLOListElement;
 const composer = document.querySelector(".composer") as HTMLFormElement;
-const input = composer.querySelector("input") as HTMLInputElement;
+const input = composer.querySelector(
+  'input[name="prompt"]',
+) as HTMLInputElement;
+const fileInput = composer.querySelector(
+  'input[name="files"]',
+) as HTMLInputElement;
+const pendingList = composer.querySelector(".pending-files") as HTMLElement;
+const chatPanel = document.querySelector("#panel-chat") as HTMLElement;
+/** The files that wait to go with the next message. */
+let pendingFiles: File[] = [];
+function showPending() {
+  pendingList.innerHTML = pendingFilesHtml(
+    pendingFiles.map((file) => file.name),
+    text,
+  );
+}
+/** Files for the next message; one that can't go says why in the chat. */
+function addFiles(files: Iterable<File>) {
+  for (const file of files) {
+    const why = !attachable(file.name)
+      ? text("chat.fileKind", { name: file.name })
+      : file.size > MAX_ATTACHMENT_BYTES
+        ? text("chat.fileTooLarge", { name: file.name, size: 20 })
+        : pendingFiles.length >= MAX_ATTACHMENTS
+          ? text("chat.tooManyFiles", { count: MAX_ATTACHMENTS })
+          : null;
+    if (why) {
+      // An error always has its line in the chat.
+      show(chatEventHtml({ type: "error", message: why }, text) as string);
+    } else {
+      pendingFiles.push(file);
+    }
+  }
+  showPending();
+}
+(composer.querySelector(".attach") as HTMLElement).addEventListener(
+  "click",
+  () => fileInput.click(),
+);
+fileInput.addEventListener("change", () => {
+  addFiles(fileInput.files ?? []);
+  fileInput.value = "";
+});
+pendingList.addEventListener("click", (event) => {
+  const remove = (event.target as Element).closest<HTMLElement>(
+    "[data-remove]",
+  );
+  if (remove) {
+    pendingFiles.splice(Number(remove.dataset.remove), 1);
+    showPending();
+    input.focus();
+  }
+});
+input.addEventListener("paste", (event) => {
+  const files = event.clipboardData?.files;
+  if (files && files.length > 0) {
+    event.preventDefault();
+    addFiles(files);
+  }
+});
+chatPanel.addEventListener("dragover", (event) => {
+  if (event.dataTransfer?.types.includes("Files")) {
+    event.preventDefault();
+    chatPanel.classList.add("dropping");
+  }
+});
+chatPanel.addEventListener("dragleave", (event) => {
+  if (!chatPanel.contains(event.relatedTarget as Node | null)) {
+    chatPanel.classList.remove("dropping");
+  }
+});
+chatPanel.addEventListener("drop", (event) => {
+  chatPanel.classList.remove("dropping");
+  if (event.dataTransfer?.files.length) {
+    event.preventDefault();
+    addFiles(event.dataTransfer.files);
+  }
+});
 function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
@@ -1760,14 +1845,31 @@ window.app.onChatEvent((event) => {
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
-  if (!prompt || document.body.classList.contains("thinking")) {
+  if (
+    (!prompt && pendingFiles.length === 0) ||
+    document.body.classList.contains("thinking")
+  ) {
     return;
   }
+  const files = pendingFiles;
+  pendingFiles = [];
+  showPending();
   input.value = "";
-  show(userMessageHtml(prompt));
+  show(
+    userMessageHtml(
+      prompt,
+      files.map((file) => file.name),
+    ),
+  );
   document.body.classList.add("thinking");
   try {
-    await window.app.chat(prompt);
+    const sent = await Promise.all(
+      files.map(async (file) => ({
+        name: file.name,
+        data: new Uint8Array(await file.arrayBuffer()),
+      })),
+    );
+    await window.app.chat(prompt, sent);
   } finally {
     document.body.classList.remove("thinking");
   }

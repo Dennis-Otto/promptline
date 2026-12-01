@@ -123,6 +123,30 @@ async function steps(page, app) {
   );
   expect(placeholders === 0, `${placeholders} icons were not drawn.`);
 
+  // A file chosen for the chat waits as a chip above the field, which its button takes
+  // off again.
+  await page.setInputFiles('.composer input[name="files"]', {
+    name: "sketch.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("png"),
+  });
+  await page.waitForSelector(".pending-files .pending-file", {
+    timeout: 5_000,
+  });
+  await page.click(".pending-files .remove-file");
+  await page.waitForSelector(".pending-files .pending-file", {
+    state: "detached",
+    timeout: 5_000,
+  });
+  // The field keeps the focus for the message; the keys of the tools need it gone.
+  expect(
+    await page.evaluate(
+      () => document.activeElement?.getAttribute("name") === "prompt",
+    ),
+    "Taking a file off didn't give the field of the message the focus.",
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+
   // A key chooses its tool, and a tab its panel.
   await page.keyboard.press("r");
   const pressed = await page.getAttribute(

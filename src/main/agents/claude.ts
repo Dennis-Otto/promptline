@@ -131,11 +131,13 @@ export function mcpConfig(url: string, token: string): string {
 
 /**
  * The arguments of `claude`: print mode with a stream of JSON, only the tools of
- * Promptline, and the session to go on with, if any. The prompt is not among them.
+ * Promptline, and Read where files go with the message, and the session to go on
+ * with, if any. The prompt is not among them.
  */
 export function claudeArgs(
   configFile: string,
   session: string | null,
+  read = false,
 ): string[] {
   return [
     "-p",
@@ -146,7 +148,7 @@ export function claudeArgs(
     configFile,
     "--strict-mcp-config",
     "--allowedTools",
-    `mcp__${SERVER}`,
+    read ? `mcp__${SERVER},Read` : `mcp__${SERVER}`,
     ...(session ? ["--resume", session] : []),
   ];
 }
@@ -187,8 +189,9 @@ export async function* askClaude(
   configFile: string,
   session: string | null,
   text: Text = textOf("en"),
+  read = false,
 ): AsyncGenerator<ChatEvent> {
-  const child = spawn(claudeArgs(configFile, session));
+  const child = spawn(claudeArgs(configFile, session, read));
   const exit = new Promise<number | string>((resolve) => {
     child.on("close", (code) => resolve(code ?? -1));
     child.on("error", (error) => resolve(error.message));

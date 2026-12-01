@@ -16,7 +16,10 @@ contextBridge.exposeInMainWorld("app", {
         );
     },
     // A message to the agent of the chat, whose events come back one by one.
-    chat: (prompt: string): Promise<void> => ipcRenderer.invoke("chat", prompt),
+    chat: (
+        prompt: string,
+        files: readonly { name: string; data: Uint8Array }[] = [],
+    ): Promise<void> => ipcRenderer.invoke("chat", prompt, files),
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
