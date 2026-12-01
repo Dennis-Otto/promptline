@@ -9,7 +9,8 @@
 //                                         unpacked into release/ on this system
 //
 // The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { _electron as electron } from "playwright-core";
@@ -59,8 +60,18 @@ if (!installed) {
   fetchElectron();
 }
 
+// The data of the app in a folder of this run, so that the test leaves the user's own
+// settings, window and copy after a crash alone, even while their Promptline is open.
+const env = {
+  ...process.env,
+  PROMPTLINE_USER_DATA: mkdtempSync(
+    path.join(tmpdir(), "promptline-e2e-data-"),
+  ),
+};
 const app = await electron.launch(
-  installed ? { executablePath: installedApp(), args: [] } : { args: ["."] },
+  installed
+    ? { executablePath: installedApp(), args: [], env }
+    : { args: ["."], env },
 );
 try {
   const page = await app.firstWindow();

@@ -26,6 +26,13 @@ import { startApp } from "./app.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// The data of the app in a folder of its own where PROMPTLINE_USER_DATA names one, as
+// the end-to-end test does, so that a test leaves the settings, the window and the
+// copy after a crash of the user's own Promptline alone.
+if (process.env.PROMPTLINE_USER_DATA) {
+  app.setPath("userData", process.env.PROMPTLINE_USER_DATA);
+}
+
 /** A folder of its own for the agents, so that they read no CLAUDE.md of another project. */
 function agentFolder(): string {
   const folder = path.join(app.getPath("userData"), "agent");

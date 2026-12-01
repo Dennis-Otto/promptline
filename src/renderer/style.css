@@ -389,6 +389,7 @@ body.sidebar-hidden #sidebar {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 6px;
   border-radius: 12px;
   background: var(--fill);
@@ -2076,6 +2077,8 @@ body.resizing-sidebar {
   flex-basis: 100%;
   flex-wrap: wrap;
   gap: 4px;
+  /* As narrow as the composer: a long name shortens rather than widen it. */
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2090,6 +2093,7 @@ body.resizing-sidebar {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   max-width: 100%;
   font-size: 12px;
 }
@@ -2101,6 +2105,8 @@ body.resizing-sidebar {
 }
 
 .file-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
