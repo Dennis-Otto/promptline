@@ -183,19 +183,29 @@ function named(document: Document, ids: readonly Id[]): string {
     : `${ids.length} objects`;
 }
 
+/** Lengths as they are, to the ten-thousandth of a mm that the document keeps. */
+function exactly(value: number): number {
+  return Math.round(value * 10_000) / 10_000 + 0;
+}
+
 /** Lengths snap to a tenth of a mm, as those of the shape tools. */
 function snap(value: number): number {
   return Math.round(value * 10) / 10 + 0;
 }
 
-/** The step that moves the objects by dx, dy mm; null when it moves nothing. */
+/**
+ * The step that moves the objects by dx, dy mm, to a tenth of a mm unless exact, as
+ * where they line up with others; null when it moves nothing.
+ */
 export function moveEdit(
   document: Document,
   ids: readonly Id[],
   dx: number,
   dy: number,
+  exact = false,
 ): Edit | null {
-  const [x, y] = [snap(dx), snap(dy)];
+  const round = exact ? exactly : snap;
+  const [x, y] = [round(dx), round(dy)];
   if (ids.length === 0 || (x === 0 && y === 0)) {
     return null;
   }
@@ -206,7 +216,7 @@ export function moveEdit(
       return {
         type: "update-object",
         id,
-        patch: { transform: [a, b, c, d, snap(e + x), snap(f + y)] },
+        patch: { transform: [a, b, c, d, round(e + x), round(f + y)] },
       };
     }),
   };
