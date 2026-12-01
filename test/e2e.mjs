@@ -1227,12 +1227,38 @@ async function steps(page, app) {
   // A drag on the empty canvas draws the selection rectangle, which selects what it
   // touches: across the whole artboard, every object.
   await page.keyboard.press("Escape");
-  await page.mouse.move(box.x + 40, box.y + 40);
+  // The first point from the left, half way down, where the canvas itself is, beside
+  // the toolbar and left of the artboard.
+  const start = await page.evaluate(
+    ({ x, y, width }) => {
+      const canvas = document.querySelector("#canvas");
+      for (let at = x + 2; at < x + width / 2; at += 4) {
+        if (document.elementFromPoint(at, y) === canvas) {
+          return at + 4;
+        }
+      }
+      return x + 40;
+    },
+    {
+      x: box.x,
+      y: box.y + box.height / 2,
+      width: box.width,
+    },
+  );
+  // Up and right over the top half, then with Shift down and right over the rest.
+  const middle = box.y + box.height / 2;
+  await page.mouse.move(start, middle);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40, {
+  await page.mouse.move(box.x + box.width - 5, box.y + 5, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(start, middle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, {
     steps: 8,
   });
   await page.mouse.up();
+  await page.keyboard.up("Shift");
   await page.waitForFunction(
     (n) =>
       (document.querySelector("#canvas")?.dataset.selected ?? "")
