@@ -20,7 +20,23 @@ export interface Raster {
   readonly mode: RasterMode;
   /** The grey from 0 to 255 under which a dot is black, for the threshold. */
   readonly threshold?: number;
+  /** Lighter above 0, darker below, from -100 to 100. */
+  readonly brightness?: number;
+  /** Harder above 0, softer below, from -100 to 100. */
+  readonly contrast?: number;
+  /** Lighter middle greys above 1, darker below, from 0.1 to 10. */
+  readonly gamma?: number;
+  /** Whether light and dark swap, as for a dark material that the laser lightens. */
+  readonly invert?: boolean;
 }
+
+/** The ranges of the numbers of a raster, by their names. */
+const RANGES = {
+  threshold: [0, 255],
+  brightness: [-100, 100],
+  contrast: [-100, 100],
+  gamma: [0.1, 10],
+} as const;
 
 /** The dots per mm that a picture takes for engraving: 10, a line every 0.1 mm. */
 export const DOTS_PER_MM = 10;
@@ -34,15 +50,17 @@ export function rasterProblem(raster: unknown): string | null {
   if (!RASTER_MODES.includes(raw.mode as RasterMode)) {
     return `its mode is one of ${RASTER_MODES.join(", ")}`;
   }
-  if (
-    raw.threshold !== undefined &&
-    !(
-      typeof raw.threshold === "number" &&
-      raw.threshold >= 0 &&
-      raw.threshold <= 255
-    )
-  ) {
-    return "its threshold is 0 to 255";
+  for (const [key, [low, high]] of Object.entries(RANGES)) {
+    const value = raw[key];
+    if (
+      value !== undefined &&
+      !(typeof value === "number" && value >= low && value <= high)
+    ) {
+      return `its ${key} is ${low} to ${high}`;
+    }
+  }
+  if (raw.invert !== undefined && typeof raw.invert !== "boolean") {
+    return "whether it is inverted is true or false";
   }
   return null;
 }
@@ -62,6 +80,24 @@ export function greys(
     // The luminance of Rec. 709, over white where the pixel is clear.
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     grey[at] = luminance * a + 255 * (1 - a);
+  }
+  return grey;
+}
+
+/**
+ * The greys adjusted as the raster says, in place: the gamma first, then the
+ * contrast about the middle and the brightness, kept within 0 and 255, and swapped
+ * where it inverts.
+ */
+export function adjust(grey: Float32Array, raster: Raster): Float32Array {
+  const gamma = raster.gamma ?? 1;
+  const contrast = 1 + (raster.contrast ?? 0) / 100;
+  const brightness = (raster.brightness ?? 0) * 2.55;
+  for (let at = 0; at < grey.length; at += 1) {
+    let value = 255 * ((grey[at] as number) / 255) ** (1 / gamma);
+    value = (value - 127.5) * contrast + 127.5 + brightness;
+    value = Math.min(255, Math.max(0, value));
+    grey[at] = raster.invert ? 255 - value : value;
   }
   return grey;
 }
@@ -100,7 +136,7 @@ export function engrave(
   height: number,
   raster: Raster,
 ): Uint8Array {
-  const grey = greys(rgba, width, height);
+  const grey = adjust(greys(rgba, width, height), raster);
   const out = new Uint8Array(width * height * 4);
   const threshold = raster.threshold ?? 128;
   for (let y = 0; y < height; y += 1) {

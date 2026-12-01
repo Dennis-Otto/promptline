@@ -108,7 +108,7 @@ export interface Kit {
     Intersect: Value;
     XOR: Value;
   };
-  StrokeJoin: { Round: Value };
+  StrokeJoin: { Round: Value; Miter: Value };
   Shader: {
     MakeLinearGradient(
       start: number[],
@@ -138,7 +138,7 @@ export interface Kit {
   ColorType: { RGBA_8888: Value };
   AlphaType: { Unpremul: Value };
   ColorSpace: { SRGB: Value };
-  StrokeCap: { Round: Value };
+  StrokeCap: { Round: Value; Butt: Value };
 }
 
 export interface Surface {

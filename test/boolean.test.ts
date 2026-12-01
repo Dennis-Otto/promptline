@@ -6,6 +6,7 @@ import {
   type Geometry,
   offsetEdit,
   stacked,
+  strokeEdit,
 } from "../src/renderer/tools/boolean.ts";
 import type { Edit } from "../src/renderer/tools/shapes.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
@@ -14,7 +15,9 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const welcome = welcomeDocument();
 /** A fake of CanvasKit that writes down what it combines, and leaves nothing where told. */
-function fakeGeometry(empty: { combine?: BooleanOp; offset?: number } = {}) {
+function fakeGeometry(
+  empty: { combine?: BooleanOp; offset?: number; stroke?: number } = {},
+) {
   const calls: string[] = [];
   const geometry: Geometry = {
     outline: (object: DrawObject) =>
@@ -27,6 +30,8 @@ function fakeGeometry(empty: { combine?: BooleanOp; offset?: number } = {}) {
       distance === empty.offset
         ? null
         : `M1 1 ${d.split(" ").pop()}@${distance}`,
+    stroke: (d, width) =>
+      width === empty.stroke ? null : `M2 2 ${d.split(" ").pop()}~${width}`,
   };
   return { geometry, calls };
 }
@@ -144,6 +149,50 @@ describe("contours at a distance", () => {
     );
     assert.equal(
       offsetEdit(welcome, ["title"], 2, geometry, (n) => n),
+      null,
+    );
+  });
+});
+
+describe("outline stroke", () => {
+  it("puts the area of the stroke in the place of the shape, filled in its colour", () => {
+    const { geometry } = fakeGeometry();
+    const made = strokeEdit(welcome, ["frame", "title", "gone"], geometry);
+    assert.equal(made?.label, "Outline the stroke of 1 object(s)");
+    const after = applyAll(welcome, made?.operations ?? []).document;
+    assert.equal(after.objects.frame, undefined);
+    const layer = after.layers.find((each) => each.id === "layer-1");
+    const path = after.objects[layer?.objects[0] as string] as DrawObject;
+    assert.equal(path.kind, "path");
+    assert.equal(path.name, "Frame");
+    assert.deepEqual(path.style, {
+      fill: welcome.objects.frame?.style.stroke,
+      stroke: null,
+      strokeWidth: 0,
+    });
+    assert.equal(path.kind === "path" && path.d, "M2 2 frame~0.1");
+  });
+
+  it("takes the width that the transform makes, keeps the group, and leaves what has no stroke", () => {
+    const { geometry } = fakeGeometry();
+    const scaled = applyAll(welcome, [
+      { type: "add-group", group: { id: "g", name: "G" } },
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { transform: [2, 0, 0, 2, 20, 20], group: "g" },
+      },
+    ]).document;
+    const made = strokeEdit(scaled, ["frame"], geometry);
+    const added = made?.operations[1] as { object: DrawObject };
+    assert.equal(
+      added.object.kind === "path" && added.object.d,
+      "M2 2 frame~0.2",
+    );
+    assert.equal(added.object.group, "g");
+    assert.equal(strokeEdit(welcome, ["title"], geometry), null);
+    assert.equal(
+      strokeEdit(welcome, ["frame"], fakeGeometry({ stroke: 0.1 }).geometry),
       null,
     );
   });

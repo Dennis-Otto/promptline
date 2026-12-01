@@ -25,6 +25,7 @@ export const MENU_COMMANDS = [
   "flip-vertical",
   "edit-points",
   "break-apart",
+  "join",
   "finger-box",
   "polygon",
   "star",
@@ -69,6 +70,8 @@ export interface MenuState {
   readonly editable?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
+  /** Whether the selection has open paths whose ends meet, which it can join. */
+  readonly joinable?: boolean;
 }
 
 /**
@@ -135,13 +138,22 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
-      ...(state.editable || state.breakable
+      ...(state.editable || state.breakable || state.joinable
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
               : []),
             ...(state.breakable
               ? [{ id: "break-apart", label: text("menu.breakApart") } as const]
+              : []),
+            ...(state.joinable
+              ? [
+                  {
+                    id: "join",
+                    label: text("menu.join"),
+                    accelerator: "CmdOrCtrl+J",
+                  } as const,
+                ]
               : []),
             SEPARATOR,
           ]
@@ -227,6 +239,8 @@ export function commandForKey(
       return event.shiftKey ? null : "select-all";
     case "g":
       return event.shiftKey ? "ungroup" : "group";
+    case "j":
+      return event.shiftKey ? null : "join";
     case "]":
     case "}":
       return event.shiftKey ? "front" : "forward";

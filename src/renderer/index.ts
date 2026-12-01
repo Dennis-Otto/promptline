@@ -35,7 +35,7 @@ import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
-import type { Raster } from "../shared/document/dither.ts";
+import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
@@ -52,6 +52,7 @@ import {
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
+import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
   type Locale,
@@ -162,6 +163,7 @@ import {
   booleanEdit,
   type Geometry,
   offsetEdit,
+  strokeEdit,
 } from "./tools/boolean.ts";
 import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
@@ -186,6 +188,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { joinable, joinEdit } from "./tools/join.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -1440,6 +1443,29 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   // The angle of a linear gradient, in degrees.
+  // The adjustments of an engraved picture, which the page engraves anew.
+  if (
+    input.name === "threshold" ||
+    input.name === "brightness" ||
+    input.name === "contrast" ||
+    input.name === "gamma"
+  ) {
+    const id = stillThere(current, selection)[0] as string;
+    const picture = current.objects[id];
+    const typed = parseMm(input.value);
+    if (picture?.kind !== "image" || !picture.raster) {
+      return;
+    }
+    const raster = { ...picture.raster, [input.name]: typed ?? Number.NaN };
+    if (rasterProblem(raster)) {
+      input.setAttribute("aria-invalid", "true");
+      input.title = text("refused.raster");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    engraveAs(id, raster);
+    return;
+  }
   // The words and the size of a text, whose outline the font of the page gives.
   if (
     input.name === "text" ||
@@ -1630,6 +1656,14 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "join": {
+      const made = joinEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = [made.id];
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1728,6 +1762,7 @@ canvas.addEventListener("contextmenu", (event) => {
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
+        joinable: joinable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
@@ -1931,16 +1966,21 @@ inspector.addEventListener("click", (event) => {
       selection = [...ids, ...made.ids];
       void commit(made);
     } else if (what.startsWith("raster:")) {
-      // A picture engraved by the page, which has CanvasKit, or as it came.
+      // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
+      // keeps the adjustments, and Invert swaps light and dark.
       const mode = what.slice("raster:".length);
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
-      const raster = mode === "none" ? null : ({ mode } as unknown as Raster);
-      const src =
-        raster && picture?.kind === "image"
-          ? engravePicture(kit, picture, raster)
-          : null;
-      void commit(rasterEdit(current, id, raster, src));
+      const before = picture?.kind === "image" ? picture.raster : undefined;
+      const raster =
+        mode === "none"
+          ? null
+          : mode === "invert"
+            ? before
+              ? { ...before, invert: !before.invert }
+              : null
+            : ({ ...before, mode } as Raster);
+      engraveAs(id, raster);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
       const edit = textEdit(
@@ -1951,6 +1991,17 @@ inspector.addEventListener("click", (event) => {
         { size: text("refused.size"), empty: text("refused.text") },
       );
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what === "outline-stroke") {
+      // The areas of the strokes become the selection, as a combination does.
+      const edit = strokeEdit(
+        current,
+        stillThere(current, selection),
+        geometry,
+      );
+      selection = (edit?.operations ?? []).flatMap((operation) =>
+        operation.type === "add-object" ? [operation.object.id] : [],
+      );
+      void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -1962,18 +2013,12 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       // A picture's contour follows what it shows, traced from its pixels.
-      const chosen = stillThere(current, selection);
-      const only =
-        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
-      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          chosen,
+          stillThere(current, selection),
           what === "contour:in" ? -typed : typed,
-          only?.kind === "image"
-            ? { ...geometry, outline: () => traced }
-            : geometry,
+          tracing,
           (name) => text("inspector.contourOf", { name }),
         ),
       );
@@ -2533,6 +2578,18 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Engraves a picture as the raster says, or brings it back as it came, as one step. */
+function engraveAs(id: string, raster: Raster | null) {
+  if (!current) {
+    return;
+  }
+  const picture = current.objects[id];
+  const src =
+    raster && picture?.kind === "image"
+      ? engravePicture(kit, picture, raster)
+      : null;
+  void commit(rasterEdit(current, id, raster, src));
+}
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
 const PATH_OPS = {
   union: "Union",
@@ -2622,6 +2679,30 @@ const geometry: Geometry = {
     path.delete();
     return dataOf(grown);
   },
+  stroke(d, width) {
+    const path = kit.Path.MakeFromSVGString(d);
+    // As the canvas draws a stroke: sharp corners and flat ends, its overlaps united.
+    const stroked = path?.makeStroked({
+      width,
+      join: kit.StrokeJoin.Miter,
+      cap: kit.StrokeCap.Butt,
+    });
+    const area = stroked
+      ? kit.Path.MakeFromOp(stroked, stroked, kit.PathOp.Union)
+      : null;
+    stroked?.delete();
+    path?.delete();
+    return dataOf(area);
+  },
+};
+
+/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+const tracing: Geometry = {
+  ...geometry,
+  outline: (object) =>
+    object.kind === "image"
+      ? pictureOutline(kit, object)
+      : geometry.outline(object),
 };
 /** Combines the selection into one path, which becomes the selection. */
 async function combine(op: BooleanOp) {
@@ -3163,17 +3244,29 @@ function selectedPointHtml(shown: Document): string {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  const edit =
-    request.kind === "combine"
-      ? booleanEdit(asked, request.ids, request.op, geometry)
-      : offsetEdit(asked, request.ids, request.distance, geometry, (name) =>
-          text("inspector.contourOf", { name }),
-        );
-  window.app.answerGeometry(
-    id,
-    edit ? { label: edit.label, operations: edit.operations } : null,
-  );
+  window.app.answerGeometry(id, answerOf(asked, request));
 });
+/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
+function answerOf(asked: Document, request: GeometryRequest) {
+  let edit: Edit | null;
+  if (request.kind === "combine") {
+    edit = booleanEdit(asked, request.ids, request.op, geometry);
+  } else if (request.kind === "contour") {
+    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
+      text("inspector.contourOf", { name }),
+    );
+  } else if (request.kind === "stroke") {
+    edit = strokeEdit(asked, request.ids, geometry);
+  } else {
+    const picture = asked.objects[request.ids[0] as string];
+    const src =
+      request.raster && picture?.kind === "image"
+        ? engravePicture(kit, picture, request.raster)
+        : null;
+    edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
+  }
+  return edit ? { label: edit.label, operations: edit.operations } : null;
+}
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
 window.app.onPicture(({ id, document: asked, dpi }) => {
