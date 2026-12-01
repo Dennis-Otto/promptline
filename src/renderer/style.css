@@ -1678,6 +1678,7 @@ body.thinking .working {
 #panel-inspector button.variables svg.lucide {
   width: 13px;
   height: 13px;
+}
 
 /* The left edge of the sidebar, which a drag makes wider or narrower. */
 #sidebar-grip {
