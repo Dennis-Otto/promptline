@@ -9,6 +9,7 @@ import type { BoxSize } from "./box.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import { layoutProblem, type TextAlign } from "./text.ts";
 
 /** The version of the format of a document, which the project file names. */
 export const FORMAT_VERSION = 1;
@@ -109,6 +110,10 @@ export interface Text extends Common {
   readonly fontSize: number;
   /** The outline of the text as path data in mm, which the font gave it; none before. */
   readonly d?: string;
+  /** The space added between letters in mm, the distance of the lines, and their side. */
+  readonly letterSpacing?: number;
+  readonly lineHeight?: number;
+  readonly align?: TextAlign;
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
@@ -384,6 +389,14 @@ export function checkObject(object: DrawObject): void {
       }
       if (!object.fontFamily) {
         throw new DocumentError(`The text ${object.id} needs a font family.`);
+      }
+      {
+        const problem = layoutProblem(object);
+        if (problem) {
+          throw new DocumentError(
+            `The layout of ${what} is wrong: ${problem}.`,
+          );
+        }
       }
       break;
   }

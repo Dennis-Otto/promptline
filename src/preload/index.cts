@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerAlert: (id: number, response: number): void =>
         ipcRenderer.send("alert-answer", id, response),
+    // The clipboard of the system, which other drawing programs share.
+    readClipboard: (): Promise<unknown> => ipcRenderer.invoke("read-clipboard"),
+    writeClipboard: (svg: string): Promise<unknown> =>
+        ipcRenderer.invoke("write-clipboard", svg),
     // The geometry that the chat asks for, which the page computes with CanvasKit.
     onGeometry: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("geometry", (_event, asked) => listener(asked));

@@ -251,7 +251,15 @@ describe("texts without an outline, as an older Promptline left them", () => {
     const measure = () => [0, 0, 1, 1] as const;
     assert.deepEqual(
       inspect(old, ["title"], measure).fields.map((field) => field.key),
-      ["text", "fontSize", "fill", "stroke", "strokeWidth"],
+      [
+        "text",
+        "fontSize",
+        "letterSpacing",
+        "lineHeight",
+        "fill",
+        "stroke",
+        "strokeWidth",
+      ],
     );
     assert.equal(inspect(old, ["title", "title"], measure).detail, "");
     assert.equal(inspect(old, ["title"], measure).contour, undefined);

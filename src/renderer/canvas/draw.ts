@@ -582,3 +582,27 @@ export function drawGuides(
   }
   line.delete();
 }
+
+/** The selection rectangle while it is dragged: a faint fill in the accent, and its edge. */
+export function drawMarquee(
+  kit: Kit,
+  canvas: Canvas,
+  rect: Box,
+  view: View,
+  accent: string,
+  ratio = 1,
+): void {
+  const screen = kit.XYWHRect(
+    rect.x * view.scale + view.offsetX,
+    rect.y * view.scale + view.offsetY,
+    rect.width * view.scale,
+    rect.height * view.scale,
+  );
+  const fill = paint(kit, accent, "fill");
+  fill.setAlphaf(0.12);
+  const edge = paint(kit, accent, "stroke", ratio);
+  canvas.drawRect(screen, fill);
+  canvas.drawRect(screen, edge);
+  fill.delete();
+  edge.delete();
+}

@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import {
   app,
   BrowserWindow,
+  ClipboardItem,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -77,6 +79,8 @@ startApp(
     protocol,
     session,
     systemPreferences,
+    clipboard,
+    ClipboardItem,
     autoUpdater: updater.autoUpdater,
   },
   {

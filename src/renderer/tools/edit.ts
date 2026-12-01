@@ -12,6 +12,8 @@ import {
   topOpenLayer,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
+import { documentSvg } from "../../shared/document/svg.ts";
+import type { ImportedShape } from "../../shared/document/svg-import.ts";
 import { freeName } from "./groups.ts";
 import { stillThere } from "./select.ts";
 import type { Edit } from "./shapes.ts";
@@ -225,4 +227,77 @@ export function selectAll(document: Document): Id[] {
   return document.layers
     .filter((layer) => layer.visible && !layer.locked)
     .flatMap((layer) => [...layer.objects]);
+}
+
+/** The selection as SVG, as other drawing programs paste it, in mm on its artboard. */
+export function clipboardSvg(
+  document: Document,
+  selection: readonly Id[],
+): string {
+  const chosen = new Set(stillThere(document, selection));
+  return documentSvg({
+    ...document,
+    layers: document.layers
+      .map((layer) => ({
+        ...layer,
+        objects: layer.objects.filter((id) => chosen.has(id)),
+      }))
+      .filter((layer) => layer.objects.length > 0),
+  }).svg;
+}
+
+/**
+ * The step that pastes what another program copied onto the top open layer: shapes
+ * where they lay in it, or a picture at the corner of the artboard; null without an
+ * open layer or anything to paste. It also gives the ids, which become the selection.
+ */
+export function pastedEdit(
+  document: Document,
+  pasted: {
+    readonly shapes: readonly ImportedShape[];
+    readonly picture?: {
+      readonly src: string;
+      readonly width: number;
+      readonly height: number;
+    } | null;
+  },
+): { edit: Edit; ids: Id[] } | null {
+  const layer = topOpenLayer(document);
+  const objects: Omit<DrawObject, "id">[] = pasted.picture
+    ? [
+        {
+          kind: "image",
+          name: "Picture",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          ...pasted.picture,
+        },
+      ]
+    : pasted.shapes.map((shape) => ({ ...shape, process: null }));
+  if (!layer || objects.length === 0) {
+    return null;
+  }
+  let working = document;
+  const operations: Operation[] = [];
+  const ids: Id[] = [];
+  for (const object of objects) {
+    const id = newId(working, object.kind);
+    const operation: Operation = {
+      type: "add-object",
+      object: { ...object, id } as DrawObject,
+      layer: layer.id,
+      index: layer.objects.length + ids.length,
+    };
+    working = apply(working, operation).document;
+    operations.push(operation);
+    ids.push(id);
+  }
+  return {
+    edit: {
+      label: `Paste ${named(ids.length, (objects[0] as { name: string }).name)}`,
+      operations,
+    },
+    ids,
+  };
 }
