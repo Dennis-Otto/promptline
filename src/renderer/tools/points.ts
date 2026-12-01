@@ -665,5 +665,7 @@ export function pointsEdit(
   if (object?.kind !== "path" || object.d === d || d === "") {
     return null;
   }
-  return { label, operations: [{ type: "update-object", id, patch: { d } }] };
+  // Its points moved by hand, a parametric shape is a plain path from then on.
+  const patch = object.generator ? { d, generator: undefined } : { d };
+  return { label, operations: [{ type: "update-object", id, patch }] };
 }

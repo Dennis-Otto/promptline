@@ -181,6 +181,7 @@ import {
   type Box,
   dragBox,
   type Edit,
+  generatedEdit,
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
@@ -1323,6 +1324,16 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "polygon":
+    case "star": {
+      const edit = generatedEdit(current, command, pointer ?? [50, 50]);
+      const added = edit?.operations[0];
+      if (added?.type === "add-object") {
+        selection = [added.object.id];
+      }
+      await commit(edit);
+      return;
+    }
     case "group":
       await commit(
         groupEdit(

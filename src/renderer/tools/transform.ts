@@ -182,7 +182,30 @@ function transformedObject(
         return { transform };
       }
       const d = transformPath(object.d, [scaleX, 0, 0, sy, 0, 0]);
-      return d === null ? { transform: tidyMatrix(full) } : { transform, d };
+      if (d === null) {
+        return { transform: tidyMatrix(full) };
+      }
+      // A parametric shape scaled the same both ways keeps its shape with larger
+      // radii; scaled otherwise, it is a plain path from then on.
+      const generator = object.generator;
+      if (!generator) {
+        return { transform, d };
+      }
+      if (Math.abs(scaleX - sy) > 1e-9) {
+        return { transform, d, generator: undefined };
+      }
+      return {
+        transform,
+        d,
+        generator:
+          generator.type === "polygon"
+            ? { ...generator, radius: tidy(generator.radius * scaleX) }
+            : {
+                ...generator,
+                outer: tidy(generator.outer * scaleX),
+                inner: tidy(generator.inner * scaleX),
+              },
+      };
     }
   }
 }
