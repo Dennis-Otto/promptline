@@ -160,6 +160,8 @@ export interface AgentProcess {
   readonly stderr: AsyncIterable<string | Buffer>;
   on(event: "close", listener: (code: number | null) => void): unknown;
   on(event: "error", listener: (error: Error) => void): unknown;
+  /** Ends the process and what it started, as the stop button of the chat asks. */
+  kill(): void;
 }
 
 export type Spawn = (args: readonly string[]) => AgentProcess;
@@ -181,7 +183,8 @@ export async function* lines(
 
 /**
  * Sends one message to Claude Code and yields what it does, until it is done. A
- * process that fails to start or ends without a result yields an error that says why.
+ * process that fails to start or ends without a result yields an error that says why;
+ * one that the signal stopped ends as a turn that wasn't done, and says no more.
  */
 export async function* askClaude(
   spawn: Spawn,
@@ -190,8 +193,11 @@ export async function* askClaude(
   session: string | null,
   text: Text = textOf("en"),
   read = false,
+  signal?: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
   const child = spawn(claudeArgs(configFile, session, read));
+  const stop = () => child.kill();
+  signal?.addEventListener("abort", stop, { once: true });
   const exit = new Promise<number | string>((resolve) => {
     child.on("close", (code) => resolve(code ?? -1));
     child.on("error", (error) => resolve(error.message));
@@ -212,7 +218,10 @@ export async function* askClaude(
   }
   await stderr;
   const code = await exit;
-  if (!done) {
+  signal?.removeEventListener("abort", stop);
+  if (!done && signal?.aborted) {
+    yield { type: "done", ok: false, text: "" };
+  } else if (!done) {
     yield {
       type: "error",
       message:

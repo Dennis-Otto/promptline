@@ -30,7 +30,11 @@ function fakeProcess(
   stderr: string[] = [],
 ) {
   const prompts: string[] = [];
+  const kills: number[] = [];
   const child: AgentProcess = {
+    kill: () => {
+      kills.push(1);
+    },
     stdin: { end: (text: string) => prompts.push(text) },
     stdout: chunks(...stdout),
     stderr: chunks(...stderr),
@@ -44,7 +48,7 @@ function fakeProcess(
       return child;
     }) as AgentProcess["on"],
   };
-  return { child, prompts };
+  return { child, prompts, kills };
 }
 
 async function collect(events: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
@@ -210,6 +214,50 @@ describe("askClaude", () => {
       (event as { message: string }).message,
       /didn't start \(spawn claude ENOENT\)\. Install it/,
     );
+  });
+
+  it("ends the process when the stop button asks, as a turn that wasn't done", async () => {
+    const stopped = fakeProcess(
+      [
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"Half"}]}}\n',
+      ],
+      143,
+    );
+    const stop = new AbortController();
+    const events: ChatEvent[] = [];
+    for await (const event of askClaude(
+      () => stopped.child,
+      "x",
+      "c",
+      null,
+      undefined,
+      false,
+      stop.signal,
+    )) {
+      events.push(event);
+      stop.abort();
+    }
+    assert.equal(stopped.kills.length, 1);
+    assert.deepEqual(events, [
+      { type: "text", text: "Half" },
+      { type: "done", ok: false, text: "" },
+    ]);
+    // A turn that ends by itself leaves the signal alone.
+    const ended = fakeProcess([`${recording}\n`], 0);
+    const unused = new AbortController();
+    await collect(
+      askClaude(
+        () => ended.child,
+        "x",
+        "c",
+        null,
+        undefined,
+        false,
+        unused.signal,
+      ),
+    );
+    unused.abort();
+    assert.equal(ended.kills.length, 0);
   });
 
   it("splits lines, also the last one without its newline", async () => {

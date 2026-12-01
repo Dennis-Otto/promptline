@@ -964,6 +964,7 @@ describe("mount", () => {
     fontBytes: async () => null,
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
+    stopChat: async () => {},
     onChatReplaced: () => {},
   });
 

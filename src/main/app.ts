@@ -555,6 +555,11 @@ export function startApp(
       },
     };
     ipcMain.handle("chat-log", () => chatLog);
+    // The turn of the agent that runs, which the stop button of the chat ends.
+    let turn: AbortController | null = null;
+    ipcMain.handle("chat-stop", () => {
+      turn?.abort();
+    });
     // A message of the chat: Claude Code works on it, and the page shows each event.
     ipcMain.handle(
       "chat",
@@ -598,6 +603,8 @@ export function startApp(
         const paths = files.length > 0 ? agents.attachments(files) : [];
         const resumed = chatLog.session;
         let done = false;
+        const stopping = new AbortController();
+        turn = stopping;
         for await (const chat of askClaude(
           (args) => agents.spawn(args, settings.claudeCommand),
           withAttachments(withReferences(prompt.trim(), references), paths),
@@ -605,6 +612,7 @@ export function startApp(
           resumed,
           text,
           paths.length > 0,
+          stopping.signal,
         )) {
           if (chat.type === "session") {
             chatLog = { ...chatLog, session: chat.id };
@@ -612,9 +620,15 @@ export function startApp(
           done ||= chat.type === "done";
           emit(chat);
         }
+        turn = null;
         // A session that Claude Code no longer has, such as one of a file from another
         // computer, isn't asked for again: the next message starts a new one.
-        if (!done && resumed && chatLog.session === resumed) {
+        if (
+          !done &&
+          !stopping.signal.aborted &&
+          resumed &&
+          chatLog.session === resumed
+        ) {
           chatLog = { ...chatLog, session: null };
         }
       },

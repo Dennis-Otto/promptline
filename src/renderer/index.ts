@@ -1895,6 +1895,10 @@ function showChat(log: ChatLog) {
 window.app.onChatEvent(showEntry);
 window.app.onChatReplaced(showChat);
 void window.app.chatLog().then(showChat);
+(composer.querySelector(".stop") as HTMLElement).addEventListener(
+  "click",
+  () => void window.app.stopChat(),
+);
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();

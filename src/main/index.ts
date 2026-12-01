@@ -58,7 +58,17 @@ function spawnClaude(args: readonly string[], command: string): AgentProcess {
           },
         )
       : spawn(command, [...args], options);
-  return child as unknown as AgentProcess;
+  // On Windows, cmd.exe started claude, whose own processes go with it only by taskkill.
+  const kill = () => {
+    if (process.platform === "win32" && child.pid !== undefined) {
+      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+      });
+    } else {
+      child.kill();
+    }
+  };
+  return Object.assign(child, { kill }) as unknown as AgentProcess;
 }
 
 /** The configuration of MCP for the agents, which only the user may read. */

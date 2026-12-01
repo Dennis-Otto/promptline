@@ -53,6 +53,8 @@ export interface AppApi {
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
   ): Promise<void>;
+  /** Ends the turn of the agent that runs. */
+  stopChat(): Promise<void>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
   /** Calls the listener with the chat of a project that was opened or started. */

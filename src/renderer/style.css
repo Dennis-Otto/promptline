@@ -696,8 +696,22 @@ body.sidebar-hidden #sidebar {
   background: #ff3b30;
 }
 
-body.thinking .composer button {
+body.thinking .composer [type="submit"] {
   opacity: 0.5;
+}
+
+/* While the agent works, the stop button stands in place of Send. */
+.composer .stop {
+  display: none;
+}
+
+body.thinking .composer .stop {
+  display: grid;
+  place-items: center;
+}
+
+body.thinking .composer [type="submit"] {
+  display: none;
 }
 
 /* A tool that is still running turns its dot into a small spinning ring. */

@@ -630,6 +630,55 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("stops the turn that runs when the page asks, and nothing when none runs", async () => {
+    const fake = fakeElectron(false);
+    let kills = 0;
+    let finish: () => void = () => {};
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: () => {
+        const closed = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return {
+          stdin: { end: () => {} },
+          stdout: (async function* () {
+            yield '{"type":"system","subtype":"init","session_id":"s-9"}\n';
+            await closed;
+          })(),
+          stderr: chunks(""),
+          on: (name: string, listener: (code: number) => void) => {
+            if (name === "close") void closed.then(() => listener(143));
+          },
+          kill: () => {
+            kills += 1;
+            finish();
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const stop = fake.handlers.get("chat-stop");
+    stop?.();
+    assert.equal(kills, 0);
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const turn = fake.handlers.get("chat")?.(...([event, "Go"] as never[]));
+    await new Promise((resolve) => setImmediate(resolve));
+    stop?.();
+    await turn;
+    assert.equal(kills, 1);
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: false, text: "" },
+    ]);
+    // A stopped turn keeps its session for the next message.
+    const log = fake.handlers.get("chat-log") as () => ChatLog;
+    assert.equal(log().session, "s-9");
+  });
+
   it("asks a session that Claude Code no longer has once, and starts a new one after", async () => {
     const fake = fakeElectron(false);
     const outputs = [recording, ""];

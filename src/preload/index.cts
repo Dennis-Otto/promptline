@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld("app", {
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
+    // Ends the turn of the agent that runs.
+    stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
     onChatReplaced: (listener: (log: unknown) => void): void => {
