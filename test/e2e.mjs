@@ -936,6 +936,31 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The DXF of the export comes back too: a polyline for each outline, the letters
+  // of the title among them.
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, dxfFile);
+  await page.evaluate(() => window.app.project("import"));
+  await page.waitForFunction(
+    () => document.querySelectorAll("#layers .layer").length === 3,
+    null,
+    { timeout: 5_000 },
+  );
+  const fromDxf = Number(await page.textContent("#layers .layer .count"));
+  expect(
+    fromDxf >= Number(drawnShapes),
+    `The import of the DXF brought ${fromDxf} shapes, fewer than ${drawnShapes}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelectorAll("#layers .layer").length === 2,
+    null,
+    { timeout: 5_000 },
+  );
   // A PNG comes in as a picture on a layer of raster engraving, which CanvasKit
   // decodes and the canvas draws.
   const pngFile = file.replace(/\.promptline$/, ".png");
