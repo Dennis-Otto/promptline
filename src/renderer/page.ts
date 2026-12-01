@@ -20,6 +20,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
+import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import { escapeHtml } from "./html.ts";
 import { layerRows } from "./layers.ts";
@@ -327,3 +328,24 @@ export async function mount(
 
 // The callers of page.ts keep these where they found them.
 export { escapeHtml, layerRows };
+
+/** The room that the canvas keeps beside the sidebar, in pixels, for the tools and a view. */
+export const CANVAS_ROOM = 360;
+
+/**
+ * How wide the sidebar is when its left edge is dragged to a point of the window:
+ * at least as narrow as its panels take, and leaving the canvas its room.
+ */
+export function sidebarWidth(
+  pointerX: number,
+  windowWidth: number,
+  gap: number,
+): number {
+  const widest = Math.min(
+    SIDEBAR_LIMITS[1],
+    Math.max(SIDEBAR_LIMITS[0], windowWidth - CANVAS_ROOM),
+  );
+  return Math.round(
+    Math.min(widest, Math.max(SIDEBAR_LIMITS[0], windowWidth - gap - pointerX)),
+  );
+}
