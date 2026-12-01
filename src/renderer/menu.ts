@@ -22,6 +22,7 @@ export const MENU_COMMANDS = [
   "flip-horizontal",
   "flip-vertical",
   "edit-points",
+  "break-apart",
   "finger-box",
   "polygon",
   "star",
@@ -63,6 +64,8 @@ export interface MenuState {
   readonly grouped?: boolean;
   /** Whether the selection is one shape whose points can be edited. */
   readonly editable?: boolean;
+  /** Whether the selection has a path of several parts, which it can break apart. */
+  readonly breakable?: boolean;
 }
 
 /**
@@ -120,9 +123,14 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
-      ...(state.editable
+      ...(state.editable || state.breakable
         ? [
-            { id: "edit-points", label: text("menu.editPoints") } as const,
+            ...(state.editable
+              ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
+              : []),
+            ...(state.breakable
+              ? [{ id: "break-apart", label: text("menu.breakApart") } as const]
+              : []),
             SEPARATOR,
           ]
         : []),

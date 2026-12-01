@@ -43,7 +43,12 @@ import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
-import { type OutlineFont, textOutline } from "../shared/document/text.ts";
+import {
+  type OutlineFont,
+  type TextAlign,
+  type TextLayout,
+  textOutline,
+} from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -57,13 +62,18 @@ import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
   drawGuides,
+  drawMarquee,
   drawPoints,
   drawSelection,
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
 } from "./canvas/draw.ts";
-import { engravePicture, rasterEdit } from "./canvas/engrave.ts";
+import {
+  engravePicture,
+  pictureOutline,
+  rasterEdit,
+} from "./canvas/engrave.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -142,6 +152,7 @@ import {
   type Geometry,
   offsetEdit,
 } from "./tools/boolean.ts";
+import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -163,6 +174,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import {
   addAnchor,
   closesAt,
@@ -490,6 +502,16 @@ function draw(shown: Document) {
   );
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
+  }
+  if (gesture?.kind === "marquee") {
+    drawMarquee(
+      kit,
+      surface.getCanvas(),
+      marqueeRect(gesture.from, gesture.to),
+      view,
+      accent,
+      ratio,
+    );
   }
   const overlay = overlayOf();
   if (overlay) {
@@ -830,6 +852,14 @@ type Gesture =
       others: Box[];
     }
   | { kind: "pan"; x: number; y: number }
+  | {
+      kind: "marquee";
+      from: [number, number];
+      to: [number, number];
+      /** The selection when it began, which Shift adds to. */
+      selected: readonly string[];
+      extend: boolean;
+    }
   | { kind: "points"; ref: PointRef; edit: Edit | null };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
@@ -906,7 +936,19 @@ canvas.addEventListener("pointerdown", (event) => {
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
     repaint();
-    if (!hit || !selection.includes(hit)) {
+    // On the empty canvas, a drag draws the selection rectangle.
+    if (!hit) {
+      gesture = {
+        kind: "marquee",
+        from: point,
+        to: point,
+        selected: [...selection],
+        extend: event.shiftKey,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (!selection.includes(hit)) {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
@@ -1031,6 +1073,25 @@ canvas.addEventListener("pointermove", (event) => {
     repaint(moved);
     return;
   }
+  if (gesture.kind === "marquee") {
+    gesture.to = pointIn(event, view);
+    // A click that hardly moves stays a click, which only cleared the selection.
+    const [dx, dy] = [
+      (gesture.to[0] - gesture.from[0]) * view.scale,
+      (gesture.to[1] - gesture.from[1]) * view.scale,
+    ];
+    if (Math.hypot(dx, dy) >= 3 * window.devicePixelRatio) {
+      selection = marqueeSelection(
+        current,
+        marqueeRect(gesture.from, gesture.to),
+        (object) => boundsOf(object, measure),
+        gesture.selected,
+        gesture.extend,
+      );
+    }
+    draw(current);
+    return;
+  }
   if (gesture.kind === "move") {
     // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
@@ -1087,6 +1148,10 @@ const finish = async (event: PointerEvent) => {
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
+  }
+  if (done?.kind === "marquee") {
+    repaint();
+    return;
   }
   if (done?.kind === "pan" || !done) {
     return;
@@ -1246,20 +1311,26 @@ inspector.addEventListener("change", (event) => {
   }
   // The angle of a linear gradient, in degrees.
   // The words and the size of a text, whose outline the font of the page gives.
-  if (input.name === "text" || input.name === "fontSize") {
+  if (
+    input.name === "text" ||
+    input.name === "fontSize" ||
+    input.name === "letterSpacing" ||
+    input.name === "lineHeight"
+  ) {
     const id = stillThere(current, selection)[0];
-    const size = input.name === "fontSize" ? parseMm(input.value) : undefined;
+    const number = parseMm(input.value) ?? Number.NaN;
     const edit = id
       ? textEdit(
           current,
           id,
           input.name === "text"
             ? { text: input.value }
-            : { fontSize: size ?? Number.NaN },
+            : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
             empty: text("refused.text"),
+            layout: text("refused.lineHeight"),
           },
         )
       : null;
@@ -1411,6 +1482,14 @@ async function run(command: MenuCommand) {
     case "back":
       await commit(arrangeEdit(current, selection, command));
       return;
+    case "break-apart": {
+      const made = breakApartEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = made.ids;
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1505,6 +1584,7 @@ canvas.addEventListener("contextmenu", (event) => {
         gridShown,
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
+        breakable: breakable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
@@ -1718,6 +1798,16 @@ inspector.addEventListener("click", (event) => {
           ? engravePicture(kit, picture, raster)
           : null;
       void commit(rasterEdit(current, id, raster, src));
+    } else if (what.startsWith("textAlign:")) {
+      const id = stillThere(current, selection)[0] as string;
+      const edit = textEdit(
+        current,
+        id,
+        { align: what.slice("textAlign:".length) as TextAlign },
+        outline,
+        { size: text("refused.size"), empty: text("refused.text") },
+      );
+      void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -1728,12 +1818,19 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
+      // A picture's contour follows what it shows, traced from its pixels.
+      const chosen = stillThere(current, selection);
+      const only =
+        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
+      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          stillThere(current, selection),
+          chosen,
           what === "contour:in" ? -typed : typed,
-          geometry,
+          only?.kind === "image"
+            ? { ...geometry, outline: () => traced }
+            : geometry,
           (name) => text("inspector.contourOf", { name }),
         ),
       );
@@ -2870,8 +2967,12 @@ void fetch("fonts/Inter-Regular.woff")
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
 /** The outline of a text in the font of the page, or null before it is read. */
-function outline(words: string, fontSize: number): string | null {
-  return font ? textOutline(font, words, fontSize) : null;
+function outline(
+  words: string,
+  fontSize: number,
+  layout?: TextLayout,
+): string | null {
+  return font ? textOutline(font, words, fontSize, layout) : null;
 }
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {

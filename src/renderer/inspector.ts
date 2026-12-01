@@ -50,6 +50,7 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
+import { LINE_HEIGHT, TEXT_ALIGNS } from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -88,6 +89,8 @@ export type FieldKey =
   | "pointY"
   | "text"
   | "fontSize"
+  | "letterSpacing"
+  | "lineHeight"
   | "sides"
   | "points"
   | "radius"
@@ -218,6 +221,8 @@ const LABELS: Record<FieldKey, string> = {
   pointY: "Point Y",
   text: "Text",
   fontSize: "Size",
+  letterSpacing: "Letter spacing",
+  lineHeight: "Line height",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -483,8 +488,26 @@ function inspectPlain(
       ? [
           field("text", object.text, "text", text),
           field("fontSize", mm(object.fontSize), "mm", text),
+          field("letterSpacing", mm(object.letterSpacing ?? 0), "mm", text),
+          field(
+            "lineHeight",
+            formatNumber(locale, formatMm(object.lineHeight ?? LINE_HEIGHT)),
+            "text",
+            text,
+          ),
         ]
       : [];
+  // The side that the lines of a text line up on.
+  const sides =
+    object.kind === "text"
+      ? {
+          actions: TEXT_ALIGNS.map((side) => ({
+            act: `textAlign:${side}`,
+            label: text(`textAlign.${side}`),
+            pressed: (object.align ?? "left") === side,
+          })),
+        }
+      : {};
   if (object.kind === "image") {
     // How it is engraved: as it came, in grey, or in dots of black and white.
     const chosen = object.raster?.mode ?? "none";
@@ -492,6 +515,8 @@ function inspectPlain(
       title: object.name,
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation],
+      // Its contour follows what it shows: a sticker's, to print and cut.
+      contour,
       actions: (["none", ...RASTER_MODES] as const).map((mode) => ({
         act: `raster:${mode}`,
         label: text(`raster.${mode}`),
@@ -515,6 +540,7 @@ function inspectPlain(
     ...(box
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
+    ...sides,
   };
 }
 
@@ -929,7 +955,12 @@ export function fieldEdit(
     };
   }
   // The words and the size of a text are the page's to set, which has the font.
-  if (key === "text" || key === "fontSize") {
+  if (
+    key === "text" ||
+    key === "fontSize" ||
+    key === "letterSpacing" ||
+    key === "lineHeight"
+  ) {
     return null;
   }
   if (key === "artboardWidth" || key === "artboardHeight") {
