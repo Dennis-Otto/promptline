@@ -41,7 +41,7 @@ import { checkDocument, type Finding } from "../shared/document/check.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import { cropArea, cropEdit } from "../shared/document/image.ts";
+import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import type {
   Document,
@@ -1140,16 +1140,13 @@ function setCropping(id: string | null) {
   }
   repaint();
 }
-function cropTo(from: [number, number], to: [number, number]) {
-  const picture = current && cropping ? current.objects[cropping] : undefined;
-  const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
+/** The step that cuts a picture to a part in its own mm, engraved again where it was engraved; null where CanvasKit can't. */
+function cropStep(shown: Document, id: string, area: CropArea): Edit | null {
+  const picture = shown.objects[id];
   const cropped =
-    picture?.kind === "image" && area
-      ? croppedPicture(kit, picture, area)
-      : null;
-  if (!(current && cropping && picture?.kind === "image" && area && cropped)) {
-    repaint();
-    return;
+    picture?.kind === "image" ? croppedPicture(kit, picture, area) : null;
+  if (!(picture?.kind === "image" && cropped)) {
+    return null;
   }
   // An engraved picture is engraved again from its part as it came.
   const engraved = picture.raster
@@ -1164,7 +1161,13 @@ function cropTo(from: [number, number], to: [number, number]) {
         picture.raster,
       )
     : null;
-  const edit = cropEdit(current, cropping, area, cropped, engraved);
+  return cropEdit(shown, id, area, cropped, engraved);
+}
+function cropTo(from: [number, number], to: [number, number]) {
+  const picture = current && cropping ? current.objects[cropping] : undefined;
+  const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
+  const edit =
+    current && cropping && area ? cropStep(current, cropping, area) : null;
   setCropping(null);
   void commit(edit);
 }
@@ -3724,6 +3727,8 @@ function answerOf(asked: Document, request: GeometryRequest) {
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
+  } else if (request.kind === "crop") {
+    edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];

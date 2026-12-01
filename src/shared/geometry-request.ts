@@ -35,6 +35,17 @@ export type GeometryRequest =
       readonly threshold: number;
     }
   | {
+      /** The one picture, cut to a part of it in its own mm. */
+      readonly kind: "crop";
+      readonly ids: readonly string[];
+      readonly area: {
+        readonly x: number;
+        readonly y: number;
+        readonly width: number;
+        readonly height: number;
+      };
+    }
+  | {
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];

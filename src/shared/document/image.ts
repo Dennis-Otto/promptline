@@ -168,6 +168,20 @@ export function cropArea(
     : { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** A part of a picture in its own mm, kept within it; null where less than half a mm is left either way. */
+export function withinPicture(
+  picture: Picture,
+  area: CropArea,
+): CropArea | null {
+  const left = Math.max(0, area.x);
+  const top = Math.max(0, area.y);
+  const right = Math.min(picture.width, area.x + area.width);
+  const bottom = Math.min(picture.height, area.y + area.height);
+  return right - left < MIN_CROP || bottom - top < MIN_CROP
+    ? null
+    : { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 /**
  * The step that keeps a part of a picture, in its place on the artboard: the part as
  * it came, and engraved where the picture was engraved and the page could make it;

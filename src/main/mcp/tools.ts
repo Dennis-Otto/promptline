@@ -19,6 +19,7 @@ import { RASTER_MODES } from "../../shared/document/dither.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
+import { withinPicture } from "../../shared/document/image.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
@@ -1182,6 +1183,41 @@ export const TOOLS: readonly Tool[] = [
         `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
       return { id: added[0] };
+    },
+  }),
+  tool({
+    name: "crop_picture",
+    title: "Crop a picture",
+    description:
+      "Cuts a picture, named by its id or name, to a part of it: x, y from its top left corner, and the width and the height of the part, all in mm of the picture as get_document gives its size; the part stays where it was on the artboard. An engraved picture is engraved again from the part. Returns the id.",
+    input: {
+      id: z.string(),
+      x: mm("From the left edge of the picture").nonnegative(),
+      y: mm("From the top edge of the picture").nonnegative(),
+      width: mm("The width of the part").positive(),
+      height: mm("The height of the part").positive(),
+    },
+    readOnly: false,
+    run: async (workspace, { id, ...area }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is cropped.`,
+        );
+      }
+      const part = withinPicture(picture, area);
+      if (!part) {
+        throw new DocumentError(
+          `The part leaves less than 0.5 mm of ${picture.name}, which is ${picture.width} × ${picture.height} mm.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        { kind: "crop", ids: [picture.id], area: part },
+        `${picture.name} couldn't be cropped.`,
+      );
+      return { id: picture.id };
     },
   }),
   tool({
