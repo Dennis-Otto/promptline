@@ -254,6 +254,7 @@ describe("the main process in German", () => {
       undefined,
       "Neuer Tab",
       "Tab schließen",
+      "Geschlossenen Tab wieder öffnen",
     ]);
     const bar = menuBar(
       () => {},

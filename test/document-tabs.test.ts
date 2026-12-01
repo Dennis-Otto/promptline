@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { unzipSync } from "fflate";
-import { Tabs, unpackTabs } from "../src/main/document-tabs.ts";
+import { CLOSED_TABS, Tabs, unpackTabs } from "../src/main/document-tabs.ts";
 import { type ChatHolder, type Dialogs, Project } from "../src/main/project.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
@@ -153,6 +153,66 @@ describe("the tabs of the documents", () => {
     history.commit(hide);
     assert.equal(await made.open(async () => false), false);
     assert.equal(made.list().tabs.length, 2);
+  });
+
+  it("bring closed tabs back, copy a tab, move one and close the others", async () => {
+    const { history, made } = tabs(["discard"]);
+    assert.equal(made.reopen(), false);
+    history.commit(hide);
+    made.add();
+    // The first tab, closed without saving, comes back as it was, with its steps.
+    assert.equal(await made.close(1), true);
+    assert.equal(await made.run("reopen-tab"), true);
+    assert.equal(history.canUndo, true);
+    assert.equal(made.list().tabs.length, 2);
+    // A copy has the steps, but no file, and counts as changed.
+    const before = made.list().tabs.length;
+    assert.equal(made.duplicate(), true);
+    assert.equal(made.list().tabs.length, before + 1);
+    assert.equal(
+      made.list().tabs.find((tab) => tab.id === made.active)?.dirty,
+      true,
+    );
+    assert.equal(made.duplicate(99), false);
+    // A tab moves to a place in the row, kept within it.
+    const ids = () => made.list().tabs.map((tab) => tab.id);
+    const last = ids().at(-1) as number;
+    assert.equal(made.move(last, 0), true);
+    assert.equal(ids()[0], last);
+    assert.equal(made.move(last, 99), true);
+    assert.equal(ids().at(-1), last);
+    assert.equal(made.move(99, 0), false);
+    assert.equal(made.move(last, 1.5), false);
+    // The others close, each asked about; a cancel keeps it.
+    const clean = tabs().made;
+    clean.add();
+    clean.add();
+    assert.equal(await clean.closeOthers(2), true);
+    assert.deepEqual(
+      clean.list().tabs.map((tab) => tab.id),
+      [2],
+    );
+    assert.equal(await clean.closeOthers(9), false);
+    const asking = tabs(["cancel"]);
+    asking.history.commit(hide);
+    asking.made.add();
+    assert.equal(await asking.made.closeOthers(2), false);
+    // While an agent works, nothing is copied or brought back.
+    const working = tabs([], true).made;
+    assert.equal(working.duplicate(), false);
+  });
+
+  it("keep as many closed tabs as reopen brings back", async () => {
+    const { made } = tabs();
+    for (let count = 0; count < CLOSED_TABS + 2; count += 1) {
+      made.add();
+      await made.close();
+    }
+    let reopened = 0;
+    while (made.reopen()) {
+      reopened += 1;
+    }
+    assert.equal(reopened, CLOSED_TABS);
   });
 
   it("ask about each tab with changes before the window closes", async () => {

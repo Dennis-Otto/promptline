@@ -7,6 +7,7 @@ import { Plus, X } from "lucide";
 import { type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import type { MenuItem } from "./menu.ts";
 
 /** The tabs of the documents, as the main process sends them. */
 export interface TabList {
@@ -23,7 +24,8 @@ export type TabKeyCommand =
   | "new-tab"
   | "close-tab"
   | "next-tab"
-  | "previous-tab";
+  | "previous-tab"
+  | "reopen-tab";
 
 /** The tab bar as HTML. */
 export function tabsHtml(list: TabList, locale: Locale = "en"): string {
@@ -61,9 +63,35 @@ export function tabForKey(
   if (event.key === "Tab") {
     return event.shiftKey ? "previous-tab" : "next-tab";
   }
-  if (event.shiftKey) {
-    return null;
-  }
   const key = event.key.toLowerCase();
+  if (event.shiftKey) {
+    return key === "t" ? "reopen-tab" : null;
+  }
   return key === "t" ? "new-tab" : key === "w" ? "close-tab" : null;
+}
+
+/** The menu of a tab, which its right click opens. */
+export function tabMenu(locale: Locale = "en"): MenuItem[] {
+  const text = textOf(locale);
+  return [
+    { id: "tab-close", label: text("tabs.close") },
+    { id: "tab-close-others", label: text("tabs.closeOthers") },
+    { id: "tab-duplicate", label: text("tabs.duplicate") },
+    { separator: true },
+    { id: "tab-reopen", label: text("tabs.reopen") },
+  ];
+}
+
+/**
+ * The place in the row of tabs that a tab dragged to a point takes: before the first
+ * tab whose middle lies right of the point, among the others.
+ */
+export function dropIndex(
+  middles: readonly number[],
+  dragged: number,
+  x: number,
+): number {
+  const others = middles.filter((_, at) => at !== dragged);
+  const before = others.findIndex((middle) => x < middle);
+  return before === -1 ? others.length : before;
 }

@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("tab-select", id),
     closeTab: (id: number): Promise<boolean> =>
         ipcRenderer.invoke("tab-close", id),
+    tabAction: (action: string, id: number, index?: number): Promise<boolean> =>
+        ipcRenderer.invoke("tab-action", action, id, index),
     onTabsChanged: (listener: (tabs: unknown) => void): void => {
         ipcRenderer.on("tabs-changed", (_event, tabs) => listener(tabs));
     },

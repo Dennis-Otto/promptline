@@ -3006,3 +3006,12 @@ body.resizing-sidebar {
   width: 12px;
   height: 12px;
 }
+
+/* A tab dragged along the tab bar lies above the others and follows the pointer. */
+#doc-tabs .doc-tab.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--material-solid);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  transition: none;
+}
