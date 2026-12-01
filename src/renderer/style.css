@@ -2038,6 +2038,21 @@ body.resizing-sidebar {
   pointer-events: none;
 }
 
+/* The distances of a move, each a small tag in the middle of its line. */
+.distance-tag {
+  position: fixed;
+  z-index: 40;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ff9f0a;
+  color: #ffffff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
 /* A name that is too long for its tab ends in an ellipsis rather than leaving it. */
 .segmented button span {
   min-width: 0;

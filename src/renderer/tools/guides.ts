@@ -183,3 +183,102 @@ export function rulerBoxes(
       : { x: 0, y: guide.at, width: artboard.width, height: 0 },
   );
 }
+
+/** A distance from the moved box to the nearest object, or the edge of the artboard, on one side: a guide with its length. */
+export interface Spacing extends Guide {
+  readonly distance: number;
+}
+
+/** The start and end of a box along an axis. */
+function span(box: Box, axis: "x" | "y"): readonly [number, number] {
+  return axis === "x"
+    ? [box.x, box.x + box.width]
+    : [box.y, box.y + box.height];
+}
+
+/** The nearest ends of the others before the box and after it along an axis, of those beside it across. */
+function neighbours(
+  moved: Box,
+  others: readonly Box[],
+  axis: "x" | "y",
+): { before: number | null; after: number | null } {
+  const across = axis === "x" ? "y" : "x";
+  const [start, end] = span(moved, axis);
+  const [low, high] = span(moved, across);
+  let before: number | null = null;
+  let after: number | null = null;
+  for (const other of others) {
+    const [otherLow, otherHigh] = span(other, across);
+    if (Math.min(high, otherHigh) - Math.max(low, otherLow) <= 0) {
+      continue;
+    }
+    const [otherStart, otherEnd] = span(other, axis);
+    if (otherEnd <= start + 1e-9 && (before === null || otherEnd > before)) {
+      before = otherEnd;
+    }
+    if (otherStart >= end - 1e-9 && (after === null || otherStart < after)) {
+      after = otherStart;
+    }
+  }
+  return { before, after };
+}
+
+/**
+ * The distances of the moved box to the nearest object beside it on each side, or to
+ * the edge of the artboard where none is, as lines through its middle with their
+ * lengths in mm; none where it touches.
+ */
+export function spacings(
+  moved: Box,
+  others: readonly Box[],
+  artboard: { readonly width: number; readonly height: number },
+): Spacing[] {
+  const found: Spacing[] = [];
+  for (const axis of ["x", "y"] as const) {
+    const across = axis === "x" ? "y" : "x";
+    const [start, end] = span(moved, axis);
+    const [low, high] = span(moved, across);
+    const { before, after } = neighbours(moved, others, axis);
+    const size = axis === "x" ? artboard.width : artboard.height;
+    const ends: [number, number][] = [
+      [before ?? Math.min(0, start), start],
+      [end, after ?? Math.max(size, end)],
+    ];
+    for (const [from, to] of ends) {
+      if (to - from > 1e-6) {
+        found.push({
+          axis: across,
+          at: (low + high) / 2,
+          from,
+          to,
+          distance: to - from,
+        });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * How far the moved box goes on, on each axis, to lie as far from the object before
+ * it as from the one after it, where it is within the tolerance of that; 0 elsewhere.
+ */
+export function evenSnap(
+  moved: Box,
+  others: readonly Box[],
+  tolerance: number,
+): { dx: number; dy: number } {
+  const shift = { x: 0, y: 0 };
+  for (const axis of ["x", "y"] as const) {
+    const { before, after } = neighbours(moved, others, axis);
+    if (before === null || after === null) {
+      continue;
+    }
+    const [start, end] = span(moved, axis);
+    const offset = (after - end - (start - before)) / 2;
+    if (Math.abs(offset) <= tolerance) {
+      shift[axis] = offset;
+    }
+  }
+  return { dx: shift.x, dy: shift.y };
+}

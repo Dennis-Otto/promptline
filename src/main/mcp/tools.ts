@@ -28,6 +28,10 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
+import {
+  DIMENSION_LAYERS,
+  dimensionEdit,
+} from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
@@ -992,6 +996,39 @@ export const TOOLS: readonly Tool[] = [
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
     },
+  }),
+  tool({
+    name: "add_dimensions",
+    title: "Add dimension lines",
+    description:
+      "Adds dimension lines to objects, as in a workshop drawing: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. Returns the group of the dimension lines.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names of the objects"),
+      offset: z
+        .number()
+        .min(2)
+        .max(50)
+        .optional()
+        .describe("How far from the objects in mm, 6 unless said"),
+    },
+    readOnly: false,
+    run: (workspace, { ids, offset }) =>
+      then(
+        fontFor(workspace, workspace.history.document, FONT_FAMILY),
+        (font) => {
+          const document = workspace.history.document;
+          const made = dimensionEdit(
+            document,
+            ids.map((each) => objectId(document, each)),
+            (words, size) => outlineOf(font, words, size, {}),
+            (mm) => `${Math.round(mm * 10) / 10} mm`,
+            DIMENSION_LAYERS[0],
+            offset,
+          );
+          step(workspace, made.label, made.operations);
+          return { group: made.group };
+        },
+      ),
   }),
   tool({
     name: "add_test_grid",

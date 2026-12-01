@@ -179,6 +179,10 @@ const EN = {
   "layers.mergeDown": "Merge Down",
   "inspector.lengths": "Length of the paths",
   "inspector.time": "Time of the job",
+  "dimension.add": "Add Dimensions",
+  "dimension.hint":
+    "Its width above and its height to the left as dimension lines, helpers that no export takes",
+  "dimension.layer": "Dimensions",
   "inspector.cutOrder": "Order the Cuts",
   "inspector.cutOrderHint":
     "Cuts the holes of a part before the part, and goes from each to the nearest next",
@@ -807,6 +811,10 @@ const DE: Record<MessageKey, string> = {
   "layers.mergeDown": "Mit der Ebene darunter zusammenführen",
   "inspector.lengths": "Länge der Wege",
   "inspector.time": "Laufzeit",
+  "dimension.add": "Bemaßen",
+  "dimension.hint":
+    "Breite oben und Höhe links als Maßlinien, Hilfslinien, die kein Export mitnimmt",
+  "dimension.layer": "Bemaßung",
   "inspector.cutOrder": "Schnittreihenfolge optimieren",
   "inspector.cutOrderHint":
     "Schneidet die Löcher eines Teils vor dem Teil und fährt von jedem zum nächstgelegenen",

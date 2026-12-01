@@ -652,6 +652,8 @@ export function drawPoints(
 
 /** The colour of the smart guides, apart from the accent of the selection. */
 export const GUIDE_COLOR = "#ff2d55";
+/** The colour of the distances of a move to the objects beside it. */
+export const DISTANCE_COLOR = "#ff9f0a";
 /** The colour of the guides of the rulers, which stay: a cyan apart from the smart guides. */
 export const RULER_GUIDE_COLOR = "#00a6d6";
 

@@ -39,6 +39,7 @@ import {
   selectedBox,
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
+import { boxAround } from "../shared/document/dimension.ts";
 import { RASTER_MODES } from "../shared/document/dither.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
@@ -239,6 +240,8 @@ export interface Inspection {
   }[];
   /** Whether the layers that cut may be put in a better order: inside out, short moves. */
   readonly cutOrder?: boolean;
+  /** Whether the selection has a size, which dimension lines can show. */
+  readonly dimension?: boolean;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -488,8 +491,11 @@ export function inspect(
     whole && cutOrderEdit(document)
       ? { ...inspection, cutOrder: true }
       : inspection;
-  const listedLengths =
-    rows.length > 0 ? { ...ordered, lengths: rows } : ordered;
+  const sized =
+    ids.length > 0 && boxAround(document, ids)
+      ? { ...ordered, dimension: true }
+      : ordered;
+  const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
     ids.length > 0
@@ -1028,9 +1034,14 @@ export function inspectorHtml(
       : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
   // A series of the design, where its texts have placeholders such as {Name}.
-  const series = inspection.series
-    ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
-    : "";
+  const series =
+    (inspection.series
+      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
+      : "") +
+    // Dimension lines of the selection, as helpers that no export takes.
+    (inspection.dimension
+      ? `<div class="actions dimension"><button type="button" data-act="dimension" title="${escapeHtml(text("dimension.hint"))}">${escapeHtml(text("dimension.add"))}</button></div>`
+      : "");
   const align = inspection.align
     ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
