@@ -69,6 +69,30 @@ interface Common {
   readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
   readonly formulas?: Readonly<Record<string, string>>;
+  /** A side of a path whose point the object keeps its centre on, as the history moves it. */
+  readonly follows?: Follow | undefined;
+}
+
+/** A point on a side of a path: the path, the point where the side starts, and a share of its length. */
+export interface Follow {
+  readonly id: Id;
+  readonly side: number;
+  /** From 0 at the start of the side to 1 at its end. */
+  readonly at: number;
+}
+
+/** Why a relation to a side is wrong, or null for one that is right. */
+export function followProblem(follows: unknown, self: Id): string | null {
+  const raw = (follows ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    raw.id !== self &&
+    Number.isInteger(raw.side) &&
+    (raw.side as number) >= 0 &&
+    typeof raw.at === "number" &&
+    raw.at >= 0 &&
+    raw.at <= 1
+    ? null
+    : "it names another path, a point where a side starts, and a share of its length from 0 to 1";
 }
 
 /** A named parameter of the document, whose expression formulas refer to. */
@@ -396,6 +420,14 @@ export function checkObject(object: DrawObject): void {
     !Object.values(object.formulas).every((each) => typeof each === "string")
   ) {
     throw new DocumentError(`The formulas of ${what} are text.`);
+  }
+  if (object.follows !== undefined) {
+    const problem = followProblem(object.follows, object.id);
+    if (problem) {
+      throw new DocumentError(
+        `The side that ${what} follows is wrong: ${problem}.`,
+      );
+    }
   }
   checkProcess(object.process, what, { optional: true });
   if (object.locked !== undefined && typeof object.locked !== "boolean") {

@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { boxOf } from "../src/shared/document/check.ts";
+import {
+  followOperations,
+  followPoint,
+} from "../src/shared/document/follow.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+
+const base = { style: DEFAULT_STYLE, process: null };
+
+/** A panel of 100 × 60 mm at 10, 20, and a hole of 10 mm far off it. */
+function plate(): Document {
+  return applyAll(createDocument(), [
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "panel",
+        kind: "path",
+        name: "Panel",
+        transform: [1, 0, 0, 1, 10, 20],
+        d: "M0 0 L100 0 L100 60 L0 60 Z",
+        ...base,
+      } as never,
+    },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 1,
+      object: {
+        id: "hole",
+        kind: "ellipse",
+        name: "Hole",
+        transform: [1, 0, 0, 1, 200, 200],
+        radiusX: 5,
+        radiusY: 5,
+        ...base,
+      } as never,
+    },
+  ]).document;
+}
+
+const centre = (document: Document, id: string) => {
+  const box = boxOf(document.objects[id] as DrawObject);
+  assert.ok(box);
+  return [box.x + box.width / 2, box.y + box.height / 2];
+};
+
+function chat(document: Document) {
+  const space: Workspace = {
+    history: new History(document),
+    client: "Test agent",
+    changed: () => {},
+  };
+  const tool = TOOLS.find((each) => each.name === "follow_side");
+  assert.ok(tool);
+  return {
+    space,
+    call: (args: Record<string, unknown>) => tool.run(space, args as never),
+  };
+}
+
+describe("an object that follows a side of a path", () => {
+  it("goes onto the side at once, and with it in the same step whenever the path changes", () => {
+    const { space, call } = chat(plate());
+    assert.deepEqual(call({ id: "Hole", path: "Panel", side: 0 }), {
+      id: "hole",
+      at: [60, 20],
+    });
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
+    // The panel moves; the hole moves with it, as one step that undo takes back.
+    space.history.commit({
+      label: "Move",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "panel",
+          patch: { transform: [1, 0, 0, 1, 30, 50] },
+        },
+      ],
+    });
+    assert.deepEqual(centre(space.history.document, "hole"), [80, 50]);
+    assert.equal(space.history.steps.at(-1)?.operations.length, 2);
+    space.history.undo();
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
+    space.history.redo();
+    assert.deepEqual(centre(space.history.document, "hole"), [80, 50]);
+    // A side that gets longer takes the hole to its new middle; a quarter in, too.
+    call({ id: "hole", path: "panel", side: 1, at: 0.25 });
+    assert.deepEqual(centre(space.history.document, "hole"), [130, 65]);
+  });
+
+  it("lets go, and then stays where it is", () => {
+    const { space, call } = chat(plate());
+    // Without a side, the first side, from the first point.
+    call({ id: "hole", path: "panel" });
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
+    assert.deepEqual(call({ id: "hole" }), { id: "hole", at: null });
+    space.history.commit({
+      label: "Move",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "panel",
+          patch: { transform: [1, 0, 0, 1, 0, 0] },
+        },
+      ],
+    });
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
+  });
+
+  it("names another path and one of its sides, at a share from 0 to 1", () => {
+    const { call } = chat(plate());
+    for (const wrong of [
+      { id: "hole", path: "panel", side: 4 },
+      { id: "panel", path: "panel", side: 0 },
+      { id: "panel", path: "hole", side: 0 },
+    ]) {
+      assert.throws(() => call(wrong), /starts no side of another path/);
+    }
+    for (const follows of [
+      { id: "panel", side: 0, at: 2 },
+      { id: "hole", side: 0, at: 0.5 },
+      { id: "panel", side: -1, at: 0.5 },
+      null,
+    ]) {
+      assert.throws(
+        () =>
+          applyAll(plate(), [
+            { type: "update-object", id: "hole", patch: { follows } as never },
+          ]),
+        /The side that the object hole follows is wrong/,
+      );
+    }
+  });
+
+  it("follows one that follows, and a ring of them stops after a few rounds", () => {
+    const history = new History(
+      applyAll(plate(), [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 2,
+          object: {
+            id: "tab",
+            kind: "path",
+            name: "Tab",
+            transform: [1, 0, 0, 1, 0, 0],
+            d: "M0 0 L10 0 L10 10 Z",
+            ...base,
+          } as never,
+        },
+      ]).document,
+    );
+    // The tab follows the panel, and the hole follows the tab.
+    history.commit({
+      label: "Follow",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "tab",
+          patch: { follows: { id: "panel", side: 0, at: 0 } },
+        },
+        {
+          type: "update-object",
+          id: "hole",
+          patch: { follows: { id: "tab", side: 0, at: 0 } },
+        },
+      ],
+    });
+    const tab = history.document.objects.tab as DrawObject;
+    assert.deepEqual(centre(history.document, "tab"), [10, 20]);
+    assert.deepEqual(
+      centre(history.document, "hole"),
+      followPoint(history.document, { id: "tab", side: 0, at: 0 }),
+    );
+    assert.ok(tab);
+    // A ring: the panel follows the tab, which follows the panel; it stops all the same.
+    history.commit({
+      label: "Ring",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "panel",
+          patch: { follows: { id: "tab", side: 1, at: 0.5 } },
+        },
+      ],
+    });
+    assert.ok(history.steps.at(-1));
+    // Where the path is gone, nothing moves.
+    assert.equal(followPoint(plate(), { id: "gone", side: 0, at: 0 }), null);
+    assert.deepEqual(followOperations(plate()), []);
+  });
+});

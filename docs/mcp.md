@@ -33,6 +33,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
 | `constrain_side` | a point of a path pinned where it is, or a side of a path kept horizontal, vertical, of a length, or parallel, perpendicular, at an angle to or equal in length to another side, the other points moving to keep every constraint of the path, and how many degrees of freedom the path keeps beside its place |
 | `unconstrain_side` | the constraints of a kind, or all, taken off a side of a path, its points staying |
+| `follow_side` | an object kept with its centre on a point of a side of a path, which it follows whenever the path changes, or let go |
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
