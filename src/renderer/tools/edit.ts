@@ -12,6 +12,7 @@ import {
   topOpenLayer,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
+import { freeName } from "./groups.ts";
 import { stillThere } from "./select.ts";
 import type { Edit } from "./shapes.ts";
 
@@ -52,7 +53,46 @@ function copiesEdit(
   let working = document;
   const operations: Operation[] = [];
   const ids: Id[] = [];
-  for (const { object, layer } of copied) {
+  // A group whose every object is copied is copied as a group of its own, the numbers
+  // of a box with it; the copies of some of a group, or of one that is gone, are loose.
+  const groups = new Map<Id, Id | null>();
+  const groupOf = (group: Id | null | undefined): Id | null => {
+    if (!group) {
+      return null;
+    }
+    const known = groups.get(group);
+    if (known !== undefined) {
+      return known;
+    }
+    const kept = working.groups?.[group];
+    const members = Object.values(working.objects).filter(
+      (each) => each.group === group,
+    ).length;
+    let made: Id | null = null;
+    if (
+      kept &&
+      members === copied.filter((each) => each.object.group === group).length
+    ) {
+      made = newId(working, "group");
+      const { id: _id, ...rest } = kept;
+      const operation: Operation = {
+        type: "add-group",
+        group: {
+          ...rest,
+          id: made,
+          name: freeName(working, kept.name.replace(/ \d+$/, "")),
+        },
+      };
+      working = apply(working, operation).document;
+      operations.push(operation);
+    }
+    groups.set(group, made);
+    return made;
+  };
+  for (const { object: original, layer } of copied) {
+    const { group: _group, ...loose } = original;
+    const group = groupOf(original.group);
+    const object: DrawObject = group ? { ...loose, group } : loose;
     // The layer of the original while it is open, else the top open one, which
     // exists, since the locks don't change here.
     const own = working.layers.find((each) => each.id === layer);
