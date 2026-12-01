@@ -48,6 +48,8 @@ import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import {
   alongEdit,
+  curveOf,
+  radiusOf,
   shareAt,
   straightLayout,
   takenArc,
@@ -126,6 +128,7 @@ import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
   drawGuides,
+  drawHighlight,
   drawMarquee,
   drawMeasure,
   drawPoints,
@@ -198,6 +201,7 @@ import {
   pointHtml,
   type RepeatFields,
   readRepeat,
+  steppedNumber,
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
@@ -416,6 +420,9 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 // Whether the slider of a bent text moves, while the inspector stays as it is.
 let bending = false;
+// The object under the pointer that a click would take while a side, a curve or another
+// object is chosen, which the canvas outlines.
+let pickHover: string | null = null;
 let view: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
@@ -748,6 +755,10 @@ function draw(shown: Document) {
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
+  const hovered = pickHover ? shown.objects[pickHover] : undefined;
+  if (hovered) {
+    drawHighlight(kit, surface.getCanvas(), hovered, view, accent, ratio);
+  }
   canvas.dataset.snapped = snapMark ? snapMark.join(",") : "";
   if (gesture?.kind === "marquee" || gesture?.kind === "crop") {
     drawMarquee(
@@ -1042,6 +1053,35 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     }
   }
 });
+// In a field of a number, the arrow keys up and down step it, as one change.
+addEventListener(
+  "keydown",
+  (event) => {
+    const input = event.target as HTMLInputElement;
+    const mode = input?.getAttribute?.("inputmode");
+    if (
+      !(mode === "decimal" || mode === "numeric") ||
+      event.ctrlKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+    const stepped = steppedNumber(
+      input.value,
+      event.key,
+      { shift: event.shiftKey, alt: event.altKey },
+      locale,
+    );
+    if (stepped === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    input.value = stepped;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  },
+  true,
+);
 addEventListener("keydown", (event) => {
   const keys = {
     key: event.key,
@@ -2721,6 +2761,7 @@ canvas.addEventListener(
       return;
     }
     followPicking = null;
+    pickHover = null;
     followHover = null;
     void commit({
       label: "Keep an object on a side",
@@ -2738,11 +2779,45 @@ canvas.addEventListener(
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && followPicking) {
     followPicking = null;
+    pickHover = null;
     followHover = null;
     repaint();
   }
   if (event.key === "Escape" && centrePicking) {
     centrePicking = null;
+    pickHover = null;
+    repaint();
+  }
+});
+
+// While a side, a curve or another object is chosen, the one under the pointer that a
+// click would take lights up: a curve with a radius, any curve, a side, or any other.
+canvas.addEventListener("pointermove", (event) => {
+  const chooser =
+    arcFromPicking ?? alongPicking ?? followPicking ?? centrePicking;
+  const hit =
+    chooser && view && current
+      ? objectAt(
+          current,
+          pointIn(event, view),
+          (6 * window.devicePixelRatio) / view.scale,
+          measure,
+        )
+      : null;
+  const takes = (id: string) => {
+    const shown = current as Document;
+    const object = shown.objects[id] as DrawObject;
+    return arcFromPicking
+      ? radiusOf(shown, id) !== null
+      : alongPicking
+        ? curveOf(shown, { id }) !== null
+        : followPicking
+          ? nearestSide(object, [0, 0]) !== null
+          : true;
+  };
+  const next = hit && hit !== chooser && takes(hit) ? hit : null;
+  if (next !== pickHover) {
+    pickHover = next;
     repaint();
   }
 });
@@ -2776,6 +2851,7 @@ canvas.addEventListener(
       return;
     }
     arcFromPicking = null;
+    pickHover = null;
     void commit(made);
   },
   true,
@@ -2783,6 +2859,7 @@ canvas.addEventListener(
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && arcFromPicking) {
     arcFromPicking = null;
+    pickHover = null;
     repaint();
   }
 });
@@ -2813,6 +2890,7 @@ canvas.addEventListener(
       return;
     }
     alongPicking = null;
+    pickHover = null;
     void commit(made);
   },
   true,
@@ -2820,6 +2898,7 @@ canvas.addEventListener(
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && alongPicking) {
     alongPicking = null;
+    pickHover = null;
     repaint();
   }
 });
@@ -2845,6 +2924,7 @@ canvas.addEventListener(
       return;
     }
     centrePicking = null;
+    pickHover = null;
     void commit({
       label: "Keep an object on the centre of another",
       operations: [

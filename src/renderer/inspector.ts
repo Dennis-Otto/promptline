@@ -1265,6 +1265,29 @@ export function colorPickerHtml(
   );
 }
 
+/**
+ * A number as typed, stepped by an arrow key: up by 1, down by 1, by 10 with Shift
+ * and by 0.1 with Alt, to the hundredth, written as the locale writes it; null for a
+ * key that is no arrow up or down, or a field that holds no number, such as a formula.
+ */
+export function steppedNumber(
+  text: string,
+  key: string,
+  { shift = false, alt = false }: { shift?: boolean; alt?: boolean },
+  locale: Locale = "en",
+): string | null {
+  const value = parseMm(text);
+  const way = key === "ArrowUp" ? 1 : key === "ArrowDown" ? -1 : 0;
+  if (value === null || way === 0) {
+    return null;
+  }
+  const step = shift ? 10 : alt ? 0.1 : 1;
+  return formatNumber(
+    locale,
+    String(Math.round((value + way * step) * 100) / 100 + 0),
+  );
+}
+
 /** A number as typed, with a point or a comma, or null for anything else. */
 export function parseMm(text: string): number | null {
   const trimmed = text.trim().replace(",", ".");

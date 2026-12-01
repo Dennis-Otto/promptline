@@ -4,6 +4,7 @@
  * its transform, filled and stroked as its style says.
  */
 
+import { polylines } from "../../shared/document/dxf.ts";
 import {
   type Gradient,
   gradientGeometry,
@@ -15,6 +16,7 @@ import type {
   Matrix,
   Picture,
 } from "../../shared/document/model.ts";
+import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
@@ -678,6 +680,53 @@ export function drawMarquee(
   canvas.drawRect(screen, edge);
   fill.delete();
   edge.delete();
+}
+
+/**
+ * The outline of an object under the pointer that a click would take, while a side,
+ * a curve or another object is chosen: in the accent colour, two pixels of the screen
+ * wide, a picture by its frame; nothing for one without an outline.
+ */
+export function drawHighlight(
+  kit: Kit,
+  canvas: Canvas,
+  object: DrawObject,
+  view: View,
+  accent: string,
+  ratio = 1,
+): void {
+  const outlines =
+    object.kind === "image"
+      ? [
+          {
+            points: [
+              [0, 0],
+              [object.width, 0],
+              [object.width, object.height],
+              [0, object.height],
+            ] as Point[],
+            closed: true,
+          },
+        ]
+      : polylines(object);
+  const [a, b, c, d, e, f] = object.transform;
+  const screen = ([x, y]: Point) =>
+    `${(a * x + c * y + e) * view.scale + view.offsetX} ${(b * x + d * y + f) * view.scale + view.offsetY}`;
+  const data = (outlines ?? [])
+    .filter((line) => line.points.length > 1)
+    .map(
+      (line) =>
+        `M${line.points.map(screen).join(" L")}${line.closed ? " Z" : ""}`,
+    )
+    .join(" ");
+  const path = data ? kit.Path.MakeFromSVGString(data) : null;
+  if (!path) {
+    return;
+  }
+  const line = paint(kit, accent, "stroke", 2 * ratio);
+  canvas.drawPath(path, line);
+  line.delete();
+  path.delete();
 }
 
 /** The line of the tool Measure from one point to another, its ends marked. */
