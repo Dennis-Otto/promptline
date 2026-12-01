@@ -277,8 +277,8 @@ describe("repeat", () => {
     const html = inspectorHtml(inspection, "de");
     assert.match(html, /<span class="title">Wiederholen<\/span>/);
     assert.match(html, /name="repeat-columns" value="3"/);
-    assert.match(html, /data-act="repeat:grid">Raster</);
-    assert.match(html, /data-act="repeat:circle">Kreis</);
+    assert.match(html, /data-act="repeat:grid">Als Gitter</);
+    assert.match(html, /data-act="repeat:circle">Im Kreis</);
     const space: Workspace = {
       history: new History(document),
       client: "Test agent",

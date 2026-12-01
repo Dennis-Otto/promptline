@@ -87,13 +87,14 @@ export function shapeEdit(
   document: Document,
   kind: ShapeKind,
   box: Box,
+  name?: string,
 ): Edit | null {
   const layer = topOpenLayer(document);
   if (!layer) {
     return null;
   }
   const id = newId(document, kind);
-  const common = { id, name: id, style: DEFAULT_STYLE, process: null };
+  const common = { id, name: name ?? id, style: DEFAULT_STYLE, process: null };
   const object: DrawObject =
     kind === "rect"
       ? {

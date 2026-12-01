@@ -880,7 +880,7 @@ export function inspectorHtml(
           ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
           : "";
       return (
-        `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
+        `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
         `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>` +
         // A field that takes a formula offers the parameters to put into it.
         ((FORMULA_KEYS as readonly string[]).includes(each.key)
@@ -916,7 +916,7 @@ export function inspectorHtml(
   const spacing =
     inspection.spacing === undefined
       ? ""
-      : `<div class="spacing"><label class="field field-mm"><span class="label">${escapeHtml(text("inspector.spacing"))}</span>` +
+      : `<div class="spacing"><label class="field field-mm"><span class="label" title="${escapeHtml(text("inspector.spacing"))}">${escapeHtml(text("inspector.spacing"))}</span>` +
         `<input name="spacing" value="${escapeHtml(inspection.spacing)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         (["horizontal", "vertical"] as const)
           .map((how) => {
@@ -930,12 +930,12 @@ export function inspectorHtml(
     inspection.corners === undefined
       ? ""
       : `<div class="contour"><span class="title">${escapeHtml(text("inspector.round"))}</span>` +
-        `<label class="field field-mm"><span class="label">${escapeHtml(text("field.radius"))}</span>` +
+        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.radius"))}">${escapeHtml(text("field.radius"))}</span>` +
         `<input name="round-radius" value="${escapeHtml(inspection.corners)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         `<button type="button" data-act="round">${escapeHtml(text("inspector.roundAct"))}</button></div>`;
   // A repeat: a grid of columns and rows with a gap, or a number around a circle.
   const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
-    `<label class="field field-${unit ? "mm" : "text"}"><span class="label">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
+    `<label class="field field-${unit ? "mm" : "text"}"><span class="label" title="${escapeHtml(text(`field.repeat.${key}`))}">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
     `<input name="repeat-${key}" value="${escapeHtml(value)}" spellcheck="false" autocomplete="off" inputmode="decimal">${unit ? '<span class="unit">mm</span>' : ""}</label>`;
   const repeat = inspection.repeat
     ? `<div class="repeat"><span class="title">${escapeHtml(text("inspector.repeat"))}</span>` +
@@ -952,7 +952,7 @@ export function inspectorHtml(
     inspection.contour === undefined
       ? ""
       : `<div class="contour"><span class="title">${escapeHtml(text("inspector.contour"))}</span>` +
-        `<label class="field field-mm"><span class="label">${escapeHtml(text("field.offset"))}</span>` +
+        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.offset"))}">${escapeHtml(text("field.offset"))}</span>` +
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         `<button type="button" data-act="contour:out">${escapeHtml(text("inspector.outside"))}</button>` +
         `<button type="button" data-act="contour:in">${escapeHtml(text("inspector.inside"))}</button></div>`;
@@ -975,13 +975,13 @@ export function inspectorHtml(
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
     (inspection.font === undefined
       ? ""
-      : `<div class="font-choice"><span class="label">${escapeHtml(text("fonts.font"))}</span>` +
+      : `<div class="font-choice"><span class="label" title="${escapeHtml(text("fonts.font"))}">${escapeHtml(text("fonts.font"))}</span>` +
         `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
     (inspection.helper === undefined
       ? ""
-      : `<div class="helper-row"><button type="button" class="bend-option" data-act="helper" aria-pressed="${inspection.helper}">${escapeHtml(text("helper.toggle"))}</button><span>${escapeHtml(text("helper.hint"))}</span></div>`) +
+      : `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>`) +
     bendRow(inspection, text) +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
@@ -1007,7 +1007,7 @@ function bendRow(inspection: Inspection, text: Text): string {
       `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
       `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
       `<div class="follow-row"><span>${escapeHtml(arcFrom.label)}</span><button type="button" class="remove-constraint" data-act="arcFrom:release" aria-label="${escapeHtml(text("arcFrom.release"))}" title="${escapeHtml(text("arcFrom.release"))}">${iconSvg(X)}</button></div>` +
-      `<div class="along-fields"><label class="field field-mm"><span class="label">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<div class="along-fields"><label class="field field-mm"><span class="label" title="${escapeHtml(text("arcFrom.offset"))}">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
       `<button type="button" class="bend-option" data-act="arcFrom:flip" aria-pressed="${direction === "down"}">${escapeHtml(text("bend.down"))}</button></div>` +
       "</div>"
     );
@@ -1018,8 +1018,8 @@ function bendRow(inspection: Inspection, text: Text): string {
       `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
       `<div class="follow-row"><span>${escapeHtml(along.label)}</span><button type="button" class="remove-constraint" data-act="along:release" aria-label="${escapeHtml(text("along.release"))}" title="${escapeHtml(text("along.release"))}">${iconSvg(X)}</button></div>` +
       `<div class="along-fields">` +
-      `<label class="field field-mm"><span class="label">${escapeHtml(text("along.at"))}</span><input name="along-at" value="${escapeHtml(along.at)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">%</span></label>` +
-      `<label class="field field-mm"><span class="label">${escapeHtml(text("along.offset"))}</span><input name="along-offset" value="${escapeHtml(along.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("along.at"))}">${escapeHtml(text("along.at"))}</span><input name="along-at" value="${escapeHtml(along.at)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">%</span></label>` +
+      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("along.offset"))}">${escapeHtml(text("along.offset"))}</span><input name="along-offset" value="${escapeHtml(along.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
       "</div>" +
       `<button type="button" class="bend-option bend-half" data-act="along:flip" aria-pressed="${along.flip}">${escapeHtml(text("along.flip"))}</button>` +
       "</div>"
@@ -1031,7 +1031,7 @@ function bendRow(inspection: Inspection, text: Text): string {
   const angle =
     signed === null
       ? ""
-      : `<label class="field bend-angle"><span class="label">${escapeHtml(text("bend.angle"))}</span>` +
+      : `<label class="field bend-angle"><span class="label" title="${escapeHtml(text("bend.angle"))}">${escapeHtml(text("bend.angle"))}</span>` +
         `<input type="range" name="bend-angle" min="-${MAX_BEND}" max="${MAX_BEND}" step="1" value="${signed}" list="bend-marks" aria-label="${escapeHtml(text("bend.hint"))}" title="${escapeHtml(text("bend.hint"))}">` +
         `<datalist id="bend-marks"><option value="0"></option></datalist>` +
         `<input name="bend-degrees" value="${signed}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>`;
@@ -1040,7 +1040,7 @@ function bendRow(inspection: Inspection, text: Text): string {
     angle +
     (direction === "none"
       ? ""
-      : `<label class="field field-mm"><span class="label">${escapeHtml(text("bend.radius"))}</span>` +
+      : `<label class="field field-mm"><span class="label" title="${escapeHtml(text("bend.radius"))}">${escapeHtml(text("bend.radius"))}</span>` +
         `<input name="bend-radius" value="${escapeHtml(radius)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>`) +
     `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
     "</div>"
@@ -1063,11 +1063,11 @@ function followRow(inspection: Inspection, text: Text): string {
     unit: string,
     placeholder = "",
   ) =>
-    `<label class="field field-mm"><span class="label">${escapeHtml(text(key))}</span>` +
+    `<label class="field field-mm"><span class="label" title="${escapeHtml(text(key))}">${escapeHtml(text(key))}</span>` +
     `<input name="${name}" value="${escapeHtml(value)}"${placeholder ? ` placeholder="${escapeHtml(placeholder)}" title="${escapeHtml(text("follow.turnHint"))}"` : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
   return label
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
-        `<div class="follow-spread"><label class="field field-text"><span class="label">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
+        `<div class="follow-spread"><label class="field field-text"><span class="label" title="${escapeHtml(text("follow.count"))}">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
         `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
     : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button><button type="button" data-act="centre:pick" title="${escapeHtml(text("centre.pickHint"))}">${escapeHtml(text("centre.pick"))}</button></div>`;
 }
@@ -1718,9 +1718,9 @@ export function pointHtml(
                 `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind)}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
             )
             .join("") +
-          `<label class="field field-mm"><span class="label">${escapeHtml(text("constraints.length"))}</span>` +
+          `<label class="field field-mm"><span class="label" title="${escapeHtml(text("constraints.length"))}">${escapeHtml(text("constraints.length"))}</span>` +
           `<input name="constrain-length" value="${escapeHtml(side.length)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-          `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button>` +
+          `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keepLength"))}</button>` +
           // As another side: the button waits for the click on the point that starts it.
           (["parallel", "perpendicular", "equal"] as const)
             .map(
@@ -1728,9 +1728,9 @@ export function pointHtml(
                 `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind) || side.relating === kind}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
             )
             .join("") +
-          `<label class="field field-deg"><span class="label">${escapeHtml(text("constraints.angle"))}</span>` +
+          `<label class="field field-deg"><span class="label" title="${escapeHtml(text("constraints.angle"))}">${escapeHtml(text("constraints.angle"))}</span>` +
           `<input name="constrain-angle" value="${escapeHtml(side.angle ?? "90")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>` +
-          `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keep"))}</button>`) +
+          `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keepAngle"))}</button>`) +
       (side.relating
         ? `<p class="hint" role="status">${escapeHtml(text("constraints.pick"))}</p>`
         : side.problem
@@ -1832,12 +1832,12 @@ export function parameterRows(
 /** The button beside a field that opens the parameters to put into it. */
 function ratioButton(keepRatio: boolean, text: Text): string {
   const label = escapeHtml(text("inspector.keepRatio"));
-  return `<button type="button" class="ratio" data-ratio aria-pressed="${keepRatio}" aria-label="${label}" title="${label}">${iconSvg(keepRatio ? Link2 : Unlink2)}</button>`;
+  return `<button type="button" class="ratio" tabindex="-1" data-ratio aria-pressed="${keepRatio}" aria-label="${label}" title="${label}">${iconSvg(keepRatio ? Link2 : Unlink2)}</button>`;
 }
 
 function variablesButton(field: string, text: Text): string {
   const label = escapeHtml(text("parameters.insert"));
-  return `<button type="button" class="variables" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(VariableIcon)}</button>`;
+  return `<button type="button" class="variables" tabindex="-1" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(VariableIcon)}</button>`;
 }
 
 /** A parameter as the list of a field offers it: its name and its value now. */

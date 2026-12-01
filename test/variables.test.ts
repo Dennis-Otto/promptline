@@ -74,7 +74,7 @@ describe("the parameters beside a field", () => {
     );
     assert.match(
       frame,
-      /<input name="x"[^>]*><button type="button" class="variables" data-variables="x" aria-haspopup="menu" aria-label="Parameter einfügen"/,
+      /<input name="x"[^>]*><button type="button" class="variables" tabindex="-1" data-variables="x" aria-haspopup="menu" aria-label="Parameter einfügen"/,
     );
     assert.equal(frame.includes('data-variables="fill"'), false);
     const artboard = inspectorHtml(inspect(withParameters, [], bounds));

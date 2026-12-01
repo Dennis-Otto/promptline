@@ -488,6 +488,13 @@ export function startApp(
     const localeOf = (chosen: Settings): Locale =>
       resolveLocale(chosen.language, app.getLocale());
     let locale = localeOf(settings);
+    // The welcome document, untouched, in the language of the window.
+    if (
+      history.revision === 0 &&
+      JSON.stringify(history.document) === JSON.stringify(welcomeDocument())
+    ) {
+      history.reset(welcomeDocument(locale));
+    }
     const text: Text = (key, values) => textOf(locale)(key, values);
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) => {
@@ -496,6 +503,11 @@ export function startApp(
       nativeTheme.themeSource = settings.theme;
       // A new language renames the menus and the title at once.
       if (localeOf(settings) !== locale) {
+        // The welcome document, still untouched, takes the new language too.
+        project?.translate(
+          welcomeDocument(locale),
+          welcomeDocument(localeOf(settings)),
+        );
         locale = localeOf(settings);
         setMenuBar();
         changed(history.document);

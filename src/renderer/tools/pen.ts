@@ -103,7 +103,11 @@ function originOf(draft: Draft): Point {
  * the corner of its points, with the hairline of the default style; null for a path of
  * fewer than two points, or when every layer is locked.
  */
-export function pathEdit(document: Document, draft: Draft): Edit | null {
+export function pathEdit(
+  document: Document,
+  draft: Draft,
+  name?: string,
+): Edit | null {
   const layer = topOpenLayer(document);
   if (!layer || draft.anchors.length < 2) {
     return null;
@@ -112,7 +116,7 @@ export function pathEdit(document: Document, draft: Draft): Edit | null {
   const id = newId(document, "path");
   const object: DrawObject = {
     id,
-    name: id,
+    name: name ?? id,
     kind: "path",
     transform: [1, 0, 0, 1, origin[0], origin[1]],
     style: DEFAULT_STYLE,

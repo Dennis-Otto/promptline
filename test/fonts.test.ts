@@ -227,7 +227,7 @@ describe("the fonts of a document", () => {
     assert.equal(inspection.font, "Inter");
     assert.match(
       inspectorHtml(inspection, "de"),
-      /<div class="font-choice"><span class="label">Schrift<\/span><button type="button" data-font aria-haspopup="listbox" aria-expanded="false"><span class="family">Inter<\/span>/,
+      /<div class="font-choice"><span class="label"[^>]*>Schrift<\/span><button type="button" data-font aria-haspopup="listbox" aria-expanded="false"><span class="family">Inter<\/span>/,
     );
     assert.equal(inspect(document, ["frame"], bounds).font, undefined);
   });

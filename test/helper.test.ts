@@ -64,13 +64,10 @@ describe("objects that only help to draw", () => {
       );
     assert.match(
       html(["circle"]),
-      /<div class="helper-row"><button type="button" class="bend-option" data-act="helper" aria-pressed="true">Hilfsobjekt<\/button><span>Wird nicht exportiert, geschnitten oder geprüft<\/span><\/div>/,
+      /<label class="helper-row" title="Wird nicht exportiert, geschnitten oder geprüft"><input type="checkbox" data-act="helper" checked><span>Hilfsobjekt<\/span><\/label>/,
     );
     // Pressed only where every selected object helps; none without a selection.
-    assert.match(
-      html(["circle", "star"]),
-      /data-act="helper" aria-pressed="false"/,
-    );
+    assert.match(html(["circle", "star"]), /data-act="helper"><span>/);
     assert.equal(html([]).includes("helper-row"), false);
     const rows = layerRows(helped());
     assert.match(

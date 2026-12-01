@@ -199,7 +199,7 @@ describe("align and distribute", () => {
     );
     assert.match(
       inspectorHtml(two, "de"),
-      /<div class="spacing"><label class="field field-mm"><span class="label">Abstand<\/span><input name="spacing" value="7,5"[^>]*><span class="unit">mm<\/span><\/label><button type="button" data-act="space:horizontal" aria-label="Nebeneinander, mit dem Abstand"/,
+      /<div class="spacing"><label class="field field-mm"><span class="label"[^>]*>Abstand<\/span><input name="spacing" value="7,5"[^>]*><span class="unit">mm<\/span><\/label><button type="button" data-act="space:horizontal" aria-label="Nebeneinander, mit dem Abstand"/,
     );
   });
 });

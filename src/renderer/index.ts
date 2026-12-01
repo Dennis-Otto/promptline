@@ -978,11 +978,32 @@ function chooseTool(tool: Tool) {
 function showPanel(panel: Panel) {
   for (const tab of document.querySelectorAll<HTMLElement>("[data-panel]")) {
     tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
+    if (panel === "inspector") {
+      tab.classList.remove("waiting");
+    }
   }
   for (const section of document.querySelectorAll<HTMLElement>(".panel")) {
     section.hidden = section.id !== `panel-${panel}`;
   }
   void showHistory();
+}
+
+/**
+ * After a selection on the canvas: the inspector where the layers or the history show,
+ * so that what was selected can be changed at once; while the chat is open, it stays
+ * and the tab of the inspector is marked.
+ */
+function revealInspector() {
+  const shown = document.querySelector<HTMLElement>(
+    '[data-panel][aria-selected="true"]',
+  )?.dataset.panel;
+  if (shown === "layers" || shown === "history") {
+    showPanel("inspector");
+  } else if (shown === "chat") {
+    document
+      .querySelector('[data-panel="inspector"]')
+      ?.classList.add("waiting");
+  }
 }
 
 document.querySelector("#tools")?.addEventListener("click", (event) => {
@@ -1053,6 +1074,21 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     }
   }
 });
+// Enter in a field of the inspector takes its value and leaves it, as Tab would, so
+// that the next Ctrl+Z undoes in the document.
+inspector.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (
+    event.key === "Enter" &&
+    input instanceof HTMLInputElement &&
+    input.type !== "checkbox" &&
+    !input.closest(".parameters")
+  ) {
+    // Leaving the field takes its value, once.
+    input.blur();
+  }
+});
+
 // In a field of a number, the arrow keys up and down step it, as one change.
 addEventListener(
   "keydown",
@@ -1469,6 +1505,9 @@ canvas.addEventListener("pointerdown", (event) => {
       measure,
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
+    if (selection.length > 0) {
+      revealInspector();
+    }
     repaint();
     // On the empty canvas, a drag draws the selection rectangle.
     if (!hit) {
@@ -1646,6 +1685,7 @@ canvas.addEventListener("pointermove", (event) => {
       (gesture.to[1] - gesture.from[1]) * view.scale,
     ];
     if (Math.hypot(dx, dy) >= 3 * window.devicePixelRatio) {
+      revealInspector();
       selection = marqueeSelection(
         current,
         marqueeRect(gesture.from, gesture.to),
@@ -1708,7 +1748,10 @@ canvas.addEventListener("pointermove", (event) => {
       square: event.shiftKey,
       centred: event.altKey,
     });
-  gesture.edit = kind && box ? shapeEdit(current, kind, box) : null;
+  gesture.edit =
+    kind && box
+      ? shapeEdit(current, kind, box, freeName(current, text(`kind.${kind}`)))
+      : null;
   showSizeTag(event, box ? sizeText(box, locale) : null);
   draw(
     gesture.edit
@@ -3720,7 +3763,8 @@ function repaintPen() {
     pen.draft && pen.hover && !pen.dragging
       ? addAnchor(pen.draft, pen.hover)
       : pen.draft;
-  const edit = shown && pathEdit(current, shown);
+  const edit =
+    shown && pathEdit(current, shown, freeName(current, text("kind.path")));
   draw(edit ? applyAll(current, edit.operations).document : current);
 }
 function penDown(event: PointerEvent) {
@@ -3759,7 +3803,7 @@ async function endPath() {
   if (!(draft && current)) {
     return;
   }
-  const edit = pathEdit(current, draft);
+  const edit = pathEdit(current, draft, freeName(current, text("kind.path")));
   if (edit) {
     await commit(edit);
     const added = edit.operations[0];

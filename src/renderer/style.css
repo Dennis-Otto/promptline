@@ -328,7 +328,7 @@ body.sidebar-hidden #sidebar {
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   margin: 10px;
   padding: 2px;
@@ -339,8 +339,10 @@ body.sidebar-hidden #sidebar {
 .segmented button {
   display: flex;
   gap: 6px;
+  min-width: 0;
   padding: 0 8px;
   justify-content: center;
+  align-items: center;
   height: 26px;
   border-radius: 6px;
   font-weight: 500;
@@ -864,13 +866,16 @@ body.thinking .working {
 
 .field .label {
   min-width: 14px;
+  overflow: hidden;
   color: var(--text-secondary);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .field input {
   flex: 1;
-  min-width: 0;
+  min-width: 4.5ch;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1735,7 +1740,7 @@ body[data-guide-drag="x"] {
 /* A repeat: three fields and a button for a grid, two and a button for a circle. */
 #panel-inspector .repeat {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 6px;
   align-items: end;
   margin-top: 12px;
@@ -1928,8 +1933,39 @@ body.resizing-sidebar {
   pointer-events: none;
 }
 
-/* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
+/* A name that is too long for its tab ends in an ellipsis rather than leaving it. */
+.segmented button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A sidebar of the usual width names the open tab alone, the others by their icons. */
 @container sidebar (width < 440px) {
+  .segmented {
+    display: flex;
+  }
+
+  .segmented button {
+    flex: 0 0 40px;
+  }
+
+  .segmented button[aria-selected="true"] {
+    flex: 1 1 auto;
+  }
+
+  .segmented button:not([aria-selected="true"]) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
+@container sidebar (width < 300px) {
   .segmented button span {
     position: absolute;
     width: 1px;
@@ -1972,6 +2008,7 @@ body.resizing-sidebar {
 
 #history .step .label {
   overflow-wrap: anywhere;
+  text-align: start;
 }
 
 #history .step .who {
@@ -2442,4 +2479,24 @@ body.resizing-sidebar {
   min-width: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* A label that the field cuts short shows its whole name as its tooltip. */
+#panel-inspector .helper-row {
+  cursor: default;
+}
+
+#panel-inspector .helper-row input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* The tab of the inspector, marked while a selection waits there and the chat is open. */
+.segmented button.waiting::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--accent);
 }
