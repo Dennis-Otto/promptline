@@ -409,7 +409,7 @@ async function steps(page, app) {
   );
   // Alone, the rectangle lines up on the artboard: its left edge on 0; undo puts it back.
   const xField = 'input[name="x"]';
-  const before = await page.inputValue(xField);
+  const xBefore = await page.inputValue(xField);
   await page.click('#panel-inspector [data-act="align:left"]');
   await page.waitForFunction(
     (selector) => document.querySelector(selector)?.value === "0",
@@ -419,7 +419,7 @@ async function steps(page, app) {
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     ([selector, value]) => document.querySelector(selector)?.value === value,
-    [xField, before],
+    [xField, xBefore],
     { timeout: 5_000 },
   );
 
