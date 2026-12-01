@@ -57,6 +57,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
+import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { alertHtml } from "./alert.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
@@ -141,6 +142,7 @@ import {
   layerRows,
   mount,
   type Panel,
+  sidebarWidth,
   type Tool,
   toolForKey,
   userMessageHtml,
@@ -1899,6 +1901,58 @@ const settingsSheet = document.querySelector("#settings") as HTMLDialogElement;
 const settingsForm = document.querySelector(
   "#settings-form",
 ) as HTMLFormElement;
+// The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
+// too, a double click brings back its width at first; the settings keep the width.
+const grip = document.querySelector("#sidebar-grip") as HTMLElement;
+function showSidebarWidth(width: number) {
+  document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
+}
+async function keepSidebarWidth(width: number) {
+  showSidebarWidth(width);
+  repaint();
+  await window.app.setSettings({ sidebarWidth: width });
+}
+grip.addEventListener("pointerdown", (event) => {
+  grip.setPointerCapture(event.pointerId);
+  document.body.classList.add("resizing-sidebar");
+});
+grip.addEventListener("pointermove", (event) => {
+  if (!grip.hasPointerCapture(event.pointerId)) {
+    return;
+  }
+  const gap = Number.parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue("--gap"),
+  );
+  showSidebarWidth(sidebarWidth(event.clientX, innerWidth, gap || 0));
+  repaint();
+});
+grip.addEventListener("pointerup", (event) => {
+  grip.releasePointerCapture(event.pointerId);
+  document.body.classList.remove("resizing-sidebar");
+  void keepSidebarWidth(
+    Math.round(
+      (
+        document.querySelector("#sidebar") as HTMLElement
+      ).getBoundingClientRect().width,
+    ),
+  );
+});
+grip.addEventListener("dblclick", () => {
+  void keepSidebarWidth(DEFAULT_SETTINGS.sidebarWidth);
+});
+grip.addEventListener("keydown", (event) => {
+  const step =
+    event.key === "ArrowLeft" ? 16 : event.key === "ArrowRight" ? -16 : 0;
+  if (step) {
+    event.preventDefault();
+    const box = (
+      document.querySelector("#sidebar") as HTMLElement
+    ).getBoundingClientRect();
+    void keepSidebarWidth(
+      sidebarWidth(box.left - step, innerWidth, innerWidth - box.right),
+    );
+  }
+});
 function applySettings(next: Settings) {
   settings = next;
   // A new language takes effect at once: the page, its lists, and an open sheet.
@@ -1920,6 +1974,7 @@ function applySettings(next: Settings) {
   gridButton.setAttribute("aria-pressed", String(gridShown));
   snapButton.setAttribute("aria-pressed", String(snapping));
   spacingSelect.value = next.gridSpacing;
+  showSidebarWidth(next.sidebarWidth);
   repaint();
 }
 function openSettings() {

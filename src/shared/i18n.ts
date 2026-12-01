@@ -24,6 +24,7 @@ const EN = {
   "window.zoomIn": "Zoom in",
   "window.settings": "Settings",
   "window.sidebar": "Sidebar",
+  "window.resizeSidebar": "Drag to make the sidebar wider or narrower",
   "window.toggleSidebar": "Show or hide the sidebar",
   "window.untitled": "Untitled",
   "window.edited": "{name} — Edited",
@@ -332,6 +333,7 @@ const EN = {
   "settings.nudge": "Arrow keys move by",
   "settings.bigNudge": "With Shift, by",
   "settings.copyOffset": "Copies lie beside by",
+  "settings.sidebarWidth": "Width of the sidebar",
   "settings.copyOffset.hint":
     "Duplicates and pasted copies; 0 puts them in place.",
   "settings.claudeCommand": "Claude Code",
@@ -348,6 +350,8 @@ const EN = {
   "takes.nudge": "Takes a length from 0.01 to 1000 mm.",
   "takes.bigNudge": "Takes a length from 0.01 to 1000 mm.",
   "takes.copyOffset": "Takes a length from 0 to 1000 mm.",
+  "takes.sidebarWidth":
+    "Takes 260 to 1600 pixels; drag the left edge of the sidebar.",
   "takes.claudeCommand": "Takes a command without quotes, such as claude.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
   "takes.checkForUpdates": "Takes on or off.",
@@ -371,6 +375,8 @@ const DE: Record<MessageKey, string> = {
   "window.zoomIn": "Vergrößern",
   "window.settings": "Einstellungen",
   "window.sidebar": "Seitenleiste",
+  "window.resizeSidebar":
+    "Ziehen, um die Seitenleiste breiter oder schmaler zu machen",
   "window.toggleSidebar": "Seitenleiste ein- oder ausblenden",
   "window.untitled": "Ohne Titel",
   "window.edited": "{name} — Bearbeitet",
@@ -672,6 +678,7 @@ const DE: Record<MessageKey, string> = {
   "settings.nudge": "Pfeiltasten bewegen um",
   "settings.bigNudge": "Mit Umschalt um",
   "settings.copyOffset": "Kopien liegen versetzt um",
+  "settings.sidebarWidth": "Breite der Seitenleiste",
   "settings.copyOffset.hint":
     "Duplikate und eingefügte Kopien; 0 legt sie an dieselbe Stelle.",
   "settings.claudeCommand": "Claude Code",
@@ -689,6 +696,8 @@ const DE: Record<MessageKey, string> = {
   "takes.nudge": "Erlaubt ist eine Länge von 0,01 bis 1000 mm.",
   "takes.bigNudge": "Erlaubt ist eine Länge von 0,01 bis 1000 mm.",
   "takes.copyOffset": "Erlaubt ist eine Länge von 0 bis 1000 mm.",
+  "takes.sidebarWidth":
+    "Erlaubt sind 260 bis 1600 Pixel; zieh am linken Rand der Seitenleiste.",
   "takes.claudeCommand":
     "Erlaubt ist ein Befehl ohne Anführungszeichen, etwa claude.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
