@@ -1243,7 +1243,7 @@ export const TOOLS: readonly Tool[] = [
     name: "follow_side",
     title: "Keep an object on a side of a path",
     description:
-      "Keeps the centre of an object on a point of a side of a path, the side from its point `side` to the next, at a share `at` of its length (0.5, the middle, unless given) and `offset` mm across it (to the right of the way from the point where it starts, as the screen shows it: inside a path drawn clockwise, as rectangles and boxes are), so that it moves with the side whenever the path changes, such as a hole that stays at the middle of a side of a panel; without `path` it lets the object go. Points count from 0 over all the parts of the path, as for constrain_side. Returns where the centre is now, in mm.",
+      "Keeps the centre of an object on a point of a side of a path, the side from its point `side` to the next, at a share `at` of its length (0.5, the middle, unless given) and `offset` mm across it (to the right of the way from the point where it starts, as the screen shows it: inside a path drawn clockwise, as rectangles and boxes are), so that it moves with the side whenever the path changes, such as a hole that stays at the middle of a side of a panel; moving the object afterwards slides it along its side to the nearest place, at the distance across where it was put; without `path` it lets the object go. Points count from 0 over all the parts of the path, as for constrain_side. Returns where the centre is now, in mm.",
     input: {
       id: z.string().describe("The id or the name of the object that follows"),
       path: z

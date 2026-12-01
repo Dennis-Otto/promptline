@@ -5,6 +5,8 @@ import { boxOf } from "../src/shared/document/check.ts";
 import {
   followOperations,
   followPoint,
+  slideFollow,
+  slideOperations,
 } from "../src/shared/document/follow.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -236,5 +238,141 @@ describe("an object that follows a side of a path", () => {
     // Where the path is gone, nothing moves.
     assert.equal(followPoint(plate(), { id: "gone", side: 0, at: 0 }), null);
     assert.deepEqual(followOperations(plate()), []);
+  });
+
+  it("slides along its side where a step moves it, so that a drag keeps it there", () => {
+    const { space, call } = chat(plate());
+    call({ id: "hole", path: "panel", side: 0 });
+    const move = (id: string, e: number, f: number) =>
+      space.history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "update-object",
+            id,
+            patch: { transform: [1, 0, 0, 1, e, f] },
+          },
+        ],
+      });
+    // A quarter along the top side, 6 mm in: it stays there and keeps both.
+    move("hole", 35, 26);
+    assert.deepEqual(centre(space.history.document, "hole"), [35, 26]);
+    assert.deepEqual(space.history.document.objects.hole?.follows, {
+      id: "panel",
+      side: 0,
+      at: 0.25,
+      offset: 6,
+    });
+    // One undo takes the move and the slide back.
+    space.history.undo();
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
+    assert.equal(space.history.document.objects.hole?.follows?.at, 0.5);
+    // Beyond the end of the side, it stops at the end, on the side.
+    move("hole", 150, 20);
+    assert.deepEqual(centre(space.history.document, "hole"), [110, 20]);
+    assert.deepEqual(space.history.document.objects.hole?.follows, {
+      id: "panel",
+      side: 0,
+      at: 1,
+    });
+    // A step that says what it follows keeps that, wherever it puts it.
+    space.history.commit({
+      label: "Follow",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "hole",
+          patch: {
+            transform: [1, 0, 0, 1, 0, 0],
+            follows: { id: "panel", side: 0, at: 0.5 },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
+    // Moved with its path, it keeps its place on the side.
+    space.history.commit({
+      label: "Move both",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "panel",
+          patch: { transform: [1, 0, 0, 1, 20, 20] },
+        },
+        {
+          type: "update-object",
+          id: "hole",
+          patch: { transform: [1, 0, 0, 1, 70, 20] },
+        },
+      ],
+    });
+    assert.deepEqual(space.history.document.objects.hole?.follows, {
+      id: "panel",
+      side: 0,
+      at: 0.5,
+    });
+    assert.equal(space.history.steps.at(-1)?.operations.length, 2);
+  });
+
+  it("slides nothing that is gone, has no box, or whose side is gone", () => {
+    const document = plate();
+    const follows = { id: "panel", side: 0, at: 0.5 };
+    const moved = [
+      {
+        type: "update-object" as const,
+        id: "hole",
+        patch: { transform: [1, 0, 0, 1, 0, 0] as const },
+      },
+    ];
+    // Removed in the same step.
+    assert.deepEqual(
+      slideOperations(
+        { ...document, objects: { panel: document.objects.panel } } as never,
+        moved as never,
+      ),
+      [],
+    );
+    // A text without its outline yet has no box.
+    assert.deepEqual(
+      slideOperations(
+        {
+          ...document,
+          objects: {
+            ...document.objects,
+            hole: { ...document.objects.hole, kind: "text", follows },
+          },
+        } as never,
+        moved as never,
+      ),
+      [],
+    );
+    // The path is gone; one that can't be turned back; a side without length.
+    assert.equal(
+      slideFollow(document, { ...follows, id: "gone" }, [0, 0]),
+      null,
+    );
+    const squashed = applyAll(document, [
+      {
+        type: "update-object",
+        id: "panel",
+        patch: { transform: [0, 0, 0, 0, 0, 0] },
+      },
+    ]).document;
+    assert.equal(slideFollow(squashed, follows, [0, 0]), null);
+    const flat = applyAll(document, [
+      {
+        type: "update-object",
+        id: "panel",
+        patch: { d: "M0 0 L0 0 L100 0 Z" },
+      },
+    ]).document;
+    assert.deepEqual(slideFollow(flat, { ...follows, offset: 3 }, [50, 50]), {
+      ...follows,
+      offset: 3,
+      at: 0,
+    });
   });
 });

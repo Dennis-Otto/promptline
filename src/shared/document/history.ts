@@ -2,7 +2,7 @@
  * The history of a document: each step a transaction of operations, by the user or by
  * an agent, which undo and redo take as one.
  */
-import { followOperations } from "./follow.ts";
+import { followOperations, slideOperations } from "./follow.ts";
 import type { Document } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -103,8 +103,14 @@ export class History {
     }
     // The objects that follow a side go where it is now, in the same step, through a
     // few rounds for those that follow one that moved; a ring of them stops there.
+    // One that the step moves itself slides along its side to where it was put first.
     let operations = transaction.operations;
     let applied = applyAll(this.#document, operations);
+    const slides = slideOperations(applied.document, operations);
+    if (slides.length > 0) {
+      operations = [...operations, ...slides];
+      applied = applyAll(this.#document, operations);
+    }
     for (let round = 0; round < FOLLOW_ROUNDS; round += 1) {
       const moves = followOperations(applied.document);
       if (moves.length === 0) {
