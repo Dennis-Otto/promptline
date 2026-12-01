@@ -76,6 +76,7 @@ import {
   drawMeasure,
   drawPoints,
   drawSelection,
+  drawSnapMark,
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
@@ -248,6 +249,7 @@ import {
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
+import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
 import { newTextEdit, textEdit } from "./tools/text.ts";
 import {
   cursorOf,
@@ -615,6 +617,10 @@ function draw(shown: Document) {
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
   }
+  if (snapMark) {
+    drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
+  }
+  canvas.dataset.snapped = snapMark ? snapMark.join(",") : "";
   if (gesture?.kind === "marquee") {
     drawMarquee(
       kit,
@@ -1028,9 +1034,36 @@ const pointIn = (event: PointerEvent, shown: View) =>
     event.offsetX * window.devicePixelRatio,
     event.offsetY * window.devicePixelRatio,
   );
-/** The point under the pointer, on the nearest line of the grid while snapping is on. */
+/**
+ * The point under the pointer while snapping is on: a corner, a point of a path or a
+ * middle of another object within six pixels, marked by a square; else on the nearest
+ * line of the grid.
+ */
+let snapMark: [number, number] | null = null;
+let snapCache: { document: Document; without: string; points: Point[] } | null =
+  null;
 const snappedIn = (event: PointerEvent, shown: View) => {
   const point = pointIn(event, shown);
+  snapMark = null;
+  if (snapping && current) {
+    const without = selection.join("|");
+    if (snapCache?.document !== current || snapCache.without !== without) {
+      snapCache = {
+        document: current,
+        without,
+        points: documentPoints(current, selection),
+      };
+    }
+    const near = nearestPoint(
+      point,
+      snapCache.points,
+      (6 * window.devicePixelRatio) / shown.scale,
+    );
+    if (near) {
+      snapMark = [near[0], near[1]];
+      return snapMark;
+    }
+  }
   const step = snapStep();
   return step ? snapToGrid(point, step) : point;
 };
@@ -1413,6 +1446,7 @@ const finish = async (event: PointerEvent) => {
   gesture = null;
   guides = [];
   sizeTag.hidden = true;
+  snapMark = null;
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
