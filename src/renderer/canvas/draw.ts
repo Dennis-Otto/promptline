@@ -15,6 +15,7 @@ import type {
   Matrix,
   Picture,
 } from "../../shared/document/model.ts";
+import { tabbedPath } from "../../shared/document/tabs.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
@@ -288,6 +289,13 @@ export function drawDocument(
   // order of the layers, a fill never hides a line that the machine will cut.
   const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
     [];
+  // A shape with tabs strokes its outline with their gaps.
+  const tabbed = (
+    object: Exclude<DrawObject, Picture>,
+  ): Exclude<DrawObject, Picture> => {
+    const d = object.tabs ? tabbedPath(object, object.tabs) : null;
+    return d ? { ...object, kind: "path", d } : object;
+  };
   const draw = (object: Exclude<DrawObject, Picture>, each: Paint) => {
     canvas.save();
     canvas.concat(rows(multiply(toScreen, object.transform)));
@@ -337,7 +345,7 @@ export function drawDocument(
           "stroke",
           object.style.strokeWidth,
         );
-        drawn = draw(object, stroke) && drawn;
+        drawn = draw(tabbed(object), stroke) && drawn;
       }
       if (drawn) {
         objects += 1;
@@ -353,7 +361,7 @@ export function drawDocument(
       "stroke",
       object.style.strokeWidth,
     );
-    if (draw(object, stroke) && drawn) {
+    if (draw(tabbed(object), stroke) && drawn) {
       objects += 1;
     } else {
       skipped += 1;

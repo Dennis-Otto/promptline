@@ -388,6 +388,30 @@ describe("the tool Measure", () => {
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
 
+  it("strokes a shape with tabs as its outline with the gaps, on any layer", () => {
+    const tabbed = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { tabs: { count: 2, width: 2 } },
+      },
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { tabs: { count: 3, width: 1 } },
+      },
+    ]).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, tabbed, view);
+    const paths = fake.calls.filter((call) => call.startsWith("path "));
+    // The frame on the cutting layer, the circle on the engraving one.
+    // Both stroked as open outlines, without a Z, which their gaps leave open.
+    assert.ok(
+      paths.filter((call) => call.includes('"d":"M') && !call.includes("Z"))
+        .length >= 2,
+    );
+  });
+
   it("draws the grid on the artboard, in sharp pixels, between its fill and its edge", () => {
     const fake = fakeKit();
     const document = createDocument({ width: 20, height: 10 });
