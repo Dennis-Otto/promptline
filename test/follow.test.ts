@@ -121,6 +121,36 @@ describe("an object that follows a side of a path", () => {
     assert.deepEqual(centre(space.history.document, "hole"), [60, 20]);
   });
 
+  it("keeps a distance across the side, inside a path drawn clockwise", () => {
+    const { space, call } = chat(plate());
+    // The top side runs to the right; 5 mm in is 5 mm down on the screen.
+    call({ id: "hole", path: "panel", side: 0, offset: 5 });
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 25]);
+    assert.equal(space.history.document.objects.hole?.follows?.offset, 5);
+    // The right side runs down; inside is to the left, and outside where negative.
+    call({ id: "hole", path: "panel", side: 1, offset: -5 });
+    assert.deepEqual(centre(space.history.document, "hole"), [115, 50]);
+    // None, or 0, keeps the centre on the side.
+    call({ id: "hole", path: "panel", side: 1, offset: 0 });
+    assert.equal(
+      space.history.document.objects.hole?.follows?.offset,
+      undefined,
+    );
+    assert.deepEqual(centre(space.history.document, "hole"), [110, 50]);
+    // A side without length has no way across it; the centre stays on its point.
+    const flat = applyAll(plate(), [
+      {
+        type: "update-object",
+        id: "panel",
+        patch: { d: "M0 0 L0 0 L100 0 Z" },
+      },
+    ]).document;
+    assert.deepEqual(
+      followPoint(flat, { id: "panel", side: 0, at: 0.5, offset: 5 }),
+      [10, 20],
+    );
+  });
+
   it("names another path and one of its sides, at a share from 0 to 1", () => {
     const { call } = chat(plate());
     for (const wrong of [
@@ -134,6 +164,8 @@ describe("an object that follows a side of a path", () => {
       { id: "panel", side: 0, at: 2 },
       { id: "hole", side: 0, at: 0.5 },
       { id: "panel", side: -1, at: 0.5 },
+      { id: "panel", side: 0, at: 0.5, offset: 1001 },
+      { id: "panel", side: 0, at: 0.5, offset: "5" },
       null,
     ]) {
       assert.throws(

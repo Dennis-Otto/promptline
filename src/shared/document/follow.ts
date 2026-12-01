@@ -24,9 +24,13 @@ export function followPoint(document: Document, follow: Follow): Point | null {
   }
   const points = pointsOf(parts);
   const [a, b] = [points[follow.side] as Point, points[to] as Point];
+  // Across the side by its distance, to the right of the way from its start as the
+  // screen shows it, y down: inside a path drawn clockwise, as a rectangle is.
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const offset = follow.offset ?? 0;
   const [x, y] = [
-    a[0] + (b[0] - a[0]) * follow.at,
-    a[1] + (b[1] - a[1]) * follow.at,
+    a[0] + (b[0] - a[0]) * follow.at - ((b[1] - a[1]) / length) * offset,
+    a[1] + (b[1] - a[1]) * follow.at + ((b[0] - a[0]) / length) * offset,
   ];
   const [m0, m1, m2, m3, m4, m5] = path.transform;
   return [m0 * x + m2 * y + m4, m1 * x + m3 * y + m5];

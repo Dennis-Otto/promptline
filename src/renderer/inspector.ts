@@ -431,12 +431,16 @@ export function inspect(
         follow: {
           label:
             follows && followed
-              ? text("follow.label", {
+              ? text(follows.offset ? "follow.labelOffset" : "follow.label", {
                   side: follows.side + 1,
                   path: followed.name,
                   share: formatNumber(
                     locale,
                     String(Math.round(follows.at * 100)),
+                  ),
+                  offset: formatNumber(
+                    locale,
+                    String(Math.round((follows.offset ?? 0) * 100) / 100),
                   ),
                 })
               : null,

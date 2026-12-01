@@ -97,6 +97,16 @@ describe("following a side from the window", () => {
       inspectorHtml(held, "de"),
       /<span>Folgt Seite 2 von Panel bei 50 %<\/span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="Von der Seite lösen"/,
     );
+    // A distance from the side, in the words of the locale.
+    assert.deepEqual(
+      inspect(
+        plate({ id: "panel", side: 1, at: 0.5, offset: 2.5 }),
+        ["hole"],
+        bounds,
+        "de",
+      ).follow,
+      { label: "Folgt Seite 2 von Panel bei 50 %, 2,5 mm daneben" },
+    );
     // Several objects, or none, show neither.
     assert.equal(inspect(plate(), ["hole", "panel"], bounds).follow, undefined);
     assert.equal(
