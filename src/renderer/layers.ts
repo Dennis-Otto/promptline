@@ -87,7 +87,8 @@ function referButton(act: string, name: string, text: Text): string {
 
 function objectNode(object: DrawObject, state: TreeState, text: Text): string {
   return (
-    `<li class="node" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${state.selection.includes(object.id)}">` +
+    // An object that only helps to draw shows so, as the canvas draws it in purple.
+    `<li class="node${object.helper ? " helper" : ""}" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${state.selection.includes(object.id)}"${object.helper ? ` title="${escapeHtml(text("helper.toggle"))}"` : ""}>` +
     `<span class="icon" aria-hidden="true">${iconSvg(KIND_ICONS[object.kind])}</span>` +
     `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(object.name)}</span>` +
     // Into the chat, as an object that the next message points to.

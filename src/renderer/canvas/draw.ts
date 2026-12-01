@@ -30,6 +30,8 @@ export interface CanvasColors {
   /** The thin and the thick lines of the grid, as rgba() so that they fade. */
   readonly minor: readonly [number, number, number, number];
   readonly major: readonly [number, number, number, number];
+  /** The hairline of an object that only helps to draw. */
+  readonly helper: string;
 }
 
 export const LIGHT: CanvasColors = {
@@ -38,6 +40,7 @@ export const LIGHT: CanvasColors = {
   edge: "#b8bac2",
   minor: [40, 60, 110, 0.07],
   major: [40, 60, 110, 0.16],
+  helper: "#af52de",
 };
 /** In the dark, the white of the artboard is softened, so that it doesn't glow. */
 export const DARK: CanvasColors = {
@@ -46,6 +49,7 @@ export const DARK: CanvasColors = {
   edge: "#3a3a3c",
   minor: [40, 60, 110, 0.08],
   major: [40, 60, 110, 0.2],
+  helper: "#af52de",
 };
 
 /** The grid that the canvas draws on the artboard: its spacing, and how strong its thin lines are. */
@@ -314,13 +318,15 @@ export function drawDocument(
       if (!object) {
         continue;
       }
-      // The outline view: each shape as the hairline of its outline, a picture as its frame.
-      if (outline) {
-        const color =
-          object.style.stroke ??
-          object.style.gradient?.stops[0]?.color ??
-          object.style.fill ??
-          colors.edge;
+      // The outline view: each shape as the hairline of its outline, a picture as its
+      // frame; one that only helps to draw is such a hairline in every view, in purple.
+      if (outline || object.helper) {
+        const color = object.helper
+          ? colors.helper
+          : (object.style.stroke ??
+            object.style.gradient?.stops[0]?.color ??
+            object.style.fill ??
+            colors.edge);
         const line = paint(kit, color, "stroke", 0);
         const shown =
           object.kind === "image"

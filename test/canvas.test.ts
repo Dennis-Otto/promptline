@@ -389,6 +389,24 @@ describe("the tool Measure", () => {
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
 
+  it("draws an object that only helps as a purple hairline, a picture as its frame", () => {
+    const helped = applyAll(welcomeDocument(), [
+      { type: "update-object", id: "circle", patch: { helper: true } },
+    ]).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, helped, view);
+    const circle = fake.calls.filter((call) => call.includes("#af52de"));
+    assert.equal(circle.length, 1);
+    assert.match(circle[0] as string, /stroke:#af52de:0/);
+    // Not in its own colours any more.
+    assert.equal(
+      fake.calls.some(
+        (call) => call.startsWith("oval") && call.includes("fill:"),
+      ),
+      false,
+    );
+  });
+
   it("strokes a shape with tabs as its outline with the gaps, on any layer", () => {
     const tabbed = applyAll(welcomeDocument(), [
       {

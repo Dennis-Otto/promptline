@@ -11,6 +11,7 @@ import {
   type Id,
   type Process,
   processOf,
+  withoutHelpers,
 } from "./model.ts";
 import { tabbedPolylines } from "./tabs.ts";
 
@@ -60,7 +61,9 @@ export function processLengths(
 ): { process: LineProcess; length: number }[] {
   const chosen = ids ? new Set(ids) : null;
   const totals = new Map<LineProcess, number>();
-  for (const layer of document.layers.filter((each) => each.visible)) {
+  // Helpers aren't cut.
+  const cut = withoutHelpers(document);
+  for (const layer of cut.layers.filter((each) => each.visible)) {
     for (const id of layer.objects) {
       const process = processOf(document, id) as LineProcess;
       const length =

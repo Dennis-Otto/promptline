@@ -2420,3 +2420,19 @@ body.resizing-sidebar {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
+
+/* Whether the selected objects only help to draw, which no export takes. */
+#panel-inspector .helper-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* An object in the tree that only helps to draw, in the purple of its hairline. */
+#layers .node.helper > .name {
+  color: #af52de;
+  font-style: italic;
+}
