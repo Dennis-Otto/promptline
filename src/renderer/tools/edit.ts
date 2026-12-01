@@ -259,6 +259,59 @@ export function selectSame(
   return selectAll(document).filter((id) => key(id) === wanted);
 }
 
+/** The look and the process of an object, which Copy Style takes and Paste Style gives. */
+export interface CopiedStyle {
+  readonly style: DrawObject["style"];
+  readonly process: DrawObject["process"];
+}
+
+/** The style of the first of the selection, or null without one. */
+export function copiedStyle(
+  document: Document,
+  selection: readonly Id[],
+): CopiedStyle | null {
+  const first = stillThere(document, selection)[0];
+  const object = first === undefined ? undefined : document.objects[first];
+  return object ? { style: object.style, process: object.process } : null;
+}
+
+/**
+ * The step that gives the selection a copied style: the fill, the gradient, the stroke
+ * and its width, and the process; a picture takes the process alone. Null where
+ * nothing changes.
+ */
+export function pasteStyleEdit(
+  document: Document,
+  selection: readonly Id[],
+  copied: CopiedStyle,
+): Edit | null {
+  const operations: Operation[] = stillThere(document, selection).flatMap(
+    (id) => {
+      const object = document.objects[id] as DrawObject;
+      const patch = {
+        ...(object.kind === "image" ? {} : { style: copied.style }),
+        process: copied.process,
+      };
+      const same =
+        JSON.stringify([
+          object.kind === "image" ? null : object.style,
+          object.process,
+        ]) ===
+        JSON.stringify([
+          object.kind === "image" ? null : copied.style,
+          copied.process,
+        ]);
+      return same ? [] : [{ type: "update-object", id, patch } as Operation];
+    },
+  );
+  return operations.length === 0
+    ? null
+    : {
+        label: `Paste the style onto ${operations.length} object(s)`,
+        operations,
+      };
+}
+
 /** The selection as SVG, as other drawing programs paste it, in mm on its artboard. */
 export function clipboardSvg(
   document: Document,

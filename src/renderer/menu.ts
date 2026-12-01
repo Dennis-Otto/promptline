@@ -13,6 +13,8 @@ export const MENU_COMMANDS = [
   "copy",
   "paste",
   "paste-in-place",
+  "copy-style",
+  "paste-style",
   "duplicate",
   "delete",
   "select-all",
@@ -66,6 +68,8 @@ const SEPARATOR = { separator: true } as const;
 export interface MenuState {
   readonly selected: number;
   readonly canPaste: boolean;
+  /** Whether a style was copied, which Paste Style gives the selection. */
+  readonly canPasteStyle?: boolean;
   readonly gridShown: boolean;
   readonly snapping: boolean;
   /** Whether the selection has a group, which it can take apart. */
@@ -120,6 +124,12 @@ export function contextMenu(
         accelerator: "CmdOrCtrl+D",
       },
       { id: "delete", label: text("menu.delete"), accelerator: "Delete" },
+      { id: "copy-style", label: text("menu.copyStyle") },
+      {
+        id: "paste-style",
+        label: text("menu.pasteStyle"),
+        enabled: state.canPasteStyle ?? false,
+      },
       SEPARATOR,
       {
         id: "front",

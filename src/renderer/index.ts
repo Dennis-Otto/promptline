@@ -184,11 +184,14 @@ import {
 import {
   arrangeEdit,
   type Copied,
+  type CopiedStyle,
   clipboardSvg,
+  copiedStyle,
   copyOf,
   duplicateEdit,
   pastedEdit,
   pasteEdit,
+  pasteStyleEdit,
   selectAll,
   selectSame,
 } from "./tools/edit.ts";
@@ -381,6 +384,8 @@ locale = resolveLocale(settings.language, navigator.language);
 text = textOf(locale);
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
+/** The style that Copy Style took, which Paste Style gives the selection. */
+let styleCopied: CopiedStyle | null = null;
 let gridShown = true;
 /** Whether the canvas shows only the outlines, as hairlines. */
 let outlineView = false;
@@ -1865,6 +1870,14 @@ async function run(command: MenuCommand) {
       );
       repaint();
       return;
+    case "copy-style":
+      styleCopied = copiedStyle(current, selection);
+      return;
+    case "paste-style":
+      if (styleCopied) {
+        await commit(pasteStyleEdit(current, selection, styleCopied));
+      }
+      return;
     case "front":
     case "forward":
     case "backward":
@@ -2003,6 +2016,7 @@ canvas.addEventListener("contextmenu", (event) => {
       {
         selected: selection.length,
         canPaste: copied.length > 0,
+        canPasteStyle: styleCopied !== null,
         gridShown,
         snapping,
         guides: (shown.guides ?? []).length > 0,
