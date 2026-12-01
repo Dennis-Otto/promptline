@@ -23,6 +23,7 @@ import {
   createDocument,
   type Document,
   newId,
+  withOnly,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { documentSvg } from "../shared/document/svg.ts";
@@ -285,24 +286,26 @@ export class Project {
    * Exports the document as SVG for xTool Studio, where the user chooses; says which
    * objects the file lacks. The project keeps its file and its changes.
    */
-  async export(): Promise<boolean> {
+  async export(only?: readonly string[]): Promise<boolean> {
     const chosen = await this.#dialogs.exportTo(`${this.name}.svg`);
     if (!chosen) {
       return false;
     }
+    // The objects named alone, such as the selection, or the whole document.
+    const document = only
+      ? withOnly(this.#history.document, only)
+      : this.#history.document;
     // A picture, drawn by the window, where the name says PNG.
     if (/\.png$/i.test(chosen)) {
-      return this.#exportPicture(chosen);
+      return this.#exportPicture(chosen, document);
     }
     // DXF where its name says so, SVG otherwise.
     const dxf = /\.dxf$/i.test(chosen);
     const file = dxf || /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
     const made = dxf
-      ? (({ dxf: data, skipped }) => ({ data, skipped }))(
-          documentDxf(this.#history.document),
-        )
+      ? (({ dxf: data, skipped }) => ({ data, skipped }))(documentDxf(document))
       : (({ svg: data, skipped }) => ({ data, skipped }))(
-          documentSvg(this.#history.document),
+          documentSvg(document),
         );
     const skipped = made.skipped;
     try {
@@ -329,8 +332,8 @@ export class Project {
   }
 
   /** Exports the artboard as PNG at the density of raster engraving, as the window draws it. */
-  async #exportPicture(file: string): Promise<boolean> {
-    const picture = await this.#picture(this.#history.document, PICTURE_DPI);
+  async #exportPicture(file: string, document: Document): Promise<boolean> {
+    const picture = await this.#picture(document, PICTURE_DPI);
     try {
       if (!(picture instanceof Uint8Array)) {
         throw new Error(picture.unavailable);

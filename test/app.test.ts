@@ -725,6 +725,16 @@ describe("the project of the app", () => {
       ...([{}, { label: "Hide", operations: hide }] as never[]),
     );
     assert.equal(await call("title"), "Untitled — Edited");
+    // The selection alone is exported where the page names ids, and nothing else.
+    const exportSelection = fake.handlers.get("export-selection");
+    for (const wrong of [undefined, [], [3], "star"]) {
+      assert.equal(await exportSelection?.(...([{}, wrong] as never[])), false);
+    }
+    assert.equal(
+      await exportSelection?.(...([{}, ["star"]] as never[])),
+      false,
+      "cancelled in the fake dialog",
+    );
     // Save As, cancelled in the fake dialog, leaves the project as it was.
     assert.equal(await call("save-as"), "Untitled — Edited");
     // New, with the answer Don't Save, starts an empty document.

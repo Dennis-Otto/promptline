@@ -16,6 +16,7 @@ export const MENU_COMMANDS = [
   "copy-style",
   "paste-style",
   "duplicate",
+  "export-selection",
   "delete",
   "select-all",
   "select-same-color",
@@ -127,6 +128,7 @@ export function contextMenu(
         accelerator: "CmdOrCtrl+D",
       },
       { id: "delete", label: text("menu.delete"), accelerator: "Delete" },
+      { id: "export-selection", label: text("menu.exportSelection") },
       { id: "copy-style", label: text("menu.copyStyle") },
       {
         id: "paste-style",

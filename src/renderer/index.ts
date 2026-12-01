@@ -1946,6 +1946,9 @@ async function run(command: MenuCommand) {
       selection = selectAll(current);
       repaint();
       return;
+    case "export-selection":
+      await window.app.exportSelection(stillThere(current, selection));
+      return;
     case "select-same-color":
     case "select-same-process":
       selection = selectSame(

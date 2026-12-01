@@ -482,3 +482,18 @@ export function stacked(document: Document, ids: readonly Id[]): Id[] {
     layer.objects.filter((id) => ids.includes(id)),
   );
 }
+
+/** The document with the objects named alone, in their layers, for an export of the selection. */
+export function withOnly(document: Document, ids: readonly Id[]): Document {
+  const kept = new Set(ids);
+  return {
+    ...document,
+    layers: document.layers.map((layer) => ({
+      ...layer,
+      objects: layer.objects.filter((id) => kept.has(id)),
+    })),
+    objects: Object.fromEntries(
+      Object.entries(document.objects).filter(([id]) => kept.has(id)),
+    ),
+  };
+}

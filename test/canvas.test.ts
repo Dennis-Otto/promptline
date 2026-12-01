@@ -928,6 +928,7 @@ describe("mount", () => {
     edit: async () => null,
     undo: async () => null,
     redo: async () => null,
+    exportSelection: async () => false,
     history: async () => ({ done: [], undone: [] }),
     goToStep: async () => ({ done: [], undone: [] }),
     project: async () => "Untitled",

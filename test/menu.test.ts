@@ -24,6 +24,7 @@ describe("the context menu", () => {
       "Paste in Place",
       "Duplicate",
       "Delete",
+      "Export Selection…",
       "Copy Style",
       "Paste Style",
       "—",

@@ -56,6 +56,8 @@ export interface AppApi {
   goToStep(position: number): Promise<HistoryList>;
   /** Runs a command of the menu File, if any, and gives the title of the project. */
   project(command?: FileCommand): Promise<string>;
+  /** Exports the objects named alone, as SVG, DXF or PNG; false where nothing was written. */
+  exportSelection(ids: readonly string[]): Promise<boolean>;
   /** Calls the listener with the title of the project after each change. */
   onProjectChanged(listener: (title: string) => void): void;
   /** Opens the menu File at the point of the window. */
