@@ -162,6 +162,42 @@ async function steps(page, app) {
   await page.fill('.composer textarea[name="prompt"]', "");
   await page.evaluate(() => document.activeElement?.blur());
 
+  // A message to an agent that doesn't start fails, and Send again sends it once more,
+  // each time as a message of its own with one button to send it again; a command
+  // that no system has keeps Claude Code out of the test.
+  await page.evaluate(() =>
+    window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+  );
+  await page.fill('.composer textarea[name="prompt"]', "Hello");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForSelector("#messages .retry-row .retry", {
+    timeout: 20_000,
+  });
+  await page.click("#messages .retry-row .retry");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#messages .message.user").length === 2 &&
+      document.querySelectorAll("#messages .retry-row").length === 1 &&
+      !document.body.classList.contains("thinking"),
+    null,
+    { timeout: 20_000 },
+  );
+  // A reply of the agent has a button that copies it as it was written.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+      type: "text",
+      text: "A **box** of 3 mm",
+    }),
+  );
+  await page.hover("#messages .message.agent:last-child");
+  await page.click("#messages .message.agent:last-child .copy");
+  await page.waitForSelector(
+    '#messages .message.agent:last-child .copy[data-copied="true"]',
+    { timeout: 5_000 },
+  );
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+  expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
+
   // A key chooses its tool, and a tab its panel.
   await page.keyboard.press("r");
   const pressed = await page.getAttribute(
@@ -413,6 +449,51 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+
+  // The inspector of a path lists its constraints, each with a button that takes it
+  // off as a step.
+  await page.evaluate(() =>
+    window.app.edit("Keep two sides", [
+      {
+        type: "update-object",
+        id: "star",
+        patch: {
+          constraints: [
+            { kind: "horizontal", from: 0 },
+            { kind: "vertical", from: 2 },
+          ],
+        },
+      },
+    ]),
+  );
+  await page.click('#layers .node[data-object="star"]');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".constraint-list .constraint-row").length ===
+      2,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click(".constraint-list .remove-constraint");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".constraint-list .constraint-row").length ===
+      1,
+    null,
+    { timeout: 5_000 },
+  );
+  const listFreed = await page.evaluate(() => window.app.undo());
+  expect(
+    listFreed === "Free a side of horizontal",
+    `The list of the constraints took one off as "${listFreed}".`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(".constraint-list", {
+    state: "detached",
+    timeout: 5_000,
+  });
+  await page.click('[data-panel="layers"]');
 
   // Shift+2 zooms to the selection, here the star alone, and Shift+1 back to the
   // artboard, as the steps below expect it.

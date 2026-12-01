@@ -18,6 +18,7 @@ import {
   Link2,
   Unlink2,
   Variable as VariableIcon,
+  X,
 } from "lucide";
 import {
   ALIGNMENTS,
@@ -30,6 +31,7 @@ import {
   boxRebuild,
   selectedBox,
 } from "../shared/document/box.ts";
+import type { SideConstraint } from "../shared/document/constraints.ts";
 import { RASTER_MODES } from "../shared/document/dither.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
@@ -67,6 +69,7 @@ import {
 import {
   formatNumber,
   type Locale,
+  type MessageKey,
   type Text,
   textOf,
 } from "../shared/i18n.ts";
@@ -181,6 +184,29 @@ export interface Inspection {
     readonly label: string;
     readonly value: string;
   }[];
+  /** The constraints of one path, each as the list says it, with what removes it. */
+  readonly constraints?: readonly {
+    readonly from: number;
+    readonly kind: string;
+    readonly label: string;
+  }[];
+}
+
+/** A constraint of a path as the list of the inspector says it, its sides and points counted from 1. */
+export function constraintLabel(
+  constraint: SideConstraint,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const number = (value: number) =>
+    formatNumber(locale, String(Math.round(value * 100) / 100));
+  return text(`constraints.item.${constraint.kind}` as MessageKey, {
+    side: constraint.from + 1,
+    point: constraint.from + 1,
+    other: (constraint.other ?? 0) + 1,
+    length: number(constraint.length ?? 0),
+    angle: number(Math.abs(constraint.angle ?? 0)),
+  });
 }
 
 /** The numbers of a repeat as its fields show them, before they are read. */
@@ -392,10 +418,24 @@ export function inspect(
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
         };
+  // The constraints of one path, each to remove from the list.
+  const only = ids.length === 1 ? document.objects[ids[0] as Id] : undefined;
+  const kept = only?.kind === "path" ? (only.constraints ?? []) : [];
+  const listed =
+    kept.length > 0
+      ? {
+          ...aligned,
+          constraints: kept.map((each) => ({
+            from: each.from,
+            kind: each.kind,
+            label: constraintLabel(each, locale),
+          })),
+        }
+      : aligned;
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
   if (!formulas) {
-    return aligned;
+    return listed;
   }
   return {
     ...aligned,
@@ -790,8 +830,22 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${hint}${parameters}`
+    `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${constraintList(inspection, text)}${hint}${parameters}`
   );
+}
+
+/** The list of the constraints of a path, each with the button that takes it off. */
+function constraintList(inspection: Inspection, text: Text): string {
+  if (!inspection.constraints) {
+    return "";
+  }
+  const rows = inspection.constraints
+    .map(
+      ({ from, kind, label }) =>
+        `<li class="constraint-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="unconstrain:${from}:${escapeHtml(kind)}" aria-label="${escapeHtml(text("constraints.remove", { what: label }))}" title="${escapeHtml(text("constraints.remove", { what: label }))}">${iconSvg(X)}</button></li>`,
+    )
+    .join("");
+  return `<div class="constraint-list"><span class="title">${escapeHtml(text("constraints.list"))}</span><ul class="constraint-rows">${rows}</ul></div>`;
 }
 
 /** The icons of Lucide for aligning and distributing. */

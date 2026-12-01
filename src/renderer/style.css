@@ -2219,3 +2219,36 @@ body.resizing-sidebar {
   font: inherit;
   font-size: 12px;
 }
+
+/* The constraints of a path, a row each with the button that takes it off. */
+.constraint-rows {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.constraint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+
+.constraint-list .remove-constraint {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.constraint-list .remove-constraint .lucide {
+  width: 13px;
+  height: 13px;
+}
