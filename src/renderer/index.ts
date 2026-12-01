@@ -14,6 +14,7 @@ import {
   Layers,
   Link,
   Magnet,
+  Menu,
   MessageSquare,
   MousePointer2,
   PanelRight,
@@ -226,6 +227,7 @@ import {
   pickMark,
 } from "./marks.ts";
 import {
+  addMenu,
   commandForKey,
   contextMenu,
   layerMenu,
@@ -364,6 +366,7 @@ createIcons({
     ArrowUp,
     Circle,
     FolderOpen,
+    Menu,
     Grid3x3,
     SquareDashed,
     Settings: SettingsIcon,
@@ -1074,6 +1077,12 @@ function zoomToSelection() {
   repaint(fitBox(box, canvas.width, canvas.height, insets()));
 }
 
+// The "+" of the tools: the shapes that are made, a QR code and a picture, as a menu.
+document.querySelector("#tools")?.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-command="add"]')) {
+    void window.app.contextMenu(addMenu(locale));
+  }
+});
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
@@ -2734,6 +2743,12 @@ async function run(command: MenuCommand) {
     case "qr-code":
       openQrSheet();
       return;
+    case "import":
+      void window.app.project("import");
+      return;
+    case "shortcuts":
+      openShortcuts();
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -3701,6 +3716,13 @@ inspector.addEventListener("click", (event) => {
       field,
       field === "stop" ? (pick.dataset.color ?? "") : (input?.value ?? ""),
       locale,
+      field === "fill"
+        ? ((
+            inspector.querySelector<HTMLElement>(
+              '.gradient-kind [aria-pressed="true"]',
+            )?.dataset.act ?? "gradient:none"
+          ).slice("gradient:".length) as "none" | "linear" | "radial")
+        : null,
     ),
   );
   const picker = inspector.querySelector<HTMLElement>(".color-picker");

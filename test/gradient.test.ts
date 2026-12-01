@@ -253,10 +253,8 @@ describe("the editor of a gradient", () => {
   });
 
   it("shows the kind, and with a gradient its bar, its markers, its angle and its tools", () => {
-    const none = gradientEditorHtml(null, null, "de");
-    assert.match(none, /Farbverlauf/);
-    assert.match(none, /data-act="gradient:none" aria-pressed="true">Keiner/);
-    assert.ok(!none.includes("gradient-bar"));
+    // Without a gradient, nothing: the picker of the fill begins one.
+    assert.equal(gradientEditorHtml(null, null, "de"), "");
     const html = gradientEditorHtml(withStopAt(black, 0.5).gradient, 1, "de");
     assert.match(
       html,

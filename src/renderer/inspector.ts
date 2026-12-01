@@ -1367,6 +1367,7 @@ export function colorPickerHtml(
   field: "fill" | "stroke" | "stop",
   current: string,
   locale: Locale = "en",
+  gradient: "none" | "linear" | "radial" | null = null,
 ): string {
   const chosen = current.toLowerCase();
   const text = textOf(locale);
@@ -1384,6 +1385,17 @@ export function colorPickerHtml(
   };
   return (
     `<div class="color-picker" role="dialog" aria-label="${escapeHtml(text("inspector.picker", { field: name }))}" data-for="${field}">` +
+    // The fill is a colour or a gradient, which the picker begins.
+    (gradient === null
+      ? ""
+      : `<div class="fill-kind" role="group" aria-label="${escapeHtml(text("gradient.title"))}">${(
+          ["none", "linear", "radial"] as const
+        )
+          .map(
+            (kind) =>
+              `<button type="button" data-act="gradient:${kind}" aria-pressed="${kind === gradient}">${escapeHtml(text(kind === "none" ? "gradient.solid" : `gradient.${kind}`))}</button>`,
+          )
+          .join("")}</div>`) +
     `<div class="palette">${cell(null, escapeHtml(text("inspector.none")))}${PALETTE.map((color) => cell(color, color)).join("")}</div>` +
     `<label class="more">${escapeHtml(text("inspector.more"))}<input type="color" value="${/^#[0-9a-f]{6}$/.test(chosen) ? chosen : "#000000"}"></label>` +
     "</div>"

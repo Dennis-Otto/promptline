@@ -2673,3 +2673,33 @@ body.resizing-sidebar {
 #panel-inspector .group > .group-body > .fields {
   margin-top: 8px;
 }
+
+/* The line between the tools and the "+" that adds a shape, a QR code or a picture. */
+#tools .tools-separator {
+  height: 0.5px;
+  margin: 4px 6px;
+  border: 0;
+  background: var(--separator);
+}
+
+/* The picker of the fill begins with its kind: a colour, or a gradient. */
+#panel-inspector .fill-kind {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#panel-inspector .color-picker .fill-kind button {
+  height: 22px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+#panel-inspector .color-picker .fill-kind button[aria-pressed="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}

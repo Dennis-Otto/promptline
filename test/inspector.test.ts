@@ -144,7 +144,13 @@ describe("the inspector", () => {
 
 describe("the picker of colours", () => {
   it("offers none, the palette and the picker of the system, with the current colour marked", () => {
+    // The picker of the fill begins with its kind, a colour or a gradient.
+    assert.match(
+      colorPickerHtml("fill", "", "de", "linear"),
+      /<div class="fill-kind" role="group" aria-label="Farbverlauf"><button type="button" data-act="gradient:none" aria-pressed="false">Farbe<\/button><button type="button" data-act="gradient:linear" aria-pressed="true">Linear<\/button>/,
+    );
     const html = colorPickerHtml("fill", "#E03131");
+    assert.ok(!html.includes("fill-kind"));
     assert.match(html, /data-for="fill"/);
     assert.match(html, /aria-label="The fill"/);
     assert.equal(html.match(/data-choose=/g)?.length, PALETTE.length + 1);
