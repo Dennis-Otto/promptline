@@ -386,6 +386,8 @@ body.sidebar-hidden #sidebar {
 
 .composer {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 6px;
   border-radius: 12px;
@@ -1792,8 +1794,10 @@ body.resizing-sidebar {
   user-select: none;
 }
 
-/* The lock of an object: shown when it is locked, and on hover to lock it. */
-#layers .node .lock {
+/* The lock of an object: shown when it is locked, and on hover to lock it; beside it,
+   the button that points to the object in the chat, on hover too. */
+#layers .node .lock,
+#layers .node .refer {
   display: grid;
   place-items: center;
   width: 18px;
@@ -1805,8 +1809,15 @@ body.resizing-sidebar {
 }
 
 #layers .node:hover .lock,
+#layers .node:hover .refer,
+#layers .node .lock:focus-visible,
+#layers .node .refer:focus-visible,
 #layers .node .lock[aria-pressed="true"] {
   visibility: visible;
+}
+
+#layers .node .refer:hover {
+  color: var(--accent);
 }
 
 /* The font of a text: its button, and the list of the fonts with a preview of the text. */
@@ -2027,4 +2038,77 @@ body.resizing-sidebar {
   background: var(--fill);
   font: inherit;
   white-space: nowrap;
+}
+
+/* The files of the chat: those that wait for a message, and those that went with one. */
+.composer .attach {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.composer .attach:hover {
+  background: var(--fill-hover);
+}
+
+/* The files that wait for the next message, above the field, a chip each. */
+.pending-files {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-files:empty {
+  display: none;
+}
+
+.pending-file,
+.sent-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 12px;
+}
+
+.pending-file {
+  padding: 2px 2px 2px 8px;
+  border-radius: 8px;
+  background: var(--fill-hover);
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lucide.file-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.composer .remove-file {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.sent-files {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  opacity: 0.85;
+}
+
+/* A file dragged over the chat. */
+#panel-chat.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
 }

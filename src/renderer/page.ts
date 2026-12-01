@@ -4,10 +4,12 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
+import { Paperclip, X } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
+import type { Attachment } from "../shared/attachments.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import type { Document } from "../shared/document/model.ts";
+import type { Document, DrawObject } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type {
   AskedGeometry,
@@ -24,7 +26,7 @@ import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import { escapeHtml } from "./html.ts";
-import { layerRows } from "./layers.ts";
+import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 
 /** What the main process tells the page about the system. */
@@ -40,8 +42,8 @@ export interface AppApi {
   appearance(): Promise<Appearance>;
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
-  /** Sends a message to the agent of the chat. */
-  chat(prompt: string): Promise<void>;
+  /** Sends a message to the agent of the chat, with the files that go with it. */
+  chat(prompt: string, files?: readonly Attachment[]): Promise<void>;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
@@ -137,9 +139,47 @@ function toolLabel(name: string, text: Text): string {
   return key in MESSAGES.en ? text(key) : name;
 }
 
-/** A message of the user in the chat. */
-export function userMessageHtml(prompt: string): string {
-  return `<li class="message user">${escapeHtml(prompt)}</li>`;
+/** A file or an object of the document that goes with a message: an object shows the icon of its kind. */
+export interface ChatChip {
+  readonly name: string;
+  readonly kind?: DrawObject["kind"] | undefined;
+}
+
+/** The icon before the name of a chip: the paperclip of a file, or the kind of an object. */
+function chipIcon(chip: ChatChip): string {
+  return (chip.kind ? kindIcon(chip.kind) : iconSvg(Paperclip)).replace(
+    'class="lucide"',
+    'class="lucide file-icon"',
+  );
+}
+
+/** The class of a chip: an object of the document apart from a file. */
+function chipClass(base: string, chip: ChatChip): string {
+  return chip.kind ? `${base} object` : base;
+}
+
+/** A message of the user in the chat, with the files and the objects that went with it. */
+export function userMessageHtml(
+  prompt: string,
+  chips: readonly ChatChip[] = [],
+): string {
+  const list = chips.length
+    ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
+    : "";
+  return `<li class="message user">${escapeHtml(prompt)}${list}</li>`;
+}
+
+/** The files and the objects waiting to go with the next message, each with a button that takes it off. */
+export function pendingFilesHtml(
+  chips: readonly ChatChip[],
+  text: Text = ENGLISH,
+): string {
+  return chips
+    .map(
+      (chip, at) =>
+        `<li class="${chipClass("pending-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span><button type="button" class="remove-file" data-remove="${at}" aria-label="${escapeHtml(text("chat.removeFile", { name: chip.name }))}">${iconSvg(X).replace('class="lucide"', 'class="lucide file-icon"')}</button></li>`,
+    )
+    .join("");
 }
 
 /** Bold and code within a line that escapeHtml already escaped. */

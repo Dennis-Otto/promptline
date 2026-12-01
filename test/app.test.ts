@@ -480,7 +480,12 @@ describe("the chat of the app", () => {
     const runs: { args: readonly string[]; prompt: string }[] = [];
     const configs: string[] = [];
     const commands: string[] = [];
+    const saved: string[][] = [];
     const agents: AgentHost = {
+      attachments: (files) => {
+        saved.push(files.map((file) => file.name));
+        return files.map((file) => `/agent/attachments/1/${file.name}`);
+      },
       configFile: (content) => {
         configs.push(content);
         return "mcp.json";
@@ -499,7 +504,7 @@ describe("the chat of the app", () => {
         } as unknown as AgentProcess;
       },
     };
-    return { agents, runs, configs, commands };
+    return { agents, runs, configs, commands, saved };
   }
 
   it("runs Claude Code with a token of its own, shows each event, and goes on with its session", async () => {
@@ -525,6 +530,48 @@ describe("the chat of the app", () => {
     ]);
     await chat?.(...([event, "And a blue one"] as never[]));
     assert.deepEqual(runs[1]?.args.slice(-2), ["--resume", "session-1"]);
+  });
+
+  it("saves the files that go with a message, gives their paths with it, and lets the agent read them", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs, saved } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const sketch = { name: "sketch.png", data: new Uint8Array([1, 2]) };
+    await chat?.(...([event, " A box like this ", [sketch]] as never[]));
+    assert.deepEqual(saved, [["sketch.png"]]);
+    assert.equal(
+      runs[0]?.prompt,
+      "A box like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png",
+    );
+    assert.ok(runs[0]?.args.includes("mcp__promptline,Read"));
+    // Files alone make a message too; a file that can't go says why, and nothing runs.
+    await chat?.(...([event, "", [sketch]] as never[]));
+    assert.equal(runs.length, 2);
+    assert.ok(runs[1]?.prompt.startsWith("The user attached"));
+    await chat?.(
+      ...([
+        event,
+        "Look",
+        [{ name: "x.exe", data: new Uint8Array() }],
+      ] as never[]),
+    );
+    assert.equal(runs.length, 2);
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      {
+        type: "error",
+        message:
+          "x.exe can't go with a message: only pictures, PDFs and text, such as PNG, JPEG, PDF, SVG, DXF or TXT.",
+      },
+    ]);
+    // Without files, the agent keeps to the tools of Promptline.
+    await chat?.(...([event, "Plain"] as never[]));
+    assert.ok(runs[2]?.args.includes("mcp__promptline"));
+    assert.ok(!runs[2]?.args.includes("mcp__promptline,Read"));
   });
 
   it("ignores an empty message, and a chat without agents", async () => {
@@ -1078,6 +1125,7 @@ describe("the settings of the app", () => {
     const { agents, commands } = (() => {
       const commands: string[] = [];
       const host: AgentHost = {
+        attachments: () => [],
         configFile: () => "mcp.json",
         spawn: (_args, command) => {
           commands.push(command);
@@ -1259,6 +1307,7 @@ describe("the chat without its server", () => {
   it("says why when the MCP server didn't start, and the app runs on", async () => {
     const fake = fakeElectron(false);
     const agents: AgentHost = {
+      attachments: () => [],
       configFile: () => "mcp.json",
       spawn: () => {
         throw new Error("no agent may start without the server");

@@ -93,8 +93,12 @@
         <ol id="messages" class="messages" aria-live="polite"></ol>
         <!-- While the agent works: three dots that pulse, below the last message. -->
         <p class="working" role="status"><span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span><span data-i18n="chat.thinking">Claude Code is working…</span></p>
+        <!-- Files go with a message by the paperclip, by a drop on the chat, or pasted. -->
         <form class="composer" aria-label="Message" data-i18n-label="chat.message">
+          <ul class="pending-files" aria-label="Attach files" data-i18n-label="chat.attach"></ul>
+          <button type="button" class="attach" title="Attach files" aria-label="Attach files" data-i18n-title="chat.attach" data-i18n-label="chat.attach"><i data-lucide="paperclip"></i></button>
           <input type="text" name="prompt" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" data-i18n-placeholder="chat.placeholder" data-i18n-label="chat.message" autocomplete="off">
+          <input type="file" name="files" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.svg,.json,.dxf">
           <button type="submit" aria-label="Send" data-i18n-label="chat.send"><i data-lucide="arrow-up"></i></button>
         </form>
       </section>

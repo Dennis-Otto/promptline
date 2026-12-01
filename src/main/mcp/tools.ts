@@ -20,6 +20,7 @@ import {
   constrainEdit,
   relates,
   type Solver,
+  unconstrainEdit,
 } from "../../shared/document/constraints.ts";
 import { RASTER_MODES } from "../../shared/document/dither.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
@@ -1122,6 +1123,36 @@ export const TOOLS: readonly Tool[] = [
         made.operations[0] as unknown as { patch: { constraints: unknown[] } }
       ).patch.constraints;
       return { id: path, constraints: set.length };
+    },
+  }),
+  tool({
+    name: "unconstrain_side",
+    title: "Free a side of a path",
+    description:
+      "Takes the constraints of a kind, or all of them, off the side of a path that starts at its point `from`; the points stay where they are and move freely from then on. Returns how many constraints the path keeps.",
+    input: {
+      id: z.string().describe("The id or the name of a path"),
+      from: z.number().int().nonnegative(),
+      kind: z.enum(CONSTRAINT_KINDS).optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, from, kind }) => {
+      const document = workspace.history.document;
+      const path = objectId(document, id);
+      const made = unconstrainEdit(document, path, from, kind);
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return {
+        id: path,
+        constraints:
+          (
+            made.operations[0] as unknown as {
+              patch: { constraints?: unknown[] };
+            }
+          ).patch.constraints?.length ?? 0,
+      };
     },
   }),
   tool({

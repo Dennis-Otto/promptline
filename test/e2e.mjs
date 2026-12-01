@@ -123,6 +123,30 @@ async function steps(page, app) {
   );
   expect(placeholders === 0, `${placeholders} icons were not drawn.`);
 
+  // A file chosen for the chat waits as a chip above the field, which its button takes
+  // off again.
+  await page.setInputFiles('.composer input[name="files"]', {
+    name: "sketch.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("png"),
+  });
+  await page.waitForSelector(".pending-files .pending-file", {
+    timeout: 5_000,
+  });
+  await page.click(".pending-files .remove-file");
+  await page.waitForSelector(".pending-files .pending-file", {
+    state: "detached",
+    timeout: 5_000,
+  });
+  // The field keeps the focus for the message; the keys of the tools need it gone.
+  expect(
+    await page.evaluate(
+      () => document.activeElement?.getAttribute("name") === "prompt",
+    ),
+    "Taking a file off didn't give the field of the message the focus.",
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+
   // A key chooses its tool, and a tab its panel.
   await page.keyboard.press("r");
   const pressed = await page.getAttribute(
@@ -215,6 +239,25 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The button of an object in its row of the tree puts it into the chat, as a chip
+  // like that of a file, with the icon of its kind; its own button takes it off.
+  await page.hover('#layers .node[data-object="frame"]');
+  await page.click(
+    '#layers .node[data-object="frame"] [data-act="refer-object"]',
+  );
+  await page.waitForSelector(
+    "#panel-chat:not([hidden]) .pending-file.object .file-name",
+    { timeout: 5_000 },
+  );
+  const referred = await page.textContent(".pending-file.object .file-name");
+  expect(referred === "Frame", `The chip of the object says "${referred}".`);
+  await page.click(".pending-file.object .remove-file");
+  await page.waitForSelector(".pending-file", {
+    state: "detached",
+    timeout: 5_000,
+  });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.click('[data-panel="layers"]');
   // The lock of an object in its row of the tree: Select All leaves it out then, and
   // undo takes the lock back.
   await page.hover('#layers .node[data-object="frame"]');
@@ -265,7 +308,9 @@ async function steps(page, app) {
   const [px, py] = await firstPoint();
   await page.mouse.move(px, py);
   await page.mouse.down();
-  await page.mouse.move(px + 15, py + 10, { steps: 4 });
+  // Far enough that snapping to the grid, at the zoom of any size of the window,
+  // never takes the point back to where it was.
+  await page.mouse.move(px + 45, py + 30, { steps: 6 });
   await page.mouse.up();
   const moved = await page.evaluate(() => window.app.undo());
   expect(moved === "Move a point", `The drag of a point made "${moved}".`);
@@ -310,11 +355,22 @@ async function steps(page, app) {
     timeout: 10_000,
   });
   // The side from the selected point keeps a constraint, which the solver of the page,
-  // planegcs as WebAssembly, solves at once; undo takes it back.
+  // planegcs as WebAssembly, solves at once; the button again frees the side, and undo
+  // takes both back.
   await page.click('[data-act="constrain:horizontal"]');
   await page.waitForSelector(
     '[data-act="constrain:horizontal"][aria-pressed="true"]',
     { timeout: 10_000 },
+  );
+  await page.click('[data-act="constrain:horizontal"]');
+  await page.waitForSelector(
+    '[data-act="constrain:horizontal"][aria-pressed="false"]',
+    { timeout: 10_000 },
+  );
+  const freed = await page.evaluate(() => window.app.undo());
+  expect(
+    freed === "Free a side of horizontal",
+    `Freeing a side made "${freed}".`,
   );
   const kept = await page.evaluate(() => window.app.undo());
   expect(

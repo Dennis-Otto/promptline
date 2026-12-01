@@ -1,7 +1,7 @@
 // The entry of the main process, which only Electron runs: the E2E test covers it,
 // the unit tests cover startApp with fakes of Electron.
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -20,6 +20,7 @@ import {
   systemPreferences,
 } from "electron";
 import updater from "electron-updater";
+import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { startApp } from "./app.ts";
 
@@ -66,6 +67,26 @@ function configFile(content: string): string {
   writeFileSync(file, content, { mode: 0o600 });
   return file;
 }
+/**
+ * The files of the messages of the chat, in the folder of the agents, where Claude
+ * Code reads them: a folder of each message, emptied as the app starts, as a new
+ * chat starts with it.
+ */
+const attachmentFolder = path.join(agentFolder(), "attachments");
+rmSync(attachmentFolder, { recursive: true, force: true });
+let messages = 0;
+function attachments(files: readonly Attachment[]): string[] {
+  messages += 1;
+  const folder = path.join(attachmentFolder, String(messages));
+  mkdirSync(folder, { recursive: true });
+  const taken = new Set<string>();
+  return files.map((file) => {
+    const saved = path.join(folder, safeName(file.name, taken));
+    writeFileSync(saved, file.data, { mode: 0o600 });
+    return saved;
+  });
+}
+
 startApp(
   {
     app,
@@ -95,5 +116,5 @@ startApp(
   undefined,
   undefined,
   undefined,
-  { spawn: spawnClaude, configFile },
+  { spawn: spawnClaude, configFile, attachments },
 );

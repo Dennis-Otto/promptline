@@ -1,0 +1,142 @@
+/**
+ * Files that go with a message of the chat, for reference: pictures, PDFs and text,
+ * such as a sketch, a drawing with its sizes or a list of parts. The page sends their
+ * bytes; the main process checks them, saves each in a folder of the message inside
+ * the folder of the agents, and gives their paths with the prompt, so that Claude Code
+ * reads them with its Read tool, which takes pictures and PDFs as they are. Plain
+ * functions, so that the page and the main process check alike.
+ */
+import type { DrawObject } from "./document/model.ts";
+import type { Text } from "./i18n.ts";
+
+/** The endings of the files that go with a message: what the Read tool of Claude Code reads. */
+export const ATTACHMENT_TYPES = [
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "pdf",
+  "txt",
+  "md",
+  "csv",
+  "svg",
+  "json",
+  "dxf",
+] as const;
+
+/** The most files that go with one message. */
+export const MAX_ATTACHMENTS = 10;
+
+/** The most bytes of one file: 20 MB. */
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+/** A file that goes with a message: its name and its bytes. */
+export interface Attachment {
+  readonly name: string;
+  readonly data: Uint8Array;
+}
+
+/** The ending of a name, in small letters, without its dot; "" for none. */
+function ending(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+/** Whether a file of a name goes with a message, by its ending. */
+export function attachable(name: string): boolean {
+  return (ATTACHMENT_TYPES as readonly string[]).includes(ending(name));
+}
+
+/**
+ * The files that the page sent with a message, or why they can't go with it: too
+ * many, one that is no file, of a kind that the agent can't read, or too large.
+ * Nothing sent is no files.
+ */
+export function attachmentsOf(raw: unknown, text: Text): Attachment[] | string {
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+  if (!Array.isArray(raw) || raw.length > MAX_ATTACHMENTS) {
+    return text("chat.tooManyFiles", { count: MAX_ATTACHMENTS });
+  }
+  for (const each of raw as unknown[]) {
+    const file = (each ?? {}) as Record<string, unknown>;
+    if (typeof file.name !== "string" || !(file.data instanceof Uint8Array)) {
+      return text("chat.noFile");
+    }
+    if (!attachable(file.name)) {
+      return text("chat.fileKind", { name: file.name });
+    }
+    if (file.data.length > MAX_ATTACHMENT_BYTES) {
+      return text("chat.fileTooLarge", { name: file.name, size: 20 });
+    }
+  }
+  return raw as Attachment[];
+}
+
+/**
+ * A name that is safe for a file of its own: its last part only, any character but a
+ * letter, a digit, a space, a dot, a dash or an underscore as an underscore, no dot or
+ * space at its start, at most 100 characters with its ending, and apart from the names
+ * already taken, which it joins, by a number before its ending.
+ */
+export function safeName(name: string, taken: Set<string>): string {
+  const last = name.split(/[\\/]/).pop() as string;
+  const cleaned = last
+    .replace(/[^\p{L}\p{N} ._-]/gu, "_")
+    .replace(/^[. ]+/, "");
+  const end = ending(cleaned);
+  const stem = (end ? cleaned.slice(0, -(end.length + 1)) : cleaned).slice(
+    0,
+    90,
+  );
+  const suffix = end ? `.${end}` : "";
+  let chosen = `${stem || "file"}${suffix}`;
+  for (let n = 2; taken.has(chosen.toLowerCase()); n += 1) {
+    chosen = `${stem || "file"} (${n})${suffix}`;
+  }
+  taken.add(chosen.toLowerCase());
+  return chosen;
+}
+
+/** The prompt with the paths of the files that go with it, for the agent to read; as it is without. */
+export function withAttachments(
+  prompt: string,
+  paths: readonly string[],
+): string {
+  if (paths.length === 0) {
+    return prompt;
+  }
+  const list = paths.map((path) => `- ${path}`).join("\n");
+  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}`.trimStart();
+}
+
+/** An object of the document that a message points to: its id, its name and its kind. */
+export interface ObjectReference {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: DrawObject["kind"];
+}
+
+const KIND_NAMES: Record<DrawObject["kind"], string> = {
+  rect: "a rectangle",
+  ellipse: "an ellipse",
+  path: "a path",
+  text: "a text",
+  image: "a picture",
+};
+
+/** The prompt with the objects of the document that it points to, for the agent to find; as it is without. */
+export function withReferences(
+  prompt: string,
+  references: readonly ObjectReference[],
+): string {
+  if (references.length === 0) {
+    return prompt;
+  }
+  const list = references
+    .map((each) => `- "${each.name}" (id ${each.id}, ${KIND_NAMES[each.kind]})`)
+    .join("\n");
+  return `${prompt}\n\nThe user points to these objects of the document, which get_document gives:\n${list}`.trimStart();
+}

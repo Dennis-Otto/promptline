@@ -16,6 +16,7 @@ import {
   MessageSquare,
   MousePointer2,
   PanelRight,
+  Paperclip,
   PenTool,
   Plus,
   Redo2,
@@ -34,6 +35,13 @@ import {
   ZoomOut,
 } from "lucide";
 import opentype from "opentype.js";
+import {
+  attachable,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS,
+  type ObjectReference,
+  withReferences,
+} from "../shared/attachments.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
@@ -52,6 +60,7 @@ import {
   relates,
   type SideConstraint,
   type Solver,
+  unconstrainEdit,
 } from "../shared/document/constraints.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -189,6 +198,7 @@ import {
 import {
   type AppApi,
   accentOf,
+  type ChatChip,
   canvasColors,
   chatEventHtml,
   fileForKey,
@@ -196,6 +206,7 @@ import {
   layerRows,
   mount,
   type Panel,
+  pendingFilesHtml,
   sidebarWidth,
   type Tool,
   toolForKey,
@@ -325,6 +336,7 @@ createIcons({
     ShieldCheck,
     Magnet,
     MessageSquare,
+    Paperclip,
     MousePointer2,
     PanelRight,
     PenTool,
@@ -1739,7 +1751,105 @@ new ResizeObserver(() => repaint()).observe(canvas);
 // The chat: a message goes to the agent, and each of its events shows as it comes.
 const messages = document.querySelector("#messages") as HTMLOListElement;
 const composer = document.querySelector(".composer") as HTMLFormElement;
-const input = composer.querySelector("input") as HTMLInputElement;
+const input = composer.querySelector(
+  'input[name="prompt"]',
+) as HTMLInputElement;
+const fileInput = composer.querySelector(
+  'input[name="files"]',
+) as HTMLInputElement;
+const pendingList = composer.querySelector(".pending-files") as HTMLElement;
+const chatPanel = document.querySelector("#panel-chat") as HTMLElement;
+/** The files and the objects of the document that wait to go with the next message. */
+type Pending = { readonly file: File } | { readonly object: ObjectReference };
+let pending: Pending[] = [];
+const filesOf = (items: readonly Pending[]) =>
+  items.flatMap((item) => ("file" in item ? [item.file] : []));
+/** The chip of a waiting item: an object by its name now, as it may have been renamed. */
+function chipOf(item: Pending): ChatChip {
+  if ("file" in item) {
+    return { name: item.file.name };
+  }
+  const object = current?.objects[item.object.id];
+  return { name: object?.name ?? item.object.name, kind: item.object.kind };
+}
+function showPending() {
+  pendingList.innerHTML = pendingFilesHtml(pending.map(chipOf), text);
+}
+/** An object of the document for the next message, once, and the chat to write it in. */
+function referObject(id: string) {
+  const object = current?.objects[id];
+  if (!object) {
+    return;
+  }
+  if (!pending.some((item) => "object" in item && item.object.id === id)) {
+    pending.push({ object: { id, name: object.name, kind: object.kind } });
+  }
+  showPending();
+  showPanel("chat");
+  input.focus();
+}
+/** Files for the next message; one that can't go says why in the chat. */
+function addFiles(files: Iterable<File>) {
+  for (const file of files) {
+    const why = !attachable(file.name)
+      ? text("chat.fileKind", { name: file.name })
+      : file.size > MAX_ATTACHMENT_BYTES
+        ? text("chat.fileTooLarge", { name: file.name, size: 20 })
+        : filesOf(pending).length >= MAX_ATTACHMENTS
+          ? text("chat.tooManyFiles", { count: MAX_ATTACHMENTS })
+          : null;
+    if (why) {
+      // An error always has its line in the chat.
+      show(chatEventHtml({ type: "error", message: why }, text) as string);
+    } else {
+      pending.push({ file });
+    }
+  }
+  showPending();
+}
+(composer.querySelector(".attach") as HTMLElement).addEventListener(
+  "click",
+  () => fileInput.click(),
+);
+fileInput.addEventListener("change", () => {
+  addFiles(fileInput.files ?? []);
+  fileInput.value = "";
+});
+pendingList.addEventListener("click", (event) => {
+  const remove = (event.target as Element).closest<HTMLElement>(
+    "[data-remove]",
+  );
+  if (remove) {
+    pending.splice(Number(remove.dataset.remove), 1);
+    showPending();
+    input.focus();
+  }
+});
+input.addEventListener("paste", (event) => {
+  const files = event.clipboardData?.files;
+  if (files && files.length > 0) {
+    event.preventDefault();
+    addFiles(files);
+  }
+});
+chatPanel.addEventListener("dragover", (event) => {
+  if (event.dataTransfer?.types.includes("Files")) {
+    event.preventDefault();
+    chatPanel.classList.add("dropping");
+  }
+});
+chatPanel.addEventListener("dragleave", (event) => {
+  if (!chatPanel.contains(event.relatedTarget as Node | null)) {
+    chatPanel.classList.remove("dropping");
+  }
+});
+chatPanel.addEventListener("drop", (event) => {
+  chatPanel.classList.remove("dropping");
+  if (event.dataTransfer?.files.length) {
+    event.preventDefault();
+    addFiles(event.dataTransfer.files);
+  }
+});
 function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
@@ -1759,14 +1869,36 @@ window.app.onChatEvent((event) => {
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
-  if (!prompt || document.body.classList.contains("thinking")) {
+  if (
+    (!prompt && pending.length === 0) ||
+    document.body.classList.contains("thinking")
+  ) {
     return;
   }
+  // The objects that are still there, by their names now.
+  const items = pending.filter(
+    (item) => "file" in item || current?.objects[item.object.id],
+  );
+  const chips = items.map(chipOf);
+  const files = filesOf(items);
+  const references = items.flatMap((item, at) =>
+    "object" in item
+      ? [{ ...item.object, name: (chips[at] as ChatChip).name }]
+      : [],
+  );
+  pending = [];
+  showPending();
   input.value = "";
-  show(userMessageHtml(prompt));
+  show(userMessageHtml(prompt, chips));
   document.body.classList.add("thinking");
   try {
-    await window.app.chat(prompt);
+    const sent = await Promise.all(
+      files.map(async (file) => ({
+        name: file.name,
+        data: new Uint8Array(await file.arrayBuffer()),
+      })),
+    );
+    await window.app.chat(withReferences(prompt, references), sent);
   } finally {
     document.body.classList.remove("thinking");
   }
@@ -2495,6 +2627,40 @@ inspector.addEventListener("click", (event) => {
       const kind = what.slice("constrain:".length) as ConstraintKind;
       const from = pointIndex(points.parts, selected.part, selected.index);
       constraintProblem = null;
+      // A button of a constraint that the side keeps frees it again, unless the field of
+      // its length or its angle says something new, which it keeps in its place.
+      const kept = pathConstraints(path).find(
+        (each) => each.from === from && each.kind === kind,
+      );
+      if (kept && relating?.kind !== kind) {
+        const typed = parseMm(
+          kind === "angle" ? constrainAngle : constrainLength,
+        );
+        const was =
+          kind === "angle" ? Math.abs(kept.angle ?? 0) : (kept.length ?? 0);
+        const changed =
+          (kind === "length" || kind === "angle") &&
+          typed !== null &&
+          Math.abs(typed - was) >= 0.01;
+        if (!changed) {
+          const freed = unconstrainEdit(current, points.id, from, kind);
+          // The side keeps the constraint, which unconstrainEdit frees.
+          void commit(freed as Edit);
+          return;
+        }
+        if (kind === "angle") {
+          constraintProblem = constrain({
+            kind,
+            from,
+            ...(kept.other === undefined ? {} : { other: kept.other }),
+            angle: typed as number,
+          });
+          if (constraintProblem) {
+            repaint();
+          }
+          return;
+        }
+      }
       if (relates(kind)) {
         // The other side comes from the next click on a point; again, and it doesn't.
         relating = relating?.kind === kind ? null : { kind, from };
@@ -2941,8 +3107,12 @@ layerList.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "button[data-act]",
   );
-  // The lock of an object, in its row of the tree.
+  // The lock of an object, in its row of the tree, and its button into the chat.
   const row = button?.closest<HTMLElement>("li.node[data-object]");
+  if (button?.dataset.act === "refer-object" && row) {
+    referObject(row.dataset.object as string);
+    return;
+  }
   if (button?.dataset.act === "lock-object" && row && current) {
     const object = current.objects[row.dataset.object as string];
     if (object) {
