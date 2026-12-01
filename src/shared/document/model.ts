@@ -5,6 +5,7 @@
  * operations.ts makes a new one.
  */
 
+import type { BoxSize } from "./box.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 
@@ -74,6 +75,8 @@ export interface Parameter {
 export interface Group {
   readonly id: Id;
   readonly name: string;
+  /** The numbers of a box with finger joints whose panels the group holds. */
+  readonly box?: BoxSize;
 }
 
 export interface Rect extends Common {

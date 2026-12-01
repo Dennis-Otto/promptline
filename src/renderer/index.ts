@@ -90,6 +90,7 @@ import {
 } from "./gradient-editor.ts";
 import {
   actionEdit,
+  boxActionEdit,
   colorPickerHtml,
   type FieldKey,
   fieldEdit,
@@ -1472,6 +1473,9 @@ inspector.addEventListener("click", (event) => {
       changeParameter(what, act);
     } else if (what.startsWith("gradient:")) {
       void changeGradient(what.slice("gradient:".length));
+    } else if (what.startsWith("box:")) {
+      const edit = boxActionEdit(current, selection, what, locale);
+      void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
