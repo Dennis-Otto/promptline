@@ -1,0 +1,349 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { strFromU8, unzipSync } from "fflate";
+import { Project } from "../src/main/project.ts";
+import {
+  launchDetached,
+  openInXtool,
+  xtoolProgram,
+} from "../src/main/xtool.ts";
+import { History } from "../src/shared/document/history.ts";
+import { createDocument, DEFAULT_STYLE } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
+
+/** The files of a project of xTool Studio, each read as JSON but the format. */
+function unpack(bytes: Uint8Array): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(unzipSync(bytes)).map(([name, data]) => [
+      name,
+      name === ".format" ? strFromU8(data) : JSON.parse(strFromU8(data)),
+    ]),
+  );
+}
+
+let counter = 0;
+const ids = () => {
+  counter += 1;
+  return `id-${counter}`;
+};
+
+/** The welcome document on the artboard of the X1, with a picture and an empty path. */
+function onX1() {
+  return applyAll(welcomeDocument(), [
+    { type: "set-artboard", artboard: { width: 615, height: 320 } },
+    {
+      type: "add-object",
+      layer: "engrave",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Photo",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 10,
+        height: 5,
+        src: "data:image/png;base64,AAAAAA==",
+      },
+    },
+    {
+      type: "add-object",
+      layer: "engrave",
+      index: 0,
+      object: {
+        id: "dot",
+        kind: "path",
+        name: "Dot",
+        transform: [1, 0, 0, 1, 0, 0],
+        d: "M5 5",
+        style: DEFAULT_STYLE,
+        process: null,
+      },
+    },
+  ] as never).document;
+}
+
+describe("a project of xTool Studio", () => {
+  it("has the canvas of the outlines in mm, the X1 as its machine, and says what it left out", () => {
+    const tabbed = applyAll(onX1(), [
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { tabs: { count: 2, width: 2 } },
+      },
+    ]).document;
+    const { bytes, skipped } = documentXs(tabbed, "Plate", 1000, ids);
+    assert.deepEqual(skipped.sort(), ["Dot", "Photo"]);
+    const files = unpack(bytes);
+    assert.equal(files[".format"], "v2");
+    const project = files["project.json"] as {
+      projectName: string;
+      activeCanvasId: string;
+      activeDeviceId: string;
+      modules: { canvases: string[]; devices: string[] };
+    };
+    assert.equal(project.projectName, "Plate");
+    assert.equal(project.activeDeviceId, "JS001-1");
+    assert.deepEqual(project.modules.devices, ["JS001-1"]);
+    const canvas = project.activeCanvasId;
+    const device = files["devices/device-JS001-1.json"] as {
+      extId: string;
+      processing: Record<string, unknown>;
+    };
+    assert.equal(device.extId, "X1");
+    assert.ok(device.processing[canvas]);
+    const { displays } = files[`canvases/${canvas}/displays-0.json`] as {
+      displays: {
+        name: string;
+        type: string;
+        x: number;
+        y: number;
+        dPath: string;
+        isFill: boolean;
+        isCompoundPath: boolean;
+        customData: { processingType?: string };
+        layerColor: string;
+      }[];
+    };
+    const named = (name: string) =>
+      displays.find((each) => each.name === name) as (typeof displays)[0];
+    // Every display a path from the top left corner of its box, which is on the artboard.
+    for (const each of displays) {
+      assert.equal(each.type, "PATH");
+      // No point left of or above the box, which starts at x and y.
+      assert.doesNotMatch(each.dPath, /-\d/);
+      assert.ok(each.x >= 0 && each.y >= 0);
+    }
+    // The frame is cut, with gaps for its tabs; the circle and the star engraved.
+    assert.equal(named("Frame").customData.processingType, "VECTOR_CUTTING");
+    assert.equal(named("Frame").isCompoundPath, true);
+    const star = named("Star");
+    assert.equal(star.customData.processingType, "FILL_VECTOR_ENGRAVING");
+    assert.equal(star.isFill, true);
+    const colors = Object.keys(
+      (files[`canvases/${canvas}.json`] as { layerData: object }).layerData,
+    );
+    assert.deepEqual(colors, [
+      ...new Set(displays.map((each) => each.layerColor)),
+    ]);
+  });
+
+  it("has no machine on another artboard, scores, and leaves out what isn't processed", () => {
+    const document = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { process: "score", style: { ...DEFAULT_STYLE, stroke: null } },
+      },
+      { type: "update-object", id: "star", patch: { process: "none" } },
+    ] as never).document;
+    const files = unpack(documentXs(document, "Free", 1000, ids).bytes);
+    const project = files["project.json"] as {
+      activeDeviceId: string;
+      activeCanvasId: string;
+      modules: { devices: string[] };
+    };
+    assert.equal(project.activeDeviceId, "");
+    assert.deepEqual(project.modules.devices, []);
+    const { displays } = files[
+      `canvases/${project.activeCanvasId}/displays-0.json`
+    ] as {
+      displays: {
+        name: string;
+        customData: { processingType?: string };
+        layerColor: string;
+      }[];
+    };
+    const circle = displays.find((each) => each.name === "Circle");
+    assert.equal(circle?.customData.processingType, "VECTOR_ENGRAVING");
+    assert.equal(circle?.layerColor, DEFAULT_STYLE.fill ?? "#000000");
+    assert.deepEqual(
+      displays.find((each) => each.name === "Star")?.customData,
+      {},
+    );
+    // An empty document has a canvas without displays.
+    const empty = unpack(documentXs(createDocument(), "Empty", 1, ids).bytes);
+    assert.ok(empty["project.json"]);
+  });
+});
+
+describe("xTool Studio", () => {
+  it("is found where its installer puts it, on Windows and macOS", () => {
+    const env = {
+      LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local",
+      ProgramFiles: "C:\\Program Files",
+    };
+    const user =
+      "C:\\Users\\me\\AppData\\Local\\Programs\\xTool Studio\\xTool Studio.exe";
+    const all = "C:\\Program Files\\xTool Studio\\xTool Studio.exe";
+    assert.equal(
+      xtoolProgram("win32", env, (file) => file === user),
+      user,
+    );
+    assert.equal(
+      xtoolProgram("win32", env, (file) => file === all),
+      all,
+    );
+    assert.equal(
+      xtoolProgram("win32", {}, () => true),
+      null,
+    );
+    assert.equal(
+      xtoolProgram("darwin", {}, () => true),
+      "/Applications/xTool Studio.app",
+    );
+    assert.equal(
+      xtoolProgram("linux", env, () => true),
+      null,
+    );
+  });
+
+  it("opens a file, by itself on Windows and through open on macOS", () => {
+    const launched: [string, readonly string[]][] = [];
+    const launch = (program: string, args: readonly string[]) => {
+      launched.push([program, args]);
+    };
+    const env = { LOCALAPPDATA: "C:\\L" };
+    assert.equal(
+      openInXtool("C:\\a.xs", "win32", env, () => true, launch),
+      null,
+    );
+    assert.equal(
+      openInXtool("/a.xs", "darwin", {}, () => true, launch),
+      null,
+    );
+    assert.match(
+      openInXtool("/a.xs", "linux", {}, () => true, launch) as string,
+      /isn't installed/,
+    );
+    assert.deepEqual(launched, [
+      ["C:\\L\\Programs\\xTool Studio\\xTool Studio.exe", ["C:\\a.xs"]],
+      ["open", ["-a", "/Applications/xTool Studio.app", "/a.xs"]],
+    ]);
+    // A program on its own, which goes on without Promptline.
+    launchDetached(process.execPath, ["-e", ""]);
+  });
+});
+
+describe("the button Open in xTool Studio", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-xtool-"));
+  const dialogs = () => {
+    const asked: string[] = [];
+    const fake = {
+      failed: async (message: string, detail?: string) => {
+        asked.push(`failed ${message} ${detail ?? ""}`);
+      },
+      warned: async (message: string) => {
+        asked.push(`warned ${message}`);
+      },
+    };
+    return { fake: fake as never, asked };
+  };
+
+  it("writes the project and opens it, saying what it left out", async () => {
+    const { fake, asked } = dialogs();
+    const opened: string[] = [];
+    const project = new Project(
+      new History(onX1()),
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (file) => {
+        opened.push(file);
+        return null;
+      },
+      folder,
+    );
+    assert.equal(await project.run("open-in-xtool"), true);
+    assert.equal(opened.length, 1);
+    assert.ok(existsSync(opened[0] as string));
+    // The name and the time, so that each click opens a tab of its own.
+    assert.match(opened[0] as string, /Untitled \d\d\.\d\d\.\d\d\.xs$/);
+    assert.ok(unpack(readFileSync(opened[0] as string))["project.json"]);
+    assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
+  });
+
+  it("says why where xTool Studio is missing, the folder can't be written, or the kerf fails", async () => {
+    const plain = new History(welcomeDocument());
+    const missing = dialogs();
+    assert.equal(
+      await new Project(plain, missing.fake, "0.1.0", () => {}).openInXtool(),
+      false,
+    );
+    assert.match(
+      missing.asked[0] as string,
+      /^failed The drawing couldn't be opened in xTool Studio\. xTool Studio isn't available here\./,
+    );
+    // A file where the folder should be.
+    const blocked = path.join(folder, "blocked");
+    writeFileSync(blocked, "");
+    const unwritable = dialogs();
+    assert.equal(
+      await new Project(
+        plain,
+        unwritable.fake,
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => null,
+        blocked,
+      ).openInXtool(),
+      false,
+    );
+    assert.match(unwritable.asked[0] as string, /^failed The drawing couldn't/);
+    // A layer with a kerf, which the window makes up for, or can't.
+    const kerfed = new History(
+      applyAll(welcomeDocument(), [
+        { type: "update-layer", id: "layer-1", patch: { kerf: 0.2 } },
+      ]).document,
+    );
+    const noWindow = dialogs();
+    assert.equal(
+      await new Project(
+        kerfed,
+        noWindow.fake,
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        async () => ({ unavailable: "no window" }),
+        () => null,
+        folder,
+      ).openInXtool(),
+      false,
+    );
+    assert.deepEqual(noWindow.asked, [
+      "failed The drawing couldn't be opened in xTool Studio. no window",
+    ]);
+    const window = dialogs();
+    assert.equal(
+      await new Project(
+        kerfed,
+        window.fake,
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        async (document) => document,
+        () => null,
+        folder,
+      ).openInXtool(),
+      true,
+    );
+  });
+});
