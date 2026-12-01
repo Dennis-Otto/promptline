@@ -312,7 +312,7 @@ export function apply(document: Document, operation: Operation): Applied {
           key !== "formulas" &&
           key !== "follows" &&
           key !== "centres" &&
-          !(key === "along" && object.kind === "text") &&
+          !((key === "along" || key === "arcFrom") && object.kind === "text") &&
           !(
             (key === "generator" || key === "constraints") &&
             object.kind === "path"

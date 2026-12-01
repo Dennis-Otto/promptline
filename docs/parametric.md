@@ -51,3 +51,9 @@ Agents use `centre_on` with `on`, `dx` and `dy`, and without `on` to let go.
 A text can run along another path, rectangle or ellipse instead of a line of its own, such as the name on a round badge. Its letters stand on the curve, the middle of the text at a share of its length, and a distance above it lifts them off it. Flipped, the text reads the other way along the curve at the same place, as along the bottom of a circle from the left. The text follows the curve whenever that one moves or changes its shape, in the same step, and dragging the text slides it along the curve. In the inspector, "An Kurve" in the section *Bend* waits for a click on the curve, whose place there becomes the middle of the text. A text in a font of the computer follows once the app has read the font, as it does when the window shows the text.
 
 Agents use `text_along` with `curve`, `at`, `offset` and `flip`, and without `curve` to let it go.
+
+## Texts that take a radius
+
+A text can also stay where it stands and take only the radius of another object for its bend, such as a text whose arc matches the edge of a round coaster beside it: the radius of a circle, the middle radius of an ellipse, or that of the circle through the start, the middle and the end of a curved path. A distance adds to it, as for a text that runs a few mm outside the circle, and *Up* and *Down* choose the side of the circle. The text bends anew whenever the radius changes, in the same step. In the inspector, "Radius übernehmen" in the section *Bend* waits for a click on the other object; *Straight* lets it go, and the cross keeps the radius as it is.
+
+Agents use `text_radius_from` with `from`, `offset` and `down`, and without `from` to keep the radius.

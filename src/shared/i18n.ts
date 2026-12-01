@@ -290,6 +290,14 @@ const EN = {
   "along.at": "Middle at",
   "along.offset": "Above it",
   "along.flip": "Flip",
+  "arcFrom.pick": "Take a radius",
+  "arcFrom.pickHint":
+    "Then click a circle, an ellipse or a curved path, whose radius the text bends by where it is",
+  "arcFrom.label": "Radius of {name}",
+  "arcFrom.release": "Keep the radius as it is",
+  "arcFrom.offset": "Plus",
+  "refused.arcFrom":
+    "The radius plus the distance is more than 0 mm, the distance at most 1000 mm.",
   "refused.along":
     "The middle takes 0 to 100 %, the distance above the curve at most 1000 mm.",
   "textAlign.left": "Left",
@@ -834,6 +842,14 @@ const DE: Record<MessageKey, string> = {
   "along.at": "Mitte bei",
   "along.offset": "Abstand",
   "along.flip": "Umdrehen",
+  "arcFrom.pick": "Radius übernehmen",
+  "arcFrom.pickHint":
+    "Dann auf einen Kreis, eine Ellipse oder einen gebogenen Pfad klicken, dessen Radius der Text an seinem Platz übernimmt",
+  "arcFrom.label": "Radius von {name}",
+  "arcFrom.release": "Radius so behalten",
+  "arcFrom.offset": "Plus",
+  "refused.arcFrom":
+    "Radius und Abstand ergeben mehr als 0 mm, der Abstand höchstens 1000 mm.",
   "refused.along":
     "Die Mitte nimmt 0 bis 100 %, der Abstand zur Kurve höchstens 1000 mm.",
   "textAlign.left": "Links",

@@ -197,6 +197,33 @@ export interface Text extends Common {
   readonly arc?: number;
   /** The curve that the text runs along instead, as the history keeps it on it. */
   readonly along?: Along | undefined;
+  /** The object whose radius the arc of the text takes, as the history keeps it. */
+  readonly arcFrom?: ArcFrom | undefined;
+}
+
+/**
+ * The relation of a text that bends by the radius of another object where it stands:
+ * a circle or an ellipse by its radius, a path by the circle through its start, its
+ * middle and its end.
+ */
+export interface ArcFrom {
+  readonly id: Id;
+  /** How much more the radius of the text is, in mm, as for a text outside a circle. */
+  readonly offset?: number;
+  /** Whether the text bends down, along the bottom of its circle. */
+  readonly down?: boolean;
+}
+
+/** Why the object whose radius a text takes is wrong, or null for one that is right. */
+export function arcFromProblem(arcFrom: unknown, self: Id): string | null {
+  const raw = (arcFrom ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    raw.id !== self &&
+    (raw.offset === undefined ||
+      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000)) &&
+    (raw.down === undefined || typeof raw.down === "boolean")
+    ? null
+    : "it names another circle, ellipse or path, a distance of at most 1000 mm, and whether the text bends down";
 }
 
 /**
@@ -610,6 +637,19 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `The curve that ${what} runs along is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.arcFrom !== undefined) {
+        const problem = arcFromProblem(object.arcFrom, object.id);
+        if (problem) {
+          throw new DocumentError(
+            `The object whose radius ${what} takes is wrong: ${problem}.`,
+          );
+        }
+        if (object.along !== undefined) {
+          throw new DocumentError(
+            `${what[0]?.toUpperCase()}${what.slice(1)} runs along a curve or takes a radius, not both.`,
           );
         }
       }

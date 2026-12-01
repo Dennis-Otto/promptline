@@ -169,6 +169,8 @@ export interface Inspection {
     readonly direction: BendDirection;
     readonly degrees: number | null;
     readonly radius: string;
+    /** The object whose radius the text takes, as its row and field show it. */
+    readonly arcFrom?: { readonly label: string; readonly offset: string };
     /** The curve that the text runs along instead, as its row and fields show it. */
     readonly along?: {
       readonly label: string;
@@ -451,6 +453,23 @@ export function inspect(
               locale,
               String(Math.round(Math.abs(alone.arc ?? 0) * 100) / 100),
             ),
+            ...(alone.arcFrom
+              ? {
+                  arcFrom: {
+                    label: text("arcFrom.label", {
+                      name:
+                        document.objects[alone.arcFrom.id]?.name ??
+                        alone.arcFrom.id,
+                    }),
+                    offset: formatNumber(
+                      locale,
+                      String(
+                        Math.round((alone.arcFrom.offset ?? 0) * 100) / 100,
+                      ),
+                    ),
+                  },
+                }
+              : {}),
             ...(alone.along
               ? {
                   along: {
@@ -971,13 +990,23 @@ function bendRow(inspection: Inspection, text: Text): string {
   if (!inspection.bend) {
     return "";
   }
-  const { direction, degrees, radius, along } = inspection.bend;
+  const { direction, degrees, radius, along, arcFrom } = inspection.bend;
   const kinds =
     BEND_DIRECTIONS.map(
       (each) =>
         `<button type="button" class="bend-option" data-act="bend:${each}" aria-pressed="${!along && each === direction}">${escapeHtml(text(`bend.${each}`))}</button>`,
     ).join("") +
-    `<button type="button" class="bend-option" data-act="along:pick" aria-pressed="${Boolean(along)}" title="${escapeHtml(text("along.pickHint"))}">${escapeHtml(text("along.pick"))}</button>`;
+    `<button type="button" class="bend-option" data-act="along:pick" aria-pressed="${Boolean(along)}" title="${escapeHtml(text("along.pickHint"))}">${escapeHtml(text("along.pick"))}</button>` +
+    `<button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="${Boolean(arcFrom)}" title="${escapeHtml(text("arcFrom.pickHint"))}">${escapeHtml(text("arcFrom.pick"))}</button>`;
+  if (arcFrom) {
+    return (
+      `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
+      `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
+      `<div class="follow-row"><span>${escapeHtml(arcFrom.label)}</span><button type="button" class="remove-constraint" data-act="arcFrom:release" aria-label="${escapeHtml(text("arcFrom.release"))}" title="${escapeHtml(text("arcFrom.release"))}">${iconSvg(X)}</button></div>` +
+      `<div class="along-fields"><label class="field field-mm"><span class="label">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label></div>` +
+      "</div>"
+    );
+  }
   if (along) {
     return (
       `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +

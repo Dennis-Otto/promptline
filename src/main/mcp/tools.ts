@@ -11,7 +11,11 @@ import {
   alignEdit,
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
-import { alongEdit, straightLayout } from "../../shared/document/along.ts";
+import {
+  alongEdit,
+  straightLayout,
+  takenArc,
+} from "../../shared/document/along.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, checkDocument } from "../../shared/document/check.ts";
@@ -1322,6 +1326,74 @@ export const TOOLS: readonly Tool[] = [
         id: object,
         at: centrePoint(workspace.history.document, centres),
       };
+    },
+  }),
+  tool({
+    name: "text_radius_from",
+    title: "Bend a text by the radius of another object",
+    description:
+      "Bends a text where it stands by the radius of another object, which it follows whenever that changes, in the same step: a circle by its radius, an ellipse by its middle radius, a path by the circle through its start, its middle and its end, such as a text whose arc matches the edge of a round coaster. `offset` mm more than that radius (as for a text outside the circle), and `down` to bend along the bottom of the circle. It takes the place of a curve that the text runs along. Without `from` the text keeps the radius it has, on its own. Returns the arc of the text, its radius in mm, below 0 for down.",
+    input: {
+      id: z.string().describe("The id or the name of the text"),
+      from: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the circle, ellipse or path; leave it out to keep the radius",
+        ),
+      offset: mm("How much more the radius of the text is")
+        .min(-1000)
+        .max(1000)
+        .optional(),
+      down: z.boolean().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, from, offset, down }) => {
+      const document = workspace.history.document;
+      const text = objectId(document, id);
+      const object = document.objects[text];
+      if (object?.kind !== "text") {
+        throw new DocumentError("That is no text.");
+      }
+      if (from === undefined) {
+        step(workspace, "Keep the radius of a text as it is", [
+          { type: "update-object", id: text, patch: { arcFrom: undefined } },
+        ]);
+        return { id: text, arc: object.arc ?? 0 };
+      }
+      const arcFrom = {
+        id: objectId(document, from),
+        ...(offset ? { offset } : {}),
+        ...(down ? { down } : {}),
+      };
+      const arc = arcFrom.id === text ? null : takenArc(document, arcFrom);
+      if (arc === null) {
+        throw new DocumentError(
+          "That is no other circle, ellipse or curved path whose radius, with the distance, is more than 0 mm.",
+        );
+      }
+      // The history bends the text by it in the same step, in the font it knows.
+      return then(fontFor(workspace, document, object.fontFamily), (font) => {
+        const d = outlineOf(font, object.text, object.fontSize, {
+          ...straightLayout(object),
+          arc,
+        });
+        const box = object.along ? boxOf(object) : null;
+        step(workspace, "Bend a text by the radius of another object", [
+          {
+            type: "update-object",
+            id: text,
+            patch: {
+              arcFrom,
+              along: undefined,
+              arc,
+              d,
+              ...(box ? { transform: [1, 0, 0, 1, box.x, box.y] } : {}),
+            },
+          },
+        ]);
+        return { id: text, arc };
+      });
     },
   }),
   tool({

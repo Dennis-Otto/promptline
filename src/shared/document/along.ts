@@ -10,6 +10,7 @@ import { boxOf } from "./check.ts";
 import { polylines } from "./dxf.ts";
 import type {
   Along,
+  ArcFrom,
   Document,
   DrawObject,
   Id,
@@ -23,6 +24,7 @@ import {
   movedPath,
   type OutlineFont,
   type TextLayout,
+  textOutline,
 } from "./text.ts";
 
 /** A curve on the artboard as a line of points, the length to each, and its whole length. */
@@ -42,15 +44,7 @@ export const IDENTITY = [1, 0, 0, 1, 0, 0] as const;
  */
 export function curveOf(document: Document, along: Along): Curve | null {
   const object = document.objects[along.id];
-  const lines = object ? polylines(object) : null;
-  const line = (lines ?? []).reduce<{
-    points: Point[];
-    closed: boolean;
-  } | null>(
-    (best, each) =>
-      !best || each.points.length > best.points.length ? each : best,
-    null,
-  );
+  const line = object ? longestLine(object) : null;
   if (!(object && line && line.points.length >= 2)) {
     return null;
   }
@@ -169,40 +163,148 @@ const placedOnArtboard = (object: DrawObject) =>
   object.transform.every((value, at) => value === IDENTITY[at]);
 
 /**
- * The changes that put every text along a curve onto its curve as it is now, in the
- * font that `fontOf` gives for its family; none for one that is there, whose curve is
- * gone, or whose font isn't known.
+ * The radius of the bend of an object on the artboard, in mm: that of a circle, the
+ * middle one of an ellipse, and of a path the circle through its start, its middle and
+ * its end; null for others, a straight path, or one that is gone.
+ */
+export function radiusOf(document: Document, id: Id): number | null {
+  const object = document.objects[id];
+  if (!object || object.kind === "rect") {
+    return null;
+  }
+  const [a, b, c, d] = object.transform;
+  if (object.kind === "ellipse") {
+    return (
+      ((object.radiusX + object.radiusY) / 2) *
+      Math.sqrt(Math.abs(a * d - b * c))
+    );
+  }
+  const line = object.kind === "path" ? longestLine(object) : null;
+  if (!line || line.points.length < 3) {
+    return null;
+  }
+  const count = line.points.length;
+  const at = line.closed
+    ? [0, Math.floor(count / 3), Math.floor((2 * count) / 3)]
+    : [0, Math.floor(count / 2), count - 1];
+  const [p, q, r] = at.map((each) => {
+    const [x, y] = line.points[each] as Point;
+    return [a * x + c * y, b * x + d * y] as const;
+  }) as [
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+  ];
+  const cross = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  if (Math.abs(cross) < 1e-9) {
+    return null;
+  }
+  const side = (u: readonly number[], v: readonly number[]) =>
+    Math.hypot(
+      (u[0] as number) - (v[0] as number),
+      (u[1] as number) - (v[1] as number),
+    );
+  return (side(p, q) * side(q, r) * side(r, p)) / (2 * Math.abs(cross));
+}
+
+/**
+ * The arc of a text that takes the radius of another object: its radius with the
+ * distance added, below 0 where the text bends down, to a hundredth; null where the
+ * other has no radius, or the distance leaves none.
+ */
+export function takenArc(document: Document, arcFrom: ArcFrom): number | null {
+  const radius = radiusOf(document, arcFrom.id);
+  const taken =
+    radius === null
+      ? 0
+      : Math.round((radius + (arcFrom.offset ?? 0)) * 100) / 100;
+  return taken > 0 ? (arcFrom.down ? -taken : taken) : null;
+}
+
+/** The longest outline of an object, in its own coordinates. */
+function longestLine(
+  object: DrawObject,
+): { points: Point[]; closed: boolean } | null {
+  return (polylines(object) ?? []).reduce<{
+    points: Point[];
+    closed: boolean;
+  } | null>(
+    (best, each) =>
+      !best || each.points.length > best.points.length ? each : best,
+    null,
+  );
+}
+
+/**
+ * The changes that put every text along a curve onto its curve as it is now, and
+ * bend every text that takes the radius of another by it, in the font that `fontOf`
+ * gives for its family; none for one that is there, whose other object is gone, or
+ * whose font isn't known.
  */
 export function alongOperations(
   document: Document,
   fontOf: (family: string) => OutlineFont | null,
 ): Operation[] {
-  return Object.values(document.objects).flatMap((object): Operation[] => {
-    const along = object.kind === "text" ? object.along : undefined;
-    const curve = along ? curveOf(document, along) : null;
-    const font =
-      object.kind === "text" && curve ? fontOf(object.fontFamily) : null;
-    const d =
-      object.kind === "text" && along && curve && font
-        ? alongOutline(
-            font,
-            object.text,
-            object.fontSize,
-            straightLayout(object),
-            curve,
-            along,
-          )
-        : null;
-    return d && (d !== (object as TextObject).d || !placedOnArtboard(object))
-      ? [
-          {
-            type: "update-object",
-            id: object.id,
-            patch: { d, transform: [...IDENTITY] },
-          },
-        ]
-      : [];
-  });
+  return Object.values(document.objects).flatMap((object): Operation[] =>
+    object.kind !== "text"
+      ? []
+      : object.along
+        ? onCurve(document, object, object.along, fontOf)
+        : object.arcFrom
+          ? byRadius(document, object, object.arcFrom, fontOf)
+          : [],
+  );
+}
+
+/** The change that puts a text along a curve onto it as it is now, if any. */
+function onCurve(
+  document: Document,
+  object: TextObject,
+  along: Along,
+  fontOf: (family: string) => OutlineFont | null,
+): Operation[] {
+  const curve = curveOf(document, along);
+  const font = curve ? fontOf(object.fontFamily) : null;
+  const d =
+    curve && font
+      ? alongOutline(
+          font,
+          object.text,
+          object.fontSize,
+          straightLayout(object),
+          curve,
+          along,
+        )
+      : null;
+  return d && (d !== object.d || !placedOnArtboard(object))
+    ? [
+        {
+          type: "update-object",
+          id: object.id,
+          patch: { d, transform: [...IDENTITY] },
+        },
+      ]
+    : [];
+}
+
+/** The change that bends a text by the radius of another as it is now, if any. */
+function byRadius(
+  document: Document,
+  object: TextObject,
+  arcFrom: ArcFrom,
+  fontOf: (family: string) => OutlineFont | null,
+): Operation[] {
+  const arc = takenArc(document, arcFrom);
+  const font =
+    arc !== null && arc !== object.arc ? fontOf(object.fontFamily) : null;
+  const d =
+    arc !== null && font
+      ? textOutline(font, object.text, object.fontSize, {
+          ...straightLayout(object),
+          arc,
+        })
+      : null;
+  return d ? [{ type: "update-object", id: object.id, patch: { arc, d } }] : [];
 }
 
 /**
@@ -239,7 +341,7 @@ export function alongEdit(
           {
             type: "update-object",
             id,
-            patch: { along, d, transform: [...IDENTITY] },
+            patch: { along, arcFrom: undefined, d, transform: [...IDENTITY] },
           },
         ],
       }

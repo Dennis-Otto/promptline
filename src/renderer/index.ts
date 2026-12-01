@@ -49,6 +49,7 @@ import {
   alongEdit,
   shareAt,
   straightLayout,
+  takenArc,
 } from "../shared/document/along.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
@@ -84,6 +85,7 @@ import type {
 } from "../shared/document/model.ts";
 import {
   type Along,
+  type ArcFrom,
   MAX_KERF,
   newId,
   topOpenLayer,
@@ -2212,6 +2214,25 @@ inspector.addEventListener("change", (event) => {
     engraveAs(id, raster);
     return;
   }
+  // How much more the radius of a text is than that of the object it takes it from.
+  if (input.name === "arcFrom-offset") {
+    const id = stillThere(current, selection)[0] as string;
+    const object = current.objects[id];
+    const typed = parseMm(input.value);
+    const arcFrom = object?.kind === "text" ? object.arcFrom : undefined;
+    const made =
+      arcFrom && typed !== null && Math.abs(typed) <= 1000
+        ? radiusFrom(current, id, { ...arcFrom, offset: typed })
+        : null;
+    if (!made) {
+      input.setAttribute("aria-invalid", "true");
+      input.title = text("refused.arcFrom");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(made);
+    return;
+  }
   // Where along its curve a text runs, and how far above it.
   if (input.name === "along-at" || input.name === "along-offset") {
     const id = stillThere(current, selection)[0] as string;
@@ -2722,6 +2743,46 @@ addEventListener("keydown", (event) => {
   }
 });
 
+// The text that waits for the click on an object to take its radius.
+let arcFromPicking: string | null = null;
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(arcFromPicking && view && current && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const text = arcFromPicking;
+    const hit = objectAt(
+      current,
+      pointIn(event, view),
+      (6 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    const object = current.objects[text];
+    const made =
+      hit && hit !== text && object?.kind === "text"
+        ? radiusFrom(current, text, {
+            id: hit,
+            ...((object.arc ?? 0) < 0 ? { down: true } : {}),
+          })
+        : null;
+    if (!made) {
+      return;
+    }
+    arcFromPicking = null;
+    void commit(made);
+  },
+  true,
+);
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && arcFromPicking) {
+    arcFromPicking = null;
+    repaint();
+  }
+});
+
 // The text that waits for the click on a curve to run along.
 let alongPicking: string | null = null;
 canvas.addEventListener(
@@ -3103,6 +3164,18 @@ inspector.addEventListener("click", (event) => {
           { type: "update-object", id, patch: { centres: undefined } },
         ],
       });
+    } else if (what === "arcFrom:pick") {
+      // The next click on a circle, an ellipse or a path takes its radius.
+      arcFromPicking = stillThere(current, selection)[0] ?? null;
+      act.setAttribute("aria-pressed", "true");
+    } else if (what === "arcFrom:release") {
+      const id = stillThere(current, selection)[0] as string;
+      void commit({
+        label: "Keep the radius of a text as it is",
+        operations: [
+          { type: "update-object", id, patch: { arcFrom: undefined } },
+        ],
+      });
     } else if (what === "along:pick") {
       // The next click on a path, a rectangle or a circle takes it; Escape gives it up.
       alongPicking = stillThere(current, selection)[0] ?? null;
@@ -3131,6 +3204,12 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       const how = what.slice("bend:".length);
+      if (object.arcFrom && how !== "none") {
+        void commit(
+          radiusFrom(base, id, { ...object.arcFrom, down: how === "down" }),
+        );
+        return;
+      }
       const arc =
         how === "none"
           ? 0
@@ -3146,15 +3225,19 @@ inspector.addEventListener("click", (event) => {
         empty: text("refused.text"),
         layout: text("refused.lineHeight"),
       });
+      // Straight lets go of the radius that the text took.
+      const free: Operation[] = object.arcFrom
+        ? [{ type: "update-object", id, patch: { arcFrom: undefined } }]
+        : [];
       if (edit && typeof edit !== "string") {
-        void commit(
-          released
-            ? {
-                label: edit.label,
-                operations: [...released.operations, ...edit.operations],
-              }
-            : edit,
-        );
+        void commit({
+          label: edit.label,
+          operations: [
+            ...(released ? released.operations : []),
+            ...edit.operations,
+            ...free,
+          ],
+        });
       }
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
@@ -4843,6 +4926,41 @@ async function fontFor(family: string): Promise<OutlineFont | null> {
     return null;
   }
 }
+/**
+ * The step that bends a text by the radius of another object as given, where it
+ * stands, a text along a curve back to a line of its own first; null where the other
+ * has no radius, or the page hasn't read the font.
+ */
+function radiusFrom(document: Document, id: string, arcFrom: ArcFrom) {
+  const arc = takenArc(document, arcFrom);
+  const released = unbent(document, id);
+  const base = released
+    ? applyAll(document, released.operations).document
+    : document;
+  const edit =
+    arc === null
+      ? null
+      : textEdit(base, id, { arc }, outline, {
+          size: text("refused.size"),
+          empty: text("refused.text"),
+          layout: text("refused.lineHeight"),
+        });
+  return edit && typeof edit !== "string"
+    ? {
+        label: "Bend a text by the radius of another object",
+        operations: [
+          ...(released ? released.operations : []),
+          ...edit.operations,
+          {
+            type: "update-object" as const,
+            id,
+            patch: { arcFrom },
+          },
+        ],
+      }
+    : null;
+}
+
 /**
  * The step that runs the text with an id along a curve as given, in the font that the
  * page has read; null before it has, or where the curve won't do.

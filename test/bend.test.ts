@@ -108,7 +108,7 @@ describe("bending a text", () => {
     const straight = html(sign());
     assert.match(
       straight,
-      /<div class="bend"><span class="title">Biegen<\/span><div class="bend-kind" role="group" aria-label="Biegen"><button type="button" class="bend-option" data-act="bend:none" aria-pressed="true">Gerade<\/button><button type="button" class="bend-option" data-act="bend:up" aria-pressed="false">Nach oben<\/button><button type="button" class="bend-option" data-act="bend:down" aria-pressed="false">Nach unten<\/button><button type="button" class="bend-option" data-act="along:pick" aria-pressed="false" title="Dann auf einen Pfad[^"]*">An Kurve<\/button><\/div><\/div>/,
+      /<div class="bend"><span class="title">Biegen<\/span><div class="bend-kind" role="group" aria-label="Biegen"><button type="button" class="bend-option" data-act="bend:none" aria-pressed="true">Gerade<\/button><button type="button" class="bend-option" data-act="bend:up" aria-pressed="false">Nach oben<\/button><button type="button" class="bend-option" data-act="bend:down" aria-pressed="false">Nach unten<\/button><button type="button" class="bend-option" data-act="along:pick" aria-pressed="false" title="Dann auf einen Pfad[^"]*">An Kurve<\/button><button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="false" title="[^"]*">Radius übernehmen<\/button><\/div><\/div>/,
     );
     const up = html(sign(100));
     assert.match(

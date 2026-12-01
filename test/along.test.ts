@@ -16,7 +16,9 @@ import {
   alongOperations,
   alongSlides,
   curveOf,
+  radiusOf,
   shareAt,
+  takenArc,
 } from "../src/shared/document/along.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -376,7 +378,7 @@ describe("a text along a curve", () => {
     );
     assert.match(
       html,
-      /data-act="along:pick" aria-pressed="true"[^>]*>An Kurve<\/button><\/div><div class="follow-row"><span>Läuft an Ring entlang<\/span><button type="button" class="remove-constraint" data-act="along:release"/,
+      /data-act="along:pick" aria-pressed="true"[^>]*>An Kurve<\/button><button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="false"[^>]*>Radius übernehmen<\/button><\/div><div class="follow-row"><span>Läuft an Ring entlang<\/span><button type="button" class="remove-constraint" data-act="along:release"/,
     );
     assert.match(html, /<input name="along-at" value="25"/);
     assert.match(html, /<input name="along-offset" value="1,5"/);
@@ -387,6 +389,250 @@ describe("a text along a curve", () => {
     assert.equal(
       inspect(gone, ["label"], () => null).bend?.along?.label,
       "Runs along ring",
+    );
+  });
+});
+
+describe("a text that takes the radius of another object", () => {
+  /** The board with a few more shapes to take a radius from. */
+  function shapes(): Document {
+    const extra = [
+      ["arc", "M0 0 L50 -50 L100 0"],
+      ["flat", "M0 0 L50 0 L100 0"],
+      ["square", "M0 0 L100 0 L100 100 L0 100 Z"],
+      ["short", "M0 0 L100 0"],
+    ] as const;
+    return applyAll(board(), [
+      ...extra.map(([id, d], index) => ({
+        type: "add-object" as const,
+        layer: "layer-1",
+        index: 3 + index,
+        object: {
+          id,
+          kind: "path",
+          name: id,
+          transform: [1, 0, 0, 1, 0, 0],
+          d,
+          ...base,
+        } as never,
+      })),
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 7,
+        object: {
+          id: "egg",
+          kind: "ellipse",
+          name: "Egg",
+          transform: [2, 0, 0, 2, 0, 0],
+          radiusX: 30,
+          radiusY: 50,
+          ...base,
+        } as never,
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 8,
+        object: {
+          id: "box",
+          kind: "rect",
+          name: "Box",
+          transform: [1, 0, 0, 1, 0, 0],
+          width: 10,
+          height: 10,
+          cornerRadius: 0,
+          ...base,
+        } as never,
+      },
+    ]).document;
+  }
+
+  it("measures the radius of a circle, an ellipse, and a path by three of its points", () => {
+    const document = shapes();
+    assert.equal(radiusOf(document, "ring"), 40);
+    assert.equal(radiusOf(document, "egg"), 80);
+    assert.ok(Math.abs((radiusOf(document, "arc") as number) - 50) < 1e-9);
+    assert.ok(
+      Math.abs((radiusOf(document, "square") as number) - 50 * Math.SQRT2) <
+        1e-9,
+    );
+    for (const none of ["flat", "short", "box", "label", "gone"]) {
+      assert.equal(radiusOf(document, none), null, none);
+    }
+    // With a distance, and down; none where the distance leaves no radius.
+    assert.equal(takenArc(document, { id: "ring", offset: 3 }), 43);
+    assert.equal(takenArc(document, { id: "ring", down: true }), -40);
+    assert.equal(takenArc(document, { id: "ring", offset: -40 }), null);
+    assert.equal(takenArc(document, { id: "box" }), null);
+  });
+
+  it("follows the radius in the same step, where it stands", async () => {
+    const { space, run } = (() => {
+      const space: Workspace = {
+        history: new History(shapes()),
+        client: "Test agent",
+        changed: () => {},
+      };
+      space.history.layout = mainLayout;
+      const tool = TOOLS.find((each) => each.name === "text_radius_from");
+      assert.ok(tool);
+      return {
+        space,
+        run: async (args: Record<string, unknown>) =>
+          tool.run(space, args as never),
+      };
+    })();
+    const text = () => {
+      const object = space.history.document.objects.label;
+      assert.ok(object?.kind === "text");
+      return object;
+    };
+    assert.deepEqual(await run({ id: "Label", from: "Ring", offset: 3 }), {
+      id: "label",
+      arc: 43,
+    });
+    assert.deepEqual(text().transform, [1, 0, 0, 1, 400, 400]);
+    space.history.commit({
+      label: "Bigger",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "ring",
+          patch: { radiusX: 60, radiusY: 60 },
+        },
+      ],
+    });
+    assert.equal(text().arc, 63);
+    assert.equal(space.history.steps.at(-1)?.operations.length, 2);
+    // Down, then letting go: the text keeps the radius it has, on its own.
+    await run({ id: "label", from: "ring", down: true });
+    assert.equal(text().arc, -60);
+    assert.deepEqual(await run({ id: "label" }), { id: "label", arc: -60 });
+    assert.equal(text().arcFrom, undefined);
+    await run({ id: "label" });
+    // From a text along a curve: where it stands, not along it any more.
+    await TOOLS.find((each) => each.name === "text_along")?.run(space, {
+      id: "label",
+      curve: "line",
+    } as never);
+    const before = boxIn(space.history.document);
+    await run({ id: "label", from: "arc" });
+    assert.equal(text().along, undefined);
+    assert.deepEqual(text().transform, [1, 0, 0, 1, before.x, before.y]);
+    // Along a curve again, it lets go of the radius.
+    await TOOLS.find((each) => each.name === "text_along")?.run(space, {
+      id: "label",
+      curve: "line",
+    } as never);
+    assert.equal(text().arcFrom, undefined);
+    await assert.rejects(run({ id: "ring", from: "arc" }), /That is no text/);
+    // A text that never bent keeps a radius of none.
+    space.history.commit({
+      label: "Straight",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "label",
+          patch: { arc: undefined } as never,
+        },
+      ],
+    });
+    assert.deepEqual(await run({ id: "label" }), { id: "label", arc: 0 });
+    await assert.rejects(run({ id: "label", from: "box" }), /no other circle/);
+    await assert.rejects(
+      run({ id: "label", from: "label" }),
+      /no other circle/,
+    );
+  });
+
+  it("changes nothing where the radius is there, gone, or the font unknown", () => {
+    const taken = applyAll(shapes(), [
+      {
+        type: "update-object",
+        id: "label",
+        patch: { arcFrom: { id: "ring" }, arc: 40 },
+      },
+    ]).document;
+    assert.deepEqual(
+      alongOperations(taken, () => font),
+      [],
+    );
+    const bigger = applyAll(taken, [
+      {
+        type: "update-object",
+        id: "ring",
+        patch: { radiusX: 50, radiusY: 50 },
+      },
+    ]).document;
+    assert.deepEqual(
+      alongOperations(bigger, () => null),
+      [],
+    );
+    assert.equal(alongOperations(bigger, () => font).length, 1);
+    assert.deepEqual(
+      alongOperations(withoutRing(taken), () => font),
+      [],
+    );
+    // A text without its outline yet has no curve to run along.
+    const bare = applyAll(shapes(), [
+      { type: "update-object", id: "label", patch: { d: undefined } as never },
+    ]).document;
+    assert.equal(curveOf(bare, { id: "label" }), null);
+    for (const [wrong, message] of [
+      [{ id: "label" }, /whose radius the object label takes is wrong/],
+      [{ id: "ring", offset: 2000 }, /at most 1000 mm/],
+      [{ id: "ring", down: "yes" }, /bends down/],
+      [null, /whose radius the object label takes is wrong/],
+    ] as const) {
+      assert.throws(
+        () =>
+          applyAll(shapes(), [
+            {
+              type: "update-object",
+              id: "label",
+              patch: { arcFrom: wrong } as never,
+            },
+          ]),
+        message,
+      );
+    }
+    assert.throws(
+      () =>
+        applyAll(shapes(), [
+          {
+            type: "update-object",
+            id: "label",
+            patch: { arcFrom: { id: "ring" }, along: { id: "line" } },
+          },
+        ]),
+      /runs along a curve or takes a radius, not both/,
+    );
+  });
+
+  it("says in the inspector whose radius it takes, with its distance", () => {
+    const taken = applyAll(shapes(), [
+      {
+        type: "update-object",
+        id: "label",
+        patch: { arcFrom: { id: "ring", offset: 2.5 }, arc: 42.5 },
+      },
+    ]).document;
+    const html = inspectorHtml(
+      inspect(taken, ["label"], () => null, "de"),
+      "de",
+    );
+    assert.match(
+      html,
+      /data-act="arcFrom:pick" aria-pressed="true"[^>]*>Radius übernehmen<\/button><\/div><div class="follow-row"><span>Radius von Ring<\/span><button type="button" class="remove-constraint" data-act="arcFrom:release"/,
+    );
+    assert.match(html, /<input name="arcFrom-offset" value="2,5"/);
+    assert.match(html, /data-act="bend:up" aria-pressed="true"/);
+    assert.equal(
+      inspect(withoutRing(taken), ["label"], () => null).bend?.arcFrom?.label,
+      "Radius of ring",
     );
   });
 });
