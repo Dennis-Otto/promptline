@@ -1,0 +1,79 @@
+/**
+ * The length of the paths that the machine follows: the outlines of the objects that
+ * it cuts, scores or engraves as lines, by process, in mm on the artboard, without the
+ * gaps of holding tabs. What a job takes depends on it, with the speed that xTool
+ * Studio sets. Plain functions, for the window and the chat alike.
+ */
+import { polylines } from "./dxf.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  type Process,
+  processOf,
+} from "./model.ts";
+import { tabbedPolylines } from "./tabs.ts";
+
+/** The processes whose machine follows outlines, which have a length. */
+export const LINE_PROCESSES = [
+  "cut",
+  "score",
+  "engrave-vector",
+  "print-and-cut",
+] as const satisfies readonly Process[];
+export type LineProcess = (typeof LINE_PROCESSES)[number];
+
+/** The length of the outlines of an object on the artboard, in mm; null for one without, such as a picture. */
+export function outlineLength(object: DrawObject): number | null {
+  const lines = object.tabs
+    ? tabbedPolylines(object, object.tabs)
+    : polylines(object);
+  if (!lines) {
+    return null;
+  }
+  const [a, b, c, d, e, f] = object.transform;
+  let total = 0;
+  for (const line of lines) {
+    const points = line.points.map(
+      ([x, y]) => [a * x + c * y + e, b * x + d * y + f] as const,
+    );
+    const ends = line.closed ? points.length : points.length - 1;
+    for (let at = 0; at < ends; at += 1) {
+      const [x0, y0] = points[at] as readonly [number, number];
+      const [x1, y1] = points[(at + 1) % points.length] as readonly [
+        number,
+        number,
+      ];
+      total += Math.hypot(x1 - x0, y1 - y0);
+    }
+  }
+  return total;
+}
+
+/**
+ * The lengths of the outlines by process, of the objects named or of all on the
+ * visible layers, each process once, in the order of LINE_PROCESSES.
+ */
+export function processLengths(
+  document: Document,
+  ids?: readonly Id[],
+): { process: LineProcess; length: number }[] {
+  const chosen = ids ? new Set(ids) : null;
+  const totals = new Map<LineProcess, number>();
+  for (const layer of document.layers.filter((each) => each.visible)) {
+    for (const id of layer.objects) {
+      const process = processOf(document, id) as LineProcess;
+      const length =
+        (chosen === null || chosen.has(id)) && LINE_PROCESSES.includes(process)
+          ? outlineLength(document.objects[id] as DrawObject)
+          : null;
+      if (length !== null) {
+        totals.set(process, (totals.get(process) ?? 0) + length);
+      }
+    }
+  }
+  return LINE_PROCESSES.flatMap((process) => {
+    const length = totals.get(process);
+    return length === undefined ? [] : [{ process, length }];
+  });
+}
