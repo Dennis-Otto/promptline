@@ -1560,3 +1560,31 @@ body.thinking .working {
   background: var(--accent);
   color: white;
 }
+
+/* The buttons that align or distribute the selection: icons in a row, as in a toolbar. */
+#panel-inspector .align {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+#panel-inspector .align button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+#panel-inspector .align button:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+#panel-inspector .align button svg.lucide {
+  width: 16px;
+  height: 16px;
+}

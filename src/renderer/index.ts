@@ -1,6 +1,7 @@
 // The entry of the page, which only the renderer runs: the E2E test covers it. It loads
 // CanvasKit from canvaskit.wasm beside it, draws the document onto a WebGL surface of
 // the canvas, and wires the toolbar, the tools and the sidebar of page.ts to the DOM.
+
 import CanvasKitInit from "canvaskit";
 import {
   ArrowUp,
@@ -30,6 +31,7 @@ import {
   ZoomOut,
 } from "lucide";
 import opentype from "opentype.js";
+import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -1476,6 +1478,15 @@ inspector.addEventListener("click", (event) => {
     } else if (what.startsWith("box:")) {
       const edit = boxActionEdit(current, selection, what, locale);
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what.startsWith("align:")) {
+      void commit(
+        alignEdit(
+          current,
+          stillThere(current, selection),
+          what.slice("align:".length) as Alignment,
+          (object) => boundsOf(object, measure),
+        ),
+      );
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {

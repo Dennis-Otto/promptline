@@ -5,8 +5,13 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 import { z } from "zod";
+import {
+  ALIGNMENTS,
+  alignEdit,
+  DISTRIBUTIONS,
+} from "../../shared/document/align.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
-import { checkDocument } from "../../shared/document/check.ts";
+import { boxOf, checkDocument } from "../../shared/document/check.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
@@ -597,6 +602,32 @@ export const TOOLS: readonly Tool[] = [
         { type: "move-layer", id, index },
       ]);
       return { id, position: count - 1 - index };
+    },
+  }),
+  tool({
+    name: "align_objects",
+    title: "Align or distribute objects",
+    description:
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical). A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
+    },
+    readOnly: false,
+    run: (workspace, { ids, how }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
+      const made = alignEdit(document, found, how, boxOf);
+      if (!made) {
+        return { moved: [] };
+      }
+      step(workspace, made.label, made.operations);
+      return {
+        // Each of its operations moves one object.
+        moved: made.operations.map(
+          (operation) => (operation as { id: string }).id,
+        ),
+      };
     },
   }),
   tool({
