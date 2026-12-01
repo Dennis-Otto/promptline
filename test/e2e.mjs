@@ -1229,7 +1229,7 @@ async function steps(page, app) {
   await page.keyboard.press("Escape");
   // The first point from the left, half way down, where the canvas itself is, beside
   // the toolbar and left of the artboard.
-  const start = await page.evaluate(
+  const marqueeStart = await page.evaluate(
     ({ x, y, width }) => {
       const canvas = document.querySelector("#canvas");
       for (let at = x + 2; at < x + width / 2; at += 4) {
@@ -1246,13 +1246,13 @@ async function steps(page, app) {
     },
   );
   // Up and right over the top half, then with Shift down and right over the rest.
-  const middle = box.y + box.height / 2;
-  await page.mouse.move(start, middle);
+  const marqueeMiddle = box.y + box.height / 2;
+  await page.mouse.move(marqueeStart, marqueeMiddle);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 5, box.y + 5, { steps: 8 });
   await page.mouse.up();
   await page.keyboard.down("Shift");
-  await page.mouse.move(start, middle);
+  await page.mouse.move(marqueeStart, marqueeMiddle);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, {
     steps: 8,
