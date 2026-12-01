@@ -28,6 +28,13 @@ export type GeometryRequest =
       readonly raster: Raster | null;
     }
   | {
+      /** The one picture, traced into a drawing of its dark shapes above it. */
+      readonly kind: "trace";
+      readonly ids: readonly string[];
+      /** The grey from 0 to 255 under which a pixel is dark. */
+      readonly threshold: number;
+    }
+  | {
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];
