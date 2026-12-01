@@ -16,6 +16,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, which goes out as its outline |
+| `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
 | `list_fonts` | the fonts that a text can take: Inter, those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
 | `remove_objects` | objects, as one step |
@@ -33,6 +34,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
+| `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |

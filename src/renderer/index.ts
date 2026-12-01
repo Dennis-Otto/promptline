@@ -41,18 +41,19 @@ import { checkDocument, type Finding } from "../shared/document/check.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import { cropArea, cropEdit } from "../shared/document/image.ts";
+import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import type {
   Document,
   DrawObject,
   RulerGuide,
 } from "../shared/document/model.ts";
-import { topOpenLayer } from "../shared/document/model.ts";
+import { newId, topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
@@ -183,6 +184,7 @@ import {
   userMessageHtml,
   zoomForKey,
 } from "./page.ts";
+import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { offsetText, sizeText } from "./size-tag.ts";
@@ -1138,16 +1140,13 @@ function setCropping(id: string | null) {
   }
   repaint();
 }
-function cropTo(from: [number, number], to: [number, number]) {
-  const picture = current && cropping ? current.objects[cropping] : undefined;
-  const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
+/** The step that cuts a picture to a part in its own mm, engraved again where it was engraved; null where CanvasKit can't. */
+function cropStep(shown: Document, id: string, area: CropArea): Edit | null {
+  const picture = shown.objects[id];
   const cropped =
-    picture?.kind === "image" && area
-      ? croppedPicture(kit, picture, area)
-      : null;
-  if (!(current && cropping && picture?.kind === "image" && area && cropped)) {
-    repaint();
-    return;
+    picture?.kind === "image" ? croppedPicture(kit, picture, area) : null;
+  if (!(picture?.kind === "image" && cropped)) {
+    return null;
   }
   // An engraved picture is engraved again from its part as it came.
   const engraved = picture.raster
@@ -1162,7 +1161,13 @@ function cropTo(from: [number, number], to: [number, number]) {
         picture.raster,
       )
     : null;
-  const edit = cropEdit(current, cropping, area, cropped, engraved);
+  return cropEdit(shown, id, area, cropped, engraved);
+}
+function cropTo(from: [number, number], to: [number, number]) {
+  const picture = current && cropping ? current.objects[cropping] : undefined;
+  const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
+  const edit =
+    current && cropping && area ? cropStep(current, cropping, area) : null;
   setCropping(null);
   void commit(edit);
 }
@@ -2009,6 +2014,9 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "qr-code":
+      openQrSheet();
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -3719,6 +3727,8 @@ function answerOf(asked: Document, request: GeometryRequest) {
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
+  } else if (request.kind === "crop") {
+    edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -4033,6 +4043,67 @@ function changeParameter(what: string, from: HTMLElement) {
     commitParameter(value, edit);
   }
 }
+
+// The sheet of a QR code: the code comes where the context menu opened, as a filled
+// path on the top open layer, in one step.
+const qrSheet = document.querySelector("#qr-sheet") as HTMLDialogElement;
+const qrForm = document.querySelector("#qr-form") as HTMLFormElement;
+let qrAt: [number, number] = [10, 10];
+function openQrSheet() {
+  qrAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
+  qrForm.innerHTML = qrSheetHtml(locale);
+  qrSheet.showModal();
+  qrForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+}
+qrForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-qr="cancel"]')) {
+    qrSheet.close();
+  }
+});
+qrForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const layer = current && topOpenLayer(current);
+  if (!(current && layer)) {
+    return;
+  }
+  const values: Record<string, string> = {};
+  for (const field of qrForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  const refusal = qrForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
+  const read = readQrSheet(values, locale);
+  const modules =
+    typeof read === "string" ? null : qrModules(read.text, read.level);
+  if (typeof read === "string" || !modules) {
+    refusal.textContent = typeof read === "string" ? read : text("qr.tooLong");
+    refusal.hidden = false;
+    return;
+  }
+  const id = newId(current, "path");
+  qrSheet.close();
+  selection = [id];
+  void commit({
+    label: "Add a QR code",
+    operations: [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: layer.objects.length,
+        object: {
+          id,
+          kind: "path",
+          name: text("qr.title"),
+          transform: [1, 0, 0, 1, qrAt[0], qrAt[1]],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: qrPathData(modules, read.size),
+        },
+      },
+    ],
+  });
+});
 
 // The sheet of a box with finger joints: its panels come where the context menu
 // opened, as a group to cut, in one step.

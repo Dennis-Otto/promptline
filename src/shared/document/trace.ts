@@ -144,6 +144,71 @@ export function simplified(
   ];
 }
 
+/** The turn at a point, in degrees, below which a traced outline goes on smoothly rather than at a corner. */
+export const SMOOTH_TURN = 50;
+
+/**
+ * A closed loop of points as path data: a cubic curve through each point where the
+ * outline turns gently, its handles along the line from the point before to the point
+ * after, a third of each side long; a corner where it turns by SMOOTH_TURN or more.
+ */
+export function smoothLoop(
+  points: readonly Point[],
+  tidy: (value: number) => number = (value) => value,
+): string {
+  const count = points.length;
+  const at = (index: number) => points[(index + count) % count] as Point;
+  const handles = points.map((point, index) => {
+    const [before, after] = [at(index - 1), at(index + 1)];
+    const into = [point[0] - before[0], point[1] - before[1]];
+    const out = [after[0] - point[0], after[1] - point[1]];
+    const lengthIn = Math.hypot(into[0] as number, into[1] as number);
+    const lengthOut = Math.hypot(out[0] as number, out[1] as number);
+    const cosine =
+      ((into[0] as number) * (out[0] as number) +
+        (into[1] as number) * (out[1] as number)) /
+      (lengthIn * lengthOut || 1);
+    const turn = (Math.acos(Math.max(-1, Math.min(1, cosine))) * 180) / Math.PI;
+    // Straight on, at a corner, or where a side has no length: no handles.
+    if (
+      count < 3 ||
+      turn < 1 ||
+      turn >= SMOOTH_TURN ||
+      lengthIn === 0 ||
+      lengthOut === 0
+    ) {
+      return null;
+    }
+    const chord = [after[0] - before[0], after[1] - before[1]];
+    const span = Math.hypot(chord[0] as number, chord[1] as number);
+    const [ux, uy] = [(chord[0] as number) / span, (chord[1] as number) / span];
+    return {
+      in: [
+        point[0] - (ux * lengthIn) / 3,
+        point[1] - (uy * lengthIn) / 3,
+      ] as Point,
+      out: [
+        point[0] + (ux * lengthOut) / 3,
+        point[1] + (uy * lengthOut) / 3,
+      ] as Point,
+    };
+  });
+  const pair = ([x, y]: Point) => `${tidy(x)} ${tidy(y)}`;
+  const segments = points.map((point, index) => {
+    const next = (index + 1) % count;
+    const [from, to] = [handles[index], handles[next]];
+    return from || to
+      ? `C${pair(from?.out ?? point)} ${pair(to?.in ?? at(next))} ${pair(at(next))}`
+      : `L${pair(at(next))}`;
+  });
+  // The last segment goes back to the start, which Z closes when it is a line.
+  const last = segments.at(-1) as string;
+  return `M${pair(points[0] as Point)} ${[
+    ...segments.slice(0, -1),
+    ...(last.startsWith("C") ? [last] : []),
+  ].join(" ")} Z`;
+}
+
 /** The loops as path data in mm on the artboard, for a picture of a width and a height in mm. */
 function pathOfLoops(
   loops: readonly (readonly Point[])[],
@@ -165,12 +230,11 @@ function pathOfLoops(
         -1,
       );
       // Each corner in mm, then where the transform of the picture puts it.
-      const [first, ...rest] = straight.map(([px, py]) => {
+      const placed = straight.map(([px, py]): Point => {
         const [x, y] = [px * sx, py * sy];
-        return `${tidy(a * x + c * y + e)} ${tidy(b * x + d * y + f)}`;
+        return [a * x + c * y + e, b * x + d * y + f];
       });
-      // A loop keeps its farthest corner from its start, so two at least.
-      return `M${first} L${rest.join(" L")} Z`;
+      return smoothLoop(placed, tidy);
     })
     .join(" ");
 }

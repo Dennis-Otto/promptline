@@ -71,6 +71,7 @@ describe("the context menu", () => {
       "Star",
       "Living Hinge",
       "Box with Finger Joints…",
+      "QR Code…",
       "—",
       "Fit the Artboard",
       "Actual Size",

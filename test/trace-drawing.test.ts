@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { darkMask, traceDrawing } from "../src/shared/document/trace.ts";
+import {
+  darkMask,
+  smoothLoop,
+  traceDrawing,
+} from "../src/shared/document/trace.ts";
 
 /** A picture of width × height pixels, dark where the test says so, else white. */
 function picture(
@@ -60,5 +64,48 @@ describe("tracing a picture into a drawing", () => {
     const light = picture(4, 4, () => true, 200);
     assert.equal(traceDrawing(light, 4, 4, 4, 4), null);
     assert.ok(traceDrawing(light, 4, 4, 4, 4, undefined, 220));
+  });
+
+  it("goes on smoothly through gentle turns, and keeps the corners", () => {
+    // An octagon turns by 45 degrees at each point: curves all round.
+    const octagon: [number, number][] = [
+      [1, 0],
+      [2, 0],
+      [3, 1],
+      [3, 2],
+      [2, 3],
+      [1, 3],
+      [0, 2],
+      [0, 1],
+    ];
+    const round = smoothLoop(octagon);
+    assert.equal(round.split("C").length - 1, 8);
+    assert.equal(round.includes("L"), false);
+    // A square turns by 90: straight sides, the last closed by Z.
+    assert.equal(
+      smoothLoop([
+        [0, 0],
+        [2, 0],
+        [2, 2],
+        [0, 2],
+      ]),
+      "M0 0 L2 0 L2 2 L0 2 Z",
+    );
+    // Too few points, or a point twice, stay straight.
+    assert.equal(
+      smoothLoop([
+        [0, 0],
+        [1, 1],
+      ]),
+      "M0 0 L1 1 Z",
+    );
+    assert.equal(
+      smoothLoop([
+        [0, 0],
+        [0, 0],
+        [1, 0],
+      ]).includes("C"),
+      false,
+    );
   });
 });

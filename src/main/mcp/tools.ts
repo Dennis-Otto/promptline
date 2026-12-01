@@ -19,6 +19,7 @@ import { RASTER_MODES } from "../../shared/document/dither.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
+import { withinPicture } from "../../shared/document/image.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
@@ -44,6 +45,12 @@ import {
   parameterEdit,
   valuesOf,
 } from "../../shared/document/parametric.ts";
+import {
+  MAX_QR_TEXT,
+  QR_LEVELS,
+  qrModules,
+  qrPathData,
+} from "../../shared/document/qr.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
@@ -979,6 +986,59 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "add_qr_code",
+    title: "Add a QR code",
+    description:
+      "Adds a QR code of a text, such as a web address, as a filled path of its dark modules, square, from its top left corner at x, y, in a size in mm (30 unless given), black, so that a laser engraves it; leave a margin of four modules around it free. The level says how much of the code may be lost and still read: L 7 %, M 15 % (unless given), Q 25 %, H 30 %. Returns its id.",
+    input: {
+      text: z.string().min(1).max(MAX_QR_TEXT),
+      x: mm("The horizontal position"),
+      y: mm("The vertical position"),
+      size: mm("The width and the height of the code").positive().optional(),
+      level: z.enum(QR_LEVELS).optional(),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { text, x, y, size, level, name, layer: wanted }) => {
+      const document = workspace.history.document;
+      const modules = qrModules(text, level);
+      if (!modules) {
+        throw new DocumentError(
+          "The text is too long for a QR code at this level; take a lower level or a shorter text.",
+        );
+      }
+      const id = newId(document, "path");
+      if (name !== undefined) {
+        checkFreeName(document, name, id);
+      }
+      const layer = targetLayer(document, wanted);
+      // The layer is there: targetLayer names one of the document.
+      const index = (
+        document.layers.find(
+          (each) => each.id === layer,
+        ) as Document["layers"][number]
+      ).objects.length;
+      step(workspace, `Add the QR code of ${text.slice(0, 40)}`, [
+        {
+          type: "add-object",
+          layer,
+          index,
+          object: {
+            id,
+            kind: "path",
+            name: name ?? "QR code",
+            transform: [1, 0, 0, 1, x, y],
+            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+            process: null,
+            d: qrPathData(modules, size ?? 30),
+          },
+        },
+      ]);
+      return { id, layer, modules: modules.length };
+    },
+  }),
+  tool({
     name: "join_paths",
     title: "Join paths",
     description:
@@ -1123,6 +1183,41 @@ export const TOOLS: readonly Tool[] = [
         `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
       return { id: added[0] };
+    },
+  }),
+  tool({
+    name: "crop_picture",
+    title: "Crop a picture",
+    description:
+      "Cuts a picture, named by its id or name, to a part of it: x, y from its top left corner, and the width and the height of the part, all in mm of the picture as get_document gives its size; the part stays where it was on the artboard. An engraved picture is engraved again from the part. Returns the id.",
+    input: {
+      id: z.string(),
+      x: mm("From the left edge of the picture").nonnegative(),
+      y: mm("From the top edge of the picture").nonnegative(),
+      width: mm("The width of the part").positive(),
+      height: mm("The height of the part").positive(),
+    },
+    readOnly: false,
+    run: async (workspace, { id, ...area }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is cropped.`,
+        );
+      }
+      const part = withinPicture(picture, area);
+      if (!part) {
+        throw new DocumentError(
+          `The part leaves less than 0.5 mm of ${picture.name}, which is ${picture.width} × ${picture.height} mm.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        { kind: "crop", ids: [picture.id], area: part },
+        `${picture.name} couldn't be cropped.`,
+      );
+      return { id: picture.id };
     },
   }),
   tool({
