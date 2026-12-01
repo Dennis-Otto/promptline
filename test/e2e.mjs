@@ -508,7 +508,8 @@ async function steps(page, app) {
   // rectangle, which CanvasKit computes; undo brings the rectangle back.
   await page.click('#panel-inspector [data-act="outline-stroke"]');
   await page.waitForFunction(
-    () => !document.querySelector('#panel-inspector input[name="cornerRadius"]'),
+    () =>
+      !document.querySelector('#panel-inspector input[name="cornerRadius"]'),
     null,
     { timeout: 5_000 },
   );
