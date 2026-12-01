@@ -125,6 +125,18 @@ describe("the tools of geometry", () => {
     return { space, call };
   }
 
+  it("ask the window to outline the strokes of shapes", async () => {
+    const asked: GeometryRequest[] = [];
+    const { call } = workspace(async (request) => {
+      asked.push(request);
+      return { label: "Outline the stroke of 1 object(s)", operations: [] };
+    });
+    assert.deepEqual(await call("outline_stroke", { ids: ["Frame"] }), {
+      added: [],
+    });
+    assert.deepEqual(asked, [{ kind: "stroke", ids: ["frame"] }]);
+  });
+
   it("commit the step of the window as one of the agent, the shapes named by names", async () => {
     const asked: GeometryRequest[] = [];
     const { space, call } = workspace(async (request) => {

@@ -202,6 +202,7 @@ const EN = {
   "field.tabs": "Tabs",
   "field.tabWidth": "Tab width",
   "refused.tabs": "Tabs are 1 to 100, 0 for none, each more than 0 mm wide.",
+  "inspector.outlineStroke": "Outline stroke",
   "kind.hinge": "Living hinge",
   "raster.none": "Original",
   "raster.grey": "Grey",
@@ -566,6 +567,7 @@ const DE: Record<MessageKey, string> = {
   "field.tabWidth": "Stegbreite",
   "refused.tabs":
     "Haltestege sind 1 bis 100, 0 für keine, jeder über 0 mm breit.",
+  "inspector.outlineStroke": "Kontur in Fläche",
   "kind.hinge": "Biegescharnier",
   "raster.none": "Original",
   "raster.grey": "Graustufen",

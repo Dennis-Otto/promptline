@@ -976,6 +976,18 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "outline_stroke",
+    title: "Outline the stroke",
+    description:
+      "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+    },
+    readOnly: false,
+    run: (workspace, { ids }) =>
+      geometryStep(workspace, { kind: "stroke", ids }),
+  }),
+  tool({
     name: "add_text",
     title: "Write a text",
     description:

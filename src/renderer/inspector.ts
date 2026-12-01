@@ -441,6 +441,7 @@ function inspectPlain(
           label: text(`menu.${op}`),
         })),
         { act: "nest", label: text("inspector.nest") },
+        { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
     };
@@ -568,7 +569,14 @@ function inspectPlain(
     ...(box
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
-    ...sides,
+    // The buttons of a text, and that of a shape with a stroke, which can become
+    // the area that its stroke covers.
+    ...((list) => (list.length > 0 ? { actions: list } : {}))([
+      ...("actions" in sides ? sides.actions : []),
+      ...(object.style.stroke && object.style.strokeWidth > 0
+        ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
+        : []),
+    ]),
     ...(object.kind === "text" ? { font: object.fontFamily } : {}),
   };
 }
