@@ -80,6 +80,8 @@ describe("the inspector", () => {
     assert.deepEqual(Object.keys(values(["title"])), [
       "text",
       "fontSize",
+      "letterSpacing",
+      "lineHeight",
       "x",
       "y",
       "rotation",

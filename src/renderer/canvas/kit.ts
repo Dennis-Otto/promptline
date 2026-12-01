@@ -16,6 +16,8 @@ export interface Shader {
 }
 
 export interface Paint {
+  /** The opacity of the colour of the paint, from 0 to 1. */
+  setAlphaf(alpha: number): void;
   setShader(shader: Shader | null): void;
   setAntiAlias(on: boolean): void;
   setColor(color: Value): void;
@@ -50,12 +52,27 @@ export interface PathBuilder {
   detachAndDelete(): Path;
 }
 
+/** What pixels are: their size, and how their bytes say a colour. */
+export interface ImageInfo {
+  readonly width: number;
+  readonly height: number;
+  readonly colorType: Value;
+  readonly alphaType: Value;
+  readonly colorSpace: Value;
+}
+
 /** A picture that CanvasKit decoded. */
 export interface KitImage {
   width(): number;
   height(): number;
   /** The picture encoded, as PNG unless asked otherwise, or null where that fails. */
   encodeToBytes(): Uint8Array | null;
+  /** The pixels of a part of the picture, as the info says them. */
+  readPixels(
+    x: number,
+    y: number,
+    info: ImageInfo,
+  ): Uint8Array | Float32Array | null;
   delete(): void;
 }
 
@@ -112,6 +129,15 @@ export interface Kit {
   MakeImageFromEncoded(bytes: Uint8Array): KitImage | null;
   /** A surface in memory, off the screen, or null where it can't be made. */
   MakeSurface(width: number, height: number): Surface | null;
+  /** A picture of pixels, as the info says them, rows of a number of bytes. */
+  MakeImage(
+    info: ImageInfo,
+    bytes: Uint8Array,
+    bytesPerRow: number,
+  ): KitImage | null;
+  ColorType: { RGBA_8888: Value };
+  AlphaType: { Unpremul: Value };
+  ColorSpace: { SRGB: Value };
   StrokeCap: { Round: Value };
 }
 

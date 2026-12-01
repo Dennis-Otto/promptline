@@ -6,8 +6,10 @@
  */
 
 import type { BoxSize } from "./box.ts";
+import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import { layoutProblem, type TextAlign } from "./text.ts";
 
 /** The version of the format of a document, which the project file names. */
 export const FORMAT_VERSION = 1;
@@ -108,6 +110,10 @@ export interface Text extends Common {
   readonly fontSize: number;
   /** The outline of the text as path data in mm, which the font gave it; none before. */
   readonly d?: string;
+  /** The space added between letters in mm, the distance of the lines, and their side. */
+  readonly letterSpacing?: number;
+  readonly lineHeight?: number;
+  readonly align?: TextAlign;
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
@@ -115,8 +121,12 @@ export interface Picture extends Common {
   readonly kind: "image";
   readonly width: number;
   readonly height: number;
-  /** The picture as a data URL of PNG or JPEG. */
+  /** The picture as a data URL of PNG or JPEG, as the canvas draws and the export writes it. */
   readonly src: string;
+  /** The picture as it came, where `src` is its engraving. */
+  readonly original?: string;
+  /** How the picture is engraved, where it is. */
+  readonly raster?: Raster;
 }
 
 export type DrawObject = Rect | Ellipse | Path | Text | Picture;
@@ -352,12 +362,20 @@ export function checkObject(object: DrawObject): void {
     case "image":
       checkLength(object.width, `The width of ${what}`, { positive: true });
       checkLength(object.height, `The height of ${what}`, { positive: true });
-      if (
-        !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(object.src)
-      ) {
-        throw new DocumentError(
-          `The picture of ${what} is a data URL of PNG or JPEG.`,
-        );
+      for (const url of [object.src, object.original ?? object.src]) {
+        if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url)) {
+          throw new DocumentError(
+            `The picture of ${what} is a data URL of PNG or JPEG.`,
+          );
+        }
+      }
+      if (object.raster !== undefined) {
+        const problem = rasterProblem(object.raster);
+        if (problem) {
+          throw new DocumentError(
+            `The engraving of ${what} is wrong: ${problem}.`,
+          );
+        }
       }
       break;
     case "text":
@@ -371,6 +389,14 @@ export function checkObject(object: DrawObject): void {
       }
       if (!object.fontFamily) {
         throw new DocumentError(`The text ${object.id} needs a font family.`);
+      }
+      {
+        const problem = layoutProblem(object);
+        if (problem) {
+          throw new DocumentError(
+            `The layout of ${what} is wrong: ${problem}.`,
+          );
+        }
       }
       break;
   }

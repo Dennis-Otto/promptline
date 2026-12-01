@@ -12,11 +12,23 @@ import {
   newId,
   topOpenLayer,
 } from "../../shared/document/model.ts";
-import { FONT_FAMILY } from "../../shared/document/text.ts";
+import {
+  FONT_FAMILY,
+  layoutOf,
+  layoutProblem,
+  type TextLayout,
+} from "../../shared/document/text.ts";
 import type { Edit } from "./shapes.ts";
 
-/** The outline of a text in a size, or null where the font isn't there or no glyph draws. */
-export type Outline = (text: string, fontSize: number) => string | null;
+/**
+ * The outline of a text in a size and a layout, or null where the font isn't there or
+ * no glyph draws.
+ */
+export type Outline = (
+  text: string,
+  fontSize: number,
+  layout?: TextLayout,
+) => string | null;
 
 /** The size of a new text, in mm. */
 export const TEXT_SIZE = 10;
@@ -67,32 +79,57 @@ export function newTextEdit(
 export function textEdit(
   document: Document,
   id: Id,
-  change: { readonly text?: string; readonly fontSize?: number },
+  change: {
+    readonly text?: string;
+    readonly fontSize?: number;
+  } & TextLayout,
   outline: Outline,
-  refused: { readonly size: string; readonly empty: string },
+  refused: {
+    readonly size: string;
+    readonly empty: string;
+    readonly layout?: string;
+  },
 ): Edit | string | null {
   const object = document.objects[id];
   if (object?.kind !== "text") {
     return null;
   }
-  const text = change.text ?? object.text;
+  const { text: words, fontSize: size, ...changedLayout } = change;
+  const text = words ?? object.text;
   const fontSize =
-    change.fontSize === undefined
-      ? object.fontSize
-      : Math.round(change.fontSize * 100) / 100;
+    size === undefined ? object.fontSize : Math.round(size * 100) / 100;
   if (!(fontSize > 0)) {
     return refused.size;
   }
-  if (text === object.text && fontSize === object.fontSize) {
+  const layout = { ...layoutOf(object), ...layoutOf(changedLayout) };
+  if (layoutProblem(layout)) {
+    return refused.layout ?? refused.size;
+  }
+  const before = layoutOf(object);
+  const sameLayout =
+    layout.letterSpacing === before.letterSpacing &&
+    layout.lineHeight === before.lineHeight &&
+    layout.align === before.align;
+  if (text === object.text && fontSize === object.fontSize && sameLayout) {
     return null;
   }
-  const d = outline(text, fontSize);
+  const d = outline(text, fontSize, layout);
   if (!d) {
     return refused.empty;
   }
   return {
     label:
-      text === object.text ? "Change the size of the text" : "Change the text",
-    operations: [{ type: "update-object", id, patch: { text, fontSize, d } }],
+      text !== object.text
+        ? "Change the text"
+        : fontSize !== object.fontSize
+          ? "Change the size of the text"
+          : "Change the layout of the text",
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: { text, fontSize, ...layout, d },
+      },
+    ],
   };
 }

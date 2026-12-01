@@ -34,6 +34,7 @@ import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
+import type { Raster } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
@@ -41,7 +42,13 @@ import { nestEdit } from "../shared/document/nest.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
-import { type OutlineFont, textOutline } from "../shared/document/text.ts";
+import { importSvg } from "../shared/document/svg-import.ts";
+import {
+  type OutlineFont,
+  type TextAlign,
+  type TextLayout,
+  textOutline,
+} from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -55,12 +62,14 @@ import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
   drawGuides,
+  drawMarquee,
   drawPoints,
   drawSelection,
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
 } from "./canvas/draw.ts";
+import { engravePicture, rasterEdit } from "./canvas/engrave.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -140,8 +149,10 @@ import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
   arrangeEdit,
   type Copied,
+  clipboardSvg,
   copyOf,
   duplicateEdit,
+  pastedEdit,
   pasteEdit,
   selectAll,
 } from "./tools/edit.ts";
@@ -156,6 +167,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import {
   addAnchor,
   closesAt,
@@ -483,6 +495,16 @@ function draw(shown: Document) {
   );
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
+  }
+  if (gesture?.kind === "marquee") {
+    drawMarquee(
+      kit,
+      surface.getCanvas(),
+      marqueeRect(gesture.from, gesture.to),
+      view,
+      accent,
+      ratio,
+    );
   }
   const overlay = overlayOf();
   if (overlay) {
@@ -823,6 +845,14 @@ type Gesture =
       others: Box[];
     }
   | { kind: "pan"; x: number; y: number }
+  | {
+      kind: "marquee";
+      from: [number, number];
+      to: [number, number];
+      /** The selection when it began, which Shift adds to. */
+      selected: readonly string[];
+      extend: boolean;
+    }
   | { kind: "points"; ref: PointRef; edit: Edit | null };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
@@ -899,7 +929,19 @@ canvas.addEventListener("pointerdown", (event) => {
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
     repaint();
-    if (!hit || !selection.includes(hit)) {
+    // On the empty canvas, a drag draws the selection rectangle.
+    if (!hit) {
+      gesture = {
+        kind: "marquee",
+        from: point,
+        to: point,
+        selected: [...selection],
+        extend: event.shiftKey,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (!selection.includes(hit)) {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
@@ -1024,6 +1066,25 @@ canvas.addEventListener("pointermove", (event) => {
     repaint(moved);
     return;
   }
+  if (gesture.kind === "marquee") {
+    gesture.to = pointIn(event, view);
+    // A click that hardly moves stays a click, which only cleared the selection.
+    const [dx, dy] = [
+      (gesture.to[0] - gesture.from[0]) * view.scale,
+      (gesture.to[1] - gesture.from[1]) * view.scale,
+    ];
+    if (Math.hypot(dx, dy) >= 3 * window.devicePixelRatio) {
+      selection = marqueeSelection(
+        current,
+        marqueeRect(gesture.from, gesture.to),
+        (object) => boundsOf(object, measure),
+        gesture.selected,
+        gesture.extend,
+      );
+    }
+    draw(current);
+    return;
+  }
   if (gesture.kind === "move") {
     // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
@@ -1080,6 +1141,10 @@ const finish = async (event: PointerEvent) => {
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
+  }
+  if (done?.kind === "marquee") {
+    repaint();
+    return;
   }
   if (done?.kind === "pan" || !done) {
     return;
@@ -1239,20 +1304,26 @@ inspector.addEventListener("change", (event) => {
   }
   // The angle of a linear gradient, in degrees.
   // The words and the size of a text, whose outline the font of the page gives.
-  if (input.name === "text" || input.name === "fontSize") {
+  if (
+    input.name === "text" ||
+    input.name === "fontSize" ||
+    input.name === "letterSpacing" ||
+    input.name === "lineHeight"
+  ) {
     const id = stillThere(current, selection)[0];
-    const size = input.name === "fontSize" ? parseMm(input.value) : undefined;
+    const number = parseMm(input.value) ?? Number.NaN;
     const edit = id
       ? textEdit(
           current,
           id,
           input.name === "text"
             ? { text: input.value }
-            : { fontSize: size ?? Number.NaN },
+            : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
             empty: text("refused.text"),
+            layout: text("refused.lineHeight"),
           },
         )
       : null;
@@ -1340,6 +1411,8 @@ inspector.addEventListener("submit", (event) => event.preventDefault());
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
 let copied: Copied[] = [];
+/** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
+let lastCopied: string | null = null;
 async function run(command: MenuCommand) {
   if (!current) {
     return;
@@ -1355,15 +1428,31 @@ async function run(command: MenuCommand) {
         return;
       }
       copied = copyOf(current, selection);
+      // Other drawing programs paste it as SVG.
+      lastCopied = clipboardSvg(current, selection);
+      void window.app.writeClipboard(lastCopied);
       if (command === "cut") {
         await commit(removeEdit(current, selection));
       }
       return;
     case "paste":
     case "duplicate": {
+      // What another program copied since comes before what Promptline copied.
+      const pasted =
+        command === "paste" ? await window.app.readClipboard() : null;
+      const foreign =
+        pasted && pasted.svg !== lastCopied
+          ? pasted.svg
+            ? { shapes: importSvg(pasted.svg).shapes }
+            : pasted.picture && pasted.svg === null && copied.length === 0
+              ? { shapes: [], picture: pasted.picture }
+              : null
+          : null;
       const made =
         command === "paste"
-          ? pasteEdit(current, copied, settings.copyOffset)
+          ? foreign
+            ? pastedEdit(current, foreign)
+            : pasteEdit(current, copied, settings.copyOffset)
           : duplicateEdit(current, selection, settings.copyOffset);
       if (made) {
         await commit(made.edit);
@@ -1593,6 +1682,27 @@ inspector.addEventListener("click", (event) => {
       }
       selection = [...ids, ...made.ids];
       void commit(made);
+    } else if (what.startsWith("raster:")) {
+      // A picture engraved by the page, which has CanvasKit, or as it came.
+      const mode = what.slice("raster:".length);
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      const raster = mode === "none" ? null : ({ mode } as unknown as Raster);
+      const src =
+        raster && picture?.kind === "image"
+          ? engravePicture(kit, picture, raster)
+          : null;
+      void commit(rasterEdit(current, id, raster, src));
+    } else if (what.startsWith("textAlign:")) {
+      const id = stillThere(current, selection)[0] as string;
+      const edit = textEdit(
+        current,
+        id,
+        { align: what.slice("textAlign:".length) as TextAlign },
+        outline,
+        { size: text("refused.size"), empty: text("refused.text") },
+      );
+      void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -2745,8 +2855,12 @@ void fetch("fonts/Inter-Regular.woff")
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
 /** The outline of a text in the font of the page, or null before it is read. */
-function outline(words: string, fontSize: number): string | null {
-  return font ? textOutline(font, words, fontSize) : null;
+function outline(
+  words: string,
+  fontSize: number,
+  layout?: TextLayout,
+): string | null {
+  return font ? textOutline(font, words, fontSize, layout) : null;
 }
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {

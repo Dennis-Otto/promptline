@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  type ClipboardEntry,
+  type ClipboardLike,
+  MAX_CLIPBOARD,
+  readClipboard,
+  writeClipboard,
+} from "../src/main/clipboard.ts";
+import { clipboardSvg, pastedEdit } from "../src/renderer/tools/edit.ts";
+import type { Picture } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { importSvg } from "../src/shared/document/svg-import.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="1" y="2" width="5" height="4"/></svg>';
+
+/** A clipboard that holds entries and text, and records what goes onto it. */
+function fakeClipboard(
+  entries: Record<string, Blob>,
+  text = "",
+  failing: { read?: boolean; text?: boolean; write?: boolean } = {},
+) {
+  const written: unknown[] = [];
+  const clipboard: ClipboardLike = {
+    read: async () => {
+      if (failing.read) {
+        throw new Error("no access");
+      }
+      const entry: ClipboardEntry = {
+        types: Object.keys(entries),
+        getType: async (type) => entries[type],
+      };
+      return Object.keys(entries).length > 0 ? [entry] : [];
+    },
+    readText: async () => {
+      if (failing.text) {
+        throw new Error("no access");
+      }
+      return text;
+    },
+    write: async (items) => {
+      if (failing.write) {
+        throw new Error("no SVG here");
+      }
+      written.push(...items);
+    },
+    writeText: async (value) => {
+      written.push(value);
+    },
+  };
+  return { clipboard, written };
+}
+
+describe("the clipboard of the system", () => {
+  it("gives the SVG that a drawing program copied, as SVG or as text", async () => {
+    const asSvg = fakeClipboard({
+      "image/svg+xml": new Blob([SVG], { type: "image/svg+xml" }),
+    });
+    assert.deepEqual(await readClipboard(asSvg.clipboard), {
+      svg: SVG,
+      picture: null,
+    });
+    assert.equal(
+      (await readClipboard(fakeClipboard({}, SVG).clipboard)).svg,
+      SVG,
+    );
+    assert.equal(
+      (await readClipboard(fakeClipboard({}, "just words").clipboard)).svg,
+      null,
+    );
+    const locked = fakeClipboard({}, SVG, { read: true, text: true });
+    assert.deepEqual(await readClipboard(locked.clipboard), {
+      svg: null,
+      picture: null,
+    });
+  });
+
+  it("gives a picture as PNG in its size in mm, unless it is too large", async () => {
+    const picture = await readClipboard(
+      fakeClipboard({ "image/png": new Blob([PNG], { type: "image/png" }) })
+        .clipboard,
+    );
+    assert.match(String(picture.picture?.src), /^data:image\/png;base64,iVBOR/);
+    assert.equal(picture.picture?.width, 0.26);
+    const huge = await readClipboard(
+      fakeClipboard({
+        "image/png": new Blob([new Uint8Array(MAX_CLIPBOARD + 1)]),
+      }).clipboard,
+    );
+    assert.equal(huge.picture, null);
+    const broken = await readClipboard(
+      fakeClipboard({ "image/png": new Blob([new Uint8Array(8)]) }).clipboard,
+    );
+    assert.equal(broken.picture, null);
+  });
+
+  it("takes the SVG of what Promptline copied, as SVG and text or as text alone", async () => {
+    const made: Record<string, unknown>[] = [];
+    const entry = (payloads: Record<string, string | Blob>) => {
+      made.push(payloads);
+      return payloads;
+    };
+    const both = fakeClipboard({});
+    assert.equal(await writeClipboard(both.clipboard, entry, SVG), true);
+    assert.equal(both.written.length, 1);
+    assert.deepEqual(Object.keys(made[0] ?? {}), [
+      "text/plain",
+      "image/svg+xml",
+    ]);
+    const plain = fakeClipboard({}, "", { write: true });
+    assert.equal(await writeClipboard(plain.clipboard, entry, SVG), true);
+    assert.deepEqual(plain.written, [SVG]);
+    assert.equal(await writeClipboard(both.clipboard, entry, "hello"), false);
+    assert.equal(await writeClipboard(both.clipboard, entry, 3), false);
+  });
+});
+
+describe("copy and paste with other programs", () => {
+  it("copies the selection alone as SVG in mm", () => {
+    const svg = clipboardSvg(welcomeDocument(), ["frame", "gone"]);
+    assert.match(svg, /<svg /);
+    assert.equal(importSvg(svg).shapes.length, 1);
+  });
+
+  it("pastes shapes where they lay, or a picture at the corner, onto the top open layer", () => {
+    const document = welcomeDocument();
+    const shapes = importSvg(SVG).shapes;
+    const made = pastedEdit(document, { shapes });
+    assert.equal(made?.edit.label, "Paste Rectangle 1");
+    const after = applyAll(document, made?.edit.operations ?? []).document;
+    assert.deepEqual(
+      after.objects[made?.ids[0] as string]?.transform,
+      [1, 0, 0, 1, 1, 2],
+    );
+    const picture = pastedEdit(document, {
+      shapes: [],
+      picture: {
+        src: `data:image/png;base64,${PNG.toString("base64")}`,
+        width: 5,
+        height: 5,
+      },
+    });
+    assert.equal(picture?.edit.label, "Paste Picture");
+    const pasted = applyAll(document, picture?.edit.operations ?? []).document
+      .objects[picture?.ids[0] as string] as Picture;
+    assert.equal(pasted.kind, "image");
+    assert.equal(pasted.width, 5);
+    assert.equal(pastedEdit(document, { shapes: [] }), null);
+    const locked = applyAll(document, [
+      { type: "update-layer", id: "layer-1", patch: { locked: true } },
+      { type: "update-layer", id: "engrave", patch: { locked: true } },
+    ]).document;
+    assert.equal(pastedEdit(locked, { shapes }), null);
+    // Several are named by their count.
+    const two = pastedEdit(document, { shapes: [...shapes, ...shapes] });
+    assert.equal(two?.edit.label, "Paste 2 objects");
+  });
+});

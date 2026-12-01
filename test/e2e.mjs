@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -751,6 +751,17 @@ async function steps(page, app) {
     shapesNow,
     { timeout: 5_000 },
   );
+  // Its lines line up in the middle, a step that undo takes back first.
+  await page.click('#panel-inspector [data-act="textAlign:center"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="textAlign:center"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  const centred = await page.evaluate(() => window.app.undo());
+  expect(
+    centred === "Change the layout of the text",
+    `The side of the text made "${centred}".`,
+  );
   const wrote = await page.evaluate(() => window.app.undo());
   expect(wrote === "Change the text", `The words of the text made "${wrote}".`);
   await page.evaluate(() => window.app.undo());
@@ -1043,6 +1054,21 @@ async function steps(page, app) {
     drawnShapes,
     { timeout: 5_000 },
   );
+  // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
+  // 10 per mm, which undo takes back to the picture as it came.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="image-1"] .name');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="raster:atkinson"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="raster:atkinson"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(
+    '#panel-inspector [data-act="raster:none"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#layers .layer").length === 2,
@@ -1223,6 +1249,87 @@ async function steps(page, app) {
     total,
     { timeout: 5_000 },
   );
+  // What another program copied, the SVG of a rectangle on the clipboard of the
+  // system, pastes as a shape of its own; undo takes it back. The text that the
+  // clipboard held before comes back afterwards.
+  const clipboardBefore = await app.evaluate(({ clipboard }) =>
+    clipboard.readText(),
+  );
+  await app.evaluate(({ clipboard }) =>
+    clipboard.writeText(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="1" y="2" width="5" height="4"/></svg>',
+    ),
+  );
+  await page.keyboard.press(`${mod}+v`);
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    total,
+    { timeout: 5_000 },
+  );
+  await app.evaluate(
+    ({ clipboard }, text) => clipboard.writeText(text),
+    clipboardBefore,
+  );
+
+  // A drag on the empty canvas draws the selection rectangle, which selects what it
+  // touches: across the whole artboard, every object.
+  await page.keyboard.press("Escape");
+  // The first point from the left, half way down, where the canvas itself is, beside
+  // the toolbar and left of the artboard.
+  const marqueeStart = await page.evaluate(
+    ({ x, y, width }) => {
+      const canvas = document.querySelector("#canvas");
+      for (let at = x + 2; at < x + width / 2; at += 4) {
+        if (document.elementFromPoint(at, y) === canvas) {
+          return at + 4;
+        }
+      }
+      return x + 40;
+    },
+    {
+      x: box.x,
+      y: box.y + box.height / 2,
+      width: box.width,
+    },
+  );
+  // Up and right over the top half, then with Shift down and right over the rest.
+  const marqueeMiddle = box.y + box.height / 2;
+  await page.mouse.move(marqueeStart, marqueeMiddle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + 5, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(marqueeStart, marqueeMiddle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await page.waitForFunction(
+    (n) =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === n,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
 
   // The pen: two clicks and a drag set two corners and a smooth point, Enter ends the
   // path as one step on the top layer, and the canvas draws it.
