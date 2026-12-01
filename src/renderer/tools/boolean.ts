@@ -11,6 +11,7 @@ import {
   IDENTITY,
   type Id,
   newId,
+  stacked,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
 import type { Edit } from "./shapes.ts";
@@ -43,12 +44,7 @@ const LABELS: Record<BooleanOp, string> = {
   exclude: "Exclude",
 };
 
-/** The selected objects from the bottom up, as the canvas stacks them. */
-export function stacked(document: Document, ids: readonly Id[]): Id[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => ids.includes(id)),
-  );
-}
+export { stacked };
 
 /**
  * The step that combines the selection into one path: the bottom object takes the

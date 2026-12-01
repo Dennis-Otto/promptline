@@ -12,11 +12,13 @@ import {
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
+import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, checkDocument } from "../../shared/document/check.ts";
 import { RASTER_MODES } from "../../shared/document/dither.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
+import { joinEdit } from "../../shared/document/join.ts";
 import {
   DEFAULT_STYLE,
   type Document,
@@ -902,6 +904,60 @@ export const TOOLS: readonly Tool[] = [
         { type: "remove-group", id: group.id },
       ]);
       return { ungrouped: members.map((object) => object.id) };
+    },
+  }),
+  tool({
+    name: "join_paths",
+    title: "Join paths",
+    description:
+      "Joins the paths named by ids or names whose ends meet, either way round, into one path, and closes a path whose end meets its start, such as the single lines and arcs of a DXF drawing, so that the laser cuts one outline and a fill or a contour takes it. Ends within the tolerance count as one point. Returns the id of the path.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      tolerance: mm(
+        "How near two ends lie that they count as one, 0.05 unless given",
+      )
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { ids, tolerance }) => {
+      const document = workspace.history.document;
+      const made = joinEdit(
+        document,
+        ids.map((ref) => objectId(document, ref)),
+        tolerance,
+      );
+      if (!made) {
+        throw new DocumentError(
+          "Nothing would change: no ends of these paths meet, or none is a path.",
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { id: made.id };
+    },
+  }),
+  tool({
+    name: "break_apart",
+    title: "Break apart",
+    description:
+      "Breaks each path or text named by ids or names that has several parts into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it. Returns the ids of the pieces.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+    },
+    readOnly: false,
+    run: (workspace, { ids }) => {
+      const document = workspace.history.document;
+      const made = breakApartEdit(
+        document,
+        ids.map((ref) => objectId(document, ref)),
+      );
+      if (!made) {
+        throw new DocumentError(
+          "Nothing would change: none of these has several parts.",
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids };
     },
   }),
   tool({

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { commandForKey, contextMenu } from "../src/renderer/menu.ts";
 import { groupEdit } from "../src/renderer/tools/groups.ts";
-import { joinable, joinEdit, joinParts } from "../src/renderer/tools/join.ts";
 import { toPathData } from "../src/renderer/tools/points.ts";
+import { joinable, joinEdit, joinParts } from "../src/shared/document/join.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
