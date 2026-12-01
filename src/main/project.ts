@@ -5,7 +5,7 @@
  * fakes in the tests.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
@@ -105,7 +105,8 @@ export class Project {
   readonly #chat: ChatHolder;
   readonly #kerf: MakeUpForKerf;
   readonly #xtool: OpenInXtool;
-  readonly #folder: string;
+  /** The folder of the projects for xTool Studio; a private one, made at the first, where none. */
+  #folder: string | null;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -123,7 +124,7 @@ export class Project {
     chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
     kerf: MakeUpForKerf = async (document) => document,
     xtool: OpenInXtool = () => "xTool Studio isn't available here.",
-    folder: string = path.join(tmpdir(), "Promptline xTool"),
+    folder: string | null = null,
   ) {
     this.#xtool = xtool;
     this.#folder = folder;
@@ -333,13 +334,15 @@ export class Project {
       return false;
     }
     const made = documentXs(document, this.name, Date.now(), randomUUID);
-    const file = path.join(
-      this.#folder,
-      `${this.name.replace(/[\\/:*?"<>|]+/g, "_")} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`,
-    );
+    // The name and the time, so that each click opens a tab of its own.
+    const name = `${this.name.replace(/[\\/:*?"<>|]+/g, "_")} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`;
+    let file = "";
     try {
+      // A folder that only the user may read and write, made at the first click.
+      this.#folder ??= await mkdtemp(path.join(tmpdir(), "promptline-xtool-"));
       await mkdir(this.#folder, { recursive: true });
-      await writeFile(file, made.bytes);
+      file = path.join(this.#folder, name);
+      await writeFile(file, made.bytes, { mode: 0o600 });
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("xtool.notOpened"),
