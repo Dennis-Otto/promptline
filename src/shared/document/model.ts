@@ -71,6 +71,8 @@ interface Common {
   readonly formulas?: Readonly<Record<string, string>>;
   /** A side of a path whose point the object keeps its centre on, as the history moves it. */
   readonly follows?: Follow | undefined;
+  /** Another object whose centre the object keeps its centre on, as the history moves it. */
+  readonly centres?: Centre | undefined;
 }
 
 /** A point on a side of a path: the path, the point where the side starts, and a share of its length. */
@@ -91,6 +93,35 @@ export interface Follow {
    * without keeps its own angle.
    */
   readonly turn?: number;
+}
+
+/**
+ * The relation of an object that keeps its centre on the centre of another, such as a
+ * text in the middle of a plaque, at a distance from it on the artboard.
+ */
+export interface Centre {
+  readonly id: Id;
+  /** How far right of the other centre, in mm; on it where none. */
+  readonly dx?: number;
+  /** How far below the other centre, in mm; on it where none. */
+  readonly dy?: number;
+}
+
+/** The farthest an object keeps its centre from the centre of another, in mm each way. */
+export const MAX_CENTRE_DISTANCE = 10_000;
+
+/** Why a relation to the centre of another object is wrong, or null for one that is right. */
+export function centreProblem(centres: unknown, self: Id): string | null {
+  const raw = (centres ?? {}) as Record<string, unknown>;
+  const near = (value: unknown) =>
+    value === undefined ||
+    (typeof value === "number" && Math.abs(value) <= MAX_CENTRE_DISTANCE);
+  return typeof raw.id === "string" &&
+    raw.id !== self &&
+    near(raw.dx) &&
+    near(raw.dy)
+    ? null
+    : `it names another object, and a distance from its centre of at most ${MAX_CENTRE_DISTANCE} mm each way`;
 }
 
 /** Why a relation to a side is wrong, or null for one that is right. */
@@ -442,6 +473,19 @@ export function checkObject(object: DrawObject): void {
     if (problem) {
       throw new DocumentError(
         `The side that ${what} follows is wrong: ${problem}.`,
+      );
+    }
+  }
+  if (object.centres !== undefined) {
+    const problem = centreProblem(object.centres, object.id);
+    if (problem) {
+      throw new DocumentError(
+        `The object that ${what} keeps its centre on is wrong: ${problem}.`,
+      );
+    }
+    if (object.follows !== undefined) {
+      throw new DocumentError(
+        `${what[0]?.toUpperCase()}${what.slice(1)} keeps its centre on a side or on another object, not both.`,
       );
     }
   }

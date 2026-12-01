@@ -39,3 +39,9 @@ In the inspector, "Follow a side" waits for a click on a side of a path or a rec
 An object can follow one that follows, a few rounds deep; a ring of them stops there. A path never moves for its follower: this is a relation, not a constraint of the solver.
 
 Agents use `follow_side` with `path`, `side`, `at`, `offset` and `turn`, and without `path` to let go, and `spread_along_side` with a `count`.
+
+## Objects on the centre of another
+
+An object can keep its centre on the centre of another object instead, such as a text in the middle of a plaque or a hole in the middle of a panel, at a distance right and down from it. It moves with the other whenever that one moves or changes its size, in the same step. In the inspector, "Centre on an object" waits for a click on the other object, and Escape gives it up; the row then names it, with a button that lets it go, and the canvas marks the centre. Dragging the object gives it a new distance. An object keeps its centre on a side or on another object, not both: choosing one takes the place of the other.
+
+Agents use `centre_on` with `on`, `dx` and `dy`, and without `on` to let go.

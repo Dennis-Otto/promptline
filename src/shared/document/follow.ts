@@ -8,7 +8,7 @@
  */
 import { boxOf } from "./check.ts";
 import { nextPoint, pointsOf } from "./constraints.ts";
-import type { Document, DrawObject, Follow } from "./model.ts";
+import type { Centre, Document, DrawObject, Follow } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Point, parsePath } from "./path-data.ts";
 
@@ -199,17 +199,42 @@ export function followPoint(document: Document, follow: Follow): Point | null {
   return [m0 * x + m2 * y + m4, m1 * x + m3 * y + m5];
 }
 
+/** The centre of the box of an object on the artboard; null for one without a box. */
+function middleOf(object: DrawObject): Point | null {
+  const box = boxOf(object);
+  return box ? [box.x + box.width / 2, box.y + box.height / 2] : null;
+}
+
 /**
- * The moves that bring every object that follows a side to where the side is now:
+ * Where on the artboard an object that keeps its centre on another has it: the centre
+ * of the other, moved by its distance; null where the other is gone or has no box.
+ */
+export function centrePoint(document: Document, centre: Centre): Point | null {
+  const other = document.objects[centre.id];
+  const middle = other ? middleOf(other) : null;
+  return middle
+    ? [middle[0] + (centre.dx ?? 0), middle[1] + (centre.dy ?? 0)]
+    : null;
+}
+
+/**
+ * The moves that bring every object that follows a side to where the side is now,
+ * and every one that keeps its centre on another to the centre of the other:
  * its box centred on the point; none for one that is there, or whose side is gone.
  */
 export function followOperations(document: Document): Operation[] {
   return Object.values(document.objects).flatMap((object): Operation[] => {
     const follows = object.follows;
-    const target = follows ? followPoint(document, follows) : null;
+    const target = follows
+      ? followPoint(document, follows)
+      : object.centres
+        ? centrePoint(document, object.centres)
+        : null;
     // One that turns with its side first takes the angle of the side and its own.
     const turned =
-      follows && target ? turnedTransform(document, object, follows) : null;
+      follows && target
+        ? turnedTransform(document, object, follows)
+        : target && object.transform;
     const box = turned
       ? boxOf({ ...object, transform: turned } as DrawObject)
       : null;
@@ -279,13 +304,18 @@ export function slideOperations(
     operations.flatMap((operation) =>
       operation.type === "update-object" &&
       "transform" in operation.patch &&
-      !("follows" in operation.patch)
+      !("follows" in operation.patch) &&
+      !("centres" in operation.patch)
         ? [operation.id]
         : [],
     ),
   );
   return [...moved].flatMap((id): Operation[] => {
     const object = document.objects[id];
+    const centres = object?.centres;
+    if (centres) {
+      return centreSlide(document, object as DrawObject, centres);
+    }
     const follows = object?.follows;
     const box = follows ? boxOf(object as DrawObject) : null;
     if (!(follows && box)) {
@@ -314,6 +344,41 @@ export function slideOperations(
       ? [{ type: "update-object", id, patch: { follows: slid } }]
       : [];
   });
+}
+
+/**
+ * The distance from the centre of the other object that a step gave an object that
+ * keeps its centre on it, where the step moved it; none where it stays, or the other
+ * is gone.
+ */
+function centreSlide(
+  document: Document,
+  object: DrawObject,
+  centres: Centre,
+): Operation[] {
+  const other = document.objects[centres.id];
+  const there = other ? middleOf(other) : null;
+  const here = middleOf(object);
+  if (!(there && here)) {
+    return [];
+  }
+  const round = (value: number) => Math.round(value * 100) / 100 + 0;
+  const [dx, dy] = [round(here[0] - there[0]), round(here[1] - there[1])];
+  return dx === (centres.dx ?? 0) && dy === (centres.dy ?? 0)
+    ? []
+    : [
+        {
+          type: "update-object",
+          id: object.id,
+          patch: {
+            centres: {
+              id: centres.id,
+              ...(dx ? { dx } : {}),
+              ...(dy ? { dy } : {}),
+            },
+          },
+        },
+      ];
 }
 
 /** A point on the artboard in the coordinates of a path; null where its transform can't be turned back. */

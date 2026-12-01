@@ -311,6 +311,7 @@ export function apply(document: Document, operation: Operation): Applied {
           key !== "tabs" &&
           key !== "formulas" &&
           key !== "follows" &&
+          key !== "centres" &&
           !(
             (key === "generator" || key === "constraints") &&
             object.kind === "path"
