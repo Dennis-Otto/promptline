@@ -407,6 +407,21 @@ async function steps(page, app) {
     width,
     { timeout: 5_000 },
   );
+  // Alone, the rectangle lines up on the artboard: its left edge on 0; undo puts it back.
+  const xField = 'input[name="x"]';
+  const xBefore = await page.inputValue(xField);
+  await page.click('#panel-inspector [data-act="align:left"]');
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "0",
+    xField,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    ([selector, value]) => document.querySelector(selector)?.value === value,
+    [xField, xBefore],
+    { timeout: 5_000 },
+  );
 
   // The swatch of the fill opens the picker of colours, and a colour of its palette
   // fills the rectangle, as one step.
