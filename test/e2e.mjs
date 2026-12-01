@@ -851,8 +851,19 @@ async function steps(page, app) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="frame"]');
   await page.click('[data-panel="inspector"]');
-  await page.fill('input[name="width"]', "=Breite");
-  await page.press('input[name="width"]', "Enter");
+  // The button beside the field lists the parameters, and a click puts one in as
+  // the formula; Enter takes it.
+  await page.click('input[name="width"]');
+  await page.click('#panel-inspector button.variables[data-variables="width"]');
+  await page.click('.variables-menu [data-insert="Breite"]');
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.getAttribute("name") === "width" &&
+      document.activeElement.value === "=Breite",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Enter");
   await page.waitForFunction(
     () => document.querySelector('input[name="width"]')?.value === "=Breite",
     null,

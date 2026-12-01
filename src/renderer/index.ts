@@ -115,12 +115,15 @@ import {
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
+  insertVariable,
   inspect,
   inspectorHtml,
   parseMm,
   pointHtml,
   type RepeatFields,
   readRepeat,
+  variablesMenuHtml,
+  variablesOf,
 } from "./inspector.ts";
 import {
   addLayerEdit,
@@ -1685,8 +1688,106 @@ async function chooseColor(field: "fill" | "stroke" | "stop", color: string) {
     }
   }
 }
+// The parameters beside a field that takes a formula: a click on the button lists
+// them under it, a click on one puts its name in where the cursor is, and the field
+// keeps its focus, so that Enter or leaving it takes the formula, as typing does.
+let variablesMenu: HTMLElement | null = null;
+function closeVariables() {
+  variablesMenu?.remove();
+  variablesMenu = null;
+  for (const button of inspector.querySelectorAll("button.variables")) {
+    button.setAttribute("aria-expanded", "false");
+  }
+}
+function openVariables(button: HTMLElement) {
+  const field = button.parentElement?.querySelector<HTMLInputElement>("input");
+  if (!(field && current)) {
+    return;
+  }
+  closeVariables();
+  const own =
+    field.name === "parameter-expression"
+      ? (button.closest<HTMLElement>("[data-parameter]")?.dataset.parameter ??
+        null)
+      : null;
+  const menu = document.createElement("div");
+  menu.className = "variables-menu glass";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = variablesMenuHtml(variablesOf(current, locale, own), locale);
+  const box = field.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`;
+  menu.style.top = `${box.bottom + 4}px`;
+  // A press on the list keeps the cursor in the field.
+  menu.addEventListener("mousedown", (event) => event.preventDefault());
+  menu.addEventListener("click", (event) => {
+    const item = (event.target as Element).closest<HTMLElement>(
+      "[data-insert]",
+    );
+    if (!item) {
+      return;
+    }
+    const { value, caret } = insertVariable(
+      field.value,
+      field.selectionStart ?? field.value.length,
+      field.selectionEnd ?? field.value.length,
+      item.dataset.insert as string,
+      !field.name.startsWith("parameter-"),
+    );
+    field.value = value;
+    field.focus();
+    field.setSelectionRange(caret, caret);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    // Set by the page, the value takes Enter or leaving the field to commit.
+    const commitOnce = () => {
+      field.removeEventListener("blur", commitOnce);
+      field.removeEventListener("keydown", onEnter);
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const onEnter = (key: KeyboardEvent) => {
+      if (key.key === "Enter") {
+        commitOnce();
+      }
+    };
+    field.addEventListener("blur", commitOnce);
+    field.addEventListener("keydown", onEnter);
+    closeVariables();
+  });
+  document.body.append(menu);
+  variablesMenu = menu;
+  button.setAttribute("aria-expanded", "true");
+}
+inspector.addEventListener("mousedown", (event) => {
+  // The button keeps the cursor where it is in its field.
+  if ((event.target as Element).closest("button.variables")) {
+    event.preventDefault();
+  }
+});
+document.addEventListener("mousedown", (event) => {
+  const target = event.target as Element;
+  if (
+    variablesMenu &&
+    !variablesMenu.contains(target) &&
+    !target.closest("button.variables")
+  ) {
+    closeVariables();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && variablesMenu) {
+    closeVariables();
+  }
+});
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  const opener = target.closest<HTMLElement>("button.variables");
+  if (opener) {
+    if (opener.getAttribute("aria-expanded") === "true") {
+      closeVariables();
+    } else {
+      openVariables(opener);
+    }
+    return;
+  }
   // A button below the fields, such as a size of the artboard.
   const act = target.closest<HTMLElement>("button[data-act]");
   if (act && current) {
