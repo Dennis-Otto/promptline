@@ -85,6 +85,7 @@ import {
   type GridSetting,
   gridSpacing,
   minorStrength,
+  realScale,
   rulerTicks,
   snapToGrid,
   type Tick,
@@ -1724,6 +1725,19 @@ async function run(command: MenuCommand) {
       return;
     case "zoom-selection":
       zoomToSelection();
+      return;
+    case "zoom-actual":
+      // The real size, about the middle of the canvas.
+      if (view) {
+        repaint(
+          zoom(
+            view,
+            realScale(window.devicePixelRatio) / view.scale,
+            canvas.width / 2,
+            canvas.height / 2,
+          ),
+        );
+      }
       return;
     case "grid":
       gridButton.click();

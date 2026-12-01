@@ -151,8 +151,12 @@ export function rulerTicks(
 
 /** The zoom as the status bar shows it: the percentage of the real size on a screen of 96 dpi. */
 export function zoomPercent(scale: number, ratio: number): number {
-  // 96 pixels per inch are 96 / 25.4 pixels per mm at a zoom of 100 %.
-  return Math.round((scale / ratio / (96 / 25.4)) * 100);
+  return Math.round((scale / realScale(ratio)) * 100);
+}
+
+/** The scale of the zoom of 100 %, the real size: 96 pixels per inch are 96 / 25.4 per mm, times the density of the screen. */
+export function realScale(ratio: number): number {
+  return (ratio * 96) / 25.4;
 }
 
 /** A position in mm as the status bar shows it, with one decimal. */

@@ -301,6 +301,7 @@ const EN = {
   "menu.selectSameProcess": "Select Same Process",
   "menu.zoomFit": "Fit the Artboard",
   "menu.zoomSelection": "Zoom to Selection",
+  "menu.zoomActual": "Actual Size",
   "menu.grid": "Show the Grid",
   "menu.snap": "Snap to the Grid",
   // The menu File, the menu bar of macOS and the dialogs of the project.
@@ -678,6 +679,7 @@ const DE: Record<MessageKey, string> = {
   "menu.selectSameProcess": "Gleichen Prozess auswählen",
   "menu.zoomFit": "Zeichenfläche einpassen",
   "menu.zoomSelection": "Auf Auswahl zoomen",
+  "menu.zoomActual": "Originalgröße",
   "menu.grid": "Raster einblenden",
   "menu.snap": "Am Raster ausrichten",
   "file.new": "Neu",

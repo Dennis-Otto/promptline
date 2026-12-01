@@ -68,6 +68,7 @@ describe("the context menu", () => {
       "Box with Finger Joints…",
       "—",
       "Fit the Artboard",
+      "Actual Size",
       "Show the Grid",
       "Snap to the Grid",
       "—",
