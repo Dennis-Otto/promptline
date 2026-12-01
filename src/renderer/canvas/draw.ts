@@ -563,6 +563,22 @@ export function drawPoints(
 /** The colour of the smart guides, apart from the accent of the selection. */
 export const GUIDE_COLOR = "#ff2d55";
 
+/** The point that the pointer snapped to: a small square around it, in the colour of the guides. */
+export function drawSnapMark(
+  kit: Kit,
+  canvas: Canvas,
+  [x, y]: readonly [number, number],
+  view: View,
+  ratio = 1,
+): void {
+  const line = paint(kit, GUIDE_COLOR, "stroke", ratio);
+  const half = 4 * ratio;
+  const sx = x * view.scale + view.offsetX;
+  const sy = y * view.scale + view.offsetY;
+  canvas.drawRect(kit.XYWHRect(sx - half, sy - half, 2 * half, 2 * half), line);
+  line.delete();
+}
+
 /** The smart guides while the selection moves, a line of a pixel each. */
 export function drawGuides(
   kit: Kit,

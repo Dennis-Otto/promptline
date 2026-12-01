@@ -10,6 +10,7 @@ import {
   drawMeasure,
   drawPoints,
   drawSelection,
+  drawSnapMark,
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
@@ -450,6 +451,17 @@ describe("drawDocument", () => {
     const none = fakeKit();
     drawDocument(none.kit, none.canvas, document, view);
     assert.ok(!none.calls.some((call) => call.startsWith("line ")));
+  });
+
+  it("marks the point that the pointer snapped to with a small square", () => {
+    const fake = fakeKit();
+    drawSnapMark(fake.kit, fake.canvas, [10, 5], view, 2);
+    assert.deepEqual(
+      fake.calls.filter((call) => call.startsWith("rect ")),
+      [
+        `rect [${10 * view.scale + view.offsetX - 8},${5 * view.scale + view.offsetY - 8},16,16] stroke:#ff2d55:2`,
+      ],
+    );
   });
 
   it("draws the artboard, then each object of the visible layers, and says what it drew", () => {
