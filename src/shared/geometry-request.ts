@@ -26,6 +26,11 @@ export type GeometryRequest =
       readonly ids: readonly string[];
       /** How to engrave it; null puts it back as it came. */
       readonly raster: Raster | null;
+    }
+  | {
+      /** The strokes of the shapes as the areas that they cover. */
+      readonly kind: "stroke";
+      readonly ids: readonly string[];
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */
