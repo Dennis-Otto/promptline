@@ -542,6 +542,11 @@ export interface PointsOverlay {
     readonly from: readonly [number, number];
     readonly to: readonly [number, number];
   }[];
+  /** The sides that constraints keep, from a point to the next, drawn thicker. */
+  readonly kept?: readonly {
+    readonly from: readonly [number, number];
+    readonly to: readonly [number, number];
+  }[];
 }
 
 /** The size of the square of a point, and of the circle of a handle, in pixels of the canvas. */
@@ -550,8 +555,9 @@ export const HANDLE_END = 6;
 
 /**
  * Draws the points and handles in the accent colour, in pixels of the screen so that
- * they keep their size at every zoom: each handle a line from its point to a circle,
- * each point a white square, filled with the accent when it is selected.
+ * they keep their size at every zoom: each side that constraints keep a line of three
+ * pixels, each handle a line from its point to a circle, each point a white square,
+ * filled with the accent when it is selected.
  */
 export function drawPoints(
   kit: Kit,
@@ -566,6 +572,12 @@ export function drawPoints(
   const line = paint(kit, accent, "stroke", ratio);
   const white = paint(kit, "#ffffff", "fill");
   const filled = paint(kit, accent, "fill");
+  const thick = paint(kit, accent, "stroke", 3 * ratio);
+  for (const side of overlay.kept ?? []) {
+    const [x0, y0] = screen(side.from);
+    const [x1, y1] = screen(side.to);
+    canvas.drawLine(x0, y0, x1, y1, thick);
+  }
   for (const handle of overlay.handles) {
     const [x0, y0] = screen(handle.from);
     const [x1, y1] = screen(handle.to);
@@ -585,6 +597,7 @@ export function drawPoints(
   line.delete();
   white.delete();
   filled.delete();
+  thick.delete();
 }
 
 /** The colour of the smart guides, apart from the accent of the selection. */

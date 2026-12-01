@@ -180,6 +180,19 @@ function turned([x, y]: Point, angle: number): Point {
   return [x * cos - y * sin, x * sin + y * cos];
 }
 
+/** The ends of each side that a constraint keeps, once each, for the canvas to show them. */
+export function keptSides(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+): [Point, Point][] {
+  const points = pointsOf(parts);
+  const starts = new Set(constraints.map((each) => each.from));
+  return [...starts].flatMap((from): [Point, Point][] => {
+    const to = nextPoint(parts, from);
+    return to === null ? [] : [[points[from] as Point, points[to] as Point]];
+  });
+}
+
 /** The points of the parts, all in a row. */
 export function pointsOf(parts: readonly Draft[]): Point[] {
   return parts.flatMap((part) => part.anchors.map((anchor) => anchor.at));

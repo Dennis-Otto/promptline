@@ -4,6 +4,7 @@ import { pointsEdit } from "../src/renderer/tools/points.ts";
 import {
   constraintsAfterInsert,
   constraintsAfterRemove,
+  keptSides,
   pathConstraints,
   type SideConstraint,
 } from "../src/shared/document/constraints.ts";
@@ -61,6 +62,23 @@ describe("the constraints of a path as its points come and go", () => {
       { kind: "length", from: 0, length: 10 },
       { kind: "vertical", from: 3 },
     ]);
+  });
+
+  it("show the sides they keep, each once, and none past the end of a part", () => {
+    const parts = parsePath("M0 0 L10 0 L10 10") as Draft[];
+    assert.deepEqual(
+      keptSides(parts, [
+        { kind: "horizontal", from: 0 },
+        { kind: "length", from: 0, length: 10 },
+        { kind: "vertical", from: 2 },
+      ]),
+      [
+        [
+          [0, 0],
+          [10, 0],
+        ],
+      ],
+    );
   });
 
   it("are those of a path, and none of any other object", () => {

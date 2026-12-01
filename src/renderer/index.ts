@@ -44,6 +44,7 @@ import {
   constrainedParts,
   constraintsAfterInsert,
   constraintsAfterRemove,
+  keptSides,
   nextPoint,
   pathConstraints,
   pointIndex,
@@ -3674,6 +3675,10 @@ function pointsOverlay(): PointsOverlay | null {
           .filter((handle): handle is Point => handle !== undefined)
           .map((to) => ({ from: world(chosen.at), to: world(to) }))
       : [],
+    kept: keptSides(parts, pathConstraints(object)).map(([from, to]) => ({
+      from: world(from),
+      to: world(to),
+    })),
   };
 }
 /** The tolerance of a click on a point, 6 pixels at every zoom, in the path's units. */
