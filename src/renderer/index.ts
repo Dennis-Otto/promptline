@@ -52,6 +52,7 @@ import {
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
+import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
   type Locale,
@@ -1952,18 +1953,12 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       // A picture's contour follows what it shows, traced from its pixels.
-      const chosen = stillThere(current, selection);
-      const only =
-        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
-      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          chosen,
+          stillThere(current, selection),
           what === "contour:in" ? -typed : typed,
-          only?.kind === "image"
-            ? { ...geometry, outline: () => traced }
-            : geometry,
+          tracing,
           (name) => text("inspector.contourOf", { name }),
         ),
       );
@@ -2613,6 +2608,15 @@ const geometry: Geometry = {
     return dataOf(grown);
   },
 };
+
+/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+const tracing: Geometry = {
+  ...geometry,
+  outline: (object) =>
+    object.kind === "image"
+      ? pictureOutline(kit, object)
+      : geometry.outline(object),
+};
 /** Combines the selection into one path, which becomes the selection. */
 async function combine(op: BooleanOp) {
   if (!current) {
@@ -3153,17 +3157,27 @@ function selectedPointHtml(shown: Document): string {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  const edit =
-    request.kind === "combine"
-      ? booleanEdit(asked, request.ids, request.op, geometry)
-      : offsetEdit(asked, request.ids, request.distance, geometry, (name) =>
-          text("inspector.contourOf", { name }),
-        );
-  window.app.answerGeometry(
-    id,
-    edit ? { label: edit.label, operations: edit.operations } : null,
-  );
+  window.app.answerGeometry(id, answerOf(asked, request));
 });
+/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
+function answerOf(asked: Document, request: GeometryRequest) {
+  let edit: Edit | null;
+  if (request.kind === "combine") {
+    edit = booleanEdit(asked, request.ids, request.op, geometry);
+  } else if (request.kind === "contour") {
+    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
+      text("inspector.contourOf", { name }),
+    );
+  } else {
+    const picture = asked.objects[request.ids[0] as string];
+    const src =
+      request.raster && picture?.kind === "image"
+        ? engravePicture(kit, picture, request.raster)
+        : null;
+    edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
+  }
+  return edit ? { label: edit.label, operations: edit.operations } : null;
+}
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
 window.app.onPicture(({ id, document: asked, dpi }) => {

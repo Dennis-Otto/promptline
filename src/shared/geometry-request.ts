@@ -1,8 +1,10 @@
 /**
  * Geometry that the chat asks for and that only the window can do, as CanvasKit runs
- * in its page: shapes combined, and contours at a distance. The main process sends
+ * in its page: shapes combined, contours at a distance (around what a picture shows),
+ * and a picture engraved in raster. The main process sends
  * the document with the request, and the page answers with the step to commit.
  */
+import type { Raster } from "./document/dither.ts";
 import type { Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 
@@ -17,6 +19,13 @@ export type GeometryRequest =
       readonly ids: readonly string[];
       /** In mm: outside where positive, inside where negative. */
       readonly distance: number;
+    }
+  | {
+      readonly kind: "engrave";
+      /** The one picture. */
+      readonly ids: readonly string[];
+      /** How to engrave it; null puts it back as it came. */
+      readonly raster: Raster | null;
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */
