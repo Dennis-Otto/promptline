@@ -2086,7 +2086,7 @@ body.resizing-sidebar {
   white-space: nowrap;
 }
 
-.file-icon {
+.lucide.file-icon {
   flex: none;
   width: 14px;
   height: 14px;
