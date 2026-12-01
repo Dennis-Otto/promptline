@@ -34,12 +34,15 @@ import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
+import type { Raster } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
+import { nestEdit } from "../shared/document/nest.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
+import { importSvg } from "../shared/document/svg-import.ts";
 import { type OutlineFont, textOutline } from "../shared/document/text.ts";
 import {
   formatNumber,
@@ -61,6 +64,7 @@ import {
   pathBounds,
   ROTATE_GAP,
 } from "./canvas/draw.ts";
+import { engravePicture, rasterEdit } from "./canvas/engrave.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -139,8 +143,10 @@ import {
 import {
   arrangeEdit,
   type Copied,
+  clipboardSvg,
   copyOf,
   duplicateEdit,
+  pastedEdit,
   pasteEdit,
   selectAll,
 } from "./tools/edit.ts";
@@ -1393,6 +1399,8 @@ inspector.addEventListener("submit", (event) => event.preventDefault());
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
 let copied: Copied[] = [];
+/** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
+let lastCopied: string | null = null;
 async function run(command: MenuCommand) {
   if (!current) {
     return;
@@ -1408,15 +1416,31 @@ async function run(command: MenuCommand) {
         return;
       }
       copied = copyOf(current, selection);
+      // Other drawing programs paste it as SVG.
+      lastCopied = clipboardSvg(current, selection);
+      void window.app.writeClipboard(lastCopied);
       if (command === "cut") {
         await commit(removeEdit(current, selection));
       }
       return;
     case "paste":
     case "duplicate": {
+      // What another program copied since comes before what Promptline copied.
+      const pasted =
+        command === "paste" ? await window.app.readClipboard() : null;
+      const foreign =
+        pasted && pasted.svg !== lastCopied
+          ? pasted.svg
+            ? { shapes: importSvg(pasted.svg).shapes }
+            : pasted.picture && pasted.svg === null && copied.length === 0
+              ? { shapes: [], picture: pasted.picture }
+              : null
+          : null;
       const made =
         command === "paste"
-          ? pasteEdit(current, copied, settings.copyOffset)
+          ? foreign
+            ? pastedEdit(current, foreign)
+            : pasteEdit(current, copied, settings.copyOffset)
           : duplicateEdit(current, selection, settings.copyOffset);
       if (made) {
         await commit(made.edit);
@@ -1609,6 +1633,14 @@ inspector.addEventListener("click", (event) => {
           (object) => boundsOf(object, measure),
         ),
       );
+    } else if (what === "nest") {
+      const made = nestEdit(current, stillThere(current, selection), (object) =>
+        boundsOf(object, measure),
+      );
+      if (made && made.left > 0) {
+        act.title = text("inspector.nestLeft", { count: made.left });
+      }
+      void commit(made);
     } else if (what.startsWith("repeat:")) {
       const repeat = readRepeat(
         repeatFields,
@@ -1629,6 +1661,17 @@ inspector.addEventListener("click", (event) => {
       }
       selection = [...ids, ...made.ids];
       void commit(made);
+    } else if (what.startsWith("raster:")) {
+      // A picture engraved by the page, which has CanvasKit, or as it came.
+      const mode = what.slice("raster:".length);
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      const raster = mode === "none" ? null : ({ mode } as unknown as Raster);
+      const src =
+        raster && picture?.kind === "image"
+          ? engravePicture(kit, picture, raster)
+          : null;
+      void commit(rasterEdit(current, id, raster, src));
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {

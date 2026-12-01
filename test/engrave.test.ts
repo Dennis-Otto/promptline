@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { engravePicture, rasterEdit } from "../src/renderer/canvas/engrave.ts";
+import type { Kit } from "../src/renderer/canvas/kit.ts";
+import { inspect } from "../src/renderer/inspector.ts";
+import {
+  engrave,
+  engravingSize,
+  greys,
+  MAX_RASTER_PIXELS,
+  type RasterMode,
+  rasterProblem,
+} from "../src/shared/document/dither.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  DocumentError,
+  type Picture,
+} from "../src/shared/document/model.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
+
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** Pixels of one grey, opaque, in RGBA. */
+function flat(grey: number, width: number, height: number): Uint8Array {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let at = 0; at < width * height; at += 1) {
+    rgba.set([grey, grey, grey, 255], at * 4);
+  }
+  return rgba;
+}
+
+/** How many pixels of the engraving are black. */
+function blacks(rgba: Uint8Array): number {
+  let count = 0;
+  for (let at = 0; at < rgba.length; at += 4) {
+    count += rgba[at] === 0 ? 1 : 0;
+  }
+  return count;
+}
+
+function withPicture(): Document {
+  const picture: Picture = {
+    id: "photo",
+    kind: "image",
+    name: "Photo",
+    transform: [1, 0, 0, 1, 0, 0],
+    style: DEFAULT_STYLE,
+    process: null,
+    width: 20,
+    height: 10,
+    src: PIXEL,
+  };
+  return apply(createDocument(), {
+    type: "add-object",
+    layer: "layer-1",
+    index: 0,
+    object: picture,
+  }).document;
+}
+
+describe("raster engraving", () => {
+  it("reads greys by their luminance, a clear pixel as white", () => {
+    const grey = greys(
+      new Uint8Array([0, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0]),
+      3,
+      1,
+    );
+    assert.deepEqual(
+      [...grey].map((value) => Math.round(value)),
+      [0, 54, 255],
+    );
+  });
+
+  it("engraves in grey, at a threshold, and in an ordered pattern", () => {
+    assert.deepEqual(
+      [...engrave(flat(100, 1, 1), 1, 1, { mode: "grey" })],
+      [100, 100, 100, 255],
+    );
+    assert.equal(
+      blacks(engrave(flat(100, 2, 2), 2, 2, { mode: "threshold" })),
+      4,
+    );
+    assert.equal(
+      blacks(
+        engrave(flat(100, 2, 2), 2, 2, { mode: "threshold", threshold: 50 }),
+      ),
+      0,
+    );
+    // Half grey makes half of the pattern black.
+    assert.equal(
+      blacks(engrave(flat(128, 4, 4), 4, 4, { mode: "ordered" })),
+      8,
+    );
+  });
+
+  it("diffuses the error, so that the dots keep the grey", () => {
+    // A quarter grey makes about three quarters of the dots black.
+    const floyd = blacks(
+      engrave(flat(64, 16, 16), 16, 16, { mode: "floyd-steinberg" }),
+    );
+    assert.ok(floyd > 180 && floyd < 205, `${floyd} of 256 black`);
+    // Atkinson keeps a light grey light.
+    const atkinson = blacks(
+      engrave(flat(220, 16, 16), 16, 16, { mode: "atkinson" }),
+    );
+    assert.ok(atkinson < 40, `${atkinson} of 256 black`);
+  });
+
+  it("refuses modes and thresholds it doesn't know, and sizes the picture by the dots per mm", () => {
+    assert.equal(rasterProblem({ mode: "atkinson" }), null);
+    assert.equal(rasterProblem({ mode: "threshold", threshold: 0 }), null);
+    assert.match(String(rasterProblem({ mode: "halftone" })), /one of grey/);
+    assert.match(String(rasterProblem(null)), /one of grey/);
+    assert.match(
+      String(rasterProblem({ mode: "threshold", threshold: 256 })),
+      /0 to 255/,
+    );
+    assert.deepEqual(engravingSize(20, 10), { width: 200, height: 100 });
+    assert.deepEqual(engravingSize(0.01, 0.01), { width: 1, height: 1 });
+    const huge = engravingSize(2000, 2000);
+    assert.ok(huge.width * huge.height <= MAX_RASTER_PIXELS);
+    assert.equal(huge.width, huge.height);
+  });
+
+  it("keeps the picture as it came beside its engraving, which undo and Original take back", () => {
+    const document = withPicture();
+    const engraved = rasterEdit(document, "photo", { mode: "atkinson" }, PIXEL);
+    assert.equal(engraved?.label, "Engrave Photo (atkinson)");
+    const after = applyAll(document, engraved?.operations ?? []).document;
+    const picture = after.objects.photo as Picture;
+    assert.equal(picture.original, PIXEL);
+    assert.deepEqual(picture.raster, { mode: "atkinson" });
+    // Engraved again, it starts from the picture as it came.
+    const again = rasterEdit(after, "photo", { mode: "grey" }, PIXEL);
+    assert.ok(again);
+    assert.deepEqual(
+      (again.operations[0] as unknown as { patch: { original: string } }).patch
+        .original,
+      PIXEL,
+    );
+    const restored = rasterEdit(after, "photo", null, null);
+    assert.equal(restored?.label, "Restore Photo");
+    const back = applyAll(after, restored?.operations ?? []).document.objects
+      .photo as Picture;
+    assert.equal(back.original, undefined);
+    assert.equal(back.raster, undefined);
+    assert.equal(rasterEdit(document, "photo", null, null), null);
+    assert.equal(rasterEdit(document, "photo", { mode: "grey" }, null), null);
+    assert.equal(rasterEdit(document, "gone", { mode: "grey" }, PIXEL), null);
+    // The inspector shows the mode that is chosen.
+    const bounds = () => [0, 0, 1, 1] as const;
+    assert.deepEqual(
+      inspect(after, ["photo"], bounds, "de")
+        .actions?.filter((action) => action.pressed)
+        .map((action) => [action.act, action.label]),
+      [["raster:atkinson", "Atkinson"]],
+    );
+    assert.equal(
+      inspect(document, ["photo"], bounds).actions?.find(
+        (action) => action.pressed,
+      )?.label,
+      "Original",
+    );
+  });
+
+  it("refuses a picture as it came or an engraving that is wrong", () => {
+    const document = withPicture();
+    const update = (patch: Record<string, unknown>) =>
+      apply(document, { type: "update-object", id: "photo", patch });
+    assert.throws(() => update({ original: "data:text/plain,hi" }), /data URL/);
+    assert.throws(
+      () => update({ raster: { mode: "halftone" as RasterMode } }),
+      /engraving of the object photo is wrong/,
+    );
+    const rect = applyAll(createDocument(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "r",
+          kind: "rect",
+          name: "r",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: DEFAULT_STYLE,
+          process: null,
+          width: 1,
+          height: 1,
+          cornerRadius: 0,
+        },
+      },
+    ]).document;
+    assert.throws(
+      () =>
+        apply(rect, {
+          type: "update-object",
+          id: "r",
+          patch: { raster: { mode: "grey" } } as never,
+        }),
+      DocumentError,
+    );
+  });
+});
+
+describe("the engraving in the window", () => {
+  /** A fake of CanvasKit that decodes, draws, reads and encodes as told. */
+  function fakeKit(
+    fail: "decode" | "surface" | "read" | "make" | "encode" | null = null,
+  ) {
+    const calls: string[] = [];
+    class Paint {
+      setAntiAlias() {}
+      delete() {
+        calls.push("paint.delete");
+      }
+    }
+    const kit = {
+      Paint,
+      parseColorString: (color: string) => color,
+      XYWHRect: (x: number, y: number, w: number, h: number) => [x, y, w, h],
+      ColorType: { RGBA_8888: "rgba" },
+      AlphaType: { Unpremul: "unpremul" },
+      ColorSpace: { SRGB: "srgb" },
+      MakeImageFromEncoded: () =>
+        fail === "decode"
+          ? null
+          : {
+              width: () => 2,
+              height: () => 1,
+              delete: () => calls.push("image.delete"),
+            },
+      MakeSurface: (width: number, height: number) =>
+        fail === "surface"
+          ? null
+          : {
+              getCanvas: () => ({
+                clear: (color: string) => calls.push(`clear ${color}`),
+                drawImageRect: (
+                  _image: unknown,
+                  from: number[],
+                  to: number[],
+                ) => calls.push(`draw ${from} ${to}`),
+              }),
+              makeImageSnapshot: () => ({
+                readPixels: () =>
+                  fail === "read"
+                    ? new Float32Array(1)
+                    : flat(30, width, height),
+                delete: () => calls.push("snapshot.delete"),
+              }),
+              delete: () => calls.push("surface.delete"),
+            },
+      MakeImage: (_info: unknown, bytes: Uint8Array) => {
+        calls.push(`make ${bytes.length}`);
+        return fail === "make"
+          ? null
+          : {
+              encodeToBytes: () =>
+                fail === "encode" ? null : new Uint8Array([1, 2, 3]),
+              delete: () => calls.push("engraved.delete"),
+            };
+      },
+    } as unknown as Kit;
+    return { kit, calls };
+  }
+  const picture = withPicture().objects.photo as Picture;
+
+  it("draws the picture at 10 dots per mm onto white, engraves and encodes it", () => {
+    const fake = fakeKit();
+    assert.equal(
+      engravePicture(fake.kit, picture, { mode: "threshold" }),
+      "data:image/png;base64,AQID",
+    );
+    assert.deepEqual(fake.calls, [
+      "clear #ffffff",
+      "draw 0,0,2,1 0,0,200,100",
+      "paint.delete",
+      "image.delete",
+      "snapshot.delete",
+      "surface.delete",
+      `make ${200 * 100 * 4}`,
+      "engraved.delete",
+    ]);
+  });
+
+  it("gives nothing where CanvasKit can't decode, draw, read, make or encode", () => {
+    for (const fail of [
+      "decode",
+      "surface",
+      "read",
+      "make",
+      "encode",
+    ] as const) {
+      assert.equal(
+        engravePicture(fakeKit(fail).kit, picture, { mode: "grey" }),
+        null,
+        fail,
+      );
+    }
+  });
+});

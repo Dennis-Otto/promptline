@@ -26,6 +26,7 @@ import {
   boxRebuild,
   selectedBox,
 } from "../shared/document/box.ts";
+import { RASTER_MODES } from "../shared/document/dither.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
@@ -400,6 +401,7 @@ function inspectPlain(
           label: text("inspector.outer"),
           pressed: !!size.outer,
         },
+        { act: "nest", label: text("inspector.nest") },
       ],
     };
   }
@@ -413,10 +415,13 @@ function inspectPlain(
           })
         : "",
       fields: [...position, ...boxSize],
-      actions: BOOLEAN_OPS.map((op) => ({
-        act: `boolean:${op}`,
-        label: text(`menu.${op}`),
-      })),
+      actions: [
+        ...BOOLEAN_OPS.map((op) => ({
+          act: `boolean:${op}`,
+          label: text(`menu.${op}`),
+        })),
+        { act: "nest", label: text("inspector.nest") },
+      ],
       contour,
     };
   }
@@ -480,10 +485,17 @@ function inspectPlain(
         ]
       : [];
   if (object.kind === "image") {
+    // How it is engraved: as it came, in grey, or in dots of black and white.
+    const chosen = object.raster?.mode ?? "none";
     return {
       title: object.name,
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation],
+      actions: (["none", ...RASTER_MODES] as const).map((mode) => ({
+        act: `raster:${mode}`,
+        label: text(`raster.${mode}`),
+        pressed: mode === chosen,
+      })),
     };
   }
   return {

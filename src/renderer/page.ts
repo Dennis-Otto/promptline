@@ -4,6 +4,7 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
+import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -71,6 +72,10 @@ export interface AppApi {
   onAlert(listener: (alert: AskedAlert) => void): void;
   /** Answers an alert with the number of the button that the user pressed. */
   answerAlert(id: number, response: number): void;
+  /** What the clipboard of the system holds: the SVG of shapes, or a picture. */
+  readClipboard(): Promise<Pasted>;
+  /** Puts the SVG of what Promptline copied onto the clipboard of the system. */
+  writeClipboard(svg: string): Promise<boolean>;
   /** Calls the listener with each request of geometry of the chat. */
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
