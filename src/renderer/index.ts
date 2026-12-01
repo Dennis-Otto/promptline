@@ -1754,8 +1754,22 @@ new ResizeObserver(() => repaint()).observe(canvas);
 const messages = document.querySelector("#messages") as HTMLOListElement;
 const composer = document.querySelector(".composer") as HTMLFormElement;
 const input = composer.querySelector(
-  'input[name="prompt"]',
-) as HTMLInputElement;
+  'textarea[name="prompt"]',
+) as HTMLTextAreaElement;
+/** The field of the message grows with its lines, up to the most that its style allows. */
+function fitInput() {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+input.addEventListener("input", fitInput);
+// Enter sends, Shift+Enter starts a new line; Enter that finishes a composed character
+// of an input method only finishes it.
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    composer.requestSubmit();
+  }
+});
 const fileInput = composer.querySelector(
   'input[name="files"]',
 ) as HTMLInputElement;
@@ -1950,6 +1964,7 @@ composer.addEventListener("submit", async (event) => {
   pending = [];
   showPending();
   input.value = "";
+  fitInput();
   show(userMessageHtml(prompt, chips));
   document.body.classList.add("thinking");
   try {

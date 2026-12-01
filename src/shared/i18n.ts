@@ -86,6 +86,7 @@ const EN = {
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
   "chat.stop": "Stop",
+  "chat.lines": "Enter sends, Shift+Enter starts a new line",
   "layers.kerf": "Kerf",
   "layers.kerfOf": "The kerf of {name} in mm",
   "layers.kerfHint":
@@ -547,6 +548,7 @@ const DE: Record<MessageKey, string> = {
   "chat.placeholder": "Zeichne eine Box von 10 × 8 cm …",
   "chat.send": "Senden",
   "chat.stop": "Stoppen",
+  "chat.lines": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile",
   "layers.kerf": "Fuge",
   "layers.kerfOf": "Die Schnittfuge von {name} in mm",
   "layers.kerfHint":
