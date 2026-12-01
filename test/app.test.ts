@@ -665,7 +665,7 @@ describe("the project of the app", () => {
         "Save As…",
         undefined,
         "Import…",
-        "Export as SVG…",
+        "Export…",
       ],
     );
     for (const item of items) {
