@@ -400,6 +400,7 @@ function inspectPlain(
           label: text("inspector.outer"),
           pressed: !!size.outer,
         },
+        { act: "nest", label: text("inspector.nest") },
       ],
     };
   }
@@ -413,10 +414,13 @@ function inspectPlain(
           })
         : "",
       fields: [...position, ...boxSize],
-      actions: BOOLEAN_OPS.map((op) => ({
-        act: `boolean:${op}`,
-        label: text(`menu.${op}`),
-      })),
+      actions: [
+        ...BOOLEAN_OPS.map((op) => ({
+          act: `boolean:${op}`,
+          label: text(`menu.${op}`),
+        })),
+        { act: "nest", label: text("inspector.nest") },
+      ],
       contour,
     };
   }

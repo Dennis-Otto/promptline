@@ -199,6 +199,9 @@ const EN = {
   "refused.box":
     "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
   "inspector.repeat": "Repeat",
+  "inspector.nest": "Nest on the artboard",
+  "inspector.nestLeft":
+    "{count} part(s) didn't fit onto the artboard and stay where they are.",
   "inspector.grid": "Grid",
   "inspector.circle": "Circle",
   "field.repeat.columns": "Columns",
@@ -522,6 +525,9 @@ const DE: Record<MessageKey, string> = {
   "refused.box":
     "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
   "inspector.repeat": "Wiederholen",
+  "inspector.nest": "Auf der Arbeitsfläche verschachteln",
+  "inspector.nestLeft":
+    "{count} Teil(e) passten nicht auf die Arbeitsfläche und bleiben, wo sie sind.",
   "inspector.grid": "Raster",
   "inspector.circle": "Kreis",
   "field.repeat.columns": "Spalten",

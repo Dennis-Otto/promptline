@@ -221,6 +221,7 @@ describe("a box that keeps its numbers", () => {
       [
         ["box:lid", false],
         ["box:outer", false],
+        ["nest", undefined],
       ],
     );
     const deeper = fieldEdit(document, added.panels, "depth", "90", bounds);
