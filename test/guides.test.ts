@@ -85,6 +85,18 @@ describe("smart guides", () => {
     ]);
   });
 
+  it("line up a single point, as a corner of a new shape, with the edges of others", () => {
+    const lined = smartSnap(
+      { x: 141, y: 70, width: 0, height: 0 },
+      [{ x: 100, y: 20, width: 40, height: 30 }],
+      artboard,
+      2,
+    );
+    assert.equal(lined.dx, -1);
+    assert.equal(lined.dy, 0);
+    assert.deepEqual(lined.guides, [{ axis: "x", at: 140, from: 20, to: 70 }]);
+  });
+
   it("move exactly where the guides say, not to the tenth", () => {
     const document = welcomeDocument();
     const before = (document.objects.frame as DrawObject).transform;

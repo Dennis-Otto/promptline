@@ -5,8 +5,10 @@
  * colour on a layer of its own. Text waits for the text tool, which turns it into
  * paths; until then the export leaves it out and says so.
  */
+
 import { gradientGeometry, sortedStops } from "./gradient.ts";
 import type { Document, DrawObject, Matrix, Process, Style } from "./model.ts";
+import { tabbedPath } from "./tabs.ts";
 
 /** The SVG, and the names of the objects that it had to leave out. */
 export interface SvgExport {
@@ -71,8 +73,41 @@ function gradientElement(object: DrawObject, id: string): string | null {
     : `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${svgNumber(geometry.centre[0])}" cy="${svgNumber(geometry.centre[1])}" r="${svgNumber(geometry.radius)}">${stops}</radialGradient>`;
 }
 
-/** The element of an object, or null for one that SVG of now can't hold. */
+/**
+ * The element of an object, or null for one that SVG of now can't hold; a shape with
+ * tabs as its fill without a stroke, and its stroke as the outline with the gaps.
+ */
 function elementOf(
+  object: DrawObject,
+  layerProcess: Process,
+  gradientId: string | null = null,
+): string | null {
+  const d = object.tabs ? tabbedPath(object, object.tabs) : null;
+  if (!d) {
+    return plainElementOf(object, layerProcess, gradientId);
+  }
+  const { tabs: _tabs, ...shape } = object;
+  const filled =
+    object.style.fill || object.style.gradient
+      ? plainElementOf(
+          { ...shape, style: { ...object.style, stroke: null } } as DrawObject,
+          layerProcess,
+          gradientId,
+        )
+      : null;
+  const cut = plainElementOf(
+    {
+      ...shape,
+      kind: "path",
+      d,
+      style: { ...object.style, fill: null, gradient: null },
+    } as DrawObject,
+    layerProcess,
+  );
+  return filled ? `${filled}${cut}` : cut;
+}
+
+function plainElementOf(
   object: DrawObject,
   layerProcess: Process,
   gradientId: string | null = null,

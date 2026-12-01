@@ -488,6 +488,16 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether the canvas leaves the object alone, as a material outline",
         ),
+      tabs: z
+        .object({
+          count: z.number().int().min(1).max(100),
+          width: mm("How wide each gap is").positive(),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; null takes them away",
+        ),
       process: process.nullable().optional(),
       ...shapeStyle,
     },
@@ -504,6 +514,10 @@ export const TOOLS: readonly Tool[] = [
       const patch: Record<string, unknown> = Object.fromEntries(
         Object.entries(rest).filter(([, value]) => value !== undefined),
       );
+      // Tabs of null are none.
+      if (rest.tabs === null) {
+        patch.tabs = undefined;
+      }
       // Other words, size or layout give a text its outline anew.
       if (
         object.kind === "text" &&
