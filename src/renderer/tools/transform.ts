@@ -9,6 +9,10 @@
  * and the transforms keep only a turn, a flip and a place. As plain functions, so
  * that the tests run them without a canvas; CanvasKit moves the points of paths.
  */
+import {
+  generatorPath,
+  generatorProblem,
+} from "../../shared/document/generator.ts";
 import type {
   Document,
   DrawObject,
@@ -186,10 +190,21 @@ function transformedObject(
         return { transform: tidyMatrix(full) };
       }
       // A parametric shape scaled the same both ways keeps its shape with larger
-      // radii; scaled otherwise, it is a plain path from then on.
+      // radii; scaled otherwise, it is a plain path from then on. A hinge fills its
+      // new area with slits of the lengths it had.
       const generator = object.generator;
       if (!generator) {
         return { transform, d };
+      }
+      if (generator.type === "hinge") {
+        const area = {
+          ...generator,
+          width: tidy(generator.width * scaleX),
+          height: tidy(generator.height * sy),
+        };
+        return generatorProblem(area)
+          ? { transform, d, generator: undefined }
+          : { transform, d: generatorPath(area), generator: area };
       }
       if (Math.abs(scaleX - sy) > 1e-9) {
         return { transform, d, generator: undefined };

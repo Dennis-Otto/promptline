@@ -143,20 +143,30 @@ export function shapeOfTool(tool: string | undefined): ShapeKind | null {
  */
 export function generatedEdit(
   document: Document,
-  type: "polygon" | "star",
+  type: "polygon" | "star" | "hinge",
   at: readonly [number, number],
 ): Edit | null {
   const layer = topOpenLayer(document);
   if (!layer) {
     return null;
   }
+  // A hinge for plywood of 3 mm: slits of 15 mm, bridges of 3 mm, 2 mm apart.
   const generator =
     type === "polygon"
       ? ({ type, sides: 6, radius: 20 } as const)
-      : ({ type, points: 5, outer: 20, inner: 8 } as const);
-  const id = newId(document, type);
+      : type === "star"
+        ? ({ type, points: 5, outer: 20, inner: 8 } as const)
+        : ({
+            type,
+            width: 50,
+            height: 40,
+            slit: 15,
+            bridge: 3,
+            spacing: 2,
+          } as const);
+  const id = newId(document, type === "hinge" ? "path" : type);
   return {
-    label: type === "polygon" ? "Draw a polygon" : "Draw a star",
+    label: `Draw a ${type === "hinge" ? "living hinge" : type}`,
     operations: [
       {
         type: "add-object",
@@ -167,8 +177,12 @@ export function generatedEdit(
           kind: "path",
           name: id,
           transform: [1, 0, 0, 1, at[0], at[1]],
-          style: DEFAULT_STYLE,
-          process: null,
+          // A hinge is cut, in the red of cutting, whatever its layer engraves.
+          style:
+            type === "hinge"
+              ? { fill: null, stroke: "#e03131", strokeWidth: 0.1 }
+              : DEFAULT_STYLE,
+          process: type === "hinge" ? "cut" : null,
           d: generatorPath(generator),
           generator,
         },
