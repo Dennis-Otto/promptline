@@ -12,6 +12,8 @@ import {
   pointsOf,
   type SideConstraint,
 } from "../shared/document/constraints.ts";
+import { followPoint } from "../shared/document/follow.ts";
+import type { Document } from "../shared/document/model.ts";
 import type { Draft, Point } from "../shared/document/path-data.ts";
 import { formatNumber, type Locale } from "../shared/i18n.ts";
 
@@ -84,4 +86,28 @@ export function constraintMarks(
     });
   }
   return marks;
+}
+
+/**
+ * The marks of the selected objects that follow a side of a path: at the point of the
+ * side that each keeps its centre on, on the artboard, the side by its number and the
+ * share of its length; none for one whose side is gone.
+ */
+export function followMarks(
+  document: Document,
+  ids: readonly string[],
+  locale: Locale = "en",
+): ConstraintMark[] {
+  return ids.flatMap((id): ConstraintMark[] => {
+    const follows = document.objects[id]?.follows;
+    const at = follows ? followPoint(document, follows) : null;
+    return follows && at
+      ? [
+          {
+            at,
+            text: `S${follows.side + 1} · ${formatNumber(locale, String(Math.round(follows.at * 100)))} %`,
+          },
+        ]
+      : [];
+  });
 }
