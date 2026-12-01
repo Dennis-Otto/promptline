@@ -1050,7 +1050,6 @@ export const TOOLS: readonly Tool[] = [
         },
       ]);
       return { id, layer, modules: modules.length };
-
     },
   }),
   tool({
