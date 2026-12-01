@@ -751,6 +751,17 @@ async function steps(page, app) {
     shapesNow,
     { timeout: 5_000 },
   );
+  // Its lines line up in the middle, a step that undo takes back first.
+  await page.click('#panel-inspector [data-act="textAlign:center"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="textAlign:center"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  const centred = await page.evaluate(() => window.app.undo());
+  expect(
+    centred === "Change the layout of the text",
+    `The side of the text made "${centred}".`,
+  );
   const wrote = await page.evaluate(() => window.app.undo());
   expect(wrote === "Change the text", `The words of the text made "${wrote}".`);
   await page.evaluate(() => window.app.undo());
