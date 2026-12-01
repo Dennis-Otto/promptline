@@ -241,6 +241,9 @@ const EN = {
     "Fields of numbers take formulas of them, such as =width/2 - kerf; a change of a parameter changes every field that names it.",
   "parameters.name": "Name",
   "parameters.expression": "Value or formula",
+  "parameters.insert": "Insert a parameter",
+  "parameters.none":
+    "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
   "parameters.remove": "Remove {name}",
   "refused.formulaOne": "A formula takes one object at a time.",
@@ -581,6 +584,9 @@ const DE: Record<MessageKey, string> = {
     "Zahlenfelder nehmen Formeln daraus, etwa =Breite/2 - Kerf; ändert sich ein Parameter, ändert sich jedes Feld, das ihn nennt.",
   "parameters.name": "Name",
   "parameters.expression": "Wert oder Formel",
+  "parameters.insert": "Parameter einfügen",
+  "parameters.none":
+    "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",
   "parameters.remove": "{name} entfernen",
   "refused.formulaOne": "Eine Formel nimmt ein Objekt auf einmal.",
