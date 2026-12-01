@@ -14,8 +14,11 @@ import { type Point, parsePath } from "./path-data.ts";
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
-/** Where on the artboard an object that follows has its centre; null where its side is gone. */
-export function followPoint(document: Document, follow: Follow): Point | null {
+/** The path and the two points of the side that an object follows; null where it is gone. */
+function sideOf(
+  document: Document,
+  follow: Follow,
+): { path: DrawObject; a: Point; b: Point } | null {
   const path = document.objects[follow.id];
   const parts = path?.kind === "path" ? parsePath(path.d) : null;
   const to = parts ? nextPoint(parts, follow.side) : null;
@@ -23,7 +26,46 @@ export function followPoint(document: Document, follow: Follow): Point | null {
     return null;
   }
   const points = pointsOf(parts);
-  const [a, b] = [points[follow.side] as Point, points[to] as Point];
+  return { path, a: points[follow.side] as Point, b: points[to] as Point };
+}
+
+/** An angle in degrees from -180 up to 180. */
+const normal = (degrees: number) =>
+  ((((degrees + 180) % 360) + 360) % 360) - 180;
+
+/** The way of a side on the artboard, in degrees, as the screen shows it with y down. */
+function sideAngle(side: { path: DrawObject; a: Point; b: Point }): number {
+  const [m0, m1, m2, m3] = side.path.transform;
+  const [x, y] = [side.b[0] - side.a[0], side.b[1] - side.a[1]];
+  return (Math.atan2(m1 * x + m3 * y, m0 * x + m2 * y) * 180) / Math.PI;
+}
+
+/** The angle of an object on the artboard, in degrees, from its transform. */
+const angleOf = (transform: readonly number[]) =>
+  (Math.atan2(transform[1] as number, transform[0] as number) * 180) / Math.PI;
+
+/**
+ * The angle between an object with a transform and the way of the side that it
+ * follows, in degrees, rounded to a hundredth; null where the side is gone.
+ */
+export function turnOf(
+  document: Document,
+  follow: Follow,
+  transform: readonly number[],
+): number | null {
+  const side = sideOf(document, follow);
+  return side
+    ? Math.round(normal(angleOf(transform) - sideAngle(side)) * 100) / 100 + 0
+    : null;
+}
+
+/** Where on the artboard an object that follows has its centre; null where its side is gone. */
+export function followPoint(document: Document, follow: Follow): Point | null {
+  const side = sideOf(document, follow);
+  if (!side) {
+    return null;
+  }
+  const { path, a, b } = side;
   // Across the side by its distance, to the right of the way from its start as the
   // screen shows it, y down: inside a path drawn clockwise, as a rectangle is.
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -42,19 +84,27 @@ export function followPoint(document: Document, follow: Follow): Point | null {
  */
 export function followOperations(document: Document): Operation[] {
   return Object.values(document.objects).flatMap((object): Operation[] => {
-    const target = object.follows
-      ? followPoint(document, object.follows)
+    const follows = object.follows;
+    const target = follows ? followPoint(document, follows) : null;
+    // One that turns with its side first takes the angle of the side and its own.
+    const turned =
+      follows && target ? turnedTransform(document, object, follows) : null;
+    const box = turned
+      ? boxOf({ ...object, transform: turned } as DrawObject)
       : null;
-    const box = target ? boxOf(object as DrawObject) : null;
-    if (!(target && box)) {
+    if (!(target && turned && box)) {
       return [];
     }
     const dx = target[0] - (box.x + box.width / 2);
     const dy = target[1] - (box.y + box.height / 2);
-    if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) {
+    if (
+      Math.abs(dx) < 1e-6 &&
+      Math.abs(dy) < 1e-6 &&
+      turned === object.transform
+    ) {
       return [];
     }
-    const [a, b, c, d, e, f] = object.transform;
+    const [a, b, c, d, e, f] = turned;
     return [
       {
         type: "update-object",
@@ -127,11 +177,26 @@ export function slideOperations(
     if (!(follows && box)) {
       return [];
     }
-    const slid = slideFollow(document, follows, [
+    const placed = slideFollow(document, follows, [
       box.x + box.width / 2,
       box.y + box.height / 2,
     ]);
-    return slid && (slid.at !== follows.at || slid.offset !== follows.offset)
+    // One that turns with its side keeps the angle to it that the step gave it.
+    const slid =
+      placed && follows.turn !== undefined
+        ? {
+            ...placed,
+            turn: turnOf(
+              document,
+              follows,
+              (object as DrawObject).transform,
+            ) as number,
+          }
+        : placed;
+    return slid &&
+      (slid.at !== follows.at ||
+        slid.offset !== follows.offset ||
+        slid.turn !== follows.turn)
       ? [{ type: "update-object", id, patch: { follows: slid } }]
       : [];
   });
@@ -146,6 +211,41 @@ function toPath(path: DrawObject, point: Point): Point | null {
   }
   const [x, y] = [point[0] - e, point[1] - f];
   return [(d * x - c * y) / det, (a * y - b * x) / det];
+}
+
+/**
+ * The transform of an object that follows, turned on the artboard to the angle of
+ * its side and its own; the same transform for one that keeps its own angle, or that
+ * has it.
+ */
+function turnedTransform(
+  document: Document,
+  object: DrawObject,
+  follow: Follow,
+): readonly [number, number, number, number, number, number] {
+  const side = sideOf(document, follow) as NonNullable<
+    ReturnType<typeof sideOf>
+  >;
+  const by =
+    follow.turn === undefined
+      ? 0
+      : normal(sideAngle(side) + follow.turn - angleOf(object.transform));
+  if (Math.abs(by) < 1e-6) {
+    return object.transform;
+  }
+  const [cos, sin] = [
+    Math.cos((by * Math.PI) / 180),
+    Math.sin((by * Math.PI) / 180),
+  ];
+  const [a, b, c, d, e, f] = object.transform;
+  return [
+    cos * a - sin * b,
+    sin * a + cos * b,
+    cos * c - sin * d,
+    sin * c + cos * d,
+    e,
+    f,
+  ];
 }
 
 /**
@@ -196,16 +296,26 @@ export function nearestSide(
 
 /**
  * What an object follows with one of its numbers typed anew: the share of the side in
- * percent, from 0 to 100, or the distance across it in mm, at most 1000 either way,
- * where 0 keeps the centre on the side; null for a number out of its range or none.
+ * percent, from 0 to 100, the distance across it in mm, at most 1000 either way, where
+ * 0 keeps the centre on the side, or the angle to it in degrees, at most 360 either
+ * way, where none keeps its own angle; null for a number out of its range or none.
  */
 export function followWith(
   follow: Follow,
-  field: "at" | "offset",
+  field: "at" | "offset" | "turn",
   value: number | null,
 ): Follow | null {
+  if (field === "turn" && value === null) {
+    const { turn: _, ...free } = follow;
+    return free;
+  }
   if (value === null || !Number.isFinite(value)) {
     return null;
+  }
+  if (field === "turn") {
+    return Math.abs(value) <= 360
+      ? { ...follow, turn: Math.round(normal(value) * 100) / 100 + 0 }
+      : null;
   }
   if (field === "at") {
     return value >= 0 && value <= 100

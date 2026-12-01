@@ -360,8 +360,12 @@ const EN = {
   "follow.release": "Let go of the side",
   "follow.at": "Along",
   "follow.offset": "Across",
+  "follow.turn": "Turn",
+  "follow.turnFree": "own",
+  "follow.turnHint":
+    "The angle to the side, which the object keeps when the side turns; empty keeps its own angle",
   "refused.follow":
-    "Along takes 0 to 100 %, across at most 1000 mm either way.",
+    "Along takes 0 to 100 %, across at most 1000 mm either way, the turn at most 360°.",
   "constraints.remove": "Remove: {what}",
   "constraints.item.horizontal": "Side {side}: horizontal",
   "constraints.item.vertical": "Side {side}: vertical",
@@ -870,8 +874,12 @@ const DE: Record<MessageKey, string> = {
   "follow.release": "Von der Seite lösen",
   "follow.at": "Entlang",
   "follow.offset": "Quer",
+  "follow.turn": "Drehung",
+  "follow.turnFree": "eigene",
+  "follow.turnHint":
+    "Der Winkel zur Seite, den das Objekt hält, wenn die Seite sich dreht; leer behält seinen eigenen Winkel",
   "refused.follow":
-    "Entlang nimmt 0 bis 100 %, quer höchstens 1000 mm in jede Richtung.",
+    "Entlang nimmt 0 bis 100 %, quer höchstens 1000 mm in jede Richtung, die Drehung höchstens 360°.",
   "constraints.remove": "Entfernen: {what}",
   "constraints.item.horizontal": "Seite {side}: waagerecht",
   "constraints.item.vertical": "Seite {side}: senkrecht",

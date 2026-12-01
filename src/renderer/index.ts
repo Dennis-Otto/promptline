@@ -2136,16 +2136,19 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   // Where along its side, and how far across it, the one object follows.
-  if (input.name === "follow-at" || input.name === "follow-offset") {
+  if (input.name.startsWith("follow-")) {
     const id = stillThere(current, selection)[0] as string;
     const follows = current.objects[id]?.follows;
-    const next = follows
-      ? followWith(
-          follows,
-          input.name === "follow-at" ? "at" : "offset",
-          parseMm(input.value),
-        )
-      : null;
+    const typed = parseMm(input.value);
+    // An empty turn lets the angle go; anything else that isn't a number is refused.
+    const next =
+      follows && (typed !== null || input.value.trim() === "")
+        ? followWith(
+            follows,
+            input.name.slice("follow-".length) as "at" | "offset" | "turn",
+            typed,
+          )
+        : null;
     if (!next) {
       input.setAttribute("aria-invalid", "true");
       input.title = text("refused.follow");

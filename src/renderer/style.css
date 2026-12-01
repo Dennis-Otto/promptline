@@ -2347,7 +2347,7 @@ body.resizing-sidebar {
 /* Where along its side, and how far across it, the one object follows. */
 .follow-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 6px;
   margin-top: 6px;
 }

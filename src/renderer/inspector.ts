@@ -190,6 +190,8 @@ export interface Inspection {
     /** The share of the side in percent and the distance across it in mm, as the fields show them. */
     readonly at?: string;
     readonly offset?: string;
+    /** The angle to the side in degrees, or empty for one that keeps its own. */
+    readonly turn?: string;
   };
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
@@ -459,6 +461,10 @@ export function inspect(
                   locale,
                   String(Math.round((follows.offset ?? 0) * 100) / 100),
                 ),
+                turn:
+                  follows.turn === undefined
+                    ? ""
+                    : formatNumber(locale, String(follows.turn)),
               }
             : {}),
         },
@@ -884,13 +890,19 @@ function followRow(inspection: Inspection, text: Text): string {
   if (!inspection.follow) {
     return "";
   }
-  const { label, at, offset } = inspection.follow;
-  const field = (name: string, key: MessageKey, value: string, unit: string) =>
+  const { label, at, offset, turn } = inspection.follow;
+  const field = (
+    name: string,
+    key: MessageKey,
+    value: string,
+    unit: string,
+    placeholder = "",
+  ) =>
     `<label class="field field-mm"><span class="label">${escapeHtml(text(key))}</span>` +
-    `<input name="${name}" value="${escapeHtml(value)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
+    `<input name="${name}" value="${escapeHtml(value)}"${placeholder ? ` placeholder="${escapeHtml(placeholder)}" title="${escapeHtml(text("follow.turnHint"))}"` : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
   return label
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
-        `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}</div>`
+        `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
     : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button></div>`;
 }
 
