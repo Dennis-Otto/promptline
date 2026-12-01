@@ -12,10 +12,14 @@ import {
   pointsOf,
   type SideConstraint,
 } from "../shared/document/constraints.ts";
-import { followPoint, nearestSide } from "../shared/document/follow.ts";
+import {
+  centrePoint,
+  followPoint,
+  nearestSide,
+} from "../shared/document/follow.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Draft, Point } from "../shared/document/path-data.ts";
-import { formatNumber, type Locale } from "../shared/i18n.ts";
+import { formatNumber, type Locale, MESSAGES } from "../shared/i18n.ts";
 
 /** A mark: where it stands in the coordinates of the path, and what it says; a pin has no words. */
 export interface ConstraintMark {
@@ -99,6 +103,12 @@ export function followMarks(
   locale: Locale = "en",
 ): ConstraintMark[] {
   return ids.flatMap((id): ConstraintMark[] => {
+    // One that keeps its centre on another: there, as the centre.
+    const centres = document.objects[id]?.centres;
+    const centre = centres ? centrePoint(document, centres) : null;
+    if (centre) {
+      return [{ at: centre, text: MESSAGES[locale]["centre.mark"] }];
+    }
     const follows = document.objects[id]?.follows;
     const at = follows ? followPoint(document, follows) : null;
     return follows && at

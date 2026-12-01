@@ -25,7 +25,7 @@ import {
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
 import { RASTER_MODES } from "../../shared/document/dither.ts";
-import { followPoint } from "../../shared/document/follow.ts";
+import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
@@ -37,6 +37,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  MAX_CENTRE_DISTANCE,
   MAX_GUIDES,
   newId,
   type Path,
@@ -1271,6 +1272,59 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "centre_on",
+    title: "Keep an object on the centre of another",
+    description:
+      "Keeps the centre of an object on the centre of the box of another object, `dx` mm to the right and `dy` mm down from it (0 unless given), so that it moves with the other whenever that moves or changes its size, such as a text in the middle of a plaque or a hole in the middle of a panel; moving the object afterwards keeps its new distance. It takes the place of a side that the object follows. Without `on` it lets the object go. Returns where the centre is now, in mm.",
+    input: {
+      id: z.string().describe("The id or the name of the object that keeps"),
+      on: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the other object; leave it out to let go",
+        ),
+      dx: mm("How far right of the other centre")
+        .min(-MAX_CENTRE_DISTANCE)
+        .max(MAX_CENTRE_DISTANCE)
+        .optional(),
+      dy: mm("How far below the other centre")
+        .min(-MAX_CENTRE_DISTANCE)
+        .max(MAX_CENTRE_DISTANCE)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, on, dx, dy }) => {
+      const document = workspace.history.document;
+      const object = objectId(document, id);
+      if (on === undefined) {
+        step(workspace, "Let an object go of a centre", [
+          { type: "update-object", id: object, patch: { centres: undefined } },
+        ]);
+        return { id: object, at: null };
+      }
+      const centres = {
+        id: objectId(document, on),
+        ...(dx ? { dx } : {}),
+        ...(dy ? { dy } : {}),
+      };
+      if (centres.id === object || !centrePoint(document, centres)) {
+        throw new DocumentError("That is no other object with a centre.");
+      }
+      step(workspace, "Keep an object on the centre of another", [
+        {
+          type: "update-object",
+          id: object,
+          patch: { centres, follows: undefined },
+        },
+      ]);
+      return {
+        id: object,
+        at: centrePoint(workspace.history.document, centres),
+      };
+    },
+  }),
+  tool({
     name: "follow_side",
     title: "Keep an object on a side of a path",
     description:
@@ -1322,7 +1376,11 @@ export const TOOLS: readonly Tool[] = [
       }
       // The history moves the object onto the side in the same step.
       step(workspace, "Keep an object on a side", [
-        { type: "update-object", id: object, patch: { follows } },
+        {
+          type: "update-object",
+          id: object,
+          patch: { follows, centres: undefined },
+        },
       ]);
       return {
         id: object,

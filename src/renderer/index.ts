@@ -2637,7 +2637,46 @@ addEventListener("keydown", (event) => {
     followHover = null;
     repaint();
   }
+  if (event.key === "Escape" && centrePicking) {
+    centrePicking = null;
+    repaint();
+  }
 });
+
+// The object that waits for the click on another object to keep its centre on.
+let centrePicking: string | null = null;
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(centrePicking && view && current && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const centred = centrePicking;
+    const hit = objectAt(
+      current,
+      pointIn(event, view),
+      (6 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    if (!hit || hit === centred) {
+      return;
+    }
+    centrePicking = null;
+    void commit({
+      label: "Keep an object on the centre of another",
+      operations: [
+        {
+          type: "update-object",
+          id: centred,
+          patch: { centres: { id: hit }, follows: undefined },
+        },
+      ],
+    });
+  },
+  true,
+);
 
 // A right click selects what is under the pointer, as a left click does, unless it is
 // selected already, and opens the menu of the selection, or of the canvas.
@@ -2936,6 +2975,18 @@ inspector.addEventListener("click", (event) => {
       }
       selection = made.ids;
       void commit(made);
+    } else if (what === "centre:pick") {
+      // The next click on another object takes it; Escape gives it up.
+      centrePicking = stillThere(current, selection)[0] ?? null;
+      act.setAttribute("aria-pressed", "true");
+    } else if (what === "centre:release") {
+      const id = stillThere(current, selection)[0] as string;
+      void commit({
+        label: "Let an object go of a centre",
+        operations: [
+          { type: "update-object", id, patch: { centres: undefined } },
+        ],
+      });
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({

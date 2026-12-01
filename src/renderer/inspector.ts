@@ -192,6 +192,8 @@ export interface Inspection {
     readonly offset?: string;
     /** The angle to the side in degrees, or empty for one that keeps its own. */
     readonly turn?: string;
+    /** What the one object keeps its centre on, as the inspector says it. */
+    readonly centre?: string;
   };
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
@@ -432,6 +434,11 @@ export function inspect(
   // The side of a path that the one object follows, or the button to choose one.
   const follows = only?.follows;
   const followed = follows ? document.objects[follows.id] : undefined;
+  // The other object whose centre the one object keeps its centre on.
+  const centres = only?.centres;
+  const centred = centres ? document.objects[centres.id] : undefined;
+  const mm = (value: number | undefined) =>
+    formatNumber(locale, String(Math.round((value ?? 0) * 100) / 100));
   const following = only
     ? {
         ...aligned,
@@ -465,6 +472,20 @@ export function inspect(
                   follows.turn === undefined
                     ? ""
                     : formatNumber(locale, String(follows.turn)),
+              }
+            : {}),
+          ...(centres && centred
+            ? {
+                centre: text(
+                  centres.dx || centres.dy
+                    ? "centre.labelOffset"
+                    : "centre.label",
+                  {
+                    name: centred.name,
+                    dx: mm(centres.dx),
+                    dy: mm(centres.dy),
+                  },
+                ),
               }
             : {}),
         },
@@ -891,7 +912,10 @@ function followRow(inspection: Inspection, text: Text): string {
   if (!inspection.follow) {
     return "";
   }
-  const { label, at, offset, turn } = inspection.follow;
+  const { label, at, offset, turn, centre } = inspection.follow;
+  if (centre) {
+    return `<div class="follow-row"><span>${escapeHtml(centre)}</span><button type="button" class="remove-constraint" data-act="centre:release" aria-label="${escapeHtml(text("centre.release"))}" title="${escapeHtml(text("centre.release"))}">${iconSvg(X)}</button></div>`;
+  }
   const field = (
     name: string,
     key: MessageKey,
@@ -905,7 +929,7 @@ function followRow(inspection: Inspection, text: Text): string {
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
         `<div class="follow-spread"><label class="field field-text"><span class="label">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
         `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
-    : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button></div>`;
+    : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button><button type="button" data-act="centre:pick" title="${escapeHtml(text("centre.pickHint"))}">${escapeHtml(text("centre.pick"))}</button></div>`;
 }
 
 /** The list of the constraints of a path, each with the button that takes it off. */

@@ -358,6 +358,13 @@ const EN = {
   "follow.pickHint":
     "Then click a side of a path, a rectangle or a circle, which the object keeps its centre on",
   "follow.release": "Let go of the side",
+  "centre.label": "Centred on {name}",
+  "centre.labelOffset": "Centred on {name}, {dx} mm right, {dy} mm down",
+  "centre.pick": "Centre on an object",
+  "centre.pickHint":
+    "Then click the object whose centre this one keeps its centre on",
+  "centre.release": "Let go of the centre",
+  "centre.mark": "Centre",
   "follow.at": "Along",
   "follow.offset": "Across",
   "follow.turn": "Turn",
@@ -876,6 +883,13 @@ const DE: Record<MessageKey, string> = {
   "follow.pickHint":
     "Dann auf eine Seite eines Pfads, Rechtecks oder Kreises klicken, auf der das Objekt seine Mitte hält",
   "follow.release": "Von der Seite lösen",
+  "centre.label": "Mittig auf {name}",
+  "centre.labelOffset": "Mittig auf {name}, {dx} mm rechts, {dy} mm tiefer",
+  "centre.pick": "Auf ein Objekt zentrieren",
+  "centre.pickHint":
+    "Dann auf das Objekt klicken, auf dessen Mitte dieses seine Mitte hält",
+  "centre.release": "Von der Mitte lösen",
+  "centre.mark": "Mitte",
   "follow.at": "Entlang",
   "follow.offset": "Quer",
   "follow.turn": "Drehung",
