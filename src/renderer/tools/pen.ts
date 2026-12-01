@@ -16,7 +16,14 @@ import type { Edit } from "./shapes.ts";
 
 export type { Anchor, Draft, Point } from "../../shared/document/path-data.ts";
 
-import type { Anchor, Draft, Point } from "../../shared/document/path-data.ts";
+import {
+  type Anchor,
+  type Draft,
+  type Point,
+  pathData,
+} from "../../shared/document/path-data.ts";
+
+export { pathData };
 
 /** A drag shorter than this, in mm, sets a corner rather than a smooth point. */
 export const MIN_HANDLE = 0.2;
@@ -76,41 +83,6 @@ export function constrained(from: Point, to: Point): Point {
     round(from[0] + Math.cos(angle) * length),
     round(from[1] + Math.sin(angle) * length),
   ];
-}
-
-/** A number of mm as path data writes it: at most three decimals. */
-function number(value: number): string {
-  return String(Math.round(value * 1000) / 1000 + 0);
-}
-
-function pair(point: Point, origin: Point): string {
-  return `${number(point[0] - origin[0])} ${number(point[1] - origin[1])}`;
-}
-
-/** The segment from one point to the next: a line, or a cubic curve where either has a handle. */
-function segment(from: Anchor, to: Anchor, origin: Point): string {
-  if (!(from.out || to.in)) {
-    return `L ${pair(to.at, origin)}`;
-  }
-  return `C ${pair(from.out ?? from.at, origin)} ${pair(to.in ?? to.at, origin)} ${pair(to.at, origin)}`;
-}
-
-/** The path data of the draft as SVG writes it, in mm, from an origin. */
-export function pathData(draft: Draft, origin: Point = [0, 0]): string {
-  const [first, ...rest] = draft.anchors as [Anchor, ...Anchor[]];
-  const parts = [`M ${pair(first.at, origin)}`];
-  let previous = first;
-  for (const anchor of rest) {
-    parts.push(segment(previous, anchor, origin));
-    previous = anchor;
-  }
-  if (draft.closed) {
-    if (previous.out || first.in) {
-      parts.push(segment(previous, first, origin));
-    }
-    parts.push("Z");
-  }
-  return parts.join(" ");
 }
 
 /** The corner of the box of all points and handles, the origin of the path. */

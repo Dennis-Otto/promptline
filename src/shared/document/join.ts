@@ -10,17 +10,23 @@ import {
   type DrawObject,
   type Id,
   newId,
-} from "../../shared/document/model.ts";
-import { apply, type Operation } from "../../shared/document/operations.ts";
+  stacked,
+} from "./model.ts";
+import { apply, type Operation } from "./operations.ts";
+
+/** A step of the history, as the window and the chat commit it. */
+interface Edit {
+  readonly label: string;
+  readonly operations: Operation[];
+}
+
 import {
   type Anchor,
   type Draft,
   type Point,
   parsePath,
-} from "../../shared/document/path-data.ts";
-import { stacked } from "./boolean.ts";
-import { toPathData, toWorld } from "./points.ts";
-import type { Edit } from "./shapes.ts";
+  toPathData,
+} from "./path-data.ts";
 
 /** How near two ends lie, in mm, that they count as one point. */
 export const JOIN_TOLERANCE = 0.05;
@@ -126,7 +132,11 @@ export function joinParts(
 
 /** The parts of a path on the artboard, its transform applied to each point and handle. */
 function worldParts(object: DrawObject & { kind: "path" }): Draft[] {
-  const place = (point: Point) => toWorld(object.transform, point);
+  const [a, b, c, d, e, f] = object.transform;
+  const place = ([x, y]: Point): Point => [
+    a * x + c * y + e,
+    b * x + d * y + f,
+  ];
   return (parsePath(object.d) ?? []).map((part) => ({
     closed: part.closed,
     anchors: part.anchors.map((anchor) => ({

@@ -448,3 +448,10 @@ export function checkLayer(layer: Layer): void {
   }
   checkProcess(layer.process, `the layer ${layer.id}`, { optional: false });
 }
+
+/** The selected objects from the bottom up, as the canvas stacks them. */
+export function stacked(document: Document, ids: readonly Id[]): Id[] {
+  return document.layers.flatMap((layer) =>
+    layer.objects.filter((id) => ids.includes(id)),
+  );
+}
