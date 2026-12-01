@@ -12,6 +12,7 @@ export const MENU_COMMANDS = [
   "cut",
   "copy",
   "paste",
+  "paste-in-place",
   "duplicate",
   "delete",
   "select-all",
@@ -92,11 +93,19 @@ export function contextMenu(
     accelerator: "CmdOrCtrl+V",
     enabled: state.canPaste,
   };
+  // The copies right where the originals were, as parts that must stay aligned.
+  const pasteInPlace: MenuItem = {
+    id: "paste-in-place",
+    label: text("menu.pasteInPlace"),
+    accelerator: "Shift+CmdOrCtrl+V",
+    enabled: state.canPaste,
+  };
   if (state.selected > 0) {
     return [
       { id: "cut", label: text("menu.cut"), accelerator: "CmdOrCtrl+X" },
       { id: "copy", label: text("menu.copy"), accelerator: "CmdOrCtrl+C" },
       paste,
+      pasteInPlace,
       {
         id: "duplicate",
         label: text("menu.duplicate"),
@@ -187,6 +196,7 @@ export function contextMenu(
   }
   return [
     paste,
+    pasteInPlace,
     {
       id: "select-all",
       label: text("menu.selectAll"),
@@ -253,7 +263,7 @@ export function commandForKey(
     case "x":
       return mac || event.shiftKey ? null : "cut";
     case "v":
-      return mac || event.shiftKey ? null : "paste";
+      return event.shiftKey ? "paste-in-place" : mac ? null : "paste";
     default:
       return null;
   }
