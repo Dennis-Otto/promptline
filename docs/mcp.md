@@ -17,7 +17,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_text` | a text in Inter, in a size of font in mm, which goes out as its outline |
 | `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
 | `remove_objects` | objects, as one step |
-| `align_objects` | lines objects up on an edge or a middle, or spaces them evenly; a group moves as one, one alone lines up on the artboard |
+| `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
 | `nest_objects` | packs objects onto the artboard with a gap, the tallest first; a single group nests its parts |
 | `move_objects` | objects onto a layer, above its other objects |
@@ -25,13 +25,15 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
-| `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker |
+| `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
+| `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
+| `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |
 | `set_artboard` | the size of the artboard, such as the working area of a machine |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes` and `add_contour` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour` and `engrave_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

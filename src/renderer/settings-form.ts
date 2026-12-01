@@ -25,7 +25,8 @@ type Control =
   | { readonly kind: "switch" }
   | { readonly kind: "mm" }
   | { readonly kind: "text" }
-  | { readonly kind: "port" };
+  | { readonly kind: "port" }
+  | { readonly kind: "pixels" };
 
 interface Row {
   readonly key: keyof Settings;
@@ -67,6 +68,7 @@ export const SETTINGS_GROUPS: readonly Group[] = [
           ],
         },
       },
+      { key: "sidebarWidth", control: { kind: "pixels" } },
     ],
   },
   {
@@ -152,6 +154,8 @@ function controlHtml(
       return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">mm</span></span>`;
     case "port":
       return `<input ${name} inputmode="numeric" value="${escapeHtml(String(value))}">`;
+    case "pixels":
+      return `<span class="with-unit"><input ${name} inputmode="numeric" value="${escapeHtml(String(value))}"><span class="unit">px</span></span>`;
     case "text":
       return `<input ${name} spellcheck="false" autocomplete="off" value="${escapeHtml(String(value))}">`;
   }

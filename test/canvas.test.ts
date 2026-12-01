@@ -7,6 +7,7 @@ import {
   drawDocument,
   drawGuides,
   drawMarquee,
+  drawMeasure,
   drawPoints,
   drawSelection,
   GUIDE_COLOR,
@@ -25,6 +26,8 @@ import {
 } from "../src/renderer/canvas/raster.ts";
 import {
   fit,
+  fitBox,
+  LEAST_FIT,
   MARGIN,
   MAX_SCALE,
   MIN_SCALE,
@@ -48,7 +51,9 @@ import {
   TOOLS,
   toolForKey,
   userMessageHtml,
+  zoomForKey,
 } from "../src/renderer/page.ts";
+import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -81,6 +86,16 @@ describe("the view", () => {
     assert.equal(free.offsetX, 72 + (1000 - 416 - 300 * free.scale) / 2);
     assert.equal(free.offsetY, 64 + (600 - 64 - 200 * free.scale) / 2);
     assert.equal(fit({ width: 1e6, height: 1e6 }, 10, 10).scale, MIN_SCALE);
+  });
+
+  it("fits a box of the artboard, such as the selection, a line keeping some room", () => {
+    const box = fitBox({ x: 100, y: 50, width: 20, height: 10 }, 1000, 600);
+    assert.equal(box.scale, (1000 - 2 * MARGIN) / 20);
+    // The middle of the box lies in the middle of the canvas.
+    assert.deepEqual(toDocument(box, 500, 300), [110, 55]);
+    const line = fitBox({ x: 0, y: 5, width: 10, height: 0 }, 1000, 600);
+    assert.equal(line.scale, Math.min(936 / 10, 536 / LEAST_FIT));
+    assert.deepEqual(toDocument(line, 500, 300), [5, 5]);
   });
 
   it("zooms about the point under the pointer, and pans", () => {
@@ -336,8 +351,66 @@ describe("the selection rectangle", () => {
   });
 });
 
+describe("the tool Measure", () => {
+  it("tells the distance and the angle counter-clockwise from the right", () => {
+    assert.deepEqual(measurement([0, 0], [3, -4]), {
+      distance: 5,
+      angle: (Math.atan2(4, 3) * 180) / Math.PI,
+    });
+    assert.equal(measurement([0, 0], [-1, 0]).angle, 180);
+    assert.equal(measurementText([10, 10], [20, 0]), "14.14 mm · 45°");
+    assert.equal(measurementText([0, 0], [0, 2.5], "de"), "2,5 mm · -90°");
+  });
+
+  it("draws its line and marks its ends", () => {
+    const fake = fakeKit();
+    drawMeasure(
+      fake.kit,
+      fake.canvas,
+      [0, 0],
+      [10, 5],
+      { scale: 2, offsetX: 10, offsetY: 5 },
+      "#0a84ff",
+      1,
+    );
+    assert.deepEqual(
+      fake.calls.filter((call) => /^(line|oval) /.test(call)),
+      [
+        "line 10 5 30 15 stroke:#0a84ff:1",
+        "oval [7,2,6,6] fill:#0a84ff:0",
+        "oval [27,12,6,6] fill:#0a84ff:0",
+      ],
+    );
+    assert.equal(fake.deleted(), 2);
+  });
+});
+
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
+
+  it("strokes a shape with tabs as its outline with the gaps, on any layer", () => {
+    const tabbed = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { tabs: { count: 2, width: 2 } },
+      },
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { tabs: { count: 3, width: 1 } },
+      },
+    ]).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, tabbed, view);
+    const paths = fake.calls.filter((call) => call.startsWith("path "));
+    // The frame on the cutting layer, the circle on the engraving one.
+    // Both stroked as open outlines, without a Z, which their gaps leave open.
+    assert.ok(
+      paths.filter((call) => call.includes('"d":"M') && !call.includes("Z"))
+        .length >= 2,
+    );
+  });
 
   it("draws the grid on the artboard, in sharp pixels, between its fill and its edge", () => {
     const fake = fakeKit();
@@ -788,6 +861,9 @@ describe("mount", () => {
     answerPicture: () => {},
     readClipboard: async () => ({ svg: null, picture: null }),
     writeClipboard: async () => true,
+    fonts: async () => [],
+    fontBytes: async () => null,
+    loadFont: async () => null,
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {
@@ -830,6 +906,23 @@ describe("the page", () => {
     ...more,
   });
 
+  it("zooms to the artboard with Shift+1 and to the selection with Shift+2, on each layout", () => {
+    const shift = (code: string, more: object = {}) => ({
+      ...key(code === "Digit1" ? "!" : '"'),
+      shiftKey: true,
+      ...more,
+      code,
+    });
+    assert.equal(zoomForKey(shift("Digit1")), "zoom-fit");
+    assert.equal(zoomForKey(shift("Digit2")), "zoom-selection");
+    assert.equal(zoomForKey(shift("Digit0")), "zoom-actual");
+    assert.equal(zoomForKey(shift("Digit3")), null);
+    assert.equal(zoomForKey({ ...shift("Digit2"), shiftKey: false }), null);
+    for (const modifier of ["ctrlKey", "metaKey", "altKey", "inField"]) {
+      assert.equal(zoomForKey(shift("Digit2", { [modifier]: true })), null);
+    }
+  });
+
   it("chooses a tool by its key, but not with a modifier or in a field", () => {
     assert.equal(toolForKey(key("r")), "rectangle");
     assert.equal(toolForKey(key("V")), "select");
@@ -840,7 +933,7 @@ describe("the page", () => {
     assert.equal(toolForKey(key("r", { inField: true })), null);
     assert.deepEqual(
       TOOLS.map((tool) => tool.key),
-      ["v", "p", "r", "e", "t", "h"],
+      ["v", "p", "r", "e", "t", "m", "h"],
     );
     assert.deepEqual(
       PANELS.map((panel) => panel.id),

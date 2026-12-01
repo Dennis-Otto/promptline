@@ -9,6 +9,7 @@ import type { BoxSize } from "./box.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 
 /** The version of the format of a document, which the project file names. */
@@ -61,6 +62,10 @@ interface Common {
   readonly process: Process | null;
   /** The group that the object belongs to, which the canvas selects as one. */
   readonly group?: Id | null;
+  /** Whether the canvas leaves the object alone: no click selects or moves it. */
+  readonly locked?: boolean;
+  /** Gaps in the cut of its closed outlines, which keep it in the material. */
+  readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
   readonly formulas?: Readonly<Record<string, string>>;
 }
@@ -114,6 +119,8 @@ export interface Text extends Common {
   readonly letterSpacing?: number;
   readonly lineHeight?: number;
   readonly align?: TextAlign;
+  /** The radius of the circle that the text runs along, as its layout says. */
+  readonly arc?: number;
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
@@ -158,6 +165,29 @@ export interface Document {
   readonly groups?: Readonly<Record<Id, Group>>;
   /** The parameters, by their names; a document of an older Promptline has none. */
   readonly parameters?: Readonly<Record<string, Parameter>>;
+  /** The fonts that the user loaded, by their families, which the document keeps. */
+  readonly fonts?: Readonly<Record<string, DocumentFont>>;
+}
+
+/** A font that the user loaded, as a data URL of TrueType, OpenType or WOFF. */
+export interface DocumentFont {
+  readonly family: string;
+  readonly src: string;
+}
+
+/** Why a font of the document is wrong, or null for one that is right. */
+export function fontProblem(family: string, font: unknown): string | null {
+  const raw = (font ?? {}) as Record<string, unknown>;
+  if (!family.trim() || raw.family !== family) {
+    return "a font needs its family";
+  }
+  if (
+    typeof raw.src !== "string" ||
+    !/^data:font\/(ttf|otf|woff);base64,[A-Za-z0-9+/]+=*$/.test(raw.src)
+  ) {
+    return "a font is a data URL of TrueType, OpenType or WOFF";
+  }
+  return null;
 }
 
 /** A change that the document refuses, with what an agent needs to correct it. */
@@ -330,6 +360,15 @@ export function checkObject(object: DrawObject): void {
     throw new DocumentError(`The formulas of ${what} are text.`);
   }
   checkProcess(object.process, what, { optional: true });
+  if (object.locked !== undefined && typeof object.locked !== "boolean") {
+    throw new DocumentError(`Whether ${what} is locked is true or false.`);
+  }
+  if (object.tabs !== undefined) {
+    const problem = tabsProblem(object.tabs);
+    if (problem) {
+      throw new DocumentError(`The tabs of ${what} are wrong: ${problem}.`);
+    }
+  }
   switch (object.kind) {
     case "rect":
       checkLength(object.width, `The width of ${what}`, { positive: true });

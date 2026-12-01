@@ -377,12 +377,15 @@ export class Project {
     return true;
   }
 
-  /** Opens a project that the user chooses, once the changes of this one are safe. */
-  async open(): Promise<boolean> {
+  /**
+   * Opens a project, the file given, such as one of Open Recent, or one that the user
+   * chooses, once the changes of this one are safe.
+   */
+  async open(given?: string): Promise<boolean> {
     if (!(await this.mayLeave())) {
       return false;
     }
-    const file = await this.#dialogs.open();
+    const file = given ?? (await this.#dialogs.open());
     if (!file) {
       return false;
     }

@@ -20,6 +20,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
+import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import { escapeHtml } from "./html.ts";
 import { layerRows } from "./layers.ts";
@@ -76,6 +77,12 @@ export interface AppApi {
   readClipboard(): Promise<Pasted>;
   /** Puts the SVG of what Promptline copied onto the clipboard of the system. */
   writeClipboard(svg: string): Promise<boolean>;
+  /** The families of the fonts of the system, read once. */
+  fonts(): Promise<{ family: string; style: string }[]>;
+  /** The file of a family of the system as bytes, or null for one it hasn't. */
+  fontBytes(family: string): Promise<Uint8Array | null>;
+  /** A font file that the user picks: its family and a data URL, why not, or null. */
+  loadFont(): Promise<{ family: string; src: string } | { why: string } | null>;
   /** Calls the listener with each request of geometry of the chat. */
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
@@ -201,6 +208,7 @@ export const TOOLS = [
   { id: "rectangle", label: "Rectangle", key: "r", icon: "square" },
   { id: "ellipse", label: "Ellipse", key: "e", icon: "circle" },
   { id: "text", label: "Text", key: "t", icon: "type" },
+  { id: "measure", label: "Measure", key: "m", icon: "ruler" },
   { id: "hand", label: "Hand", key: "h", icon: "hand" },
 ] as const;
 export type Tool = (typeof TOOLS)[number]["id"];
@@ -227,6 +235,36 @@ export function toolForKey(event: {
     return null;
   }
   return TOOLS.find((tool) => tool.key === event.key.toLowerCase())?.id ?? null;
+}
+
+/**
+ * The zoom that Shift+0 (the real size), Shift+1 (the artboard) and Shift+2 (the
+ * selection) choose, as in other editors; by the place of the key, so that it holds for
+ * each layout of the keyboard.
+ */
+export function zoomForKey(event: {
+  code: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  inField: boolean;
+}): "zoom-actual" | "zoom-fit" | "zoom-selection" | null {
+  if (
+    !event.shiftKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.inField
+  ) {
+    return null;
+  }
+  const zooms = {
+    Digit0: "zoom-actual",
+    Digit1: "zoom-fit",
+    Digit2: "zoom-selection",
+  } as const;
+  return zooms[event.code as keyof typeof zooms] ?? null;
 }
 
 /**
@@ -326,3 +364,24 @@ export async function mount(
 
 // The callers of page.ts keep these where they found them.
 export { escapeHtml, layerRows };
+
+/** The room that the canvas keeps beside the sidebar, in pixels, for the tools and a view. */
+export const CANVAS_ROOM = 360;
+
+/**
+ * How wide the sidebar is when its left edge is dragged to a point of the window:
+ * at least as narrow as its panels take, and leaving the canvas its room.
+ */
+export function sidebarWidth(
+  pointerX: number,
+  windowWidth: number,
+  gap: number,
+): number {
+  const widest = Math.min(
+    SIDEBAR_LIMITS[1],
+    Math.max(SIDEBAR_LIMITS[0], windowWidth - CANVAS_ROOM),
+  );
+  return Math.round(
+    Math.min(widest, Math.max(SIDEBAR_LIMITS[0], windowWidth - gap - pointerX)),
+  );
+}

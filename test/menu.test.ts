@@ -21,6 +21,7 @@ describe("the context menu", () => {
       "Cut",
       "Copy",
       "Paste",
+      "Paste in Place",
       "Duplicate",
       "Delete",
       "—",
@@ -28,6 +29,8 @@ describe("the context menu", () => {
       "Bring Forward",
       "Send Backward",
       "Send to Back",
+      "—",
+      "Zoom to Selection",
       "—",
       "Flip Horizontally",
       "Flip Vertically",
@@ -55,6 +58,7 @@ describe("the context menu", () => {
     });
     assert.deepEqual(labels(items), [
       "Paste",
+      "Paste in Place",
       "Select All",
       "—",
       "Polygon",
@@ -63,6 +67,7 @@ describe("the context menu", () => {
       "Box with Finger Joints…",
       "—",
       "Fit the Artboard",
+      "Actual Size",
       "Show the Grid",
       "Snap to the Grid",
       "—",
@@ -124,11 +129,20 @@ describe("the shortcuts of the commands", () => {
     assert.equal(commandForKey(press("c", mac), "darwin"), null);
     assert.equal(commandForKey(press("x", mac), "darwin"), null);
     assert.equal(commandForKey(press("v", mac), "darwin"), null);
+    // Paste in Place has no role of the menu Edit, so the page takes it everywhere.
+    assert.equal(
+      commandForKey(press("v", { ...mac, shiftKey: true }), "darwin"),
+      "paste-in-place",
+    );
+    assert.equal(
+      commandForKey(press("v", { shiftKey: true }), "win32"),
+      "paste-in-place",
+    );
     assert.equal(commandForKey(press("d"), "darwin"), null);
   });
 
   it("leave other keys, Shift where it means something else, Alt and fields alone", () => {
-    for (const key of ["d", "a", "c", "x", "v"]) {
+    for (const key of ["d", "a", "c", "x"]) {
       assert.equal(
         commandForKey(press(key, { shiftKey: true }), "win32"),
         null,

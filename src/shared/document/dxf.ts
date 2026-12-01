@@ -5,8 +5,10 @@
  * polyline, its curves in short lines; y upward, as DXF measures it. Pictures and
  * texts without an outline stay out, and the export says which.
  */
+
 import type { Document, DrawObject, Matrix, Process } from "./model.ts";
 import { parsePath } from "./path-data.ts";
+import { tabbedPolylines } from "./tabs.ts";
 
 type Point = readonly [number, number];
 
@@ -205,7 +207,9 @@ export function documentDxf(document: Document): {
   for (const layer of visible) {
     for (const id of layer.objects) {
       const object = document.objects[id] as DrawObject;
-      const outlines = polylines(object);
+      const outlines = object.tabs
+        ? tabbedPolylines(object, object.tabs)
+        : polylines(object);
       if (!outlines) {
         skipped.push(object.name);
         continue;

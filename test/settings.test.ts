@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { readSettings, writeSettings } from "../src/main/settings.ts";
+import { CANVAS_ROOM, sidebarWidth } from "../src/renderer/page.ts";
 import {
   checkSettings,
   DEFAULT_SETTINGS,
   GRID_CHOICES,
+  SIDEBAR_LIMITS,
   THEMES,
 } from "../src/shared/settings.ts";
 
@@ -27,6 +29,7 @@ describe("the checks of the settings", () => {
       claudeCommand: "  /opt/claude/bin/claude  ",
       mcpPort: "50000",
       checkForUpdates: false,
+      sidebarWidth: "480",
     });
     assert.deepEqual(refused, []);
     assert.deepEqual(settings, {
@@ -41,6 +44,7 @@ describe("the checks of the settings", () => {
       claudeCommand: "/opt/claude/bin/claude",
       mcpPort: 50000,
       checkForUpdates: false,
+      sidebarWidth: 480,
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));
@@ -58,6 +62,7 @@ describe("the checks of the settings", () => {
       claudeCommand: 'claude" & calc',
       mcpPort: 80.5,
       checkForUpdates: 1,
+      sidebarWidth: 100,
       snapping: true,
     });
     assert.deepEqual(settings, DEFAULT_SETTINGS);
@@ -72,7 +77,11 @@ describe("the checks of the settings", () => {
       "claudeCommand",
       "mcpPort",
       "checkForUpdates",
+      "sidebarWidth",
     ]);
+    for (const width of [2000, 400.5, "wide", null]) {
+      assert.equal(check({ sidebarWidth: width }).refused.length, 1);
+    }
     for (const command of ["", "   ", "a\nb", "x".repeat(501), 7]) {
       assert.equal(check({ claudeCommand: command }).refused.length, 1);
     }
@@ -104,5 +113,17 @@ describe("the file of the settings", () => {
     const settings = { ...DEFAULT_SETTINGS, theme: "dark" as const, nudge: 2 };
     writeSettings(file, settings);
     assert.deepEqual(readSettings(file), settings);
+  });
+});
+
+describe("the width of the sidebar", () => {
+  it("follows the drag of its left edge, within what its panels and the canvas take", () => {
+    // 1200 wide, its right edge 8 from the window's: a drag to 700 makes it 492 wide.
+    assert.equal(sidebarWidth(700, 1200, 8), 492);
+    assert.equal(sidebarWidth(1150, 1200, 8), SIDEBAR_LIMITS[0]);
+    assert.equal(sidebarWidth(10, 1200, 8), 1200 - CANVAS_ROOM);
+    assert.equal(sidebarWidth(0, 5000, 8), SIDEBAR_LIMITS[1]);
+    // A window narrower than both keeps the sidebar as narrow as it goes.
+    assert.equal(sidebarWidth(0, 500, 8), SIDEBAR_LIMITS[0]);
   });
 });

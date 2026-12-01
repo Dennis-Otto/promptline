@@ -79,6 +79,7 @@ describe("the project file", () => {
     broken({ version: 2 }, /format 2; this Promptline reads the format 1/);
     broken({ units: "in" }, /units are in/);
     broken({ layers: [] }, /no layers/);
+    broken({ fonts: "Inter" }, /fonts are no object/);
     broken({ layers: "x" }, /no layers/);
     broken({ objects: null }, /no objects/);
     broken({ artboard: { width: 0, height: 10 } }, /artboard/i);

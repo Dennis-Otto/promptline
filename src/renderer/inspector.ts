@@ -13,6 +13,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalSpaceAround,
+  ChevronDown,
   type IconNode,
   Variable as VariableIcon,
 } from "lucide";
@@ -35,6 +36,7 @@ import {
   generatorProblem,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { processLengths } from "../shared/document/length.ts";
 import type {
   Document,
   DrawObject,
@@ -50,7 +52,12 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
-import { LINE_HEIGHT, TEXT_ALIGNS } from "../shared/document/text.ts";
+import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
+import {
+  FONT_FAMILY,
+  LINE_HEIGHT,
+  TEXT_ALIGNS,
+} from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -91,6 +98,13 @@ export type FieldKey =
   | "fontSize"
   | "letterSpacing"
   | "lineHeight"
+  | "arc"
+  | "tabs"
+  | "tabWidth"
+  | "threshold"
+  | "brightness"
+  | "contrast"
+  | "gamma"
   | "sides"
   | "points"
   | "radius"
@@ -140,16 +154,25 @@ export interface Inspection {
   readonly actions?: readonly Action[];
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
+  /** The font of a text, which its button shows and its list changes. */
+  readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
   /** The numbers of a repeat of the selection, as its fields show them. */
   readonly repeat?: RepeatFields;
   /** The parameters of the document, below the artboard. */
   readonly parameters?: readonly ParameterRow[];
+  /** The gap that the selection of two or more is spaced by, as its field shows it. */
+  readonly spacing?: string;
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
+  /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
+  readonly lengths?: readonly {
+    readonly label: string;
+    readonly value: string;
+  }[];
 }
 
 /** The numbers of a repeat as its fields show them, before they are read. */
@@ -223,6 +246,13 @@ const LABELS: Record<FieldKey, string> = {
   fontSize: "Size",
   letterSpacing: "Letter spacing",
   lineHeight: "Line height",
+  arc: "Arc",
+  tabs: "Tabs",
+  tabWidth: "Tab width",
+  threshold: "Threshold",
+  brightness: "Brightness",
+  contrast: "Contrast",
+  gamma: "Gamma",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -324,6 +354,7 @@ export function inspect(
   locale: Locale = "en",
   contour = "2",
   repeat: RepeatFields = DEFAULT_REPEAT,
+  spacing = "5",
 ): Inspection {
   const inspection = inspectPlain(
     document,
@@ -333,15 +364,26 @@ export function inspect(
     contour,
   );
   const ids = stillThere(document, selection);
+  // The length of the paths, of the selection or of the whole document.
+  const text = textOf(locale);
+  const lengths = processLengths(
+    document,
+    ids.length > 0 ? ids : undefined,
+  ).map(({ process, length }) => ({
+    label: text(`process.${process}`),
+    value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
+  }));
+  const measured = lengths.length > 0 ? { ...inspection, lengths } : inspection;
   // Any selection lines up, alone on the artboard; three or more also spread out.
   const aligned =
     ids.length === 0
-      ? inspection
+      ? measured
       : {
-          ...inspection,
+          ...measured,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
           repeat,
+          ...(ids.length >= 2 ? { spacing } : {}),
         };
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
@@ -427,6 +469,7 @@ function inspectPlain(
           label: text(`menu.${op}`),
         })),
         { act: "nest", label: text("inspector.nest") },
+        { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
     };
@@ -482,6 +525,18 @@ function inspectPlain(
             field("bridge", mm(generator.bridge), "mm", text),
             field("spacing", mm(generator.spacing), "mm", text),
           ];
+  // The tabs of a shape, which hold it in the material.
+  const tabFields =
+    object.kind === "rect" ||
+    object.kind === "ellipse" ||
+    object.kind === "path"
+      ? [
+          field("tabs", String(object.tabs?.count ?? 0), "text", text),
+          ...(object.tabs
+            ? [field("tabWidth", mm(object.tabs.width), "mm", text)]
+            : []),
+        ]
+      : [];
   // A text: its words and its size first, which its outline follows.
   const words =
     object.kind === "text"
@@ -495,6 +550,7 @@ function inspectPlain(
             "text",
             text,
           ),
+          field("arc", mm(object.arc ?? 0), "mm", text),
         ]
       : [];
   // The side that the lines of a text line up on.
@@ -510,18 +566,49 @@ function inspectPlain(
       : {};
   if (object.kind === "image") {
     // How it is engraved: as it came, in grey, or in dots of black and white.
-    const chosen = object.raster?.mode ?? "none";
+    const raster = object.raster;
+    const chosen = raster?.mode ?? "none";
+    // Engraved, its greys can be adjusted before the dots are made.
+    const number = (value: number) => formatNumber(locale, formatMm(value));
+    const adjustments = raster
+      ? [
+          ...(raster.mode === "threshold"
+            ? [
+                field(
+                  "threshold",
+                  number(raster.threshold ?? 128),
+                  "text",
+                  text,
+                ),
+              ]
+            : []),
+          field("brightness", number(raster.brightness ?? 0), "text", text),
+          field("contrast", number(raster.contrast ?? 0), "text", text),
+          field("gamma", number(raster.gamma ?? 1), "text", text),
+        ]
+      : [];
     return {
       title: object.name,
       detail: text("kind.image"),
-      fields: [...position, ...size, ...rotation],
+      fields: [...position, ...size, ...rotation, ...adjustments],
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
-      actions: (["none", ...RASTER_MODES] as const).map((mode) => ({
-        act: `raster:${mode}`,
-        label: text(`raster.${mode}`),
-        pressed: mode === chosen,
-      })),
+      actions: [
+        ...(["none", ...RASTER_MODES] as const).map((mode) => ({
+          act: `raster:${mode}`,
+          label: text(`raster.${mode}`),
+          pressed: mode === chosen,
+        })),
+        ...(raster
+          ? [
+              {
+                act: "raster:invert",
+                label: text("raster.invert"),
+                pressed: !!raster.invert,
+              },
+            ]
+          : []),
+      ],
     };
   }
   return {
@@ -536,11 +623,20 @@ function inspectPlain(
       field("fill", object.style.fill ?? "", "color", text),
       field("stroke", object.style.stroke ?? "", "color", text),
       field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
+      ...tabFields,
     ],
     ...(box
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
-    ...sides,
+    // The buttons of a text, and that of a shape with a stroke, which can become
+    // the area that its stroke covers.
+    ...((list) => (list.length > 0 ? { actions: list } : {}))([
+      ...("actions" in sides ? sides.actions : []),
+      ...(object.style.stroke && object.style.strokeWidth > 0
+        ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
+        : []),
+    ]),
+    ...(object.kind === "text" ? { font: object.fontFamily } : {}),
   };
 }
 
@@ -601,6 +697,19 @@ export function inspectorHtml(
         })
         .join("")}</div>`
     : "";
+  // Two or more spaced by a gap, side by side or one under another.
+  const spacing =
+    inspection.spacing === undefined
+      ? ""
+      : `<div class="spacing"><label class="field field-mm"><span class="label">${escapeHtml(text("inspector.spacing"))}</span>` +
+        `<input name="spacing" value="${escapeHtml(inspection.spacing)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+        (["horizontal", "vertical"] as const)
+          .map((how) => {
+            const label = escapeHtml(text(`inspector.space.${how}`));
+            return `<button type="button" data-act="space:${how}" aria-label="${label}" title="${label}">${iconSvg(ALIGN_ICONS[how])}</button>`;
+          })
+          .join("") +
+        "</div>";
   // A repeat: a grid of columns and rows with a gap, or a number around a circle.
   const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
     `<label class="field field-${unit ? "mm" : "text"}"><span class="label">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
@@ -630,14 +739,27 @@ export function inspectorHtml(
   const parameters = inspection.parameters
     ? parametersHtml(inspection.parameters, text)
     : "";
+  const lengths = inspection.lengths
+    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${inspection.lengths
+        .map(
+          (each) =>
+            `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,
+        )
+        .join("")}</dl></div>`
+    : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
+    (inspection.font === undefined
+      ? ""
+      : `<div class="font-choice"><span class="label">${escapeHtml(text("fonts.font"))}</span>` +
+        `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
+        `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${actions}${contour}${repeat}${hint}${parameters}`
+    `${align}${spacing}${actions}${contour}${repeat}${lengths}${hint}${parameters}`
   );
 }
 
@@ -954,12 +1076,48 @@ export function fieldEdit(
       ],
     };
   }
+  // The tabs of a shape: how many, none for 0, and how wide.
+  if (key === "tabs" || key === "tabWidth") {
+    const only = stillThere(document, selection);
+    const object =
+      only.length === 1 ? document.objects[only[0] as Id] : undefined;
+    const value = parseMm(typed);
+    if (!object || object.kind === "text" || object.kind === "image") {
+      return null;
+    }
+    if (key === "tabs" && value === 0) {
+      return {
+        label: "Take the tabs away",
+        operations: [
+          { type: "update-object", id: object.id, patch: { tabs: undefined } },
+        ],
+      };
+    }
+    const tabs = {
+      count: key === "tabs" ? value : (object.tabs?.count ?? 4),
+      width: key === "tabWidth" ? value : (object.tabs?.width ?? 1),
+    };
+    if (tabsProblem(tabs)) {
+      return text("refused.tabs");
+    }
+    return {
+      label: `Set the tabs of ${object.name}`,
+      operations: [
+        { type: "update-object", id: object.id, patch: { tabs: tabs as Tabs } },
+      ],
+    };
+  }
   // The words and the size of a text are the page's to set, which has the font.
   if (
     key === "text" ||
     key === "fontSize" ||
     key === "letterSpacing" ||
-    key === "lineHeight"
+    key === "lineHeight" ||
+    key === "arc" ||
+    key === "threshold" ||
+    key === "brightness" ||
+    key === "contrast" ||
+    key === "gamma"
   ) {
     return null;
   }
@@ -1295,4 +1453,67 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
     `<button type="button" data-act="parameter:add">${escapeHtml(text("parameters.add"))}</button></div>` +
     `<p class="hint">${escapeHtml(text("parameters.hint"))}</p></div>`
   );
+}
+
+/** The families that the list of fonts offers, in its groups. */
+export interface FontGroups {
+  /** The fonts that the document keeps, which the user loaded. */
+  readonly document: readonly string[];
+  /** The fonts of the system, or null while they are still being read. */
+  readonly system: readonly string[] | null;
+}
+
+/**
+ * The list of the fonts under the button of a text: loading a font file first, then
+ * the fonts of the document, the one of Promptline and those of the system, each with
+ * a place for the preview of the text in it, the chosen one marked.
+ */
+export function fontMenuHtml(
+  groups: FontGroups,
+  chosen: string,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const option = (family: string) =>
+    `<button type="button" role="option" data-family="${escapeHtml(family)}" aria-selected="${family === chosen}">` +
+    `<span class="family">${escapeHtml(family)}</span>` +
+    `<span class="preview" data-preview="${escapeHtml(family)}"></span></button>`;
+  const group = (title: string, families: readonly string[]) =>
+    families.length > 0
+      ? `<div class="group" role="group" aria-label="${escapeHtml(title)}"><span class="title">${escapeHtml(title)}</span>${families.map(option).join("")}</div>`
+      : "";
+  return (
+    `<button type="button" class="load" data-load-font>${escapeHtml(text("fonts.load"))}</button>` +
+    group(text("fonts.document"), groups.document) +
+    group(text("fonts.app"), [FONT_FAMILY]) +
+    (groups.system === null
+      ? `<p class="hint">${escapeHtml(text("fonts.reading"))}</p>`
+      : group(
+          text("fonts.system"),
+          groups.system.filter(
+            (family) =>
+              family !== FONT_FAMILY && !groups.document.includes(family),
+          ),
+        ))
+  );
+}
+
+/**
+ * The preview of a text in a font: its outline as SVG, fitted to its box; empty where
+ * the font draws nothing of it.
+ */
+export function fontPreviewSvg(
+  d: string | null,
+  bounds: readonly [number, number, number, number] | null,
+): string {
+  if (!(d && bounds)) {
+    return "";
+  }
+  const [left, top, right, bottom] = bounds;
+  const width = Math.max(right - left, 0.01);
+  const height = Math.max(bottom - top, 0.01);
+  const box = [left, top, width, height]
+    .map((value) => Math.round(value * 100) / 100)
+    .join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="${escapeHtml(d)}" fill="currentColor"/></svg>`;
 }

@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import {
+  outlineLength,
+  processLengths,
+} from "../src/shared/document/length.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const rect: DrawObject = {
+  id: "r",
+  kind: "rect",
+  name: "Box",
+  transform: [1, 0, 0, 1, 5, 5],
+  style: DEFAULT_STYLE,
+  process: null,
+  width: 10,
+  height: 20,
+  cornerRadius: 0,
+};
+const near = (actual: number | null, expected: number, within = 0.01) =>
+  assert.ok(
+    actual !== null && Math.abs(actual - expected) <= within,
+    `${actual} is not ${expected}`,
+  );
+
+describe("the length of the paths", () => {
+  it("measures each outline on the artboard, its transform applied", () => {
+    near(outlineLength(rect), 60);
+    near(outlineLength({ ...rect, transform: [2, 0, 0, 2, 0, 0] }), 120);
+    near(
+      outlineLength({
+        ...rect,
+        kind: "ellipse",
+        radiusX: 10,
+        radiusY: 10,
+      } as DrawObject),
+      2 * Math.PI * 10,
+      0.1,
+    );
+    const open = { ...rect, kind: "path", d: "M0 0 L3 4" } as DrawObject;
+    near(outlineLength(open), 5);
+    near(outlineLength({ ...open, d: "M0 0 L3 0 L3 4 Z" } as DrawObject), 12);
+    // Holding tabs leave their gaps out.
+    near(outlineLength({ ...rect, tabs: { count: 2, width: 1 } }), 58);
+    const picture = {
+      ...rect,
+      kind: "image",
+      src: "data:image/png;base64,AA==",
+    } as DrawObject;
+    assert.equal(outlineLength(picture), null);
+  });
+
+  it("adds them up by process, of the selection or of the visible layers", () => {
+    // The welcome: the frame is cut; the star, the circle and the text are engraved.
+    const welcome = welcomeDocument();
+    const all = processLengths(welcome);
+    assert.deepEqual(
+      all.map((each) => each.process),
+      ["cut", "engrave-vector"],
+    );
+    // Its corners are round, of 8 mm.
+    near(all[0]?.length ?? null, 2 * (260 + 160) - (8 - 2 * Math.PI) * 8, 0.1);
+    assert.deepEqual(
+      processLengths(welcome, ["frame"]).map((each) => each.process),
+      ["cut"],
+    );
+    // A hidden layer, a raster engraving and no process add nothing.
+    const hidden = applyAll(welcome, [
+      { type: "update-layer", id: "engrave", patch: { visible: false } },
+    ]).document;
+    assert.equal(processLengths(hidden).length, 1);
+    const none: Document = apply(createDocument(), {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: { ...rect, process: "engrave-raster" },
+    }).document;
+    assert.deepEqual(processLengths(none), []);
+  });
+
+  it("show in the inspector, of the selection or of the document", () => {
+    const welcome = welcomeDocument();
+    const bounds = () => [0, 0, 10, 10] as const;
+    const html = inspectorHtml(inspect(welcome, ["frame"], bounds, "de"), "de");
+    assert.match(
+      html,
+      /<div class="lengths"><span class="title">Länge der Wege<\/span><dl><dt>Schneiden<\/dt><dd>826,3 mm<\/dd><\/dl><\/div>/,
+    );
+    assert.match(
+      inspectorHtml(inspect(welcome, [], bounds)),
+      /<dt>Cut<\/dt><dd>826.3 mm<\/dd><dt>Engrave<\/dt>/,
+    );
+    assert.equal(inspect(createDocument(), [], bounds).lengths, undefined);
+  });
+});

@@ -11,6 +11,7 @@ import {
   checkArtboard,
   type Document,
   DocumentError,
+  type DocumentFont,
   type DrawObject,
   FORMAT_VERSION,
   type Group,
@@ -61,6 +62,14 @@ export function documentFrom(data: unknown): Document {
   const artboard = raw.artboard as Document["artboard"];
   checkArtboard(artboard);
   const operations: Operation[] = [];
+  // The fonts that the user loaded, which the texts name.
+  const fonts = (raw.fonts ?? {}) as Record<string, DocumentFont>;
+  if (typeof fonts !== "object") {
+    refuse("its fonts are no object.");
+  }
+  for (const [family, font] of Object.entries(fonts)) {
+    operations.push({ type: "set-font", family, font });
+  }
   // The groups first, which the objects name.
   const groups = (raw.groups ?? {}) as Record<string, Group>;
   if (typeof groups !== "object") {
