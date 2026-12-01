@@ -5,7 +5,7 @@
  * solver of FreeCAD's sketches. A point is named by its place among all the points of
  * the path, part by part. Plain functions around the solver, which loads its WASM once.
  */
-import type { Document, Id } from "./model.ts";
+import type { Document, DrawObject, Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
 
@@ -73,6 +73,45 @@ export function pointIndex(
   return (
     parts.slice(0, part).reduce((sum, each) => sum + each.anchors.length, 0) +
     index
+  );
+}
+
+/** The constraints that an object keeps: those of a path, none for any other. */
+export function pathConstraints(
+  object: DrawObject | undefined,
+): readonly SideConstraint[] {
+  return object?.kind === "path" ? (object.constraints ?? []) : [];
+}
+
+/**
+ * The constraints of a path after a point was added at a place among all its points:
+ * the side that the point splits keeps none, as it is two sides now, and the sides
+ * after it move up by one.
+ */
+export function constraintsAfterInsert(
+  constraints: readonly SideConstraint[],
+  at: number,
+): SideConstraint[] {
+  return constraints.flatMap((each) =>
+    each.from === at - 1
+      ? []
+      : [each.from >= at ? { ...each, from: each.from + 1 } : each],
+  );
+}
+
+/**
+ * The constraints of a path after a point was taken from the parts: the sides that
+ * start or end at it keep none, and the sides after it move down by one.
+ */
+export function constraintsAfterRemove(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+  at: number,
+): SideConstraint[] {
+  return constraints.flatMap((each) =>
+    each.from === at || nextPoint(parts, each.from) === at
+      ? []
+      : [each.from > at ? { ...each, from: each.from - 1 } : each],
   );
 }
 

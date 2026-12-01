@@ -7,6 +7,7 @@
  * The points are in the path's own coordinates, as its data has them. As plain
  * functions, so that the tests run them without a canvas.
  */
+import type { SideConstraint } from "../../shared/document/constraints.ts";
 import type {
   Document,
   DrawObject,
@@ -382,12 +383,16 @@ export function insertPoint(
   };
 }
 
-/** The step that gives a path its edited points; null where they stay as they are. */
+/**
+ * The step that gives a path its edited points, and the constraints that it keeps
+ * from then on where a point came or went; null where they stay as they are.
+ */
 export function pointsEdit(
   document: Document,
   id: Id,
   parts: readonly Draft[],
   label: string,
+  constraints?: readonly SideConstraint[],
 ): Edit | null {
   const object = document.objects[id];
   const d = toPathData(parts);
@@ -395,6 +400,12 @@ export function pointsEdit(
     return null;
   }
   // Its points moved by hand, a parametric shape is a plain path from then on.
-  const patch = object.generator ? { d, generator: undefined } : { d };
+  const patch = {
+    d,
+    ...(object.generator ? { generator: undefined } : {}),
+    ...(constraints && object.constraints
+      ? { constraints: constraints.length > 0 ? constraints : undefined }
+      : {}),
+  };
   return { label, operations: [{ type: "update-object", id, patch }] };
 }

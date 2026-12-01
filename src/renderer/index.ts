@@ -42,7 +42,10 @@ import {
   type ConstraintKind,
   constrainEdit,
   constrainedParts,
+  constraintsAfterInsert,
+  constraintsAfterRemove,
   nextPoint,
+  pathConstraints,
   pointIndex,
   pointsOf,
   type SideConstraint,
@@ -1436,8 +1439,7 @@ canvas.addEventListener("pointermove", (event) => {
         event.altKey,
       );
       // A path with constraints keeps them as a point moves, the dragged one staying.
-      const constraints =
-        object.kind === "path" ? (object.constraints ?? []) : [];
+      const constraints = pathConstraints(object);
       if (solver && constraints.length > 0 && gesture.ref.what === "at") {
         points.preview =
           constrainedParts(
@@ -1867,7 +1869,18 @@ inspector.addEventListener("change", (event) => {
       input.name === "pointX" ? [value, world[1]] : [world[0], value];
     const local = toLocal(object.transform, target);
     if (local) {
-      const next = dragPoint(points.parts, selected, local, false);
+      const moved = dragPoint(points.parts, selected, local, false);
+      // A path with constraints keeps them, the typed point staying where it was put.
+      const constraints = pathConstraints(object);
+      const next =
+        (solver && constraints.length > 0
+          ? constrainedParts(
+              moved,
+              constraints,
+              [pointIndex(moved, selected.part, selected.index)],
+              solver,
+            )
+          : null) ?? moved;
       points.parts = next;
       points.d = toPathData(next);
       void commit(pointsEdit(current, points.id, next, "Move a point"));
@@ -3707,7 +3720,18 @@ canvas.addEventListener("dblclick", (event) => {
     const added = insertPoint(points.parts, local, tolerance * 1.5);
     if (added) {
       points.selected = added.ref;
-      void commit(pointsEdit(current, points.id, added.parts, "Add a point"));
+      void commit(
+        pointsEdit(
+          current,
+          points.id,
+          added.parts,
+          "Add a point",
+          constraintsAfterInsert(
+            pathConstraints(object),
+            pointIndex(added.parts, added.ref.part, added.ref.index),
+          ),
+        ),
+      );
     }
     return;
   }
@@ -3767,7 +3791,19 @@ addEventListener(
       const next = removePoint(points.parts, selected);
       points.selected = null;
       if (next) {
-        void commit(pointsEdit(current, points.id, next, "Delete a point"));
+        void commit(
+          pointsEdit(
+            current,
+            points.id,
+            next,
+            "Delete a point",
+            constraintsAfterRemove(
+              points.parts,
+              pathConstraints(current.objects[points.id]),
+              pointIndex(points.parts, selected.part, selected.index),
+            ),
+          ),
+        );
       } else {
         repaint();
       }
