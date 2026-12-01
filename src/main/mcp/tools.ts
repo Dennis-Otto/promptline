@@ -44,6 +44,12 @@ import {
   parameterEdit,
   valuesOf,
 } from "../../shared/document/parametric.ts";
+import {
+  MAX_QR_TEXT,
+  QR_LEVELS,
+  qrModules,
+  qrPathData,
+} from "../../shared/document/qr.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
@@ -976,6 +982,59 @@ export const TOOLS: readonly Tool[] = [
         { type: "remove-group", id: group.id },
       ]);
       return { ungrouped: members.map((object) => object.id) };
+    },
+  }),
+  tool({
+    name: "add_qr_code",
+    title: "Add a QR code",
+    description:
+      "Adds a QR code of a text, such as a web address, as a filled path of its dark modules, square, from its top left corner at x, y, in a size in mm (30 unless given), black, so that a laser engraves it; leave a margin of four modules around it free. The level says how much of the code may be lost and still read: L 7 %, M 15 % (unless given), Q 25 %, H 30 %. Returns its id.",
+    input: {
+      text: z.string().min(1).max(MAX_QR_TEXT),
+      x: mm("The horizontal position"),
+      y: mm("The vertical position"),
+      size: mm("The width and the height of the code").positive().optional(),
+      level: z.enum(QR_LEVELS).optional(),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { text, x, y, size, level, name, layer: wanted }) => {
+      const document = workspace.history.document;
+      const modules = qrModules(text, level);
+      if (!modules) {
+        throw new DocumentError(
+          "The text is too long for a QR code at this level; take a lower level or a shorter text.",
+        );
+      }
+      const id = newId(document, "path");
+      if (name !== undefined) {
+        checkFreeName(document, name, id);
+      }
+      const layer = targetLayer(document, wanted);
+      // The layer is there: targetLayer names one of the document.
+      const index = (
+        document.layers.find(
+          (each) => each.id === layer,
+        ) as Document["layers"][number]
+      ).objects.length;
+      step(workspace, `Add the QR code of ${text.slice(0, 40)}`, [
+        {
+          type: "add-object",
+          layer,
+          index,
+          object: {
+            id,
+            kind: "path",
+            name: name ?? "QR code",
+            transform: [1, 0, 0, 1, x, y],
+            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+            process: null,
+            d: qrPathData(modules, size ?? 30),
+          },
+        },
+      ]);
+      return { id, layer, modules: modules.length };
     },
   }),
   tool({

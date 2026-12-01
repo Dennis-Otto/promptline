@@ -16,6 +16,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, which goes out as its outline |
+| `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
 | `list_fonts` | the fonts that a text can take: Inter, those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
 | `remove_objects` | objects, as one step |
