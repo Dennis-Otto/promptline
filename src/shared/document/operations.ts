@@ -308,6 +308,7 @@ export function apply(document: Document, operation: Operation): Applied {
           !(key in object) &&
           key !== "group" &&
           key !== "locked" &&
+          key !== "helper" &&
           key !== "tabs" &&
           key !== "formulas" &&
           key !== "follows" &&

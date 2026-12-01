@@ -65,6 +65,12 @@ interface Common {
   readonly group?: Id | null;
   /** Whether the canvas leaves the object alone: no click selects or moves it. */
   readonly locked?: boolean;
+  /**
+   * Whether the object only helps to draw, such as a line to measure from or a circle
+   * that a text takes its radius from: it stays in the project, but no export to
+   * another format, no length of the cuts and no check of the fabrication takes it.
+   */
+  readonly helper?: boolean;
   /** Gaps in the cut of its closed outlines, which keep it in the material. */
   readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
@@ -550,6 +556,9 @@ export function checkObject(object: DrawObject): void {
   if (object.locked !== undefined && typeof object.locked !== "boolean") {
     throw new DocumentError(`Whether ${what} is locked is true or false.`);
   }
+  if (object.helper !== undefined && typeof object.helper !== "boolean") {
+    throw new DocumentError(`Whether ${what} only helps is true or false.`);
+  }
   if (object.tabs !== undefined) {
     const problem = tabsProblem(object.tabs);
     if (problem) {
@@ -682,6 +691,30 @@ export function stacked(document: Document, ids: readonly Id[]): Id[] {
   return document.layers.flatMap((layer) =>
     layer.objects.filter((id) => ids.includes(id)),
   );
+}
+
+/**
+ * The document without the objects that only help to draw, as an export to another
+ * format, the lengths of the cuts and the check of the fabrication take it.
+ */
+export function withoutHelpers(document: Document): Document {
+  const helpers = Object.values(document.objects).filter(
+    (object) => object.helper === true,
+  );
+  if (helpers.length === 0) {
+    return document;
+  }
+  const gone = new Set(helpers.map((object) => object.id));
+  return {
+    ...document,
+    layers: document.layers.map((layer) => ({
+      ...layer,
+      objects: layer.objects.filter((id) => !gone.has(id)),
+    })),
+    objects: Object.fromEntries(
+      Object.entries(document.objects).filter(([id]) => !gone.has(id)),
+    ),
+  };
 }
 
 /** The document with the objects named alone, in their layers, for an export of the selection. */

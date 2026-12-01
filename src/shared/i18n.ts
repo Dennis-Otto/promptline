@@ -290,6 +290,8 @@ const EN = {
   "along.at": "Middle at",
   "along.offset": "Above it",
   "along.flip": "Flip",
+  "helper.toggle": "Helper",
+  "helper.hint": "Not exported, cut or checked",
   "arcFrom.pick": "Take a radius",
   "arcFrom.pickHint":
     "Then click a circle, an ellipse or a curved path, whose radius the text bends by where it is",
@@ -842,6 +844,8 @@ const DE: Record<MessageKey, string> = {
   "along.at": "Mitte bei",
   "along.offset": "Abstand",
   "along.flip": "Umdrehen",
+  "helper.toggle": "Hilfsobjekt",
+  "helper.hint": "Wird nicht exportiert, geschnitten oder geprüft",
   "arcFrom.pick": "Radius übernehmen",
   "arcFrom.pickHint":
     "Dann auf einen Kreis, eine Ellipse oder einen gebogenen Pfad klicken, dessen Radius der Text an seinem Platz übernimmt",

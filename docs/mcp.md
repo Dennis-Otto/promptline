@@ -19,7 +19,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, which goes out as its outline |
 | `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
 | `list_fonts` | the fonts that a text can take: Inter, those that the document keeps, and those of this computer |
-| `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
+| `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
