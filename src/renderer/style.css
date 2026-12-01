@@ -394,14 +394,18 @@ body.sidebar-hidden #sidebar {
   background: var(--fill);
 }
 
-.composer input {
+.composer textarea {
   flex: 1;
   min-width: 0;
+  max-height: 160px;
+  padding: 4px 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
+  line-height: 20px;
   outline: none;
+  resize: none;
 }
 
 .composer button {

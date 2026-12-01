@@ -1379,6 +1379,8 @@ export function pointHtml(
     angle?: string;
     relating?: string | null;
     problem?: string | null;
+    /** The degrees of freedom that the path keeps beside its place, where the solver knows them. */
+    freedom?: number | null;
   } | null = null,
 ): string {
   const text = textOf(locale);
@@ -1410,6 +1412,14 @@ export function pointHtml(
         : side.problem
           ? `<p class="hint" role="alert">${escapeHtml(side.problem)}</p>`
           : "") +
+      // How much of the path its constraints leave free, beside its place.
+      (typeof side.freedom === "number"
+        ? `<p class="hint freedom" data-freedom="${side.freedom}">${escapeHtml(
+            side.freedom === 0
+              ? text("constraints.determined")
+              : text("constraints.freedom", { count: side.freedom }),
+          )}</p>`
+        : "") +
       "</div>"
     : "";
   return (

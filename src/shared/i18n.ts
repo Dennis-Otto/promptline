@@ -86,6 +86,7 @@ const EN = {
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
   "chat.stop": "Stop",
+  "chat.lines": "Enter sends, Shift+Enter starts a new line",
   "layers.kerf": "Kerf",
   "layers.kerfOf": "The kerf of {name} in mm",
   "layers.kerfHint":
@@ -335,6 +336,8 @@ const EN = {
   "constraints.length": "Length",
   "constraints.keep": "Keep",
   "constraints.loading": "The solver of the constraints is still loading.",
+  "constraints.freedom": "Degrees of freedom left, beside its place: {count}",
+  "constraints.determined": "Fully determined, but for its place",
   "constraints.parallel": "Parallel",
   "constraints.perpendicular": "Perpendicular",
   "constraints.equal": "Equal length",
@@ -547,6 +550,7 @@ const DE: Record<MessageKey, string> = {
   "chat.placeholder": "Zeichne eine Box von 10 × 8 cm …",
   "chat.send": "Senden",
   "chat.stop": "Stoppen",
+  "chat.lines": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile",
   "layers.kerf": "Fuge",
   "layers.kerfOf": "Die Schnittfuge von {name} in mm",
   "layers.kerfHint":
@@ -796,6 +800,8 @@ const DE: Record<MessageKey, string> = {
   "constraints.length": "Länge",
   "constraints.keep": "Halten",
   "constraints.loading": "Der Löser der Bedingungen lädt noch.",
+  "constraints.freedom": "Offene Freiheitsgrade, ohne die Lage: {count}",
+  "constraints.determined": "Vollständig bestimmt, bis auf die Lage",
   "constraints.parallel": "Parallel",
   "constraints.perpendicular": "Rechtwinklig",
   "constraints.equal": "Gleich lang",

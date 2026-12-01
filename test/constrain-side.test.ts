@@ -179,11 +179,12 @@ describe("constraining a side of a path", () => {
       tool.run(space, args as never) as Promise<unknown>;
     assert.deepEqual(
       await call({ id: "Bracket", from: 0, kind: "length", length: 50 }),
-      { id: "p", constraints: 1 },
+      { id: "p", constraints: 1, freedom: 3 },
     );
     assert.deepEqual(await call({ id: "p", from: 1, kind: "vertical" }), {
       id: "p",
       constraints: 2,
+      freedom: 2,
     });
     await assert.rejects(
       call({ id: "p", from: 0, kind: "length" }),

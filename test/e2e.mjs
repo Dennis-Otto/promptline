@@ -146,6 +146,21 @@ async function steps(page, app) {
     "Taking a file off didn't give the field of the message the focus.",
   );
   await page.evaluate(() => document.activeElement?.blur());
+  // Shift+Enter starts a new line of the message, which stays unsent.
+  await page.focus('.composer textarea[name="prompt"]');
+  await page.keyboard.type("A box");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("with a lid");
+  const lines = await page.evaluate(() => ({
+    value: document.querySelector('textarea[name="prompt"]').value,
+    sent: document.querySelectorAll("#messages .message.user").length,
+  }));
+  expect(
+    lines.value === "A box\nwith a lid" && lines.sent === 0,
+    `Shift+Enter made ${JSON.stringify(lines)}.`,
+  );
+  await page.fill('.composer textarea[name="prompt"]', "");
+  await page.evaluate(() => document.activeElement?.blur());
 
   // A key chooses its tool, and a tab its panel.
   await page.keyboard.press("r");
@@ -362,6 +377,10 @@ async function steps(page, app) {
     '[data-act="constrain:horizontal"][aria-pressed="true"]',
     { timeout: 10_000 },
   );
+  // The inspector says how much of the path the constraints leave free.
+  await page.waitForSelector(".constraints .freedom[data-freedom]", {
+    timeout: 5_000,
+  });
   await page.click('[data-act="constrain:horizontal"]');
   await page.waitForSelector(
     '[data-act="constrain:horizontal"][aria-pressed="false"]',

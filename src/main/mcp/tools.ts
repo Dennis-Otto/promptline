@@ -18,6 +18,8 @@ import { boxOf, checkDocument } from "../../shared/document/check.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
+  pathConstraints,
+  pathFreedom,
   relates,
   type Solver,
   unconstrainEdit,
@@ -36,6 +38,7 @@ import {
   type DrawObject,
   MAX_GUIDES,
   newId,
+  type Path,
   PROCESSES,
   topOpenLayer,
 } from "../../shared/document/model.ts";
@@ -52,6 +55,7 @@ import {
   parameterEdit,
   valuesOf,
 } from "../../shared/document/parametric.ts";
+import { type Draft, parsePath } from "../../shared/document/path-data.ts";
 import {
   MAX_QR_TEXT,
   QR_LEVELS,
@@ -1129,7 +1133,18 @@ export const TOOLS: readonly Tool[] = [
       const set = (
         made.operations[0] as unknown as { patch: { constraints: unknown[] } }
       ).patch.constraints;
-      return { id: path, constraints: set.length };
+      // How much of the path its constraints leave free now, beside its place.
+      // The step kept the path, whose data the document checked.
+      const kept = workspace.history.document.objects[path] as Path;
+      return {
+        id: path,
+        constraints: set.length,
+        freedom: pathFreedom(
+          parsePath(kept.d) as Draft[],
+          pathConstraints(kept),
+          await solverOf(),
+        ),
+      };
     },
   }),
   tool({
