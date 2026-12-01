@@ -367,6 +367,33 @@ async function steps(page, app) {
     "The magnet didn't turn snapping off.",
   );
 
+  // A drag out of the top ruler places a guide across the artboard, and a drag of it
+  // back onto the ruler with the selection tool takes it away, each as a step; without
+  // snapping, the guide lands where the pointer let go.
+  await page.keyboard.press("v");
+  const rulerBox = await page.locator("#ruler-x").boundingBox();
+  const guideX = rulerBox.x + rulerBox.width * 0.6;
+  const guideY = rulerBox.y + rulerBox.height + 140;
+  const guideCount = (n) =>
+    page.waitForFunction(
+      (count) => document.querySelector("#canvas").dataset.guides === count,
+      String(n),
+      { timeout: 5_000 },
+    );
+  await page.mouse.move(guideX, rulerBox.y + rulerBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(guideX, guideY, { steps: 5 });
+  await page.mouse.up();
+  await guideCount(1);
+  await page.mouse.move(guideX + 40, guideY);
+  await page.mouse.down();
+  await page.mouse.move(guideX + 40, rulerBox.y + rulerBox.height / 2, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  await guideCount(0);
+  await page.keyboard.press("r");
+
   // A drag with the rectangle draws one on the top layer, as a step that undo takes
   // back and redo applies again; the panel of the layers counts the objects.
   const count = () => page.textContent("#layers .layer .count");

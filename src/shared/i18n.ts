@@ -293,6 +293,7 @@ const EN = {
   "menu.zoomSelection": "Zoom to Selection",
   "menu.grid": "Show the Grid",
   "menu.snap": "Snap to the Grid",
+  "menu.clearGuides": "Clear the Guides",
   // The menu File, the menu bar of macOS and the dialogs of the project.
   "file.new": "New",
   "file.open": "Open…",
@@ -657,6 +658,7 @@ const DE: Record<MessageKey, string> = {
   "menu.zoomSelection": "Auf Auswahl zoomen",
   "menu.grid": "Raster einblenden",
   "menu.snap": "Am Raster ausrichten",
+  "menu.clearGuides": "Hilfslinien entfernen",
   "file.new": "Neu",
   "file.open": "Öffnen …",
   "file.save": "Speichern",
