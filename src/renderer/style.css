@@ -310,9 +310,10 @@ svg.lucide {
 
 #doc-tabs .doc-tab {
   display: flex;
-  flex: 0 1 200px;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
+  width: 180px;
   min-width: 72px;
   height: 28px;
   padding: 0 4px 0 12px;
@@ -366,11 +367,6 @@ svg.lucide {
 
 #doc-tabs .doc-tab .doc-close:hover {
   background: var(--fill);
-}
-
-#doc-tabs .doc-tab .doc-close svg.lucide {
-  width: 12px;
-  height: 12px;
 }
 
 #doc-tabs .doc-new {
@@ -431,6 +427,7 @@ body.sidebar-hidden #sidebar {
 }
 
 .segmented button {
+  position: relative;
   display: flex;
   gap: 6px;
   min-width: 0;
@@ -2795,4 +2792,217 @@ body.resizing-sidebar {
 #panel-inspector .color-picker .fill-kind button[aria-pressed="true"] {
   background: var(--material-solid);
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+/* Motion: what changes moves there, rather than jumping, briefly and softly as the
+   guidelines ask; none of it where the system asks for less motion. */
+:root {
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.25, 0.4, 1);
+}
+
+/* The highlight of the chosen tab of the sidebar, which slides to the tab. */
+.segmented {
+  position: relative;
+}
+
+.segmented-indicator {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  pointer-events: none;
+}
+
+.segmented:has(.segmented-indicator) button[aria-selected="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Buttons and rows change their colours softly. */
+  button,
+  .doc-tab,
+  #layers .node {
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease,
+      box-shadow 0.15s ease,
+      opacity 0.15s ease;
+  }
+
+  .segmented-indicator {
+    transition:
+      translate 0.28s var(--ease-spring),
+      width 0.28s var(--ease-out);
+  }
+
+  /* A panel of the sidebar comes in from the side of its tab. */
+  .panel.enter-right {
+    animation: from-right 0.24s var(--ease-out);
+  }
+
+  .panel.enter-left {
+    animation: from-left 0.24s var(--ease-out);
+  }
+
+  /* What is selected anew fades into the inspector. */
+  #panel-inspector.refresh {
+    animation: fade-up 0.18s var(--ease-out);
+  }
+
+  /* A group of the inspector unfolds to its height and folds away again. */
+  #panel-inspector .group {
+    interpolate-size: allow-keywords;
+  }
+
+  #panel-inspector .group::details-content {
+    block-size: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition:
+      block-size 0.24s var(--ease-out),
+      opacity 0.2s ease,
+      content-visibility 0.24s allow-discrete;
+  }
+
+  #panel-inspector .group[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+
+  /* A new document tab grows in, a new step of the history and each message of
+     the chat come in. */
+  #doc-tabs .doc-tab.enter {
+    animation: grow-in 0.22s var(--ease-spring);
+  }
+
+  #history .step.enter {
+    animation: fade-down 0.22s var(--ease-out);
+  }
+
+  .messages > li {
+    animation: fade-up 0.22s var(--ease-out);
+  }
+
+  /* Menus and pickers open from where they are called. */
+  .variables-menu,
+  .font-menu,
+  .color-picker {
+    animation: pop-in 0.16s var(--ease-out);
+    transform-origin: top left;
+  }
+
+  /* Sheets and dialogs scale in over a backdrop that fades. */
+  dialog[open] {
+    animation: sheet-in 0.22s var(--ease-spring);
+  }
+
+  dialog[open]::backdrop {
+    animation: fade 0.22s ease;
+  }
+
+  /* The bar that says what a click takes slides up; the sidebar slides in and out. */
+  #pick-hint {
+    transition:
+      opacity 0.2s ease,
+      translate 0.2s var(--ease-out),
+      display 0.2s allow-discrete;
+  }
+
+  #pick-hint[hidden] {
+    opacity: 0;
+    translate: 0 10px;
+  }
+
+  @starting-style {
+    #pick-hint:not([hidden]) {
+      opacity: 0;
+      translate: 0 10px;
+    }
+  }
+
+  #sidebar {
+    transition:
+      opacity 0.22s ease,
+      translate 0.26s var(--ease-out),
+      display 0.26s allow-discrete;
+  }
+
+  body.sidebar-hidden #sidebar {
+    opacity: 0;
+    translate: 24px 0;
+  }
+
+  @starting-style {
+    body:not(.sidebar-hidden) #sidebar {
+      opacity: 0;
+      translate: 24px 0;
+    }
+  }
+}
+
+@keyframes from-right {
+  from {
+    opacity: 0;
+    translate: 16px 0;
+  }
+}
+
+@keyframes from-left {
+  from {
+    opacity: 0;
+    translate: -16px 0;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes fade-down {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+@keyframes grow-in {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 -4px;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The cross that closes a document tab, small beside its name. */
+#doc-tabs .doc-tab .doc-close svg.lucide {
+  width: 12px;
+  height: 12px;
 }

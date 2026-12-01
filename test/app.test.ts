@@ -1164,7 +1164,10 @@ describe("the project of the app", () => {
       ["Sample Project", "Untitled"],
     );
     fake.answer(0);
-    (fake.windows[0]?.contentsListeners.get("did-finish-load") as () => void)();
+    const loaded = fake.windows[0]?.contentsListeners.get(
+      "did-finish-load",
+    ) as () => void;
+    loaded();
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),

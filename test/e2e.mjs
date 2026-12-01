@@ -24,6 +24,8 @@ export default async function test(page, app) {
     null,
     { timeout: 20_000 },
   );
+  // Without motion, so that each step finds the page where it ends.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const original = await page.evaluate(() => window.app.settings());
   try {
     await page.evaluate(() => window.app.setSettings({ language: "de" }));
