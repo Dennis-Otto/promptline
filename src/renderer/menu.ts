@@ -39,6 +39,7 @@ export const MENU_COMMANDS = [
   "zoom-actual",
   "grid",
   "snap",
+  "clear-guides",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -67,6 +68,8 @@ export interface MenuState {
   readonly grouped?: boolean;
   /** Whether the selection is one shape whose points can be edited. */
   readonly editable?: boolean;
+  /** Whether the document has guides of the rulers, which the menu can clear. */
+  readonly guides?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
@@ -206,6 +209,9 @@ export function contextMenu(
     },
     { id: "grid", label: text("menu.grid"), checked: state.gridShown },
     { id: "snap", label: text("menu.snap"), checked: state.snapping },
+    ...(state.guides
+      ? [{ id: "clear-guides", label: text("menu.clearGuides") } as const]
+      : []),
     SEPARATOR,
     ...history,
   ];

@@ -897,6 +897,25 @@ body.thinking .working {
   pointer-events: none;
 }
 
+/* A drag out of a ruler places a guide across the artboard. */
+#ruler-x {
+  pointer-events: auto;
+  cursor: row-resize;
+}
+
+#ruler-y {
+  pointer-events: auto;
+  cursor: col-resize;
+}
+
+body[data-guide-drag="y"] {
+  cursor: row-resize;
+}
+
+body[data-guide-drag="x"] {
+  cursor: col-resize;
+}
+
 #ruler-x {
   top: var(--titlebar);
   left: var(--ruler);

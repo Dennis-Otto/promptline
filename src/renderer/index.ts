@@ -37,7 +37,11 @@ import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
-import type { Document, DrawObject } from "../shared/document/model.ts";
+import type {
+  Document,
+  DrawObject,
+  RulerGuide,
+} from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -74,6 +78,7 @@ import {
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
+  RULER_GUIDE_COLOR,
 } from "./canvas/draw.ts";
 import {
   engravePicture,
@@ -187,7 +192,16 @@ import {
   ungroupEdit,
   withGroups,
 } from "./tools/groups.ts";
-import { type Guide, smartSnap } from "./tools/guides.ts";
+import {
+  draggedGuides,
+  type Guide,
+  type GuideDrag,
+  guideEdit,
+  rulerBoxes,
+  rulerGuideAt,
+  rulerLines,
+  smartSnap,
+} from "./tools/guides.ts";
 import { joinable, joinEdit } from "./tools/join.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
@@ -383,16 +397,20 @@ function shownBoxes(
   shown: Document,
   without: ReadonlySet<string> = new Set(),
 ): Box[] {
-  return shown.layers
-    .filter((layer) => layer.visible)
-    .flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const box = without.has(id)
-          ? null
-          : boundsOf(shown.objects[id] as DrawObject, measure);
-        return box ? [box] : [];
-      }),
-    );
+  return [
+    ...shown.layers
+      .filter((layer) => layer.visible)
+      .flatMap((layer) =>
+        layer.objects.flatMap((id) => {
+          const box = without.has(id)
+            ? null
+            : boundsOf(shown.objects[id] as DrawObject, measure);
+          return box ? [box] : [];
+        }),
+      ),
+    // The guides of the rulers, which moves and new shapes snap to too.
+    ...rulerBoxes(shown.guides ?? [], shown.artboard),
+  ];
 }
 /**
  * A point of a new shape where it lines up with the edges and the middles of the
@@ -559,6 +577,19 @@ function draw(shown: Document) {
       : null,
   );
   drawRulers(view);
+  // The guides of the rulers, with the one being dragged where it is.
+  const rulerGuides = guideDrag
+    ? draggedGuides(shown.guides ?? [], guideDrag)
+    : (shown.guides ?? []);
+  drawGuides(
+    kit,
+    surface.getCanvas(),
+    rulerLines(rulerGuides, view, canvas.width, canvas.height),
+    view,
+    ratio,
+    RULER_GUIDE_COLOR,
+  );
+  canvas.dataset.guides = String(shown.guides?.length ?? 0);
   zoomOutput.textContent = `${zoomPercent(view.scale, ratio)} %`;
   const selected = stillThere(shown, selection);
   const boxes = selected.flatMap((id) => {
@@ -996,6 +1027,70 @@ const snappedIn = (event: PointerEvent, shown: View) => {
   const step = snapStep();
   return step ? snapToGrid(point, step) : point;
 };
+// The guides of the rulers: a drag out of the top ruler places a horizontal one, out
+// of the left ruler a vertical one; a guide dragged back onto a ruler goes away. They
+// land on the grid while snapping is on, else on a tenth of a mm.
+let guideDrag: GuideDrag | null = null;
+function guidePlace(event: PointerEvent, axis: "x" | "y"): number | null {
+  const ruler = (axis === "y" ? rulerX : rulerY).getBoundingClientRect();
+  const box = canvas.getBoundingClientRect();
+  if (
+    !view ||
+    (axis === "y" ? event.clientY < ruler.bottom : event.clientX < ruler.right)
+  ) {
+    return null;
+  }
+  const ratio = window.devicePixelRatio;
+  const [x, y] = toDocument(
+    view,
+    (event.clientX - box.left) * ratio,
+    (event.clientY - box.top) * ratio,
+  );
+  const step = snapStep() || 0.1;
+  return Math.round((axis === "x" ? x : y) / step) * step + 0;
+}
+function startGuide(
+  axis: "x" | "y",
+  index: number | null,
+  event: PointerEvent,
+  holder: HTMLElement,
+) {
+  guideDrag = { axis, index, at: guidePlace(event, axis) };
+  holder.setPointerCapture(event.pointerId);
+  document.body.dataset.guideDrag = axis;
+  repaint();
+}
+for (const [ruler, axis] of [
+  [rulerX, "y"],
+  [rulerY, "x"],
+] as const) {
+  ruler.addEventListener("pointerdown", (event) => {
+    if (current && view && event.button === 0) {
+      startGuide(axis, null, event, ruler);
+    }
+  });
+}
+addEventListener("pointermove", (event) => {
+  if (guideDrag) {
+    guideDrag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
+    repaint();
+  }
+});
+addEventListener("pointerup", (event) => {
+  if (!(guideDrag && current)) {
+    return;
+  }
+  const drag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
+  guideDrag = null;
+  delete document.body.dataset.guideDrag;
+  const edit = guideEdit(current, drag);
+  if (edit) {
+    void commit(edit);
+  } else {
+    repaint();
+  }
+});
+
 // The middle button pans with every tool, as in the programs of drawing and of CAD;
 // the cursor grabs while it does.
 canvas.addEventListener("mousedown", (event) => {
@@ -1035,6 +1130,17 @@ canvas.addEventListener("pointerdown", (event) => {
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
     const point = pointIn(event, view);
+    // A guide of the rulers under the pointer moves, or goes back into its ruler.
+    const onGuide = rulerGuideAt(
+      current.guides ?? [],
+      point,
+      (4 * window.devicePixelRatio) / view.scale,
+    );
+    if (!points && onGuide !== null) {
+      const guide = current.guides?.[onGuide] as RulerGuide;
+      startGuide(guide.axis, onGuide, event, canvas);
+      return;
+    }
     if (points && pointsDown(event, point)) {
       return;
     }
@@ -1740,6 +1846,12 @@ async function run(command: MenuCommand) {
     case "snap":
       snapButton.click();
       return;
+    case "clear-guides":
+      await commit({
+        label: "Clear the guides",
+        operations: [{ type: "set-guides", guides: [] }],
+      });
+      return;
   }
 }
 window.app.onMenuCommand((command) => void run(command));
@@ -1769,6 +1881,7 @@ canvas.addEventListener("contextmenu", (event) => {
         canPaste: copied.length > 0,
         gridShown,
         snapping,
+        guides: (shown.guides ?? []).length > 0,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
         joinable: joinable(shown, selection),
