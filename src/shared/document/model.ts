@@ -116,6 +116,8 @@ export interface Text extends Common {
   readonly letterSpacing?: number;
   readonly lineHeight?: number;
   readonly align?: TextAlign;
+  /** The radius of the circle that the text runs along, as its layout says. */
+  readonly arc?: number;
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */

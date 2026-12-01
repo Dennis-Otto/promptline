@@ -1366,7 +1366,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "text" ||
     input.name === "fontSize" ||
     input.name === "letterSpacing" ||
-    input.name === "lineHeight"
+    input.name === "lineHeight" ||
+    input.name === "arc"
   ) {
     const id = stillThere(current, selection)[0];
     const number = parseMm(input.value) ?? Number.NaN;

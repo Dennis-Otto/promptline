@@ -302,7 +302,8 @@ export function apply(document: Document, operation: Operation): Applied {
           !(
             (key === "letterSpacing" ||
               key === "lineHeight" ||
-              key === "align") &&
+              key === "align" ||
+              key === "arc") &&
             object.kind === "text"
           ),
       );
