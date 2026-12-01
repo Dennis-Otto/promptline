@@ -2202,6 +2202,24 @@ layerList.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "button[data-act]",
   );
+  // The lock of an object, in its row of the tree.
+  const row = button?.closest<HTMLElement>("li.node[data-object]");
+  if (button?.dataset.act === "lock-object" && row && current) {
+    const object = current.objects[row.dataset.object as string];
+    if (object) {
+      void commit({
+        label: `${object.locked ? "Unlock" : "Lock"} ${object.name}`,
+        operations: [
+          {
+            type: "update-object",
+            id: object.id,
+            patch: { locked: !object.locked },
+          },
+        ],
+      });
+    }
+    return;
+  }
   const id = layerIdOf(button);
   const layer = current?.layers.find((each) => each.id === id);
   if (!(button && current && id && layer)) {

@@ -475,6 +475,12 @@ export const TOOLS: readonly Tool[] = [
         ),
       fontSize: mm("The size of the font of a text").positive().optional(),
       ...textLayout,
+      locked: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the canvas leaves the object alone, as a material outline",
+        ),
       process: process.nullable().optional(),
       ...shapeStyle,
     },

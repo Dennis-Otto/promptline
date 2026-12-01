@@ -215,6 +215,32 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The lock of an object in its row of the tree: Select All leaves it out then, and
+  // undo takes the lock back.
+  await page.hover('#layers .node[data-object="frame"]');
+  await page.click(
+    '#layers .node[data-object="frame"] [data-act="lock-object"]',
+  );
+  await page.waitForSelector(
+    '#layers .node[data-object="frame"] [data-act="lock-object"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${ctrl}+a`);
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 3,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(
+    '#layers .node[data-object="frame"] [data-act="lock-object"][aria-pressed="false"]',
+    { timeout: 5_000 },
+  );
   // Enter shows the points of the selected star; a drag moves its first point, a
   // double click on it makes a curve of the corner, each one step; Escape ends it.
   await page.click('#layers .node[data-object="star"]');
