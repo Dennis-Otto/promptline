@@ -14,6 +14,7 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   type IconNode,
+  Variable as VariableIcon,
 } from "lucide";
 import {
   ALIGNMENTS,
@@ -574,7 +575,12 @@ export function inspectorHtml(
           : "";
       return (
         `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
-        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>${unit}</label>`
+        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>` +
+        // A field that takes a formula offers the parameters to put into it.
+        ((FORMULA_KEYS as readonly string[]).includes(each.key)
+          ? variablesButton(each.key, text)
+          : "") +
+        `${unit}</label>`
       );
     })
     .join("");
@@ -1208,12 +1214,74 @@ export function parameterRows(
 }
 
 /** The parameters as HTML: a row for each, and a row that adds one. */
+/** The button beside a field that opens the parameters to put into it. */
+function variablesButton(field: string, text: Text): string {
+  const label = escapeHtml(text("parameters.insert"));
+  return `<button type="button" class="variables" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(VariableIcon)}</button>`;
+}
+
+/** A parameter as the list of a field offers it: its name and its value now. */
+export interface Variable {
+  readonly name: string;
+  readonly value: string;
+}
+
+/** The parameters that a field can take, all but one whose own expression it is. */
+export function variablesOf(
+  document: Document,
+  locale: Locale = "en",
+  without: string | null = null,
+): Variable[] {
+  return parameterRows(document, locale)
+    .filter((row) => row.name !== without)
+    .map(({ name, value }) => ({ name, value }));
+}
+
+/** The list of the parameters under a field, or why it has none. */
+export function variablesMenuHtml(
+  variables: readonly Variable[],
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const items = variables
+    .map(
+      (variable) =>
+        `<button type="button" role="menuitem" data-insert="${escapeHtml(variable.name)}">` +
+        `<span class="name">${escapeHtml(variable.name)}</span>` +
+        `<span class="value">${escapeHtml(variable.value)}</span></button>`,
+    )
+    .join("");
+  return items || `<p class="hint">${escapeHtml(text("parameters.none"))}</p>`;
+}
+
+/**
+ * The text of a field with a parameter put in where its cursor is, and where the
+ * cursor goes then: a field that takes a formula and doesn't hold one yet takes the
+ * parameter as its formula.
+ */
+export function insertVariable(
+  value: string,
+  start: number,
+  end: number,
+  name: string,
+  formula: boolean,
+): { value: string; caret: number } {
+  if (formula && !value.trimStart().startsWith("=")) {
+    return { value: `=${name}`, caret: name.length + 1 };
+  }
+  return {
+    value: `${value.slice(0, start)}${name}${value.slice(end)}`,
+    caret: start + name.length,
+  };
+}
+
 function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
   const items = rows
     .map(
       (row) =>
         `<li data-parameter="${escapeHtml(row.name)}"><span class="name">${escapeHtml(row.name)}</span>` +
         `<input name="parameter-expression" value="${escapeHtml(row.expression)}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.expression"))}">` +
+        variablesButton("parameter-expression", text) +
         `<output>${escapeHtml(row.value)}</output>` +
         `<button type="button" data-act="parameter:remove" aria-label="${escapeHtml(text("parameters.remove", { name: row.name }))}">×</button></li>`,
     )
@@ -1223,6 +1291,7 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
     `<ul>${items}</ul>` +
     `<div class="add-parameter"><input name="parameter-name" placeholder="${escapeHtml(text("parameters.name"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.name"))}">` +
     `<input name="parameter-new" placeholder="${escapeHtml(text("parameters.expression"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.expression"))}">` +
+    variablesButton("parameter-new", text) +
     `<button type="button" data-act="parameter:add">${escapeHtml(text("parameters.add"))}</button></div>` +
     `<p class="hint">${escapeHtml(text("parameters.hint"))}</p></div>`
   );
