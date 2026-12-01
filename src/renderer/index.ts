@@ -163,6 +163,7 @@ import {
   booleanEdit,
   type Geometry,
   offsetEdit,
+  strokeEdit,
 } from "./tools/boolean.ts";
 import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
@@ -186,6 +187,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { joinable, joinEdit } from "./tools/join.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -1644,6 +1646,14 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "join": {
+      const made = joinEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = [made.id];
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1742,6 +1752,7 @@ canvas.addEventListener("contextmenu", (event) => {
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
+        joinable: joinable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
@@ -1970,6 +1981,17 @@ inspector.addEventListener("click", (event) => {
         { size: text("refused.size"), empty: text("refused.text") },
       );
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what === "outline-stroke") {
+      // The areas of the strokes become the selection, as a combination does.
+      const edit = strokeEdit(
+        current,
+        stillThere(current, selection),
+        geometry,
+      );
+      selection = (edit?.operations ?? []).flatMap((operation) =>
+        operation.type === "add-object" ? [operation.object.id] : [],
+      );
+      void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -2647,6 +2669,21 @@ const geometry: Geometry = {
     path.delete();
     return dataOf(grown);
   },
+  stroke(d, width) {
+    const path = kit.Path.MakeFromSVGString(d);
+    // As the canvas draws a stroke: sharp corners and flat ends, its overlaps united.
+    const stroked = path?.makeStroked({
+      width,
+      join: kit.StrokeJoin.Miter,
+      cap: kit.StrokeCap.Butt,
+    });
+    const area = stroked
+      ? kit.Path.MakeFromOp(stroked, stroked, kit.PathOp.Union)
+      : null;
+    stroked?.delete();
+    path?.delete();
+    return dataOf(area);
+  },
 };
 
 /** The geometry in which a picture's outline is what it shows, traced from its pixels. */
@@ -3208,6 +3245,8 @@ function answerOf(asked: Document, request: GeometryRequest) {
     edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
       text("inspector.contourOf", { name }),
     );
+  } else if (request.kind === "stroke") {
+    edit = strokeEdit(asked, request.ids, geometry);
   } else {
     const picture = asked.objects[request.ids[0] as string];
     const src =
