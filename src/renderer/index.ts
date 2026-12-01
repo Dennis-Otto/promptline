@@ -243,6 +243,7 @@ import {
   toPathData,
   toWorld,
 } from "./tools/points.ts";
+import { roundEdit } from "./tools/round.ts";
 import {
   boundsOf,
   moveEdit,
@@ -724,6 +725,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     contourDistance,
     repeatFields,
     spacingGap,
+    roundRadius,
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -1649,13 +1651,17 @@ inspector.addEventListener("change", (event) => {
   if (input.name === "parameter-new") {
     return;
   }
-  // The distance of the contour waits for its buttons, and so does the gap.
+  // The distance of the contour waits for its buttons, and so do the gap and the radius.
   if (input.name === "offset") {
     contourDistance = input.value;
     return;
   }
   if (input.name === "spacing") {
     spacingGap = input.value;
+    return;
+  }
+  if (input.name === "round-radius") {
+    roundRadius = input.value;
     return;
   }
   // So do the numbers of a repeat.
@@ -2236,6 +2242,19 @@ inspector.addEventListener("click", (event) => {
           gap,
         ),
       );
+    } else if (what === "round") {
+      const radius = parseMm(roundRadius);
+      const edit =
+        radius !== null && radius > 0
+          ? roundEdit(current, stillThere(current, selection), radius)
+          : null;
+      if (!edit) {
+        inspector
+          .querySelector('input[name="round-radius"]')
+          ?.setAttribute("aria-invalid", "true");
+        return;
+      }
+      void commit(edit);
     } else if (what === "nest") {
       const made = nestEdit(current, stillThere(current, selection), (object) =>
         boundsOf(object, measure),
@@ -2915,6 +2934,8 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 let contourDistance = "2";
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
+/** The radius that Round rounds the corners of paths by, as typed. */
+let roundRadius = "2";
 /** Engraves a picture as the raster says, or brings it back as it came, as one step. */
 function engraveAs(id: string, raster: Raster | null) {
   if (!current) {
