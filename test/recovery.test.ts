@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -14,7 +14,7 @@ describe("the copy for after a crash", () => {
     store.save(new Uint8Array([1, 2, 3]));
     assert.deepEqual([...(store.load() ?? [])], [1, 2, 3]);
     store.clear();
-    assert.equal(existsSync(file), false);
+    assert.throws(() => readFileSync(file), /ENOENT/);
     store.clear();
     // A folder that is gone keeps no copy, and nothing breaks.
     const lost = recoveryFile(path.join(folder, "gone", "recovery.promptline"));
@@ -37,6 +37,6 @@ describe("the copy for after a crash", () => {
       },
       store,
     );
-    assert.equal(existsSync(file), false);
+    assert.throws(() => readFileSync(file), /ENOENT/);
   });
 });

@@ -886,17 +886,17 @@ describe("the project of the app", () => {
       await title?.(...([{}, undefined] as never[])),
       "Untitled — Edited",
     );
-    assert.equal(existsSync(file), false);
+    assert.throws(() => readFileSync(file), /ENOENT/);
     // Every two minutes the changes are kept.
     ticks[0]?.();
-    assert.equal(existsSync(file), true);
+    assert.ok(readFileSync(file).length > 0);
     // Closed without saving, as the user wants: no copy.
     fake.answer(1);
     (window.listeners.get("close") as (event: object) => void)({
       preventDefault: () => {},
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(existsSync(file), false);
+    assert.throws(() => readFileSync(file), /ENOENT/);
   });
 
   it("drops a copy that is broken or that the user discards, and a window without changes leaves none", async () => {
@@ -922,14 +922,14 @@ describe("the project of the app", () => {
       fake.answer(answer);
       (window.contentsListeners.get("did-finish-load") as () => void)();
       await new Promise((resolve) => setTimeout(resolve, 20));
-      assert.equal(existsSync(file), false);
+      assert.throws(() => readFileSync(file), /ENOENT/);
       assert.equal(fake.served[0]?.history.steps.length, 0);
       // Without changes, a close drops a copy that a tick left.
       writeFileSync(file, "left");
       (window.listeners.get("close") as (event: object) => void)({
         preventDefault: () => {},
       });
-      assert.equal(existsSync(file), false);
+      assert.throws(() => readFileSync(file), /ENOENT/);
     }
   });
 
