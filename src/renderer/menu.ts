@@ -17,6 +17,7 @@ export const MENU_COMMANDS = [
   "paste-style",
   "duplicate",
   "export-selection",
+  "refer",
   "delete",
   "select-all",
   "select-same-color",
@@ -130,6 +131,8 @@ export function contextMenu(
       },
       { id: "delete", label: text("menu.delete"), accelerator: "Delete" },
       { id: "export-selection", label: text("menu.exportSelection") },
+      // The selection into the chat, as objects that the next message points to.
+      { id: "refer", label: text("menu.refer") },
       { id: "copy-style", label: text("menu.copyStyle") },
       {
         id: "paste-style",

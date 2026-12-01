@@ -128,6 +128,10 @@ describe("files that go with a message of the chat", () => {
       userMessageHtml("", [{ name: "Lid", kind: "path" }]),
       /<li class="sent-file object">/,
     );
+    // A group shows the folder of the tree.
+    const group = pendingFilesHtml([{ name: "Box", kind: "group" }]);
+    assert.match(group, /^<li class="pending-file object">/);
+    assert.notEqual(group, object.replace("Lid", "Box"));
   });
 
   it("point to objects of the document by name, id and kind, for the agent to find", () => {
@@ -145,6 +149,7 @@ describe("files that go with a message of the chat", () => {
     );
     for (const [kind, name] of [
       ["path", "a path"],
+      ["group", "a group"],
       ["text", "a text"],
     ] as const) {
       assert.match(

@@ -19,9 +19,15 @@ contextBridge.exposeInMainWorld("app", {
     chat: (
         prompt: string,
         files: readonly { name: string; data: Uint8Array }[] = [],
-    ): Promise<void> => ipcRenderer.invoke("chat", prompt, files),
+        references: readonly unknown[] = [],
+    ): Promise<void> => ipcRenderer.invoke("chat", prompt, files, references),
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
+    },
+    // The chat of the project, which its file keeps, and the chat of one opened or new.
+    chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
+    onChatReplaced: (listener: (log: unknown) => void): void => {
+        ipcRenderer.on("chat-replaced", (_event, log) => listener(log));
     },
     // A step by hand, which the main process checks and commits to the history.
     edit: (label: string, operations: unknown): Promise<string | null> =>

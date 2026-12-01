@@ -11,10 +11,12 @@ import {
   Project,
   type Unsaved,
 } from "../src/main/project.ts";
+import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import {
   documentFrom,
   packProject,
   unpackProject,
+  unpackProjectFile,
 } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -470,6 +472,57 @@ describe("the project of the window", () => {
     assert.equal(clean.history.canUndo, false);
     assert.deepEqual(clean.shown.at(-1), createDocument());
     assert.equal(shown.length, 0);
+  });
+
+  it("saves its chat with the document, and opening or a new one replaces the chat", async () => {
+    const history = new History(welcomeDocument());
+    const { fake } = dialogs({
+      save: path.join(folder, "Chatty"),
+      unsaved: "discard",
+    });
+    let chat: ChatLog = {
+      session: "s-1",
+      entries: [{ type: "user", prompt: "Draw a lid", chips: [] }],
+    };
+    const replaced: ChatLog[] = [];
+    const holder = {
+      get: () => chat,
+      set: (log: ChatLog) => {
+        chat = log;
+        replaced.push(log);
+      },
+    };
+    const chatty = new Project(
+      history,
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      holder,
+    );
+    assert.equal(await chatty.run("save"), true);
+    const saved = path.join(folder, "Chatty.promptline");
+    assert.deepEqual(unpackProjectFile(readFileSync(saved)).chat, {
+      session: "s-1",
+      entries: [{ type: "user", prompt: "Draw a lid", chips: [] }],
+    });
+    // The copy after a crash keeps the chat too, which restoring takes back.
+    assert.deepEqual(unpackProjectFile(chatty.packed()).chat, chat);
+    assert.equal(await chatty.run("new"), true);
+    assert.deepEqual(chat, EMPTY_CHAT);
+    assert.equal(await chatty.open(saved), true);
+    assert.equal(chat.session, "s-1");
+    chatty.restore(createDocument(), { session: null, entries: [] });
+    assert.deepEqual(replaced.length, 3);
+    // A project without a holder of its chat saves none.
+    const { opened } = project({ save: path.join(folder, "Quiet") });
+    assert.equal(await opened.run("save"), true);
+    assert.deepEqual(
+      unpackProjectFile(readFileSync(path.join(folder, "Quiet.promptline")))
+        .chat,
+      EMPTY_CHAT,
+    );
   });
 
   it("says why a file can't be opened, and keeps the document", async () => {

@@ -17,6 +17,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -572,6 +573,94 @@ describe("the chat of the app", () => {
     await chat?.(...([event, "Plain"] as never[]));
     assert.ok(runs[2]?.args.includes("mcp__promptline"));
     assert.ok(!runs[2]?.args.includes("mcp__promptline,Read"));
+  });
+
+  it("keeps the chat of the project: each message with its chips and each event, which a new project replaces", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const log = () => fake.handlers.get("chat-log")?.() as ChatLog;
+    assert.deepEqual(log(), { session: null, entries: [] });
+    const event = { sender: { send: () => {} } };
+    await chat?.(
+      ...([
+        event,
+        " Round this ",
+        [{ name: "sketch.png", data: new Uint8Array([1]) }],
+        [
+          { id: "frame", name: "Frame", kind: "rect" },
+          { id: "x", name: "No", kind: "planet" },
+        ],
+      ] as never[]),
+    );
+    const kept = log();
+    assert.equal(kept.session, "session-1");
+    assert.deepEqual(kept.entries[0], {
+      type: "user",
+      prompt: "Round this",
+      chips: [{ name: "Frame", kind: "rect" }, { name: "sketch.png" }],
+    });
+    assert.deepEqual(kept.entries.at(-1), {
+      type: "done",
+      ok: true,
+      text: "done",
+    });
+    assert.ok(kept.entries.some((entry) => entry.type === "tool"));
+    // A file that can't go is kept with the message, and the error with it.
+    await chat?.(
+      ...([
+        event,
+        "Look",
+        [{ name: "x.exe", data: new Uint8Array() }],
+      ] as never[]),
+    );
+    assert.deepEqual(log().entries.at(-1)?.type, "error");
+    // A new project starts with an empty chat, which the windows are told of.
+    await fake.handlers.get("project")?.(...([{}, "new"] as never[]));
+    assert.deepEqual(log(), { session: null, entries: [] });
+    assert.ok(
+      fake.sent.some(
+        ([channel, sent]) =>
+          channel === "chat-replaced" &&
+          JSON.stringify(sent) ===
+            JSON.stringify({ session: null, entries: [] }),
+      ),
+    );
+  });
+
+  it("asks a session that Claude Code no longer has once, and starts a new one after", async () => {
+    const fake = fakeElectron(false);
+    const outputs = [recording, ""];
+    const runs: (readonly string[])[] = [];
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: (args) => {
+        runs.push(args);
+        const output = outputs.shift() ?? recording;
+        return {
+          stdin: { end: () => {} },
+          stdout: chunks(output),
+          stderr: chunks(output ? "" : "No conversation found"),
+          on: (name: string, listener: (code: number) => void) => {
+            if (name === "close") setImmediate(() => listener(output ? 0 : 1));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => {} } };
+    await chat?.(...([event, "One"] as never[]));
+    await chat?.(...([event, "Two"] as never[]));
+    assert.deepEqual(runs[1]?.slice(-2), ["--resume", "session-1"]);
+    const log = fake.handlers.get("chat-log") as () => ChatLog;
+    assert.equal(log().session, null);
+    await chat?.(...([event, "Three"] as never[]));
+    assert.ok(!runs[2]?.includes("--resume"));
   });
 
   it("ignores an empty message, and a chat without agents", async () => {

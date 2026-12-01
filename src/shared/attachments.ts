@@ -112,14 +112,52 @@ export function withAttachments(
   return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}`.trimStart();
 }
 
-/** An object of the document that a message points to: its id, its name and its kind. */
+/** The kind of what a message points to: an object of the document, or a group of them. */
+export type ReferenceKind = DrawObject["kind"] | "group";
+
+/** An object or a group of the document that a message points to: its id, its name and its kind. */
 export interface ObjectReference {
   readonly id: string;
   readonly name: string;
-  readonly kind: DrawObject["kind"];
+  readonly kind: ReferenceKind;
 }
 
-const KIND_NAMES: Record<DrawObject["kind"], string> = {
+/** The kinds that a message points to. */
+export const REFERENCE_KINDS: readonly ReferenceKind[] = [
+  "rect",
+  "ellipse",
+  "path",
+  "text",
+  "image",
+  "group",
+];
+
+/** The most objects that one message points to. */
+export const MAX_REFERENCES = 100;
+
+/** The objects that the page sent with a message, those that aren't left out; none for nothing sent. */
+export function referencesOf(raw: unknown): ObjectReference[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.slice(0, MAX_REFERENCES).flatMap((each: unknown) => {
+    const reference = (each ?? {}) as Record<string, unknown>;
+    return typeof reference.id === "string" &&
+      typeof reference.name === "string" &&
+      REFERENCE_KINDS.includes(reference.kind as ReferenceKind)
+      ? [
+          {
+            id: reference.id,
+            name: reference.name,
+            kind: reference.kind as ReferenceKind,
+          },
+        ]
+      : [];
+  });
+}
+
+const KIND_NAMES: Record<ReferenceKind, string> = {
+  group: "a group",
   rect: "a rectangle",
   ellipse: "an ellipse",
   path: "a path",

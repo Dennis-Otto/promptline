@@ -74,9 +74,15 @@ const KIND_ICONS: Record<DrawObject["kind"], IconNode> = {
   image: ImageIcon,
 };
 
-/** The icon of the kind of an object, as the tree and the chat show it. */
-export function kindIcon(kind: DrawObject["kind"]): string {
-  return iconSvg(KIND_ICONS[kind]);
+/** The icon of the kind of an object, or of a group, as the tree and the chat show it. */
+export function kindIcon(kind: DrawObject["kind"] | "group"): string {
+  return iconSvg(kind === "group" ? Folder : KIND_ICONS[kind]);
+}
+
+/** The button of a row of the tree that points to its object or group in the chat. */
+function referButton(act: string, name: string, text: Text): string {
+  const label = escapeHtml(text("tree.refer", { name }));
+  return `<button type="button" class="refer" data-act="${act}" aria-label="${label}" title="${label}">${iconSvg(MessageSquarePlus)}</button>`;
 }
 
 function objectNode(object: DrawObject, state: TreeState, text: Text): string {
@@ -85,7 +91,7 @@ function objectNode(object: DrawObject, state: TreeState, text: Text): string {
     `<span class="icon" aria-hidden="true">${iconSvg(KIND_ICONS[object.kind])}</span>` +
     `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(object.name)}</span>` +
     // Into the chat, as an object that the next message points to.
-    `<button type="button" class="refer" data-act="refer-object" aria-label="${escapeHtml(text("tree.refer", { name: object.name }))}" title="${escapeHtml(text("tree.refer", { name: object.name }))}">${iconSvg(MessageSquarePlus)}</button>` +
+    referButton("refer-object", object.name, text) +
     `<button type="button" class="lock" data-act="lock-object" aria-pressed="${!!object.locked}" aria-label="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name: object.name }))}" title="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name: object.name }))}">${iconSvg(object.locked ? Lock : LockOpen)}</button></li>`
   );
 }
@@ -123,6 +129,7 @@ export function treeOf(
       `<button type="button" class="caret" data-act="fold" aria-label="${escapeHtml(text(open ? "tree.fold" : "tree.unfold"))}">${iconSvg(open ? ChevronDown : ChevronRight)}</button>` +
       `<span class="icon" aria-hidden="true">${iconSvg(Folder)}</span>` +
       `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(group.name)}</span>` +
+      referButton("refer-group", group.name, text) +
       `<span class="count">${members.length}</span></li>`;
     return open
       ? [

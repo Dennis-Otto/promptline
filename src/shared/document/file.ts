@@ -1,11 +1,12 @@
 /**
  * The project file of Promptline, as the concept decides: a zip with a manifest and
- * the document as JSON, which later holds its images and its chats beside them. A
+ * the document as JSON, and its chat beside it, which later holds its images too. A
  * document read from a file is built again operation by operation, so that it passes
  * every check that a step of the user or of an agent passes.
  */
 
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
 import { namesOf } from "./formula.ts";
 import {
   checkArtboard,
@@ -165,8 +166,12 @@ export function documentFrom(data: unknown): Document {
   return applyAll(empty, operations).document;
 }
 
-/** The project file of a document, written by the app of the version. */
-export function packProject(document: Document, app: string): Uint8Array {
+/** The project file of a document and its chat, written by the app of the version; a chat without entries or session stays out. */
+export function packProject(
+  document: Document,
+  app: string,
+  chat: ChatLog = EMPTY_CHAT,
+): Uint8Array {
   const manifest: Manifest = {
     format: "promptline",
     version: FORMAT_VERSION,
@@ -175,6 +180,9 @@ export function packProject(document: Document, app: string): Uint8Array {
   return zipSync({
     "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
     "document.json": strToU8(`${JSON.stringify(document, null, 2)}\n`),
+    ...(chat.entries.length > 0 || chat.session
+      ? { "chat.json": strToU8(`${JSON.stringify(chat)}\n`) }
+      : {}),
   });
 }
 
@@ -192,6 +200,18 @@ function json(files: Record<string, Uint8Array>, name: string): unknown {
 
 /** The document of a project file; a DocumentError says what is wrong with the file. */
 export function unpackProject(bytes: Uint8Array): Document {
+  return unpackProjectFile(bytes).document;
+}
+
+/**
+ * The document of a project file and its chat; a DocumentError says what is wrong with
+ * the file. A file without a chat, or with one that is no JSON, has an empty chat, as
+ * the chat is no part of the drawing.
+ */
+export function unpackProjectFile(bytes: Uint8Array): {
+  document: Document;
+  chat: ChatLog;
+} {
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes);
@@ -202,5 +222,14 @@ export function unpackProject(bytes: Uint8Array): Document {
   if (manifest?.format !== "promptline") {
     refuse("its manifest names another format.");
   }
-  return documentFrom(json(files, "document.json"));
+  const document = documentFrom(json(files, "document.json"));
+  let chat = EMPTY_CHAT;
+  try {
+    chat = files["chat.json"]
+      ? chatLogFrom(JSON.parse(strFromU8(files["chat.json"])))
+      : EMPTY_CHAT;
+  } catch {
+    // A chat that is no JSON is no chat.
+  }
+  return { document, chat };
 }
