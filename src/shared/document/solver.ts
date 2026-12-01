@@ -15,7 +15,12 @@ import type { Point } from "./path-data.ts";
 /** The solver, with the WebAssembly of planegcs from its path where the page serves it. */
 export async function makeSolver(wasmPath?: string): Promise<Solver> {
   const gcs: GcsWrapper = await make_gcs_wrapper(wasmPath);
-  return (points, sides, fixed) => {
+  /** The points, the lines that relations name, and the constraints, into the solver anew. */
+  const load = (
+    points: Parameters<Solver>[0],
+    sides: Parameters<Solver>[1],
+    fixed: Parameters<Solver>[2],
+  ) => {
     gcs.clear_data();
     const primitives: SketchPrimitive[] = [
       ...points.map(
@@ -83,6 +88,9 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
       }),
     ];
     gcs.push_primitives_and_params(primitives);
+  };
+  const solve: Solver = (points, sides, fixed) => {
+    load(points, sides, fixed);
     if (gcs.solve(Algorithm.DogLeg) !== 0) {
       return null;
     }
@@ -96,4 +104,16 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
       return [solved.x, solved.y];
     });
   };
+  // The degrees of freedom that the constraints leave, the first point fixed, as the
+  // solver of FreeCAD counts them once it has solved; none where they contradict.
+  const freedom: NonNullable<Solver["freedom"]> = (points, sides) => {
+    load(points, sides, [0]);
+    const status = gcs.solve(Algorithm.DogLeg);
+    const system = gcs.gcs as unknown as {
+      dof(): number;
+      has_conflicting(): boolean;
+    };
+    return status === 0 || !system.has_conflicting() ? system.dof() : null;
+  };
+  return Object.assign(solve, { freedom });
 }

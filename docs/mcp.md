@@ -30,7 +30,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
-| `constrain_side` | a side of a path kept horizontal, vertical, of a length, or parallel, perpendicular, at an angle to or equal in length to another side, the other points moving to keep every constraint of the path |
+| `constrain_side` | a side of a path kept horizontal, vertical, of a length, or parallel, perpendicular, at an angle to or equal in length to another side, the other points moving to keep every constraint of the path, and how many degrees of freedom the path keeps beside its place |
 | `unconstrain_side` | the constraints of a kind, or all, taken off a side of a path, its points staying |
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |

@@ -9,6 +9,7 @@ import {
   constraintsAfterRemove,
   constraintsProblem,
   pathConstraints,
+  pathFreedom,
   pointsOf,
   type SideConstraint,
   type Solver,
@@ -186,6 +187,38 @@ describe("constraints between two sides of a path", () => {
     );
   });
 
+  it("leave the path its degrees of freedom beside its place, none where fully determined", () => {
+    const parts = parsePath("M0 0 L40 3 L35 30 L-2 25 Z") as Draft[];
+    // Four points, the first fixed: six numbers free.
+    assert.equal(pathFreedom(parts, [], solve), 6);
+    const box: SideConstraint[] = [
+      { kind: "horizontal", from: 0 },
+      { kind: "vertical", from: 1 },
+      { kind: "horizontal", from: 2 },
+      { kind: "vertical", from: 3 },
+      { kind: "length", from: 0, length: 40 },
+      { kind: "length", from: 1, length: 30 },
+    ];
+    assert.equal(pathFreedom(parts, box.slice(0, 4), solve), 2);
+    assert.equal(pathFreedom(parts, box, solve), 0);
+    // Constraints that contradict each other leave no number.
+    assert.equal(
+      pathFreedom(
+        parts,
+        [
+          { kind: "horizontal", from: 0 },
+          { kind: "vertical", from: 0 },
+          { kind: "length", from: 0, length: 10 },
+        ],
+        solve,
+      ),
+      null,
+    );
+    assert.equal(pathFreedom([], box, solve), null);
+    const plain: Solver = () => null;
+    assert.equal(pathFreedom(parts, box, plain), null);
+  });
+
   it("leave out a relation to a side that the path no longer has", () => {
     const parts = parsePath("M0 0 L10 0 L10 10") as Draft[];
     assert.deepEqual(
@@ -253,7 +286,7 @@ describe("constraints between two sides of a path", () => {
       tool.run(space, args as never) as Promise<unknown>;
     assert.deepEqual(
       await call({ id: "p", from: 2, kind: "parallel", other: 0 }),
-      { id: "p", constraints: 1 },
+      { id: "p", constraints: 1, freedom: 5 },
     );
     await assert.rejects(
       call({ id: "p", from: 1, kind: "equal" }),
@@ -265,11 +298,27 @@ describe("constraints between two sides of a path", () => {
     );
     assert.deepEqual(
       await call({ id: "p", from: 1, kind: "angle", other: 0, angle: 90 }),
-      { id: "p", constraints: 2 },
+      { id: "p", constraints: 2, freedom: 4 },
     );
   });
 
   it("wait in the inspector for the other side, and tell why one failed", () => {
+    assert.match(
+      pointHtml([0, 0], "Plate", "de", { kinds: [], length: "1", freedom: 0 }),
+      /<p class="hint freedom" data-freedom="0">Vollständig bestimmt, bis auf die Lage<\/p>/,
+    );
+    assert.match(
+      pointHtml([0, 0], "Plate", "en", { kinds: [], length: "1", freedom: 3 }),
+      /data-freedom="3">Degrees of freedom left, beside its place: 3</,
+    );
+    assert.equal(
+      pointHtml([0, 0], "Plate", "en", {
+        kinds: [],
+        length: "1",
+        freedom: null,
+      }).includes("freedom"),
+      false,
+    );
     const html = pointHtml([0, 0], "Plate", "de", {
       kinds: ["parallel"],
       length: "1",

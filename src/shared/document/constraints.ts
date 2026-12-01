@@ -224,11 +224,20 @@ export function movedParts(
 }
 
 /** Solves constraints: the points where they hold, the points named fixed staying; null where none hold. */
-export type Solver = (
+export type Solver = ((
   points: readonly Point[],
   sides: readonly SolverSide[],
   fixed: readonly number[],
-) => Point[] | null;
+) => Point[] | null) & {
+  /**
+   * The degrees of freedom that the constraints of the sides leave the points, the
+   * first one fixed; null where the constraints contradict each other.
+   */
+  readonly freedom?: (
+    points: readonly Point[],
+    sides: readonly SolverSide[],
+  ) => number | null;
+};
 
 /** A constrained side for the solver: its two points, and those of the other side for a relation. */
 export interface SolverSide {
@@ -248,7 +257,20 @@ export function constrainedParts(
   fixed: readonly number[],
   solve: Solver,
 ): Draft[] | null {
-  const sides = constraints.flatMap((constraint): SolverSide[] => {
+  const sides = solverSides(parts, constraints);
+  if (sides.length === 0) {
+    return [...parts];
+  }
+  const solved = solve(pointsOf(parts), sides, fixed);
+  return solved ? movedParts(parts, solved) : null;
+}
+
+/** The constraints as sides for the solver, by the points of the parts; those past the end of a part left out. */
+export function solverSides(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+): SolverSide[] {
+  return constraints.flatMap((constraint): SolverSide[] => {
     const to = nextPoint(parts, constraint.from);
     if (to === null) {
       return [];
@@ -267,11 +289,21 @@ export function constrainedParts(
     const otherTo = nextPoint(parts, other);
     return otherTo === null ? [] : [{ ...side, with: [other, otherTo] }];
   });
-  if (sides.length === 0) {
-    return [...parts];
-  }
-  const solved = solve(pointsOf(parts), sides, fixed);
-  return solved ? movedParts(parts, solved) : null;
+}
+
+/**
+ * The degrees of freedom that a path keeps beside its place, with its constraints: 0
+ * where they determine it fully; null without points, or where the solver can't say.
+ */
+export function pathFreedom(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+  solve: Solver,
+): number | null {
+  const points = pointsOf(parts);
+  return points.length > 0 && solve.freedom
+    ? solve.freedom(points, solverSides(parts, constraints))
+    : null;
 }
 
 /**

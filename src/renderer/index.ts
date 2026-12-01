@@ -55,6 +55,7 @@ import {
   keptSides,
   nextPoint,
   pathConstraints,
+  pathFreedom,
   pointIndex,
   pointsOf,
   relates,
@@ -4216,6 +4217,9 @@ function selectedPointHtml(shown: Document): string {
           angle: constrainAngle,
           relating: relating?.from === from ? relating.kind : null,
           problem: constraintProblem,
+          freedom: solver
+            ? pathFreedom(parts, pathConstraints(object), solver)
+            : null,
         },
   );
 }
