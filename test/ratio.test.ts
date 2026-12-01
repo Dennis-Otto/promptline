@@ -95,7 +95,7 @@ describe("keeping the proportions", () => {
     const inspection = inspect(welcome, ["frame"], bounds);
     assert.match(
       inspectorHtml(inspection, "de", null, true),
-      /<input name="width"[^>]*>(<button type="button" class="variables"[^>]*>.*?<\/button>)?<button type="button" class="ratio" tabindex="-1" data-ratio aria-pressed="true" aria-label="Seitenverhältnis beibehalten"/,
+      /<input name="width"[^>]*><button type="button" class="ratio" tabindex="-1" data-ratio aria-pressed="true" aria-label="Seitenverhältnis beibehalten"/,
     );
     assert.match(inspectorHtml(inspection), /data-ratio aria-pressed="false"/);
     // Only where there is a height beside the width, as the artboard has its own.

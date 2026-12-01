@@ -131,7 +131,7 @@ describe("bending a text", () => {
     const straight = html(sign());
     assert.match(
       straight,
-      /<div class="bend"><span class="title">Biegen<\/span><label class="field bend-angle"><span class="label"[^>]*>Winkel<\/span><input type="range" name="bend-angle" min="-360" max="360" step="1" value="0" list="bend-marks"[^>]*><datalist id="bend-marks"><option value="0"><\/option><\/datalist><input name="bend-degrees" value="0"[^>]*><span class="unit">°<\/span><\/label><div class="bend-kind" role="group" aria-label="Biegen"><button type="button" class="bend-option" data-act="along:pick" aria-pressed="false"[^>]*>An Kurve<\/button><button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="false"[^>]*>Radius übernehmen<\/button><\/div><\/div>/,
+      /<div class="bend"><label class="field bend-angle"><span class="label"[^>]*>Winkel<\/span><input type="range" name="bend-angle" min="-360" max="360" step="1" value="0" list="bend-marks"[^>]*><datalist id="bend-marks"><option value="0"><\/option><\/datalist><input name="bend-degrees" value="0"[^>]*><span class="unit">°<\/span><\/label><div class="bend-kind" role="group" aria-label="Biegen"><button type="button" class="bend-option" data-act="along:pick" aria-pressed="false"[^>]*>An Kurve<\/button><button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="false"[^>]*>Radius übernehmen<\/button><\/div><\/div>/,
     );
     // Up to the right, down to the left, with its radius.
     const up = html(sign(100));

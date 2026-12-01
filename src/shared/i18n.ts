@@ -332,6 +332,8 @@ const EN = {
   "inspector.alignTitleOne": "Align on the artboard",
   "inspector.alignTitleTwo": "Align",
   "link.title": "Link",
+  "group.make": "Create",
+  "group.laser": "Laser",
   "pick.cancel": "Cancel",
   "inspector.nestLeft":
     "{count} part(s) didn't fit onto the artboard and stay where they are.",
@@ -356,10 +358,9 @@ const EN = {
     "The shape takes 3 to 360 corners and radii of more than 0 mm; a hinge lengths of more than 0 mm, its bridges shorter than its slits.",
   "parameters.title": "Parameters",
   "parameters.hint":
-    "Fields of numbers take formulas of them, such as =width/2 - kerf; a change of a parameter changes every field that names it.",
+    "Fields of numbers take formulas of them, such as =width/2 - kerf: typing = or a name lists them. A change of a parameter changes every field that names it.",
   "parameters.name": "Name",
   "parameters.expression": "Value or formula",
-  "parameters.insert": "Insert a parameter",
   "inspector.keepRatio": "Keep the proportions",
   "parameters.none":
     "No parameters yet: add one below the artboard, with nothing selected.",
@@ -898,6 +899,8 @@ const DE: Record<MessageKey, string> = {
   "inspector.alignTitleOne": "An der Arbeitsfläche ausrichten",
   "inspector.alignTitleTwo": "Ausrichten",
   "link.title": "Verknüpfen",
+  "group.make": "Erzeugen",
+  "group.laser": "Laser",
   "pick.cancel": "Abbrechen",
   "inspector.nestLeft":
     "{count} Teil(e) passten nicht auf die Arbeitsfläche und bleiben, wo sie sind.",
@@ -922,10 +925,9 @@ const DE: Record<MessageKey, string> = {
     "Die Form nimmt 3 bis 360 Ecken und Radien über 0 mm; ein Scharnier Längen über 0 mm, seine Stege kürzer als seine Schlitze.",
   "parameters.title": "Parameter",
   "parameters.hint":
-    "Zahlenfelder nehmen Formeln daraus, etwa =Breite/2 - Kerf; ändert sich ein Parameter, ändert sich jedes Feld, das ihn nennt.",
+    "Zahlenfelder nehmen Formeln daraus, etwa =Breite/2 - Kerf: Wer = oder einen Namen tippt, bekommt sie zur Auswahl. Ändert sich ein Parameter, ändert sich jedes Feld, das ihn nennt.",
   "parameters.name": "Name",
   "parameters.expression": "Wert",
-  "parameters.insert": "Parameter einfügen",
   "inspector.keepRatio": "Seitenverhältnis beibehalten",
   "parameters.none":
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",

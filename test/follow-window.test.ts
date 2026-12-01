@@ -91,7 +91,7 @@ describe("following a side from the window", () => {
     assert.deepEqual(free.follow, { label: null });
     assert.match(
       inspectorHtml(free, "de"),
-      /<span class="section-title">Verknüpfen<\/span><div class="link-row"><button type="button" class="bend-option" data-act="follow:pick" title="Dann auf eine Seite[^"]*"><svg[\s\S]*?<\/svg><span>An eine Seite heften<\/span><\/button><button type="button" class="bend-option" data-act="centre:pick" title="Dann auf das Objekt klicken[^"]*"><svg[\s\S]*?<\/svg><span>Auf ein Objekt zentrieren<\/span><\/button><\/div>/,
+      /<div class="link-row"><button type="button" class="bend-option" data-act="follow:pick" title="Dann auf eine Seite[^"]*"><svg[\s\S]*?<\/svg><span>An eine Seite heften<\/span><\/button><button type="button" class="bend-option" data-act="centre:pick" title="Dann auf das Objekt klicken[^"]*"><svg[\s\S]*?<\/svg><span>Auf ein Objekt zentrieren<\/span><\/button><\/div>/,
     );
     const held = inspect(
       plate({ id: "panel", side: 1, at: 0.5 }),

@@ -168,7 +168,8 @@ button:where(:disabled) {
 }
 
 :where(.variables-menu) button:hover,
-:where(.variables-menu) button:focus-visible {
+:where(.variables-menu) button:focus-visible,
+:where(.variables-menu) button[aria-selected="true"] {
   background: var(--accent);
   color: white;
 }
@@ -1768,10 +1769,8 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
-/* The button beside a field that takes a formula, which lists the parameters, and the
-   chain in the width that keeps the proportions of the size. */
-#panel-inspector button.ratio,
-#panel-inspector button.variables {
+/* The chain in the width that keeps the proportions of the size. */
+#panel-inspector button.ratio {
   display: grid;
   flex: none;
   place-items: center;
@@ -1783,9 +1782,7 @@ body[data-guide-drag="x"] {
   color: var(--text-secondary);
 }
 
-#panel-inspector button.ratio:hover,
-#panel-inspector button.variables:hover,
-#panel-inspector button.variables[aria-expanded="true"] {
+#panel-inspector button.ratio:hover {
   background: var(--fill);
   color: var(--text);
 }
@@ -1794,8 +1791,7 @@ body[data-guide-drag="x"] {
   color: var(--accent);
 }
 
-#panel-inspector button.ratio svg.lucide,
-#panel-inspector button.variables svg.lucide {
+#panel-inspector button.ratio svg.lucide {
   width: 13px;
   height: 13px;
 }
@@ -2616,4 +2612,64 @@ body.resizing-sidebar {
   background: rgb(255 255 255 / 0.22);
   color: white;
   font-size: 12px;
+}
+
+/* A group of the inspector that folds away, as a disclosure of macOS: its title with a
+   chevron that turns, and a dot where it holds something set while it is closed. */
+#panel-inspector .group {
+  margin-top: 12px;
+  border-top: 0.5px solid var(--separator);
+}
+
+#panel-inspector .group > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0 2px;
+  list-style: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+  user-select: none;
+}
+
+#panel-inspector .group > summary::-webkit-details-marker {
+  display: none;
+}
+
+#panel-inspector .group > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 1px;
+  border-right: 1.5px solid var(--text-secondary);
+  border-bottom: 1.5px solid var(--text-secondary);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+#panel-inspector .group[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+#panel-inspector .group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+#panel-inspector .group:not([open]) > summary .set {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+#panel-inspector .group-body {
+  padding-bottom: 4px;
+}
+
+#panel-inspector .group > .group-body > .fields {
+  margin-top: 8px;
 }

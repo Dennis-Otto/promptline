@@ -194,14 +194,17 @@ import {
   fontMenuHtml,
   fontPreviewSvg,
   formatMm,
-  insertVariable,
+  GROUPS,
   inspect,
   inspectorHtml,
+  matchingVariables,
   parseMm,
   pointHtml,
   type RepeatFields,
   readRepeat,
   steppedNumber,
+  typedName,
+  type Variable,
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
@@ -894,7 +897,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
   }
   inspector.innerHTML =
     selectedPointHtml(shown) +
-    inspectorHtml(inspection, locale, selectedStop, keepRatio);
+    inspectorHtml(inspection, locale, selectedStop, keepRatio, openGroups());
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -1116,6 +1119,33 @@ inspector.addEventListener("keydown", (event) => {
     input.blur();
   }
 });
+
+// While the parameters are offered under a field, the arrow keys go through them, Enter
+// and Tab take the one marked and Escape closes them, before anything else takes the keys.
+addEventListener(
+  "keydown",
+  (event) => {
+    if (!(completing && event.target === completing.field)) {
+      return;
+    }
+    const { items, active } = completing;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      completing.active =
+        (active + (event.key === "ArrowDown" ? 1 : items.length - 1)) %
+        items.length;
+      showVariables();
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      insertCompletion(active);
+    } else if (event.key === "Escape") {
+      closeVariables();
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  },
+  true,
+);
 
 // In a field of a number, the arrow keys up and down step it, as one change.
 addEventListener(
@@ -3121,102 +3151,161 @@ async function chooseColor(field: "fill" | "stroke" | "stop", color: string) {
     }
   }
 }
-// The parameters beside a field that takes a formula: a click on the button lists
-// them under it, a click on one puts its name in where the cursor is, and the field
-// keeps its focus, so that Enter or leaving it takes the formula, as typing does.
-let variablesMenu: HTMLElement | null = null;
-function closeVariables() {
-  variablesMenu?.remove();
-  variablesMenu = null;
-  for (const button of inspector.querySelectorAll("button.variables")) {
-    button.setAttribute("aria-expanded", "false");
+// The groups of the inspector that are open, as they were left, also after a restart:
+// a convenience of this computer, which works without it, all of them closed.
+const GROUPS_KEY = "promptline.inspector.open";
+function openGroups(): ReadonlySet<string> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "[]");
+    return new Set(
+      Array.isArray(kept)
+        ? kept.filter((each) => (GROUPS as readonly unknown[]).includes(each))
+        : [],
+    );
+  } catch {
+    return new Set();
   }
 }
-function openVariables(button: HTMLElement) {
-  const field = button.parentElement?.querySelector<HTMLInputElement>("input");
-  if (!(field && current)) {
-    return;
-  }
-  closeVariables();
-  const own =
-    field.name === "parameter-expression"
-      ? (button.closest<HTMLElement>("[data-parameter]")?.dataset.parameter ??
-        null)
-      : null;
-  const menu = document.createElement("div");
-  menu.className = "variables-menu glass";
-  menu.setAttribute("role", "menu");
-  menu.innerHTML = variablesMenuHtml(variablesOf(current, locale, own), locale);
-  const box = field.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`;
-  menu.style.top = `${box.bottom + 4}px`;
-  // A press on the list keeps the cursor in the field.
-  menu.addEventListener("mousedown", (event) => event.preventDefault());
-  menu.addEventListener("click", (event) => {
-    const item = (event.target as Element).closest<HTMLElement>(
-      "[data-insert]",
-    );
-    if (!item) {
+// A disclosure that opens or closes keeps that; its toggle doesn't bubble.
+inspector.addEventListener(
+  "toggle",
+  (event) => {
+    const group = event.target;
+    if (!(group instanceof HTMLDetailsElement && group.dataset.group)) {
       return;
     }
-    const { value, caret } = insertVariable(
-      field.value,
-      field.selectionStart ?? field.value.length,
-      field.selectionEnd ?? field.value.length,
-      item.dataset.insert as string,
-      !field.name.startsWith("parameter-"),
-    );
-    field.value = value;
-    field.focus();
-    field.setSelectionRange(caret, caret);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    // Set by the page, the value takes Enter or leaving the field to commit.
-    const commitOnce = () => {
-      field.removeEventListener("blur", commitOnce);
-      field.removeEventListener("keydown", onEnter);
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    const onEnter = (key: KeyboardEvent) => {
-      if (key.key === "Enter") {
-        commitOnce();
-      }
-    };
-    field.addEventListener("blur", commitOnce);
-    field.addEventListener("keydown", onEnter);
-    closeVariables();
-  });
-  document.body.append(menu);
-  variablesMenu = menu;
-  button.setAttribute("aria-expanded", "true");
-}
-inspector.addEventListener("mousedown", (event) => {
-  // The button keeps the cursor where it is in its field.
-  if ((event.target as Element).closest("button.variables")) {
-    event.preventDefault();
-  }
-});
-document.addEventListener("mousedown", (event) => {
-  const target = event.target as Element;
-  if (
-    variablesMenu &&
-    !variablesMenu.contains(target) &&
-    !target.closest("button.variables")
-  ) {
-    closeVariables();
-  }
-});
-// Escape closes the list alone, before the canvas takes it to clear the selection.
-document.addEventListener(
-  "keydown",
-  (event) => {
-    if (event.key === "Escape" && variablesMenu) {
-      event.stopImmediatePropagation();
-      event.preventDefault();
-      closeVariables();
+    const open = new Set(openGroups());
+    if (group.open) {
+      open.add(group.dataset.group);
+    } else {
+      open.delete(group.dataset.group);
+    }
+    try {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify([...open]));
+    } catch {
+      // Without the storage, the group stays as it is until the next selection.
     }
   },
   true,
 );
+
+// The parameters under a field that takes a formula, as "=" begins one or a name in it
+// is typed: those whose names fit, the first marked, which a click, Enter or Tab puts
+// in place of what is typed of it. The field keeps its focus, so that Enter or leaving
+// it takes the formula, as typing does.
+let variablesMenu: HTMLElement | null = null;
+let completing: {
+  field: HTMLInputElement;
+  start: number;
+  items: Variable[];
+  active: number;
+} | null = null;
+function closeVariables() {
+  variablesMenu?.remove();
+  variablesMenu = null;
+  completing = null;
+}
+function showVariables() {
+  if (!completing) {
+    return;
+  }
+  if (!variablesMenu) {
+    const menu = document.createElement("div");
+    menu.className = "variables-menu glass";
+    menu.setAttribute("role", "listbox");
+    // A press on the list keeps the cursor in the field.
+    menu.addEventListener("mousedown", (event) => event.preventDefault());
+    menu.addEventListener("click", (event) => {
+      const item = (event.target as Element).closest<HTMLElement>(
+        "[data-insert]",
+      );
+      if (item && completing) {
+        insertCompletion(
+          completing.items.findIndex(
+            (each) => each.name === item.dataset.insert,
+          ),
+        );
+      }
+    });
+    document.body.append(menu);
+    variablesMenu = menu;
+  }
+  variablesMenu.innerHTML = variablesMenuHtml(
+    completing.items,
+    locale,
+    completing.active,
+  );
+  const box = completing.field.getBoundingClientRect();
+  variablesMenu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`;
+  variablesMenu.style.top = `${box.bottom + 4}px`;
+}
+/** Offers the parameters whose names fit what is typed before the cursor of a field. */
+function offerVariables(field: HTMLInputElement) {
+  const caret = field.selectionStart ?? field.value.length;
+  const typed = typedName(
+    field.value,
+    caret,
+    field.dataset.formula === "field",
+  );
+  const own =
+    field.name === "parameter-expression"
+      ? (field.closest<HTMLElement>("[data-parameter]")?.dataset.parameter ??
+        null)
+      : null;
+  const items =
+    typed && current
+      ? matchingVariables(variablesOf(current, locale, own), typed.typed)
+      : [];
+  if (!typed || items.length === 0) {
+    closeVariables();
+    return;
+  }
+  const before = completing?.field === field ? completing.active : 0;
+  completing = {
+    field,
+    start: typed.start,
+    items,
+    active: Math.min(before, items.length - 1),
+  };
+  showVariables();
+}
+/** Puts the parameter of the list in place of what is typed of its name. */
+function insertCompletion(index: number) {
+  const chosen = completing?.items[index];
+  if (!(completing && chosen)) {
+    return;
+  }
+  const { field, start } = completing;
+  const caret = field.selectionStart ?? field.value.length;
+  field.value = `${field.value.slice(0, start)}${chosen.name}${field.value.slice(caret)}`;
+  field.setSelectionRange(
+    start + chosen.name.length,
+    start + chosen.name.length,
+  );
+  closeVariables();
+  // Set by the page, the value takes leaving the field to commit, once: where the
+  // field sends its own change, that one.
+  const own = () => {
+    field.removeEventListener("blur", commitOnce);
+  };
+  const commitOnce = () => {
+    field.removeEventListener("change", own);
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  field.addEventListener("change", own, { once: true });
+  field.addEventListener("blur", commitOnce, { once: true });
+}
+inspector.addEventListener("input", (event) => {
+  const field = event.target;
+  if (field instanceof HTMLInputElement && field.dataset.formula) {
+    offerVariables(field);
+  }
+});
+inspector.addEventListener("focusout", (event) => {
+  if (completing && event.target === completing.field) {
+    closeVariables();
+  }
+});
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
   // The chain in the width: a typed width or height keeps the proportions, or not.
@@ -3224,15 +3313,6 @@ inspector.addEventListener("click", (event) => {
     event.preventDefault();
     keepRatio = !keepRatio;
     repaint();
-    return;
-  }
-  const opener = target.closest<HTMLElement>("button.variables");
-  if (opener) {
-    if (opener.getAttribute("aria-expanded") === "true") {
-      closeVariables();
-    } else {
-      openVariables(opener);
-    }
     return;
   }
   // A button below the fields, such as a size of the artboard.

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  insertVariable,
   inspect,
   inspectorHtml,
+  matchingVariables,
+  typedName,
   variablesMenuHtml,
   variablesOf,
 } from "../src/renderer/inspector.ts";
@@ -41,44 +42,62 @@ describe("the parameters beside a field", () => {
     const html = variablesMenuHtml(variablesOf(withParameters));
     assert.match(
       html,
-      /<button type="button" role="menuitem" data-insert="Gap"><span class="name">Gap<\/span><span class="value">12<\/span><\/button>/,
+      /<button type="button" role="menuitem" tabindex="-1" data-insert="Gap"><span class="name">Gap<\/span><span class="value">12<\/span><\/button>/,
     );
     assert.match(variablesMenuHtml([], "de"), /Noch keine Parameter/);
+    // The one that Enter takes is marked.
+    assert.match(
+      variablesMenuHtml(variablesOf(withParameters), "en", 0),
+      /data-insert="[^"]+" aria-selected="true"/,
+    );
   });
 
-  it("put the name in where the cursor is, a field without a formula taking it as one", () => {
-    assert.deepEqual(insertVariable("120", 3, 3, "Width", true), {
-      value: "=Width",
-      caret: 6,
-    });
-    assert.deepEqual(insertVariable("=10 + ", 6, 6, "Gap", true), {
-      value: "=10 + Gap",
-      caret: 9,
-    });
-    // Over a selection, which it takes the place of.
-    assert.deepEqual(insertVariable("=a*2", 1, 2, "Width", true), {
-      value: "=Width*2",
-      caret: 6,
-    });
+  it("know the name being typed in a formula, and none outside one", () => {
+    assert.deepEqual(typedName("=", 1, true), { start: 1, typed: "" });
+    assert.deepEqual(typedName("=Br", 3, true), { start: 1, typed: "Br" });
+    assert.deepEqual(typedName("=10 + Gä", 8, true), { start: 6, typed: "Gä" });
+    // A name before the cursor, not after it.
+    assert.deepEqual(typedName("=Br*2", 3, true), { start: 1, typed: "Br" });
+    // Not in a field without a formula, nor the exponent of a number.
+    assert.equal(typedName("Br", 2, true), null);
+    assert.equal(typedName("=2e", 3, true), null);
+    assert.equal(typedName("=2 + ", 5, true), null);
     // An expression of a parameter needs no =.
-    assert.deepEqual(insertVariable("2 * ", 4, 4, "Width", false), {
-      value: "2 * Width",
-      caret: 9,
-    });
+    assert.deepEqual(typedName("2 * W", 5, false), { start: 4, typed: "W" });
   });
 
-  it("have a button beside each field that takes a formula, and each expression", () => {
+  it("offer the parameters whose names fit, those that begin with it first", () => {
+    const all = [
+      { name: "Breite", value: "120" },
+      { name: "Gap", value: "12" },
+      { name: "Innenbreite", value: "100" },
+    ];
+    assert.deepEqual(
+      matchingVariables(all, "br").map((each) => each.name),
+      ["Breite", "Innenbreite"],
+    );
+    assert.equal(matchingVariables(all, "").length, 3);
+    // One typed whole needs no list.
+    assert.deepEqual(matchingVariables(all, "Gap"), []);
+    assert.deepEqual(matchingVariables(all, "x"), []);
+  });
+
+  it("mark the fields that take a formula, in place of a button", () => {
     const frame = inspectorHtml(
       inspect(withParameters, ["frame"], bounds, "de"),
       "de",
     );
-    assert.match(
-      frame,
-      /<input name="x"[^>]*><button type="button" class="variables" tabindex="-1" data-variables="x" aria-haspopup="menu" aria-label="Parameter einfügen"/,
-    );
-    assert.equal(frame.includes('data-variables="fill"'), false);
+    assert.match(frame, /<input name="x"[^>]* data-formula="field"/);
+    assert.equal(frame.includes("data-variables"), false);
+    assert.equal(/<input name="fill"[^>]* data-formula/.test(frame), false);
     const artboard = inspectorHtml(inspect(withParameters, [], bounds));
-    assert.match(artboard, /data-variables="parameter-expression"/);
-    assert.match(artboard, /data-variables="parameter-new"/);
+    assert.match(
+      artboard,
+      /<input name="parameter-expression"[^>]* data-formula="parameter"/,
+    );
+    assert.match(
+      artboard,
+      /<input name="parameter-new"[^>]* data-formula="parameter"/,
+    );
   });
 });

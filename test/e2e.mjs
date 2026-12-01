@@ -59,6 +59,38 @@ export default async function test(page, app) {
       `An option of a select in the dark is ${option.join(" on ")}.`,
     );
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
+    // The groups of the inspector start closed; one opened stays open, here and
+    // after a restart. The steps then find every group open.
+    const panel = await page.$eval(
+      '.segmented [aria-selected="true"]',
+      (tab) => tab.dataset.panel,
+    );
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="frame"]');
+    await page.click('[data-panel="inspector"]');
+    expect(
+      (await page.$(
+        '#panel-inspector details[data-group="make"]:not([open])',
+      )) !== null,
+      "The group Create of the inspector isn't closed at first.",
+    );
+    await page.click('#panel-inspector details[data-group="make"] > summary');
+    await page.waitForFunction(
+      () =>
+        JSON.parse(
+          localStorage.getItem("promptline.inspector.open") ?? "[]",
+        ).join() === "make",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "promptline.inspector.open",
+        JSON.stringify(["bend", "make", "link", "laser"]),
+      ),
+    );
+    await page.keyboard.press("Escape");
+    await page.click(`[data-panel="${panel}"]`);
     await steps(page, app);
   } finally {
     await page.evaluate(
@@ -1439,11 +1471,16 @@ async function steps(page, app) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="frame"]');
   await page.click('[data-panel="inspector"]');
-  // The button beside the field lists the parameters, and a click puts one in as
-  // the formula; Enter takes it.
+  // Typing a formula lists the parameters whose names fit, the first marked, and
+  // Enter puts it in; the next Enter takes the formula.
   await page.click('input[name="width"]');
-  await page.click('#panel-inspector button.variables[data-variables="width"]');
-  await page.click('.variables-menu [data-insert="Breite"]');
+  await page.fill('input[name="width"]', "");
+  await page.keyboard.type("=br");
+  await page.waitForSelector(
+    '.variables-menu [data-insert="Breite"][aria-selected="true"]',
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Enter");
   await page.waitForFunction(
     () =>
       document.activeElement?.getAttribute("name") === "width" &&
