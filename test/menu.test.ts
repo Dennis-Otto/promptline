@@ -23,6 +23,8 @@ describe("the context menu", () => {
       "Paste",
       "Duplicate",
       "Delete",
+      "Copy Style",
+      "Paste Style",
       "—",
       "Bring to Front",
       "Bring Forward",
