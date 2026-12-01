@@ -14,6 +14,7 @@ import {
   Layers,
   Link,
   Magnet,
+  Menu,
   MessageSquare,
   MousePointer2,
   PanelRight,
@@ -123,7 +124,7 @@ import {
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { alertHtml } from "./alert.ts";
-import { arcFor, type BendDirection, bendOf } from "./bend.ts";
+import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
@@ -194,14 +195,17 @@ import {
   fontMenuHtml,
   fontPreviewSvg,
   formatMm,
-  insertVariable,
+  GROUPS,
   inspect,
   inspectorHtml,
+  matchingVariables,
   parseMm,
   pointHtml,
   type RepeatFields,
   readRepeat,
   steppedNumber,
+  typedName,
+  type Variable,
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
@@ -223,6 +227,7 @@ import {
   pickMark,
 } from "./marks.ts";
 import {
+  addMenu,
   commandForKey,
   contextMenu,
   layerMenu,
@@ -361,6 +366,7 @@ createIcons({
     ArrowUp,
     Circle,
     FolderOpen,
+    Menu,
     Grid3x3,
     SquareDashed,
     Settings: SettingsIcon,
@@ -423,6 +429,34 @@ let bending = false;
 // The object under the pointer that a click would take while a side, a curve or another
 // object is chosen, which the canvas outlines.
 let pickHover: string | null = null;
+
+/**
+ * Shows above the canvas what a click takes now, with the button that gives it up, as
+ * Escape does; null hides it.
+ */
+function showPickHint(hint: string | null) {
+  let bar = document.querySelector<HTMLElement>("#pick-hint");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "pick-hint";
+    bar.setAttribute("role", "status");
+    const words = document.createElement("span");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "pick-cancel";
+    cancel.addEventListener("click", () => {
+      // As the key would come, from within the page, which the handlers of keys expect.
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    bar.append(words, cancel);
+    canvas.parentElement?.append(bar);
+  }
+  bar.hidden = hint === null;
+  (bar.firstElementChild as HTMLElement).textContent = hint ?? "";
+  (bar.lastElementChild as HTMLElement).textContent = text("pick.cancel");
+}
 let view: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
@@ -866,7 +900,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
   }
   inspector.innerHTML =
     selectedPointHtml(shown) +
-    inspectorHtml(inspection, locale, selectedStop, keepRatio);
+    inspectorHtml(inspection, locale, selectedStop, keepRatio, openGroups());
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -978,11 +1012,32 @@ function chooseTool(tool: Tool) {
 function showPanel(panel: Panel) {
   for (const tab of document.querySelectorAll<HTMLElement>("[data-panel]")) {
     tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
+    if (panel === "inspector") {
+      tab.classList.remove("waiting");
+    }
   }
   for (const section of document.querySelectorAll<HTMLElement>(".panel")) {
     section.hidden = section.id !== `panel-${panel}`;
   }
   void showHistory();
+}
+
+/**
+ * After a selection on the canvas: the inspector where the layers or the history show,
+ * so that what was selected can be changed at once; while the chat is open, it stays
+ * and the tab of the inspector is marked.
+ */
+function revealInspector() {
+  const shown = document.querySelector<HTMLElement>(
+    '[data-panel][aria-selected="true"]',
+  )?.dataset.panel;
+  if (shown === "layers" || shown === "history") {
+    showPanel("inspector");
+  } else if (shown === "chat") {
+    document
+      .querySelector('[data-panel="inspector"]')
+      ?.classList.add("waiting");
+  }
 }
 
 document.querySelector("#tools")?.addEventListener("click", (event) => {
@@ -1022,6 +1077,12 @@ function zoomToSelection() {
   repaint(fitBox(box, canvas.width, canvas.height, insets()));
 }
 
+// The "+" of the tools: the shapes that are made, a QR code and a picture, as a menu.
+document.querySelector("#tools")?.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-command="add"]')) {
+    void window.app.contextMenu(addMenu(locale));
+  }
+});
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
@@ -1053,6 +1114,48 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     }
   }
 });
+// Enter in a field of the inspector takes its value and leaves it, as Tab would, so
+// that the next Ctrl+Z undoes in the document.
+inspector.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (
+    event.key === "Enter" &&
+    input instanceof HTMLInputElement &&
+    input.type !== "checkbox" &&
+    !input.closest(".parameters")
+  ) {
+    // Leaving the field takes its value, once.
+    input.blur();
+  }
+});
+
+// While the parameters are offered under a field, the arrow keys go through them, Enter
+// and Tab take the one marked and Escape closes them, before anything else takes the keys.
+addEventListener(
+  "keydown",
+  (event) => {
+    if (!(completing && event.target === completing.field)) {
+      return;
+    }
+    const { items, active } = completing;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      completing.active =
+        (active + (event.key === "ArrowDown" ? 1 : items.length - 1)) %
+        items.length;
+      showVariables();
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      insertCompletion(active);
+    } else if (event.key === "Escape") {
+      closeVariables();
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  },
+  true,
+);
+
 // In a field of a number, the arrow keys up and down step it, as one change.
 addEventListener(
   "keydown",
@@ -1154,7 +1257,10 @@ addEventListener("keydown", (event) => {
     setCropping(null);
     return;
   }
-  if (event.key === "Escape" && (gesture || selection.length > 0)) {
+  // While a side, a curve or an object is chosen, Escape gives that up alone.
+  const picking =
+    followPicking || centrePicking || alongPicking || arcFromPicking;
+  if (event.key === "Escape" && !picking && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
       gesture = null;
@@ -1469,6 +1575,9 @@ canvas.addEventListener("pointerdown", (event) => {
       measure,
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
+    if (selection.length > 0) {
+      revealInspector();
+    }
     repaint();
     // On the empty canvas, a drag draws the selection rectangle.
     if (!hit) {
@@ -1646,6 +1755,7 @@ canvas.addEventListener("pointermove", (event) => {
       (gesture.to[1] - gesture.from[1]) * view.scale,
     ];
     if (Math.hypot(dx, dy) >= 3 * window.devicePixelRatio) {
+      revealInspector();
       selection = marqueeSelection(
         current,
         marqueeRect(gesture.from, gesture.to),
@@ -1708,7 +1818,10 @@ canvas.addEventListener("pointermove", (event) => {
       square: event.shiftKey,
       centred: event.altKey,
     });
-  gesture.edit = kind && box ? shapeEdit(current, kind, box) : null;
+  gesture.edit =
+    kind && box
+      ? shapeEdit(current, kind, box, freeName(current, text(`kind.${kind}`)))
+      : null;
   showSizeTag(event, box ? sizeText(box, locale) : null);
   draw(
     gesture.edit
@@ -2306,10 +2419,25 @@ inspector.addEventListener("change", (event) => {
   // The angle of a bent text, from its slider, as one step when it is let go.
   if (input.name === "bend-angle") {
     bending = false;
-    const made = bendTo(Number(input.value));
+    const made = bendTo(snapBend(Number(input.value)));
     if (made) {
       void commit(made);
     }
+    return;
+  }
+  // The angle typed beside the slider, at most a whole circle either way.
+  if (input.name === "bend-degrees") {
+    const typed = parseMm(input.value);
+    const made =
+      typed === null
+        ? null
+        : bendTo(Math.max(-MAX_BEND, Math.min(MAX_BEND, typed)));
+    if (!made) {
+      input.setAttribute("aria-invalid", "true");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(made);
     return;
   }
   // The radius of a bent text, in the direction it bends.
@@ -2615,6 +2743,12 @@ async function run(command: MenuCommand) {
     case "qr-code":
       openQrSheet();
       return;
+    case "import":
+      void window.app.project("import");
+      return;
+    case "shortcuts":
+      openShortcuts();
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -2762,6 +2896,7 @@ canvas.addEventListener(
     }
     followPicking = null;
     pickHover = null;
+    showPickHint(null);
     followHover = null;
     void commit({
       label: "Keep an object on a side",
@@ -2780,12 +2915,14 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && followPicking) {
     followPicking = null;
     pickHover = null;
+    showPickHint(null);
     followHover = null;
     repaint();
   }
   if (event.key === "Escape" && centrePicking) {
     centrePicking = null;
     pickHover = null;
+    showPickHint(null);
     repaint();
   }
 });
@@ -2852,6 +2989,7 @@ canvas.addEventListener(
     }
     arcFromPicking = null;
     pickHover = null;
+    showPickHint(null);
     void commit(made);
   },
   true,
@@ -2860,6 +2998,7 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && arcFromPicking) {
     arcFromPicking = null;
     pickHover = null;
+    showPickHint(null);
     repaint();
   }
 });
@@ -2891,6 +3030,7 @@ canvas.addEventListener(
     }
     alongPicking = null;
     pickHover = null;
+    showPickHint(null);
     void commit(made);
   },
   true,
@@ -2899,6 +3039,7 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && alongPicking) {
     alongPicking = null;
     pickHover = null;
+    showPickHint(null);
     repaint();
   }
 });
@@ -2925,6 +3066,7 @@ canvas.addEventListener(
     }
     centrePicking = null;
     pickHover = null;
+    showPickHint(null);
     void commit({
       label: "Keep an object on the centre of another",
       operations: [
@@ -3024,102 +3166,161 @@ async function chooseColor(field: "fill" | "stroke" | "stop", color: string) {
     }
   }
 }
-// The parameters beside a field that takes a formula: a click on the button lists
-// them under it, a click on one puts its name in where the cursor is, and the field
-// keeps its focus, so that Enter or leaving it takes the formula, as typing does.
-let variablesMenu: HTMLElement | null = null;
-function closeVariables() {
-  variablesMenu?.remove();
-  variablesMenu = null;
-  for (const button of inspector.querySelectorAll("button.variables")) {
-    button.setAttribute("aria-expanded", "false");
+// The groups of the inspector that are open, as they were left, also after a restart:
+// a convenience of this computer, which works without it, all of them closed.
+const GROUPS_KEY = "promptline.inspector.open";
+function openGroups(): ReadonlySet<string> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "[]");
+    return new Set(
+      Array.isArray(kept)
+        ? kept.filter((each) => (GROUPS as readonly unknown[]).includes(each))
+        : [],
+    );
+  } catch {
+    return new Set();
   }
 }
-function openVariables(button: HTMLElement) {
-  const field = button.parentElement?.querySelector<HTMLInputElement>("input");
-  if (!(field && current)) {
-    return;
-  }
-  closeVariables();
-  const own =
-    field.name === "parameter-expression"
-      ? (button.closest<HTMLElement>("[data-parameter]")?.dataset.parameter ??
-        null)
-      : null;
-  const menu = document.createElement("div");
-  menu.className = "variables-menu glass";
-  menu.setAttribute("role", "menu");
-  menu.innerHTML = variablesMenuHtml(variablesOf(current, locale, own), locale);
-  const box = field.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`;
-  menu.style.top = `${box.bottom + 4}px`;
-  // A press on the list keeps the cursor in the field.
-  menu.addEventListener("mousedown", (event) => event.preventDefault());
-  menu.addEventListener("click", (event) => {
-    const item = (event.target as Element).closest<HTMLElement>(
-      "[data-insert]",
-    );
-    if (!item) {
+// A disclosure that opens or closes keeps that; its toggle doesn't bubble.
+inspector.addEventListener(
+  "toggle",
+  (event) => {
+    const group = event.target;
+    if (!(group instanceof HTMLDetailsElement && group.dataset.group)) {
       return;
     }
-    const { value, caret } = insertVariable(
-      field.value,
-      field.selectionStart ?? field.value.length,
-      field.selectionEnd ?? field.value.length,
-      item.dataset.insert as string,
-      !field.name.startsWith("parameter-"),
-    );
-    field.value = value;
-    field.focus();
-    field.setSelectionRange(caret, caret);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    // Set by the page, the value takes Enter or leaving the field to commit.
-    const commitOnce = () => {
-      field.removeEventListener("blur", commitOnce);
-      field.removeEventListener("keydown", onEnter);
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    const onEnter = (key: KeyboardEvent) => {
-      if (key.key === "Enter") {
-        commitOnce();
-      }
-    };
-    field.addEventListener("blur", commitOnce);
-    field.addEventListener("keydown", onEnter);
-    closeVariables();
-  });
-  document.body.append(menu);
-  variablesMenu = menu;
-  button.setAttribute("aria-expanded", "true");
-}
-inspector.addEventListener("mousedown", (event) => {
-  // The button keeps the cursor where it is in its field.
-  if ((event.target as Element).closest("button.variables")) {
-    event.preventDefault();
-  }
-});
-document.addEventListener("mousedown", (event) => {
-  const target = event.target as Element;
-  if (
-    variablesMenu &&
-    !variablesMenu.contains(target) &&
-    !target.closest("button.variables")
-  ) {
-    closeVariables();
-  }
-});
-// Escape closes the list alone, before the canvas takes it to clear the selection.
-document.addEventListener(
-  "keydown",
-  (event) => {
-    if (event.key === "Escape" && variablesMenu) {
-      event.stopImmediatePropagation();
-      event.preventDefault();
-      closeVariables();
+    const open = new Set(openGroups());
+    if (group.open) {
+      open.add(group.dataset.group);
+    } else {
+      open.delete(group.dataset.group);
+    }
+    try {
+      localStorage.setItem(GROUPS_KEY, JSON.stringify([...open]));
+    } catch {
+      // Without the storage, the group stays as it is until the next selection.
     }
   },
   true,
 );
+
+// The parameters under a field that takes a formula, as "=" begins one or a name in it
+// is typed: those whose names fit, the first marked, which a click, Enter or Tab puts
+// in place of what is typed of it. The field keeps its focus, so that Enter or leaving
+// it takes the formula, as typing does.
+let variablesMenu: HTMLElement | null = null;
+let completing: {
+  field: HTMLInputElement;
+  start: number;
+  items: Variable[];
+  active: number;
+} | null = null;
+function closeVariables() {
+  variablesMenu?.remove();
+  variablesMenu = null;
+  completing = null;
+}
+function showVariables() {
+  if (!completing) {
+    return;
+  }
+  if (!variablesMenu) {
+    const menu = document.createElement("div");
+    menu.className = "variables-menu glass";
+    menu.setAttribute("role", "listbox");
+    // A press on the list keeps the cursor in the field.
+    menu.addEventListener("mousedown", (event) => event.preventDefault());
+    menu.addEventListener("click", (event) => {
+      const item = (event.target as Element).closest<HTMLElement>(
+        "[data-insert]",
+      );
+      if (item && completing) {
+        insertCompletion(
+          completing.items.findIndex(
+            (each) => each.name === item.dataset.insert,
+          ),
+        );
+      }
+    });
+    document.body.append(menu);
+    variablesMenu = menu;
+  }
+  variablesMenu.innerHTML = variablesMenuHtml(
+    completing.items,
+    locale,
+    completing.active,
+  );
+  const box = completing.field.getBoundingClientRect();
+  variablesMenu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`;
+  variablesMenu.style.top = `${box.bottom + 4}px`;
+}
+/** Offers the parameters whose names fit what is typed before the cursor of a field. */
+function offerVariables(field: HTMLInputElement) {
+  const caret = field.selectionStart ?? field.value.length;
+  const typed = typedName(
+    field.value,
+    caret,
+    field.dataset.formula === "field",
+  );
+  const own =
+    field.name === "parameter-expression"
+      ? (field.closest<HTMLElement>("[data-parameter]")?.dataset.parameter ??
+        null)
+      : null;
+  const items =
+    typed && current
+      ? matchingVariables(variablesOf(current, locale, own), typed.typed)
+      : [];
+  if (!typed || items.length === 0) {
+    closeVariables();
+    return;
+  }
+  const before = completing?.field === field ? completing.active : 0;
+  completing = {
+    field,
+    start: typed.start,
+    items,
+    active: Math.min(before, items.length - 1),
+  };
+  showVariables();
+}
+/** Puts the parameter of the list in place of what is typed of its name. */
+function insertCompletion(index: number) {
+  const chosen = completing?.items[index];
+  if (!(completing && chosen)) {
+    return;
+  }
+  const { field, start } = completing;
+  const caret = field.selectionStart ?? field.value.length;
+  field.value = `${field.value.slice(0, start)}${chosen.name}${field.value.slice(caret)}`;
+  field.setSelectionRange(
+    start + chosen.name.length,
+    start + chosen.name.length,
+  );
+  closeVariables();
+  // Set by the page, the value takes leaving the field to commit, once: where the
+  // field sends its own change, that one.
+  const own = () => {
+    field.removeEventListener("blur", commitOnce);
+  };
+  const commitOnce = () => {
+    field.removeEventListener("change", own);
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  field.addEventListener("change", own, { once: true });
+  field.addEventListener("blur", commitOnce, { once: true });
+}
+inspector.addEventListener("input", (event) => {
+  const field = event.target;
+  if (field instanceof HTMLInputElement && field.dataset.formula) {
+    offerVariables(field);
+  }
+});
+inspector.addEventListener("focusout", (event) => {
+  if (completing && event.target === completing.field) {
+    closeVariables();
+  }
+});
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
   // The chain in the width: a typed width or height keeps the proportions, or not.
@@ -3127,15 +3328,6 @@ inspector.addEventListener("click", (event) => {
     event.preventDefault();
     keepRatio = !keepRatio;
     repaint();
-    return;
-  }
-  const opener = target.closest<HTMLElement>("button.variables");
-  if (opener) {
-    if (opener.getAttribute("aria-expanded") === "true") {
-      closeVariables();
-    } else {
-      openVariables(opener);
-    }
     return;
   }
   // A button below the fields, such as a size of the artboard.
@@ -3188,13 +3380,17 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
-    } else if (what === "nest" || what === "nest:turn") {
+    } else if (what === "nest") {
+      // Parts turned a quarter where that leaves less over, as the box beside it says.
+      const turn =
+        inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
+          ?.checked === true;
       const made = nestEdit(
         current,
         stillThere(current, selection),
         (object) => boundsOf(object, measure),
         NEST_GAP,
-        what === "nest:turn",
+        turn,
       );
       if (made && made.left > 0) {
         act.title = text("inspector.nestLeft", { count: made.left });
@@ -3226,6 +3422,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on a side of a path takes it; Escape gives it up.
       followPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("follow.pickHint"));
     } else if (what === "follow:spread") {
       const id = stillThere(current, selection)[0] as string;
       const made = spreadEdit(current, id, Number(spreadCount.trim()));
@@ -3240,6 +3437,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on another object takes it; Escape gives it up.
       centrePicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("centre.pickHint"));
     } else if (what === "centre:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -3264,6 +3462,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on a circle, an ellipse or a path takes its radius.
       arcFromPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("arcFrom.pickHint"));
     } else if (what === "arcFrom:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -3276,6 +3475,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on a path, a rectangle or a circle takes it; Escape gives it up.
       alongPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("along.pickHint"));
     } else if (what === "along:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit(unbent(current, id));
@@ -3286,54 +3486,17 @@ inspector.addEventListener("click", (event) => {
       if (along) {
         void commit(alongTo(id, { ...along, flip: !along.flip }));
       }
-    } else if (what.startsWith("bend:")) {
-      // Straight, up or down; a text bent anew spans a half circle, one bent turns over.
-      // A text along a curve goes back to a line of its own first.
+    } else if (what === "arcFrom:flip") {
+      // The radius taken, along the bottom of the circle or its top again.
       const id = stillThere(current, selection)[0] as string;
-      const released = unbent(current, id);
-      const base = released
-        ? applyAll(current, released.operations).document
-        : current;
-      const object = base.objects[id];
-      const width = object ? widthOf(object) : null;
-      if (!(object?.kind === "text" && width)) {
-        return;
-      }
-      const how = what.slice("bend:".length);
-      if (object.arcFrom && how !== "none") {
+      const object = current.objects[id];
+      if (object?.kind === "text" && object.arcFrom) {
         void commit(
-          radiusFrom(base, id, { ...object.arcFrom, down: how === "down" }),
+          radiusFrom(current, id, {
+            ...object.arcFrom,
+            down: !object.arcFrom.down,
+          }),
         );
-        return;
-      }
-      const arc =
-        how === "none"
-          ? 0
-          : how === "half"
-            ? arcFor(bendOf(object.arc, width).direction, 180, width)
-            : (object.arc ?? 0) === 0
-              ? arcFor(how as BendDirection, 180, width)
-              : how === "up"
-                ? Math.abs(object.arc ?? 0)
-                : -Math.abs(object.arc ?? 0);
-      const edit = textEdit(base, id, { arc }, outline, {
-        size: text("refused.size"),
-        empty: text("refused.text"),
-        layout: text("refused.lineHeight"),
-      });
-      // Straight lets go of the radius that the text took.
-      const free: Operation[] = object.arcFrom
-        ? [{ type: "update-object", id, patch: { arcFrom: undefined } }]
-        : [];
-      if (edit && typeof edit !== "string") {
-        void commit({
-          label: edit.label,
-          operations: [
-            ...(released ? released.operations : []),
-            ...edit.operations,
-            ...free,
-          ],
-        });
       }
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
@@ -3553,6 +3716,13 @@ inspector.addEventListener("click", (event) => {
       field,
       field === "stop" ? (pick.dataset.color ?? "") : (input?.value ?? ""),
       locale,
+      field === "fill"
+        ? ((
+            inspector.querySelector<HTMLElement>(
+              '.gradient-kind [aria-pressed="true"]',
+            )?.dataset.act ?? "gradient:none"
+          ).slice("gradient:".length) as "none" | "linear" | "radial")
+        : null,
     ),
   );
   const picker = inspector.querySelector<HTMLElement>(".color-picker");
@@ -3742,7 +3912,8 @@ function repaintPen() {
     pen.draft && pen.hover && !pen.dragging
       ? addAnchor(pen.draft, pen.hover)
       : pen.draft;
-  const edit = shown && pathEdit(current, shown);
+  const edit =
+    shown && pathEdit(current, shown, freeName(current, text("kind.path")));
   draw(edit ? applyAll(current, edit.operations).document : current);
 }
 function penDown(event: PointerEvent) {
@@ -3781,7 +3952,7 @@ async function endPath() {
   if (!(draft && current)) {
     return;
   }
-  const edit = pathEdit(current, draft);
+  const edit = pathEdit(current, draft, freeName(current, text("kind.path")));
   if (edit) {
     await commit(edit);
     const added = edit.operations[0];
@@ -5117,8 +5288,8 @@ function widthOf(object: DrawObject): number | null {
 }
 
 /**
- * The step that bends the selected text to span an angle, in the direction it bends;
- * null where none is selected, or its font isn't read yet.
+ * The step that bends the selected text by an angle from the middle of its slider, up
+ * above 0 and down below; null where none is selected, or its font isn't read yet.
  */
 function bendTo(degrees: number) {
   const id = current ? stillThere(current, selection)[0] : undefined;
@@ -5130,7 +5301,7 @@ function bendTo(degrees: number) {
   const edit = textEdit(
     current,
     id,
-    { arc: arcFor(bendOf(object.arc, width).direction, degrees, width) },
+    { arc: arcForSigned(degrees, width) },
     outline,
     {
       size: text("refused.size"),
@@ -5149,11 +5320,15 @@ inspector.addEventListener("input", (event) => {
     return;
   }
   bending = true;
-  const output = input.parentElement?.querySelector("output");
-  if (output) {
-    output.textContent = `${input.value}°`;
+  // The angle beside it follows, straight near the middle as letting go makes it.
+  const snapped = snapBend(Number(input.value));
+  const typed = input.parentElement?.querySelector<HTMLInputElement>(
+    'input[name="bend-degrees"]',
+  );
+  if (typed) {
+    typed.value = String(snapped);
   }
-  const made = bendTo(Number(input.value));
+  const made = bendTo(snapped);
   if (made) {
     draw(applyAll(current, made.operations).document);
   }

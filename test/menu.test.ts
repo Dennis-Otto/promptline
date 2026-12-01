@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  addMenu,
   commandForKey,
   contextMenu,
   MENU_COMMANDS,
@@ -162,5 +163,22 @@ describe("the shortcuts of the commands", () => {
     assert.equal(commandForKey(press("d", { altKey: true }), "win32"), null);
     assert.equal(commandForKey(press("d", { inField: true }), "win32"), null);
     assert.equal(commandForKey(press("d", { ctrlKey: false }), "win32"), null);
+  });
+});
+
+describe("the menu of the + of the tools", () => {
+  it("adds the shapes that are made, a QR code and a picture", () => {
+    assert.deepEqual(labels(addMenu("de")), [
+      "Vieleck",
+      "Stern",
+      "Biegescharnier",
+      "Box mit Fingerzinken …",
+      "QR-Code …",
+      "—",
+      "Bild importieren …",
+    ]);
+    for (const item of addMenu()) {
+      assert.ok("separator" in item || MENU_COMMANDS.includes(item.id));
+    }
   });
 });

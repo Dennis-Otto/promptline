@@ -186,6 +186,27 @@ describe("the project of the window", () => {
     assert.equal(opened.title, "Untitled — Edited");
   });
 
+  it("puts the welcome document in another language while it is untouched", () => {
+    const { history, opened, shown } = project({});
+    opened.translate(welcomeDocument(), welcomeDocument("de"));
+    assert.deepEqual(history.document, welcomeDocument("de"));
+    assert.equal(opened.dirty, false);
+    assert.equal(shown.length, 1);
+    // Not a document other than the one it began with, nor one with changes.
+    opened.translate(welcomeDocument(), createDocument());
+    assert.deepEqual(history.document, welcomeDocument("de"));
+    history.commit(hide);
+    opened.translate(welcomeDocument("de"), welcomeDocument());
+    assert.equal(history.canUndo, true);
+  });
+
+  it("keeps a saved welcome document as its file has it", async () => {
+    const saved = project({ save: path.join(folder, "Welcome") });
+    assert.equal(await saved.opened.run("save"), true);
+    saved.opened.translate(welcomeDocument(), welcomeDocument("de"));
+    assert.deepEqual(saved.history.document, welcomeDocument());
+  });
+
   it("packs its document for the copy after a crash, and takes such a copy back with its changes", () => {
     const { history, opened, shown } = project({});
     history.commit(hide);

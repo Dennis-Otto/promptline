@@ -9,6 +9,7 @@ import type { HistoryList } from "../shared/document/history.ts";
 import { type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { stepLabel } from "./step-labels.ts";
 
 /** The rows of the list, each going to its position: how many steps are done after it. */
 export function historyHtml(list: HistoryList, locale: Locale = "en"): string {
@@ -33,7 +34,7 @@ export function historyHtml(list: HistoryList, locale: Locale = "en"): string {
   ) =>
     row(
       position,
-      entry.label,
+      stepLabel(entry.label, locale),
       iconSvg(entry.agent === null ? User : Sparkles),
       entry.agent ?? text("history.you"),
       undone,

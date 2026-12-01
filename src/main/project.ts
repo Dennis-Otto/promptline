@@ -536,6 +536,20 @@ export class Project {
     this.#changed(document);
   }
 
+  /**
+   * Puts another document in place of one that is still as it began, unsaved, without
+   * a file and without steps, such as the welcome document in another language.
+   */
+  translate(from: Document, to: Document): void {
+    if (
+      this.#file === null &&
+      !this.dirty &&
+      JSON.stringify(this.#history.document) === JSON.stringify(from)
+    ) {
+      this.#replace(to, null, this.#chat.get());
+    }
+  }
+
   /** Starts an empty document, once the changes of this one are safe. */
   async create(): Promise<boolean> {
     if (!(await this.mayLeave())) {

@@ -33,6 +33,8 @@ export const MENU_COMMANDS = [
   "join",
   "finger-box",
   "qr-code",
+  "import",
+  "shortcuts",
   "polygon",
   "star",
   "hinge",
@@ -323,4 +325,18 @@ export function commandForKey(
     default:
       return null;
   }
+}
+
+/** The menu of the "+" of the tools: the shapes that are made, a QR code, and a picture. */
+export function addMenu(locale: Locale = "en"): MenuItem[] {
+  const text = textOf(locale);
+  return [
+    { id: "polygon", label: text("menu.polygon") },
+    { id: "star", label: text("menu.star") },
+    { id: "hinge", label: text("menu.hinge") },
+    { id: "finger-box", label: text("menu.fingerBox") },
+    { id: "qr-code", label: text("menu.qrCode") },
+    SEPARATOR,
+    { id: "import", label: text("menu.importPicture") },
+  ];
 }

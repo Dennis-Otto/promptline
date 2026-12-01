@@ -50,6 +50,17 @@ export const SHORTCUTS: readonly {
     ],
   },
   {
+    title: "shortcuts.fields",
+    items: [
+      { press: "UpDown", what: "shortcuts.step" },
+      { press: "Shift+UpDown", what: "shortcuts.stepFar" },
+      { press: "Alt+UpDown", what: "shortcuts.stepFine" },
+      { press: "=", what: "shortcuts.formula" },
+      { press: "Enter", what: "shortcuts.enter" },
+      { press: "Escape", what: "shortcuts.cancelPick" },
+    ],
+  },
+  {
     title: "tools.tools",
     items: [
       { press: "V", what: "tools.select" },
@@ -90,6 +101,7 @@ export function keysOf(
   const text = textOf(locale);
   const words: Record<string, string> = {
     Arrows: "← ↑ → ↓",
+    UpDown: "↑ ↓",
     Wheel: text("shortcuts.wheel"),
     Middle: text("shortcuts.middle"),
   };

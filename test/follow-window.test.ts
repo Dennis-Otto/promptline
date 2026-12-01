@@ -91,7 +91,7 @@ describe("following a side from the window", () => {
     assert.deepEqual(free.follow, { label: null });
     assert.match(
       inspectorHtml(free, "de"),
-      /<div class="follow-row"><button type="button" data-act="follow:pick" title="Dann auf eine Seite[^"]*">An eine Seite heften<\/button><button type="button" data-act="centre:pick" title="Dann auf das Objekt klicken[^"]*">Auf ein Objekt zentrieren<\/button><\/div>/,
+      /<div class="link-row"><button type="button" class="bend-option" data-act="follow:pick" title="Dann auf eine Seite[^"]*"><svg[\s\S]*?<\/svg><span>An eine Seite heften<\/span><\/button><button type="button" class="bend-option" data-act="centre:pick" title="Dann auf das Objekt klicken[^"]*"><svg[\s\S]*?<\/svg><span>Auf ein Objekt zentrieren<\/span><\/button><\/div>/,
     );
     const held = inspect(
       plate({ id: "panel", side: 1, at: 0.5 }),
@@ -107,7 +107,7 @@ describe("following a side from the window", () => {
     });
     assert.match(
       inspectorHtml(held, "de"),
-      /<div class="follow-fields"><label class="field field-mm"><span class="label">Entlang<\/span><input name="follow-at" value="50"[^>]*><span class="unit">%<\/span><\/label><label class="field field-mm"><span class="label">Quer<\/span><input name="follow-offset" value="0"[^>]*><span class="unit">mm<\/span><\/label><label class="field field-mm"><span class="label">Drehung<\/span><input name="follow-turn" value="" placeholder="eigene" title="Der Winkel zur Seite[^"]*"[^>]*><span class="unit">°<\/span><\/label><\/div>/,
+      /<div class="follow-fields"><label class="field field-mm"><span class="label"[^>]*>Position<\/span><input name="follow-at" value="50"[^>]*><span class="unit">%<\/span><\/label><label class="field field-mm"><span class="label"[^>]*>Abstand<\/span><input name="follow-offset" value="0"[^>]*><span class="unit">mm<\/span><\/label><label class="field field-mm"><span class="label"[^>]*>Drehung<\/span><input name="follow-turn" value="" placeholder="eigene" title="Der Winkel zur Seite[^"]*"[^>]*><span class="unit">°<\/span><\/label><\/div>/,
     );
     assert.match(
       inspectorHtml(held, "de"),
@@ -131,7 +131,7 @@ describe("following a side from the window", () => {
     // Several objects, or none, show neither.
     assert.equal(inspect(plate(), ["hole", "panel"], bounds).follow, undefined);
     assert.equal(
-      inspectorHtml(inspect(plate(), [], bounds)).includes("follow-row"),
+      inspectorHtml(inspect(plate(), [], bounds)).includes("link-row"),
       false,
     );
   });

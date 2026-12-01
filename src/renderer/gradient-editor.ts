@@ -165,8 +165,12 @@ export function gradientEditorHtml(
   selected: number | null,
   locale: Locale = "en",
 ): string {
+  // Without a gradient, the picker of the fill begins one.
+  if (!gradient) {
+    return "";
+  }
   const text = textOf(locale);
-  const kind = gradient?.kind ?? "none";
+  const kind = gradient.kind;
   const kinds = (["none", "linear", "radial"] as const)
     .map(
       (each) =>
@@ -176,9 +180,6 @@ export function gradientEditorHtml(
   const head =
     `<div class="gradient"><span class="title">${escapeHtml(text("gradient.title"))}</span>` +
     `<div class="gradient-kind" role="group" aria-label="${escapeHtml(text("gradient.title"))}">${kinds}</div>`;
-  if (!gradient) {
-    return `${head}</div>`;
-  }
   const stops = sortedStops(gradient);
   const colors = barColors(gradient);
   const markers = stops

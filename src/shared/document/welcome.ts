@@ -12,7 +12,28 @@ import { createDocument, DEFAULT_STYLE, type Document } from "./model.ts";
 const STAR =
   "M 50 0 L 61.8 35.4 L 100 35.4 L 69.1 57.3 L 80.9 92.7 L 50 70.8 L 19.1 92.7 L 30.9 57.3 L 0 35.4 L 38.2 35.4 Z";
 
-export function welcomeDocument(): Document {
+/** The names of the welcome document, in each language of the window. */
+const WELCOME_NAMES = {
+  en: {
+    cut: "Cut",
+    engrave: "Engrave",
+    title: "Title",
+    frame: "Frame",
+    star: "Star",
+    circle: "Circle",
+  },
+  de: {
+    cut: "Schnitt",
+    engrave: "Gravur",
+    title: "Titel",
+    frame: "Rahmen",
+    star: "Stern",
+    circle: "Kreis",
+  },
+} as const;
+
+export function welcomeDocument(locale: "en" | "de" = "en"): Document {
+  const names = WELCOME_NAMES[locale];
   const history = new History(createDocument({ width: 300, height: 200 }));
   history.commit({
     label: "Welcome",
@@ -21,13 +42,13 @@ export function welcomeDocument(): Document {
       {
         type: "update-layer",
         id: "layer-1",
-        patch: { name: "Cut", process: "cut" },
+        patch: { name: names.cut, process: "cut" },
       },
       {
         type: "add-layer",
         layer: {
           id: "engrave",
-          name: "Engrave",
+          name: names.engrave,
           visible: true,
           locked: false,
           process: "engrave-vector",
@@ -42,7 +63,7 @@ export function welcomeDocument(): Document {
         object: {
           id: "frame",
           kind: "rect",
-          name: "Frame",
+          name: names.frame,
           transform: [1, 0, 0, 1, 20, 20],
           style: { ...DEFAULT_STYLE, stroke: "#d6336c" },
           process: null,
@@ -58,7 +79,7 @@ export function welcomeDocument(): Document {
         object: {
           id: "star",
           kind: "path",
-          name: "Star",
+          name: names.star,
           transform: [1, 0, 0, 1, 40, 50],
           style: { fill: "#1c7ed6", stroke: null, strokeWidth: 0 },
           process: null,
@@ -72,7 +93,7 @@ export function welcomeDocument(): Document {
         object: {
           id: "circle",
           kind: "ellipse",
-          name: "Circle",
+          name: names.circle,
           transform: [1, 0, 0, 1, 210, 100],
           style: { fill: "#f59f00", stroke: "#000000", strokeWidth: 0.5 },
           process: null,
@@ -87,7 +108,7 @@ export function welcomeDocument(): Document {
         object: {
           id: "title",
           kind: "text",
-          name: "Title",
+          name: names.title,
           transform: [1, 0, 0, 1, 30, 26],
           style: { fill: "#212529", stroke: null, strokeWidth: 0 },
           process: null,

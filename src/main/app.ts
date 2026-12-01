@@ -231,6 +231,31 @@ export function fileMenu(
 }
 
 /**
+ * The menu of the button of the title bar on Windows and Linux, whose windows have no
+ * menu bar: the menu File, the settings, the sheet of the shortcuts, and quitting.
+ */
+export function appMenu(
+  run: (command: ProjectCommand) => void,
+  openSettings: () => void,
+  showShortcuts: () => void,
+  text: Text = textOf("en"),
+  recent?: RecentMenu,
+): Electron.MenuItemConstructorOptions[] {
+  return [
+    ...fileMenu(run, text, recent),
+    { type: "separator" },
+    {
+      label: text("file.settings"),
+      accelerator: "Ctrl+,",
+      click: openSettings,
+    },
+    { label: text("file.shortcuts"), accelerator: "F1", click: showShortcuts },
+    { type: "separator" },
+    { label: text("file.quit"), role: "quit" },
+  ];
+}
+
+/**
  * The menu bar of macOS, whose shortcuts run there; elsewhere the window has no
  * menu bar, and the page runs the shortcuts and opens the menu File from its title bar.
  */
@@ -488,6 +513,13 @@ export function startApp(
     const localeOf = (chosen: Settings): Locale =>
       resolveLocale(chosen.language, app.getLocale());
     let locale = localeOf(settings);
+    // The welcome document, untouched, in the language of the window.
+    if (
+      history.revision === 0 &&
+      JSON.stringify(history.document) === JSON.stringify(welcomeDocument())
+    ) {
+      history.reset(welcomeDocument(locale));
+    }
     const text: Text = (key, values) => textOf(locale)(key, values);
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) => {
@@ -496,6 +528,11 @@ export function startApp(
       nativeTheme.themeSource = settings.theme;
       // A new language renames the menus and the title at once.
       if (localeOf(settings) !== locale) {
+        // The welcome document, still untouched, takes the new language too.
+        project?.translate(
+          welcomeDocument(locale),
+          welcomeDocument(localeOf(settings)),
+        );
         locale = localeOf(settings);
         setMenuBar();
         changed(history.document);
@@ -777,7 +814,15 @@ export function startApp(
     );
     ipcMain.handle("file-menu", (event, x: unknown, y: unknown) => {
       const window = BrowserWindow.fromWebContents(event.sender);
-      Menu.buildFromTemplate(fileMenu(run, text, recentMenu)).popup({
+      Menu.buildFromTemplate(
+        appMenu(
+          run,
+          () => window?.webContents.send("open-settings"),
+          () => window?.webContents.send("menu-command", "shortcuts"),
+          text,
+          recentMenu,
+        ),
+      ).popup({
         ...(window ? { window } : {}),
         x: Math.round(Number(x)) || 0,
         y: Math.round(Number(y)) || 0,

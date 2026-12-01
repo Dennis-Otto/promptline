@@ -59,6 +59,38 @@ export default async function test(page, app) {
       `An option of a select in the dark is ${option.join(" on ")}.`,
     );
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
+    // The groups of the inspector start closed; one opened stays open, here and
+    // after a restart. The steps then find every group open.
+    const panel = await page.$eval(
+      '.segmented [aria-selected="true"]',
+      (tab) => tab.dataset.panel,
+    );
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="frame"]');
+    await page.click('[data-panel="inspector"]');
+    expect(
+      (await page.$(
+        '#panel-inspector details[data-group="make"]:not([open])',
+      )) !== null,
+      "The group Create of the inspector isn't closed at first.",
+    );
+    await page.click('#panel-inspector details[data-group="make"] > summary');
+    await page.waitForFunction(
+      () =>
+        JSON.parse(
+          localStorage.getItem("promptline.inspector.open") ?? "[]",
+        ).join() === "make",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "promptline.inspector.open",
+        JSON.stringify(["bend", "make", "link", "laser"]),
+      ),
+    );
+    await page.keyboard.press("Escape");
+    await page.click(`[data-panel="${panel}"]`);
     await steps(page, app);
   } finally {
     await page.evaluate(
@@ -597,6 +629,16 @@ async function steps(page, app) {
   await page.waitForSelector('[data-act="follow:pick"][aria-pressed="true"]', {
     timeout: 5_000,
   });
+  // A bar above the canvas says what a click takes, with a button that gives it up
+  // as Escape does, keeping the selection.
+  await page.waitForSelector("#pick-hint:not([hidden])", { timeout: 5_000 });
+  await page.click("#pick-hint button");
+  await page.waitForSelector("#pick-hint", { state: "hidden", timeout: 5_000 });
+  expect(
+    (await page.$('[data-act="follow:pick"][aria-pressed="true"]')) === null &&
+      (await page.$("#panel-inspector .inspect-head")) !== null,
+    "Abbrechen didn't give up choosing a side, or let go of the selection.",
+  );
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.app.undo());
@@ -937,10 +979,18 @@ async function steps(page, app) {
     "The picker of colours stayed open after the choice.",
   );
 
-  // A linear gradient starts from the red fill; a click on its bar adds a colour, a
-  // drag moves it, and the angle turns it. Undo takes the four steps back.
+  // A linear gradient starts from the red fill, in the picker of the fill; a click on
+  // its bar adds a colour, a drag moves it, and the angle turns it. Undo takes the
+  // four steps back.
   const markers = () => page.$$eval(".gradient-bar .stop", (all) => all.length);
-  await page.click('#panel-inspector [data-act="gradient:linear"]');
+  expect(
+    (await page.$("#panel-inspector .gradient")) === null,
+    "A fill without a gradient shows the editor of one.",
+  );
+  await page.click('#panel-inspector [data-pick="fill"]');
+  await page.click(
+    '#panel-inspector .color-picker .fill-kind [data-act="gradient:linear"]',
+  );
   await page.waitForSelector(".gradient-bar");
   expect((await markers()) === 2, "A new gradient doesn't have two colours.");
   const bar = await page.locator(".gradient-bar").boundingBox();
@@ -989,9 +1039,7 @@ async function steps(page, app) {
   }
   await page.waitForFunction(
     () =>
-      document
-        .querySelector('[data-act="gradient:none"]')
-        ?.getAttribute("aria-pressed") === "true" &&
+      document.querySelector("#panel-inspector .gradient") === null &&
       document.querySelector('input[name="fill"]')?.value === "#e03131",
     null,
     { timeout: 5_000 },
@@ -1233,8 +1281,9 @@ async function steps(page, app) {
     '#panel-inspector [data-act="textAlign:center"][aria-pressed="true"]',
     { timeout: 5_000 },
   );
-  // It bends up as a half circle; a real drag of the slider of its angle keeps the
-  // slider and the document until it is let go, which bends it more as one step.
+  // It bends up as a half circle, typed beside its slider; a real drag of the slider,
+  // straight in its middle, keeps the slider and the document until it is let go,
+  // which bends it more as one step.
   const textId = await page.evaluate(
     () => document.querySelector("#canvas").dataset.selected,
   );
@@ -1243,17 +1292,20 @@ async function steps(page, app) {
       async (id) => (await window.app.document()).objects[id]?.arc ?? 0,
       textId,
     );
-  await page.click('#panel-inspector [data-act="bend:up"]');
-  await page.waitForSelector('#panel-inspector input[name="bend-angle"]', {
-    timeout: 5_000,
-  });
+  await page.fill('#panel-inspector input[name="bend-degrees"]', "180");
+  await page.press('#panel-inspector input[name="bend-degrees"]', "Enter");
+  await page.waitForFunction(
+    async (id) => ((await window.app.document()).objects[id]?.arc ?? 0) > 0,
+    textId,
+    { timeout: 5_000 },
+  );
   const half = await arcOf();
   expect(half > 0, `The text bent up has the arc ${half}.`);
   const slider = await page
     .locator('#panel-inspector input[name="bend-angle"]')
     .boundingBox();
   const sliderAt = (degrees) =>
-    slider.x + 8 + ((degrees - 5) / 355) * (slider.width - 16);
+    slider.x + 8 + ((degrees + 360) / 720) * (slider.width - 16);
   await page.mouse.move(sliderAt(180), slider.y + slider.height / 2);
   await page.mouse.down();
   await page.mouse.move(sliderAt(300), slider.y + slider.height / 2, {
@@ -1429,11 +1481,16 @@ async function steps(page, app) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="frame"]');
   await page.click('[data-panel="inspector"]');
-  // The button beside the field lists the parameters, and a click puts one in as
-  // the formula; Enter takes it.
+  // Typing a formula lists the parameters whose names fit, the first marked, and
+  // Enter puts it in; the next Enter takes the formula.
   await page.click('input[name="width"]');
-  await page.click('#panel-inspector button.variables[data-variables="width"]');
-  await page.click('.variables-menu [data-insert="Breite"]');
+  await page.fill('input[name="width"]', "");
+  await page.keyboard.type("=br");
+  await page.waitForSelector(
+    '.variables-menu [data-insert="Breite"][aria-selected="true"]',
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Enter");
   await page.waitForFunction(
     () =>
       document.activeElement?.getAttribute("name") === "width" &&

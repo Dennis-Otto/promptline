@@ -22,8 +22,10 @@ describe("the list of the history", () => {
     assert.equal(html.split('class="step undone"').length - 1, 2);
     assert.match(
       html,
-      /<li class="step" aria-current="step"><button type="button" data-step="2" title="Zurück oder vor zu „Add &lt;two&gt;“">.*<span class="who">Claude Code<\/span>/,
+      /<li class="step" aria-current="step"><button type="button" data-step="2" title="Zurück oder vor zu „&lt;two&gt; hinzufügen“">.*<span class="who">Claude Code<\/span>/,
     );
+    // The names of the steps in German.
+    assert.match(html, /<span class="label">Rechteck zeichnen<\/span>/);
     assert.match(html, /data-step="1"[\s\S]*<span class="who">Du<\/span>/);
     assert.match(html, /data-step="0"[\s\S]*Geöffnet/);
   });

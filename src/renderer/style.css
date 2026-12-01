@@ -168,7 +168,8 @@ button:where(:disabled) {
 }
 
 :where(.variables-menu) button:hover,
-:where(.variables-menu) button:focus-visible {
+:where(.variables-menu) button:focus-visible,
+:where(.variables-menu) button[aria-selected="true"] {
   background: var(--accent);
   color: white;
 }
@@ -328,7 +329,7 @@ body.sidebar-hidden #sidebar {
 
 .segmented {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   margin: 10px;
   padding: 2px;
@@ -339,8 +340,10 @@ body.sidebar-hidden #sidebar {
 .segmented button {
   display: flex;
   gap: 6px;
+  min-width: 0;
   padding: 0 8px;
   justify-content: center;
+  align-items: center;
   height: 26px;
   border-radius: 6px;
   font-weight: 500;
@@ -864,13 +867,16 @@ body.thinking .working {
 
 .field .label {
   min-width: 14px;
+  overflow: hidden;
   color: var(--text-secondary);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .field input {
   flex: 1;
-  min-width: 0;
+  min-width: 4.5ch;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1585,6 +1591,11 @@ body[data-guide-drag="x"] {
   padding-top: 0;
 }
 
+/* Two columns, in which X begins a row of its own beside Y, whatever comes before. */
+#panel-inspector .fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 #panel-inspector .inspect-head.point + .fields {
   margin-bottom: 14px;
   padding-bottom: 12px;
@@ -1594,6 +1605,10 @@ body[data-guide-drag="x"] {
 /* The words of a text take the full width of the inspector. */
 #panel-inspector .field:has(input[name="text"]) {
   grid-column: 1 / -1;
+}
+
+#panel-inspector .field:has(input[name="x"]) {
+  grid-column: 1;
 }
 
 /* A field whose value comes from a formula shows the formula, in the accent. */
@@ -1735,7 +1750,7 @@ body[data-guide-drag="x"] {
 /* A repeat: three fields and a button for a grid, two and a button for a circle. */
 #panel-inspector .repeat {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 6px;
   align-items: end;
   margin-top: 12px;
@@ -1754,10 +1769,8 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
-/* The button beside a field that takes a formula, which lists the parameters, and the
-   chain in the width that keeps the proportions of the size. */
-#panel-inspector button.ratio,
-#panel-inspector button.variables {
+/* The chain in the width that keeps the proportions of the size. */
+#panel-inspector button.ratio {
   display: grid;
   flex: none;
   place-items: center;
@@ -1769,9 +1782,7 @@ body[data-guide-drag="x"] {
   color: var(--text-secondary);
 }
 
-#panel-inspector button.ratio:hover,
-#panel-inspector button.variables:hover,
-#panel-inspector button.variables[aria-expanded="true"] {
+#panel-inspector button.ratio:hover {
   background: var(--fill);
   color: var(--text);
 }
@@ -1780,8 +1791,7 @@ body[data-guide-drag="x"] {
   color: var(--accent);
 }
 
-#panel-inspector button.ratio svg.lucide,
-#panel-inspector button.variables svg.lucide {
+#panel-inspector button.ratio svg.lucide {
   width: 13px;
   height: 13px;
 }
@@ -1843,20 +1853,26 @@ body.resizing-sidebar {
 
 /* The font of a text: its button, and the list of the fonts with a preview of the text. */
 #panel-inspector .font-choice {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 #panel-inspector .font-choice .label {
+  flex: none;
   color: var(--text-secondary);
   font-size: 12px;
 }
 
+#panel-inspector .font-choice .family {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 #panel-inspector .font-choice button {
   display: flex;
+  width: 100%;
   gap: 6px;
   align-items: center;
   justify-content: space-between;
@@ -1928,8 +1944,39 @@ body.resizing-sidebar {
   pointer-events: none;
 }
 
-/* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
+/* A name that is too long for its tab ends in an ellipsis rather than leaving it. */
+.segmented button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A sidebar of the usual width names the open tab alone, the others by their icons. */
 @container sidebar (width < 440px) {
+  .segmented {
+    display: flex;
+  }
+
+  .segmented button {
+    flex: 0 0 40px;
+  }
+
+  .segmented button[aria-selected="true"] {
+    flex: 1 1 auto;
+  }
+
+  .segmented button:not([aria-selected="true"]) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
+@container sidebar (width < 300px) {
   .segmented button span {
     position: absolute;
     width: 1px;
@@ -1972,6 +2019,7 @@ body.resizing-sidebar {
 
 #history .step .label {
   overflow-wrap: anywhere;
+  text-align: start;
 }
 
 #history .step .who {
@@ -2399,7 +2447,7 @@ body.resizing-sidebar {
 
 #panel-inspector .bend-angle {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr 3.5em auto;
   align-items: center;
   gap: 8px;
 }
@@ -2435,4 +2483,223 @@ body.resizing-sidebar {
 #layers .node.helper > .name {
   color: #af52de;
   font-style: italic;
+}
+
+/* The angle beside the slider of a bend, to type. */
+#panel-inspector .bend-angle input[name="bend-degrees"] {
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A label that the field cuts short shows its whole name as its tooltip. */
+#panel-inspector .helper-row {
+  cursor: default;
+}
+
+#panel-inspector .helper-row input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* The tab of the inspector, marked while a selection waits there and the chat is open. */
+.segmented button.waiting::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* The title of a section of buttons, as those with fields have it. */
+#panel-inspector .section-title {
+  display: block;
+  margin-top: 12px;
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* The buttons of the selection that are icons, in a row of their own. */
+#panel-inspector .icon-actions {
+  display: flex;
+  gap: 4px;
+}
+
+/* Below its title, a row of buttons needs no room of its own above it. */
+#panel-inspector .section-title + .align {
+  margin-top: 0;
+}
+
+#panel-inspector .icon-action {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  background: var(--fill);
+}
+
+#panel-inspector .icon-action[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#panel-inspector .icon-actions .icon-action svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+/* A checkbox that qualifies the button before it, such as turning parts in nesting. */
+#panel-inspector .action-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+#panel-inspector .action-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Linking an object: to a side, or to the centre of another, with their icons. */
+#panel-inspector .link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#panel-inspector .link-row .bend-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#panel-inspector .link-row .bend-option svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+
+/* What a click on the canvas takes now, with the button that gives it up. */
+#pick-hint {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 6px 6px 14px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  transform: translateX(-50%);
+}
+
+#pick-hint[hidden] {
+  display: none;
+}
+
+#pick-hint .pick-cancel {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.22);
+  color: white;
+  font-size: 12px;
+}
+
+/* A group of the inspector that folds away, as a disclosure of macOS: its title with a
+   chevron that turns, and a dot where it holds something set while it is closed. */
+#panel-inspector .group {
+  margin-top: 12px;
+  border-top: 0.5px solid var(--separator);
+}
+
+#panel-inspector .group > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0 2px;
+  list-style: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+  user-select: none;
+}
+
+#panel-inspector .group > summary::-webkit-details-marker {
+  display: none;
+}
+
+#panel-inspector .group > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 1px;
+  border-right: 1.5px solid var(--text-secondary);
+  border-bottom: 1.5px solid var(--text-secondary);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+#panel-inspector .group[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+#panel-inspector .group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+#panel-inspector .group:not([open]) > summary .set {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+#panel-inspector .group-body {
+  padding-bottom: 4px;
+}
+
+#panel-inspector .group > .group-body > .fields {
+  margin-top: 8px;
+}
+
+/* The line between the tools and the "+" that adds a shape, a QR code or a picture. */
+#tools .tools-separator {
+  height: 0.5px;
+  margin: 4px 6px;
+  border: 0;
+  background: var(--separator);
+}
+
+/* The picker of the fill begins with its kind: a colour, or a gradient. */
+#panel-inspector .fill-kind {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#panel-inspector .color-picker .fill-kind button {
+  height: 22px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+#panel-inspector .color-picker .fill-kind button[aria-pressed="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }

@@ -1036,11 +1036,21 @@ describe("the project of the app", () => {
         "Import…",
         "Export…",
         "Open in xTool Studio",
+        undefined,
+        "Settings…",
+        "Keyboard Shortcuts",
+        undefined,
+        "Quit",
       ],
     );
     for (const item of items) {
       item.click?.();
     }
+    // Settings and the shortcuts open in the window of the button.
+    assert.deepEqual(linux.sent.slice(-2), [
+      ["open-settings"],
+      ["menu-command", "shortcuts"],
+    ]);
     // Without its window, the menu pops up where the pointer is.
     linux.windows.length = 0;
     linux.handlers.get("file-menu")?.(...([{}, "left", 3] as never[]));

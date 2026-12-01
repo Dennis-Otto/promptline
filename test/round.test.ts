@@ -112,7 +112,7 @@ describe("rounding corners", () => {
     );
     assert.match(
       inspectorHtml(star, "de"),
-      /<span class="title">Ecken abrunden<\/span><label class="field field-mm"><span class="label">Radius<\/span><input name="round-radius" value="1,5"[^>]*><span class="unit">mm<\/span><\/label><button type="button" data-act="round">Abrunden<\/button>/,
+      /<span class="title">Ecken abrunden<\/span><label class="field field-mm"><span class="label"[^>]*>Radius<\/span><input name="round-radius" value="1,5"[^>]*><span class="unit">mm<\/span><\/label><button type="button" data-act="round">Abrunden<\/button>/,
     );
   });
 

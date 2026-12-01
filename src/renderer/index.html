@@ -52,7 +52,7 @@
     <!-- The title bar, which the window draws itself; its free parts move the window. -->
     <header id="titlebar">
       <div class="group" role="toolbar" aria-label="Edit" data-i18n-label="window.edit">
-        <button type="button" data-command="file" aria-label="File" title="File" data-i18n-label="window.file" data-i18n-title="window.file"><i data-lucide="folder-open"></i></button>
+        <button type="button" data-command="file" aria-haspopup="menu" aria-label="Menu" title="Menu" data-i18n-label="window.menu" data-i18n-title="window.menu"><i data-lucide="menu"></i></button>
         <button type="button" data-command="undo" aria-label="Undo" data-i18n-label="window.undo" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
         <button type="button" data-command="redo" aria-label="Redo" data-i18n-label="window.redo" title="Redo (Ctrl+Shift+Z)"><i data-lucide="redo-2"></i></button>
         <button type="button" data-command="open-in-xtool" aria-label="Open in xTool Studio" title="Open in xTool Studio" data-i18n-label="xtool.open" data-i18n-title="xtool.open"><i data-lucide="send"></i></button>
@@ -76,6 +76,8 @@
       <button type="button" data-tool="text" aria-pressed="false" title="Text (T)" aria-label="Text" data-i18n-title="tools.text" data-key="T" data-i18n-label="tools.text"><i data-lucide="type"></i></button>
       <button type="button" data-tool="measure" aria-pressed="false" title="Measure (M)" aria-label="Measure" data-i18n-title="tools.measure" data-key="M" data-i18n-label="tools.measure"><i data-lucide="ruler"></i></button>
       <button type="button" data-tool="hand" aria-pressed="false" title="Hand (H)" aria-label="Hand" data-i18n-title="tools.hand" data-key="H" data-i18n-label="tools.hand"><i data-lucide="hand"></i></button>
+      <hr class="tools-separator">
+      <button type="button" data-command="add" aria-haspopup="menu" title="Add" aria-label="Add" data-i18n-title="tools.add" data-i18n-label="tools.add"><i data-lucide="plus"></i></button>
     </nav>
 
     <!-- The sidebar, floating at the right edge: the chat, the layers and the inspector. -->

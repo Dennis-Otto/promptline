@@ -14,10 +14,17 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   ChevronDown,
+  Crosshair,
   type IconNode,
   Link2,
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
+  TextAlignCenter,
+  TextAlignEnd,
+  TextAlignStart,
   Unlink2,
-  Variable as VariableIcon,
   X,
 } from "lucide";
 import {
@@ -73,13 +80,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import {
-  BEND_DIRECTIONS,
-  type BendDirection,
-  bendOf,
-  MAX_BEND,
-  MIN_BEND,
-} from "./bend.ts";
+import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
@@ -161,7 +162,26 @@ export interface Action {
   readonly label: string;
   /** Whether it shows what is set now, as a preset that matches the artboard. */
   readonly pressed?: boolean;
+  /** The icon that stands for it, its name its tooltip. */
+  readonly icon?: IconNode;
+  /** Whether it is a checkbox that the next action reads, rather than a button. */
+  readonly check?: boolean;
 }
+
+/** The icons of the operations of shapes, for their buttons. */
+const BOOLEAN_ICONS: Record<string, IconNode> = {
+  union: SquaresUnite,
+  subtract: SquaresSubtract,
+  intersect: SquaresIntersect,
+  exclude: SquaresExclude,
+};
+
+/** The icons of the sides that a text lines up on. */
+const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
+  left: TextAlignStart,
+  center: TextAlignCenter,
+  right: TextAlignEnd,
+};
 
 export interface Inspection {
   /** Whether every selected object only helps to draw, as its button shows it. */
@@ -185,6 +205,8 @@ export interface Inspection {
   readonly detail: string;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
+  /** The title of the buttons of the actions that are icons, such as the lines of a text. */
+  readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
   /** The font of a text, which its button shows and its list changes. */
@@ -201,6 +223,8 @@ export interface Inspection {
   readonly spacing?: string;
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
+  /** What the buttons that align line up on, as their title says. */
+  readonly alignTitle?: string;
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
   /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
@@ -512,6 +536,13 @@ export function inspect(
           ...measured,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
+          alignTitle: text(
+            ids.length >= 3
+              ? "inspector.alignTitle"
+              : ids.length === 2
+                ? "inspector.alignTitleTwo"
+                : "inspector.alignTitleOne",
+          ),
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
         };
@@ -657,7 +688,7 @@ function inspectPlain(
         },
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
-        { act: "nest:turn", label: text("inspector.nestTurn") },
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
       ],
     };
   }
@@ -671,14 +702,16 @@ function inspectPlain(
           })
         : "",
       fields: [...position, ...boxSize],
+      iconsTitle: text("boolean.title"),
       actions: [
         ...BOOLEAN_OPS.map((op) => ({
           act: `boolean:${op}`,
           label: text(`menu.${op}`),
+          icon: BOOLEAN_ICONS[op] as IconNode,
         })),
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
-        { act: "nest:turn", label: text("inspector.nestTurn") },
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
@@ -770,6 +803,7 @@ function inspectPlain(
             act: `textAlign:${side}`,
             label: text(`textAlign.${side}`),
             pressed: (object.align ?? "left") === side,
+            icon: TEXT_ALIGN_ICONS[side] as IconNode,
           })),
         }
       : {};
@@ -851,67 +885,117 @@ function inspectPlain(
         ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
         : []),
     ]),
-    ...(object.kind === "text" ? { font: object.fontFamily } : {}),
+    ...(object.kind === "text"
+      ? { font: object.fontFamily, iconsTitle: text("textAlign.title") }
+      : {}),
   };
 }
 
 /** The inspector as HTML: the values of the selection, or a hint without one. */
+/** The groups of the inspector that fold away, in their order. */
+export const GROUPS = ["bend", "make", "link", "laser"] as const;
+export type InspectorGroup = (typeof GROUPS)[number];
+
+/** The fields that belong to the laser rather than to the shape. */
+const LASER_FIELDS: readonly string[] = ["tabs", "tabWidth"];
+
+/**
+ * A group that folds away, as the disclosure of macOS: its title, a dot where it holds
+ * something set while it is closed, and its content; nothing where it has none.
+ */
+function groupHtml(
+  name: InspectorGroup,
+  title: string,
+  body: string,
+  open: ReadonlySet<string>,
+  set: boolean,
+): string {
+  return body
+    ? `<details class="group" data-group="${name}"${open.has(name) ? " open" : ""}>` +
+        `<summary><span>${escapeHtml(title)}</span>${set ? '<span class="set" aria-hidden="true"></span>' : ""}</summary>` +
+        `<div class="group-body">${body}</div></details>`
+    : "";
+}
+
 export function inspectorHtml(
   inspection: Inspection | null,
   locale: Locale = "en",
   selectedStop: number | null = null,
   keepRatio = false,
+  open: ReadonlySet<string> = new Set(),
 ): string {
   const text = textOf(locale);
   if (!inspection) {
     return `<p class="hint">${escapeHtml(text("inspector.hint"))}</p>`;
   }
-  const fields = withFormulas(inspection.fields)
-    .map((each) => {
-      // The swatch of a colour is a button, which opens the picker of colours.
-      const swatch =
-        each.kind === "color"
-          ? `<button type="button" class="swatch${each.value ? "" : " none"}" data-pick="${each.key}"` +
-            `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
-            ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
+  const shown = withFormulas(inspection.fields);
+  const fieldHtml = (each: (typeof shown)[number]) => {
+    // The swatch of a colour is a button, which opens the picker of colours.
+    const swatch =
+      each.kind === "color"
+        ? `<button type="button" class="swatch${each.value ? "" : " none"}" data-pick="${each.key}"` +
+          `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
+          ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
+        : "";
+    const unit =
+      each.kind === "mm"
+        ? '<span class="unit">mm</span>'
+        : each.kind === "deg"
+          ? '<span class="unit">°</span>'
           : "";
-      const unit =
-        each.kind === "mm"
-          ? '<span class="unit">mm</span>'
-          : each.kind === "deg"
-            ? '<span class="unit">°</span>'
-            : "";
-      const placeholder =
-        each.kind === "color"
-          ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
-          : "";
-      return (
-        `<label class="field field-${each.kind}"><span class="label">${escapeHtml(each.label)}</span>` +
-        `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${placeholder}>` +
-        // A field that takes a formula offers the parameters to put into it.
-        ((FORMULA_KEYS as readonly string[]).includes(each.key)
-          ? variablesButton(each.key, text)
-          : "") +
-        // The chain in the width keeps the proportions of the size.
-        (each.key === "width" &&
-        inspection.fields.some((other) => other.key === "height")
-          ? ratioButton(keepRatio, text)
-          : "") +
-        `${unit}</label>`
-      );
-    })
+    const placeholder =
+      each.kind === "color"
+        ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
+        : "";
+    return (
+      `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
+      // A field that takes a formula offers the parameters as "=" begins one.
+      `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
+      // The chain in the width keeps the proportions of the size.
+      (each.key === "width" &&
+      inspection.fields.some((other) => other.key === "height")
+        ? ratioButton(keepRatio, text)
+        : "") +
+      `${unit}</label>`
+    );
+  };
+  const fields = shown
+    .filter((each) => !LASER_FIELDS.includes(each.key))
+    .map(fieldHtml)
     .join("");
-  const actions = inspection.actions
-    ? `<div class="actions">${inspection.actions
-        .map(
-          (action) =>
-            `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`,
-        )
-        .join("")}</div>`
-    : "";
+  const laserFields = shown.filter((each) => LASER_FIELDS.includes(each.key));
+  const tabsSet = laserFields.some(
+    (each) => each.key === "tabs" && each.value !== "0",
+  );
+  // The buttons of the selection: with icons in a row of their own, then the others,
+  // a checkbox where it qualifies the action before it.
+  const actionHtml = (action: Action) =>
+    action.check
+      ? `<label class="action-check"><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
+      : action.icon
+        ? `<button type="button" class="icon-action" data-act="${escapeHtml(action.act)}" aria-label="${escapeHtml(action.label)}" title="${escapeHtml(action.label)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${iconSvg(action.icon)}</button>`
+        : `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`;
+  const withIcons = (inspection.actions ?? []).filter((each) => each.icon);
+  const plain = (inspection.actions ?? []).filter(
+    (each) => !each.icon && each.act !== "outline-stroke",
+  );
+  const outline = (inspection.actions ?? [])
+    .filter((each) => each.act === "outline-stroke")
+    .map(
+      (each) =>
+        `<div class="actions"><button type="button" data-act="${escapeHtml(each.act)}">${escapeHtml(each.label)}</button></div>`,
+    )
+    .join("");
+  const actions =
+    (withIcons.length > 0
+      ? `<span class="section-title">${escapeHtml(inspection.iconsTitle ?? "")}</span><div class="icon-actions">${withIcons.map(actionHtml).join("")}</div>`
+      : "") +
+    (plain.length > 0
+      ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
+      : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
   const align = inspection.align
-    ? `<div class="align">${inspection.align
+    ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
           const label = escapeHtml(text(`align.${how}`));
           return `<button type="button" data-act="align:${how}" aria-label="${label}" title="${label}">${iconSvg(ALIGN_ICONS[how])}</button>`;
@@ -922,7 +1006,7 @@ export function inspectorHtml(
   const spacing =
     inspection.spacing === undefined
       ? ""
-      : `<div class="spacing"><label class="field field-mm"><span class="label">${escapeHtml(text("inspector.spacing"))}</span>` +
+      : `<div class="spacing"><label class="field field-mm"><span class="label" title="${escapeHtml(text("inspector.spacing"))}">${escapeHtml(text("inspector.spacing"))}</span>` +
         `<input name="spacing" value="${escapeHtml(inspection.spacing)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         (["horizontal", "vertical"] as const)
           .map((how) => {
@@ -936,12 +1020,12 @@ export function inspectorHtml(
     inspection.corners === undefined
       ? ""
       : `<div class="contour"><span class="title">${escapeHtml(text("inspector.round"))}</span>` +
-        `<label class="field field-mm"><span class="label">${escapeHtml(text("field.radius"))}</span>` +
+        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.radius"))}">${escapeHtml(text("field.radius"))}</span>` +
         `<input name="round-radius" value="${escapeHtml(inspection.corners)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         `<button type="button" data-act="round">${escapeHtml(text("inspector.roundAct"))}</button></div>`;
   // A repeat: a grid of columns and rows with a gap, or a number around a circle.
   const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
-    `<label class="field field-${unit ? "mm" : "text"}"><span class="label">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
+    `<label class="field field-${unit ? "mm" : "text"}"><span class="label" title="${escapeHtml(text(`field.repeat.${key}`))}">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
     `<input name="repeat-${key}" value="${escapeHtml(value)}" spellcheck="false" autocomplete="off" inputmode="decimal">${unit ? '<span class="unit">mm</span>' : ""}</label>`;
   const repeat = inspection.repeat
     ? `<div class="repeat"><span class="title">${escapeHtml(text("inspector.repeat"))}</span>` +
@@ -958,7 +1042,7 @@ export function inspectorHtml(
     inspection.contour === undefined
       ? ""
       : `<div class="contour"><span class="title">${escapeHtml(text("inspector.contour"))}</span>` +
-        `<label class="field field-mm"><span class="label">${escapeHtml(text("field.offset"))}</span>` +
+        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.offset"))}">${escapeHtml(text("field.offset"))}</span>` +
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         `<button type="button" data-act="contour:out">${escapeHtml(text("inspector.outside"))}</button>` +
         `<button type="button" data-act="contour:in">${escapeHtml(text("inspector.inside"))}</button></div>`;
@@ -981,18 +1065,55 @@ export function inspectorHtml(
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
     (inspection.font === undefined
       ? ""
-      : `<div class="font-choice"><span class="label">${escapeHtml(text("fonts.font"))}</span>` +
-        `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
+      : `<div class="font-choice"><button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
+        `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
-    (inspection.helper === undefined
-      ? ""
-      : `<div class="helper-row"><button type="button" class="bend-option" data-act="helper" aria-pressed="${inspection.helper}">${escapeHtml(text("helper.toggle"))}</button><span>${escapeHtml(text("helper.hint"))}</span></div>`) +
-    bendRow(inspection, text) +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${followRow(inspection, text)}${constraintList(inspection, text)}${hint}${parameters}`
+    `${align}${spacing}${actions}` +
+    // What is used less folds away, each group as it was left.
+    groupHtml(
+      "bend",
+      text("bend.title"),
+      bendRow(inspection, text),
+      open,
+      Boolean(
+        inspection.bend &&
+          (inspection.bend.along ||
+            inspection.bend.arcFrom ||
+            inspection.bend.direction !== "none"),
+      ),
+    ) +
+    groupHtml(
+      "make",
+      text("group.make"),
+      `${contour}${roundRow}${repeat}${outline}`,
+      open,
+      false,
+    ) +
+    groupHtml(
+      "link",
+      text("link.title"),
+      followRow(inspection, text),
+      open,
+      Boolean(inspection.follow?.label || inspection.follow?.centre),
+    ) +
+    (inspection.helper === undefined
+      ? lengths
+      : groupHtml(
+          "laser",
+          text("group.laser"),
+          `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>` +
+            (laserFields.length > 0
+              ? `<form class="fields">${laserFields.map(fieldHtml).join("")}</form>`
+              : "") +
+            lengths,
+          open,
+          inspection.helper || tabsSet,
+        )) +
+    `${constraintList(inspection, text)}${hint}${parameters}`
   );
 }
 
@@ -1006,47 +1127,49 @@ function bendRow(inspection: Inspection, text: Text): string {
   }
   const { direction, degrees, radius, along, arcFrom } = inspection.bend;
   const kinds =
-    BEND_DIRECTIONS.map(
-      (each) =>
-        `<button type="button" class="bend-option" data-act="bend:${each}" aria-pressed="${!along && each === direction}">${escapeHtml(text(`bend.${each}`))}</button>`,
-    ).join("") +
     `<button type="button" class="bend-option" data-act="along:pick" aria-pressed="${Boolean(along)}" title="${escapeHtml(text("along.pickHint"))}">${escapeHtml(text("along.pick"))}</button>` +
     `<button type="button" class="bend-option" data-act="arcFrom:pick" aria-pressed="${Boolean(arcFrom)}" title="${escapeHtml(text("arcFrom.pickHint"))}">${escapeHtml(text("arcFrom.pick"))}</button>`;
   if (arcFrom) {
     return (
-      `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
+      `<div class="bend">` +
       `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
       `<div class="follow-row"><span>${escapeHtml(arcFrom.label)}</span><button type="button" class="remove-constraint" data-act="arcFrom:release" aria-label="${escapeHtml(text("arcFrom.release"))}" title="${escapeHtml(text("arcFrom.release"))}">${iconSvg(X)}</button></div>` +
-      `<div class="along-fields"><label class="field field-mm"><span class="label">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label></div>` +
+      `<div class="along-fields"><label class="field field-mm"><span class="label" title="${escapeHtml(text("arcFrom.offset"))}">${escapeHtml(text("arcFrom.offset"))}</span><input name="arcFrom-offset" value="${escapeHtml(arcFrom.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<button type="button" class="bend-option" data-act="arcFrom:flip" aria-pressed="${direction === "down"}">${escapeHtml(text("bend.down"))}</button></div>` +
       "</div>"
     );
   }
   if (along) {
     return (
-      `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
+      `<div class="bend">` +
       `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
       `<div class="follow-row"><span>${escapeHtml(along.label)}</span><button type="button" class="remove-constraint" data-act="along:release" aria-label="${escapeHtml(text("along.release"))}" title="${escapeHtml(text("along.release"))}">${iconSvg(X)}</button></div>` +
       `<div class="along-fields">` +
-      `<label class="field field-mm"><span class="label">${escapeHtml(text("along.at"))}</span><input name="along-at" value="${escapeHtml(along.at)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">%</span></label>` +
-      `<label class="field field-mm"><span class="label">${escapeHtml(text("along.offset"))}</span><input name="along-offset" value="${escapeHtml(along.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("along.at"))}">${escapeHtml(text("along.at"))}</span><input name="along-at" value="${escapeHtml(along.at)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">%</span></label>` +
+      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("along.offset"))}">${escapeHtml(text("along.offset"))}</span><input name="along-offset" value="${escapeHtml(along.offset)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
       "</div>" +
       `<button type="button" class="bend-option bend-half" data-act="along:flip" aria-pressed="${along.flip}">${escapeHtml(text("along.flip"))}</button>` +
       "</div>"
     );
   }
+  // One slider from bent down to bent up, straight in its middle, with its angle to type.
+  const signed =
+    degrees === null ? null : direction === "down" ? -degrees : degrees;
   const angle =
-    degrees === null
+    signed === null
       ? ""
-      : `<label class="field bend-angle"><span class="label">${escapeHtml(text("bend.angle"))}</span>` +
-        `<input type="range" name="bend-angle" min="${MIN_BEND}" max="${MAX_BEND}" step="1" value="${degrees}"><output>${degrees}°</output></label>` +
-        `<button type="button" class="bend-option bend-half" data-act="bend:half">${escapeHtml(text("bend.half"))}</button>`;
+      : `<label class="field bend-angle"><span class="label" title="${escapeHtml(text("bend.angle"))}">${escapeHtml(text("bend.angle"))}</span>` +
+        `<input type="range" name="bend-angle" min="-${MAX_BEND}" max="${MAX_BEND}" step="1" value="${signed}" list="bend-marks" aria-label="${escapeHtml(text("bend.hint"))}" title="${escapeHtml(text("bend.hint"))}">` +
+        `<datalist id="bend-marks"><option value="0"></option></datalist>` +
+        `<input name="bend-degrees" value="${signed}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>`;
   return (
-    `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
-    `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
+    `<div class="bend">` +
+    angle +
     (direction === "none"
       ? ""
-      : `${angle}<label class="field field-mm"><span class="label">${escapeHtml(text("bend.radius"))}</span>` +
+      : `<label class="field field-mm"><span class="label" title="${escapeHtml(text("bend.radius"))}">${escapeHtml(text("bend.radius"))}</span>` +
         `<input name="bend-radius" value="${escapeHtml(radius)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>`) +
+    `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
     "</div>"
   );
 }
@@ -1067,13 +1190,15 @@ function followRow(inspection: Inspection, text: Text): string {
     unit: string,
     placeholder = "",
   ) =>
-    `<label class="field field-mm"><span class="label">${escapeHtml(text(key))}</span>` +
+    `<label class="field field-mm"><span class="label" title="${escapeHtml(text(key))}">${escapeHtml(text(key))}</span>` +
     `<input name="${name}" value="${escapeHtml(value)}"${placeholder ? ` placeholder="${escapeHtml(placeholder)}" title="${escapeHtml(text("follow.turnHint"))}"` : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
   return label
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
-        `<div class="follow-spread"><label class="field field-text"><span class="label">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
+        `<div class="follow-spread"><label class="field field-text"><span class="label" title="${escapeHtml(text("follow.count"))}">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
         `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
-    : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button><button type="button" data-act="centre:pick" title="${escapeHtml(text("centre.pickHint"))}">${escapeHtml(text("centre.pick"))}</button></div>`;
+    : `<div class="link-row">` +
+        `<button type="button" class="bend-option" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${iconSvg(Link2)}<span>${escapeHtml(text("follow.pick"))}</span></button>` +
+        `<button type="button" class="bend-option" data-act="centre:pick" title="${escapeHtml(text("centre.pickHint"))}">${iconSvg(Crosshair)}<span>${escapeHtml(text("centre.pick"))}</span></button></div>`;
 }
 
 /** The list of the constraints of a path, each with the button that takes it off. */
@@ -1242,6 +1367,7 @@ export function colorPickerHtml(
   field: "fill" | "stroke" | "stop",
   current: string,
   locale: Locale = "en",
+  gradient: "none" | "linear" | "radial" | null = null,
 ): string {
   const chosen = current.toLowerCase();
   const text = textOf(locale);
@@ -1259,6 +1385,17 @@ export function colorPickerHtml(
   };
   return (
     `<div class="color-picker" role="dialog" aria-label="${escapeHtml(text("inspector.picker", { field: name }))}" data-for="${field}">` +
+    // The fill is a colour or a gradient, which the picker begins.
+    (gradient === null
+      ? ""
+      : `<div class="fill-kind" role="group" aria-label="${escapeHtml(text("gradient.title"))}">${(
+          ["none", "linear", "radial"] as const
+        )
+          .map(
+            (kind) =>
+              `<button type="button" data-act="gradient:${kind}" aria-pressed="${kind === gradient}">${escapeHtml(text(kind === "none" ? "gradient.solid" : `gradient.${kind}`))}</button>`,
+          )
+          .join("")}</div>`) +
     `<div class="palette">${cell(null, escapeHtml(text("inspector.none")))}${PALETTE.map((color) => cell(color, color)).join("")}</div>` +
     `<label class="more">${escapeHtml(text("inspector.more"))}<input type="color" value="${/^#[0-9a-f]{6}$/.test(chosen) ? chosen : "#000000"}"></label>` +
     "</div>"
@@ -1722,9 +1859,9 @@ export function pointHtml(
                 `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind)}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
             )
             .join("") +
-          `<label class="field field-mm"><span class="label">${escapeHtml(text("constraints.length"))}</span>` +
+          `<label class="field field-mm"><span class="label" title="${escapeHtml(text("constraints.length"))}">${escapeHtml(text("constraints.length"))}</span>` +
           `<input name="constrain-length" value="${escapeHtml(side.length)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-          `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button>` +
+          `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keepLength"))}</button>` +
           // As another side: the button waits for the click on the point that starts it.
           (["parallel", "perpendicular", "equal"] as const)
             .map(
@@ -1732,9 +1869,9 @@ export function pointHtml(
                 `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind) || side.relating === kind}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
             )
             .join("") +
-          `<label class="field field-deg"><span class="label">${escapeHtml(text("constraints.angle"))}</span>` +
+          `<label class="field field-deg"><span class="label" title="${escapeHtml(text("constraints.angle"))}">${escapeHtml(text("constraints.angle"))}</span>` +
           `<input name="constrain-angle" value="${escapeHtml(side.angle ?? "90")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>` +
-          `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keep"))}</button>`) +
+          `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keepAngle"))}</button>`) +
       (side.relating
         ? `<p class="hint" role="status">${escapeHtml(text("constraints.pick"))}</p>`
         : side.problem
@@ -1836,12 +1973,7 @@ export function parameterRows(
 /** The button beside a field that opens the parameters to put into it. */
 function ratioButton(keepRatio: boolean, text: Text): string {
   const label = escapeHtml(text("inspector.keepRatio"));
-  return `<button type="button" class="ratio" data-ratio aria-pressed="${keepRatio}" aria-label="${label}" title="${label}">${iconSvg(keepRatio ? Link2 : Unlink2)}</button>`;
-}
-
-function variablesButton(field: string, text: Text): string {
-  const label = escapeHtml(text("parameters.insert"));
-  return `<button type="button" class="variables" data-variables="${escapeHtml(field)}" aria-haspopup="menu" aria-label="${label}" title="${label}">${iconSvg(VariableIcon)}</button>`;
+  return `<button type="button" class="ratio" tabindex="-1" data-ratio aria-pressed="${keepRatio}" aria-label="${label}" title="${label}">${iconSvg(keepRatio ? Link2 : Unlink2)}</button>`;
 }
 
 /** A parameter as the list of a field offers it: its name and its value now. */
@@ -1861,16 +1993,56 @@ export function variablesOf(
     .map(({ name, value }) => ({ name, value }));
 }
 
-/** The list of the parameters under a field, or why it has none. */
+/**
+ * The name of a parameter that is being typed before the cursor of a field: where it
+ * begins and what of it is typed, empty right after the "=" that begins a formula;
+ * null where the field holds no formula, or the cursor follows no name.
+ */
+export function typedName(
+  value: string,
+  caret: number,
+  formula: boolean,
+): { start: number; typed: string } | null {
+  const before = value.slice(0, caret);
+  if (formula && !before.trimStart().startsWith("=")) {
+    return null;
+  }
+  const name = /[\p{L}_][\p{L}\p{N}_]*$/u.exec(before);
+  if (name && !/[\p{N}.,]$/u.test(before.slice(0, name.index))) {
+    return { start: name.index, typed: name[0] };
+  }
+  return /^\s*=\s*$/.test(before) ? { start: caret, typed: "" } : null;
+}
+
+/**
+ * The parameters whose names fit what is typed: those that begin with it first, then
+ * those that hold it, whatever the case; none where one is typed whole already.
+ */
+export function matchingVariables(
+  variables: readonly Variable[],
+  typed: string,
+): Variable[] {
+  const lower = typed.toLocaleLowerCase();
+  const name = (each: Variable) => each.name.toLocaleLowerCase();
+  const begin = variables.filter((each) => name(each).startsWith(lower));
+  const hold = variables.filter(
+    (each) => !begin.includes(each) && name(each).includes(lower),
+  );
+  const found = [...begin, ...hold];
+  return found.length === 1 && found[0]?.name === typed ? [] : found;
+}
+
+/** The list of the parameters under a field, the one that Enter takes marked; or why it has none. */
 export function variablesMenuHtml(
   variables: readonly Variable[],
   locale: Locale = "en",
+  active = -1,
 ): string {
   const text = textOf(locale);
   const items = variables
     .map(
-      (variable) =>
-        `<button type="button" role="menuitem" data-insert="${escapeHtml(variable.name)}">` +
+      (variable, index) =>
+        `<button type="button" role="menuitem" tabindex="-1" data-insert="${escapeHtml(variable.name)}"${index === active ? ' aria-selected="true"' : ""}>` +
         `<span class="name">${escapeHtml(variable.name)}</span>` +
         `<span class="value">${escapeHtml(variable.value)}</span></button>`,
     )
@@ -1878,34 +2050,12 @@ export function variablesMenuHtml(
   return items || `<p class="hint">${escapeHtml(text("parameters.none"))}</p>`;
 }
 
-/**
- * The text of a field with a parameter put in where its cursor is, and where the
- * cursor goes then: a field that takes a formula and doesn't hold one yet takes the
- * parameter as its formula.
- */
-export function insertVariable(
-  value: string,
-  start: number,
-  end: number,
-  name: string,
-  formula: boolean,
-): { value: string; caret: number } {
-  if (formula && !value.trimStart().startsWith("=")) {
-    return { value: `=${name}`, caret: name.length + 1 };
-  }
-  return {
-    value: `${value.slice(0, start)}${name}${value.slice(end)}`,
-    caret: start + name.length,
-  };
-}
-
 function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
   const items = rows
     .map(
       (row) =>
         `<li data-parameter="${escapeHtml(row.name)}"><span class="name">${escapeHtml(row.name)}</span>` +
-        `<input name="parameter-expression" value="${escapeHtml(row.expression)}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.expression"))}">` +
-        variablesButton("parameter-expression", text) +
+        `<input name="parameter-expression" value="${escapeHtml(row.expression)}" spellcheck="false" autocomplete="off" data-formula="parameter" aria-label="${escapeHtml(text("parameters.expression"))}">` +
         `<output>${escapeHtml(row.value)}</output>` +
         `<button type="button" data-act="parameter:remove" aria-label="${escapeHtml(text("parameters.remove", { name: row.name }))}">×</button></li>`,
     )
@@ -1914,8 +2064,7 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
     `<div class="parameters"><span class="title">${escapeHtml(text("parameters.title"))}</span>` +
     `<ul>${items}</ul>` +
     `<div class="add-parameter"><input name="parameter-name" placeholder="${escapeHtml(text("parameters.name"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.name"))}">` +
-    `<input name="parameter-new" placeholder="${escapeHtml(text("parameters.expression"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.expression"))}">` +
-    variablesButton("parameter-new", text) +
+    `<input name="parameter-new" placeholder="${escapeHtml(text("parameters.expression"))}" spellcheck="false" autocomplete="off" data-formula="parameter" aria-label="${escapeHtml(text("parameters.expression"))}">` +
     `<button type="button" data-act="parameter:add">${escapeHtml(text("parameters.add"))}</button></div>` +
     `<p class="hint">${escapeHtml(text("parameters.hint"))}</p></div>`
   );
