@@ -122,11 +122,18 @@ export interface Inspection {
   readonly gradient?: { readonly value: Gradient | null };
 }
 
-/** Sizes of the artboard in mm, as the user takes them most. */
+/**
+ * Sizes of the artboard in mm, as the user takes them most: paper, and the machines
+ * of xTool that Promptline is made for, as xTool gives them: the working area of the
+ * X1, the print area of the O1 on its standard baseplate, and the 12-inch mat of the C1.
+ */
 export const ARTBOARD_PRESETS = [
   { name: "A4", width: 210, height: 297 },
   { name: "A3", width: 297, height: 420 },
   { name: "300 × 200", width: 300, height: 200 },
+  { name: "X1", width: 615, height: 320 },
+  { name: "O1", width: 330, height: 420 },
+  { name: "C1", width: 304.8, height: 304.8 },
 ] as const;
 
 /** The margin around the content when the artboard fits it, in mm. */
