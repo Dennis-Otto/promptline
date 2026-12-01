@@ -9,7 +9,7 @@ import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type { Attachment } from "../shared/attachments.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import type { Document } from "../shared/document/model.ts";
+import type { Document, DrawObject } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type {
   AskedGeometry,
@@ -26,7 +26,7 @@ import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import { escapeHtml } from "./html.ts";
-import { iconSvg, layerRows } from "./layers.ts";
+import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 
 /** What the main process tells the page about the system. */
@@ -139,34 +139,45 @@ function toolLabel(name: string, text: Text): string {
   return key in MESSAGES.en ? text(key) : name;
 }
 
-/** The paperclip before the name of a file of the chat. */
-function fileIcon(): string {
-  return iconSvg(Paperclip).replace(
+/** A file or an object of the document that goes with a message: an object shows the icon of its kind. */
+export interface ChatChip {
+  readonly name: string;
+  readonly kind?: DrawObject["kind"] | undefined;
+}
+
+/** The icon before the name of a chip: the paperclip of a file, or the kind of an object. */
+function chipIcon(chip: ChatChip): string {
+  return (chip.kind ? kindIcon(chip.kind) : iconSvg(Paperclip)).replace(
     'class="lucide"',
     'class="lucide file-icon"',
   );
 }
 
-/** A message of the user in the chat, with the names of the files that went with it. */
+/** The class of a chip: an object of the document apart from a file. */
+function chipClass(base: string, chip: ChatChip): string {
+  return chip.kind ? `${base} object` : base;
+}
+
+/** A message of the user in the chat, with the files and the objects that went with it. */
 export function userMessageHtml(
   prompt: string,
-  files: readonly string[] = [],
+  chips: readonly ChatChip[] = [],
 ): string {
-  const list = files.length
-    ? `<ul class="sent-files">${files.map((name) => `<li class="sent-file">${fileIcon()}<span class="file-name">${escapeHtml(name)}</span></li>`).join("")}</ul>`
+  const list = chips.length
+    ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
     : "";
   return `<li class="message user">${escapeHtml(prompt)}${list}</li>`;
 }
 
-/** The files waiting to go with the next message, each with a button that takes it off. */
+/** The files and the objects waiting to go with the next message, each with a button that takes it off. */
 export function pendingFilesHtml(
-  files: readonly string[],
+  chips: readonly ChatChip[],
   text: Text = ENGLISH,
 ): string {
-  return files
+  return chips
     .map(
-      (name, at) =>
-        `<li class="pending-file">${fileIcon()}<span class="file-name">${escapeHtml(name)}</span><button type="button" class="remove-file" data-remove="${at}" aria-label="${escapeHtml(text("chat.removeFile", { name }))}">${iconSvg(X).replace('class="lucide"', 'class="lucide file-icon"')}</button></li>`,
+      (chip, at) =>
+        `<li class="${chipClass("pending-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span><button type="button" class="remove-file" data-remove="${at}" aria-label="${escapeHtml(text("chat.removeFile", { name: chip.name }))}">${iconSvg(X).replace('class="lucide"', 'class="lucide file-icon"')}</button></li>`,
     )
     .join("");
 }

@@ -39,6 +39,8 @@ import {
   attachable,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
+  type ObjectReference,
+  withReferences,
 } from "../shared/attachments.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
@@ -196,6 +198,7 @@ import {
 import {
   type AppApi,
   accentOf,
+  type ChatChip,
   canvasColors,
   chatEventHtml,
   fileForKey,
@@ -1756,13 +1759,34 @@ const fileInput = composer.querySelector(
 ) as HTMLInputElement;
 const pendingList = composer.querySelector(".pending-files") as HTMLElement;
 const chatPanel = document.querySelector("#panel-chat") as HTMLElement;
-/** The files that wait to go with the next message. */
-let pendingFiles: File[] = [];
+/** The files and the objects of the document that wait to go with the next message. */
+type Pending = { readonly file: File } | { readonly object: ObjectReference };
+let pending: Pending[] = [];
+const filesOf = (items: readonly Pending[]) =>
+  items.flatMap((item) => ("file" in item ? [item.file] : []));
+/** The chip of a waiting item: an object by its name now, as it may have been renamed. */
+function chipOf(item: Pending): ChatChip {
+  if ("file" in item) {
+    return { name: item.file.name };
+  }
+  const object = current?.objects[item.object.id];
+  return { name: object?.name ?? item.object.name, kind: item.object.kind };
+}
 function showPending() {
-  pendingList.innerHTML = pendingFilesHtml(
-    pendingFiles.map((file) => file.name),
-    text,
-  );
+  pendingList.innerHTML = pendingFilesHtml(pending.map(chipOf), text);
+}
+/** An object of the document for the next message, once, and the chat to write it in. */
+function referObject(id: string) {
+  const object = current?.objects[id];
+  if (!object) {
+    return;
+  }
+  if (!pending.some((item) => "object" in item && item.object.id === id)) {
+    pending.push({ object: { id, name: object.name, kind: object.kind } });
+  }
+  showPending();
+  showPanel("chat");
+  input.focus();
 }
 /** Files for the next message; one that can't go says why in the chat. */
 function addFiles(files: Iterable<File>) {
@@ -1771,14 +1795,14 @@ function addFiles(files: Iterable<File>) {
       ? text("chat.fileKind", { name: file.name })
       : file.size > MAX_ATTACHMENT_BYTES
         ? text("chat.fileTooLarge", { name: file.name, size: 20 })
-        : pendingFiles.length >= MAX_ATTACHMENTS
+        : filesOf(pending).length >= MAX_ATTACHMENTS
           ? text("chat.tooManyFiles", { count: MAX_ATTACHMENTS })
           : null;
     if (why) {
       // An error always has its line in the chat.
       show(chatEventHtml({ type: "error", message: why }, text) as string);
     } else {
-      pendingFiles.push(file);
+      pending.push({ file });
     }
   }
   showPending();
@@ -1796,7 +1820,7 @@ pendingList.addEventListener("click", (event) => {
     "[data-remove]",
   );
   if (remove) {
-    pendingFiles.splice(Number(remove.dataset.remove), 1);
+    pending.splice(Number(remove.dataset.remove), 1);
     showPending();
     input.focus();
   }
@@ -1846,21 +1870,26 @@ composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
   if (
-    (!prompt && pendingFiles.length === 0) ||
+    (!prompt && pending.length === 0) ||
     document.body.classList.contains("thinking")
   ) {
     return;
   }
-  const files = pendingFiles;
-  pendingFiles = [];
+  // The objects that are still there, by their names now.
+  const items = pending.filter(
+    (item) => "file" in item || current?.objects[item.object.id],
+  );
+  const chips = items.map(chipOf);
+  const files = filesOf(items);
+  const references = items.flatMap((item, at) =>
+    "object" in item
+      ? [{ ...item.object, name: (chips[at] as ChatChip).name }]
+      : [],
+  );
+  pending = [];
   showPending();
   input.value = "";
-  show(
-    userMessageHtml(
-      prompt,
-      files.map((file) => file.name),
-    ),
-  );
+  show(userMessageHtml(prompt, chips));
   document.body.classList.add("thinking");
   try {
     const sent = await Promise.all(
@@ -1869,7 +1898,7 @@ composer.addEventListener("submit", async (event) => {
         data: new Uint8Array(await file.arrayBuffer()),
       })),
     );
-    await window.app.chat(prompt, sent);
+    await window.app.chat(withReferences(prompt, references), sent);
   } finally {
     document.body.classList.remove("thinking");
   }
@@ -3078,8 +3107,12 @@ layerList.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "button[data-act]",
   );
-  // The lock of an object, in its row of the tree.
+  // The lock of an object, in its row of the tree, and its button into the chat.
   const row = button?.closest<HTMLElement>("li.node[data-object]");
+  if (button?.dataset.act === "refer-object" && row) {
+    referObject(row.dataset.object as string);
+    return;
+  }
   if (button?.dataset.act === "lock-object" && row && current) {
     const object = current.objects[row.dataset.object as string];
     if (object) {

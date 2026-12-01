@@ -91,6 +91,11 @@ describe("a locked object", () => {
       ),
       /data-act="lock-object" aria-pressed="false" aria-label="Lock Star"/,
     );
+    // Beside the lock, the button that points to the object in the chat.
+    assert.match(
+      html,
+      /data-act="refer-object" aria-label="Im Chat auf Frame verweisen"/,
+    );
   });
 
   it("comes from the chat", () => {

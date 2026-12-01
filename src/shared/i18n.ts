@@ -341,6 +341,7 @@ const EN = {
   "groups.base": "Group",
   "tree.rename":
     "Double-click to rename; the name is an alias that the chat knows too",
+  "tree.refer": "Point to {name} in the chat",
   "tree.taken": "The name {name} belongs to another object or group already.",
   "tree.fold": "Fold the group",
   "tree.unfold": "Unfold the group",
@@ -795,6 +796,7 @@ const DE: Record<MessageKey, string> = {
   "groups.base": "Gruppe",
   "tree.rename":
     "Doppelklick zum Umbenennen; der Name ist ein Alias, den auch der Chat kennt",
+  "tree.refer": "Im Chat auf {name} verweisen",
   "tree.taken":
     "Den Namen „{name}“ trägt schon ein anderes Objekt oder eine Gruppe.",
   "tree.fold": "Gruppe einklappen",

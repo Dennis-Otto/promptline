@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Lock,
   LockOpen,
+  MessageSquarePlus,
   Spline,
   Square,
   Trash2,
@@ -73,11 +74,18 @@ const KIND_ICONS: Record<DrawObject["kind"], IconNode> = {
   image: ImageIcon,
 };
 
+/** The icon of the kind of an object, as the tree and the chat show it. */
+export function kindIcon(kind: DrawObject["kind"]): string {
+  return iconSvg(KIND_ICONS[kind]);
+}
+
 function objectNode(object: DrawObject, state: TreeState, text: Text): string {
   return (
     `<li class="node" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${state.selection.includes(object.id)}">` +
     `<span class="icon" aria-hidden="true">${iconSvg(KIND_ICONS[object.kind])}</span>` +
     `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(object.name)}</span>` +
+    // Into the chat, as an object that the next message points to.
+    `<button type="button" class="refer" data-act="refer-object" aria-label="${escapeHtml(text("tree.refer", { name: object.name }))}" title="${escapeHtml(text("tree.refer", { name: object.name }))}">${iconSvg(MessageSquarePlus)}</button>` +
     `<button type="button" class="lock" data-act="lock-object" aria-pressed="${!!object.locked}" aria-label="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name: object.name }))}" title="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name: object.name }))}">${iconSvg(object.locked ? Lock : LockOpen)}</button></li>`
   );
 }

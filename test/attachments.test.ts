@@ -8,6 +8,7 @@ import {
   MAX_ATTACHMENTS,
   safeName,
   withAttachments,
+  withReferences,
 } from "../src/shared/attachments.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -100,18 +101,56 @@ describe("files that go with a message of the chat", () => {
 
   it("show in the chat as chips that wait, and with the message that took them", () => {
     assert.equal(userMessageHtml("Hi"), '<li class="message user">Hi</li>');
-    const sent = userMessageHtml("Box", ["<b>.png"]);
+    const sent = userMessageHtml("Box", [{ name: "<b>.png" }]);
     assert.match(
       sent,
       /^<li class="message user">Box<ul class="sent-files"><li class="sent-file"><svg class="lucide file-icon".*<span class="file-name">&lt;b&gt;.png<\/span><\/li><\/ul><\/li>$/,
     );
-    const pending = pendingFilesHtml(["a.png", "b.pdf"]);
+    const pending = pendingFilesHtml([{ name: "a.png" }, { name: "b.pdf" }]);
     assert.match(pending, /data-remove="1" aria-label="Remove b.pdf"/);
     assert.equal(pending.match(/class="pending-file"/g)?.length, 2);
     assert.match(
-      pendingFilesHtml(["a.png"], textOf("de")),
+      pendingFilesHtml([{ name: "a.png" }], textOf("de")),
       /aria-label="a.png entfernen"/,
     );
     assert.equal(pendingFilesHtml([]), "");
+    // An object of the document looks the same, with the icon of its kind.
+    const object = pendingFilesHtml([{ name: "Lid", kind: "rect" }]);
+    assert.match(
+      object,
+      /^<li class="pending-file object"><svg class="lucide file-icon".*<span class="file-name">Lid<\/span>/,
+    );
+    assert.notEqual(
+      object.slice(0, object.indexOf("</svg>")),
+      pendingFilesHtml([{ name: "Lid" }]).slice(0, object.indexOf("</svg>")),
+    );
+    assert.match(
+      userMessageHtml("", [{ name: "Lid", kind: "path" }]),
+      /<li class="sent-file object">/,
+    );
+  });
+
+  it("point to objects of the document by name, id and kind, for the agent to find", () => {
+    assert.equal(withReferences("Round it", []), "Round it");
+    assert.equal(
+      withReferences("Round these", [
+        { id: "rect-2", name: "Lid", kind: "rect" },
+        { id: "image-1", name: "Photo", kind: "image" },
+      ]),
+      'Round these\n\nThe user points to these objects of the document, which get_document gives:\n- "Lid" (id rect-2, a rectangle)\n- "Photo" (id image-1, a picture)',
+    );
+    assert.match(
+      withReferences("", [{ id: "e", name: "O", kind: "ellipse" }]),
+      /^The user points.*\n- "O" \(id e, an ellipse\)$/s,
+    );
+    for (const [kind, name] of [
+      ["path", "a path"],
+      ["text", "a text"],
+    ] as const) {
+      assert.match(
+        withReferences("x", [{ id: "i", name: "n", kind }]),
+        new RegExp(name),
+      );
+    }
   });
 });

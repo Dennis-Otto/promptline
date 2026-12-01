@@ -239,6 +239,25 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The button of an object in its row of the tree puts it into the chat, as a chip
+  // like that of a file, with the icon of its kind; its own button takes it off.
+  await page.hover('#layers .node[data-object="frame"]');
+  await page.click(
+    '#layers .node[data-object="frame"] [data-act="refer-object"]',
+  );
+  await page.waitForSelector(
+    "#panel-chat:not([hidden]) .pending-file.object .file-name",
+    { timeout: 5_000 },
+  );
+  const referred = await page.textContent(".pending-file.object .file-name");
+  expect(referred === "Frame", `The chip of the object says "${referred}".`);
+  await page.click(".pending-file.object .remove-file");
+  await page.waitForSelector(".pending-file", {
+    state: "detached",
+    timeout: 5_000,
+  });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.click('[data-panel="layers"]');
   // The lock of an object in its row of the tree: Select All leaves it out then, and
   // undo takes the lock back.
   await page.hover('#layers .node[data-object="frame"]');

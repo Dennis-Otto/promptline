@@ -6,6 +6,7 @@
  * reads them with its Read tool, which takes pictures and PDFs as they are. Plain
  * functions, so that the page and the main process check alike.
  */
+import type { DrawObject } from "./document/model.ts";
 import type { Text } from "./i18n.ts";
 
 /** The endings of the files that go with a message: what the Read tool of Claude Code reads. */
@@ -109,4 +110,33 @@ export function withAttachments(
   }
   const list = paths.map((path) => `- ${path}`).join("\n");
   return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}`.trimStart();
+}
+
+/** An object of the document that a message points to: its id, its name and its kind. */
+export interface ObjectReference {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: DrawObject["kind"];
+}
+
+const KIND_NAMES: Record<DrawObject["kind"], string> = {
+  rect: "a rectangle",
+  ellipse: "an ellipse",
+  path: "a path",
+  text: "a text",
+  image: "a picture",
+};
+
+/** The prompt with the objects of the document that it points to, for the agent to find; as it is without. */
+export function withReferences(
+  prompt: string,
+  references: readonly ObjectReference[],
+): string {
+  if (references.length === 0) {
+    return prompt;
+  }
+  const list = references
+    .map((each) => `- "${each.name}" (id ${each.id}, ${KIND_NAMES[each.kind]})`)
+    .join("\n");
+  return `${prompt}\n\nThe user points to these objects of the document, which get_document gives:\n${list}`.trimStart();
 }
