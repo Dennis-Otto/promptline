@@ -253,6 +253,11 @@ export function fileMenu(
       accelerator: "CmdOrCtrl+W",
       click: () => run("close-tab"),
     },
+    {
+      label: text("tabs.reopen"),
+      accelerator: "Shift+CmdOrCtrl+T",
+      click: () => run("reopen-tab"),
+    },
   ];
 }
 
@@ -889,6 +894,24 @@ export function startApp(
     );
     ipcMain.handle("tab-close", (_event, id: unknown) =>
       typeof id === "number" ? tabbed.close(id) : false,
+    );
+    // The menu of a tab and a drag in the tab bar: a copy, the others closed, a move.
+    ipcMain.handle(
+      "tab-action",
+      (_event, action: unknown, id: unknown, index: unknown) => {
+        if (typeof id !== "number") {
+          return false;
+        }
+        if (action === "duplicate") {
+          return tabbed.duplicate(id);
+        }
+        if (action === "close-others") {
+          return tabbed.closeOthers(id);
+        }
+        return action === "move" && typeof index === "number"
+          ? tabbed.move(id, index)
+          : false;
+      },
     );
     // The selection alone, which the page names, exported as the menu File does.
     ipcMain.handle("export-selection", async (_event, ids: unknown) =>

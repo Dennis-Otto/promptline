@@ -88,6 +88,12 @@ export interface AppApi {
   selectTab(id: number): Promise<boolean>;
   /** Closes a tab once its changes are safe; false where the user cancels. */
   closeTab(id: number): Promise<boolean>;
+  /** Copies a tab, closes the others, or moves it to a place in the row. */
+  tabAction(
+    action: "duplicate" | "close-others" | "move",
+    id: number,
+    index?: number,
+  ): Promise<boolean>;
   /** Calls the listener with the tabs after each change. */
   onTabsChanged(listener: (tabs: TabList) => void): void;
   /** Opens the menu File at the point of the window. */
@@ -144,7 +150,8 @@ export type FileCommand =
   | "new-tab"
   | "close-tab"
   | "next-tab"
-  | "previous-tab";
+  | "previous-tab"
+  | "reopen-tab";
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =

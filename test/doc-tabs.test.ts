@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { tabForKey, tabsHtml } from "../src/renderer/doc-tabs.ts";
+import {
+  dropIndex,
+  tabForKey,
+  tabMenu,
+  tabsHtml,
+} from "../src/renderer/doc-tabs.ts";
 
 const press = (
   key: string,
@@ -14,6 +19,23 @@ const press = (
 });
 
 describe("the tab bar of the documents", () => {
+  it("has a menu for each tab, and knows where a dragged tab goes", () => {
+    assert.deepEqual(
+      tabMenu("de").map((item) => ("separator" in item ? "—" : item.label)),
+      [
+        "Tab schließen",
+        "Andere Tabs schließen",
+        "Tab duplizieren",
+        "—",
+        "Geschlossenen Tab wieder öffnen",
+      ],
+    );
+    // Tabs with their middles at 50, 150 and 250; the second is dragged.
+    assert.equal(dropIndex([50, 150, 250], 1, 10), 0);
+    assert.equal(dropIndex([50, 150, 250], 1, 200), 1);
+    assert.equal(dropIndex([50, 150, 250], 1, 300), 2);
+  });
+
   it("shows each tab with its name, a dot for changes and a button to close it", () => {
     const html = tabsHtml(
       {
@@ -47,7 +69,11 @@ describe("the tab bar of the documents", () => {
       tabForKey(press("Tab", { shiftKey: true }), "win32"),
       "previous-tab",
     );
-    assert.equal(tabForKey(press("t", { shiftKey: true }), "win32"), null);
+    assert.equal(
+      tabForKey(press("T", { shiftKey: true }), "win32"),
+      "reopen-tab",
+    );
+    assert.equal(tabForKey(press("w", { shiftKey: true }), "win32"), null);
     assert.equal(tabForKey(press("x"), "win32"), null);
     assert.equal(tabForKey(press("t", { altKey: true }), "win32"), null);
     assert.equal(tabForKey(press("t", { ctrlKey: false }), "win32"), null);

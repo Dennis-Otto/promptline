@@ -1055,6 +1055,7 @@ describe("the project of the app", () => {
         undefined,
         "New Tab",
         "Close Tab",
+        "Reopen Closed Tab",
         undefined,
         "Settings…",
         "Keyboard Shortcuts",
@@ -1159,6 +1160,10 @@ describe("the project of the app", () => {
       fake.handlers.get("tabs")?.(...([{}] as never[])) as {
         tabs: { name: string; dirty: boolean }[];
       };
+    // The sample is read from its file, which takes a moment.
+    for (let wait = 0; wait < 100 && list().tabs.length < 2; wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
       ["Sample Project", "Untitled"],
@@ -1181,6 +1186,15 @@ describe("the project of the app", () => {
     assert.equal(select?.(...([{}, 1] as never[])), true);
     assert.equal(await close?.(...([{}, 1] as never[])), true);
     assert.equal(list().tabs.length, 2);
+    // The menu of a tab copies it, closes the others, and a drag moves it.
+    const action = (...args: unknown[]) =>
+      fake.handlers.get("tab-action")?.(...([{}, ...args] as never[]));
+    assert.equal(await action("duplicate", "2"), false);
+    assert.equal(await action("move", 2, "0"), false);
+    assert.equal(await action("jump", 2), false);
+    assert.equal(await action("duplicate", 2), true);
+    assert.equal(await action("move", 2, 0), true);
+    assert.equal(await action("close-others", 99), false);
     // The commands of the tabs come from the page as those of the menu File do.
     await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
     // A project opened comes in a tab of its own, beside those with changes.
@@ -1189,7 +1203,7 @@ describe("the project of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
-      ["Untitled", "Untitled", "Promptline"],
+      ["Untitled", "Untitled", "Untitled", "Promptline"],
     );
     // The menu bar of macOS runs the commands of the tabs too.
     const ran: string[] = [];

@@ -134,6 +134,65 @@ describe("a project of xTool Studio", () => {
     ]);
   });
 
+  it("has the cutter C1 and the printer O1 on their artboards, each processing as it can", () => {
+    const on = (width: number, height: number) => {
+      const files = unpack(
+        documentXs(
+          applyAll(welcomeDocument(), [
+            { type: "set-artboard", artboard: { width, height } },
+          ]).document,
+          "Plate",
+          1000,
+          ids,
+        ).bytes,
+      );
+      const project = files["project.json"] as {
+        activeCanvasId: string;
+        activeDeviceId: string;
+      };
+      const device = files[`devices/device-${project.activeDeviceId}.json`] as {
+        extId: string;
+        processing: Record<string, { activeMode: string }>;
+      };
+      const displays = (
+        files[`canvases/${project.activeCanvasId}/displays-0.json`] as {
+          displays: { name: string; customData: { processingType?: string } }[];
+        }
+      ).displays;
+      return {
+        extId: device.extId,
+        mode: device.processing[project.activeCanvasId]?.activeMode,
+        types: Object.fromEntries(
+          displays.map((each) => [
+            each.name,
+            each.customData.processingType ?? "none",
+          ]),
+        ),
+      };
+    };
+    // The frame is cut, the star and the circle are engraved.
+    assert.deepEqual(on(304.8, 304.8), {
+      extId: "DQ003",
+      mode: "MULTI_MATERIAL",
+      types: {
+        Frame: "DQ_FINE_CUT",
+        Star: "INK_PRINT",
+        Circle: "INK_PRINT",
+        Title: "INK_PRINT",
+      },
+    });
+    assert.deepEqual(on(330, 420), {
+      extId: "DT002",
+      mode: "UV_PRINT",
+      types: {
+        Frame: "none",
+        Star: "VECTOR_PRINT",
+        Circle: "VECTOR_PRINT",
+        Title: "VECTOR_PRINT",
+      },
+    });
+  });
+
   it("has no machine on another artboard, scores, and leaves out what isn't processed", () => {
     const document = applyAll(welcomeDocument(), [
       {

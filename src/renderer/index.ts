@@ -172,7 +172,13 @@ import {
   zoom,
 } from "./canvas/view.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
-import { type TabList, tabForKey, tabsHtml } from "./doc-tabs.ts";
+import {
+  dropIndex,
+  type TabList,
+  tabForKey,
+  tabMenu,
+  tabsHtml,
+} from "./doc-tabs.ts";
 import { showFailure } from "./failure.ts";
 import {
   barColors,
@@ -475,6 +481,17 @@ let gliding = 0;
 let shownSteps = -1;
 /** The tabs that the tab bar showed last, so that a new one grows in. */
 let knownTabs = new Set<number>();
+/** The tab whose menu is open, which its commands act on. */
+let menuTab: number | null = null;
+/** A tab dragged along the tab bar, from where the pointer took it. */
+let tabDrag: {
+  id: number;
+  element: HTMLElement;
+  startX: number;
+  moved: boolean;
+} | null = null;
+/** Whether a drag of a tab just ended, whose click chooses nothing. */
+let tabDragged = false;
 /** The path whose points the select tool edits, its parts, and the selected point. */
 let points: {
   id: string;
@@ -1067,6 +1084,11 @@ function showTabs(list: TabList) {
 showTabs(await window.app.tabs());
 window.app.onTabsChanged(showTabs);
 docTabs.addEventListener("click", (event) => {
+  // The click that ends a drag of a tab chooses nothing.
+  if (tabDragged) {
+    tabDragged = false;
+    return;
+  }
   const target = event.target as Element;
   const close = target.closest<HTMLElement>("[data-close-tab]");
   if (close) {
@@ -1080,6 +1102,70 @@ docTabs.addEventListener("click", (event) => {
     }
   }
 });
+// The right click opens the menu of a tab.
+docTabs.addEventListener("contextmenu", (event) => {
+  const tab = (event.target as Element).closest<HTMLElement>("[data-tab]");
+  if (!tab) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  menuTab = Number(tab.dataset.tab);
+  void window.app.contextMenu(tabMenu(locale));
+});
+// A tab dragged along the bar moves there once it is let go.
+docTabs.addEventListener("pointerdown", (event) => {
+  const target = event.target as Element;
+  const tab = target.closest<HTMLElement>("[data-tab]");
+  if (event.button !== 0 || !tab || target.closest("[data-close-tab]")) {
+    return;
+  }
+  tabDrag = {
+    id: Number(tab.dataset.tab),
+    element: tab,
+    startX: event.clientX,
+    moved: false,
+  };
+});
+docTabs.addEventListener("pointermove", (event) => {
+  if (!tabDrag) {
+    return;
+  }
+  const dx = event.clientX - tabDrag.startX;
+  if (!tabDrag.moved) {
+    if (Math.abs(dx) < 5) {
+      return;
+    }
+    tabDrag.moved = true;
+    tabDrag.element.setPointerCapture(event.pointerId);
+    tabDrag.element.classList.add("dragging");
+  }
+  tabDrag.element.style.translate = `${dx}px 0`;
+});
+function endTabDrag(event: PointerEvent) {
+  const drag = tabDrag;
+  tabDrag = null;
+  if (!drag?.moved) {
+    return;
+  }
+  tabDragged = true;
+  const tabs = [...docTabs.querySelectorAll<HTMLElement>("[data-tab]")];
+  const middles = tabs.map((tab) => {
+    const box = tab.getBoundingClientRect();
+    return box.left + box.width / 2;
+  });
+  drag.element.style.translate = "";
+  drag.element.classList.remove("dragging");
+  if (event.type === "pointerup") {
+    void window.app.tabAction(
+      "move",
+      drag.id,
+      dropIndex(middles, tabs.indexOf(drag.element), event.clientX),
+    );
+  }
+}
+docTabs.addEventListener("pointerup", endTabDrag);
+docTabs.addEventListener("pointercancel", endTabDrag);
 // The middle button closes a tab, as in a browser.
 docTabs.addEventListener("auxclick", (event) => {
   const tab = (event.target as Element).closest<HTMLElement>("[data-tab]");
@@ -2929,6 +3015,18 @@ async function run(command: MenuCommand) {
     }
     case "qr-code":
       openQrSheet();
+      return;
+    case "tab-close":
+      void window.app.closeTab(menuTab ?? shownTab ?? 0);
+      return;
+    case "tab-close-others":
+      void window.app.tabAction("close-others", menuTab ?? shownTab ?? 0);
+      return;
+    case "tab-duplicate":
+      void window.app.tabAction("duplicate", menuTab ?? shownTab ?? 0);
+      return;
+    case "tab-reopen":
+      void window.app.project("reopen-tab");
       return;
     case "import":
       void window.app.project("import");

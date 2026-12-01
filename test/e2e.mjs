@@ -112,6 +112,19 @@ export default async function test(page, app) {
       null,
       { timeout: 5_000 },
     );
+    // The tab closed last comes back, and goes again.
+    await page.evaluate(() => window.app.project("reopen-tab"));
+    await page.waitForFunction(
+      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 3,
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+      null,
+      { timeout: 5_000 },
+    );
     // Promptline starts empty; the steps draw on the shapes of the welcome drawing
     // of the tests, put in as one step.
     expect(
@@ -213,7 +226,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,closeTab,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,project,readClipboard,redo,selectTab,setSettings,settings,stopChat,tabs,turnBefore,undo,undoTurn,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,closeTab,contextMenu,copyText,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,project,readClipboard,redo,selectTab,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 

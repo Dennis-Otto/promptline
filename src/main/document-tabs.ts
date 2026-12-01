@@ -17,7 +17,11 @@ export const TAB_COMMANDS = [
   "close-tab",
   "next-tab",
   "previous-tab",
+  "reopen-tab",
 ] as const;
+
+/** How many closed tabs come back, the newest first. */
+export const CLOSED_TABS = 10;
 export type TabCommand = (typeof TAB_COMMANDS)[number];
 
 /** A tab as the tab bar shows it. */
@@ -48,6 +52,8 @@ export class Tabs {
   readonly #busy: () => boolean;
   readonly #ids: number[] = [1];
   readonly #parked = new Map<number, Parked>();
+  /** The tabs closed last, the newest at the end, which reopen brings back. */
+  readonly #closed: Parked[] = [];
   #active = 1;
   #next = 2;
 
@@ -133,6 +139,15 @@ export class Tabs {
 
   /** A new tab after the one worked on, with a new document; null while an agent works. */
   add(): number | null {
+    return this.#insert({
+      history: { document: this.#fresh(), done: [], undone: [], revision: 0 },
+      project: { file: null, named: null, saved: 0 },
+      chat: EMPTY_CHAT,
+    });
+  }
+
+  /** A tab after the one worked on, which takes up what was parked; null while an agent works. */
+  #insert(parked: Parked): number | null {
     if (this.#busy()) {
       return null;
     }
@@ -140,17 +155,62 @@ export class Tabs {
     const id = this.#next;
     this.#next += 1;
     this.#ids.splice(this.#ids.indexOf(this.#active) + 1, 0, id);
-    this.#active = id;
-    this.#history.resume({
-      document: this.#fresh(),
-      done: [],
-      undone: [],
-      revision: 0,
-    });
-    this.#project.resume({ file: null, named: null, saved: 0 });
-    this.#chat.set(EMPTY_CHAT);
+    this.#parked.set(id, parked);
+    this.#take(id);
     this.#changed();
     return id;
+  }
+
+  /** The tab closed last, back after the one worked on, as it was; false without one. */
+  reopen(): boolean {
+    const last = this.#closed.at(-1);
+    if (!last || this.#insert(last) === null) {
+      return false;
+    }
+    this.#closed.pop();
+    return true;
+  }
+
+  /**
+   * A copy of a tab beside it, with its steps and its chat, as a new document
+   * without a file, which saving asks where to put.
+   */
+  duplicate(id: number = this.#active): boolean {
+    if (!this.#ids.includes(id) || this.#busy()) {
+      return false;
+    }
+    this.select(id);
+    const copy: Parked = {
+      history: this.#history.park(),
+      project: { file: null, named: null, saved: -1 },
+      chat: this.#chat.get(),
+    };
+    return this.#insert(copy) !== null;
+  }
+
+  /** Moves a tab to another place in the row, counted from the left. */
+  move(id: number, index: number): boolean {
+    const at = this.#ids.indexOf(id);
+    if (at === -1 || !Number.isInteger(index)) {
+      return false;
+    }
+    this.#ids.splice(at, 1);
+    this.#ids.splice(Math.max(0, Math.min(index, this.#ids.length)), 0, id);
+    this.#changed();
+    return true;
+  }
+
+  /** Closes every other tab, each once its changes are safe; false where the user cancels one. */
+  async closeOthers(id: number): Promise<boolean> {
+    if (!this.#ids.includes(id)) {
+      return false;
+    }
+    for (const other of this.#ids.filter((each) => each !== id)) {
+      if (!(await this.close(other))) {
+        return false;
+      }
+    }
+    return this.select(id) || this.#active === id;
   }
 
   /**
@@ -185,6 +245,15 @@ export class Tabs {
     }
     if (!(await this.#project.mayLeave())) {
       return false;
+    }
+    // Kept as it was, for reopen.
+    this.#closed.push({
+      history: this.#history.park(),
+      project: this.#project.park(),
+      chat: this.#chat.get(),
+    });
+    if (this.#closed.length > CLOSED_TABS) {
+      this.#closed.shift();
     }
     this.#drop(id);
     return true;
@@ -224,6 +293,8 @@ export class Tabs {
         return this.step(1);
       case "previous-tab":
         return this.step(-1);
+      case "reopen-tab":
+        return this.reopen();
     }
   }
 
