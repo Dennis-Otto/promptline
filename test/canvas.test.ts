@@ -1036,6 +1036,7 @@ describe("mount", () => {
     selectTab: async () => false,
     closeTab: async () => false,
     tabAction: async () => false,
+    pickPicture: async () => false,
     onTabsChanged: () => {},
     fileMenu: async () => {},
     contextMenu: async () => {},

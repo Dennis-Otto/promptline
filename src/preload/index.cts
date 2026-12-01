@@ -55,6 +55,9 @@ contextBridge.exposeInMainWorld("app", {
     },
     // The tabs of the documents: the list, a tab chosen or closed, and each change.
     tabs: (): Promise<unknown> => ipcRenderer.invoke("tabs"),
+    // A picture chosen in the slideshow of the chat: kept, and placed where wanted.
+    pickPicture: (file: string, place: boolean): Promise<boolean> =>
+        ipcRenderer.invoke("picture-pick", file, place),
     selectTab: (id: number): Promise<boolean> =>
         ipcRenderer.invoke("tab-select", id),
     closeTab: (id: number): Promise<boolean> =>

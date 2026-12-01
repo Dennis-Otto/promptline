@@ -47,7 +47,12 @@ function agentFolder(): string {
  * user reaches the command line.
  */
 function spawnClaude(args: readonly string[], command: string): AgentProcess {
-  const options = { cwd: agentFolder(), stdio: "pipe" as const };
+  // A tool of Promptline may take minutes, such as the pictures that Codex makes.
+  const options = {
+    cwd: agentFolder(),
+    stdio: "pipe" as const,
+    env: { ...process.env, MCP_TOOL_TIMEOUT: "900000" },
+  };
   const child =
     process.platform === "win32"
       ? spawn(

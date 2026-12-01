@@ -28,18 +28,25 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
-import { RASTER_MODES } from "../../shared/document/dither.ts";
+import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
+  type PictureSize,
   pictureMm,
   pictureSize,
   withinPicture,
 } from "../../shared/document/image.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
+import {
+  MATERIALS,
+  type Material,
+  materialEdit,
+  materialOf,
+} from "../../shared/document/materials.ts";
 import {
   DEFAULT_STYLE,
   type Document,
@@ -79,6 +86,10 @@ import { roundEdit } from "../../shared/document/round.ts";
 import { makeSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
+import {
+  defaultTestGrid,
+  testGridEdit,
+} from "../../shared/document/test-grid.ts";
 import {
   FONT_FAMILY,
   layoutOf,
@@ -146,6 +157,49 @@ export interface Workspace {
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /**
+   * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
+   * that they start from; their files, which the chat shows to choose from, or why
+   * there are none. Without it, the client generates no picture.
+   */
+  readonly generate?:
+    | ((
+        prompt: string,
+        count: number,
+        from: readonly string[],
+      ) => Promise<{ files: string[] } | { why: string }>)
+    | undefined;
+}
+
+/** A picture of the chat as a data URL, read by the attachments of the workspace. */
+function chatPicture(
+  workspace: Workspace,
+  file: string,
+): {
+  bytes: Uint8Array;
+  type: "png" | "jpeg";
+  url: string;
+} {
+  if (!workspace.attachment) {
+    throw new DocumentError(
+      "This client can place no pictures: only the chat of Promptline sends them.",
+    );
+  }
+  const bytes = workspace.attachment(file);
+  if (bytes.length > MAX_PICTURE) {
+    throw new DocumentError(
+      `The picture has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
+    );
+  }
+  const size = pictureSize(bytes);
+  if (!size) {
+    throw new DocumentError("Only a PNG or a JPEG can be placed.");
+  }
+  return {
+    bytes,
+    type: size.type,
+    url: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
+  };
 }
 
 /** The largest picture that an agent places, as the import takes it. */
@@ -585,13 +639,23 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A name is an alias that no other object or group has. A process of null takes that of its layer.",
+      "Changes the position (x, y of its transform), the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A picture given a width or a height alone keeps its proportions; rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer.",
     input: {
       id: z.string(),
       x: mm("The horizontal position").optional(),
       y: mm("The vertical position").optional(),
-      width: mm("The width of a rectangle").positive().optional(),
-      height: mm("The height of a rectangle").positive().optional(),
+      width: mm("The width of a rectangle or a picture").positive().optional(),
+      height: mm("The height of a rectangle or a picture")
+        .positive()
+        .optional(),
+      rotation: z
+        .number()
+        .min(-360)
+        .max(360)
+        .optional()
+        .describe(
+          "The angle in degrees, clockwise on the screen, that the object turns to about the middle of its box; 0 is upright",
+        ),
       cornerRadius: mm("The corner radius of a rectangle")
         .nonnegative()
         .optional(),
@@ -637,10 +701,32 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (
       workspace,
-      { id, x, y, fill, stroke, strokeWidth, gradient: shade, ...rest },
+      {
+        id,
+        x,
+        y,
+        rotation,
+        fill,
+        stroke,
+        strokeWidth,
+        gradient: shade,
+        ...rest
+      },
     ) => {
       const document = workspace.history.document;
       const object = document.objects[objectId(document, id)] as DrawObject;
+      // A picture given one side keeps its proportions.
+      if (
+        object.kind === "image" &&
+        (rest.width === undefined) !== (rest.height === undefined)
+      ) {
+        const ratio = object.height / object.width;
+        if (rest.width === undefined) {
+          rest.width = (rest.height as number) / ratio;
+        } else {
+          rest.height = rest.width * ratio;
+        }
+      }
       if (rest.name !== undefined) {
         checkFreeName(document, rest.name, object.id);
       }
@@ -656,6 +742,36 @@ export const TOOLS: readonly Tool[] = [
         if (x !== undefined || y !== undefined) {
           const [a, b, c, d, e, f] = object.transform;
           patch.transform = [a, b, c, d, x ?? e, y ?? f];
+        }
+        if (rotation !== undefined) {
+          // Turned by the difference about the middle of its box, where it is then.
+          const placed = {
+            ...object,
+            ...(patch.transform ? { transform: patch.transform } : {}),
+            ...(rest.width === undefined ? {} : { width: rest.width }),
+            ...(rest.height === undefined ? {} : { height: rest.height }),
+          } as DrawObject;
+          const [a, b, c, d, e, f] = placed.transform;
+          const turn =
+            ((rotation - (Math.atan2(b, a) * 180) / Math.PI) * Math.PI) / 180;
+          const box = boxOf(placed);
+          if (box) {
+            const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+            const cx = box.x + box.width / 2;
+            const cy = box.y + box.height / 2;
+            const [me, mf] = [
+              cx - cos * cx + sin * cy,
+              cy - sin * cx - cos * cy,
+            ];
+            patch.transform = [
+              cos * a - sin * b,
+              sin * a + cos * b,
+              cos * c - sin * d,
+              sin * c + cos * d,
+              cos * e - sin * f + me,
+              sin * e + cos * f + mf,
+            ].map((value) => Math.round(value * 1e9) / 1e9 + 0);
+          }
         }
         if (
           fill !== undefined ||
@@ -759,6 +875,63 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "set_material",
+    title: "Set the material",
+    description: `Sets what the laser does on each layer for a material, by the process of the layer: the power, the speed and the passes, as the X1 of 55 W of CO2 starts on it; the export to xTool Studio gives them its objects. The materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}. They are starting values: a test grid of the material tells the best. Returns the layers set.`,
+    input: {
+      material: z.enum(
+        MATERIALS.map((each) => each.id) as [string, ...string[]],
+      ),
+    },
+    readOnly: false,
+    run: (workspace, { material }) => {
+      const made = materialEdit(
+        workspace.history.document,
+        materialOf(material) as Material,
+      );
+      step(workspace, made.label, made.operations);
+      return {
+        layers: made.operations.map(
+          (operation) => (operation as { id: string }).id,
+        ),
+      };
+    },
+  }),
+  tool({
+    name: "add_test_grid",
+    title: "Add a test grid of a material",
+    description:
+      "Adds a test grid for a new material: a square of each power with each speed, each on a layer of its own whose laser has those values, labelled with the powers down the side and the speeds along the top. Engraved or cut once, it shows which values suit the material; the layer of the best square has them. Without powers and speeds it takes those that a process starts with. Returns the group.",
+    input: {
+      process: process.describe("What the squares test, cut, score or engrave"),
+      powers: z.array(z.number().min(1).max(100)).min(1).max(10).optional(),
+      speeds: z.array(z.number().min(0.1).max(1000)).min(1).max(10).optional(),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+    },
+    readOnly: false,
+    run: (workspace, { process: chosen, powers, speeds, x, y }) =>
+      then(
+        fontFor(workspace, workspace.history.document, FONT_FAMILY),
+        (font) => {
+          const start = defaultTestGrid(chosen);
+          const made = testGridEdit(
+            workspace.history.document,
+            {
+              ...start,
+              ...(powers ? { powers } : {}),
+              ...(speeds ? { speeds } : {}),
+              ...(x === undefined ? {} : { x }),
+              ...(y === undefined ? {} : { y }),
+            },
+            (words, size) => outlineOf(font, words, size, {}),
+          );
+          step(workspace, made.label, made.operations);
+          return { group: made.group };
+        },
+      ),
+  }),
+  tool({
     name: "add_layer",
     title: "Add a layer",
     description:
@@ -796,18 +969,30 @@ export const TOOLS: readonly Tool[] = [
       process: process.optional(),
       visible: z.boolean().optional(),
       locked: z.boolean().optional(),
+      laser: z
+        .object({
+          power: z.number().min(1).max(100).describe("The power in %"),
+          speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
+          passes: z.number().int().min(1).max(50),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "What the laser does on the layer, which the export to xTool Studio gives its objects; null takes it away",
+        ),
       kerf: mm("The width that a cut burns away, 0 for none")
         .min(0)
         .max(2)
         .optional(),
     },
     readOnly: false,
-    run: (workspace, { id, kerf, ...rest }) => {
+    run: (workspace, { id, kerf, laser, ...rest }) => {
       const patch = {
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
+        ...(laser === undefined ? {} : { laser: laser ?? undefined }),
       };
       step(workspace, `Change the layer ${id}`, [
         { type: "update-layer", id, patch },
@@ -1754,6 +1939,91 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "generate_pictures",
+    title: "Generate pictures",
+    description:
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two. The chat shows the pictures as a slideshow, where the user chooses one; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so. Returns the paths of the new pictures.",
+    input: {
+      prompt: z
+        .string()
+        .min(1)
+        .describe("What the pictures show, or what changes in those given"),
+      count: z.number().int().min(1).max(4).optional(),
+      from: z
+        .array(z.string())
+        .max(4)
+        .optional()
+        .describe(
+          "Ids or names of pictures of the drawing, or paths of pictures of the chat, that the new ones start from",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { prompt, count, from }) => {
+      if (!workspace.generate) {
+        throw new DocumentError(
+          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+        );
+      }
+      const document = workspace.history.document;
+      const sources = (from ?? []).map((each) => {
+        const id = Object.hasOwn(document.objects, each)
+          ? each
+          : Object.values(document.objects).find(
+              (object) => object.name === each,
+            )?.id;
+        const object = id ? document.objects[id] : undefined;
+        if (object) {
+          if (object.kind !== "image") {
+            throw new DocumentError(
+              `${object.name} is no picture; only pictures start new ones.`,
+            );
+          }
+          return object.src;
+        }
+        return chatPicture(workspace, each).url;
+      });
+      const made = await workspace.generate(prompt, count ?? 1, sources);
+      if ("why" in made) {
+        throw new DocumentError(`Codex made no picture: ${made.why}`);
+      }
+      return { files: made.files };
+    },
+  }),
+  tool({
+    name: "replace_picture",
+    title: "Replace a picture",
+    description:
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place, keeping its engraving. The step shows before and after in the chat like any other. Returns the size in mm.",
+    input: {
+      id: z.string().describe("The id or the name of the picture to replace"),
+      file: z
+        .string()
+        .min(1)
+        .describe("The path of the new picture, as the chat names it"),
+    },
+    readOnly: false,
+    run: (workspace, { id, file }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is replaced.`,
+        );
+      }
+      const next = chatPicture(workspace, file);
+      const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
+      const height = (picture.width * natural.height) / natural.width;
+      step(workspace, `Replace the picture of ${picture.name}`, [
+        {
+          type: "update-object",
+          id: picture.id,
+          patch: { src: next.url, height },
+        },
+      ]);
+      return { id: picture.id, width: picture.width, height };
+    },
+  }),
+  tool({
     name: "add_picture",
     title: "Place a picture",
     description:
@@ -1779,16 +2049,8 @@ export const TOOLS: readonly Tool[] = [
           "This client can place no pictures: only the chat of Promptline sends them.",
         );
       }
-      const bytes = workspace.attachment(args.file);
-      if (bytes.length > MAX_PICTURE) {
-        throw new DocumentError(
-          `The picture has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
-        );
-      }
-      const size = pictureSize(bytes);
-      if (!size) {
-        throw new DocumentError("Only a PNG or a JPEG can be placed.");
-      }
+      const picture = chatPicture(workspace, args.file);
+      const size = pictureSize(picture.bytes) as PictureSize;
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g)$/i,
@@ -1840,7 +2102,7 @@ export const TOOLS: readonly Tool[] = [
             process: null,
             width,
             height,
-            src: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
+            src: picture.url,
           },
         },
       ]);
@@ -1851,10 +2113,20 @@ export const TOOLS: readonly Tool[] = [
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
-      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg, atkinson), by an ordered pattern or at a threshold, 10 dots per mm. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
+      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg, atkinson), by an ordered pattern or at a threshold, 10 dots per mm. optimize sets what suits most pictures for a laser at once — Atkinson's dots, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
     input: {
       id: z.string(),
-      mode: z.enum([...RASTER_MODES, "none"]),
+      mode: z.enum([...RASTER_MODES, "none"]).optional(),
+      optimize: z
+        .enum(["light", "dark"])
+        .optional()
+        .describe("Sets what suits a laser on a light or a dark material"),
+      levels: z.boolean().optional(),
+      sharpen: z.number().min(0).max(3).optional(),
+      contrast: z.number().min(-100).max(100).optional(),
+      brightness: z.number().min(-100).max(100).optional(),
+      gamma: z.number().min(0.1).max(10).optional(),
+      invert: z.boolean().optional(),
       threshold: z
         .number()
         .min(0)
@@ -1865,7 +2137,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: async (workspace, { id, mode, threshold }) => {
+    run: async (workspace, { id, mode, optimize, ...numbers }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -1881,11 +2153,23 @@ export const TOOLS: readonly Tool[] = [
           raster:
             mode === "none"
               ? null
-              : { mode, ...(threshold === undefined ? {} : { threshold }) },
+              : {
+                  ...(optimize ? engravingRaster(optimize) : {}),
+                  ...(mode ? { mode } : {}),
+                  ...Object.fromEntries(
+                    Object.entries(numbers).filter(
+                      ([, value]) => value !== undefined,
+                    ),
+                  ),
+                  mode: mode ?? (optimize ? "atkinson" : "floyd-steinberg"),
+                },
         },
         `Nothing would change: ${picture.name} shows its picture as it came already.`,
       );
-      return { id: picture.id, mode };
+      return {
+        id: picture.id,
+        mode: mode ?? (optimize ? "atkinson" : "floyd-steinberg"),
+      };
     },
   }),
   tool({

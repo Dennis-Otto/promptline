@@ -174,6 +174,7 @@ describe("the menu of the + of the tools", () => {
       "Biegescharnier",
       "Box mit Fingerzinken …",
       "QR-Code …",
+      "Materialtest",
       "—",
       "Bild importieren …",
     ]);

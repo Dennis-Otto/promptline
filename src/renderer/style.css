@@ -3015,3 +3015,162 @@ body.resizing-sidebar {
   box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
   transition: none;
 }
+
+/* The new pictures of Codex in the chat: one large over its thumbnails, with arrows,
+   and the buttons that keep it or put it onto the drawing. */
+.messages .slideshow {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.slideshow .slide-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--material-solid);
+}
+
+.slideshow .slide {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+}
+
+.slideshow .slide-step {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 45%);
+  color: white;
+  translate: 0 -50%;
+}
+
+.slideshow .slide-step.next {
+  right: 6px;
+  left: auto;
+}
+
+.slideshow .slide-count {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 45%);
+  color: white;
+  font-size: 11px;
+}
+
+.slideshow .slide-thumbs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.slideshow .slide-thumb {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 6px;
+}
+
+.slideshow .slide-thumb[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.slideshow .slide-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.slideshow .slide-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+#panel-chat .slideshow .slide-actions button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+  font-weight: 500;
+}
+
+#panel-chat .slideshow .slide-actions button.primary {
+  background: var(--accent);
+  color: white;
+}
+
+.slideshow.picked .slide-actions,
+.slideshow.picked .slide-step,
+.slideshow.picked .slide-thumbs {
+  display: none;
+}
+
+.messages .picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .slideshow .slide.enter {
+    animation: fade 0.2s ease;
+  }
+}
+
+/* The material of the document, beside the button of a new layer. */
+.layers-bar #material {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  margin-right: 6px;
+}
+
+/* What the laser does on a layer, on a line of its own under the layer. */
+#layers .layer {
+  flex-wrap: wrap;
+}
+
+#layers .layer .laser {
+  display: flex;
+  flex-basis: 100%;
+  gap: 6px;
+  padding: 2px 0 4px 52px;
+}
+
+#layers .layer .laser label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#layers .layer .laser input {
+  width: 4.5ch;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--fill);
+  font-size: 11px;
+  text-align: right;
+}

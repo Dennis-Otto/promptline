@@ -43,7 +43,12 @@ export type ChatEntry =
     }
   | { readonly type: "tool-result"; readonly id: string; readonly ok: boolean }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
-  | { readonly type: "error"; readonly message: string };
+  | { readonly type: "error"; readonly message: string }
+  /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
+  | { readonly type: "picture"; readonly src: string };
+
+/** The longest data URL of a picture that the chat keeps, as the import takes pictures. */
+export const MAX_PICTURE_URL = 28 * 1024 * 1024;
 
 /** The chat of a project: its entries, the oldest first, and the session of the agent. */
 export interface ChatLog {
@@ -119,6 +124,12 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       const message = text(entry.message);
       return message === null ? null : { type: "error", message };
     }
+    case "picture":
+      return typeof entry.src === "string" &&
+        entry.src.length <= MAX_PICTURE_URL &&
+        /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(entry.src)
+        ? { type: "picture", src: entry.src }
+        : null;
     default:
       return null;
   }

@@ -28,6 +28,30 @@ export interface Raster {
   readonly gamma?: number;
   /** Whether light and dark swap, as for a dark material that the laser lightens. */
   readonly invert?: boolean;
+  /**
+   * Whether the greys stretch to the whole range first: the darkest half percent
+   * black, the lightest white, as a picture that is grey all over needs.
+   */
+  readonly levels?: boolean;
+  /** How much the edges and the fine details are sharpened, from 0 to 3, which dots blur. */
+  readonly sharpen?: number;
+}
+
+/**
+ * The raster that suits most pictures for a laser: dots by Atkinson, which keep the
+ * light parts light, the greys stretched to their whole range, sharpened, a little
+ * harder and lighter in the middle greys, as wood burns darker than it shows; swapped
+ * on a dark material, which the laser lightens.
+ */
+export function engravingRaster(material: "light" | "dark" = "light"): Raster {
+  return {
+    mode: "atkinson",
+    levels: true,
+    sharpen: 1,
+    contrast: 15,
+    gamma: 1.3,
+    ...(material === "dark" ? { invert: true } : {}),
+  };
 }
 
 /** The ranges of the numbers of a raster, by their names. */
@@ -36,6 +60,7 @@ const RANGES = {
   brightness: [-100, 100],
   contrast: [-100, 100],
   gamma: [0.1, 10],
+  sharpen: [0, 3],
 } as const;
 
 /** The dots per mm that a picture takes for engraving: 10, a line every 0.1 mm. */
@@ -61,6 +86,9 @@ export function rasterProblem(raster: unknown): string | null {
   }
   if (raw.invert !== undefined && typeof raw.invert !== "boolean") {
     return "whether it is inverted is true or false";
+  }
+  if (raw.levels !== undefined && typeof raw.levels !== "boolean") {
+    return "whether its levels stretch is true or false";
   }
   return null;
 }
@@ -102,6 +130,78 @@ export function adjust(grey: Float32Array, raster: Raster): Float32Array {
   return grey;
 }
 
+/**
+ * The greys stretched to the whole range, in place: the darkest half percent goes to
+ * black and the lightest to white, the others between; a picture of one grey stays.
+ */
+export function levelled(grey: Float32Array): Float32Array {
+  const counts = new Uint32Array(256);
+  for (const value of grey) {
+    const bin = Math.max(0, Math.min(255, Math.round(value)));
+    counts[bin] = (counts[bin] as number) + 1;
+  }
+  const cut = grey.length * 0.005;
+  let low = 0;
+  for (let seen = counts[0] as number; seen <= cut && low < 255; ) {
+    low += 1;
+    seen += counts[low] as number;
+  }
+  let high = 255;
+  for (let seen = counts[255] as number; seen <= cut && high > 0; ) {
+    high -= 1;
+    seen += counts[high] as number;
+  }
+  if (high <= low) {
+    return grey;
+  }
+  for (let at = 0; at < grey.length; at += 1) {
+    grey[at] = Math.min(
+      255,
+      Math.max(0, (((grey[at] as number) - low) * 255) / (high - low)),
+    );
+  }
+  return grey;
+}
+
+/**
+ * The greys sharpened by an unsharp mask: each grey moved away from the mean of its
+ * neighbours by the amount, which brings out the edges and the fine details.
+ */
+export function sharpened(
+  grey: Float32Array,
+  width: number,
+  height: number,
+  amount: number,
+): Float32Array {
+  if (amount <= 0) {
+    return grey;
+  }
+  const source = grey.slice();
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
+            sum += source[ny * width + nx] as number;
+            count += 1;
+          }
+        }
+      }
+      const at = y * width + x;
+      const value = source[at] as number;
+      grey[at] = Math.min(
+        255,
+        Math.max(0, value + amount * (value - sum / count)),
+      );
+    }
+  }
+  return grey;
+}
+
 /** The ordered pattern of Bayer of 4 × 4, as thresholds from 0 to 255. */
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
   (value) => ((value + 0.5) * 255) / 16,
@@ -136,7 +236,17 @@ export function engrave(
   height: number,
   raster: Raster,
 ): Uint8Array {
-  const grey = adjust(greys(rgba, width, height), raster);
+  // Stretched and sharpened first, then the gamma, the contrast and the brightness.
+  const read = greys(rgba, width, height);
+  const grey = adjust(
+    sharpened(
+      raster.levels ? levelled(read) : read,
+      width,
+      height,
+      raster.sharpen ?? 0,
+    ),
+    raster,
+  );
   const out = new Uint8Array(width * height * 4);
   const threshold = raster.threshold ?? 128;
   for (let y = 0; y < height; y += 1) {

@@ -7,6 +7,7 @@
  */
 import { strToU8, zipSync } from "fflate";
 import { polylines } from "./dxf.ts";
+import type { Laser } from "./materials.ts";
 import type { Document, DrawObject, Matrix, Process } from "./model.ts";
 import type { Point } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
@@ -232,6 +233,8 @@ export function documentXs(
       each.height === document.artboard.height,
   );
   const displays: Record<string, unknown>[] = [];
+  // What the laser does on the layer of each object, by the id of its display.
+  const lasers = new Map<string, Laser>();
   const skipped: string[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
     for (const objectId of layer.objects) {
@@ -245,6 +248,9 @@ export function documentXs(
       );
       if (made) {
         displays.push(made);
+        if (layer.laser) {
+          lasers.set(made.id as string, layer.laser);
+        }
       } else {
         skipped.push(object.name);
       }
@@ -257,18 +263,26 @@ export function documentXs(
   const deviceId = machine ? `${machine.code}-1` : "";
   // A profile of each processing type that the objects have, and a binding of the
   // objects to it, which the overview of the settings of xTool Studio lists.
-  const byType = new Map<string, string[]>();
+  const byType = new Map<
+    string,
+    { type: string; laser: Laser | undefined; ids: string[] }
+  >();
   for (const each of displays) {
     const type = (each.customData as { processingType?: string })
       .processingType;
     if (type) {
-      byType.set(type, [...(byType.get(type) ?? []), each.id as string]);
+      const laser = lasers.get(each.id as string);
+      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""}`;
+      const known = byType.get(key) ?? { type, laser, ids: [] };
+      known.ids.push(each.id as string);
+      byType.set(key, known);
     }
   }
-  const profiles = [...byType].map(([type, ids]) => ({
+  const profiles = [...byType.values()].map(({ type, laser, ids }) => ({
     id: `profile:${id()}`,
     binding: `binding:${id()}`,
     type,
+    laser,
     ids,
   }));
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
@@ -308,7 +322,17 @@ export function documentXs(
           {
             id: profile.id,
             processingType: profile.type,
-            values: XS_VALUES[profile.type] ?? {},
+            values: {
+              ...(XS_VALUES[profile.type] ?? {}),
+              // The values of the layer, as the material set them.
+              ...(profile.laser
+                ? {
+                    power: profile.laser.power,
+                    speed: profile.laser.speed,
+                    repeat: profile.laser.passes,
+                  }
+                : {}),
+            },
           },
         ]),
       ),

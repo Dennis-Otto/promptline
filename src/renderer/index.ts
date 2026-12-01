@@ -76,12 +76,22 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
-import { type Raster, rasterProblem } from "../shared/document/dither.ts";
+import {
+  engravingRaster,
+  type Raster,
+  rasterProblem,
+} from "../shared/document/dither.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import {
+  laserProblem,
+  MATERIALS,
+  materialEdit,
+  materialOf,
+} from "../shared/document/materials.ts";
 import type {
   Document,
   DrawObject,
@@ -104,6 +114,7 @@ import { roundEdit } from "../shared/document/round.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
+import { defaultTestGrid, testGridEdit } from "../shared/document/test-grid.ts";
 import {
   FONT_FAMILY,
   type OutlineFont,
@@ -2374,6 +2385,53 @@ function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
+// The slideshow of new pictures: the arrows and the thumbnails show another, and a
+// button keeps the one shown in the chat, or puts it onto the drawing too.
+messages.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const slideshow = target.closest<HTMLElement>(".slideshow");
+  if (!slideshow) {
+    return;
+  }
+  const files = [
+    ...slideshow.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+  ];
+  const step = target.closest<HTMLElement>("[data-slide]");
+  const to = target.closest<HTMLElement>("[data-slide-to]");
+  const pick = target.closest<HTMLElement>("[data-pick]");
+  const now = Number(slideshow.dataset.index);
+  if (step || to) {
+    const next = to
+      ? Number(to.dataset.slideTo)
+      : (now + Number(step?.dataset.slide) + files.length) % files.length;
+    slideshow.dataset.index = String(next);
+    const image = slideshow.querySelector<HTMLImageElement>(".slide");
+    if (image) {
+      image.src = files[next]?.dataset.url ?? "";
+      image.alt = text("chat.picture", {
+        number: next + 1,
+        count: files.length,
+      });
+      animate(image, "enter");
+    }
+    const count = slideshow.querySelector(".slide-count");
+    if (count) {
+      count.textContent = `${next + 1} / ${files.length}`;
+    }
+    for (const thumb of slideshow.querySelectorAll("[data-slide-to]")) {
+      thumb.setAttribute(
+        "aria-pressed",
+        String(Number((thumb as HTMLElement).dataset.slideTo) === next),
+      );
+    }
+  } else if (pick) {
+    const file = files[now]?.dataset.path;
+    if (file) {
+      slideshow.classList.add("picked");
+      void window.app.pickPicture(file, pick.dataset.pick === "place");
+    }
+  }
+});
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "user") {
@@ -2626,7 +2684,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "threshold" ||
     input.name === "brightness" ||
     input.name === "contrast" ||
-    input.name === "gamma"
+    input.name === "gamma" ||
+    input.name === "sharpen"
   ) {
     const id = stillThere(current, selection)[0] as string;
     const picture = current.objects[id];
@@ -3037,6 +3096,17 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "test-grid": {
+      // A test grid of engraving, the values that a new material starts with.
+      const made = testGridEdit(
+        current,
+        defaultTestGrid("engrave-vector"),
+        (words, size) => outline(words, size),
+      );
+      selection = [];
+      void commit(made);
+      return;
+    }
     case "polygon":
     case "star":
     case "hinge": {
@@ -3918,11 +3988,14 @@ inspector.addEventListener("click", (event) => {
       const raster =
         mode === "none"
           ? null
-          : mode === "invert"
-            ? before
-              ? { ...before, invert: !before.invert }
-              : null
-            : ({ ...before, mode } as Raster);
+          : mode === "optimize"
+            ? // What suits a laser, on a dark material where it was inverted.
+              engravingRaster(before?.invert ? "dark" : "light")
+            : mode === "invert" || mode === "levels"
+              ? before
+                ? { ...before, [mode]: !before[mode] }
+                : null
+              : ({ ...before, mode } as Raster);
       engraveAs(id, raster);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
@@ -4346,6 +4419,35 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
+  // What the laser does on the layer: the three values together, or none where all
+  // are empty.
+  if (current && id && select.dataset.act?.startsWith("laser-")) {
+    const row = select.closest(".laser") as HTMLElement;
+    const read = (key: string) =>
+      row
+        .querySelector<HTMLInputElement>(`[name="laser-${key}"]`)
+        ?.value.trim() ?? "";
+    const typed = ["power", "speed", "passes"].map(read);
+    if (typed.every((value) => value === "")) {
+      void commit(layerPatchEdit(current, id, { laser: undefined }));
+      return;
+    }
+    const [power, speed, passes] = typed.map(
+      (value) => parseMm(value) ?? Number.NaN,
+    );
+    const laser = {
+      power: power as number,
+      speed: Number.isNaN(speed as number) ? 100 : (speed as number),
+      passes: Number.isNaN(passes as number) ? 1 : (passes as number),
+    };
+    if (laserProblem(laser)) {
+      select.setAttribute("aria-invalid", "true");
+      select.title = text("refused.laser");
+      return;
+    }
+    void commit(layerPatchEdit(current, id, { laser }));
+    return;
+  }
   // The kerf of a layer that cuts: empty or 0 takes it away.
   if (current && id && select.dataset.act === "kerf") {
     const typed = select.value.trim() === "" ? 0 : parseMm(select.value);
@@ -4364,6 +4466,32 @@ layerList.addEventListener("change", (event) => {
         process: select.value as Document["layers"][number]["process"],
       }),
     );
+  }
+});
+// The material: what the laser does on each layer by its process, as one step.
+const materialSelect = document.querySelector("#material") as HTMLSelectElement;
+function showMaterials() {
+  materialSelect.innerHTML =
+    `<option value="">${escapeHtml(text("layers.material"))}</option>` +
+    MATERIALS.map(
+      (material) =>
+        `<option value="${material.id}">${escapeHtml(material.name[locale])}</option>`,
+    ).join("");
+}
+showMaterials();
+materialSelect.addEventListener("change", () => {
+  const material = materialOf(materialSelect.value);
+  materialSelect.value = "";
+  if (current && material) {
+    // One whose processes none of the layers have says so on the menu.
+    try {
+      void commit(materialEdit(current, material, locale));
+      materialSelect.removeAttribute("aria-invalid");
+      materialSelect.title = "";
+    } catch (error) {
+      materialSelect.setAttribute("aria-invalid", "true");
+      materialSelect.title = `${text("refused.material")}: ${(error as Error).message}`;
+    }
   }
 });
 // A double click on the name renames the layer in place: Enter or leaving the field

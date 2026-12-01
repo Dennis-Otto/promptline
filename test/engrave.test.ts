@@ -6,11 +6,14 @@ import { inspect } from "../src/renderer/inspector.ts";
 import {
   adjust,
   engrave,
+  engravingRaster,
   engravingSize,
   greys,
+  levelled,
   MAX_RASTER_PIXELS,
   type RasterMode,
   rasterProblem,
+  sharpened,
 } from "../src/shared/document/dither.ts";
 import {
   createDocument,
@@ -192,12 +195,13 @@ describe("raster engraving", () => {
     // Engraved, it shows the adjustments, and the threshold where that is the mode.
     assert.deepEqual(
       inspect(after, ["photo"], bounds)
-        .fields.slice(-3)
+        .fields.slice(-4)
         .map((each) => [each.key, each.value]),
       [
         ["brightness", "0"],
         ["contrast", "0"],
         ["gamma", "1"],
+        ["sharpen", "0"],
       ],
     );
     const thresholded = applyAll(document, [
@@ -211,7 +215,7 @@ describe("raster engraving", () => {
       },
     ]).document;
     const shown = inspect(thresholded, ["photo"], bounds);
-    assert.equal(shown.fields.at(-4)?.key, "threshold");
+    assert.equal(shown.fields.at(-5)?.key, "threshold");
     assert.equal(
       shown.actions?.find((action) => action.act === "raster:invert")?.pressed,
       true,
@@ -358,5 +362,54 @@ describe("the engraving in the window", () => {
         fail,
       );
     }
+  });
+});
+
+describe("a picture optimised for engraving", () => {
+  it("stretches its greys to the whole range, and leaves one grey as it is", () => {
+    const grey = Float32Array.from([100, 110, 120, 130, 140, 150]);
+    assert.deepEqual(
+      [...levelled(grey)].map(Math.round),
+      [0, 51, 102, 153, 204, 255],
+    );
+    const flat = Float32Array.from([90, 90, 90]);
+    assert.deepEqual([...levelled(flat)], [90, 90, 90]);
+  });
+
+  it("sharpens an edge, and nothing where the amount is none", () => {
+    const edge = Float32Array.from([100, 100, 200, 200]);
+    assert.deepEqual(
+      [...sharpened(edge.slice(), 4, 1, 0)],
+      [100, 100, 200, 200],
+    );
+    const sharp = sharpened(edge.slice(), 4, 1, 1);
+    assert.ok((sharp[1] as number) < 100 && (sharp[2] as number) > 200);
+    assert.ok([...sharp].every((value) => value >= 0 && value <= 255));
+  });
+
+  it("suits a laser on a light and on a dark material, and checks its numbers", () => {
+    assert.deepEqual(engravingRaster(), {
+      mode: "atkinson",
+      levels: true,
+      sharpen: 1,
+      contrast: 15,
+      gamma: 1.3,
+    });
+    assert.equal(engravingRaster("dark").invert, true);
+    assert.equal(rasterProblem(engravingRaster("dark")), null);
+    assert.match(
+      String(rasterProblem({ mode: "grey", sharpen: 4 })),
+      /sharpen is 0 to 3/,
+    );
+    assert.match(
+      String(rasterProblem({ mode: "grey", levels: "yes" })),
+      /levels/,
+    );
+    // The whole way: stretched and sharpened, then in dots.
+    const rgba = new Uint8Array(4 * 4 * 4).map((_, at) =>
+      at % 4 === 3 ? 255 : 90 + ((at >> 2) % 4) * 10,
+    );
+    const out = engrave(rgba, 4, 4, engravingRaster());
+    assert.ok([...out].every((value) => value === 0 || value === 255));
   });
 });

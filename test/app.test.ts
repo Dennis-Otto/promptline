@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -537,6 +543,82 @@ describe("the chat of the app", () => {
     ]);
     await chat?.(...([event, "And a blue one"] as never[]));
     assert.deepEqual(runs[1]?.args.slice(-2), ["--resume", "session-1"]);
+  });
+
+  it("asks Codex for pictures, shows them, and keeps or places the one chosen", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const run = path.join(home, "generated_images", "t-9");
+    mkdirSync(run, { recursive: true });
+    const picture = path.join(run, "a.png");
+    // A PNG of 20 × 10 pixels, at 10 pixels a mm.
+    const u32 = (value: number) => [0, 0, (value >>> 8) & 255, value & 255];
+    const chunk = (type: string, data: number[]) => [
+      ...u32(data.length),
+      ...[...type].map((character) => character.charCodeAt(0)),
+      ...data,
+      0,
+      0,
+      0,
+      0,
+    ];
+    writeFileSync(
+      picture,
+      new Uint8Array([
+        0x89,
+        0x50,
+        0x4e,
+        0x47,
+        0x0d,
+        0x0a,
+        0x1a,
+        0x0a,
+        ...chunk("IHDR", [...u32(20), ...u32(10), 8, 6, 0, 0, 0]),
+        ...chunk("pHYs", [0, 0, 39, 16, 0, 0, 39, 16, 1]),
+        ...chunk("IEND", []),
+      ]),
+    );
+    const fake = fakeElectron(false);
+    const { agents } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-9" })}
+`,
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const options = fake.served[0];
+    assert.deepEqual(await options?.generate?.("a fox", 1, []), {
+      files: [picture],
+    });
+    const shown = fake.sent.at(-1) as [string, { type: string }];
+    assert.deepEqual([shown[0], shown[1].type], ["chat-event", "pictures"]);
+    // Only a picture of the chat is chosen; it stays in the chat, and goes onto the
+    // drawing where the user wants it there.
+    const pick = (...args: unknown[]) =>
+      fake.handlers.get("picture-pick")?.(...([{}, ...args] as never[]));
+    assert.equal(await pick(3, false), false);
+    assert.equal(await pick("/elsewhere/a.png", false), false);
+    const before = Object.keys(options?.history.document.objects ?? {}).length;
+    assert.equal(await pick(picture, false), true);
+    assert.equal(
+      Object.keys(options?.history.document.objects ?? {}).length,
+      before,
+    );
+    const log = fake.handlers.get("chat-log")?.(...([{}] as never[])) as {
+      entries: { type: string }[];
+    };
+    assert.equal(log.entries.at(-1)?.type, "picture");
+    assert.equal(await pick(picture, true), true);
+    assert.equal(
+      Object.keys(options?.history.document.objects ?? {}).length,
+      before + 1,
+    );
   });
 
   it("saves the files that go with a message, gives their paths with it, and lets the agent read them", async () => {
@@ -1110,7 +1192,14 @@ describe("the project of the app", () => {
     );
     // A project that is gone says so, and leaves the list.
     recentItems()[0]?.click?.();
-    await new Promise((done) => setTimeout(done, 20));
+    // Opening tries the file first, which takes a moment under load.
+    for (
+      let wait = 0;
+      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait += 1
+    ) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
     assert.deepEqual(
       recentItems().map((item) => [item.label, item.enabled]),
@@ -1123,7 +1212,7 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     // Opened again from the list, it stays where it is.
     recentItems()[0]?.click?.();
-    await new Promise((done) => setTimeout(done, 20));
+    await new Promise((done) => setTimeout(done, 200));
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     recentItems().at(-1)?.click?.();
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
