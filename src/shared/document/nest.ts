@@ -3,9 +3,11 @@
  * laser, close to each other with a gap between them, from the top left corner, so that
  * as little material as possible is left between them. A group moves as one, so that
  * the panels of a box stay together, unless it is all there is, whose parts are nested
- * then, as the panels of a box onto the material; the parts keep their turn. It packs the boxes of
- * the parts by the skyline, the tallest first: each lands as high and then as far left
- * as it fits. A plain function, so that the window and the chat pack the same.
+ * then, as the panels of a box onto the material. The parts keep their turn, unless
+ * turning is asked for, which tries each also a quarter turn clockwise and takes the
+ * way whose top lands highest; the grain of wood is why it is asked for. It packs the
+ * boxes of the parts by the skyline, the largest first: each lands as high and then as
+ * far left as it fits. A plain function, so that the window and the chat pack the same.
  */
 import type { Box, BoxOf } from "./align.ts";
 import type { Document, DrawObject, Id } from "./model.ts";
@@ -98,7 +100,13 @@ export function nestEdit(
   ids: readonly Id[],
   boxOf: BoxOf,
   gap: number = NEST_GAP,
-): { label: string; operations: Operation[]; left: number } | null {
+  turn = false,
+): {
+  label: string;
+  operations: Operation[];
+  left: number;
+  turned: number;
+} | null {
   const groups = new Map<Id, Id[]>();
   for (const id of ids) {
     const object = document.objects[id];
@@ -138,39 +146,68 @@ export function nestEdit(
   if (units.length === 0) {
     return null;
   }
-  // The tallest first, then the widest, as the skyline packs them best.
+  // The tallest first, then the widest, as the skyline packs them best; the longest
+  // side first where they may turn.
+  const tallest = (box: Box) =>
+    turn ? Math.max(box.width, box.height) : box.height;
   const sorted = [...units].sort(
     (one, two) =>
-      two.box.height - one.box.height || two.box.width - one.box.width,
+      tallest(two.box) - tallest(one.box) || two.box.width - one.box.width,
   );
   // Each part takes its gap to the right and below, as the artboard does at its edge.
   const { width, height } = document.artboard;
   let skyline: Segment[] = [{ x: 0, y: 0, width: width + gap }];
   const operations: Operation[] = [];
   let left = 0;
+  let turned = 0;
   for (const unit of sorted) {
-    const w = unit.box.width + gap;
-    const h = unit.box.height + gap;
-    const spot = landing(skyline, w, width + gap);
-    if (!spot || spot.y + h > height + gap + 1e-9) {
+    // Each way the part may lie, and where it lands so.
+    const ways = (turn ? [false, true] : [false]).flatMap((quarter) => {
+      const w = (quarter ? unit.box.height : unit.box.width) + gap;
+      const h = (quarter ? unit.box.width : unit.box.height) + gap;
+      const spot = landing(skyline, w, width + gap);
+      return spot && spot.y + h <= height + gap + 1e-9
+        ? [{ quarter, w, h, spot }]
+        : [];
+    });
+    // Turned only where its top lands higher than as it is.
+    const best = ways.reduce<(typeof ways)[number] | null>(
+      (chosen, way) =>
+        !chosen || way.spot.y + way.h < chosen.spot.y + chosen.h - 1e-9
+          ? way
+          : chosen,
+      null,
+    );
+    if (!best) {
       left += 1;
       continue;
     }
+    const { quarter, w, h, spot } = best;
     skyline = raised(skyline, spot.x, w, spot.y + h);
-    const dx = spot.x - unit.box.x;
-    const dy = spot.y - unit.box.y;
+    turned += quarter ? 1 : 0;
+    const { x: x0, y: y0, height: tall } = unit.box;
     for (const id of unit.ids) {
       const [a, b, c, d, e, f] = (document.objects[id] as DrawObject).transform;
-      operations.push({
-        type: "update-object",
-        id,
-        patch: { transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)] },
-      });
+      // A quarter turn clockwise about the top left corner of the box, whose left edge
+      // its height away then, so that the turned box starts where it landed.
+      const transform: [number, number, number, number, number, number] =
+        quarter
+          ? [
+              -b,
+              a,
+              -d,
+              c,
+              tidy(tall - (f - y0) + spot.x),
+              tidy(e - x0 + spot.y),
+            ]
+          : [a, b, c, d, tidy(e + spot.x - x0), tidy(f + spot.y - y0)];
+      operations.push({ type: "update-object", id, patch: { transform } });
     }
   }
   return {
     label: `Nest ${units.length} part(s)`,
     operations,
     left,
+    turned,
   };
 }

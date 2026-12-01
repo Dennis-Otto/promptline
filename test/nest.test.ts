@@ -48,6 +48,55 @@ function placed(document: Document, made: ReturnType<typeof nestEdit>) {
 }
 
 describe("nesting", () => {
+  it("turns a part a quarter where asked and it leaves less over, its box where it lands", () => {
+    // On an artboard of 100 × 60, a part of 80 × 30 and one of 20 × 50: as they are,
+    // the second fits neither beside nor below the first; a quarter turned, it lies
+    // below it.
+    const document = parts([
+      [80, 30],
+      [20, 50],
+    ]);
+    const flat = nestEdit(document, ["p0", "p1"], boxOf, 2);
+    assert.equal(flat?.turned, 0);
+    assert.equal(flat?.left, 1);
+    const made = nestEdit(document, ["p0", "p1"], boxOf, 2, true);
+    assert.equal(made?.left, 0);
+    assert.equal(made?.turned, 1);
+    const after = applyAll(document, made?.operations ?? []).document;
+    const boxes = Object.fromEntries(
+      Object.values(after.objects).map((object) => {
+        const box = boxOf(object as DrawObject);
+        assert.ok(box);
+        return [
+          object.id,
+          [box.x, box.y, box.width, box.height].map(
+            (value) => Math.round(value * 1000) / 1000,
+          ),
+        ];
+      }),
+    );
+    assert.deepEqual(boxes, {
+      p0: [0, 0, 80, 30],
+      p1: [0, 32, 50, 20],
+    });
+  });
+
+  it("keeps the turn of a part that lands no higher turned", () => {
+    // A square lands as high either way, and a flat part higher as it is.
+    for (const size of [
+      [10, 10],
+      [40, 10],
+    ] as [number, number][]) {
+      const document = parts([size]);
+      assert.equal(nestEdit(document, ["p0"], boxOf, 2, true)?.turned, 0);
+    }
+    // A part standing upright lies down, as its top lands higher so.
+    assert.equal(
+      nestEdit(parts([[10, 40]]), ["p0"], boxOf, 2, true)?.turned,
+      1,
+    );
+  });
+
   it("packs the tallest first from the top left, a gap between the parts", () => {
     const document = parts([
       [30, 20],
@@ -161,7 +210,7 @@ describe("nesting", () => {
       moved: string[];
       left: number;
     };
-    assert.deepEqual(result, { moved: ["p2"], left: 0 });
+    assert.deepEqual(result, { moved: ["p2"], left: 0, turned: 0 });
     assert.deepEqual(
       (space.history.document.objects.p2 as DrawObject).transform.slice(4),
       [0, 0],

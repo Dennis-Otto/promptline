@@ -10,7 +10,11 @@ import {
   type Raster,
 } from "../../shared/document/dither.ts";
 import type { Document, Id, Picture } from "../../shared/document/model.ts";
-import { traceDrawing, traceOutline } from "../../shared/document/trace.ts";
+import {
+  traceColors,
+  traceDrawing,
+  traceOutline,
+} from "../../shared/document/trace.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Kit } from "./kit.ts";
 
@@ -256,4 +260,34 @@ export function pictureDrawing(
         threshold,
       )
     : null;
+}
+
+/**
+ * A picture traced in colours: at most a count of them, each but the paper as the
+ * outlines of its shapes with their holes, at the density of a drawing and at most 4
+ * million pixels; path data in mm on the artboard with the colour of each, or none
+ * where CanvasKit can't read it.
+ */
+export function pictureColors(
+  kit: Kit,
+  picture: Picture,
+  count: number,
+): { color: string; d: string }[] {
+  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
+  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
+  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
+  width = Math.max(1, Math.floor(width * shrink));
+  height = Math.max(1, Math.floor(height * shrink));
+  const pixels = picturePixels(kit, picture, width, height, true);
+  return pixels
+    ? traceColors(
+        pixels,
+        width,
+        height,
+        picture.width,
+        picture.height,
+        picture.transform,
+        count,
+      )
+    : [];
 }

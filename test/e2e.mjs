@@ -1332,6 +1332,24 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // Traced in colours by the page: the green of the picture over white, one drawing
+  // above it, which undo takes back.
+  const pictured = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  await page.click('#panel-inspector [data-act="trace:colors"]');
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.objects ===
+      String(Number(n) + 1),
+    pictured,
+    { timeout: 10_000 },
+  );
+  const tracedColors = await page.evaluate(() => window.app.undo());
+  expect(
+    tracedColors.startsWith("Trace ") && tracedColors.endsWith(" in colours"),
+    `Tracing in colours made "${tracedColors}".`,
+  );
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#layers .layer").length === 2,

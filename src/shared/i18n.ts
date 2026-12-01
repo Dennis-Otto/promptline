@@ -275,6 +275,7 @@ const EN = {
     "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
   "inspector.repeat": "Repeat",
   "inspector.nest": "Nest on the artboard",
+  "inspector.nestTurn": "Nest, turning parts",
   "inspector.nestLeft":
     "{count} part(s) didn't fit onto the artboard and stay where they are.",
   "inspector.grid": "Grid",
@@ -353,6 +354,9 @@ const EN = {
   "inspector.crop": "Crop",
   "inspector.tracedOf": "{name} traced",
   "inspector.traceNothing": "Nothing in the picture is dark enough to trace.",
+  "inspector.traceColors": "Trace in colours",
+  "inspector.traceColorsNothing":
+    "Nothing in the picture shows but white paper to trace.",
   "field.offset": "Distance",
   "menu.selectAll": "Select All",
   "menu.selectSameColor": "Select Same Colors",
@@ -718,6 +722,7 @@ const DE: Record<MessageKey, string> = {
     "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
   "inspector.repeat": "Wiederholen",
   "inspector.nest": "Auf der Arbeitsfläche verschachteln",
+  "inspector.nestTurn": "Verschachteln, Teile drehen",
   "inspector.nestLeft":
     "{count} Teil(e) passten nicht auf die Arbeitsfläche und bleiben, wo sie sind.",
   "inspector.grid": "Raster",
@@ -797,6 +802,9 @@ const DE: Record<MessageKey, string> = {
   "inspector.crop": "Zuschneiden",
   "inspector.tracedOf": "{name} nachgezeichnet",
   "inspector.traceNothing": "Nichts im Bild ist dunkel genug zum Nachzeichnen.",
+  "inspector.traceColors": "In Farben nachzeichnen",
+  "inspector.traceColorsNothing":
+    "Im Bild ist nichts außer weißem Papier zum Nachzeichnen.",
   "field.offset": "Abstand",
   "menu.selectAll": "Alles auswählen",
   "menu.selectSameColor": "Gleiche Farben auswählen",

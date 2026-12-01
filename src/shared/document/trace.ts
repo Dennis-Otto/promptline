@@ -346,3 +346,234 @@ export function tracedEdit(
     id,
   };
 }
+
+/** The fewest and the most colours that a picture is traced in. */
+export const MIN_TRACE_COLORS = 2;
+export const MAX_TRACE_COLORS = 16;
+
+/** The grey from which a colour of a tracing is the paper, which stays untraced. */
+export const PAPER_GREY = 235;
+
+/**
+ * The colours of a picture, at most a count of them, found by the median cut of its
+ * histogram of 15 bits a pixel: the box of colours with the most pixels and some range
+ * is split at its median along the channel of the widest range, until there are as
+ * many boxes as colours; each colour is the mean of its box. Then each pixel takes the
+ * colour nearest to it, -1 for a clear one. The same picture gives the same colours.
+ */
+export function quantized(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  count: number,
+): { palette: [number, number, number][]; labels: Int16Array } {
+  const bins = new Float64Array(32_768);
+  const sums = new Float64Array(32_768 * 3);
+  const bin = (at: number) =>
+    (((rgba[at * 4] as number) >> 3) << 10) |
+    (((rgba[at * 4 + 1] as number) >> 3) << 5) |
+    ((rgba[at * 4 + 2] as number) >> 3);
+  const pixels = width * height;
+  for (let at = 0; at < pixels; at += 1) {
+    if ((rgba[at * 4 + 3] as number) >= 128) {
+      const index = bin(at);
+      bins[index] = (bins[index] as number) + 1;
+      for (let channel = 0; channel < 3; channel += 1) {
+        sums[index * 3 + channel] =
+          (sums[index * 3 + channel] as number) +
+          (rgba[at * 4 + channel] as number);
+      }
+    }
+  }
+  const used: number[] = [];
+  bins.forEach((pixelCount, index) => {
+    if (pixelCount > 0) {
+      used.push(index);
+    }
+  });
+  const channel = (index: number, which: number) =>
+    (index >> (10 - 5 * which)) & 31;
+  const weight = (box: readonly number[]) =>
+    box.reduce((sum, index) => sum + (bins[index] as number), 0);
+  const widest = (box: readonly number[]) =>
+    [0, 1, 2]
+      .map((which) => {
+        const values = box.map((index) => channel(index, which));
+        return { which, range: Math.max(...values) - Math.min(...values) };
+      })
+      .reduce((best, each) => (each.range > best.range ? each : best));
+  const boxes: number[][] = used.length > 0 ? [used] : [];
+  while (boxes.length < count) {
+    // The box of the most pixels that can still be split.
+    let splittable: { box: number[]; at: number; weight: number } | null = null;
+    for (const [at, box] of boxes.entries()) {
+      const each = { box, at, weight: weight(box) };
+      if (
+        widest(box).range > 0 &&
+        (!splittable || each.weight > splittable.weight)
+      ) {
+        splittable = each;
+      }
+    }
+    if (!splittable) {
+      break;
+    }
+    const { which } = widest(splittable.box);
+    const sorted = [...splittable.box].sort(
+      (a, b) => channel(a, which) - channel(b, which),
+    );
+    // The median by pixels, so that each half holds about as many.
+    let seen = 0;
+    let cut = 1;
+    for (let at = 0; at < sorted.length - 1; at += 1) {
+      seen += bins[sorted[at] as number] as number;
+      cut = at + 1;
+      if (seen >= splittable.weight / 2) {
+        break;
+      }
+    }
+    boxes.splice(splittable.at, 1, sorted.slice(0, cut), sorted.slice(cut));
+  }
+  const palette = boxes.map((box): [number, number, number] => {
+    const total = weight(box);
+    return [0, 1, 2].map((which) =>
+      Math.round(
+        box.reduce(
+          (sum, index) => sum + (sums[index * 3 + which] as number),
+          0,
+        ) / total,
+      ),
+    ) as [number, number, number];
+  });
+  // Each bin of the histogram once to its nearest colour, then each pixel by its bin.
+  const nearest = new Int16Array(32_768).fill(-1);
+  for (const index of used) {
+    let best = 0;
+    let distance = Number.POSITIVE_INFINITY;
+    palette.forEach(([r, g, b], at) => {
+      const [dr, dg, db] = [
+        (sums[index * 3] as number) / (bins[index] as number) - r,
+        (sums[index * 3 + 1] as number) / (bins[index] as number) - g,
+        (sums[index * 3 + 2] as number) / (bins[index] as number) - b,
+      ];
+      const each = dr * dr + dg * dg + db * db;
+      if (each < distance) {
+        distance = each;
+        best = at;
+      }
+    });
+    nearest[index] = best;
+  }
+  const labels = new Int16Array(pixels);
+  for (let at = 0; at < pixels; at += 1) {
+    labels[at] =
+      (rgba[at * 4 + 3] as number) >= 128 ? (nearest[bin(at)] as number) : -1;
+  }
+  return { palette, labels };
+}
+
+/** A colour as #rrggbb. */
+function hex([r, g, b]: readonly [number, number, number]): string {
+  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * A picture traced in colours: its pixels in at most a count of colours, each colour
+ * but the paper, a grey of 235 or more, as the outlines of its shapes with their holes,
+ * specks left out; the colour of the most pixels first, so that the drawings lie as
+ * the picture does. Path data in mm on the artboard, with the colour of each.
+ */
+export function traceColors(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  widthMm: number,
+  heightMm: number,
+  transform: Matrix = [1, 0, 0, 1, 0, 0],
+  count = 6,
+): { color: string; d: string }[] {
+  const { palette, labels } = quantized(rgba, width, height, count);
+  const pixels = palette.map(() => 0);
+  for (const label of labels) {
+    if (label >= 0) {
+      pixels[label] = (pixels[label] as number) + 1;
+    }
+  }
+  return palette
+    .map((color, label) => ({ color, label, pixels: pixels[label] as number }))
+    .filter(
+      ({ color: [r, g, b] }) => 0.299 * r + 0.587 * g + 0.114 * b < PAPER_GREY,
+    )
+    .sort((a, b) => b.pixels - a.pixels)
+    .flatMap(({ color, label }) => {
+      const mask = new Uint8Array(width * height);
+      labels.forEach((each, at) => {
+        mask[at] = each === label ? 1 : 0;
+      });
+      const loops = loopsOf(mask, width, height).filter(
+        (loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS,
+      );
+      return loops.length === 0
+        ? []
+        : [
+            {
+              color: hex(color),
+              d: pathOfLoops(
+                loops,
+                width,
+                height,
+                widthMm,
+                heightMm,
+                transform,
+              ),
+            },
+          ];
+    });
+}
+
+/**
+ * The step that puts the drawings traced in colours from a picture right above it,
+ * each filled in its colour without a stroke, in the process of its layer; null where
+ * the picture is gone or nothing was traced. It also gives the ids of the drawings,
+ * which become the selection.
+ */
+export function colorTracedEdit(
+  document: Document,
+  pictureId: Id,
+  drawings: readonly { color: string; d: string }[],
+  name: string,
+): { label: string; operations: Operation[]; ids: Id[] } | null {
+  const picture = document.objects[pictureId];
+  const layer = document.layers.find((each) =>
+    each.objects.includes(pictureId),
+  );
+  if (picture?.kind !== "image" || !layer || drawings.length === 0) {
+    return null;
+  }
+  const ids: Id[] = [];
+  const operations = drawings.map(({ color, d }, at): Operation => {
+    // Each id new beside those taken before it in the same step.
+    const taken = { ...document.objects };
+    for (const id of ids) {
+      taken[id] = picture;
+    }
+    const id = newId({ ...document, objects: taken }, "path");
+    ids.push(id);
+    return {
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.indexOf(pictureId) + 1 + at,
+      object: {
+        id,
+        kind: "path",
+        name: `${name} ${color}`,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: color, stroke: null, strokeWidth: 0 },
+        process: null,
+        ...(picture.group ? { group: picture.group } : {}),
+        d,
+      },
+    };
+  });
+  return { label: `Trace ${picture.name} in colours`, operations, ids };
+}

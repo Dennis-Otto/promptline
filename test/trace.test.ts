@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  pictureColors,
   pictureDrawing,
   pictureOutline,
 } from "../src/renderer/canvas/engrave.ts";
@@ -207,6 +208,21 @@ describe("the sticker contour of a picture", () => {
     assert.equal(pictureDrawing(fakeKit(false).kit, picture), null);
     const large = fakeKit();
     pictureDrawing(large.kit, { ...picture, width: 1000, height: 1000 });
+    assert.deepEqual(large.calls[0], "surface 2000 2000");
+  });
+
+  it("traces a picture in colours at 10 dots per mm, on white", () => {
+    // The fake fills each byte with the grey, its alpha too: 128 is opaque.
+    const grey = fakeKit(true, 128);
+    assert.deepEqual(pictureColors(grey.kit, picture, 4), [
+      { color: "#808080", d: "M5 5 L7 5 L7 6 L5 6 Z" },
+    ]);
+    assert.deepEqual(grey.calls, ["surface 20 10", "clear #ffffff"]);
+    // White is the paper, and nothing else shows.
+    assert.deepEqual(pictureColors(fakeKit().kit, picture, 4), []);
+    assert.deepEqual(pictureColors(fakeKit(false).kit, picture, 4), []);
+    const large = fakeKit(true, 128);
+    pictureColors(large.kit, { ...picture, width: 1000, height: 1000 }, 2);
     assert.deepEqual(large.calls[0], "surface 2000 2000");
   });
 

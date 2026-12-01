@@ -22,7 +22,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `remove_objects` | objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
-| `nest_objects` | packs objects onto the artboard with a gap, the tallest first; a single group nests its parts |
+| `nest_objects` | packs objects onto the artboard with a gap, the tallest first, turning parts a quarter where asked; a single group nests its parts |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
@@ -36,7 +36,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
-| `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it |
+| `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |
 | `set_artboard` | the size of the artboard, such as the working area of a machine |

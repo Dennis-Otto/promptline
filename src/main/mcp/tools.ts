@@ -69,6 +69,10 @@ import {
   type TextLayout,
   textOutline,
 } from "../../shared/document/text.ts";
+import {
+  MAX_TRACE_COLORS,
+  MIN_TRACE_COLORS,
+} from "../../shared/document/trace.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -854,16 +858,20 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects on the artboard",
     description:
-      "Packs objects onto the artboard, the material of the laser, from the top left corner with a gap between them, the tallest first, so that little material is left over. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. Parts that don't fit stay where they are. Returns the ids that moved and how many parts didn't fit.",
+      "Packs objects onto the artboard, the material of the laser, from the top left corner with a gap between them, the tallest first, so that little material is left over. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. With turn, a part may also lie a quarter turn clockwise where that leaves less over; leave it off where the grain of wood matters. Parts that don't fit stay where they are. Returns the ids that moved, how many parts didn't fit and how many turned.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       gap: mm("The space between the parts").nonnegative().optional(),
+      turn: z
+        .boolean()
+        .optional()
+        .describe("Whether a part may lie a quarter turn, false unless given"),
     },
     readOnly: false,
-    run: (workspace, { ids, gap }) => {
+    run: (workspace, { ids, gap, turn }) => {
       const document = workspace.history.document;
       const found = ids.map((ref) => objectId(document, ref));
-      const made = nestEdit(document, found, boxOf, gap);
+      const made = nestEdit(document, found, boxOf, gap, turn);
       if (!made) {
         throw new DocumentError("None of the objects has a size to nest.");
       }
@@ -874,6 +882,7 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
         left: made.left,
+        turned: made.turned,
       };
     },
   }),
@@ -1233,7 +1242,7 @@ export const TOOLS: readonly Tool[] = [
     name: "trace_picture",
     title: "Trace a picture",
     description:
-      "Traces a picture (PNG or JPEG), named by its id or name, into a drawing of its dark shapes: the pixels below a threshold of grey become filled paths with their holes, right above the picture, at 10 dots per mm, specks left out, to cut or engrave as vectors. Returns the id of the drawing.",
+      "Traces a picture (PNG or JPEG), named by its id or name, into a drawing of its dark shapes: the pixels below a threshold of grey become filled paths with their holes, right above the picture, at 10 dots per mm, specks left out, to cut or engrave as vectors. With colors, it traces the picture in at most that many colours instead, one filled path of each colour but the paper white, for a color cutter or for engraving each colour as its own layer. Returns the id of the drawing, and the ids of all for colours.",
     input: {
       id: z.string(),
       threshold: z
@@ -1244,9 +1253,18 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The grey from 0 (black) to 255 (white) under which a pixel is dark, 128 unless given",
         ),
+      colors: z
+        .number()
+        .int()
+        .min(MIN_TRACE_COLORS)
+        .max(MAX_TRACE_COLORS)
+        .optional()
+        .describe(
+          "Trace in at most this many colours instead of the dark shapes",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { id, threshold }) => {
+    run: async (workspace, { id, threshold, colors }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -1256,10 +1274,17 @@ export const TOOLS: readonly Tool[] = [
       }
       const { added } = await geometryStep(
         workspace,
-        { kind: "trace", ids: [picture.id], threshold: threshold ?? 128 },
-        `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
+        {
+          kind: "trace",
+          ids: [picture.id],
+          threshold: threshold ?? 128,
+          ...(colors ? { colors } : {}),
+        },
+        colors
+          ? `Nothing in ${picture.name} shows but white paper to trace.`
+          : `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
-      return { id: added[0] };
+      return colors ? { id: added[0], ids: added } : { id: added[0] };
     },
   }),
   tool({

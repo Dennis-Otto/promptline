@@ -64,7 +64,7 @@ import type {
   RulerGuide,
 } from "../shared/document/model.ts";
 import { newId, topOpenLayer } from "../shared/document/model.ts";
-import { nestEdit } from "../shared/document/nest.ts";
+import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
@@ -80,7 +80,7 @@ import {
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
-import { tracedEdit } from "../shared/document/trace.ts";
+import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -109,6 +109,7 @@ import {
 import {
   croppedPicture,
   engravePicture,
+  pictureColors,
   pictureDrawing,
   pictureOutline,
   rasterEdit,
@@ -2450,9 +2451,13 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
-    } else if (what === "nest") {
-      const made = nestEdit(current, stillThere(current, selection), (object) =>
-        boundsOf(object, measure),
+    } else if (what === "nest" || what === "nest:turn") {
+      const made = nestEdit(
+        current,
+        stillThere(current, selection),
+        (object) => boundsOf(object, measure),
+        NEST_GAP,
+        what === "nest:turn",
       );
       if (made && made.left > 0) {
         act.title = text("inspector.nestLeft", { count: made.left });
@@ -2506,6 +2511,26 @@ inspector.addEventListener("click", (event) => {
       if (constraintProblem) {
         repaint();
       }
+    } else if (what === "trace:colors") {
+      // The picture in six colours, each a drawing above it, as a color cutter takes them.
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      const made =
+        picture?.kind === "image"
+          ? colorTracedEdit(
+              current,
+              id,
+              pictureColors(kit, picture, 6),
+              text("inspector.tracedOf", { name: picture.name }),
+            )
+          : null;
+      if (!made) {
+        act.title = text("inspector.traceColorsNothing");
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      selection = made.ids;
+      void commit(made);
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;
@@ -3923,6 +3948,18 @@ function answerOf(asked: Document, request: GeometryRequest) {
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
+  } else if (request.kind === "trace" && request.colors) {
+    const id = request.ids[0] as string;
+    const picture = asked.objects[id];
+    edit =
+      picture?.kind === "image"
+        ? colorTracedEdit(
+            asked,
+            id,
+            pictureColors(kit, picture, request.colors),
+            text("inspector.tracedOf", { name: picture.name }),
+          )
+        : null;
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];

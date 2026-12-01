@@ -457,6 +457,8 @@ function inspectPlain(
           pressed: !!size.outer,
         },
         { act: "nest", label: text("inspector.nest") },
+        // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn") },
       ],
     };
   }
@@ -476,6 +478,8 @@ function inspectPlain(
           label: text(`menu.${op}`),
         })),
         { act: "nest", label: text("inspector.nest") },
+        // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn") },
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
@@ -617,6 +621,8 @@ function inspectPlain(
           : []),
         // Traced into a drawing of its dark shapes, as paths to cut or engrave.
         { act: "trace", label: text("inspector.trace") },
+        // Traced in colours, one drawing of each, for a color cutter.
+        { act: "trace:colors", label: text("inspector.traceColors") },
         // Cut to a part, which a drag over the picture frames.
         { act: "crop", label: text("inspector.crop") },
       ],
