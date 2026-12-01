@@ -10,13 +10,21 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 
 | Tool | What it does |
 | --- | --- |
-| `get_document` | the artboard and the layers from the top, with their objects; every property with `detail` |
-| `add_shape` | a rectangle, an ellipse or a path, in mm, on a layer |
-| `update_object` | the position, size, path, style, name or process of an object |
-| `remove_objects` | objects by their ids, as one step |
-| `add_layer`, `update_layer` | a layer with its process, and its name, process, visibility or lock |
+| `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
+| `check_document` | what xTool Studio would get wrong: objects beyond the artboard, open paths to cut, shapes cut twice, parts under 0.5 mm, text, layers without a process, hidden layers |
+| `export_svg` | the SVG that File > Export as SVG writes for xTool Studio |
+| `add_shape` | a rectangle, an ellipse or a path, in mm, on a layer, with a fill, a stroke or a gradient |
+| `update_object` | the position, size, path, style (fill, stroke, gradient), name or process of an object |
+| `remove_objects` | objects, as one step |
+| `move_objects` | objects onto a layer, above its other objects |
+| `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
+| `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
+| `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker |
+| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |
 | `set_artboard` | the size of the artboard, such as the working area of a machine |
 | `undo`, `redo` | the newest step of the history, whoever made it |
+
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes` and `add_contour` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

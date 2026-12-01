@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type * as Electron from "electron";
+import { pageGeometry } from "../src/main/geometry.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  DocumentError,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import type { GeometryRequest } from "../src/shared/geometry-request.ts";
+
+/** A fake window with its page, and the channel of IPC that the page answers on. */
+function fakePage(state: { destroyed?: boolean; loading?: boolean } = {}) {
+  type Listener = (...args: unknown[]) => void;
+  const sent: unknown[][] = [];
+  const answers = new Set<Listener>();
+  const webContents = {
+    isLoading: () => state.loading ?? false,
+    send: (...args: unknown[]) => sent.push(args),
+  };
+  const page = {
+    isDestroyed: () => state.destroyed ?? false,
+    webContents,
+  } as unknown as Electron.BrowserWindow;
+  const ipc = {
+    on: (_channel: string, listener: Listener) => answers.add(listener),
+    removeListener: (_channel: string, listener: Listener) =>
+      answers.delete(listener),
+  } as unknown as Pick<Electron.IpcMain, "on" | "removeListener">;
+  const answer = (sender: unknown, ...args: unknown[]) => {
+    for (const listener of [...answers]) {
+      listener({ sender }, ...args);
+    }
+  };
+  return { page, webContents, ipc, sent, answer, answers };
+}
+
+const request: GeometryRequest = {
+  kind: "combine",
+  ids: ["star", "circle"],
+  op: "union",
+};
+const document = welcomeDocument();
+
+describe("the geometry of the window", () => {
+  it("sends the request with the document, and takes the step of that page", async () => {
+    const fake = fakePage();
+    const ask = pageGeometry(fake.ipc, () => fake.page);
+    const asked = ask(request, document);
+    assert.deepEqual(fake.sent, [["geometry", { id: 1, request, document }]]);
+    // Another page, or another request, changes nothing yet.
+    fake.answer({}, 1, null);
+    fake.answer(fake.webContents, 2, null);
+    assert.equal(fake.answers.size, 1);
+    const step = { label: "Unite 2 objects", operations: [] };
+    fake.answer(fake.webContents, 1, step);
+    assert.deepEqual(await asked, step);
+    assert.equal(fake.answers.size, 0);
+    // An answer of another shape counts as nothing to change.
+    const again = ask(request, document);
+    fake.answer(fake.webContents, 2, { label: 3 });
+    assert.equal(await again, null);
+  });
+
+  it("says why where there is no window, or it doesn't answer in time", async () => {
+    for (const page of [
+      () => null,
+      () => fakePage({ destroyed: true }).page,
+      () => fakePage({ loading: true }).page,
+    ]) {
+      assert.deepEqual(
+        await pageGeometry(fakePage().ipc, page)(request, document),
+        {
+          unavailable: "the window of Promptline isn't open",
+        },
+      );
+    }
+    const silent = fakePage();
+    assert.deepEqual(
+      await pageGeometry(silent.ipc, () => silent.page, 5)(request, document),
+      { unavailable: "the window didn't answer in time" },
+    );
+    assert.equal(silent.answers.size, 0);
+  });
+});
+
+describe("the tools of geometry", () => {
+  function workspace(geometry?: Workspace["geometry"]) {
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+      ...(geometry ? { geometry } : {}),
+    };
+    const call = (name: string, args: Record<string, unknown>) => {
+      const tool = TOOLS.find((each) => each.name === name);
+      assert.ok(tool, name);
+      return tool.run(space, args as never) as Promise<unknown>;
+    };
+    return { space, call };
+  }
+
+  it("commit the step of the window as one of the agent, the shapes named by names", async () => {
+    const asked: GeometryRequest[] = [];
+    const { space, call } = workspace(async (request) => {
+      asked.push(request);
+      if (request.kind === "contour") {
+        return { label: "Offset 1 object(s) by -2 mm", operations: [] };
+      }
+      return {
+        label: "Unite 2 objects",
+        operations: [
+          { type: "remove-object", id: "star" },
+          {
+            type: "add-object",
+            layer: "engrave",
+            index: 0,
+            object: {
+              ...(welcomeDocument().objects.star as DrawObject),
+              id: "path-1",
+            },
+          },
+        ],
+      };
+    });
+    assert.deepEqual(
+      await call("combine_shapes", { ids: ["Star", "circle"], op: "union" }),
+      {
+        added: ["path-1"],
+      },
+    );
+    assert.deepEqual(asked, [
+      { kind: "combine", ids: ["star", "circle"], op: "union" },
+    ]);
+    assert.equal(space.history.steps.at(-1)?.label, "Unite 2 objects");
+    assert.deepEqual(space.history.steps.at(-1)?.author, {
+      kind: "agent",
+      client: "Test agent",
+    });
+    await call("add_contour", { ids: ["frame"], distance: -2 });
+    assert.deepEqual(asked.at(-1), {
+      kind: "contour",
+      ids: ["frame"],
+      distance: -2,
+    });
+  });
+
+  it("say why where the window can't, nothing changes, or there is no window", async () => {
+    const nothing = workspace(async () => null);
+    await assert.rejects(
+      nothing.call("combine_shapes", {
+        ids: ["star", "circle"],
+        op: "intersect",
+      }),
+      /Nothing would change/,
+    );
+    const closed = workspace(async () => ({
+      unavailable: "the window is gone",
+    }));
+    await assert.rejects(
+      closed.call("add_contour", { ids: ["star"], distance: 2 }),
+      /can't be computed: the window is gone/,
+    );
+    const alone = workspace();
+    await assert.rejects(
+      alone.call("add_contour", { ids: ["star"], distance: 2 }),
+      DocumentError,
+    );
+  });
+});

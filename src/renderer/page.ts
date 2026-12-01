@@ -7,6 +7,10 @@
 import type { AskedAlert } from "../shared/alert.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import type {
+  AskedGeometry,
+  GeometryAnswer,
+} from "../shared/geometry-request.ts";
 import {
   MESSAGES,
   type MessageKey,
@@ -66,6 +70,10 @@ export interface AppApi {
   onAlert(listener: (alert: AskedAlert) => void): void;
   /** Answers an alert with the number of the button that the user pressed. */
   answerAlert(id: number, response: number): void;
+  /** Calls the listener with each request of geometry of the chat. */
+  onGeometry(listener: (asked: AskedGeometry) => void): void;
+  /** Answers a request of geometry with the step that the page computed. */
+  answerGeometry(id: number, answer: GeometryAnswer): void;
 }
 
 export type FileCommand =

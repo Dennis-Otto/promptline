@@ -13,6 +13,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { History } from "../../shared/document/history.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
+import type { AskGeometry } from "../geometry.ts";
 import { TOOLS, type Workspace } from "./tools.ts";
 
 export const PATH = "/mcp";
@@ -23,6 +24,8 @@ export interface McpOptions {
   readonly clients: ReadonlyMap<string, string>;
   /** Called after each step of an agent, so that the window draws it. */
   readonly changed: (document: Document) => void;
+  /** The geometry of the window, for the tools that combine shapes or draw contours. */
+  readonly geometry?: AskGeometry | undefined;
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -47,7 +50,7 @@ export function mcpServer(workspace: Workspace): McpServer {
       },
       async (args: Record<string, unknown>) => {
         try {
-          const result = tool.run(workspace, args as never);
+          const result = await tool.run(workspace, args as never);
           return {
             content: [{ type: "text" as const, text: JSON.stringify(result) }],
           };
@@ -115,6 +118,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       history: options.history,
       client,
       changed: options.changed,
+      geometry: options.geometry,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

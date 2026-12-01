@@ -417,6 +417,22 @@ describe("the MCP server of the app", () => {
       ["document-changed", options.history.document],
       ["project-changed", "Untitled"],
     ]);
+    // The geometry asks the window, whose page still loads here.
+    assert.deepEqual(
+      await options.geometry?.(
+        { kind: "contour", ids: ["star"], distance: 2 },
+        options.history.document,
+      ),
+      { unavailable: "the window of Promptline isn't open" },
+    );
+    fake.windows.length = 0;
+    assert.deepEqual(
+      await options.geometry?.(
+        { kind: "contour", ids: ["star"], distance: 2 },
+        options.history.document,
+      ),
+      { unavailable: "the window of Promptline isn't open" },
+    );
   });
 
   it("takes another port and the token of a developer from the environment", async () => {

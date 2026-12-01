@@ -57,4 +57,10 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerAlert: (id: number, response: number): void =>
         ipcRenderer.send("alert-answer", id, response),
+    // The geometry that the chat asks for, which the page computes with CanvasKit.
+    onGeometry: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("geometry", (_event, asked) => listener(asked));
+    },
+    answerGeometry: (id: number, answer: unknown): void =>
+        ipcRenderer.send("geometry-answer", id, answer),
 });

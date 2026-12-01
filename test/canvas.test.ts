@@ -578,6 +578,8 @@ describe("mount", () => {
     onOpenSettings: () => {},
     onAlert: () => {},
     answerAlert: () => {},
+    onGeometry: () => {},
+    answerGeometry: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

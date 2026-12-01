@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onMenuCommand,onOpenSettings,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
+      "answerAlert,answerGeometry,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -630,6 +630,30 @@ async function steps(page, app) {
         () => document.querySelector("#canvas").dataset.selected,
       )) === "title",
     "A click on the finding didn't select the text.",
+  );
+
+  // The chat's geometry: the main process sends the page a request with the document,
+  // and the page answers with the step that CanvasKit computed.
+  const sentDocument = await page.evaluate(() => window.app.document());
+  const answered = await app.evaluate(
+    ({ BrowserWindow, ipcMain }, document) =>
+      new Promise((resolve) => {
+        ipcMain.once("geometry-answer", (_event, id, answer) =>
+          resolve({ id, answer }),
+        );
+        BrowserWindow.getAllWindows()[0].webContents.send("geometry", {
+          id: 99,
+          request: { kind: "combine", ids: ["star", "circle"], op: "union" },
+          document,
+        });
+      }),
+    sentDocument,
+  );
+  expect(
+    answered.id === 99 &&
+      answered.answer?.label === "Unite 2 objects" &&
+      answered.answer.operations.length === 3,
+    `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
   );
 
   // Without a selection the inspector shows the artboard: a width typed with a comma
