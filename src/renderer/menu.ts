@@ -41,6 +41,7 @@ export const MENU_COMMANDS = [
   "grid",
   "snap",
   "clear-guides",
+  "outline-view",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -71,6 +72,8 @@ export interface MenuState {
   readonly editable?: boolean;
   /** Whether the document has guides of the rulers, which the menu can clear. */
   readonly guides?: boolean;
+  /** Whether the canvas shows only the outlines. */
+  readonly outlineView?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
@@ -219,6 +222,11 @@ export function contextMenu(
     },
     { id: "grid", label: text("menu.grid"), checked: state.gridShown },
     { id: "snap", label: text("menu.snap"), checked: state.snapping },
+    {
+      id: "outline-view",
+      label: text("menu.outlineView"),
+      checked: state.outlineView ?? false,
+    },
     ...(state.guides
       ? [{ id: "clear-guides", label: text("menu.clearGuides") } as const]
       : []),

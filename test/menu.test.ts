@@ -70,6 +70,7 @@ describe("the context menu", () => {
       "Actual Size",
       "Show the Grid",
       "Snap to the Grid",
+      "Outline View",
       "—",
       "Undo",
       "Redo",
@@ -82,6 +83,7 @@ describe("the context menu", () => {
     assert.deepEqual(checked, [
       ["grid", false],
       ["snap", true],
+      ["outline-view", false],
     ]);
     // Every command of a menu is one that the page runs.
     for (const item of items) {
