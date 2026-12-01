@@ -1,3 +1,0 @@
-### Features
-
-- The window follows Apple's Human Interface Guidelines on every system: the canvas fills it, and a title bar of its own, the tools at the left and a sidebar with the chat, the layers and the inspector float above it in a translucent material that turns solid with *Reduce Transparency*. The tools answer to their keys (V, P, R, E, T, H), the wheel pans and Ctrl with the wheel or a pinch zooms about the pointer, and the artboard fits into the part that the controls leave free. Light and dark follow the system, with its accent colour, and the icons are those of Lucide, the same on every system.

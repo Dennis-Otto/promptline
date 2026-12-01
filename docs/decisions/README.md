@@ -12,3 +12,14 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | Record | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-record-decisions.md) | Record the decisions that shape the project | accepted |
+| [0003](0003-promptline-is-an-electron-app.md) | Promptline is an Electron app | accepted |
+| [0004](0004-the-agents-are-the-command-line-tools-of-the-user.md) | The agents are the command-line tools of the user | accepted |
+| [0005](0005-one-mcp-server-is-the-only-way-to-change-a-document.md) | One MCP server is the only way an agent changes a document | accepted |
+| [0006](0006-every-change-is-an-operation.md) | Every change of a document is an operation | accepted |
+| [0007](0007-the-document-measures-in-millimetres-and-knows-its-machine.md) | The document measures in millimetres and knows its machine | accepted; its material presets replaced by [0031](0031-promptline-complements-xtool-studio.md) |
+| [0008](0008-canvaskit-draws-the-canvas-on-webgl.md) | CanvasKit draws the canvas on WebGL | accepted |
+| [0009](0009-images-come-from-a-tool-of-any-provider.md) | Images come from a tool of any provider | accepted |
+| [0010](0010-a-project-is-one-file-with-its-chats.md) | A project is one file with its chats | accepted |
+| [0028](0028-the-window-follows-apples-human-interface-guidelines.md) | The window follows Apple's Human Interface Guidelines, with the same icons on every system | accepted |
+| [0031](0031-promptline-complements-xtool-studio.md) | Promptline complements xTool Studio instead of replacing it | accepted |
+| [0040](0040-everything-is-parametric.md) | Everything in Promptline is parametric | accepted |
