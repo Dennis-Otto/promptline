@@ -62,7 +62,11 @@ import {
   pathBounds,
   ROTATE_GAP,
 } from "./canvas/draw.ts";
-import { engravePicture, rasterEdit } from "./canvas/engrave.ts";
+import {
+  engravePicture,
+  pictureOutline,
+  rasterEdit,
+} from "./canvas/engrave.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -1606,12 +1610,19 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
+      // A picture's contour follows what it shows, traced from its pixels.
+      const chosen = stillThere(current, selection);
+      const only =
+        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
+      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          stillThere(current, selection),
+          chosen,
           what === "contour:in" ? -typed : typed,
-          geometry,
+          only?.kind === "image"
+            ? { ...geometry, outline: () => traced }
+            : geometry,
           (name) => text("inspector.contourOf", { name }),
         ),
       );

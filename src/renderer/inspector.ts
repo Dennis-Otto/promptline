@@ -491,6 +491,8 @@ function inspectPlain(
       title: object.name,
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation],
+      // Its contour follows what it shows: a sticker's, to print and cut.
+      contour,
       actions: (["none", ...RASTER_MODES] as const).map((mode) => ({
         act: `raster:${mode}`,
         label: text(`raster.${mode}`),

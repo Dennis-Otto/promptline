@@ -10,6 +10,7 @@ import {
   type Raster,
 } from "../../shared/document/dither.ts";
 import type { Document, Id, Picture } from "../../shared/document/model.ts";
+import { traceOutline } from "../../shared/document/trace.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Kit } from "./kit.ts";
 
@@ -27,26 +28,32 @@ function urlOf(bytes: Uint8Array): string {
   return `data:image/png;base64,${btoa(binary)}`;
 }
 
-/** The picture engraved as the raster says, as a data URL of PNG; null where CanvasKit can't. */
-export function engravePicture(
+/**
+ * The pixels of a picture as it came, drawn at a size in pixels onto white or onto
+ * nothing, in RGBA; null where CanvasKit can't.
+ */
+function picturePixels(
   kit: Kit,
   picture: Picture,
-  raster: Raster,
-): string | null {
+  width: number,
+  height: number,
+  white: boolean,
+): Uint8Array | null {
   const image = kit.MakeImageFromEncoded(
     bytesOf(picture.original ?? picture.src),
   );
   if (!image) {
     return null;
   }
-  const { width, height } = engravingSize(picture.width, picture.height);
   const surface = kit.MakeSurface(width, height);
   if (!surface) {
     image.delete();
     return null;
   }
   const canvas = surface.getCanvas();
-  canvas.clear(kit.parseColorString("#ffffff"));
+  canvas.clear(
+    white ? kit.parseColorString("#ffffff") : kit.Color4f(0, 0, 0, 0),
+  );
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
   canvas.drawImageRect(
@@ -58,19 +65,36 @@ export function engravePicture(
   smooth.delete();
   image.delete();
   const snapshot = surface.makeImageSnapshot();
-  const info = {
+  const info = infoOf(kit, width, height);
+  const pixels = snapshot.readPixels(0, 0, info);
+  snapshot.delete();
+  surface.delete();
+  return pixels instanceof Uint8Array ? pixels : null;
+}
+
+/** The pixels of a picture read as CanvasKit makes them, RGBA without premultiplied alpha. */
+function infoOf(kit: Kit, width: number, height: number) {
+  return {
     width,
     height,
     colorType: kit.ColorType.RGBA_8888,
     alphaType: kit.AlphaType.Unpremul,
     colorSpace: kit.ColorSpace.SRGB,
   };
-  const pixels = snapshot.readPixels(0, 0, info);
-  snapshot.delete();
-  surface.delete();
-  if (!(pixels instanceof Uint8Array)) {
+}
+
+/** The picture engraved as the raster says, as a data URL of PNG; null where CanvasKit can't. */
+export function engravePicture(
+  kit: Kit,
+  picture: Picture,
+  raster: Raster,
+): string | null {
+  const { width, height } = engravingSize(picture.width, picture.height);
+  const pixels = picturePixels(kit, picture, width, height, true);
+  if (!pixels) {
     return null;
   }
+  const info = infoOf(kit, width, height);
   const engraved = kit.MakeImage(
     info,
     engrave(pixels, width, height, raster),
@@ -130,4 +154,31 @@ export function rasterEdit(
       },
     ],
   };
+}
+
+/** The dots per mm that a picture is traced at for its sticker contour. */
+export const TRACE_PER_MM = 5;
+
+/**
+ * The outline of what a picture shows, on the artboard, as path data: traced from its
+ * pixels at 5 per mm, at most 4 million of them; null where it shows nothing or
+ * CanvasKit can't read it.
+ */
+export function pictureOutline(kit: Kit, picture: Picture): string | null {
+  let width = Math.max(1, Math.round(picture.width * TRACE_PER_MM));
+  let height = Math.max(1, Math.round(picture.height * TRACE_PER_MM));
+  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
+  width = Math.max(1, Math.floor(width * shrink));
+  height = Math.max(1, Math.floor(height * shrink));
+  const pixels = picturePixels(kit, picture, width, height, false);
+  return pixels
+    ? traceOutline(
+        pixels,
+        width,
+        height,
+        picture.width,
+        picture.height,
+        picture.transform,
+      )
+    : null;
 }
