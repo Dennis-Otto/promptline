@@ -160,6 +160,7 @@ const EN = {
   "gradient.hint":
     "A click on the bar adds a colour; drag a marker to move it.",
   "menu.editPoints": "Edit Points",
+  "menu.breakApart": "Break Apart",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.polygon": "Polygon",
   "menu.star": "Star",
@@ -499,6 +500,7 @@ const DE: Record<MessageKey, string> = {
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
   "menu.editPoints": "Punkte bearbeiten",
+  "menu.breakApart": "Aufbrechen",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.polygon": "Vieleck",
   "menu.star": "Stern",
