@@ -67,6 +67,7 @@ import {
   zoomPercent,
 } from "./canvas/grid.ts";
 import type { Path as CanvasPath, PathBuilder } from "./canvas/kit.ts";
+import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
@@ -89,6 +90,7 @@ import {
 } from "./gradient-editor.ts";
 import {
   actionEdit,
+  boxActionEdit,
   colorPickerHtml,
   type FieldKey,
   fieldEdit,
@@ -1471,6 +1473,9 @@ inspector.addEventListener("click", (event) => {
       changeParameter(what, act);
     } else if (what.startsWith("gradient:")) {
       void changeGradient(what.slice("gradient:".length));
+    } else if (what.startsWith("box:")) {
+      const edit = boxActionEdit(current, selection, what, locale);
+      void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -2606,6 +2611,11 @@ window.app.onGeometry(({ id, request, document: asked }) => {
     id,
     edit ? { label: edit.label, operations: edit.operations } : null,
   );
+});
+
+// The picture of the artboard that the export asks for, drawn by CanvasKit.
+window.app.onPicture(({ id, document: asked, dpi }) => {
+  window.app.answerPicture(id, rasterize(kit, asked, dpi));
 });
 
 // The text tool: a click writes a text there, which the inspector then changes; its

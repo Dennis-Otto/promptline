@@ -12,7 +12,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | --- | --- |
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
 | `check_document` | what xTool Studio would get wrong: objects beyond the artboard, open paths to cut, shapes cut twice, parts under 0.5 mm, text, layers without a process, hidden layers |
-| `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF) |
+| `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in Inter, in a size of font in mm, which goes out as its outline |
 | `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
@@ -20,6 +20,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
+| `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |

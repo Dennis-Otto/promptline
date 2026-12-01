@@ -16,6 +16,11 @@ import {
 } from "../src/renderer/canvas/draw.ts";
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
+  MAX_PIXELS,
+  rasterize,
+  rasterSize,
+} from "../src/renderer/canvas/raster.ts";
+import {
   fit,
   MARGIN,
   MAX_SCALE,
@@ -209,6 +214,75 @@ function fakeKit(pathParses = true) {
   } as unknown as Canvas;
   return { kit, canvas, calls, deleted: () => deleted };
 }
+
+describe("the picture of the artboard", () => {
+  /** A fake kit whose surfaces draw on the fake canvas and encode as told. */
+  function rasterKit(surface: boolean, encoded: Uint8Array | null) {
+    const fake = fakeKit();
+    const sizes: number[][] = [];
+    Object.assign(fake.kit, {
+      MakeSurface: (width: number, height: number) => {
+        sizes.push([width, height]);
+        return surface
+          ? {
+              getCanvas: () => fake.canvas,
+              makeImageSnapshot: () => ({
+                encodeToBytes: () => encoded,
+                delete: () => fake.calls.push("snapshot.delete"),
+              }),
+              delete: () => fake.calls.push("surface.delete"),
+            }
+          : null;
+      },
+    });
+    return { ...fake, sizes };
+  }
+  const document = createDocument({ width: 25.4, height: 50.8 });
+
+  it("takes as many pixels as the density gives the artboard", () => {
+    assert.deepEqual(rasterSize(document, 100), { width: 100, height: 200 });
+    assert.deepEqual(
+      rasterSize(createDocument({ width: 0.01, height: 1 }), 1),
+      {
+        width: 1,
+        height: 1,
+      },
+    );
+  });
+
+  it("draws the artboard white, without its edge, and encodes it", () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const fake = rasterKit(true, png);
+    assert.equal(rasterize(fake.kit, document), png);
+    assert.deepEqual(fake.sizes, [[300, 600]]);
+    assert.equal(fake.calls[0], 'clear "#ffffff"');
+    assert.ok(
+      fake.calls.includes(
+        "rect [0,0,25.4,50.8] stroke:#ffffff:0.08466666666666667",
+      ),
+    );
+    assert.deepEqual(fake.calls.slice(-2), [
+      "snapshot.delete",
+      "surface.delete",
+    ]);
+  });
+
+  it("says why where the picture is too large, has no surface or no encoding", () => {
+    assert.match(
+      String(rasterize(rasterKit(true, null).kit, document, 100_000)),
+      /lower density/,
+    );
+    assert.equal(MAX_PIXELS, 50_000_000);
+    assert.match(
+      String(rasterize(rasterKit(false, null).kit, document)),
+      /no surface/,
+    );
+    assert.match(
+      String(rasterize(rasterKit(true, null).kit, document)),
+      /couldn't encode/,
+    );
+  });
+});
 
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
@@ -658,6 +732,8 @@ describe("mount", () => {
     answerAlert: () => {},
     onGeometry: () => {},
     answerGeometry: () => {},
+    onPicture: () => {},
+    answerPicture: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

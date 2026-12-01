@@ -4,6 +4,12 @@
  * run them without a page.
  */
 
+import {
+  type BoxSize,
+  boxProblem,
+  boxRebuild,
+  selectedBox,
+} from "../shared/document/box.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
@@ -14,6 +20,7 @@ import type { Gradient } from "../shared/document/gradient.ts";
 import type {
   Document,
   DrawObject,
+  Group,
   Id,
   Style,
 } from "../shared/document/model.ts";
@@ -66,6 +73,12 @@ export type FieldKey =
   | "radius"
   | "outer"
   | "inner"
+  | "boxWidth"
+  | "depth"
+  | "boxHeight"
+  | "thickness"
+  | "finger"
+  | "kerf"
   | "artboardWidth"
   | "artboardHeight";
 
@@ -109,11 +122,18 @@ export interface Inspection {
   readonly gradient?: { readonly value: Gradient | null };
 }
 
-/** Sizes of the artboard in mm, as the user takes them most. */
+/**
+ * Sizes of the artboard in mm, as the user takes them most: paper, and the machines
+ * of xTool that Promptline is made for, as xTool gives them: the working area of the
+ * X1, the print area of the O1 on its standard baseplate, and the 12-inch mat of the C1.
+ */
 export const ARTBOARD_PRESETS = [
   { name: "A4", width: 210, height: 297 },
   { name: "A3", width: 297, height: 420 },
   { name: "300 × 200", width: 300, height: 200 },
+  { name: "X1", width: 615, height: 320 },
+  { name: "O1", width: 330, height: 420 },
+  { name: "C1", width: 304.8, height: 304.8 },
 ] as const;
 
 /** The margin around the content when the artboard fits it, in mm. */
@@ -139,6 +159,12 @@ const LABELS: Record<FieldKey, string> = {
   radius: "Radius",
   outer: "Outer radius",
   inner: "Inner radius",
+  boxWidth: "Width",
+  depth: "Depth",
+  boxHeight: "Height",
+  thickness: "Thickness",
+  finger: "Finger",
+  kerf: "Kerf",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
@@ -274,6 +300,33 @@ function inspectPlain(
         field("height", mm(box.height), "mm", text),
       ]
     : [];
+  // Every panel of a box: the numbers it is drawn from, and where it is.
+  const boxGroup = selectedBox(document, ids);
+  if (boxGroup) {
+    const group = document.groups?.[boxGroup] as Group;
+    const size = group.box as BoxSize;
+    return {
+      title: group.name,
+      detail: text("kind.box"),
+      fields: [
+        field("boxWidth", mm(size.width), "mm", text),
+        field("depth", mm(size.depth), "mm", text),
+        field("boxHeight", mm(size.height), "mm", text),
+        field("thickness", mm(size.thickness), "mm", text),
+        field("finger", mm(size.finger ?? 3 * size.thickness), "mm", text),
+        field("kerf", mm(size.kerf ?? 0), "mm", text),
+        ...position,
+      ],
+      actions: [
+        { act: "box:lid", label: text("inspector.lid"), pressed: !!size.lid },
+        {
+          act: "box:outer",
+          label: text("inspector.outer"),
+          pressed: !!size.outer,
+        },
+      ],
+    };
+  }
   if (ids.length > 1) {
     return {
       title: text("inspector.objects", { count: ids.length }),
@@ -489,6 +542,39 @@ export function fitEdit(
   };
 }
 
+/** The numbers of a box that its fields change. */
+const BOX_KEYS = {
+  boxWidth: "width",
+  depth: "depth",
+  boxHeight: "height",
+  thickness: "thickness",
+  finger: "finger",
+  kerf: "kerf",
+} as const;
+
+/**
+ * The step of a button of a box, which turns its lid or its outside sizes on or off;
+ * why not where the box can't take that, and null without a box.
+ */
+export function boxActionEdit(
+  document: Document,
+  selection: readonly Id[],
+  act: string,
+  locale: Locale = "en",
+): Edit | string | null {
+  const group = selectedBox(document, stillThere(document, selection));
+  const size = group ? document.groups?.[group]?.box : undefined;
+  const key = act === "box:lid" ? "lid" : act === "box:outer" ? "outer" : null;
+  if (!(group && size && key)) {
+    return null;
+  }
+  const changed = { ...size, [key]: !size[key] };
+  if (boxProblem(changed)) {
+    return textOf(locale)("refused.box");
+  }
+  return boxRebuild(document, group, changed);
+}
+
 /** The step of a button of the inspector, by what it does; null where nothing changes. */
 export function actionEdit(
   document: Document,
@@ -599,6 +685,21 @@ export function fieldEdit(
   transformPath: TransformPath = () => null,
 ): Edit | string | null {
   const text = textOf(locale);
+  // The numbers of a box, whose panels they draw again.
+  if (Object.hasOwn(BOX_KEYS, key)) {
+    const boxKey = BOX_KEYS[key as keyof typeof BOX_KEYS];
+    const group = selectedBox(document, stillThere(document, selection));
+    const size = group ? document.groups?.[group]?.box : undefined;
+    const value = parseMm(typed);
+    if (!(group && size)) {
+      return null;
+    }
+    const changed = { ...size, [boxKey]: value };
+    if (value === null || boxProblem(changed)) {
+      return text("refused.box");
+    }
+    return boxRebuild(document, group, changed);
+  }
   // A formula in a field: kept by the object, its value computed from the parameters.
   const formulaKey = (FORMULA_KEYS as readonly string[]).includes(key)
     ? (key as FormulaKey)
@@ -762,7 +863,13 @@ export function fieldEdit(
   if (key === "pointX" || key === "pointY") {
     return null;
   }
-  return sizeEdit(document, ids[0] as Id, key, value, text);
+  return sizeEdit(
+    document,
+    ids[0] as Id,
+    key as "width" | "height" | "cornerRadius",
+    value,
+    text,
+  );
 }
 
 function styleEdit<K extends "fill" | "stroke" | "strokeWidth">(
