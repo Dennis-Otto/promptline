@@ -28,6 +28,7 @@ export type Outline = (
   text: string,
   fontSize: number,
   layout?: TextLayout,
+  family?: string,
 ) => string | null;
 
 /** The size of a new text, in mm. */
@@ -82,6 +83,7 @@ export function textEdit(
   change: {
     readonly text?: string;
     readonly fontSize?: number;
+    readonly fontFamily?: string;
   } & TextLayout,
   outline: Outline,
   refused: {
@@ -94,8 +96,14 @@ export function textEdit(
   if (object?.kind !== "text") {
     return null;
   }
-  const { text: words, fontSize: size, ...changedLayout } = change;
+  const {
+    text: words,
+    fontSize: size,
+    fontFamily: family,
+    ...changedLayout
+  } = change;
   const text = words ?? object.text;
+  const fontFamily = family ?? object.fontFamily;
   const fontSize =
     size === undefined ? object.fontSize : Math.round(size * 100) / 100;
   if (!(fontSize > 0)) {
@@ -109,11 +117,17 @@ export function textEdit(
   const sameLayout =
     layout.letterSpacing === before.letterSpacing &&
     layout.lineHeight === before.lineHeight &&
-    layout.align === before.align;
-  if (text === object.text && fontSize === object.fontSize && sameLayout) {
+    layout.align === before.align &&
+    layout.arc === before.arc;
+  if (
+    text === object.text &&
+    fontSize === object.fontSize &&
+    fontFamily === object.fontFamily &&
+    sameLayout
+  ) {
     return null;
   }
-  const d = outline(text, fontSize, layout);
+  const d = outline(text, fontSize, layout, fontFamily);
   if (!d) {
     return refused.empty;
   }
@@ -123,12 +137,14 @@ export function textEdit(
         ? "Change the text"
         : fontSize !== object.fontSize
           ? "Change the size of the text"
-          : "Change the layout of the text",
+          : fontFamily !== object.fontFamily
+            ? "Change the font of the text"
+            : "Change the layout of the text",
     operations: [
       {
         type: "update-object",
         id,
-        patch: { text, fontSize, ...layout, d },
+        patch: { text, fontSize, fontFamily, ...layout, d },
       },
     ],
   };

@@ -40,11 +40,13 @@ import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
+import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
+  FONT_FAMILY,
   type OutlineFont,
   type TextAlign,
   type TextLayout,
@@ -93,6 +95,7 @@ import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
+  fitBox,
   type Insets,
   pan,
   toDocument,
@@ -110,6 +113,7 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
+import { escapeHtml } from "./html.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -117,6 +121,8 @@ import {
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
+  fontMenuHtml,
+  fontPreviewSvg,
   insertVariable,
   inspect,
   inspectorHtml,
@@ -149,6 +155,7 @@ import {
   type Tool,
   toolForKey,
   userMessageHtml,
+  zoomForKey,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import {
@@ -617,6 +624,10 @@ function showInspector(shown: Document, selected: readonly string[]) {
     contourDistance,
     repeatFields,
   );
+  // The font of a selected text is read now, for its changes to come.
+  if (inspection.font) {
+    void fontFor(inspection.font);
+  }
   // A marker of a gradient that is gone is no longer selected.
   const stops = inspection.gradient?.value?.stops.length ?? 0;
   if (selectedStop !== null && selectedStop >= stops) {
@@ -740,6 +751,25 @@ function fitArtboard() {
   }
 }
 
+/** Zooms to the box of the selection; to the artboard when nothing is selected. */
+function zoomToSelection() {
+  if (!current) {
+    return;
+  }
+  const shown = current;
+  const box = frameOf(
+    stillThere(shown, selection).flatMap((id) => {
+      const each = boundsOf(shown.objects[id] as DrawObject, measure);
+      return each ? [each] : [];
+    }),
+  );
+  if (!box) {
+    fitArtboard();
+    return;
+  }
+  repaint(fitBox(box, canvas.width, canvas.height, insets()));
+}
+
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
@@ -861,6 +891,12 @@ addEventListener("keydown", (event) => {
   if (command) {
     event.preventDefault();
     void run(command);
+    return;
+  }
+  const zoomTo = zoomForKey({ ...keys, code: event.code });
+  if (zoomTo) {
+    event.preventDefault();
+    void run(zoomTo);
     return;
   }
   const tool = toolForKey(keys);
@@ -1367,7 +1403,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "text" ||
     input.name === "fontSize" ||
     input.name === "letterSpacing" ||
-    input.name === "lineHeight"
+    input.name === "lineHeight" ||
+    input.name === "arc"
   ) {
     const id = stillThere(current, selection)[0];
     const number = parseMm(input.value) ?? Number.NaN;
@@ -1599,6 +1636,9 @@ async function run(command: MenuCommand) {
     }
     case "zoom-fit":
       fitArtboard();
+      return;
+    case "zoom-selection":
+      zoomToSelection();
       return;
     case "grid":
       gridButton.click();
@@ -3108,16 +3148,215 @@ void fetch("fonts/Inter-Regular.woff")
   .then((response) => response.arrayBuffer())
   .then((bytes) => {
     font = opentype.parse(bytes);
+    fonts.set(FONT_FAMILY, font);
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
-/** The outline of a text in the font of the page, or null before it is read. */
+/** The fonts that the page has read, by their families: Inter, and those asked for. */
+const fonts = new Map<string, OutlineFont>();
+/** The bytes of a data URL. */
+function bytesOfUrl(url: string): ArrayBuffer {
+  return Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (character) =>
+    character.charCodeAt(0),
+  ).buffer;
+}
+/**
+ * The font of a family, read once: one that the document keeps, or one of this
+ * computer; null for one that neither has.
+ */
+async function fontFor(family: string): Promise<OutlineFont | null> {
+  const known = fonts.get(family);
+  if (known) {
+    return known;
+  }
+  const own = current?.fonts?.[family];
+  const bytes = own
+    ? bytesOfUrl(own.src)
+    : family === FONT_FAMILY
+      ? null
+      : ((await window.app.fontBytes(family))?.slice().buffer ?? null);
+  if (!bytes) {
+    return null;
+  }
+  try {
+    const parsed = opentype.parse(bytes as ArrayBuffer);
+    fonts.set(family, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+/** The outline of a text in a font that the page has read, or null before it is. */
 function outline(
   words: string,
   fontSize: number,
   layout?: TextLayout,
+  family: string = FONT_FAMILY,
 ): string | null {
-  return font ? textOutline(font, words, fontSize, layout) : null;
+  const chosen = fonts.get(family);
+  return chosen ? textOutline(chosen, words, fontSize, layout) : null;
 }
+
+// The font of a text: its button lists the fonts of the document, of Promptline and
+// of this computer, each with the text in it, read as it comes into view; a click
+// takes one, and a font file can be loaded, which the document then keeps.
+let fontMenu: HTMLElement | null = null;
+let systemFamilies: string[] | null = null;
+function closeFonts() {
+  fontMenu?.remove();
+  fontMenu = null;
+  inspector
+    .querySelector("[data-font]")
+    ?.setAttribute("aria-expanded", "false");
+}
+/** The selected text, if one text alone is selected. */
+function selectedText() {
+  const ids = current ? stillThere(current, selection) : [];
+  const object =
+    ids.length === 1 && current ? current.objects[ids[0] as string] : null;
+  return object?.kind === "text" ? object : null;
+}
+/** Commits the font of the selected text, once the page has read it. */
+async function chooseFont(family: string, before: Operation[] = []) {
+  const chosen = selectedText();
+  if (!(chosen && current && (await fontFor(family)))) {
+    return;
+  }
+  const edit = textEdit(current, chosen.id, { fontFamily: family }, outline, {
+    size: text("refused.size"),
+    empty: text("refused.text"),
+  });
+  if (typeof edit === "string") {
+    return;
+  }
+  const operations = [...before, ...(edit?.operations ?? [])];
+  if (operations.length > 0) {
+    await commit({
+      label: edit?.label ?? `Load the font ${family}`,
+      operations,
+    });
+  }
+}
+function showFonts(button: HTMLElement) {
+  const chosen = selectedText();
+  if (!(chosen && current)) {
+    return;
+  }
+  closeFonts();
+  const menu = document.createElement("div");
+  menu.className = "font-menu glass";
+  menu.setAttribute("role", "listbox");
+  const sample =
+    chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  const fill = () => {
+    menu.innerHTML = fontMenuHtml(
+      {
+        document: Object.keys(current?.fonts ?? {}),
+        system: systemFamilies,
+      },
+      chosen.fontFamily,
+      locale,
+    );
+    // Each preview drawn once it shows, in its font.
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            continue;
+          }
+          const place = entry.target as HTMLElement;
+          watcher.unobserve(place);
+          void fontFor(place.dataset.preview as string).then((each) => {
+            const d = each ? textOutline(each, sample, 10) : null;
+            place.innerHTML = fontPreviewSvg(d, d ? measure(d) : null);
+          });
+        }
+      },
+      { root: menu },
+    );
+    for (const place of menu.querySelectorAll("[data-preview]")) {
+      watcher.observe(place);
+    }
+  };
+  fill();
+  if (systemFamilies === null) {
+    void window.app.fonts().then((found) => {
+      systemFamilies = found.map((each) => each.family);
+      if (fontMenu === menu) {
+        fill();
+      }
+    });
+  }
+  const box = button.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
+  menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;
+  menu.addEventListener("click", async (event) => {
+    const target = event.target as Element;
+    const option = target.closest<HTMLElement>("[data-family]");
+    if (option) {
+      closeFonts();
+      await chooseFont(option.dataset.family as string);
+      return;
+    }
+    if (target.closest("[data-load-font]")) {
+      const loaded = await window.app.loadFont();
+      if (!loaded) {
+        return;
+      }
+      if ("why" in loaded) {
+        menu.insertAdjacentHTML(
+          "afterbegin",
+          `<p class="hint">${escapeHtml(loaded.why)}</p>`,
+        );
+        return;
+      }
+      closeFonts();
+      try {
+        fonts.set(loaded.family, opentype.parse(bytesOfUrl(loaded.src)));
+      } catch {
+        return;
+      }
+      await chooseFont(loaded.family, [
+        { type: "set-font", family: loaded.family, font: loaded },
+      ]);
+    }
+  });
+  document.body.append(menu);
+  fontMenu = menu;
+  button.setAttribute("aria-expanded", "true");
+}
+inspector.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>("[data-font]");
+  if (!button) {
+    return;
+  }
+  if (fontMenu) {
+    closeFonts();
+  } else {
+    showFonts(button);
+  }
+});
+document.addEventListener("mousedown", (event) => {
+  const target = event.target as Element;
+  if (
+    fontMenu &&
+    !fontMenu.contains(target) &&
+    !target.closest("[data-font]")
+  ) {
+    closeFonts();
+  }
+});
+// Escape closes the list alone, before the canvas takes it to clear the selection.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && fontMenu) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      closeFonts();
+    }
+  },
+  true,
+);
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {
   if (!current) {

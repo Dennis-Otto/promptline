@@ -66,6 +66,12 @@ const textLayout = {
     .enum(TEXT_ALIGNS)
     .optional()
     .describe("Which side the lines of a text line up on"),
+  arc: z
+    .number()
+    .optional()
+    .describe(
+      "The radius in mm of a circle that the text runs along, its middle at the top; below 0 along the bottom; 0 for a straight text",
+    ),
 };
 
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
@@ -505,7 +511,8 @@ export const TOOLS: readonly Tool[] = [
           rest.fontSize !== undefined ||
           rest.letterSpacing !== undefined ||
           rest.lineHeight !== undefined ||
-          rest.align !== undefined)
+          rest.align !== undefined ||
+          rest.arc !== undefined)
       ) {
         patch.d = outlineOf(
           rest.text ?? object.text,
