@@ -7,6 +7,7 @@ import {
   inspectorHtml,
   readRepeat,
 } from "../src/renderer/inspector.ts";
+import { selectedBox } from "../src/shared/document/box.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -144,7 +145,7 @@ describe("repeat", () => {
     assert.equal(copies.length, 3);
   });
 
-  it("copies a group as a group of its own", () => {
+  it("copies a group as a group of its own, a box with its numbers", () => {
     const grouped = applyAll(two(), [
       { type: "add-group", group: { id: "g", name: "Pair" } },
       { type: "update-object", id: "a", patch: { group: "g" } },
@@ -163,6 +164,34 @@ describe("repeat", () => {
     assert.notEqual(group, "g");
     assert.equal(copies[1]?.group, group);
     assert.equal(after.groups?.[group]?.name, "Pair 2");
+    // A box stays a box, with its numbers.
+    const space: Workspace = {
+      history: new History(two()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const call = (name: string, args: Record<string, unknown>) =>
+      TOOLS.find((each) => each.name === name)?.run(space, args as never);
+    const box = call("add_finger_box", {
+      width: 50,
+      depth: 40,
+      height: 30,
+      thickness: 3,
+      x: 0,
+      y: 60,
+    }) as { group: string; panels: string[] };
+    const repeated = call("repeat_objects", {
+      ids: box.panels,
+      rows: 2,
+      gap: 10,
+    }) as { copies: string[] };
+    const document = space.history.document;
+    const copied = document.objects[repeated.copies[0] as string]?.group;
+    assert.equal(selectedBox(document, repeated.copies), copied);
+    assert.deepEqual(
+      document.groups?.[copied as string]?.box,
+      document.groups?.[box.group]?.box,
+    );
   });
 
   it("keeps the formulas of a size, not those of a place", () => {
