@@ -152,6 +152,7 @@ import {
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import { showFailure } from "./failure.ts";
 import {
+  barColors,
   gradientEdit,
   movedStop,
   recolored,
@@ -3849,6 +3850,8 @@ inspector.addEventListener("pointermove", (event) => {
   if (marker) {
     marker.style.left = `${barOffset(draggedStop.bar, event) * 100}%`;
   }
+  // The colours of the bar follow the marker, as the shape on the canvas does.
+  draggedStop.bar.style.background = `linear-gradient(90deg, ${barColors(moved.gradient)})`;
   const edit = gradientEdit(current, selection, moved.gradient);
   draw(edit ? applyAll(current, edit.operations).document : current);
 });

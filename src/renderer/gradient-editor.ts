@@ -145,6 +145,16 @@ export function gradientEdit(
   };
 }
 
+/** The colours of the bar of a gradient as CSS takes them, each at its place, from the left. */
+export function barColors(gradient: Gradient): string {
+  return sortedStops(gradient)
+    .map(
+      (stop) =>
+        `${stop.color} ${formatNumber("en", String(stop.offset * 100))}%`,
+    )
+    .join(",");
+}
+
 /**
  * The editor as HTML: the kind, and with a gradient its bar, a marker for each stop,
  * the angle of a linear one, and the buttons for the selected stop. The page paints
@@ -170,12 +180,7 @@ export function gradientEditorHtml(
     return `${head}</div>`;
   }
   const stops = sortedStops(gradient);
-  const colors = stops
-    .map(
-      (stop) =>
-        `${stop.color} ${formatNumber("en", String(stop.offset * 100))}%`,
-    )
-    .join(",");
+  const colors = barColors(gradient);
   const markers = stops
     .map(
       (stop, index) =>
