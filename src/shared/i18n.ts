@@ -286,6 +286,7 @@ const EN = {
   "field.offset": "Distance",
   "menu.selectAll": "Select All",
   "menu.zoomFit": "Fit the Artboard",
+  "menu.zoomSelection": "Zoom to Selection",
   "menu.grid": "Show the Grid",
   "menu.snap": "Snap to the Grid",
   // The menu File, the menu bar of macOS and the dialogs of the project.
@@ -644,6 +645,7 @@ const DE: Record<MessageKey, string> = {
   "field.offset": "Abstand",
   "menu.selectAll": "Alles auswählen",
   "menu.zoomFit": "Zeichenfläche einpassen",
+  "menu.zoomSelection": "Auf Auswahl zoomen",
   "menu.grid": "Raster einblenden",
   "menu.snap": "Am Raster ausrichten",
   "file.new": "Neu",

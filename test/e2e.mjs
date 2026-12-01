@@ -306,6 +306,29 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // Shift+2 zooms to the selection, here the star alone, and Shift+1 back to the
+  // artboard, as the steps below expect it.
+  await page.keyboard.press("Shift+Digit1");
+  const fitted = await page.textContent("#zoom");
+  await page.click('#layers .node[data-object="star"]');
+  await page.keyboard.press("Shift+Digit2");
+  await page.waitForFunction(
+    (before) => document.querySelector("#zoom").textContent !== before,
+    fitted,
+    { timeout: 5_000 },
+  );
+  const closer = await page.textContent("#zoom");
+  expect(
+    Number.parseInt(closer, 10) > Number.parseInt(fitted, 10),
+    `Zoom to the selection went from ${fitted} to ${closer}.`,
+  );
+  await page.keyboard.press("Shift+Digit1");
+  await page.waitForFunction(
+    (before) => document.querySelector("#zoom").textContent === before,
+    fitted,
+    { timeout: 5_000 },
+  );
+
   // Back to nothing selected, and to the rectangle, which the steps below draw with.
   await page.keyboard.press("Escape");
   await page.keyboard.press("r");
