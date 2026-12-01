@@ -423,6 +423,34 @@ let bending = false;
 // The object under the pointer that a click would take while a side, a curve or another
 // object is chosen, which the canvas outlines.
 let pickHover: string | null = null;
+
+/**
+ * Shows above the canvas what a click takes now, with the button that gives it up, as
+ * Escape does; null hides it.
+ */
+function showPickHint(hint: string | null) {
+  let bar = document.querySelector<HTMLElement>("#pick-hint");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "pick-hint";
+    bar.setAttribute("role", "status");
+    const words = document.createElement("span");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "pick-cancel";
+    cancel.addEventListener("click", () => {
+      // As the key would come, from within the page, which the handlers of keys expect.
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    bar.append(words, cancel);
+    canvas.parentElement?.append(bar);
+  }
+  bar.hidden = hint === null;
+  (bar.firstElementChild as HTMLElement).textContent = hint ?? "";
+  (bar.lastElementChild as HTMLElement).textContent = text("pick.cancel");
+}
 let view: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
@@ -1190,7 +1218,10 @@ addEventListener("keydown", (event) => {
     setCropping(null);
     return;
   }
-  if (event.key === "Escape" && (gesture || selection.length > 0)) {
+  // While a side, a curve or an object is chosen, Escape gives that up alone.
+  const picking =
+    followPicking || centrePicking || alongPicking || arcFromPicking;
+  if (event.key === "Escape" && !picking && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
       gesture = null;
@@ -2820,6 +2851,7 @@ canvas.addEventListener(
     }
     followPicking = null;
     pickHover = null;
+    showPickHint(null);
     followHover = null;
     void commit({
       label: "Keep an object on a side",
@@ -2838,12 +2870,14 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && followPicking) {
     followPicking = null;
     pickHover = null;
+    showPickHint(null);
     followHover = null;
     repaint();
   }
   if (event.key === "Escape" && centrePicking) {
     centrePicking = null;
     pickHover = null;
+    showPickHint(null);
     repaint();
   }
 });
@@ -2910,6 +2944,7 @@ canvas.addEventListener(
     }
     arcFromPicking = null;
     pickHover = null;
+    showPickHint(null);
     void commit(made);
   },
   true,
@@ -2918,6 +2953,7 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && arcFromPicking) {
     arcFromPicking = null;
     pickHover = null;
+    showPickHint(null);
     repaint();
   }
 });
@@ -2949,6 +2985,7 @@ canvas.addEventListener(
     }
     alongPicking = null;
     pickHover = null;
+    showPickHint(null);
     void commit(made);
   },
   true,
@@ -2957,6 +2994,7 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && alongPicking) {
     alongPicking = null;
     pickHover = null;
+    showPickHint(null);
     repaint();
   }
 });
@@ -2983,6 +3021,7 @@ canvas.addEventListener(
     }
     centrePicking = null;
     pickHover = null;
+    showPickHint(null);
     void commit({
       label: "Keep an object on the centre of another",
       operations: [
@@ -3246,13 +3285,17 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
-    } else if (what === "nest" || what === "nest:turn") {
+    } else if (what === "nest") {
+      // Parts turned a quarter where that leaves less over, as the box beside it says.
+      const turn =
+        inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
+          ?.checked === true;
       const made = nestEdit(
         current,
         stillThere(current, selection),
         (object) => boundsOf(object, measure),
         NEST_GAP,
-        what === "nest:turn",
+        turn,
       );
       if (made && made.left > 0) {
         act.title = text("inspector.nestLeft", { count: made.left });
@@ -3284,6 +3327,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on a side of a path takes it; Escape gives it up.
       followPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("follow.pickHint"));
     } else if (what === "follow:spread") {
       const id = stillThere(current, selection)[0] as string;
       const made = spreadEdit(current, id, Number(spreadCount.trim()));
@@ -3298,6 +3342,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on another object takes it; Escape gives it up.
       centrePicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("centre.pickHint"));
     } else if (what === "centre:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -3322,6 +3367,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on a circle, an ellipse or a path takes its radius.
       arcFromPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("arcFrom.pickHint"));
     } else if (what === "arcFrom:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -3334,6 +3380,7 @@ inspector.addEventListener("click", (event) => {
       // The next click on a path, a rectangle or a circle takes it; Escape gives it up.
       alongPicking = stillThere(current, selection)[0] ?? null;
       act.setAttribute("aria-pressed", "true");
+      showPickHint(text("along.pickHint"));
     } else if (what === "along:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit(unbent(current, id));

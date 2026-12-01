@@ -91,7 +91,7 @@ describe("following a side from the window", () => {
     assert.deepEqual(free.follow, { label: null });
     assert.match(
       inspectorHtml(free, "de"),
-      /<div class="follow-row"><button type="button" data-act="follow:pick" title="Dann auf eine Seite[^"]*">An eine Seite heften<\/button><button type="button" data-act="centre:pick" title="Dann auf das Objekt klicken[^"]*">Auf ein Objekt zentrieren<\/button><\/div>/,
+      /<span class="section-title">Verknüpfen<\/span><div class="link-row"><button type="button" class="bend-option" data-act="follow:pick" title="Dann auf eine Seite[^"]*"><svg[\s\S]*?<\/svg><span>An eine Seite heften<\/span><\/button><button type="button" class="bend-option" data-act="centre:pick" title="Dann auf das Objekt klicken[^"]*"><svg[\s\S]*?<\/svg><span>Auf ein Objekt zentrieren<\/span><\/button><\/div>/,
     );
     const held = inspect(
       plate({ id: "panel", side: 1, at: 0.5 }),
@@ -131,7 +131,7 @@ describe("following a side from the window", () => {
     // Several objects, or none, show neither.
     assert.equal(inspect(plate(), ["hole", "panel"], bounds).follow, undefined);
     assert.equal(
-      inspectorHtml(inspect(plate(), [], bounds)).includes("follow-row"),
+      inspectorHtml(inspect(plate(), [], bounds)).includes("link-row"),
       false,
     );
   });

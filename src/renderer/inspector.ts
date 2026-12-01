@@ -14,8 +14,16 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   ChevronDown,
+  Crosshair,
   type IconNode,
   Link2,
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
+  TextAlignCenter,
+  TextAlignEnd,
+  TextAlignStart,
   Unlink2,
   Variable as VariableIcon,
   X,
@@ -155,7 +163,26 @@ export interface Action {
   readonly label: string;
   /** Whether it shows what is set now, as a preset that matches the artboard. */
   readonly pressed?: boolean;
+  /** The icon that stands for it, its name its tooltip. */
+  readonly icon?: IconNode;
+  /** Whether it is a checkbox that the next action reads, rather than a button. */
+  readonly check?: boolean;
 }
+
+/** The icons of the operations of shapes, for their buttons. */
+const BOOLEAN_ICONS: Record<string, IconNode> = {
+  union: SquaresUnite,
+  subtract: SquaresSubtract,
+  intersect: SquaresIntersect,
+  exclude: SquaresExclude,
+};
+
+/** The icons of the sides that a text lines up on. */
+const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
+  left: TextAlignStart,
+  center: TextAlignCenter,
+  right: TextAlignEnd,
+};
 
 export interface Inspection {
   /** Whether every selected object only helps to draw, as its button shows it. */
@@ -179,6 +206,8 @@ export interface Inspection {
   readonly detail: string;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
+  /** The title of the buttons of the actions that are icons, such as the lines of a text. */
+  readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
   /** The font of a text, which its button shows and its list changes. */
@@ -195,6 +224,8 @@ export interface Inspection {
   readonly spacing?: string;
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
+  /** What the buttons that align line up on, as their title says. */
+  readonly alignTitle?: string;
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
   /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
@@ -506,6 +537,13 @@ export function inspect(
           ...measured,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
+          alignTitle: text(
+            ids.length >= 3
+              ? "inspector.alignTitle"
+              : ids.length === 2
+                ? "inspector.alignTitleTwo"
+                : "inspector.alignTitleOne",
+          ),
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
         };
@@ -651,7 +689,7 @@ function inspectPlain(
         },
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
-        { act: "nest:turn", label: text("inspector.nestTurn") },
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
       ],
     };
   }
@@ -665,14 +703,16 @@ function inspectPlain(
           })
         : "",
       fields: [...position, ...boxSize],
+      iconsTitle: text("boolean.title"),
       actions: [
         ...BOOLEAN_OPS.map((op) => ({
           act: `boolean:${op}`,
           label: text(`menu.${op}`),
+          icon: BOOLEAN_ICONS[op] as IconNode,
         })),
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
-        { act: "nest:turn", label: text("inspector.nestTurn") },
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
@@ -764,6 +804,7 @@ function inspectPlain(
             act: `textAlign:${side}`,
             label: text(`textAlign.${side}`),
             pressed: (object.align ?? "left") === side,
+            icon: TEXT_ALIGN_ICONS[side] as IconNode,
           })),
         }
       : {};
@@ -845,7 +886,9 @@ function inspectPlain(
         ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
         : []),
     ]),
-    ...(object.kind === "text" ? { font: object.fontFamily } : {}),
+    ...(object.kind === "text"
+      ? { font: object.fontFamily, iconsTitle: text("textAlign.title") }
+      : {}),
   };
 }
 
@@ -895,17 +938,26 @@ export function inspectorHtml(
       );
     })
     .join("");
-  const actions = inspection.actions
-    ? `<div class="actions">${inspection.actions
-        .map(
-          (action) =>
-            `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`,
-        )
-        .join("")}</div>`
-    : "";
+  // The buttons of the selection: with icons in a row of their own, then the others,
+  // a checkbox where it qualifies the action before it.
+  const actionHtml = (action: Action) =>
+    action.check
+      ? `<label class="action-check"><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
+      : action.icon
+        ? `<button type="button" class="icon-action" data-act="${escapeHtml(action.act)}" aria-label="${escapeHtml(action.label)}" title="${escapeHtml(action.label)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${iconSvg(action.icon)}</button>`
+        : `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`;
+  const withIcons = (inspection.actions ?? []).filter((each) => each.icon);
+  const plain = (inspection.actions ?? []).filter((each) => !each.icon);
+  const actions =
+    (withIcons.length > 0
+      ? `<span class="section-title">${escapeHtml(inspection.iconsTitle ?? "")}</span><div class="icon-actions">${withIcons.map(actionHtml).join("")}</div>`
+      : "") +
+    (plain.length > 0
+      ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
+      : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
   const align = inspection.align
-    ? `<div class="align">${inspection.align
+    ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
           const label = escapeHtml(text(`align.${how}`));
           return `<button type="button" data-act="align:${how}" aria-label="${label}" title="${label}">${iconSvg(ALIGN_ICONS[how])}</button>`;
@@ -975,8 +1027,8 @@ export function inspectorHtml(
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
     (inspection.font === undefined
       ? ""
-      : `<div class="font-choice"><span class="label" title="${escapeHtml(text("fonts.font"))}">${escapeHtml(text("fonts.font"))}</span>` +
-        `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
+      : `<div class="font-choice"><button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
+        `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
     (inspection.helper === undefined
@@ -1069,7 +1121,9 @@ function followRow(inspection: Inspection, text: Text): string {
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
         `<div class="follow-spread"><label class="field field-text"><span class="label" title="${escapeHtml(text("follow.count"))}">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
         `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
-    : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button><button type="button" data-act="centre:pick" title="${escapeHtml(text("centre.pickHint"))}">${escapeHtml(text("centre.pick"))}</button></div>`;
+    : `<span class="section-title">${escapeHtml(text("link.title"))}</span><div class="link-row">` +
+        `<button type="button" class="bend-option" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${iconSvg(Link2)}<span>${escapeHtml(text("follow.pick"))}</span></button>` +
+        `<button type="button" class="bend-option" data-act="centre:pick" title="${escapeHtml(text("centre.pickHint"))}">${iconSvg(Crosshair)}<span>${escapeHtml(text("centre.pick"))}</span></button></div>`;
 }
 
 /** The list of the constraints of a path, each with the button that takes it off. */

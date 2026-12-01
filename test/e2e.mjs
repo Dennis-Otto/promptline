@@ -597,6 +597,16 @@ async function steps(page, app) {
   await page.waitForSelector('[data-act="follow:pick"][aria-pressed="true"]', {
     timeout: 5_000,
   });
+  // A bar above the canvas says what a click takes, with a button that gives it up
+  // as Escape does, keeping the selection.
+  await page.waitForSelector("#pick-hint:not([hidden])", { timeout: 5_000 });
+  await page.click("#pick-hint button");
+  await page.waitForSelector("#pick-hint", { state: "hidden", timeout: 5_000 });
+  expect(
+    (await page.$('[data-act="follow:pick"][aria-pressed="true"]')) === null &&
+      (await page.$("#panel-inspector .inspect-head")) !== null,
+    "Abbrechen didn't give up choosing a side, or let go of the selection.",
+  );
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.app.undo());

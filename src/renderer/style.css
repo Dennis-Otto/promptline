@@ -1590,6 +1590,11 @@ body[data-guide-drag="x"] {
   padding-top: 0;
 }
 
+/* Two columns, in which X begins a row of its own beside Y, whatever comes before. */
+#panel-inspector .fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 #panel-inspector .inspect-head.point + .fields {
   margin-bottom: 14px;
   padding-bottom: 12px;
@@ -1599,6 +1604,10 @@ body[data-guide-drag="x"] {
 /* The words of a text take the full width of the inspector. */
 #panel-inspector .field:has(input[name="text"]) {
   grid-column: 1 / -1;
+}
+
+#panel-inspector .field:has(input[name="x"]) {
+  grid-column: 1;
 }
 
 /* A field whose value comes from a formula shows the formula, in the accent. */
@@ -1848,20 +1857,26 @@ body.resizing-sidebar {
 
 /* The font of a text: its button, and the list of the fonts with a preview of the text. */
 #panel-inspector .font-choice {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 #panel-inspector .font-choice .label {
+  flex: none;
   color: var(--text-secondary);
   font-size: 12px;
 }
 
+#panel-inspector .font-choice .family {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 #panel-inspector .font-choice button {
   display: flex;
+  width: 100%;
   gap: 6px;
   align-items: center;
   justify-content: space-between;
@@ -2499,4 +2514,106 @@ body.resizing-sidebar {
   margin-left: 4px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+/* The title of a section of buttons, as those with fields have it. */
+#panel-inspector .section-title {
+  display: block;
+  margin-top: 12px;
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* The buttons of the selection that are icons, in a row of their own. */
+#panel-inspector .icon-actions {
+  display: flex;
+  gap: 4px;
+}
+
+/* Below its title, a row of buttons needs no room of its own above it. */
+#panel-inspector .section-title + .align {
+  margin-top: 0;
+}
+
+#panel-inspector .icon-action {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  background: var(--fill);
+}
+
+#panel-inspector .icon-action[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#panel-inspector .icon-actions .icon-action svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+/* A checkbox that qualifies the button before it, such as turning parts in nesting. */
+#panel-inspector .action-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+#panel-inspector .action-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Linking an object: to a side, or to the centre of another, with their icons. */
+#panel-inspector .link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#panel-inspector .link-row .bend-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#panel-inspector .link-row .bend-option svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+
+/* What a click on the canvas takes now, with the button that gives it up. */
+#pick-hint {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 6px 6px 14px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  transform: translateX(-50%);
+}
+
+#pick-hint[hidden] {
+  display: none;
+}
+
+#pick-hint .pick-cancel {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.22);
+  color: white;
+  font-size: 12px;
 }
