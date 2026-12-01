@@ -196,7 +196,12 @@ import {
   removeLayerEdit,
 } from "./layers.ts";
 import { localize } from "./localize.ts";
-import { constraintMarks, followMarks } from "./marks.ts";
+import {
+  type ConstraintMark,
+  constraintMarks,
+  followMarks,
+  pickMark,
+} from "./marks.ts";
 import {
   commandForKey,
   contextMenu,
@@ -2559,8 +2564,31 @@ document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
   void window.app.contextMenu(layerMenu(index > 0, locale));
 });
 
-// The object that waits for the click on a side of a path to follow, after its button.
+// The object that waits for the click on a side of a path to follow, after its button,
+// and the mark of where it would go on the side under the pointer.
 let followPicking: string | null = null;
+let followHover: ConstraintMark | null = null;
+canvas.addEventListener("pointermove", (event) => {
+  const mark =
+    followPicking && view && current
+      ? pickMark(
+          current,
+          followPicking,
+          objectAt(
+            current,
+            pointIn(event, view),
+            (6 * window.devicePixelRatio) / view.scale,
+            measure,
+          ),
+          pointIn(event, view),
+          locale,
+        )
+      : null;
+  if (JSON.stringify(mark) !== JSON.stringify(followHover)) {
+    followHover = mark;
+    repaint();
+  }
+});
 canvas.addEventListener(
   "pointerdown",
   (event) => {
@@ -2583,6 +2611,7 @@ canvas.addEventListener(
       return;
     }
     followPicking = null;
+    followHover = null;
     void commit({
       label: "Keep an object on a side",
       operations: [
@@ -2599,6 +2628,7 @@ canvas.addEventListener(
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && followPicking) {
     followPicking = null;
+    followHover = null;
     repaint();
   }
 });
@@ -4173,12 +4203,18 @@ function showMarks(ratio: number) {
   if (!(points && object && view)) {
     // Without points: where each selected object that follows a side keeps its centre.
     const shown = view;
+    // While a side is being chosen, also where the object would go on the one under the pointer.
+    const picking = followPicking && followHover ? [followHover] : [];
     const follows =
-      shown && current ? followMarks(current, selection, locale) : [];
+      shown && current
+        ? [...followMarks(current, selection, locale), ...picking]
+        : [];
     marksLayer.replaceChildren(
       ...follows.map((mark) => {
         const element = document.createElement("span");
-        element.className = "constraint-mark follow";
+        element.className = picking.includes(mark)
+          ? "constraint-mark follow picking"
+          : "constraint-mark follow";
         element.style.left = `${(mark.at[0] * (shown as View).scale + (shown as View).offsetX) / ratio}px`;
         element.style.top = `${(mark.at[1] * (shown as View).scale + (shown as View).offsetY) / ratio}px`;
         element.innerHTML = `${iconSvg(Link).replace('class="lucide"', 'class="lucide mark-icon"')}<span>${escapeHtml(mark.text)}</span>`;

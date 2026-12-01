@@ -356,7 +356,7 @@ const EN = {
     "Follows side {side} of {path} at {share} %, {offset} mm across",
   "follow.pick": "Follow a side",
   "follow.pickHint":
-    "Then click a side of a path, which the object keeps its centre on",
+    "Then click a side of a path or a rectangle, which the object keeps its centre on",
   "follow.release": "Let go of the side",
   "follow.at": "Along",
   "follow.offset": "Across",
@@ -870,7 +870,7 @@ const DE: Record<MessageKey, string> = {
     "Folgt Seite {side} von {path} bei {share} %, {offset} mm daneben",
   "follow.pick": "An eine Seite heften",
   "follow.pickHint":
-    "Dann auf eine Seite eines Pfads klicken, auf der das Objekt seine Mitte hält",
+    "Dann auf eine Seite eines Pfads oder Rechtecks klicken, auf der das Objekt seine Mitte hält",
   "follow.release": "Von der Seite lösen",
   "follow.at": "Entlang",
   "follow.offset": "Quer",

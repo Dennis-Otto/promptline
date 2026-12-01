@@ -449,4 +449,42 @@ describe("an object that follows a side of a path", () => {
       /an angle to it of at most 360/,
     );
   });
+
+  it("follows a side of a rectangle too, clockwise from its top", () => {
+    const document = applyAll(plate(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 2,
+        object: {
+          id: "board",
+          kind: "rect",
+          name: "Board",
+          transform: [1, 0, 0, 1, 10, 20],
+          width: 100,
+          height: 60,
+          cornerRadius: 0,
+          ...base,
+        } as never,
+      },
+    ]).document;
+    const { space, call } = chat(document);
+    // The bottom side runs to the left; 5 mm inside is 5 mm up.
+    call({ id: "hole", path: "Board", side: 2, offset: 5 });
+    assert.deepEqual(centre(space.history.document, "hole"), [60, 75]);
+    // The board gets wider; the hole stays at the middle of its bottom side.
+    space.history.commit({
+      label: "Wider",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-object", id: "board", patch: { width: 140 } },
+      ],
+    });
+    assert.deepEqual(centre(space.history.document, "hole"), [80, 75]);
+    // A rectangle has four sides only.
+    assert.throws(
+      () => call({ id: "hole", path: "board", side: 4 }),
+      /starts no side of another path/,
+    );
+  });
 });
