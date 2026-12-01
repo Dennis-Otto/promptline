@@ -305,7 +305,7 @@ describe("the tree of the objects and the commands of groups", () => {
     // A group points to itself in the chat, as an object does.
     assert.match(
       rows,
-      /data-group="group-1"[\s\S]*?data-act="refer-group" aria-label="Im Chat auf Shapes verweisen"/,
+      /data-group="group-1"[\s\S]*?data-act="refer-group" aria-label="Shapes als Verweis zum Chat hinzufügen"/,
     );
     assert.match(
       rows,

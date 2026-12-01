@@ -169,7 +169,7 @@ const EN = {
   "menu.redo": "Redo",
   "menu.cut": "Cut",
   "menu.copy": "Copy",
-  "menu.refer": "Point to in the chat",
+  "menu.refer": "Add to Chat as Reference",
   "menu.paste": "Paste",
   "menu.pasteInPlace": "Paste in Place",
   "menu.duplicate": "Duplicate",
@@ -342,7 +342,7 @@ const EN = {
   "groups.base": "Group",
   "tree.rename":
     "Double-click to rename; the name is an alias that the chat knows too",
-  "tree.refer": "Point to {name} in the chat",
+  "tree.refer": "Add {name} to the chat as a reference",
   "tree.taken": "The name {name} belongs to another object or group already.",
   "tree.fold": "Fold the group",
   "tree.unfold": "Unfold the group",
@@ -623,7 +623,7 @@ const DE: Record<MessageKey, string> = {
   "menu.redo": "Wiederholen",
   "menu.cut": "Ausschneiden",
   "menu.copy": "Kopieren",
-  "menu.refer": "Im Chat verweisen",
+  "menu.refer": "Als Verweis zum Chat hinzufügen",
   "menu.paste": "Einfügen",
   "menu.pasteInPlace": "An Originalposition einfügen",
   "menu.duplicate": "Duplizieren",
@@ -798,7 +798,7 @@ const DE: Record<MessageKey, string> = {
   "groups.base": "Gruppe",
   "tree.rename":
     "Doppelklick zum Umbenennen; der Name ist ein Alias, den auch der Chat kennt",
-  "tree.refer": "Im Chat auf {name} verweisen",
+  "tree.refer": "{name} als Verweis zum Chat hinzufügen",
   "tree.taken":
     "Den Namen „{name}“ trägt schon ein anderes Objekt oder eine Gruppe.",
   "tree.fold": "Gruppe einklappen",
