@@ -185,7 +185,12 @@ export interface Inspection {
     readonly value: string;
   }[];
   /** What the one object follows, as the inspector says it, or null for none yet. */
-  readonly follow?: { readonly label: string | null };
+  readonly follow?: {
+    readonly label: string | null;
+    /** The share of the side in percent and the distance across it in mm, as the fields show them. */
+    readonly at?: string;
+    readonly offset?: string;
+  };
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
     readonly from: number;
@@ -444,6 +449,18 @@ export function inspect(
                   ),
                 })
               : null,
+          ...(follows && followed
+            ? {
+                at: formatNumber(
+                  locale,
+                  String(Math.round(follows.at * 1000) / 10),
+                ),
+                offset: formatNumber(
+                  locale,
+                  String(Math.round((follows.offset ?? 0) * 100) / 100),
+                ),
+              }
+            : {}),
         },
       }
     : aligned;
@@ -867,9 +884,13 @@ function followRow(inspection: Inspection, text: Text): string {
   if (!inspection.follow) {
     return "";
   }
-  const { label } = inspection.follow;
+  const { label, at, offset } = inspection.follow;
+  const field = (name: string, key: MessageKey, value: string, unit: string) =>
+    `<label class="field field-mm"><span class="label">${escapeHtml(text(key))}</span>` +
+    `<input name="${name}" value="${escapeHtml(value)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
   return label
-    ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>`
+    ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
+        `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}</div>`
     : `<div class="follow-row"><button type="button" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${escapeHtml(text("follow.pick"))}</button></div>`;
 }
 

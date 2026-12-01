@@ -578,6 +578,18 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // Its field moves it along the side, and the mark with it.
+  await page.$eval('input[name="follow-at"]', (input) => {
+    input.value = "25";
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#marks .constraint-mark.follow")?.textContent ===
+      "S1 · 25 %",
+    null,
+    { timeout: 5_000 },
+  );
   await page.$eval('[data-act="follow:release"]', (button) => button.click());
   await page.waitForSelector('[data-act="follow:pick"]', { timeout: 5_000 });
   // Choosing a side waits for a click on one, which Escape gives up.
@@ -587,6 +599,7 @@ async function steps(page, app) {
   });
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.click('[data-panel="layers"]');

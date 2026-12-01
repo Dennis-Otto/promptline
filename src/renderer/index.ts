@@ -67,7 +67,7 @@ import {
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
-import { nearestSide } from "../shared/document/follow.ts";
+import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
@@ -2133,6 +2133,29 @@ inspector.addEventListener("change", (event) => {
       ...repeatFields,
       [input.name.slice("repeat-".length)]: input.value,
     };
+    return;
+  }
+  // Where along its side, and how far across it, the one object follows.
+  if (input.name === "follow-at" || input.name === "follow-offset") {
+    const id = stillThere(current, selection)[0] as string;
+    const follows = current.objects[id]?.follows;
+    const next = follows
+      ? followWith(
+          follows,
+          input.name === "follow-at" ? "at" : "offset",
+          parseMm(input.value),
+        )
+      : null;
+    if (!next) {
+      input.setAttribute("aria-invalid", "true");
+      input.title = text("refused.follow");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit({
+      label: "Move an object along its side",
+      operations: [{ type: "update-object", id, patch: { follows: next } }],
+    });
     return;
   }
   // The angle of a linear gradient, in degrees.

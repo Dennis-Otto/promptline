@@ -193,3 +193,28 @@ export function nearestSide(
   }
   return best;
 }
+
+/**
+ * What an object follows with one of its numbers typed anew: the share of the side in
+ * percent, from 0 to 100, or the distance across it in mm, at most 1000 either way,
+ * where 0 keeps the centre on the side; null for a number out of its range or none.
+ */
+export function followWith(
+  follow: Follow,
+  field: "at" | "offset",
+  value: number | null,
+): Follow | null {
+  if (value === null || !Number.isFinite(value)) {
+    return null;
+  }
+  if (field === "at") {
+    return value >= 0 && value <= 100
+      ? { ...follow, at: Math.round(value * 10) / 1000 }
+      : null;
+  }
+  const { offset: _, ...rest } = follow;
+  const offset = Math.round(value * 100) / 100 + 0;
+  return Math.abs(offset) <= 1000
+    ? { ...rest, ...(offset ? { offset } : {}) }
+    : null;
+}
