@@ -150,12 +150,20 @@ import {
 } from "./inspector.ts";
 import {
   addLayerEdit,
+  duplicateLayerEdit,
+  layerObjects,
   layerPatchEdit,
+  mergeDownEdit,
   moveLayerEdit,
   removeLayerEdit,
 } from "./layers.ts";
 import { localize } from "./localize.ts";
-import { commandForKey, contextMenu, type MenuCommand } from "./menu.ts";
+import {
+  commandForKey,
+  contextMenu,
+  layerMenu,
+  type MenuCommand,
+} from "./menu.ts";
 import {
   type AppApi,
   accentOf,
@@ -1891,6 +1899,20 @@ async function run(command: MenuCommand) {
         await commit(pasteStyleEdit(current, selection, styleCopied));
       }
       return;
+    case "layer-select":
+      selection = layerObjects(current, menuLayer as string);
+      repaint();
+      return;
+    case "layer-duplicate": {
+      const made = duplicateLayerEdit(current, menuLayer as string, text);
+      if (made) {
+        await commit(made.edit);
+      }
+      return;
+    }
+    case "layer-merge-down":
+      await commit(mergeDownEdit(current, menuLayer as string));
+      return;
     case "front":
     case "forward":
     case "backward":
@@ -2005,6 +2027,19 @@ async function run(command: MenuCommand) {
   }
 }
 window.app.onMenuCommand((command) => void run(command));
+
+// A right click on a layer opens its menu: select its objects, duplicate it, merge it down.
+let menuLayer: string | null = null;
+document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
+  const row = (event.target as Element).closest<HTMLElement>("li[data-layer]");
+  if (!(row && current)) {
+    return;
+  }
+  event.preventDefault();
+  menuLayer = row.dataset.layer as string;
+  const index = current.layers.findIndex((layer) => layer.id === menuLayer);
+  void window.app.contextMenu(layerMenu(index > 0, locale));
+});
 
 // A right click selects what is under the pointer, as a left click does, unless it is
 // selected already, and opens the menu of the selection, or of the canvas.

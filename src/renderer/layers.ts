@@ -31,9 +31,14 @@ import {
   PROCESSES,
   type Process,
 } from "../shared/document/model.ts";
-import type { LayerPatch, Operation } from "../shared/document/operations.ts";
+import {
+  apply,
+  type LayerPatch,
+  type Operation,
+} from "../shared/document/operations.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
+import { copiesEdit, copyOf } from "./tools/edit.ts";
 import type { Edit } from "./tools/shapes.ts";
 
 /** An icon of Lucide as inline SVG, for markup that the page makes after its start. */
@@ -263,4 +268,88 @@ export function removeLayerEdit(document: Document, id: Id): Edit | null {
     { type: "remove-layer", id },
   ];
   return { label: `Delete ${layer.name}`, operations };
+}
+
+/** The objects of a layer that a click could select: all but the locked ones, of a layer that shows and isn't locked. */
+export function layerObjects(document: Document, id: Id): Id[] {
+  const layer = layerOrNull(document, id);
+  return layer?.visible && !layer.locked
+    ? layer.objects.filter((each) => !document.objects[each]?.locked)
+    : [];
+}
+
+/** The step that copies a layer with its objects right above it, open; null for one that is gone. */
+export function duplicateLayerEdit(
+  document: Document,
+  id: Id,
+  text: Text,
+): { edit: Edit; layer: Id } | null {
+  const layer = layerOrNull(document, id);
+  if (!layer) {
+    return null;
+  }
+  const copy = newId(document, "layer");
+  const added: Operation = {
+    type: "add-layer",
+    layer: {
+      ...layer,
+      id: copy,
+      name: text("layers.copyOf", { name: layer.name }),
+      locked: false,
+      objects: [],
+    },
+    index: document.layers.indexOf(layer) + 1,
+  };
+  const working = apply(document, added).document;
+  const copies = copiesEdit(
+    working,
+    copyOf(working, layer.objects),
+    0,
+    0,
+    "Copy",
+    copy,
+  );
+  return {
+    edit: {
+      label: `Duplicate ${layer.name}`,
+      operations: [added, ...(copies?.edit.operations ?? [])],
+    },
+    layer: copy,
+  };
+}
+
+/**
+ * The step that moves the objects of a layer onto the top of the layer below it and
+ * deletes the layer; an object without a process of its own keeps that of its layer.
+ * Null for the bottom layer, or one that is gone.
+ */
+export function mergeDownEdit(document: Document, id: Id): Edit | null {
+  const layer = layerOrNull(document, id);
+  const index = layer ? document.layers.indexOf(layer) : -1;
+  const below = document.layers[index - 1];
+  if (!layer || !below) {
+    return null;
+  }
+  const operations: Operation[] = layer.objects.flatMap((object, at) => [
+    ...(document.objects[object]?.process === null &&
+    layer.process !== below.process
+      ? [
+          {
+            type: "update-object" as const,
+            id: object,
+            patch: { process: layer.process },
+          },
+        ]
+      : []),
+    {
+      type: "move-object" as const,
+      id: object,
+      layer: below.id,
+      index: below.objects.length + at,
+    },
+  ]);
+  return {
+    label: `Merge ${layer.name} into ${below.name}`,
+    operations: [...operations, { type: "remove-layer", id }],
+  };
 }

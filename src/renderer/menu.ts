@@ -40,6 +40,9 @@ export const MENU_COMMANDS = [
   "intersect",
   "exclude",
   "zoom-fit",
+  "layer-select",
+  "layer-duplicate",
+  "layer-merge-down",
   "zoom-selection",
   "zoom-actual",
   "grid",
@@ -247,6 +250,23 @@ export function contextMenu(
       : []),
     SEPARATOR,
     ...history,
+  ];
+}
+
+/** The items of the context menu of a layer: select its objects, duplicate it, merge it down where a layer lies below. */
+export function layerMenu(
+  canMerge: boolean,
+  locale: Locale = "en",
+): MenuItem[] {
+  const text = textOf(locale);
+  return [
+    { id: "layer-select", label: text("layers.selectObjects") },
+    { id: "layer-duplicate", label: text("layers.duplicate") },
+    {
+      id: "layer-merge-down",
+      label: text("layers.mergeDown"),
+      enabled: canMerge,
+    },
   ];
 }
 
