@@ -24,6 +24,7 @@ import {
   Redo2,
   Ruler,
   Scan,
+  Send,
   Settings as SettingsIcon,
   ShieldCheck,
   SlidersHorizontal,
@@ -356,6 +357,7 @@ declare global {
 
 createIcons({
   icons: {
+    Send,
     ArrowUp,
     Circle,
     FolderOpen,
@@ -1036,6 +1038,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
       return void window.app.undo();
     case "redo":
       return void window.app.redo();
+    case "open-in-xtool":
+      return void window.app.project("open-in-xtool");
     case "zoom-in":
       return view && repaint(zoom(view, 1.25, ...middle));
     case "zoom-out":

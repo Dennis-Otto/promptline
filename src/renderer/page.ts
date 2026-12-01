@@ -129,7 +129,8 @@ export type FileCommand =
   | "save"
   | "save-as"
   | "export"
-  | "import";
+  | "import"
+  | "open-in-xtool";
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =

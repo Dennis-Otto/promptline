@@ -249,6 +249,7 @@ describe("the main process in German", () => {
       undefined,
       "Importieren …",
       "Exportieren …",
+      "In xTool Studio öffnen",
     ]);
     const bar = menuBar(
       () => {},
