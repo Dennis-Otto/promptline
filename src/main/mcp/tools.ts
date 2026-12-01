@@ -738,19 +738,26 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, or whether a layer shows or is locked.",
+      "Changes the name, the process, whether a layer shows or is locked, or its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards; 0 takes the kerf away.",
     input: {
       id: z.string(),
       name: z.string().min(1).optional(),
       process: process.optional(),
       visible: z.boolean().optional(),
       locked: z.boolean().optional(),
+      kerf: mm("The width that a cut burns away, 0 for none")
+        .min(0)
+        .max(2)
+        .optional(),
     },
     readOnly: false,
-    run: (workspace, { id, ...rest }) => {
-      const patch = Object.fromEntries(
-        Object.entries(rest).filter(([, value]) => value !== undefined),
-      );
+    run: (workspace, { id, kerf, ...rest }) => {
+      const patch = {
+        ...Object.fromEntries(
+          Object.entries(rest).filter(([, value]) => value !== undefined),
+        ),
+        ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
+      };
       step(workspace, `Change the layer ${id}`, [
         { type: "update-layer", id, patch },
       ]);

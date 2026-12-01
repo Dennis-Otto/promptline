@@ -86,6 +86,10 @@ const EN = {
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
   "chat.stop": "Stop",
+  "layers.kerf": "Kerf",
+  "layers.kerfOf": "The kerf of {name} in mm",
+  "layers.kerfHint":
+    "The width in mm that a cut burns away; the export of SVG and DXF moves each closed cut outline half of it outwards. Empty for none.",
   "chat.working": "Working",
   "chat.thinking": "Claude Code is working…",
   "chat.stopped": "The agent stopped before it was done.",
@@ -543,6 +547,10 @@ const DE: Record<MessageKey, string> = {
   "chat.placeholder": "Zeichne eine Box von 10 × 8 cm …",
   "chat.send": "Senden",
   "chat.stop": "Stoppen",
+  "layers.kerf": "Fuge",
+  "layers.kerfOf": "Die Schnittfuge von {name} in mm",
+  "layers.kerfHint":
+    "Die Breite in mm, die ein Schnitt wegbrennt; der Export als SVG und DXF setzt jede geschlossene Schnittkontur um die Hälfte davon nach außen. Leer für keine.",
   "chat.working": "Läuft",
   "chat.thinking": "Claude Code arbeitet …",
   "chat.stopped": "Der Agent hat aufgehört, bevor er fertig war.",

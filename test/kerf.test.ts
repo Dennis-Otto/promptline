@@ -1,0 +1,313 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { pageKerf } from "../src/main/geometry.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { type Dialogs, Project } from "../src/main/project.ts";
+import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
+import type { Geometry } from "../src/renderer/tools/boolean.ts";
+import { kerfEdit } from "../src/renderer/tools/kerf.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  DocumentError,
+} from "../src/shared/document/model.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { textOf } from "../src/shared/i18n.ts";
+
+const shape = (id: string, extra: Record<string, unknown>) => ({
+  id,
+  name: id,
+  transform: [1, 0, 0, 1, 0, 0],
+  style: DEFAULT_STYLE,
+  process: null,
+  ...extra,
+});
+
+/** A layer that cuts with a kerf of 0.2 mm, one that engraves with one, and one without. */
+function plate(): Document {
+  const empty = createDocument();
+  return applyAll(empty, [
+    { type: "add-group", group: { id: "g", name: "Panels" } },
+    {
+      type: "update-layer",
+      id: "layer-1",
+      patch: { name: "Cut", process: "cut", kerf: 0.2 },
+    },
+    {
+      type: "add-layer",
+      layer: {
+        id: "engrave",
+        name: "Engrave",
+        visible: true,
+        locked: false,
+        process: "engrave-vector",
+        kerf: 0.2,
+        objects: [],
+      },
+      index: 1,
+    },
+    {
+      type: "add-layer",
+      layer: {
+        id: "plain",
+        name: "Plain",
+        visible: true,
+        locked: false,
+        process: "cut",
+        objects: [],
+      },
+      index: 2,
+    },
+    ...(
+      [
+        [
+          "layer-1",
+          shape("square", {
+            kind: "rect",
+            width: 10,
+            height: 10,
+            cornerRadius: 0,
+            group: "g",
+            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          }),
+        ],
+        ["layer-1", shape("line", { kind: "path", d: "M0 0 L5 5" })],
+        [
+          "layer-1",
+          shape("ring", {
+            kind: "path",
+            d: "M0 0 L5 0 L5 5 Z M1 1 L2 1 L2 2 Z",
+          }),
+        ],
+        [
+          "layer-1",
+          shape("scored", {
+            kind: "ellipse",
+            radiusX: 2,
+            radiusY: 2,
+            process: "score",
+          }),
+        ],
+        [
+          "layer-1",
+          shape("photo", {
+            kind: "image",
+            width: 4,
+            height: 4,
+            src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          }),
+        ],
+        [
+          "layer-1",
+          shape("lost", { kind: "rect", width: 1, height: 1, cornerRadius: 0 }),
+        ],
+        [
+          "engrave",
+          shape("logo", { kind: "rect", width: 3, height: 3, cornerRadius: 0 }),
+        ],
+        [
+          "plain",
+          shape("free", { kind: "rect", width: 3, height: 3, cornerRadius: 0 }),
+        ],
+      ] as const
+    ).map(([layer, object], index) => ({
+      type: "add-object" as const,
+      layer,
+      index: layer === "layer-1" ? index : 0,
+      object: object as never,
+    })),
+  ]).document;
+}
+
+/** Outlines and offsets whose numbers say what was asked: the offset at its corner. */
+const LOST = "M9 9 L9 9 Z";
+const geometry: Geometry = {
+  outline: (object) => (object.id === "lost" ? LOST : "M0 0 L1 0 L1 1 Z"),
+  offset: (d, distance) =>
+    d === LOST ? null : `M${distance} ${distance} L1 0 L1 1 Z`,
+  combine: () => null,
+  stroke: () => null,
+};
+
+describe("the kerf of a layer that cuts", () => {
+  it("moves each closed cut outline half of it outwards, in its place, and nothing else", () => {
+    const document = plate();
+    const made = kerfEdit(document, geometry);
+    assert.ok(made);
+    assert.equal(made.label, "Make up for the kerf");
+    const after = applyAll(document, made.operations).document;
+    const d = (id: string) => (after.objects[id] as { d?: string }).d;
+    assert.equal(d("square"), "M0.1 0.1 L1 0 L1 1 Z");
+    assert.equal(d("ring"), "M0.1 0.1 L1 0 L1 1 Z");
+    assert.equal(after.objects.square?.kind, "path");
+    assert.equal(after.objects.square?.group, "g");
+    assert.deepEqual(after.objects.square?.style, {
+      fill: null,
+      stroke: "#000000",
+      strokeWidth: 0.1,
+    });
+    // Open lines, scored shapes, pictures, an outline that the offset loses, and the
+    // layers that engrave or have no kerf stay as they were.
+    for (const id of ["line", "scored", "photo", "lost", "logo", "free"]) {
+      assert.deepEqual(after.objects[id], document.objects[id], id);
+    }
+    // In the same order on its layer.
+    assert.deepEqual(after.layers[0]?.objects, document.layers[0]?.objects);
+    const stroked = apply(document, {
+      type: "update-object",
+      id: "ring",
+      patch: { style: { fill: null, stroke: "#ff0000", strokeWidth: 0.3 } },
+    }).document;
+    const kept = applyAll(
+      stroked,
+      kerfEdit(stroked, geometry)?.operations ?? [],
+    ).document;
+    assert.equal(kept.objects.ring?.style.stroke, "#ff0000");
+    assert.equal(kept.objects.ring?.style.strokeWidth, 0.3);
+    assert.equal(kerfEdit(createDocument(), geometry), null);
+  });
+
+  it("is a width above 0 and at most 2 mm, which the chat sets and takes away", () => {
+    for (const kerf of [0, -1, 2.5, "0.1"]) {
+      assert.throws(
+        () =>
+          apply(createDocument(), {
+            type: "update-layer",
+            id: "layer-1",
+            patch: { kerf } as never,
+          }),
+        DocumentError,
+      );
+    }
+    const space: Workspace = {
+      history: new History(createDocument()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "update_layer");
+    assert.ok(tool);
+    assert.deepEqual(tool.run(space, { id: "layer-1", kerf: 0.15 } as never), {
+      id: "layer-1",
+      changed: ["kerf"],
+    });
+    assert.equal(space.history.document.layers[0]?.kerf, 0.15);
+    tool.run(space, { id: "layer-1", kerf: 0 } as never);
+    assert.equal(space.history.document.layers[0]?.kerf, undefined);
+  });
+
+  it("shows on a layer that cuts as a field in mm, and changes as a step", () => {
+    const rows = layerRows(plate(), textOf("de"));
+    assert.match(
+      rows,
+      /data-layer="layer-1"[\s\S]*?<input class="kerf-input" data-act="kerf" name="kerf" value="0.2" placeholder="Fuge"[^>]*aria-label="Die Schnittfuge von Cut in mm"/,
+    );
+    assert.match(rows, /data-layer="plain"[\s\S]*?name="kerf" value=""/);
+    assert.equal(
+      rows.match(/class="kerf-input"/g)?.length,
+      2,
+      "The layer that engraves has none.",
+    );
+    const document = plate();
+    assert.equal(
+      layerPatchEdit(document, "plain", { kerf: 0.1 })?.label,
+      "Set the kerf of Plain to 0.1 mm",
+    );
+    assert.equal(
+      layerPatchEdit(document, "layer-1", { kerf: undefined })?.label,
+      "Take the kerf of Cut away",
+    );
+  });
+
+  it("is made up for by the window, which may not be there", async () => {
+    const document = plate();
+    assert.deepEqual(
+      await pageKerf(async () => ({ unavailable: "no window" }))(document),
+      { unavailable: "no window" },
+    );
+    assert.equal(await pageKerf(async () => null)(document), document);
+    const moved = await pageKerf(async (request, asked) => {
+      assert.deepEqual(request, { kind: "kerf", ids: [] });
+      return kerfEdit(asked, geometry);
+    })(document);
+    assert.ok("layers" in moved);
+    assert.equal(
+      (moved.objects.square as { d?: string }).d,
+      "M0.1 0.1 L1 0 L1 1 Z",
+    );
+  });
+
+  it("goes into the SVG and the DXF that the export writes, or says why not", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-kerf-"));
+    const failed: string[] = [];
+    const dialogs = (file: string): Dialogs =>
+      ({
+        exportTo: async () => path.join(folder, file),
+        failed: async (message: string, detail: string) => {
+          failed.push(`${message} ${detail}`);
+        },
+        warned: async () => {},
+      }) as unknown as Dialogs;
+    const asked: Document[] = [];
+    const project = (
+      file: string,
+      kerf: Project extends never ? never : Parameters<typeof pageKerf>[0],
+    ) =>
+      new Project(
+        new History(plate()),
+        dialogs(file),
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        pageKerf(kerf),
+      );
+    const moving = async (_request: unknown, document: Document) => {
+      asked.push(document);
+      // A rectangle a millimetre larger all round, as a path in its place.
+      return kerfEdit(document, {
+        ...geometry,
+        outline: () => "M0 0 L1 0 L1 1 Z",
+        offset: () => "M-1 -1 L12 -1 L12 12 L-1 12 Z",
+      });
+    };
+    assert.equal(await project("plate.svg", moving).export(), true);
+    assert.match(
+      readFileSync(path.join(folder, "plate.svg"), "utf8"),
+      /M-1 -1 L12 -1 L12 12 L-1 12 Z/,
+    );
+    assert.equal(await project("plate.dxf", moving).export(), true);
+    assert.match(readFileSync(path.join(folder, "plate.dxf"), "utf8"), /-1/);
+    assert.equal(asked.length, 2);
+    assert.equal(
+      await project("gone.svg", async () => ({
+        unavailable: "the window of Promptline isn't open",
+      })).export(),
+      false,
+    );
+    assert.deepEqual(failed, [
+      "gone.svg couldn't be exported. the window of Promptline isn't open",
+    ]);
+    // A project that knows no window exports the cuts as they are.
+    const bare = new Project(
+      new History(plate()),
+      dialogs("bare.svg"),
+      "0.1.0",
+      () => {},
+    );
+    assert.equal(await bare.export(), true);
+    // A document without a kerf doesn't ask the window.
+    const plain = new Project(
+      new History(createDocument()),
+      dialogs("plain.svg"),
+      "0.1.0",
+      () => {},
+    );
+    assert.equal(await plain.export(), true);
+  });
+});

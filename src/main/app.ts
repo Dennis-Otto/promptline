@@ -42,7 +42,7 @@ import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
-import { pageGeometry, pagePicture } from "./geometry.ts";
+import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import {
   type ChatHolder,
@@ -527,15 +527,17 @@ export function startApp(
     const fonts = fontLibrary(() =>
       fontFolders(platform, environment, homedir()),
     );
+    // The geometry that only the window computes, for the chat and for the export.
+    const askGeometry = pageGeometry(
+      ipcMain,
+      () => BrowserWindow.getAllWindows()[0] ?? null,
+    );
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
       clients,
       changed,
-      geometry: pageGeometry(
-        ipcMain,
-        () => BrowserWindow.getAllWindows()[0] ?? null,
-      ),
+      geometry: askGeometry,
       fonts,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -686,6 +688,7 @@ export function startApp(
       text,
       pagePicture(ipcMain, () => BrowserWindow.getAllWindows()[0] ?? null),
       chatHolder,
+      pageKerf(askGeometry),
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);

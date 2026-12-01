@@ -71,6 +71,14 @@ export const PROJECT_COMMANDS = [
 ] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
+/**
+ * The document with the cuts of its layers with a kerf made up for, which the window
+ * computes; why not where it can't.
+ */
+export type MakeUpForKerf = (
+  document: Document,
+) => Promise<Document | { unavailable: string }>;
+
 /** Where the chat of the project lives, which its file keeps and which opening it replaces. */
 export interface ChatHolder {
   get(): ChatLog;
@@ -87,6 +95,7 @@ export class Project {
   readonly #text: Text;
   readonly #picture: AskPicture;
   readonly #chat: ChatHolder;
+  readonly #kerf: MakeUpForKerf;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -102,7 +111,9 @@ export class Project {
       unavailable: "the window of Promptline isn't open",
     }),
     chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
+    kerf: MakeUpForKerf = async (document) => document,
   ) {
+    this.#kerf = kerf;
     this.#chat = chat;
     this.#picture = picture;
     this.#history = history;
@@ -312,11 +323,22 @@ export class Project {
     // DXF where its name says so, SVG otherwise.
     const dxf = /\.dxf$/i.test(chosen);
     const file = dxf || /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
-    const made = dxf
-      ? (({ dxf: data, skipped }) => ({ data, skipped }))(documentDxf(document))
-      : (({ svg: data, skipped }) => ({ data, skipped }))(
-          documentSvg(document),
+    // The cuts of the layers with a kerf, made up for by the window in a copy.
+    let cut = document;
+    if (document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
+      const made = await this.#kerf(document);
+      if (!("layers" in made)) {
+        await this.#dialogs.failed(
+          this.#text("file.notExported", { file: path.basename(file) }),
+          made.unavailable,
         );
+        return false;
+      }
+      cut = made;
+    }
+    const made = dxf
+      ? (({ dxf: data, skipped }) => ({ data, skipped }))(documentDxf(cut))
+      : (({ svg: data, skipped }) => ({ data, skipped }))(documentSvg(cut));
     const skipped = made.skipped;
     try {
       await writeFile(file, made.data);

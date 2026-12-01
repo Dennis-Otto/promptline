@@ -72,7 +72,7 @@ import type {
   DrawObject,
   RulerGuide,
 } from "../shared/document/model.ts";
-import { newId, topOpenLayer } from "../shared/document/model.ts";
+import { MAX_KERF, newId, topOpenLayer } from "../shared/document/model.ts";
 import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
@@ -259,6 +259,7 @@ import {
   rulerLines,
   smartSnap,
 } from "./tools/guides.ts";
+import { kerfEdit } from "./tools/kerf.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -3238,6 +3239,18 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
+  // The kerf of a layer that cuts: empty or 0 takes it away.
+  if (current && id && select.dataset.act === "kerf") {
+    const typed = select.value.trim() === "" ? 0 : parseMm(select.value);
+    if (typed === null || typed < 0 || typed > MAX_KERF) {
+      select.setAttribute("aria-invalid", "true");
+      return;
+    }
+    void commit(
+      layerPatchEdit(current, id, { kerf: typed > 0 ? typed : undefined }),
+    );
+    return;
+  }
   if (current && id && select.dataset.act === "process") {
     void commit(
       layerPatchEdit(current, id, {
@@ -4208,6 +4221,8 @@ function answerOf(asked: Document, request: GeometryRequest) {
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
+  } else if (request.kind === "kerf") {
+    edit = kerfEdit(asked, geometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace" && request.colors) {

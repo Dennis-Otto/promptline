@@ -6,11 +6,13 @@
  */
 import type * as Electron from "electron";
 import type { Document } from "../shared/document/model.ts";
+import { applyAll } from "../shared/document/operations.ts";
 import type {
   GeometryAnswer,
   GeometryRequest,
 } from "../shared/geometry-request.ts";
 import { askPage, PAGE_TIMEOUT, type Unavailable } from "./page.ts";
+import type { MakeUpForKerf } from "./project.ts";
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
 export type AskGeometry = (
@@ -71,4 +73,19 @@ export function pagePicture(
     timeout,
   );
   return (document, dpi) => ask({ document, dpi });
+}
+
+/**
+ * The export's copy of a document with the cuts of its layers with a kerf made up for,
+ * which the page computes; the document as it is where nothing changes, and why not
+ * where the window can't.
+ */
+export function pageKerf(ask: AskGeometry): MakeUpForKerf {
+  return async (document) => {
+    const answer = await ask({ kind: "kerf", ids: [] }, document);
+    if (answer && "unavailable" in answer) {
+      return answer;
+    }
+    return answer ? applyAll(document, answer.operations).document : document;
+  };
 }

@@ -172,6 +172,10 @@ export function layerRows(
           processOption(process, layer.process, text),
         ).join("") +
         "</select>" +
+        // The kerf of a layer that cuts, which the export makes up for.
+        (layer.process === "cut"
+          ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
+          : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
         "</li>" +
@@ -207,6 +211,9 @@ export function layerPatchEdit(
     locked: patch.locked ? `Lock ${layer.name}` : `Unlock ${layer.name}`,
     name: `Rename ${layer.name}`,
     process: `Set the process of ${layer.name}`,
+    kerf: patch.kerf
+      ? `Set the kerf of ${layer.name} to ${patch.kerf} mm`
+      : `Take the kerf of ${layer.name} away`,
   };
   return {
     label: labels[key as keyof LayerPatch],

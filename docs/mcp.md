@@ -39,7 +39,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
-| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |
+| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
 | `set_artboard` | the size of the artboard, such as the working area of a machine |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
