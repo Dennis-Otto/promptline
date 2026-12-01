@@ -1367,22 +1367,38 @@ export function pointHtml(
   at: readonly [number, number],
   name: string,
   locale: Locale = "en",
+  side: { kinds: readonly string[]; length: string } | null = null,
 ): string {
   const text = textOf(locale);
   const mm = (value: number) => formatNumber(locale, formatMm(value));
-  return inspectorHtml(
-    {
-      title: text("inspector.point"),
-      detail: name,
-      fields: [
-        field("pointX", mm(at[0]), "mm", text),
-        field("pointY", mm(at[1]), "mm", text),
-      ],
-    },
-    locale,
-  ).replace(
-    '<header class="inspect-head">',
-    '<header class="inspect-head point">',
+  // The side from the point to the next, which constraints keep.
+  const sideHtml = side
+    ? `<div class="contour constraints"><span class="title">${escapeHtml(text("constraints.side"))}</span>` +
+      (["horizontal", "vertical"] as const)
+        .map(
+          (kind) =>
+            `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind)}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
+        )
+        .join("") +
+      `<label class="field field-mm"><span class="label">${escapeHtml(text("constraints.length"))}</span>` +
+      `<input name="constrain-length" value="${escapeHtml(side.length)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button></div>`
+    : "";
+  return (
+    inspectorHtml(
+      {
+        title: text("inspector.point"),
+        detail: name,
+        fields: [
+          field("pointX", mm(at[0]), "mm", text),
+          field("pointY", mm(at[1]), "mm", text),
+        ],
+      },
+      locale,
+    ).replace(
+      '<header class="inspect-head">',
+      '<header class="inspect-head point">',
+    ) + sideHtml
   );
 }
 

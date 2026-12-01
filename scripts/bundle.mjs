@@ -11,8 +11,8 @@ await build({
   format: "esm",
   platform: "browser",
   target: "chrome140",
-  // CanvasKit names these for Node only, where the page never runs it.
-  external: ["fs", "path"],
+  // CanvasKit and planegcs name these for Node only, where the page never runs them.
+  external: ["fs", "path", "node:module"],
   // The name under which the page imports CanvasKit, whose interface
   // src/renderer/canvas/kit.ts describes, so that tsc never reads the types of
   // canvaskit-wasm, which clash with those of the DOM.
@@ -22,6 +22,11 @@ await build({
 copyFileSync(
   "node_modules/canvaskit-wasm/bin/canvaskit.wasm",
   "dist/renderer/canvaskit.wasm",
+);
+// The WebAssembly of planegcs, the solver of constraints, which the page loads too.
+copyFileSync(
+  "node_modules/@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm",
+  "dist/renderer/planegcs.wasm",
 );
 // The font that Promptline brings, Inter, and its license, the SIL Open Font License.
 mkdirSync("dist/renderer/fonts", { recursive: true });

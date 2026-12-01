@@ -38,6 +38,16 @@ import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
+import {
+  type ConstraintKind,
+  constrainEdit,
+  constrainedParts,
+  nextPoint,
+  pointIndex,
+  pointsOf,
+  type SideConstraint,
+  type Solver,
+} from "../shared/document/constraints.ts";
 import { type Raster, rasterProblem } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -56,6 +66,7 @@ import { parameterEdit } from "../shared/document/parametric.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
+import { makeSolver } from "../shared/document/solver.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   FONT_FAMILY,
@@ -142,6 +153,7 @@ import {
   fieldEdit,
   fontMenuHtml,
   fontPreviewSvg,
+  formatMm,
   insertVariable,
   inspect,
   inspectorHtml,
@@ -369,6 +381,22 @@ let points: {
   preview: Draft[] | null;
   selected: PointRef | null;
 } | null = null;
+/** The solver of the constraints, loaded once points are edited the first time. */
+let solver: Solver | null = null;
+let solverAsked = false;
+function loadSolver() {
+  if (solverAsked) {
+    return;
+  }
+  solverAsked = true;
+  void makeSolver("./planegcs.wasm")
+    .then((loaded) => {
+      solver = loaded;
+    })
+    .catch((error: Error) => console.warn("The solver didn't load:", error));
+}
+/** The length that Keep keeps the side of the selected point at, as typed. */
+let constrainLength = "";
 /** The font that the page brings, Inter, once it is read; texts wait for it. */
 let font: OutlineFont | null = null;
 /** A text just written, which the inspector gives its words once the document has it. */
@@ -1407,6 +1435,18 @@ canvas.addEventListener("pointermove", (event) => {
         local,
         event.altKey,
       );
+      // A path with constraints keeps them as a point moves, the dragged one staying.
+      const constraints =
+        object.kind === "path" ? (object.constraints ?? []) : [];
+      if (solver && constraints.length > 0 && gesture.ref.what === "at") {
+        points.preview =
+          constrainedParts(
+            points.preview,
+            constraints,
+            [pointIndex(points.preview, gesture.ref.part, gesture.ref.index)],
+            solver,
+          ) ?? points.preview;
+      }
       gesture.edit = pointsEdit(
         current,
         points.id,
@@ -1731,6 +1771,10 @@ inspector.addEventListener("change", (event) => {
   // The distance of the contour waits for its buttons, and so do the gap and the radius.
   if (input.name === "offset") {
     contourDistance = input.value;
+    return;
+  }
+  if (input.name === "constrain-length") {
+    constrainLength = input.value;
     return;
   }
   if (input.name === "spacing") {
@@ -2395,6 +2439,38 @@ inspector.addEventListener("click", (event) => {
       void commit(made);
     } else if (what === "crop") {
       setCropping(stillThere(current, selection)[0] ?? null);
+    } else if (what.startsWith("constrain:")) {
+      const selected = points?.selected;
+      const path = points ? current.objects[points.id] : undefined;
+      if (!(points && selected && path)) {
+        return;
+      }
+      if (!solver) {
+        act.title = text("constraints.loading");
+        return;
+      }
+      const kind = what.slice("constrain:".length) as ConstraintKind;
+      const length = parseMm(constrainLength);
+      const made = constrainEdit(
+        current,
+        points.id,
+        {
+          kind,
+          from: pointIndex(points.parts, selected.part, selected.index),
+          ...(kind === "length" ? { length: length ?? 0 } : {}),
+        } as SideConstraint,
+        solver,
+      );
+      if (typeof made === "string") {
+        act.title = made;
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      const d = (made.operations[0] as unknown as { patch: { d: string } })
+        .patch.d;
+      points.d = d;
+      points.parts = parsePath(d) ?? points.parts;
+      void commit(made);
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;
@@ -3509,6 +3585,7 @@ async function startPoints(id: string) {
   chooseTool("select");
   selection = [id];
   points = { id, d, parts, preview: null, selected: null };
+  loadSolver();
   if (object.kind !== "path") {
     await commit(convertEdit(current, id));
   }
@@ -3708,7 +3785,30 @@ function selectedPointHtml(shown: Document): string {
   if (!(object && anchor)) {
     return "";
   }
-  return pointHtml(toWorld(object.transform, anchor.at), object.name, locale);
+  // The side from the point to the next, with the constraints that keep it.
+  const from = pointIndex(parts, selected.part, selected.index);
+  const to = nextPoint(parts, from);
+  const kept =
+    object.kind === "path"
+      ? (object.constraints ?? []).filter((each) => each.from === from)
+      : [];
+  const next = to === null ? null : pointsOf(parts)[to];
+  const length = kept.find((each) => each.kind === "length")?.length;
+  constrainLength = formatNumber(
+    locale,
+    formatMm(
+      length ??
+        (next ? Math.hypot(next[0] - anchor.at[0], next[1] - anchor.at[1]) : 0),
+    ),
+  );
+  return pointHtml(
+    toWorld(object.transform, anchor.at),
+    object.name,
+    locale,
+    to === null
+      ? null
+      : { kinds: kept.map((each) => each.kind), length: constrainLength },
+  );
 }
 
 // The geometry that the chat asks for: the page computes the step on the document

@@ -64,6 +64,18 @@ export function nextPoint(
   return null;
 }
 
+/** The place of a point among all the points of the parts, from its part and its place in it. */
+export function pointIndex(
+  parts: readonly Draft[],
+  part: number,
+  index: number,
+): number {
+  return (
+    parts.slice(0, part).reduce((sum, each) => sum + each.anchors.length, 0) +
+    index
+  );
+}
+
 /** The points of the parts, all in a row. */
 export function pointsOf(parts: readonly Draft[]): Point[] {
   return parts.flatMap((part) => part.anchors.map((anchor) => anchor.at));

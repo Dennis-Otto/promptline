@@ -298,6 +298,18 @@ async function steps(page, app) {
     typed === "Move a point",
     `The typed place of a point made "${typed}".`,
   );
+  // The side from the selected point keeps a constraint, which the solver of the page,
+  // planegcs as WebAssembly, solves at once; undo takes it back.
+  await page.click('[data-act="constrain:horizontal"]');
+  await page.waitForSelector(
+    '[data-act="constrain:horizontal"][aria-pressed="true"]',
+    { timeout: 10_000 },
+  );
+  const kept = await page.evaluate(() => window.app.undo());
+  expect(
+    kept === "Keep a side horizontal",
+    `The constraint on a side made "${kept}".`,
+  );
   await page.click('[data-panel="layers"]');
   await page.keyboard.press("Escape");
   await page.waitForFunction(

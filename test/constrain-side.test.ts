@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { pointHtml } from "../src/renderer/inspector.ts";
 import {
   constrainEdit,
+  pointIndex,
   pointsOf,
   type Solver,
 } from "../src/shared/document/constraints.ts";
@@ -191,5 +193,21 @@ describe("constraining a side of a path", () => {
       call({ id: "p", from: 5, kind: "vertical" }),
       DocumentError,
     );
+  });
+
+  it("names a point by its place among all, and shows its side in the inspector", () => {
+    const parts = parsePath("M0 0 L1 0 L1 1 Z M5 5 L6 5") as Draft[];
+    assert.equal(pointIndex(parts, 0, 2), 2);
+    assert.equal(pointIndex(parts, 1, 1), 4);
+    const html = pointHtml([1, 2], "Bracket", "de", {
+      kinds: ["vertical"],
+      length: "12,5",
+    });
+    assert.match(
+      html,
+      /<span class="title">Seite zum nächsten Punkt<\/span><button type="button" data-act="constrain:horizontal" aria-pressed="false">Waagerecht<\/button><button type="button" data-act="constrain:vertical" aria-pressed="true">Senkrecht<\/button>/,
+    );
+    assert.match(html, /name="constrain-length" value="12,5"/);
+    assert.equal(pointHtml([1, 2], "Bracket").includes("constraints"), false);
   });
 });
