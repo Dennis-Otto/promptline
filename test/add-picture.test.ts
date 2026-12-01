@@ -303,3 +303,49 @@ describe("pictures that Codex makes for the agent", () => {
     }
   });
 });
+
+describe("a picture that the agent changes", () => {
+  const baby = "/chat/1/Baby.png";
+  const update = (space: Workspace, args: Record<string, unknown>) =>
+    (
+      TOOLS.find(
+        (each) => each.name === "update_object",
+      ) as (typeof TOOLS)[number]
+    ).run(space, args as never);
+
+  it("keeps its proportions where one side is given, and takes both where both are", async () => {
+    const { space, call } = placing({ [baby]: pngBytes(300, 400) });
+    const placed = call({ file: baby, x: 10, y: 10, width: 30 });
+    const size = () => {
+      const picture = space.history.document.objects[placed.id] as Picture;
+      return [picture.width, picture.height];
+    };
+    await update(space, { id: placed.id, width: 60 });
+    assert.deepEqual(size(), [60, 80]);
+    await update(space, { id: placed.id, height: 20 });
+    assert.deepEqual(size(), [15, 20]);
+    await update(space, { id: placed.id, width: 10, height: 10 });
+    assert.deepEqual(size(), [10, 10]);
+  });
+
+  it("turns to an angle about the middle of its box, and back upright", async () => {
+    const { space, call } = placing({ [baby]: pngBytes(300, 400) });
+    const placed = call({ file: baby, x: 10, y: 10, width: 30 });
+    const transform = () =>
+      (space.history.document.objects[placed.id] as Picture).transform;
+    // 30 × 40 mm at 10, 10: its middle at 25, 30 stays where it is.
+    await update(space, { id: placed.id, rotation: 90 });
+    assert.deepEqual(transform(), [0, 1, -1, 0, 45, 15]);
+    await update(space, { id: placed.id, rotation: 0 });
+    assert.deepEqual(transform(), [1, 0, 0, 1, 10, 10]);
+    // Moved and turned in one call: about the middle where it then is.
+    await update(space, { id: placed.id, x: 100, y: 50, rotation: 180 });
+    assert.deepEqual(transform(), [-1, 0, 0, -1, 130, 90]);
+    // A shape turns as well.
+    await update(space, { id: "frame", rotation: 90 });
+    assert.deepEqual(
+      space.history.document.objects.frame?.transform.slice(0, 4),
+      [0, 1, -1, 0],
+    );
+  });
+});

@@ -629,13 +629,23 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A name is an alias that no other object or group has. A process of null takes that of its layer.",
+      "Changes the position (x, y of its transform), the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A picture given a width or a height alone keeps its proportions; rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer.",
     input: {
       id: z.string(),
       x: mm("The horizontal position").optional(),
       y: mm("The vertical position").optional(),
-      width: mm("The width of a rectangle").positive().optional(),
-      height: mm("The height of a rectangle").positive().optional(),
+      width: mm("The width of a rectangle or a picture").positive().optional(),
+      height: mm("The height of a rectangle or a picture")
+        .positive()
+        .optional(),
+      rotation: z
+        .number()
+        .min(-360)
+        .max(360)
+        .optional()
+        .describe(
+          "The angle in degrees, clockwise on the screen, that the object turns to about the middle of its box; 0 is upright",
+        ),
       cornerRadius: mm("The corner radius of a rectangle")
         .nonnegative()
         .optional(),
@@ -681,10 +691,32 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (
       workspace,
-      { id, x, y, fill, stroke, strokeWidth, gradient: shade, ...rest },
+      {
+        id,
+        x,
+        y,
+        rotation,
+        fill,
+        stroke,
+        strokeWidth,
+        gradient: shade,
+        ...rest
+      },
     ) => {
       const document = workspace.history.document;
       const object = document.objects[objectId(document, id)] as DrawObject;
+      // A picture given one side keeps its proportions.
+      if (
+        object.kind === "image" &&
+        (rest.width === undefined) !== (rest.height === undefined)
+      ) {
+        const ratio = object.height / object.width;
+        if (rest.width === undefined) {
+          rest.width = (rest.height as number) / ratio;
+        } else {
+          rest.height = rest.width * ratio;
+        }
+      }
       if (rest.name !== undefined) {
         checkFreeName(document, rest.name, object.id);
       }
@@ -700,6 +732,36 @@ export const TOOLS: readonly Tool[] = [
         if (x !== undefined || y !== undefined) {
           const [a, b, c, d, e, f] = object.transform;
           patch.transform = [a, b, c, d, x ?? e, y ?? f];
+        }
+        if (rotation !== undefined) {
+          // Turned by the difference about the middle of its box, where it is then.
+          const placed = {
+            ...object,
+            ...(patch.transform ? { transform: patch.transform } : {}),
+            ...(rest.width === undefined ? {} : { width: rest.width }),
+            ...(rest.height === undefined ? {} : { height: rest.height }),
+          } as DrawObject;
+          const [a, b, c, d, e, f] = placed.transform;
+          const turn =
+            ((rotation - (Math.atan2(b, a) * 180) / Math.PI) * Math.PI) / 180;
+          const box = boxOf(placed);
+          if (box) {
+            const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+            const cx = box.x + box.width / 2;
+            const cy = box.y + box.height / 2;
+            const [me, mf] = [
+              cx - cos * cx + sin * cy,
+              cy - sin * cx - cos * cy,
+            ];
+            patch.transform = [
+              cos * a - sin * b,
+              sin * a + cos * b,
+              cos * c - sin * d,
+              sin * c + cos * d,
+              cos * e - sin * f + me,
+              sin * e + cos * f + mf,
+            ].map((value) => Math.round(value * 1e9) / 1e9 + 0);
+          }
         }
         if (
           fill !== undefined ||
