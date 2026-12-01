@@ -272,6 +272,7 @@ const EN = {
   "parameters.name": "Name",
   "parameters.expression": "Value or formula",
   "parameters.insert": "Insert a parameter",
+  "inspector.keepRatio": "Keep the proportions",
   "parameters.none":
     "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
@@ -664,6 +665,7 @@ const DE: Record<MessageKey, string> = {
   "parameters.name": "Name",
   "parameters.expression": "Wert oder Formel",
   "parameters.insert": "Parameter einfügen",
+  "inspector.keepRatio": "Seitenverhältnis beibehalten",
   "parameters.none":
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",

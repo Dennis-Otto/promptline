@@ -702,6 +702,8 @@ function paintSwatches(root: ParentNode) {
  * and a field that the user is typing in keeps what they typed.
  */
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
+/** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
+let keepRatio = false;
 function showInspector(shown: Document, selected: readonly string[]) {
   const focused =
     document.activeElement instanceof HTMLInputElement &&
@@ -727,7 +729,8 @@ function showInspector(shown: Document, selected: readonly string[]) {
     selectedStop = null;
   }
   inspector.innerHTML =
-    selectedPointHtml(shown) + inspectorHtml(inspection, locale, selectedStop);
+    selectedPointHtml(shown) +
+    inspectorHtml(inspection, locale, selectedStop, keepRatio);
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -1764,6 +1767,7 @@ inspector.addEventListener("change", (event) => {
     measure,
     locale,
     transformPath,
+    keepRatio,
   );
   if (typeof edit === "string") {
     input.setAttribute("aria-invalid", "true");
@@ -2158,6 +2162,13 @@ document.addEventListener(
 );
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  // The chain in the width: a typed width or height keeps the proportions, or not.
+  if (target.closest("button[data-ratio]")) {
+    event.preventDefault();
+    keepRatio = !keepRatio;
+    repaint();
+    return;
+  }
   const opener = target.closest<HTMLElement>("button.variables");
   if (opener) {
     if (opener.getAttribute("aria-expanded") === "true") {
