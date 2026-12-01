@@ -10,6 +10,7 @@ import {
   drawMeasure,
   drawPoints,
   drawSelection,
+  drawSnapMark,
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
@@ -521,6 +522,17 @@ describe("drawDocument", () => {
     assert.ok(
       drawDocument(broken.kit, broken.canvas, document, view, LIGHT, null, true)
         .skipped > 0,
+    );
+  });
+
+  it("marks the point that the pointer snapped to with a small square", () => {
+    const fake = fakeKit();
+    drawSnapMark(fake.kit, fake.canvas, [10, 5], view, 2);
+    assert.deepEqual(
+      fake.calls.filter((call) => call.startsWith("rect ")),
+      [
+        `rect [${10 * view.scale + view.offsetX - 8},${5 * view.scale + view.offsetY - 8},16,16] stroke:#ff2d55:2`,
+      ],
     );
   });
 
