@@ -73,6 +73,13 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import {
+  BEND_DIRECTIONS,
+  type BendDirection,
+  bendOf,
+  MAX_BEND,
+  MIN_BEND,
+} from "./bend.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
@@ -157,6 +164,12 @@ export interface Action {
 }
 
 export interface Inspection {
+  /** How the one selected text bends, with the radius of its arc as its field shows it. */
+  readonly bend?: {
+    readonly direction: BendDirection;
+    readonly degrees: number | null;
+    readonly radius: string;
+  };
   readonly title: string;
   readonly detail: string;
   readonly fields: readonly Field[];
@@ -401,6 +414,7 @@ export function inspect(
   repeat: RepeatFields = DEFAULT_REPEAT,
   spacing = "5",
   corners = "2",
+  widthOf: (object: DrawObject) => number | null = () => null,
 ): Inspection {
   const plain = inspectPlain(document, selection, pathBounds, locale, contour);
   const ids = stillThere(document, selection);
@@ -417,7 +431,22 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  const measured = lengths.length > 0 ? { ...inspection, lengths } : inspection;
+  const counted = lengths.length > 0 ? { ...inspection, lengths } : inspection;
+  // One text bends up or down, by the angle that it spans on its circle.
+  const alone = ids.length === 1 ? document.objects[ids[0] as Id] : undefined;
+  const measured =
+    alone?.kind === "text"
+      ? {
+          ...counted,
+          bend: {
+            ...bendOf(alone.arc, widthOf(alone)),
+            radius: formatNumber(
+              locale,
+              String(Math.round(Math.abs(alone.arc ?? 0) * 100) / 100),
+            ),
+          },
+        }
+      : counted;
   // Any selection lines up, alone on the artboard; three or more also spread out.
   const aligned =
     ids.length === 0
@@ -674,7 +703,6 @@ function inspectPlain(
             "text",
             text,
           ),
-          field("arc", mm(object.arc ?? 0), "mm", text),
         ]
       : [];
   // The side that the lines of a text line up on.
@@ -900,10 +928,41 @@ export function inspectorHtml(
         `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    bendRow(inspection, text) +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
     `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${followRow(inspection, text)}${constraintList(inspection, text)}${hint}${parameters}`
+  );
+}
+
+/**
+ * How the one text bends: straight, up or down, and where bent, the angle that it
+ * spans with its slider, the radius of its circle, and the button for a half circle.
+ */
+function bendRow(inspection: Inspection, text: Text): string {
+  if (!inspection.bend) {
+    return "";
+  }
+  const { direction, degrees, radius } = inspection.bend;
+  const kinds = BEND_DIRECTIONS.map(
+    (each) =>
+      `<button type="button" class="bend-option" data-act="bend:${each}" aria-pressed="${each === direction}">${escapeHtml(text(`bend.${each}`))}</button>`,
+  ).join("");
+  const angle =
+    degrees === null
+      ? ""
+      : `<label class="field bend-angle"><span class="label">${escapeHtml(text("bend.angle"))}</span>` +
+        `<input type="range" name="bend-angle" min="${MIN_BEND}" max="${MAX_BEND}" step="1" value="${degrees}"><output>${degrees}°</output></label>` +
+        `<button type="button" class="bend-option bend-half" data-act="bend:half">${escapeHtml(text("bend.half"))}</button>`;
+  return (
+    `<div class="bend"><span class="title">${escapeHtml(text("bend.title"))}</span>` +
+    `<div class="bend-kind" role="group" aria-label="${escapeHtml(text("bend.title"))}">${kinds}</div>` +
+    (direction === "none"
+      ? ""
+      : `${angle}<label class="field field-mm"><span class="label">${escapeHtml(text("bend.radius"))}</span>` +
+        `<input name="bend-radius" value="${escapeHtml(radius)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>`) +
+    "</div>"
   );
 }
 

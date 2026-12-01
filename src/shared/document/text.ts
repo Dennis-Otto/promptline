@@ -87,22 +87,14 @@ export function layoutOf(text: {
   };
 }
 
-/**
- * The outline of a text in a size of font in mm, from its top left corner, as path
- * data, its lines as the layout says; null for a text without a glyph that draws,
- * such as spaces.
- */
-export function textOutline(
+/** The glyphs of each line of a text where they start, and the width of each line. */
+function laidLines(
   font: OutlineFont,
   text: string,
-  fontSize: number,
-  layout: TextLayout = {},
-): string | null {
-  const scale = fontSize / font.unitsPerEm;
-  const spacing = layout.letterSpacing ?? 0;
-  const lineHeight = layout.lineHeight ?? LINE_HEIGHT;
-  // Each line laid out first, so that its width places it on its side.
-  const lines = text.split("\n").map((line) => {
+  scale: number,
+  spacing: number,
+): { glyphs: { glyph: OutlineGlyph; x: number }[]; width: number }[] {
+  return text.split("\n").map((line) => {
     const glyphs: { glyph: OutlineGlyph; x: number }[] = [];
     let x = 0;
     let previous: OutlineGlyph | null = null;
@@ -117,6 +109,41 @@ export function textOutline(
     }
     return { glyphs, width: x };
   });
+}
+
+/**
+ * The width in mm of the widest line of a text, straight: the length that a bent text
+ * lays along its circle.
+ */
+export function textWidth(
+  font: OutlineFont,
+  text: string,
+  fontSize: number,
+  layout: TextLayout = {},
+): number {
+  const lines = laidLines(
+    font,
+    text,
+    fontSize / font.unitsPerEm,
+    layout.letterSpacing ?? 0,
+  );
+  return Math.max(...lines.map((line) => line.width));
+}
+
+/**
+ * The outline of a text in a size of font in mm, from its top left corner, as path
+ * data, its lines as the layout says; null for a text without a glyph that draws,
+ * such as spaces.
+ */
+export function textOutline(
+  font: OutlineFont,
+  text: string,
+  fontSize: number,
+  layout: TextLayout = {},
+): string | null {
+  const scale = fontSize / font.unitsPerEm;
+  const lineHeight = layout.lineHeight ?? LINE_HEIGHT;
+  const lines = laidLines(font, text, scale, layout.letterSpacing ?? 0);
   const widest = Math.max(...lines.map((line) => line.width));
   const parts: string[] = [];
   const radius = layout.arc ?? 0;

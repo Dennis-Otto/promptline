@@ -256,7 +256,6 @@ describe("texts without an outline, as an older Promptline left them", () => {
         "fontSize",
         "letterSpacing",
         "lineHeight",
-        "arc",
         "fill",
         "stroke",
         "strokeWidth",

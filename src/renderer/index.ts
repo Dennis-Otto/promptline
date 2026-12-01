@@ -94,6 +94,7 @@ import {
   type TextAlign,
   type TextLayout,
   textOutline,
+  textWidth,
 } from "../shared/document/text.ts";
 import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
@@ -107,6 +108,7 @@ import {
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { alertHtml } from "./alert.ts";
+import { arcFor, type BendDirection, bendOf } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
@@ -398,6 +400,8 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
+// Whether the slider of a bent text moves, while the inspector stays as it is.
+let bending = false;
 let view: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
@@ -770,7 +774,8 @@ function draw(shown: Document) {
     delete canvas.dataset.firstPoint;
   }
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
-  if (!draggedStop) {
+  // The inspector stays while a marker of a gradient or the slider of a bend moves.
+  if (!(draggedStop || bending)) {
     showInspector(shown, selected);
   }
   surface.flush();
@@ -823,6 +828,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     repeatFields,
     spacingGap,
     roundRadius,
+    widthOf,
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -2196,6 +2202,43 @@ inspector.addEventListener("change", (event) => {
     engraveAs(id, raster);
     return;
   }
+  // The angle of a bent text, from its slider, as one step when it is let go.
+  if (input.name === "bend-angle") {
+    bending = false;
+    const made = bendTo(Number(input.value));
+    if (made) {
+      void commit(made);
+    }
+    return;
+  }
+  // The radius of a bent text, in the direction it bends.
+  if (input.name === "bend-radius") {
+    const id = stillThere(current, selection)[0] as string;
+    const object = current.objects[id];
+    const typed = parseMm(input.value);
+    const edit =
+      object?.kind === "text" && typed !== null && typed > 0
+        ? textEdit(
+            current,
+            id,
+            { arc: (object.arc ?? 0) < 0 ? -typed : typed },
+            outline,
+            {
+              size: text("refused.size"),
+              empty: text("refused.text"),
+              layout: text("refused.lineHeight"),
+            },
+          )
+        : text("refused.bend");
+    if (typeof edit === "string") {
+      input.setAttribute("aria-invalid", "true");
+      input.title = edit;
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(edit);
+    return;
+  }
   // The words and the size of a text, whose outline the font of the page gives.
   if (
     input.name === "text" ||
@@ -2987,6 +3030,33 @@ inspector.addEventListener("click", (event) => {
           { type: "update-object", id, patch: { centres: undefined } },
         ],
       });
+    } else if (what.startsWith("bend:")) {
+      // Straight, up or down; a text bent anew spans a half circle, one bent turns over.
+      const id = stillThere(current, selection)[0] as string;
+      const object = current.objects[id];
+      const width = object ? widthOf(object) : null;
+      if (!(object?.kind === "text" && width)) {
+        return;
+      }
+      const how = what.slice("bend:".length);
+      const arc =
+        how === "none"
+          ? 0
+          : how === "half"
+            ? arcFor(bendOf(object.arc, width).direction, 180, width)
+            : (object.arc ?? 0) === 0
+              ? arcFor(how as BendDirection, 180, width)
+              : how === "up"
+                ? Math.abs(object.arc ?? 0)
+                : -Math.abs(object.arc ?? 0);
+      const edit = textEdit(current, id, { arc }, outline, {
+        size: text("refused.size"),
+        empty: text("refused.text"),
+        layout: text("refused.lineHeight"),
+      });
+      if (typeof edit !== "string") {
+        void commit(edit);
+      }
     } else if (what === "follow:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -4674,6 +4744,61 @@ async function fontFor(family: string): Promise<OutlineFont | null> {
     return null;
   }
 }
+/** The width of the widest line of a text, straight, in a font that the page has read. */
+function widthOf(object: DrawObject): number | null {
+  const font = object.kind === "text" ? fonts.get(object.fontFamily) : null;
+  return object.kind === "text" && font
+    ? textWidth(font, object.text, object.fontSize, {
+        ...(object.letterSpacing === undefined
+          ? {}
+          : { letterSpacing: object.letterSpacing }),
+      })
+    : null;
+}
+
+/**
+ * The step that bends the selected text to span an angle, in the direction it bends;
+ * null where none is selected, or its font isn't read yet.
+ */
+function bendTo(degrees: number) {
+  const id = current ? stillThere(current, selection)[0] : undefined;
+  const object = id ? current?.objects[id] : undefined;
+  const width = object ? widthOf(object) : null;
+  if (!(current && id && object?.kind === "text" && width)) {
+    return null;
+  }
+  const edit = textEdit(
+    current,
+    id,
+    { arc: arcFor(bendOf(object.arc, width).direction, degrees, width) },
+    outline,
+    {
+      size: text("refused.size"),
+      empty: text("refused.text"),
+      layout: text("refused.lineHeight"),
+    },
+  );
+  return typeof edit === "string" ? null : edit;
+}
+
+// While the slider of a bent text moves, the canvas shows the text bent so far, and
+// its angle beside it, the inspector staying as it is; letting go makes it a step.
+inspector.addEventListener("input", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.name !== "bend-angle" || !current) {
+    return;
+  }
+  bending = true;
+  const output = input.parentElement?.querySelector("output");
+  if (output) {
+    output.textContent = `${input.value}°`;
+  }
+  const made = bendTo(Number(input.value));
+  if (made) {
+    draw(applyAll(current, made.operations).document);
+  }
+});
+
 /** The outline of a text in a font that the page has read, or null before it is. */
 function outline(
   words: string,

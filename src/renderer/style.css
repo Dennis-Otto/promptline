@@ -2365,3 +2365,49 @@ body.resizing-sidebar {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* How a text bends: straight, up or down, its angle, its radius and a half circle. */
+#panel-inspector .bend {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#panel-inspector .bend .title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .bend-kind {
+  display: flex;
+  gap: 4px;
+}
+
+#panel-inspector .bend-option {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
+#panel-inspector .bend-option[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#panel-inspector .bend-angle {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+#panel-inspector .bend-angle output {
+  min-width: 3em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+#panel-inspector .bend-half {
+  justify-self: start;
+}
