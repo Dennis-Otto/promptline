@@ -837,6 +837,9 @@ describe("mount", () => {
     answerPicture: () => {},
     readClipboard: async () => ({ svg: null, picture: null }),
     writeClipboard: async () => true,
+    fonts: async () => [],
+    fontBytes: async () => null,
+    loadFont: async () => null,
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

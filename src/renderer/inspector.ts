@@ -13,6 +13,7 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalSpaceAround,
+  ChevronDown,
   type IconNode,
   Variable as VariableIcon,
 } from "lucide";
@@ -50,7 +51,11 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
-import { LINE_HEIGHT, TEXT_ALIGNS } from "../shared/document/text.ts";
+import {
+  FONT_FAMILY,
+  LINE_HEIGHT,
+  TEXT_ALIGNS,
+} from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -91,6 +96,7 @@ export type FieldKey =
   | "fontSize"
   | "letterSpacing"
   | "lineHeight"
+  | "arc"
   | "sides"
   | "points"
   | "radius"
@@ -140,6 +146,8 @@ export interface Inspection {
   readonly actions?: readonly Action[];
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
+  /** The font of a text, which its button shows and its list changes. */
+  readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
   /** The numbers of a repeat of the selection, as its fields show them. */
@@ -223,6 +231,7 @@ const LABELS: Record<FieldKey, string> = {
   fontSize: "Size",
   letterSpacing: "Letter spacing",
   lineHeight: "Line height",
+  arc: "Arc",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -495,6 +504,7 @@ function inspectPlain(
             "text",
             text,
           ),
+          field("arc", mm(object.arc ?? 0), "mm", text),
         ]
       : [];
   // The side that the lines of a text line up on.
@@ -541,6 +551,7 @@ function inspectPlain(
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
     ...sides,
+    ...(object.kind === "text" ? { font: object.fontFamily } : {}),
   };
 }
 
@@ -633,6 +644,11 @@ export function inspectorHtml(
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
+    (inspection.font === undefined
+      ? ""
+      : `<div class="font-choice"><span class="label">${escapeHtml(text("fonts.font"))}</span>` +
+        `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
+        `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
@@ -959,7 +975,8 @@ export function fieldEdit(
     key === "text" ||
     key === "fontSize" ||
     key === "letterSpacing" ||
-    key === "lineHeight"
+    key === "lineHeight" ||
+    key === "arc"
   ) {
     return null;
   }
@@ -1295,4 +1312,67 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
     `<button type="button" data-act="parameter:add">${escapeHtml(text("parameters.add"))}</button></div>` +
     `<p class="hint">${escapeHtml(text("parameters.hint"))}</p></div>`
   );
+}
+
+/** The families that the list of fonts offers, in its groups. */
+export interface FontGroups {
+  /** The fonts that the document keeps, which the user loaded. */
+  readonly document: readonly string[];
+  /** The fonts of the system, or null while they are still being read. */
+  readonly system: readonly string[] | null;
+}
+
+/**
+ * The list of the fonts under the button of a text: loading a font file first, then
+ * the fonts of the document, the one of Promptline and those of the system, each with
+ * a place for the preview of the text in it, the chosen one marked.
+ */
+export function fontMenuHtml(
+  groups: FontGroups,
+  chosen: string,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const option = (family: string) =>
+    `<button type="button" role="option" data-family="${escapeHtml(family)}" aria-selected="${family === chosen}">` +
+    `<span class="family">${escapeHtml(family)}</span>` +
+    `<span class="preview" data-preview="${escapeHtml(family)}"></span></button>`;
+  const group = (title: string, families: readonly string[]) =>
+    families.length > 0
+      ? `<div class="group" role="group" aria-label="${escapeHtml(title)}"><span class="title">${escapeHtml(title)}</span>${families.map(option).join("")}</div>`
+      : "";
+  return (
+    `<button type="button" class="load" data-load-font>${escapeHtml(text("fonts.load"))}</button>` +
+    group(text("fonts.document"), groups.document) +
+    group(text("fonts.app"), [FONT_FAMILY]) +
+    (groups.system === null
+      ? `<p class="hint">${escapeHtml(text("fonts.reading"))}</p>`
+      : group(
+          text("fonts.system"),
+          groups.system.filter(
+            (family) =>
+              family !== FONT_FAMILY && !groups.document.includes(family),
+          ),
+        ))
+  );
+}
+
+/**
+ * The preview of a text in a font: its outline as SVG, fitted to its box; empty where
+ * the font draws nothing of it.
+ */
+export function fontPreviewSvg(
+  d: string | null,
+  bounds: readonly [number, number, number, number] | null,
+): string {
+  if (!(d && bounds)) {
+    return "";
+  }
+  const [left, top, right, bottom] = bounds;
+  const width = Math.max(right - left, 0.01);
+  const height = Math.max(bottom - top, 0.01);
+  const box = [left, top, width, height]
+    .map((value) => Math.round(value * 100) / 100)
+    .join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="${escapeHtml(d)}" fill="currentColor"/></svg>`;
 }

@@ -9,6 +9,9 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
 import { History } from "../shared/document/history.ts";
@@ -28,6 +31,7 @@ import {
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
+import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
@@ -578,6 +582,35 @@ export function startApp(
     ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
       writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
     );
+    // The fonts of the system, and a font file that the user loads.
+    const fonts = fontLibrary(() =>
+      fontFolders(platform, environment, homedir()),
+    );
+    ipcMain.handle("fonts", () => fonts.families());
+    ipcMain.handle("font-bytes", (_event, family: unknown) =>
+      fonts.bytes(family),
+    );
+    ipcMain.handle("load-font", async (event) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const options = {
+        properties: ["openFile" as const],
+        filters: [
+          { name: text("fonts.kind"), extensions: ["ttf", "otf", "woff"] },
+        ],
+      };
+      const chosen = await (window
+        ? dialog.showOpenDialog(window, options)
+        : dialog.showOpenDialog(options));
+      const file = chosen.canceled ? undefined : chosen.filePaths[0];
+      if (!file) {
+        return null;
+      }
+      const bytes = await readFile(file).catch(() => null);
+      const loaded = bytes
+        ? loadedFont(new Uint8Array(bytes), path.basename(file))
+        : `${path.basename(file)} couldn't be read.`;
+      return typeof loaded === "string" ? { why: loaded } : loaded;
+    });
     ipcMain.handle("appearance", () => ({
       accent: accentColor(systemPreferences),
       platform,
