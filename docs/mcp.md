@@ -22,7 +22,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `remove_objects` | objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
-| `nest_objects` | packs objects onto the artboard with a gap, the tallest first; a single group nests its parts |
+| `nest_objects` | packs objects onto the artboard with a gap, the tallest first, turning parts a quarter where asked; a single group nests its parts |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |

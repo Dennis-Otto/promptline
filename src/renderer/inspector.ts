@@ -457,6 +457,8 @@ function inspectPlain(
           pressed: !!size.outer,
         },
         { act: "nest", label: text("inspector.nest") },
+        // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn") },
       ],
     };
   }
@@ -476,6 +478,8 @@ function inspectPlain(
           label: text(`menu.${op}`),
         })),
         { act: "nest", label: text("inspector.nest") },
+        // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn") },
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,

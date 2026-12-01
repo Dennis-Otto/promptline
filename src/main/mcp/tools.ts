@@ -858,16 +858,20 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects on the artboard",
     description:
-      "Packs objects onto the artboard, the material of the laser, from the top left corner with a gap between them, the tallest first, so that little material is left over. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. Parts that don't fit stay where they are. Returns the ids that moved and how many parts didn't fit.",
+      "Packs objects onto the artboard, the material of the laser, from the top left corner with a gap between them, the tallest first, so that little material is left over. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. With turn, a part may also lie a quarter turn clockwise where that leaves less over; leave it off where the grain of wood matters. Parts that don't fit stay where they are. Returns the ids that moved, how many parts didn't fit and how many turned.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       gap: mm("The space between the parts").nonnegative().optional(),
+      turn: z
+        .boolean()
+        .optional()
+        .describe("Whether a part may lie a quarter turn, false unless given"),
     },
     readOnly: false,
-    run: (workspace, { ids, gap }) => {
+    run: (workspace, { ids, gap, turn }) => {
       const document = workspace.history.document;
       const found = ids.map((ref) => objectId(document, ref));
-      const made = nestEdit(document, found, boxOf, gap);
+      const made = nestEdit(document, found, boxOf, gap, turn);
       if (!made) {
         throw new DocumentError("None of the objects has a size to nest.");
       }
@@ -878,6 +882,7 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
         left: made.left,
+        turned: made.turned,
       };
     },
   }),

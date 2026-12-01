@@ -64,7 +64,7 @@ import type {
   RulerGuide,
 } from "../shared/document/model.ts";
 import { newId, topOpenLayer } from "../shared/document/model.ts";
-import { nestEdit } from "../shared/document/nest.ts";
+import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
@@ -2451,9 +2451,13 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
-    } else if (what === "nest") {
-      const made = nestEdit(current, stillThere(current, selection), (object) =>
-        boundsOf(object, measure),
+    } else if (what === "nest" || what === "nest:turn") {
+      const made = nestEdit(
+        current,
+        stillThere(current, selection),
+        (object) => boundsOf(object, measure),
+        NEST_GAP,
+        what === "nest:turn",
       );
       if (made && made.left > 0) {
         act.title = text("inspector.nestLeft", { count: made.left });
