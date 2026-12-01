@@ -152,6 +152,7 @@ import {
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import { showFailure } from "./failure.ts";
 import {
+  barColors,
   gradientEdit,
   movedStop,
   recolored,
@@ -1961,6 +1962,23 @@ messages.addEventListener("click", (event) => {
     void window.app.copyText(message.dataset.text ?? "").then((copied) => {
       copy.dataset.copied = String(copied);
       setTimeout(() => delete copy.dataset.copied, 1500);
+    });
+    return;
+  }
+  // The steps of a turn of the agent: kept as they are, or taken back at once.
+  const turnRow = target.closest<HTMLElement>(".turn-row");
+  if (turnRow && target.closest(".keep")) {
+    turnRow.remove();
+    return;
+  }
+  if (turnRow && target.closest(".discard")) {
+    void window.app.undoTurn(Number(turnRow.dataset.count)).then((undone) => {
+      turnRow.replaceChildren(
+        Object.assign(document.createElement("span"), {
+          textContent: text("chat.discarded", { count: undone }),
+        }),
+      );
+      turnRow.classList.add("done");
     });
     return;
   }
@@ -3832,6 +3850,8 @@ inspector.addEventListener("pointermove", (event) => {
   if (marker) {
     marker.style.left = `${barOffset(draggedStop.bar, event) * 100}%`;
   }
+  // The colours of the bar follow the marker, as the shape on the canvas does.
+  draggedStop.bar.style.background = `linear-gradient(90deg, ${barColors(moved.gradient)})`;
   const edit = gradientEdit(current, selection, moved.gradient);
   draw(edit ? applyAll(current, edit.operations).document : current);
 });

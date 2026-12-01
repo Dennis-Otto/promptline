@@ -389,6 +389,7 @@ body.sidebar-hidden #sidebar {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 6px;
   border-radius: 12px;
   background: var(--fill);
@@ -627,6 +628,8 @@ body.sidebar-hidden #sidebar {
   padding: 7px 11px;
   border-radius: 14px;
   white-space: pre-wrap;
+  /* A path or a command without spaces breaks rather than run over what follows. */
+  overflow-wrap: anywhere;
   user-select: text;
 }
 
@@ -2074,6 +2077,8 @@ body.resizing-sidebar {
   flex-basis: 100%;
   flex-wrap: wrap;
   gap: 4px;
+  /* As narrow as the composer: a long name shortens rather than widen it. */
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2088,6 +2093,7 @@ body.resizing-sidebar {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   max-width: 100%;
   font-size: 12px;
 }
@@ -2099,6 +2105,8 @@ body.resizing-sidebar {
 }
 
 .file-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2288,4 +2296,30 @@ body.resizing-sidebar {
 .lucide.mark-icon {
   width: 11px;
   height: 11px;
+}
+
+/* After a turn that changed the drawing: its steps, kept or taken back at once. */
+.turn-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  list-style: none;
+}
+
+.turn-row .keep,
+.turn-row .discard {
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--fill);
+  font: inherit;
+}
+
+.turn-row .keep {
+  color: var(--text);
+}
+
+.turn-row .discard {
+  color: var(--accent);
 }

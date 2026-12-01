@@ -966,6 +966,7 @@ describe("mount", () => {
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
     copyText: async () => true,
+    undoTurn: async () => 0,
     onChatReplaced: () => {},
   });
 

@@ -712,6 +712,47 @@ describe("the chat of the app", () => {
     assert.ok(!runs[2]?.includes("--resume"));
   });
 
+  it("tells the page how many steps the agent made in its turn, and takes them back", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    const spawn = agents.spawn;
+    // The fake agent hides a layer as one step of its turn, as its tools would.
+    const making: AgentHost = {
+      ...agents,
+      spawn: (args, command) => {
+        fake.served[0]?.history.commit({
+          label: "Hide",
+          author: { kind: "agent", client: "Claude Code" },
+          operations: [
+            { type: "update-layer", id: "engrave", patch: { visible: false } },
+          ],
+        });
+        return spawn(args, command);
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, making);
+    await fake.becomeReady();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "changes", count: 1 },
+    ]);
+    const undo = fake.handlers.get("undo-turn");
+    assert.equal(undo?.(...([{}, "all"] as never[])), 0);
+    assert.equal(undo?.(...([{}, 1] as never[])), 1);
+    assert.equal(
+      fake.served[0]?.history.document.layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible,
+      true,
+    );
+    // Each turn counts its own steps, and taking them back stops at those before it.
+    await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    assert.equal(undo?.(...([{}, 2] as never[])), 1);
+  });
+
   it("ignores an empty message, and a chat without agents", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);
