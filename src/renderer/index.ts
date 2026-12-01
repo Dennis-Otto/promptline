@@ -86,6 +86,12 @@ import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import {
+  laserProblem,
+  MATERIALS,
+  materialEdit,
+  materialOf,
+} from "../shared/document/materials.ts";
 import type {
   Document,
   DrawObject,
@@ -4401,6 +4407,35 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
+  // What the laser does on the layer: the three values together, or none where all
+  // are empty.
+  if (current && id && select.dataset.act?.startsWith("laser-")) {
+    const row = select.closest(".laser") as HTMLElement;
+    const read = (key: string) =>
+      row
+        .querySelector<HTMLInputElement>(`[name="laser-${key}"]`)
+        ?.value.trim() ?? "";
+    const typed = ["power", "speed", "passes"].map(read);
+    if (typed.every((value) => value === "")) {
+      void commit(layerPatchEdit(current, id, { laser: undefined }));
+      return;
+    }
+    const [power, speed, passes] = typed.map(
+      (value) => parseMm(value) ?? Number.NaN,
+    );
+    const laser = {
+      power: power as number,
+      speed: Number.isNaN(speed as number) ? 100 : (speed as number),
+      passes: Number.isNaN(passes as number) ? 1 : (passes as number),
+    };
+    if (laserProblem(laser)) {
+      select.setAttribute("aria-invalid", "true");
+      select.title = text("refused.laser");
+      return;
+    }
+    void commit(layerPatchEdit(current, id, { laser }));
+    return;
+  }
   // The kerf of a layer that cuts: empty or 0 takes it away.
   if (current && id && select.dataset.act === "kerf") {
     const typed = select.value.trim() === "" ? 0 : parseMm(select.value);
@@ -4419,6 +4454,32 @@ layerList.addEventListener("change", (event) => {
         process: select.value as Document["layers"][number]["process"],
       }),
     );
+  }
+});
+// The material: what the laser does on each layer by its process, as one step.
+const materialSelect = document.querySelector("#material") as HTMLSelectElement;
+function showMaterials() {
+  materialSelect.innerHTML =
+    `<option value="">${escapeHtml(text("layers.material"))}</option>` +
+    MATERIALS.map(
+      (material) =>
+        `<option value="${material.id}">${escapeHtml(material.name[locale])}</option>`,
+    ).join("");
+}
+showMaterials();
+materialSelect.addEventListener("change", () => {
+  const material = materialOf(materialSelect.value);
+  materialSelect.value = "";
+  if (current && material) {
+    // One whose processes none of the layers have says so on the menu.
+    try {
+      void commit(materialEdit(current, material, locale));
+      materialSelect.removeAttribute("aria-invalid");
+      materialSelect.title = "";
+    } catch (error) {
+      materialSelect.setAttribute("aria-invalid", "true");
+      materialSelect.title = `${text("refused.material")}: ${(error as Error).message}`;
+    }
   }
 });
 // A double click on the name renames the layer in place: Enter or leaving the field

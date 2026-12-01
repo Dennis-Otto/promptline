@@ -10,6 +10,7 @@ import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 
@@ -287,6 +288,8 @@ export interface Layer {
    * export of SVG and DXF makes up for; none unless given.
    */
   readonly kerf?: number | undefined;
+  /** What the laser does on the layer: its power, its speed and how often it runs. */
+  readonly laser?: Laser | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
@@ -683,6 +686,10 @@ export function checkLayer(layer: Layer): void {
     throw new DocumentError(
       `The kerf of the layer ${layer.id} is a width above 0 and at most ${MAX_KERF} mm.`,
     );
+  }
+  const laser = layer.laser === undefined ? null : laserProblem(layer.laser);
+  if (laser) {
+    throw new DocumentError(`The laser of the layer ${layer.id}: ${laser}.`);
   }
 }
 

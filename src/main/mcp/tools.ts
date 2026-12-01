@@ -42,6 +42,12 @@ import {
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
+  MATERIALS,
+  type Material,
+  materialEdit,
+  materialOf,
+} from "../../shared/document/materials.ts";
+import {
   DEFAULT_STYLE,
   type Document,
   DocumentError,
@@ -865,6 +871,29 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "set_material",
+    title: "Set the material",
+    description: `Sets what the laser does on each layer for a material, by the process of the layer: the power, the speed and the passes, as the X1 of 55 W of CO2 starts on it; the export to xTool Studio gives them its objects. The materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}. They are starting values: a test grid of the material tells the best. Returns the layers set.`,
+    input: {
+      material: z.enum(
+        MATERIALS.map((each) => each.id) as [string, ...string[]],
+      ),
+    },
+    readOnly: false,
+    run: (workspace, { material }) => {
+      const made = materialEdit(
+        workspace.history.document,
+        materialOf(material) as Material,
+      );
+      step(workspace, made.label, made.operations);
+      return {
+        layers: made.operations.map(
+          (operation) => (operation as { id: string }).id,
+        ),
+      };
+    },
+  }),
+  tool({
     name: "add_layer",
     title: "Add a layer",
     description:
@@ -902,18 +931,30 @@ export const TOOLS: readonly Tool[] = [
       process: process.optional(),
       visible: z.boolean().optional(),
       locked: z.boolean().optional(),
+      laser: z
+        .object({
+          power: z.number().min(1).max(100).describe("The power in %"),
+          speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
+          passes: z.number().int().min(1).max(50),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "What the laser does on the layer, which the export to xTool Studio gives its objects; null takes it away",
+        ),
       kerf: mm("The width that a cut burns away, 0 for none")
         .min(0)
         .max(2)
         .optional(),
     },
     readOnly: false,
-    run: (workspace, { id, kerf, ...rest }) => {
+    run: (workspace, { id, kerf, laser, ...rest }) => {
       const patch = {
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
+        ...(laser === undefined ? {} : { laser: laser ?? undefined }),
       };
       step(workspace, `Change the layer ${id}`, [
         { type: "update-layer", id, patch },

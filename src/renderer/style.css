@@ -3136,3 +3136,41 @@ body.resizing-sidebar {
     animation: fade 0.2s ease;
   }
 }
+
+/* The material of the document, beside the button of a new layer. */
+.layers-bar #material {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  margin-right: 6px;
+}
+
+/* What the laser does on a layer, on a line of its own under the layer. */
+#layers .layer {
+  flex-wrap: wrap;
+}
+
+#layers .layer .laser {
+  display: flex;
+  flex-basis: 100%;
+  gap: 6px;
+  padding: 2px 0 4px 52px;
+}
+
+#layers .layer .laser label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#layers .layer .laser input {
+  width: 4.5ch;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--fill);
+  font-size: 11px;
+  text-align: right;
+}
