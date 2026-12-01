@@ -241,6 +241,7 @@ describe("the main process in German", () => {
     assert.deepEqual(labels, [
       "Neu",
       "Öffnen …",
+      "Zuletzt geöffnet",
       undefined,
       "Speichern",
       "Speichern unter …",

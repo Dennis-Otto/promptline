@@ -756,6 +756,7 @@ describe("the project of the app", () => {
       [
         "New",
         "Open…",
+        "Open Recent",
         undefined,
         "Save",
         "Save As…",
@@ -771,6 +772,58 @@ describe("the project of the app", () => {
     linux.windows.length = 0;
     linux.handlers.get("file-menu")?.(...([{}, "left", 3] as never[]));
     assert.deepEqual(linux.menus.at(-1)?.popups, [{ x: 0, y: 3 }]);
+  });
+
+  it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recent-"));
+    const recentFile = path.join(folder, "recent.json");
+    const gone = path.join(folder, "gone.promptline");
+    const kept = path.join(folder, "kept.promptline");
+    writeFileSync(recentFile, JSON.stringify([gone]));
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, recent: recentFile },
+      "darwin",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    type Item = {
+      label?: string;
+      click?: () => void;
+      submenu?: Item[];
+      enabled?: boolean;
+    };
+    const recentItems = () =>
+      (
+        (fake.applicationMenus.at(-1) as { template: Item[] }).template[1]
+          ?.submenu ?? []
+      ).find((item) => item.label === "Open Recent")?.submenu ?? [];
+    assert.deepEqual(
+      recentItems().map((item) => item.label),
+      ["gone.promptline", undefined, "Clear Menu"],
+    );
+    // A project that is gone says so, and leaves the list.
+    recentItems()[0]?.click?.();
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
+    assert.deepEqual(
+      recentItems().map((item) => [item.label, item.enabled]),
+      [["No Recent Projects", false]],
+    );
+    // A project saved goes to the top; Clear Menu empties the list.
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({ canceled: false, filePath: kept });
+    await fake.handlers.get("project")?.(...([{}, "save-as"] as never[]));
+    assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
+    // Opened again from the list, it stays where it is.
+    recentItems()[0]?.click?.();
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
+    recentItems().at(-1)?.click?.();
+    assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
   });
 
   it("asks before a window with changes closes, and closes it once they are safe", async () => {
