@@ -1275,6 +1275,51 @@ async function steps(page, app) {
     clipboardBefore,
   );
 
+  // A drag on the empty canvas draws the selection rectangle, which selects what it
+  // touches: across the whole artboard, every object.
+  await page.keyboard.press("Escape");
+  // The first point from the left, half way down, where the canvas itself is, beside
+  // the toolbar and left of the artboard.
+  const marqueeStart = await page.evaluate(
+    ({ x, y, width }) => {
+      const canvas = document.querySelector("#canvas");
+      for (let at = x + 2; at < x + width / 2; at += 4) {
+        if (document.elementFromPoint(at, y) === canvas) {
+          return at + 4;
+        }
+      }
+      return x + 40;
+    },
+    {
+      x: box.x,
+      y: box.y + box.height / 2,
+      width: box.width,
+    },
+  );
+  // Up and right over the top half, then with Shift down and right over the rest.
+  const marqueeMiddle = box.y + box.height / 2;
+  await page.mouse.move(marqueeStart, marqueeMiddle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + 5, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.down("Shift");
+  await page.mouse.move(marqueeStart, marqueeMiddle);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await page.waitForFunction(
+    (n) =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === n,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+
   // The pen: two clicks and a drag set two corners and a smooth point, Enter ends the
   // path as one step on the top layer, and the canvas draws it.
   await page.keyboard.press("p");
