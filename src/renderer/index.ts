@@ -48,11 +48,12 @@ import type {
   DrawObject,
   RulerGuide,
 } from "../shared/document/model.ts";
-import { topOpenLayer } from "../shared/document/model.ts";
+import { newId, topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
@@ -183,6 +184,7 @@ import {
   userMessageHtml,
   zoomForKey,
 } from "./page.ts";
+import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { offsetText, sizeText } from "./size-tag.ts";
@@ -2009,6 +2011,9 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "qr-code":
+      openQrSheet();
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -4033,6 +4038,67 @@ function changeParameter(what: string, from: HTMLElement) {
     commitParameter(value, edit);
   }
 }
+
+// The sheet of a QR code: the code comes where the context menu opened, as a filled
+// path on the top open layer, in one step.
+const qrSheet = document.querySelector("#qr-sheet") as HTMLDialogElement;
+const qrForm = document.querySelector("#qr-form") as HTMLFormElement;
+let qrAt: [number, number] = [10, 10];
+function openQrSheet() {
+  qrAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
+  qrForm.innerHTML = qrSheetHtml(locale);
+  qrSheet.showModal();
+  qrForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+}
+qrForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-qr="cancel"]')) {
+    qrSheet.close();
+  }
+});
+qrForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const layer = current && topOpenLayer(current);
+  if (!(current && layer)) {
+    return;
+  }
+  const values: Record<string, string> = {};
+  for (const field of qrForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  const refusal = qrForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
+  const read = readQrSheet(values, locale);
+  const modules =
+    typeof read === "string" ? null : qrModules(read.text, read.level);
+  if (typeof read === "string" || !modules) {
+    refusal.textContent = typeof read === "string" ? read : text("qr.tooLong");
+    refusal.hidden = false;
+    return;
+  }
+  const id = newId(current, "path");
+  qrSheet.close();
+  selection = [id];
+  void commit({
+    label: "Add a QR code",
+    operations: [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: layer.objects.length,
+        object: {
+          id,
+          kind: "path",
+          name: text("qr.title"),
+          transform: [1, 0, 0, 1, qrAt[0], qrAt[1]],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: qrPathData(modules, read.size),
+        },
+      },
+    ],
+  });
+});
 
 // The sheet of a box with finger joints: its panels come where the context menu
 // opened, as a group to cut, in one step.

@@ -31,6 +31,7 @@ export const MENU_COMMANDS = [
   "break-apart",
   "join",
   "finger-box",
+  "qr-code",
   "polygon",
   "star",
   "hinge",
@@ -233,6 +234,7 @@ export function contextMenu(
     { id: "star", label: text("menu.star") },
     { id: "hinge", label: text("menu.hinge") },
     { id: "finger-box", label: text("menu.fingerBox") },
+    { id: "qr-code", label: text("menu.qrCode") },
     SEPARATOR,
     { id: "zoom-fit", label: text("menu.zoomFit"), accelerator: "Shift+1" },
     {
