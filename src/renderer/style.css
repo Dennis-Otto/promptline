@@ -1703,7 +1703,9 @@ body.thinking .working {
   font-size: 12px;
 }
 
-/* The button beside a field that takes a formula, which lists the parameters. */
+/* The button beside a field that takes a formula, which lists the parameters, and the
+   chain in the width that keeps the proportions of the size. */
+#panel-inspector button.ratio,
 #panel-inspector button.variables {
   display: grid;
   flex: none;
@@ -1716,12 +1718,18 @@ body.thinking .working {
   color: var(--text-secondary);
 }
 
+#panel-inspector button.ratio:hover,
 #panel-inspector button.variables:hover,
 #panel-inspector button.variables[aria-expanded="true"] {
   background: var(--fill);
   color: var(--text);
 }
 
+#panel-inspector button.ratio[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+#panel-inspector button.ratio svg.lucide,
 #panel-inspector button.variables svg.lucide {
   width: 13px;
   height: 13px;
