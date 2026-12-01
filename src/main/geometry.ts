@@ -7,61 +7,68 @@
 import type * as Electron from "electron";
 import type { Document } from "../shared/document/model.ts";
 import type {
-  AskedGeometry,
   GeometryAnswer,
   GeometryRequest,
 } from "../shared/geometry-request.ts";
+import { askPage, PAGE_TIMEOUT, type Unavailable } from "./page.ts";
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
 export type AskGeometry = (
   request: GeometryRequest,
   document: Document,
-) => Promise<GeometryAnswer | { readonly unavailable: string }>;
-
-/** How long the page has to answer, in milliseconds. */
-export const GEOMETRY_TIMEOUT = 10_000;
+) => Promise<GeometryAnswer | Unavailable>;
 
 export function pageGeometry(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
-  timeout: number = GEOMETRY_TIMEOUT,
+  timeout: number = PAGE_TIMEOUT,
 ): AskGeometry {
-  let asked = 0;
-  return (request, document) =>
-    new Promise((resolve) => {
-      const page = window();
-      if (!page || page.isDestroyed() || page.webContents.isLoading()) {
-        resolve({ unavailable: "the window of Promptline isn't open" });
-        return;
-      }
-      asked += 1;
-      const id = asked;
-      const finish = (answer: GeometryAnswer | { unavailable: string }) => {
-        clearTimeout(timer);
-        ipc.removeListener("geometry-answer", listener);
-        resolve(answer);
-      };
-      const listener = (
-        event: Electron.IpcMainEvent,
-        answered: unknown,
-        answer: unknown,
-      ) => {
-        if (event.sender !== page.webContents || answered !== id) {
-          return;
-        }
-        const raw = answer as { label?: unknown; operations?: unknown } | null;
-        finish(
-          raw && typeof raw.label === "string" && Array.isArray(raw.operations)
-            ? { label: raw.label, operations: raw.operations }
-            : null,
-        );
-      };
-      const timer = setTimeout(
-        () => finish({ unavailable: "the window didn't answer in time" }),
-        timeout,
-      );
-      ipc.on("geometry-answer", listener);
-      const asking: AskedGeometry = { id, request, document };
-      page.webContents.send("geometry", asking);
-    });
+  const ask = askPage<
+    { request: GeometryRequest; document: Document },
+    GeometryAnswer
+  >(
+    ipc,
+    window,
+    "geometry",
+    (answer) => {
+      // An answer of another shape counts as nothing to change.
+      const raw = answer as { label?: unknown; operations?: unknown } | null;
+      return raw &&
+        typeof raw.label === "string" &&
+        Array.isArray(raw.operations)
+        ? { label: raw.label, operations: raw.operations }
+        : null;
+    },
+    timeout,
+  );
+  return (request, document) => ask({ request, document });
+}
+
+/** Asks the window for the artboard as PNG at a density; the bytes, or why not. */
+export type AskPicture = (
+  document: Document,
+  dpi: number,
+) => Promise<Uint8Array | Unavailable>;
+
+export function pagePicture(
+  ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
+  window: () => Electron.BrowserWindow | null,
+  timeout: number = PAGE_TIMEOUT,
+): AskPicture {
+  const ask = askPage<{ document: Document; dpi: number }, Uint8Array>(
+    ipc,
+    window,
+    "picture",
+    (answer) =>
+      answer instanceof Uint8Array
+        ? answer
+        : {
+            unavailable:
+              typeof answer === "string"
+                ? answer
+                : "the window drew no picture",
+          },
+    timeout,
+  );
+  return (document, dpi) => ask({ document, dpi });
 }

@@ -242,6 +242,7 @@ const EN = {
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
   "file.dxfKind": "DXF for laser software",
+  "file.pngKind": "PNG picture, 300 dpi",
   "file.dxfWhy":
     "DXF takes no pictures, and no texts without an outline: {names}.",
   "file.svgKind": "SVG for xTool Studio",
@@ -529,6 +530,7 @@ const DE: Record<MessageKey, string> = {
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
   "file.dxfKind": "DXF für Laser-Software",
+  "file.pngKind": "PNG-Bild, 300 dpi",
   "file.dxfWhy": "DXF nimmt keine Bilder und keine Texte ohne Kontur: {names}.",
   "file.svgKind": "SVG für xTool Studio",
   "file.notExported": "„{file}“ konnte nicht exportiert werden.",

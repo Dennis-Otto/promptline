@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
-import { pageGeometry } from "../src/main/geometry.ts";
+import { pageGeometry, pagePicture } from "../src/main/geometry.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -83,6 +83,25 @@ describe("the geometry of the window", () => {
       { unavailable: "the window didn't answer in time" },
     );
     assert.equal(silent.answers.size, 0);
+  });
+});
+
+describe("the picture of the window", () => {
+  it("sends the document with the density, and takes the PNG or why not", async () => {
+    const fake = fakePage();
+    const ask = pagePicture(fake.ipc, () => fake.page);
+    const asked = ask(document, 300);
+    assert.deepEqual(fake.sent, [["picture", { id: 1, document, dpi: 300 }]]);
+    const png = new Uint8Array([137, 80]);
+    fake.answer(fake.webContents, 1, png);
+    assert.equal(await asked, png);
+    const refused = ask(document, 300);
+    fake.answer(fake.webContents, 2, "too large");
+    assert.deepEqual(await refused, { unavailable: "too large" });
+    const odd = ask(document, 300);
+    fake.answer(fake.webContents, 3, { bytes: [] });
+    assert.deepEqual(await odd, { unavailable: "the window drew no picture" });
+    assert.equal(fake.answers.size, 0);
   });
 });
 
