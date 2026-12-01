@@ -195,6 +195,63 @@ export interface Text extends Common {
   readonly align?: TextAlign;
   /** The radius of the circle that the text runs along, as its layout says. */
   readonly arc?: number;
+  /** The curve that the text runs along instead, as the history keeps it on it. */
+  readonly along?: Along | undefined;
+  /** The object whose radius the arc of the text takes, as the history keeps it. */
+  readonly arcFrom?: ArcFrom | undefined;
+}
+
+/**
+ * The relation of a text that bends by the radius of another object where it stands:
+ * a circle or an ellipse by its radius, a path by the circle through its start, its
+ * middle and its end.
+ */
+export interface ArcFrom {
+  readonly id: Id;
+  /** How much more the radius of the text is, in mm, as for a text outside a circle. */
+  readonly offset?: number;
+  /** Whether the text bends down, along the bottom of its circle. */
+  readonly down?: boolean;
+}
+
+/** Why the object whose radius a text takes is wrong, or null for one that is right. */
+export function arcFromProblem(arcFrom: unknown, self: Id): string | null {
+  const raw = (arcFrom ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    raw.id !== self &&
+    (raw.offset === undefined ||
+      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000)) &&
+    (raw.down === undefined || typeof raw.down === "boolean")
+    ? null
+    : "it names another circle, ellipse or path, a distance of at most 1000 mm, and whether the text bends down";
+}
+
+/**
+ * The relation of a text that runs along another path, rectangle or ellipse: its
+ * letters stand on it, its middle at a share of its length, and it follows it.
+ */
+export interface Along {
+  readonly id: Id;
+  /** Where the middle of the text is, from 0 at the start of the curve to 1 at its end; 0.5 unless given. */
+  readonly at?: number;
+  /** How far above the curve the letters stand, in mm; on it where none. */
+  readonly offset?: number;
+  /** Whether the text runs the other way round, as along the bottom of a circle. */
+  readonly flip?: boolean;
+}
+
+/** Why the curve of a text is wrong, or null for one that is right. */
+export function alongProblem(along: unknown, self: Id): string | null {
+  const raw = (along ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    raw.id !== self &&
+    (raw.at === undefined ||
+      (typeof raw.at === "number" && raw.at >= 0 && raw.at <= 1)) &&
+    (raw.offset === undefined ||
+      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000)) &&
+    (raw.flip === undefined || typeof raw.flip === "boolean")
+    ? null
+    : "it names another path, rectangle or ellipse, a share of its length from 0 to 1, a distance from it of at most 1000 mm, and whether it runs the other way round";
 }
 
 /** A picture, such as a photo to engrave, from its top left corner, in its size in mm. */
@@ -572,6 +629,27 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `The layout of ${what} is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.along !== undefined) {
+        const problem = alongProblem(object.along, object.id);
+        if (problem) {
+          throw new DocumentError(
+            `The curve that ${what} runs along is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.arcFrom !== undefined) {
+        const problem = arcFromProblem(object.arcFrom, object.id);
+        if (problem) {
+          throw new DocumentError(
+            `The object whose radius ${what} takes is wrong: ${problem}.`,
+          );
+        }
+        if (object.along !== undefined) {
+          throw new DocumentError(
+            `${what[0]?.toUpperCase()}${what.slice(1)} runs along a curve or takes a radius, not both.`,
           );
         }
       }

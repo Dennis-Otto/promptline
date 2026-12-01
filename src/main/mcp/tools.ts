@@ -5,13 +5,17 @@
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
 
-import opentype from "opentype.js";
 import { z } from "zod";
 import {
   ALIGNMENTS,
   alignEdit,
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
+import {
+  alongEdit,
+  straightLayout,
+  takenArc,
+} from "../../shared/document/along.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, checkDocument } from "../../shared/document/check.ts";
@@ -109,7 +113,7 @@ const textLayout = {
 };
 
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
-import { mainFont } from "../font.ts";
+import { mainFont, parsedOnce } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
@@ -1325,6 +1329,150 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "text_radius_from",
+    title: "Bend a text by the radius of another object",
+    description:
+      "Bends a text where it stands by the radius of another object, which it follows whenever that changes, in the same step: a circle by its radius, an ellipse by its middle radius, a path by the circle through its start, its middle and its end, such as a text whose arc matches the edge of a round coaster. `offset` mm more than that radius (as for a text outside the circle), and `down` to bend along the bottom of the circle. It takes the place of a curve that the text runs along. Without `from` the text keeps the radius it has, on its own. Returns the arc of the text, its radius in mm, below 0 for down.",
+    input: {
+      id: z.string().describe("The id or the name of the text"),
+      from: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the circle, ellipse or path; leave it out to keep the radius",
+        ),
+      offset: mm("How much more the radius of the text is")
+        .min(-1000)
+        .max(1000)
+        .optional(),
+      down: z.boolean().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, from, offset, down }) => {
+      const document = workspace.history.document;
+      const text = objectId(document, id);
+      const object = document.objects[text];
+      if (object?.kind !== "text") {
+        throw new DocumentError("That is no text.");
+      }
+      if (from === undefined) {
+        step(workspace, "Keep the radius of a text as it is", [
+          { type: "update-object", id: text, patch: { arcFrom: undefined } },
+        ]);
+        return { id: text, arc: object.arc ?? 0 };
+      }
+      const arcFrom = {
+        id: objectId(document, from),
+        ...(offset ? { offset } : {}),
+        ...(down ? { down } : {}),
+      };
+      const arc = arcFrom.id === text ? null : takenArc(document, arcFrom);
+      if (arc === null) {
+        throw new DocumentError(
+          "That is no other circle, ellipse or curved path whose radius, with the distance, is more than 0 mm.",
+        );
+      }
+      // The history bends the text by it in the same step, in the font it knows.
+      return then(fontFor(workspace, document, object.fontFamily), (font) => {
+        const d = outlineOf(font, object.text, object.fontSize, {
+          ...straightLayout(object),
+          arc,
+        });
+        const box = object.along ? boxOf(object) : null;
+        step(workspace, "Bend a text by the radius of another object", [
+          {
+            type: "update-object",
+            id: text,
+            patch: {
+              arcFrom,
+              along: undefined,
+              arc,
+              d,
+              ...(box ? { transform: [1, 0, 0, 1, box.x, box.y] } : {}),
+            },
+          },
+        ]);
+        return { id: text, arc };
+      });
+    },
+  }),
+  tool({
+    name: "text_along",
+    title: "Run a text along a curve",
+    description:
+      "Runs a text along another path, rectangle or ellipse: its letters stand on it, the middle of the text at a share `at` of its length (0.5 unless given), `offset` mm above it, and with `flip` the other way round, as along the bottom of a circle so that it reads from the left. The text follows the curve whenever that changes, in the same step, and a move of the text slides it along. An ellipse runs clockwise from its right, a rectangle clockwise from its top left corner. Without `curve` the text goes back to a line of its own. Returns the box of the text, in mm.",
+    input: {
+      id: z.string().describe("The id or the name of the text"),
+      curve: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the path, rectangle or ellipse; leave it out to let go",
+        ),
+      at: z.number().min(0).max(1).optional(),
+      offset: mm("How far above the curve the letters stand")
+        .min(-1000)
+        .max(1000)
+        .optional(),
+      flip: z.boolean().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, curve, at, offset, flip }) => {
+      const document = workspace.history.document;
+      const text = objectId(document, id);
+      const object = document.objects[text];
+      if (object?.kind !== "text") {
+        throw new DocumentError("That is no text.");
+      }
+      if (curve === undefined) {
+        // Straight again, where it stands now, as a text of its own.
+        return then(fontFor(workspace, document, object.fontFamily), (font) => {
+          // A text along a curve has its outline, and so a box.
+          const box = boxOf(object) as { x: number; y: number };
+          const d = outlineOf(
+            font,
+            object.text,
+            object.fontSize,
+            straightLayout(object),
+          );
+          step(workspace, "Let a text go of its curve", [
+            {
+              type: "update-object",
+              id: text,
+              patch: {
+                along: undefined,
+                arc: undefined,
+                d,
+                transform: [1, 0, 0, 1, box.x, box.y],
+              },
+            },
+          ]);
+          return {
+            id: text,
+            box: boxOf(workspace.history.document.objects[text] as DrawObject),
+          };
+        });
+      }
+      const along = {
+        id: objectId(document, curve),
+        ...(at === undefined ? {} : { at }),
+        ...(offset ? { offset } : {}),
+        ...(flip ? { flip } : {}),
+      };
+      return then(fontFor(workspace, document, object.fontFamily), (font) => {
+        const made = alongEdit(document, text, along, font);
+        if (typeof made === "string") {
+          throw new DocumentError(made);
+        }
+        step(workspace, made.label, made.operations);
+        return {
+          id: text,
+          box: boxOf(workspace.history.document.objects[text] as DrawObject),
+        };
+      });
+    },
+  }),
+  tool({
     name: "follow_side",
     title: "Keep an object on a side of a path",
     description:
@@ -1926,17 +2074,8 @@ function outlineOf(
   return d;
 }
 
-/** The fonts parsed, by where their bytes came from, so that each is read once. */
-const parsedFonts = new Map<string, OutlineFont>();
-
-function parsedFont(key: string, bytes: Uint8Array): OutlineFont {
-  let font = parsedFonts.get(key);
-  if (!font) {
-    font = opentype.parse(new Uint8Array(bytes).buffer) as OutlineFont;
-    parsedFonts.set(key, font);
-  }
-  return font;
-}
+/** A font parsed once for each key, where the history finds it too, for the texts along a curve. */
+const parsedFont = parsedOnce;
 
 /**
  * The font of a family for the outline of a text: Inter, which Promptline brings, a

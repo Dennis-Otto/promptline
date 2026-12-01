@@ -35,6 +35,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `unconstrain_side` | the constraints of a kind, or all, taken off a side of a path, its points staying |
 | `follow_side` | an object kept on a point of a side of a path, at a distance and, if asked, an angle to it, following the path; or let go |
 | `centre_on` | an object kept with its centre on the centre of another, at a distance, as that one moves or changes size; or let go |
+| `text_along` | a text run along another path, rectangle or ellipse, which it follows as that one changes; where, how far above it, flipped; or let go |
+| `text_radius_from` | a text bent where it stands by the radius of a circle, ellipse or curved path, which it follows; plus a distance, up or down; or kept |
 | `spread_along_side` | an object that follows a side, and copies of it, spread evenly along the side, each following it |
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |

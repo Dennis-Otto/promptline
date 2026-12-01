@@ -2,6 +2,7 @@
  * The history of a document: each step a transaction of operations, by the user or by
  * an agent, which undo and redo take as one.
  */
+import { alongSlides } from "./along.ts";
 import { followOperations, slideOperations } from "./follow.ts";
 import type { Document } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -31,6 +32,12 @@ export class History {
   readonly #done: Step[] = [];
   readonly #undone: Step[] = [];
   #revision = 0;
+  /**
+   * The changes that each step brings with it after the moves of the objects that
+   * follow, such as the outlines of the texts along a curve, which take a font: the
+   * main process sets it, with the fonts that it knows.
+   */
+  layout: ((document: Document) => Operation[]) | null = null;
 
   constructor(document: Document) {
     this.#document = document;
@@ -106,7 +113,10 @@ export class History {
     // One that the step moves itself slides along its side to where it was put first.
     let operations = transaction.operations;
     let applied = applyAll(this.#document, operations);
-    const slides = slideOperations(applied.document, operations);
+    const slides = [
+      ...slideOperations(applied.document, operations),
+      ...alongSlides(applied.document, operations),
+    ];
     if (slides.length > 0) {
       operations = [...operations, ...slides];
       applied = applyAll(this.#document, operations);
@@ -117,6 +127,12 @@ export class History {
         break;
       }
       operations = [...operations, ...moves];
+      applied = applyAll(this.#document, operations);
+    }
+    // The texts along a curve take it as it is now, where the main process knows their font.
+    const laid = this.layout ? this.layout(applied.document) : [];
+    if (laid.length > 0) {
+      operations = [...operations, ...laid];
       applied = applyAll(this.#document, operations);
     }
     const { document, inverses } = applied;
