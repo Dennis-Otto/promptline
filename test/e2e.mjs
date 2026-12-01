@@ -308,7 +308,9 @@ async function steps(page, app) {
   const [px, py] = await firstPoint();
   await page.mouse.move(px, py);
   await page.mouse.down();
-  await page.mouse.move(px + 15, py + 10, { steps: 4 });
+  // Far enough that snapping to the grid, at the zoom of any size of the window,
+  // never takes the point back to where it was.
+  await page.mouse.move(px + 45, py + 30, { steps: 6 });
   await page.mouse.up();
   const moved = await page.evaluate(() => window.app.undo());
   expect(moved === "Move a point", `The drag of a point made "${moved}".`);
