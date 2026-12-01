@@ -68,6 +68,7 @@ import {
   readPlacement,
   writePlacement,
 } from "./window-state.ts";
+import { launchDetached, openInXtool } from "./xtool.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
 export type ElectronApi = Pick<
@@ -221,6 +222,10 @@ export function fileMenu(
       label: text("file.export"),
       accelerator: "CmdOrCtrl+E",
       click: () => run("export"),
+    },
+    {
+      label: text("xtool.open"),
+      click: () => run("open-in-xtool"),
     },
   ];
 }
@@ -728,6 +733,8 @@ export function startApp(
       askPicture,
       chatHolder,
       pageKerf(askGeometry),
+      (file) =>
+        openInXtool(file, platform, environment, existsSync, launchDetached),
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);

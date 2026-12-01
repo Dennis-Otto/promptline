@@ -4,7 +4,9 @@
  * drops changes that aren't saved. The dialogs come from Electron in the app and from
  * fakes in the tests.
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
@@ -30,6 +32,7 @@ import {
 import type { Operation } from "../shared/document/operations.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
+import { documentXs } from "../shared/document/xs.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { AskPicture } from "./geometry.ts";
 
@@ -62,6 +65,9 @@ export const MAX_IMPORT = 20 * 1024 * 1024;
 export const PICTURE_DPI = 300;
 
 /** The commands of the menu File, which the page sends too. */
+/** What opens a file in xTool Studio: null where it did, else why not. */
+export type OpenInXtool = (file: string) => string | null;
+
 export const PROJECT_COMMANDS = [
   "new",
   "open",
@@ -69,6 +75,7 @@ export const PROJECT_COMMANDS = [
   "save-as",
   "export",
   "import",
+  "open-in-xtool",
 ] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
@@ -97,6 +104,9 @@ export class Project {
   readonly #picture: AskPicture;
   readonly #chat: ChatHolder;
   readonly #kerf: MakeUpForKerf;
+  readonly #xtool: OpenInXtool;
+  /** The folder of the projects for xTool Studio; a private one, made at the first, where none. */
+  #folder: string | null;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -113,7 +123,11 @@ export class Project {
     }),
     chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
     kerf: MakeUpForKerf = async (document) => document,
+    xtool: OpenInXtool = () => "xTool Studio isn't available here.",
+    folder: string | null = null,
   ) {
+    this.#xtool = xtool;
+    this.#folder = folder;
     this.#kerf = kerf;
     this.#chat = chat;
     this.#picture = picture;
@@ -163,6 +177,8 @@ export class Project {
         return this.export();
       case "import":
         return this.import();
+      case "open-in-xtool":
+        return this.openInXtool();
     }
   }
 
@@ -302,6 +318,66 @@ export class Project {
       );
     }
     return true;
+  }
+
+  /**
+   * Opens the document in xTool Studio, in a tab of its own: as a project of xTool
+   * Studio in the folder of the app, without the helpers, the cuts with a kerf made up
+   * for; says which objects it lacks, or why it didn't open. The project keeps its
+   * file and its changes.
+   */
+  async openInXtool(): Promise<boolean> {
+    const document = await this.#madeUpForKerf(
+      withoutHelpers(this.#history.document),
+    );
+    if (!document) {
+      return false;
+    }
+    const made = documentXs(document, this.name, Date.now(), randomUUID);
+    // The name and the time, so that each click opens a tab of its own.
+    const name = `${this.name.replace(/[\\/:*?"<>|]+/g, "_")} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`;
+    let file = "";
+    try {
+      // A folder that only the user may read and write, made at the first click.
+      this.#folder ??= await mkdtemp(path.join(tmpdir(), "promptline-xtool-"));
+      await mkdir(this.#folder, { recursive: true });
+      file = path.join(this.#folder, name);
+      await writeFile(file, made.bytes, { mode: 0o600 });
+    } catch (error) {
+      await this.#dialogs.failed(
+        this.#text("xtool.notOpened"),
+        (error as Error).message,
+      );
+      return false;
+    }
+    const refused = this.#xtool(file);
+    if (refused) {
+      await this.#dialogs.failed(this.#text("xtool.notOpened"), refused);
+      return false;
+    }
+    if (made.skipped.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("xtool.left", { count: made.skipped.length }),
+        this.#text("xtool.leftWhy", { names: made.skipped.join(", ") }),
+      );
+    }
+    return true;
+  }
+
+  /**
+   * The document with the cuts of its layers with a kerf made up for by the window, in
+   * a copy; null after saying why it couldn't.
+   */
+  async #madeUpForKerf(document: Document): Promise<Document | null> {
+    if (!document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
+      return document;
+    }
+    const made = await this.#kerf(document);
+    if ("layers" in made) {
+      return made;
+    }
+    await this.#dialogs.failed(this.#text("xtool.notOpened"), made.unavailable);
+    return null;
   }
 
   /**

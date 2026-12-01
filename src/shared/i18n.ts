@@ -493,6 +493,11 @@ const EN = {
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
+  "xtool.open": "Open in xTool Studio",
+  "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
+  "xtool.left": "xTool Studio got all but {count} object(s).",
+  "xtool.leftWhy":
+    "Pictures don't go to xTool Studio yet: {names}. Export them as PNG and import them there.",
   "file.dxfKind": "DXF for laser software",
   "file.pngKind": "PNG picture, 300 dpi",
   "file.dxfWhy":
@@ -1046,6 +1051,12 @@ const DE: Record<MessageKey, string> = {
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
+  "xtool.open": "In xTool Studio öffnen",
+  "xtool.notOpened":
+    "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
+  "xtool.left": "xTool Studio hat alles bis auf {count} Objekt(e) bekommen.",
+  "xtool.leftWhy":
+    "Bilder gehen noch nicht an xTool Studio: {names}. Exportiere sie als PNG und importiere sie dort.",
   "file.dxfKind": "DXF für Laser-Software",
   "file.pngKind": "PNG-Bild, 300 dpi",
   "file.dxfWhy": "DXF nimmt keine Bilder und keine Texte ohne Kontur: {names}.",
