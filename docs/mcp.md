@@ -11,6 +11,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | Tool | What it does |
 | --- | --- |
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
+| `render_preview` | a picture of the artboard as the window draws it, at most 1024 pixels on its longer side, or of some objects alone, as an image for the agent |
 | `check_document` | what xTool Studio would get wrong: objects beyond the artboard, open paths to cut, shapes cut twice, parts under 0.5 mm, text, layers without a process, hidden layers; also the length of the paths by process |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |

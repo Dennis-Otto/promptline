@@ -38,6 +38,8 @@ export interface Settings {
   readonly copyOffset: number;
   /** The command that starts Claude Code, such as `claude` or the path of its program. */
   readonly claudeCommand: string;
+  /** The model of Claude Code for the chat, as its option --model names it; "" for its own default. */
+  readonly claudeModel: ClaudeModel;
   /** The port of the MCP server on this computer, which a restart takes up. */
   readonly mcpPort: number;
   /** Whether an installed app looks for a newer release by itself. */
@@ -56,10 +58,15 @@ export const DEFAULT_SETTINGS: Settings = {
   bigNudge: 10,
   copyOffset: 5,
   claudeCommand: "claude",
+  claudeModel: "",
   mcpPort: 47321,
   checkForUpdates: true,
   sidebarWidth: 320,
 };
+
+/** The models that the chat offers, by the names of Claude Code; "" is its own default. */
+export const CLAUDE_MODELS = ["", "opus", "sonnet", "haiku"] as const;
+export type ClaudeModel = (typeof CLAUDE_MODELS)[number];
 
 /** The narrowest and the widest that the sidebar can be dragged, in pixels. */
 export const SIDEBAR_LIMITS = [260, 1600] as const;
@@ -110,6 +117,11 @@ const CHECKS: {
     value.length <= 500 &&
     !/["\r\n]/.test(value)
       ? value.trim()
+      : null,
+  // A model that Claude Code knows by its name, or its own default.
+  claudeModel: (value) =>
+    CLAUDE_MODELS.includes(value as ClaudeModel)
+      ? (value as ClaudeModel)
       : null,
   // A port that a user's program may open, above those of the system.
   mcpPort: (value) => {

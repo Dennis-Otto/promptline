@@ -108,6 +108,19 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         hint: "settings.claudeCommand.hint",
         control: { kind: "text" },
       },
+      {
+        key: "claudeModel",
+        hint: "settings.claudeModel.hint",
+        control: {
+          kind: "choice",
+          options: [
+            ["", "settings.claudeModel.default"],
+            ["opus", "settings.claudeModel.opus"],
+            ["sonnet", "settings.claudeModel.sonnet"],
+            ["haiku", "settings.claudeModel.haiku"],
+          ],
+        },
+      },
     ],
   },
   {

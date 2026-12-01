@@ -13,8 +13,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { History } from "../../shared/document/history.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
-import type { AskGeometry } from "../geometry.ts";
-import { type FontSource, TOOLS, type Workspace } from "./tools.ts";
+import type { AskGeometry, AskPicture } from "../geometry.ts";
+import {
+  type FontSource,
+  isToolImage,
+  TOOLS,
+  type Workspace,
+} from "./tools.ts";
 
 export const PATH = "/mcp";
 
@@ -28,6 +33,8 @@ export interface McpOptions {
   readonly geometry?: AskGeometry | undefined;
   /** The fonts of this computer, for texts in another font than Inter. */
   readonly fonts?: FontSource | undefined;
+  /** A picture of the artboard as the window draws it, for render_preview. */
+  readonly picture?: AskPicture | undefined;
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -53,6 +60,19 @@ export function mcpServer(workspace: Workspace): McpServer {
       async (args: Record<string, unknown>) => {
         try {
           const result = await tool.run(workspace, args as never);
+          // A picture goes as an image that the agent sees, with a line about it.
+          if (isToolImage(result)) {
+            return {
+              content: [
+                {
+                  type: "image" as const,
+                  data: Buffer.from(result.image).toString("base64"),
+                  mimeType: "image/png",
+                },
+                { type: "text" as const, text: result.text },
+              ],
+            };
+          }
           return {
             content: [{ type: "text" as const, text: JSON.stringify(result) }],
           };
@@ -122,6 +142,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       changed: options.changed,
       geometry: options.geometry,
       fonts: options.fonts,
+      picture: options.picture,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

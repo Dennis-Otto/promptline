@@ -110,6 +110,7 @@ const EN = {
     "{name} can't go with a message: only pictures, PDFs and text, such as PNG, JPEG, PDF, SVG, DXF or TXT.",
   "chat.fileTooLarge": "{name} is larger than {size} MB.",
   "chat.tool.get_document": "Read the document",
+  "chat.tool.render_preview": "Look at the canvas",
   "chat.tool.add_shape": "Add a shape",
   "chat.tool.update_object": "Change an object",
   "chat.tool.remove_objects": "Remove objects",
@@ -472,6 +473,13 @@ const EN = {
   "settings.copyOffset.hint":
     "Duplicates and pasted copies; 0 puts them in place.",
   "settings.claudeCommand": "Claude Code",
+  "settings.claudeModel": "Model",
+  "settings.claudeModel.hint":
+    "The model that Claude Code works with in the chat; its default is the one of your plan.",
+  "settings.claudeModel.default": "Default of Claude Code",
+  "settings.claudeModel.opus": "Opus",
+  "settings.claudeModel.sonnet": "Sonnet",
+  "settings.claudeModel.haiku": "Haiku",
   "settings.claudeCommand.hint":
     "The command that starts it, such as claude or the path of its program.",
   "settings.mcpPort": "Port of the MCP server",
@@ -488,6 +496,7 @@ const EN = {
   "takes.sidebarWidth":
     "Takes 260 to 1600 pixels; drag the left edge of the sidebar.",
   "takes.claudeCommand": "Takes a command without quotes, such as claude.",
+  "takes.claudeModel": "Takes a model of the list.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
   "takes.checkForUpdates": "Takes on or off.",
   // A failure as the page starts.
@@ -593,6 +602,7 @@ const DE: Record<MessageKey, string> = {
     "{name} kann nicht mit einer Nachricht gehen: nur Bilder, PDFs und Text, etwa PNG, JPEG, PDF, SVG, DXF oder TXT.",
   "chat.fileTooLarge": "{name} ist größer als {size} MB.",
   "chat.tool.get_document": "Dokument lesen",
+  "chat.tool.render_preview": "Die Zeichenfläche ansehen",
   "chat.tool.add_shape": "Form hinzufügen",
   "chat.tool.update_object": "Objekt ändern",
   "chat.tool.remove_objects": "Objekte entfernen",
@@ -953,6 +963,13 @@ const DE: Record<MessageKey, string> = {
   "settings.copyOffset.hint":
     "Duplikate und eingefügte Kopien; 0 legt sie an dieselbe Stelle.",
   "settings.claudeCommand": "Claude Code",
+  "settings.claudeModel": "Modell",
+  "settings.claudeModel.hint":
+    "Das Modell, mit dem Claude Code im Chat arbeitet; ohne Wahl das deines Abos.",
+  "settings.claudeModel.default": "Standard von Claude Code",
+  "settings.claudeModel.opus": "Opus",
+  "settings.claudeModel.sonnet": "Sonnet",
+  "settings.claudeModel.haiku": "Haiku",
   "settings.claudeCommand.hint":
     "Der Befehl, der es startet, etwa claude oder der Pfad seines Programms.",
   "settings.mcpPort": "Port des MCP-Servers",
@@ -971,6 +988,7 @@ const DE: Record<MessageKey, string> = {
     "Erlaubt sind 260 bis 1600 Pixel; zieh am linken Rand der Seitenleiste.",
   "takes.claudeCommand":
     "Erlaubt ist ein Befehl ohne Anführungszeichen, etwa claude.",
+  "takes.claudeModel": "Erlaubt ist ein Modell der Liste.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
   "takes.checkForUpdates": "Erlaubt sind an oder aus.",
   "failure.canvas":
