@@ -6,7 +6,15 @@
  * ends of an open part. Plain functions on the points of a path, for the window and
  * the chat alike.
  */
-import type { Anchor, Draft, Point } from "./path-data.ts";
+import type { Document, DrawObject, Id } from "./model.ts";
+import type { Operation } from "./operations.ts";
+import {
+  type Anchor,
+  type Draft,
+  type Point,
+  parsePath,
+  toPathData,
+} from "./path-data.ts";
 
 /** Whether a corner between the segment before a point and the one after it is straight on both sides. */
 function sharp(previous: Anchor, anchor: Anchor, next: Anchor): boolean {
@@ -79,4 +87,56 @@ export function roundCorners(
     return { anchors: anchorsOut, closed: part.closed };
   });
   return { parts: result, rounded: count };
+}
+
+/**
+ * The step that rounds the sharp corners of the paths named by a radius, on the
+ * artboard, each path's transform applied to its points; a polygon or a star becomes a
+ * plain path. Null where no path among them has a sharp corner to round.
+ */
+export function roundEdit(
+  document: Document,
+  ids: readonly Id[],
+  radius: number,
+): { label: string; operations: Operation[] } | null {
+  let rounded = 0;
+  const operations: Operation[] = ids.flatMap((id) => {
+    const object = document.objects[id] as DrawObject | undefined;
+    const parts = object?.kind === "path" ? parsePath(object.d) : null;
+    if (!(object && parts)) {
+      return [];
+    }
+    const [a, b, c, d, e, f] = object.transform;
+    const place = ([x, y]: Point): Point => [
+      a * x + c * y + e,
+      b * x + d * y + f,
+    ];
+    const placed = parts.map((part) => ({
+      closed: part.closed,
+      anchors: part.anchors.map((anchor) => ({
+        at: place(anchor.at),
+        ...(anchor.in ? { in: place(anchor.in) } : {}),
+        ...(anchor.out ? { out: place(anchor.out) } : {}),
+      })),
+    }));
+    const made = roundCorners(placed, radius);
+    if (made.rounded === 0) {
+      return [];
+    }
+    rounded += made.rounded;
+    return [
+      {
+        type: "update-object",
+        id,
+        patch: {
+          d: toPathData(made.parts),
+          transform: [1, 0, 0, 1, 0, 0],
+          generator: undefined,
+        },
+      } as Operation,
+    ];
+  });
+  return operations.length === 0
+    ? null
+    : { label: `Round ${rounded} corner(s)`, operations };
 }

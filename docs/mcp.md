@@ -29,6 +29,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
+| `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it |

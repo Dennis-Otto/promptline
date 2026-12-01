@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
-import { roundEdit } from "../src/renderer/tools/round.ts";
+import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -10,7 +11,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { type Draft, parsePath } from "../src/shared/document/path-data.ts";
-import { roundCorners } from "../src/shared/document/round.ts";
+import { roundCorners, roundEdit } from "../src/shared/document/round.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const square = parsePath("M0 0 L10 0 L10 10 L0 10 Z") as Draft[];
@@ -112,6 +113,28 @@ describe("rounding corners", () => {
     assert.match(
       inspectorHtml(star, "de"),
       /<span class="title">Ecken abrunden<\/span><label class="field field-mm"><span class="label">Radius<\/span><input name="round-radius" value="1,5"[^>]*><span class="unit">mm<\/span><\/label><button type="button" data-act="round">Abrunden<\/button>/,
+    );
+  });
+
+  it("comes from the chat, as one step of the agent", () => {
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "round_corners");
+    assert.ok(tool);
+    const result = tool.run(space, { ids: ["star"], radius: 1 } as never) as {
+      changed: string[];
+    };
+    assert.deepEqual(result.changed, ["star"]);
+    assert.deepEqual(space.history.steps.at(-1)?.author, {
+      kind: "agent",
+      client: "Test agent",
+    });
+    assert.throws(
+      () => tool.run(space, { ids: ["frame"], radius: 1 } as never),
+      /Nothing would change/,
     );
   });
 });

@@ -53,6 +53,7 @@ import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
+import { roundEdit } from "../shared/document/round.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   FONT_FAMILY,
@@ -251,7 +252,6 @@ import {
   toPathData,
   toWorld,
 } from "./tools/points.ts";
-import { roundEdit } from "./tools/round.ts";
 import {
   boundsOf,
   moveEdit,
