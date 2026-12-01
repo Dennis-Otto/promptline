@@ -41,6 +41,7 @@ import {
   type Path,
   PROCESSES,
   topOpenLayer,
+  withOnly,
 } from "../../shared/document/model.ts";
 import { nestEdit } from "../../shared/document/nest.ts";
 import {
@@ -106,7 +107,7 @@ const textLayout = {
 
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import { mainFont } from "../font.ts";
-import type { AskGeometry } from "../geometry.ts";
+import type { AskGeometry, AskPicture } from "../geometry.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 let solver: Promise<Solver> | null = null;
@@ -126,7 +127,27 @@ export interface Workspace {
   readonly geometry?: AskGeometry | undefined;
   /** The fonts of this computer, for texts in another font than Inter. */
   readonly fonts?: FontSource | undefined;
+  /** A picture of the artboard as the window draws it, for the agent to look at. */
+  readonly picture?: AskPicture | undefined;
 }
+
+/** A result of a tool that is a picture, which the server gives the agent as an image. */
+export interface ToolImage {
+  readonly image: Uint8Array;
+  readonly text: string;
+}
+
+/** Whether a result of a tool is a picture. */
+export function isToolImage(result: unknown): result is ToolImage {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    (result as { image?: unknown }).image instanceof Uint8Array
+  );
+}
+
+/** The most pixels on the longer side of a preview, as the agent looks at it. */
+export const PREVIEW_PIXELS = 1024;
 
 /** Where the fonts of this computer come from: their families, and the bytes of one. */
 export interface FontSource {
@@ -1175,6 +1196,46 @@ export const TOOLS: readonly Tool[] = [
             }
           ).patch.constraints?.length ?? 0,
       };
+    },
+  }),
+  tool({
+    name: "render_preview",
+    title: "Look at the canvas",
+    description:
+      "A picture of the artboard as the window draws it, at most 1024 pixels on its longer side, for checking what was drawn: the whole document, or only the objects named by ids or names, where they lie. Returns the picture and its size.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the objects to show alone"),
+    },
+    readOnly: true,
+    run: async (workspace, { ids }) => {
+      if (!workspace.picture) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which draws the canvas.",
+        );
+      }
+      const document = workspace.history.document;
+      const shown = ids
+        ? withOnly(
+            document,
+            ids.map((ref) => objectId(document, ref)),
+          )
+        : document;
+      const { width, height } = shown.artboard;
+      // The density that fits the longer side into the pixels of a preview.
+      const dpi = (PREVIEW_PIXELS * 25.4) / Math.max(width, height);
+      const picture = await workspace.picture(shown, dpi);
+      if (!(picture instanceof Uint8Array)) {
+        throw new DocumentError(
+          `The window drew no picture: ${picture.unavailable}.`,
+        );
+      }
+      return {
+        image: picture,
+        text: `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi${ids ? `, only ${ids.join(", ")}` : ""}.`,
+      } satisfies ToolImage;
     },
   }),
   tool({

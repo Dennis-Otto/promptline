@@ -138,6 +138,7 @@ export function claudeArgs(
   configFile: string,
   session: string | null,
   read = false,
+  model = "",
 ): string[] {
   return [
     "-p",
@@ -149,6 +150,7 @@ export function claudeArgs(
     "--strict-mcp-config",
     "--allowedTools",
     read ? `mcp__${SERVER},Read` : `mcp__${SERVER}`,
+    ...(model ? ["--model", model] : []),
     ...(session ? ["--resume", session] : []),
   ];
 }
@@ -194,8 +196,9 @@ export async function* askClaude(
   text: Text = textOf("en"),
   read = false,
   signal?: AbortSignal,
+  model = "",
 ): AsyncGenerator<ChatEvent> {
-  const child = spawn(claudeArgs(configFile, session, read));
+  const child = spawn(claudeArgs(configFile, session, read, model));
   const stop = () => child.kill();
   signal?.addEventListener("abort", stop, { once: true });
   const exit = new Promise<number | string>((resolve) => {

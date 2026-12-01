@@ -61,7 +61,7 @@ describe("the sheet of the settings", () => {
       html,
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 12);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 13);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

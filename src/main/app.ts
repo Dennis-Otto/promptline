@@ -527,6 +527,11 @@ export function startApp(
     const fonts = fontLibrary(() =>
       fontFolders(platform, environment, homedir()),
     );
+    // The picture of the artboard that the window draws, for the chat and the export.
+    const askPicture = pagePicture(
+      ipcMain,
+      () => BrowserWindow.getAllWindows()[0] ?? null,
+    );
     // The geometry that only the window computes, for the chat and for the export.
     const askGeometry = pageGeometry(
       ipcMain,
@@ -538,6 +543,7 @@ export function startApp(
       clients,
       changed,
       geometry: askGeometry,
+      picture: askPicture,
       fonts,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -616,6 +622,7 @@ export function startApp(
           text,
           paths.length > 0,
           stopping.signal,
+          settings.claudeModel,
         )) {
           if (chat.type === "session") {
             chatLog = { ...chatLog, session: chat.id };
@@ -686,7 +693,7 @@ export function startApp(
       app.getVersion(),
       changed,
       text,
-      pagePicture(ipcMain, () => BrowserWindow.getAllWindows()[0] ?? null),
+      askPicture,
       chatHolder,
       pageKerf(askGeometry),
     );
