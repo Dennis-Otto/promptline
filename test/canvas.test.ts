@@ -734,6 +734,8 @@ describe("mount", () => {
     answerGeometry: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    readClipboard: async () => ({ svg: null, picture: null }),
+    writeClipboard: async () => true,
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

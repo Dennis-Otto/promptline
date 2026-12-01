@@ -40,6 +40,7 @@ import { topOpenLayer } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
+import { importSvg } from "../shared/document/svg-import.ts";
 import { type OutlineFont, textOutline } from "../shared/document/text.ts";
 import {
   formatNumber,
@@ -137,8 +138,10 @@ import {
 import {
   arrangeEdit,
   type Copied,
+  clipboardSvg,
   copyOf,
   duplicateEdit,
+  pastedEdit,
   pasteEdit,
   selectAll,
 } from "./tools/edit.ts";
@@ -1291,6 +1294,8 @@ inspector.addEventListener("submit", (event) => event.preventDefault());
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
 let copied: Copied[] = [];
+/** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
+let lastCopied: string | null = null;
 async function run(command: MenuCommand) {
   if (!current) {
     return;
@@ -1306,15 +1311,31 @@ async function run(command: MenuCommand) {
         return;
       }
       copied = copyOf(current, selection);
+      // Other drawing programs paste it as SVG.
+      lastCopied = clipboardSvg(current, selection);
+      void window.app.writeClipboard(lastCopied);
       if (command === "cut") {
         await commit(removeEdit(current, selection));
       }
       return;
     case "paste":
     case "duplicate": {
+      // What another program copied since comes before what Promptline copied.
+      const pasted =
+        command === "paste" ? await window.app.readClipboard() : null;
+      const foreign =
+        pasted && pasted.svg !== lastCopied
+          ? pasted.svg
+            ? { shapes: importSvg(pasted.svg).shapes }
+            : pasted.picture && pasted.svg === null && copied.length === 0
+              ? { shapes: [], picture: pasted.picture }
+              : null
+          : null;
       const made =
         command === "paste"
-          ? pasteEdit(current, copied, settings.copyOffset)
+          ? foreign
+            ? pastedEdit(current, foreign)
+            : pasteEdit(current, copied, settings.copyOffset)
           : duplicateEdit(current, selection, settings.copyOffset);
       if (made) {
         await commit(made.edit);
