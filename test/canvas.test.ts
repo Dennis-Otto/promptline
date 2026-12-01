@@ -5,8 +5,10 @@ import {
   ANCHOR,
   DARK,
   drawDocument,
+  drawGuides,
   drawPoints,
   drawSelection,
+  GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
   LIGHT,
@@ -281,6 +283,30 @@ describe("the picture of the artboard", () => {
       String(rasterize(rasterKit(true, null).kit, document)),
       /couldn't encode/,
     );
+  });
+});
+
+describe("the smart guides", () => {
+  it("draw a line of a pixel across or down, in the colour of the guides", () => {
+    const fake = fakeKit();
+    drawGuides(
+      fake.kit,
+      fake.canvas,
+      [
+        { axis: "x", at: 10, from: 0, to: 20 },
+        { axis: "y", at: 5, from: 1, to: 2 },
+      ],
+      { scale: 2, offsetX: 10, offsetY: 5 },
+      2,
+    );
+    assert.deepEqual(
+      fake.calls.filter((call) => call.startsWith("line ")),
+      [
+        `line 30 5 30 45 stroke:${GUIDE_COLOR}:2`,
+        `line 12 15 14 15 stroke:${GUIDE_COLOR}:2`,
+      ],
+    );
+    assert.equal(fake.deleted(), 1);
   });
 });
 
