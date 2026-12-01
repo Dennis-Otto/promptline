@@ -12,7 +12,7 @@ import {
   pointsOf,
   type SideConstraint,
 } from "../shared/document/constraints.ts";
-import { followPoint } from "../shared/document/follow.ts";
+import { followPoint, nearestSide } from "../shared/document/follow.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Draft, Point } from "../shared/document/path-data.ts";
 import { formatNumber, type Locale } from "../shared/i18n.ts";
@@ -110,4 +110,31 @@ export function followMarks(
         ]
       : [];
   });
+}
+
+/**
+ * The mark of the place on a side that an object would follow, while its side is being
+ * chosen: on the side of the object under the pointer nearest to it, with the side by
+ * its number and the share of its length; null over nothing, over the object itself,
+ * or over one without sides.
+ */
+export function pickMark(
+  document: Document,
+  follower: string,
+  hit: string | null,
+  point: Point,
+  locale: Locale = "en",
+): ConstraintMark | null {
+  const target = hit && hit !== follower ? document.objects[hit] : undefined;
+  const side = target ? nearestSide(target, point) : null;
+  const at =
+    target && side
+      ? followPoint(document, { id: target.id, side: side.side, at: side.at })
+      : null;
+  return side && at
+    ? {
+        at,
+        text: `S${side.side + 1} · ${formatNumber(locale, String(Math.round(side.at * 100)))} %`,
+      }
+    : null;
 }

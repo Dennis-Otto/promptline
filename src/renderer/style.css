@@ -2351,3 +2351,9 @@ body.resizing-sidebar {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* Where an object would go on the side under the pointer, while its side is chosen. */
+.constraint-mark.picking {
+  outline: 1px dashed var(--accent);
+  outline-offset: 1px;
+}

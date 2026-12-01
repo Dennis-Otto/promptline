@@ -58,7 +58,7 @@ describe("the marks of objects that follow a side", () => {
     const { createDocument, DEFAULT_STYLE } = await import(
       "../src/shared/document/model.ts"
     );
-    const { followMarks } = await import("../src/renderer/marks.ts");
+    const { followMarks, pickMark } = await import("../src/renderer/marks.ts");
     const base = { style: DEFAULT_STYLE, process: null };
     const document = applyAll(createDocument(), [
       {
@@ -93,5 +93,14 @@ describe("the marks of objects that follow a side", () => {
     assert.deepEqual(followMarks(document, ["hole", "panel", "gone"], "de"), [
       { at: [110, 35], text: "S2 · 25 %" },
     ]);
+    // While a side is chosen: the place on the side nearest to the pointer.
+    assert.deepEqual(pickMark(document, "hole", "panel", [35, 18], "de"), {
+      at: [35, 20],
+      text: "S1 · 25 %",
+    });
+    // Over nothing, over the object itself, or over one without sides: none.
+    assert.equal(pickMark(document, "hole", null, [35, 18]), null);
+    assert.equal(pickMark(document, "panel", "panel", [35, 18]), null);
+    assert.equal(pickMark(document, "panel", "hole", [0, 0]), null);
   });
 });
