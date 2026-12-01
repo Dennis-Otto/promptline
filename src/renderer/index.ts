@@ -2110,11 +2110,18 @@ document.addEventListener("mousedown", (event) => {
     closeVariables();
   }
 });
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && variablesMenu) {
-    closeVariables();
-  }
-});
+// Escape closes the list alone, before the canvas takes it to clear the selection.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && variablesMenu) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      closeVariables();
+    }
+  },
+  true,
+);
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
   const opener = target.closest<HTMLElement>("button.variables");
