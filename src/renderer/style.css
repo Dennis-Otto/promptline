@@ -1588,3 +1588,25 @@ body.thinking .working {
   width: 16px;
   height: 16px;
 }
+
+/* A repeat: three fields and a button for a grid, two and a button for a circle. */
+#panel-inspector .repeat {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  gap: 6px;
+  align-items: end;
+  margin-top: 12px;
+}
+
+#panel-inspector .repeat .title {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .repeat button {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}
