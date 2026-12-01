@@ -57,6 +57,8 @@ describe("the context menu", () => {
       "Paste",
       "Select All",
       "—",
+      "Box with Finger Joints…",
+      "—",
       "Fit the Artboard",
       "Show the Grid",
       "Snap to the Grid",

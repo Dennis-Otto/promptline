@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { boxSheetHtml, readBoxSheet } from "../src/renderer/box-sheet.ts";
 import {
   boxPanels,
   panelOutline,
@@ -196,6 +197,95 @@ describe("the box for the chat", () => {
       () =>
         call({ width: 50, depth: 50, height: 30, thickness: 3, layer: "nope" }),
       DocumentError,
+    );
+    const named = call({
+      width: 50,
+      depth: 50,
+      height: 30,
+      thickness: 3,
+      name: "Kiste",
+    });
+    assert.equal(space.history.document.groups?.[named.group]?.name, "Kiste");
+  });
+});
+
+describe("the sheet of a box", () => {
+  it("shows its fields in the language, with the defaults of a small box", () => {
+    const html = boxSheetHtml("de");
+    assert.match(
+      html,
+      /<span>Materialstärke<\/span><span class="with-unit"><input name="thickness" value="3"/,
+    );
+    assert.match(html, /name="kerf" value="0,1"/);
+    assert.match(html, /placeholder="3 × die Stärke"/);
+    assert.match(html, /name="lid"/);
+    assert.match(
+      html,
+      /<button type="submit" class="default">Erstellen<\/button>/,
+    );
+    assert.match(boxSheetHtml(), /name="kerf" value="0.1"/);
+  });
+
+  it("reads the size from the fields, with commas, and says which field is wrong", () => {
+    assert.deepEqual(
+      readBoxSheet(
+        {
+          width: "100",
+          depth: "80,5",
+          height: "50",
+          thickness: "3",
+          finger: "",
+          kerf: "0,1",
+          lid: true,
+          outer: false,
+        },
+        "de",
+      ),
+      {
+        width: 100,
+        depth: 80.5,
+        height: 50,
+        thickness: 3,
+        finger: undefined,
+        kerf: 0.1,
+        lid: true,
+        outer: false,
+      },
+    );
+    assert.equal(
+      readBoxSheet(
+        { width: "100", depth: "80", height: "50", thickness: "0" },
+        "de",
+      ),
+      "Materialstärke nimmt eine Zahl in mm, mehr als 0.",
+    );
+    assert.match(String(readBoxSheet({ width: "x" })), /Width takes a number/);
+    assert.match(String(readBoxSheet({ width: "" })), /Width takes a number/);
+    assert.equal(
+      (
+        readBoxSheet({
+          width: "1",
+          depth: "1",
+          height: "1",
+          thickness: "1",
+        }) as {
+          finger?: number;
+        }
+      ).finger,
+      undefined,
+    );
+    assert.equal(
+      (
+        readBoxSheet({
+          width: "1",
+          depth: "1",
+          height: "1",
+          thickness: "1",
+          kerf: "0",
+          finger: "4",
+        }) as { kerf: number }
+      ).kerf,
+      0,
     );
   });
 });

@@ -969,6 +969,42 @@ async function steps(page, app) {
     labels.includes("Select All") && labels.includes("Show the Grid"),
     `The context menu of the canvas shows ${labels.join(", ")}.`,
   );
+  // Its Box with Finger Joints opens the sheet, whose Make adds the five panels of
+  // an open box as one step, which undo takes back.
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Box with Finger Joints…")
+      .click(),
+  );
+  await page.waitForSelector("#box-sheet[open]");
+  await page.fill('#box-form input[name="width"]', "60");
+  await page.click('#box-form button[type="submit"]');
+  await page.waitForSelector("#box-sheet[open]", { state: "detached" });
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 5,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.mouse.click(box.x + box.width / 2, box.y + 86, {
+    button: "right",
+  });
+  labels = [];
+  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
+    await page.waitForTimeout(100);
+    labels = await app.evaluate(() => {
+      const menu = globalThis.recordedMenus.at(-1) ?? [];
+      return menu.length > 0 && globalThis.recordedMenus.length > 1
+        ? menu.map((item) => item.label ?? "—")
+        : [];
+    });
+  }
   await app.evaluate(() =>
     globalThis.recordedMenus
       .at(-1)

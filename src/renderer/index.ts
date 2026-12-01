@@ -30,9 +30,11 @@ import {
   ZoomOut,
 } from "lucide";
 import opentype from "opentype.js";
+import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
+import { topOpenLayer } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { type OutlineFont, textOutline } from "../shared/document/text.ts";
@@ -45,6 +47,7 @@ import {
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
 import { alertHtml } from "./alert.ts";
+import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
   drawPoints,
@@ -1317,6 +1320,9 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "finger-box":
+      openBoxSheet();
+      return;
     case "group":
       await commit(
         groupEdit(
@@ -2670,3 +2676,52 @@ function changeParameter(what: string, from: HTMLElement) {
     commitParameter(value, edit);
   }
 }
+
+// The sheet of a box with finger joints: its panels come where the context menu
+// opened, as a group to cut, in one step.
+const boxSheet = document.querySelector("#box-sheet") as HTMLDialogElement;
+const boxForm = document.querySelector("#box-form") as HTMLFormElement;
+/** Where the panels start, on the artboard: where the pointer was, or its corner. */
+let boxAt: [number, number] = [10, 10];
+function openBoxSheet() {
+  boxAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
+  boxForm.innerHTML = boxSheetHtml(locale);
+  boxSheet.showModal();
+  boxForm.querySelector<HTMLInputElement>('input[name="width"]')?.focus();
+}
+boxForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-box="cancel"]')) {
+    boxSheet.close();
+  }
+});
+boxForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const values: Record<string, string | boolean> = {};
+  for (const input of boxForm.querySelectorAll<HTMLInputElement>("input")) {
+    values[input.name] =
+      input.type === "checkbox" ? input.checked : input.value;
+  }
+  const refusal = boxForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
+  const size = readBoxSheet(values, locale);
+  const layer = topOpenLayer(current);
+  let made: ReturnType<typeof boxEdit> | string;
+  try {
+    made =
+      typeof size === "string" || !layer
+        ? String(size)
+        : boxEdit(current, size, { x: boxAt[0], y: boxAt[1], layer: layer.id });
+  } catch (error) {
+    made = (error as Error).message;
+  }
+  if (typeof made === "string") {
+    refusal.textContent = made;
+    refusal.hidden = false;
+    return;
+  }
+  boxSheet.close();
+  selection = made.panels;
+  void commit(made);
+});
