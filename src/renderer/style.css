@@ -2022,6 +2022,10 @@ body.resizing-sidebar {
   text-align: end;
 }
 
+#panel-inspector .lengths .actions {
+  margin-top: 8px;
+}
+
 /* The size or the offset beside the pointer while a drag changes the drawing. */
 #size-tag {
   position: fixed;

@@ -136,6 +136,19 @@
       </header>
       <form id="qr-form" method="dialog"></form>
     </dialog>
+    <dialog id="series-sheet" class="glass" aria-labelledby="series-title">
+      <header>
+        <h2 id="series-title" data-i18n="series.title">Series</h2>
+      </header>
+      <form id="series-form" method="dialog">
+        <p class="hint" id="series-fields"></p>
+        <textarea name="rows" rows="8" spellcheck="false" aria-label="Lines" data-i18n-label="series.rows"></textarea>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="series.cancel">Cancel</button>
+          <button type="submit" value="make" class="primary" data-i18n="series.make">Make the Series</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="box-sheet" class="glass" aria-labelledby="box-title">
       <header>
         <h2 id="box-title" data-i18n="box.title">Box with finger joints</h2>

@@ -85,6 +85,7 @@ import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
+import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import {
   laserProblem,
@@ -111,6 +112,11 @@ import { parameterEdit } from "../shared/document/parametric.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
+import {
+  placeholders,
+  seriesEdit,
+  seriesRows,
+} from "../shared/document/series.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
@@ -3735,6 +3741,13 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
+    } else if (what === "cut-order") {
+      const edit = cutOrderEdit(current);
+      if (edit) {
+        void commit(edit);
+      }
+    } else if (what === "series") {
+      openSeriesSheet(placeholders(current, stillThere(current, selection)));
     } else if (what === "nest") {
       // Parts turned a quarter where that leaves less over, as the box beside it says.
       const turn =
@@ -4465,6 +4478,48 @@ layerList.addEventListener("change", (event) => {
       layerPatchEdit(current, id, {
         process: select.value as Document["layers"][number]["process"],
       }),
+    );
+  }
+});
+// A series of the selection: a sheet takes the lines, and each makes a copy whose
+// texts are filled, nested on the artboard.
+const seriesSheet = document.querySelector(
+  "#series-sheet",
+) as HTMLDialogElement;
+const seriesForm = document.querySelector("#series-form") as HTMLFormElement;
+function openSeriesSheet(fields: readonly string[]) {
+  (seriesForm.querySelector("#series-fields") as HTMLElement).textContent =
+    text("series.fields", {
+      fields: fields.map((each) => `{${each}}`).join(", "),
+    });
+  seriesSheet.showModal();
+}
+seriesForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => seriesSheet.close());
+seriesForm.addEventListener("submit", () => {
+  if (!current) {
+    return;
+  }
+  const ids = stillThere(current, selection);
+  const rows = seriesRows(
+    (seriesForm.elements.namedItem("rows") as HTMLTextAreaElement).value,
+    placeholders(current, ids),
+  );
+  if (rows.length === 0) {
+    return;
+  }
+  const made = seriesEdit(current, ids, rows, (object, words) =>
+    outline(words, object.fontSize, straightLayout(object), object.fontFamily),
+  );
+  void commit(made);
+  // What didn't fit on the artboard is said in the chat.
+  if (made.left > 0) {
+    show(
+      chatEventHtml(
+        { type: "error", message: text("series.left", { count: made.left }) },
+        text,
+      ) as string,
     );
   }
 });

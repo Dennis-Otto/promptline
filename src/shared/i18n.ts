@@ -178,6 +178,10 @@ const EN = {
   "layers.duplicate": "Duplicate Layer",
   "layers.mergeDown": "Merge Down",
   "inspector.lengths": "Length of the paths",
+  "inspector.time": "Time of the job",
+  "inspector.cutOrder": "Order the Cuts",
+  "inspector.cutOrderHint":
+    "Cuts the holes of a part before the part, and goes from each to the nearest next",
   "process.cut": "Cut",
   "process.score": "Score",
   "process.engrave-vector": "Engrave",
@@ -265,6 +269,16 @@ const EN = {
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.qrCode": "QR Code…",
   "menu.testGrid": "Material Test Grid",
+  "series.title": "Series",
+  "series.make": "Make the Series",
+  "series.cancel": "Cancel",
+  "series.rows": "Lines",
+  "series.hint":
+    "A copy of the selection for each line, its texts filled where they say {fields}, nested on the artboard",
+  "series.fields":
+    "One line each, or a table whose first line names the columns {fields}. Each line makes a copy, nested on the artboard.",
+  "series.left":
+    "{count} didn't fit on the artboard; make it larger, or make fewer at once.",
   "menu.importPicture": "Import a Picture…",
   "qr.title": "QR code",
   "qr.text": "Text or address",
@@ -792,6 +806,10 @@ const DE: Record<MessageKey, string> = {
   "layers.duplicate": "Ebene duplizieren",
   "layers.mergeDown": "Mit der Ebene darunter zusammenführen",
   "inspector.lengths": "Länge der Wege",
+  "inspector.time": "Laufzeit",
+  "inspector.cutOrder": "Schnittreihenfolge optimieren",
+  "inspector.cutOrderHint":
+    "Schneidet die Löcher eines Teils vor dem Teil und fährt von jedem zum nächstgelegenen",
   "process.cut": "Schneiden",
   "process.score": "Ritzen",
   "process.engrave-vector": "Gravieren",
@@ -878,6 +896,16 @@ const DE: Record<MessageKey, string> = {
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.qrCode": "QR-Code …",
   "menu.testGrid": "Materialtest",
+  "series.title": "Serie",
+  "series.make": "Serie erstellen",
+  "series.cancel": "Abbrechen",
+  "series.rows": "Zeilen",
+  "series.hint":
+    "Eine Kopie der Auswahl für jede Zeile, ihre Texte gefüllt, wo sie {fields} sagen, auf der Arbeitsfläche verschachtelt",
+  "series.fields":
+    "Eine Zeile je Kopie, oder eine Tabelle, deren erste Zeile die Spalten {fields} nennt. Jede Zeile wird eine Kopie, verschachtelt auf der Arbeitsfläche.",
+  "series.left":
+    "{count} passten nicht auf die Arbeitsfläche: Vergrößere sie oder mach weniger auf einmal.",
   "menu.importPicture": "Bild importieren …",
   "qr.title": "QR-Code",
   "qr.text": "Text oder Adresse",

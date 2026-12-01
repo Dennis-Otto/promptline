@@ -39,6 +39,7 @@ import {
   pictureSize,
   withinPicture,
 } from "../../shared/document/image.ts";
+import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
@@ -83,6 +84,11 @@ import {
 } from "../../shared/document/qr.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
+import {
+  placeholders,
+  seriesEdit,
+  seriesRows,
+} from "../../shared/document/series.ts";
 import { makeSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
@@ -140,6 +146,20 @@ const solverOf = () => {
 };
 
 /** The document that the tools work on, and who calls them. */
+
+/** How long the laser runs a document, in whole seconds, as the tools say it. */
+function timeOf(document: Document) {
+  const time = jobTime(document);
+  return {
+    seconds: Math.round(time.seconds),
+    processes: time.processes.map(({ process, seconds }) => ({
+      process,
+      seconds: Math.round(seconds),
+    })),
+    travelMm: Math.round(time.travel),
+  };
+}
+
 export interface Workspace {
   readonly history: History;
   /** The name of the client of the agent, which the history keeps with each step. */
@@ -442,7 +462,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, which with its speed tells how long a job takes.",
+      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {},
     readOnly: true,
     run: (workspace) => ({
@@ -453,7 +473,26 @@ export const TOOLS: readonly Tool[] = [
           mm: Math.round(length * 10) / 10,
         }),
       ),
+      time: timeOf(workspace.history.document),
     }),
+  }),
+  tool({
+    name: "order_cuts",
+    title: "Order the cuts",
+    description:
+      "Puts the objects of each layer that cuts in the order the laser cuts best: the holes and inner parts of a part before the part, which would fall and move once cut free, and from each to the nearest next, which keeps the moves short. Returns whether the order changed, and the time of the job after it.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      const edit = cutOrderEdit(workspace.history.document);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return {
+        changed: edit !== null,
+        time: timeOf(workspace.history.document),
+      };
+    },
   }),
   tool({
     name: "set_guides",
@@ -895,6 +934,63 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
       };
+    },
+  }),
+  tool({
+    name: "make_series",
+    title: "Make a series of a design",
+    description:
+      "Makes a series of a design, such as a name plate for each name of a list or each order of a table: the design (the objects named, else all of them) takes the first line, a copy takes each other, and the texts of each say the values of its line where they say {Name} or the name of another column. Lines are one value each, or a table whose first line names the columns, split by tabs, semicolons or commas; file takes them from a file of the chat, such as a CSV of orders. All copies are nested on the artboard, each a group of its own. Returns how many there are, and how many didn't fit.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the design"),
+      lines: z.string().optional().describe("The names, or a table of orders"),
+      file: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a file of the chat with the lines, such as a CSV",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, lines, file }) => {
+      const document = workspace.history.document;
+      const design = (ids ?? Object.keys(document.objects)).map((each) =>
+        objectId(document, each),
+      );
+      if (file !== undefined && !workspace.attachment) {
+        throw new DocumentError("Only the chat of Promptline sends files.");
+      }
+      const input =
+        file === undefined
+          ? (lines ?? "")
+          : new TextDecoder().decode(
+              (workspace.attachment as (file: string) => Uint8Array)(file),
+            );
+      const rows = seriesRows(input, placeholders(document, design));
+      // The fonts of the texts, for their outlines with the new words.
+      const fonts = new Map<string, Awaited<ReturnType<typeof fontFor>>>();
+      for (const id of design) {
+        const object = document.objects[id];
+        if (object?.kind === "text" && !fonts.has(object.fontFamily)) {
+          fonts.set(
+            object.fontFamily,
+            await fontFor(workspace, document, object.fontFamily),
+          );
+        }
+      }
+      const made = seriesEdit(document, design, rows, (object, words) =>
+        outlineOf(
+          fonts.get(object.fontFamily) as Awaited<ReturnType<typeof fontFor>>,
+          words,
+          object.fontSize,
+          straightLayout(object),
+        ),
+      );
+      step(workspace, made.label, made.operations);
+      return { copies: rows.length, left: made.left };
     },
   }),
   tool({

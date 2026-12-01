@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { attachedFiles } from "../src/main/attached.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import { stepLabel } from "../src/renderer/step-labels.ts";
+import { History } from "../src/shared/document/history.ts";
+import type {
+  Document,
+  DrawObject,
+  Text as TextObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import {
+  filled,
+  MAX_SERIES,
+  placeholders,
+  seriesEdit,
+  seriesRows,
+} from "../src/shared/document/series.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** The welcome drawing on a large artboard, its title saying {Name} and {Ort}, the star on the frame. */
+function plate(): Document {
+  return applyAll(welcomeDocument(), [
+    { type: "set-artboard", artboard: { width: 1000, height: 1000 } },
+    { type: "update-object", id: "title", patch: { text: "{Name} aus {Ort}" } },
+    {
+      type: "update-object",
+      id: "star",
+      patch: { follows: { id: "frame", side: 0, at: 0.5 } },
+    },
+  ]).document;
+}
+
+const outline = (object: TextObject, words: string) =>
+  `M0 0 L${words.length} ${object.fontSize}`;
+
+describe("a series of a design", () => {
+  it("finds the placeholders of its texts", () => {
+    assert.deepEqual(placeholders(plate(), ["title", "frame"]), [
+      "Name",
+      "Ort",
+    ]);
+    assert.deepEqual(placeholders(plate(), ["frame"]), []);
+    assert.equal(
+      filled("{Name} aus {Ort} {Fehlt}", { Name: "Anna", Ort: "Köln" }),
+      "Anna aus Köln {Fehlt}",
+    );
+  });
+
+  it("reads a list of names, or a table whose first line names the columns", () => {
+    assert.deepEqual(seriesRows(" Anna \n\nBen\r\n", ["Name"]), [
+      { Name: "Anna" },
+      { Name: "Ben" },
+    ]);
+    assert.deepEqual(seriesRows("Name;Ort\nAnna;Köln\nBen", ["Name", "Ort"]), [
+      { Name: "Anna", Ort: "Köln" },
+      { Name: "Ben", Ort: "" },
+    ]);
+    assert.deepEqual(seriesRows("Name\tOrt\nAnna\tKöln", ["Ort"]), [
+      { Name: "Anna", Ort: "Köln" },
+    ]);
+    assert.deepEqual(seriesRows("Order,Item\n1,Plate", ["Name"]), [
+      { Name: "Order,Item" },
+      { Name: "1,Plate" },
+    ]);
+    assert.deepEqual(seriesRows("Anna", []), [{ Name: "Anna" }]);
+    assert.deepEqual(seriesRows("", ["Name"]), []);
+  });
+
+  it("fills the design and a copy for each other line, each a group, nested", () => {
+    const document = plate();
+    const design = ["frame", "star", "title"];
+    const made = seriesEdit(
+      document,
+      design,
+      [
+        { Name: "Anna", Ort: "Köln" },
+        { Name: "Ben", Ort: "Bonn" },
+      ],
+      outline,
+    );
+    assert.equal(made.label, "Make a series of 2");
+    assert.equal(stepLabel(made.label, "de"), "Serie von 2 erstellen");
+    const series = applyAll(document, made.operations).document;
+    const texts = Object.values(series.objects).filter(
+      (each): each is TextObject => each.kind === "text",
+    );
+    assert.deepEqual(texts.map((each) => each.text).sort(), [
+      "Anna aus Köln",
+      "Ben aus Bonn",
+    ]);
+    assert.ok(texts.every((each) => each.d?.startsWith("M0 0 L")));
+    assert.deepEqual(
+      Object.values(series.groups ?? {}).map((group) => group.name),
+      ["1: Anna Köln", "2: Ben Bonn"],
+    );
+    // The copy of the star follows the copy of the frame.
+    const copied = Object.values(series.objects).find(
+      (each) => each.name === "Star 2",
+    );
+    assert.equal(
+      copied?.follows?.id,
+      Object.values(series.objects).find((each) => each.name === "Frame 2")?.id,
+    );
+    assert.equal(made.left, 0);
+  });
+
+  it("keeps the ids of copies of one kind apart, and names a line without values by its number", () => {
+    const document = applyAll(plate(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 1,
+        object: {
+          ...(plate().objects.frame as DrawObject),
+          id: "rim",
+          name: "Rim",
+          centres: { id: "frame" },
+        } as DrawObject,
+      },
+    ]).document;
+    const made = seriesEdit(
+      document,
+      ["frame", "rim"],
+      [{ Name: "" }, { Name: "B" }],
+      outline,
+    );
+    const series = applyAll(document, made.operations).document;
+    const rects = Object.values(series.objects).filter(
+      (each) => each.kind === "rect",
+    );
+    assert.equal(new Set(rects.map((each) => each.id)).size, 4);
+    assert.deepEqual(
+      Object.values(series.groups ?? {}).map((group) => group.name),
+      ["1: 1", "2: B"],
+    );
+    const rim = rects.find((each) => each.name === "Rim 2");
+    assert.equal(
+      rim?.centres?.id,
+      rects.find((each) => each.name === "Frame 2")?.id,
+    );
+    // A text without a placeholder stays as it is; a reference outside the design too.
+    const fixed = applyAll(document, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          ...(document.objects.title as DrawObject),
+          id: "fixed",
+          name: "Fixed",
+          text: "Fest",
+        } as DrawObject,
+      },
+    ]).document;
+    const kept = applyAll(
+      fixed,
+      seriesEdit(
+        fixed,
+        ["fixed", "star"],
+        [{ Name: "A" }, { Name: "B" }],
+        outline,
+      ).operations,
+    ).document;
+    const copies = Object.values(kept.objects);
+    assert.ok(
+      copies
+        .filter((each) => each.name.startsWith("Fixed"))
+        .every((each) => each.kind === "text" && each.text === "Fest"),
+    );
+    assert.equal(
+      copies.find((each) => each.name === "Star 2")?.follows?.id,
+      "frame",
+    );
+    // A design without a size nests nothing.
+    const bare = applyAll(document, [
+      { type: "update-object", id: "title", patch: { d: undefined } },
+    ]).document;
+    const words = seriesEdit(
+      bare,
+      ["title"],
+      [{ Name: "A" }, { Name: "B" }],
+      () => null,
+    );
+    assert.equal(words.left, 0);
+  });
+
+  it("says what didn't fit, and needs a design and lines", () => {
+    const document = plate();
+    const many = Array.from({ length: 30 }, (_, at) => ({ Name: `N${at}` }));
+    const made = seriesEdit(document, ["frame", "title"], many, () => null);
+    assert.ok(made.left > 0);
+    assert.throws(
+      () => seriesEdit(document, [], [{ Name: "A" }], outline),
+      /needs a design/,
+    );
+    assert.throws(
+      () => seriesEdit(document, ["title"], [], outline),
+      /needs a design/,
+    );
+    assert.throws(
+      () =>
+        seriesEdit(
+          document,
+          ["title"],
+          Array.from({ length: MAX_SERIES + 1 }, () => ({ Name: "A" })),
+          outline,
+        ),
+      /at most 500/,
+    );
+  });
+
+  it("is offered by the inspector, and made by the agent from lines or a file", async () => {
+    const document = plate();
+    const bounds = () => null;
+    const html = inspectorHtml(
+      inspect(document, ["title"], bounds, "de"),
+      "de",
+    );
+    assert.match(html, /data-act="series"[^>]*>Serie erstellen</);
+    assert.equal(
+      inspectorHtml(inspect(document, ["frame"], bounds)).includes(
+        'data-act="series"',
+      ),
+      false,
+    );
+    const attached = attachedFiles(() =>
+      new TextEncoder().encode("Name\nAnna\nBen\nCarla"),
+    );
+    attached.add("/chat/orders.csv");
+    const space: Workspace = {
+      history: new History(document),
+      client: "Claude Code",
+      changed: () => {},
+      attachment: attached.read,
+    };
+    const tool = TOOLS.find((each) => each.name === "make_series");
+    assert.ok(tool);
+    assert.deepEqual(
+      await tool.run(space, {
+        ids: ["Title", "frame"],
+        file: "/chat/orders.csv",
+      } as never),
+      { copies: 3, left: 0 },
+    );
+    assert.deepEqual(
+      await tool.run(space, { ids: ["title"], lines: "Dora" } as never),
+      { copies: 1, left: 0 },
+    );
+    await assert.rejects(
+      async () => tool.run(space, { ids: ["title"] } as never),
+      /needs a design and at least one line/,
+    );
+    await assert.rejects(
+      async () =>
+        tool.run(
+          { ...space, attachment: undefined } as Workspace,
+          { file: "/chat/orders.csv" } as never,
+        ),
+      /Only the chat of Promptline sends files/,
+    );
+  });
+});

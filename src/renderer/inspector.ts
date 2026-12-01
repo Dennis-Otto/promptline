@@ -47,6 +47,7 @@ import {
   generatorProblem,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { processLengths } from "../shared/document/length.ts";
 import type {
   Document,
@@ -67,6 +68,7 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
+import { placeholders } from "../shared/document/series.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
@@ -226,6 +228,8 @@ export interface Inspection {
   readonly align?: readonly Alignment[];
   /** What the buttons that align line up on, as their title says. */
   readonly alignTitle?: string;
+  /** The placeholders of the texts of the selection, such as Name, which a series fills. */
+  readonly series?: readonly string[];
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
   /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
@@ -233,6 +237,8 @@ export interface Inspection {
     readonly label: string;
     readonly value: string;
   }[];
+  /** Whether the layers that cut may be put in a better order: inside out, short moves. */
+  readonly cutOrder?: boolean;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -468,8 +474,22 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
+  // Of the whole document, how long the laser runs it, and whether its cuts may go in a better order.
+  const whole = ids.length === 0;
+  const seconds = whole ? jobTime(document).seconds : 0;
+  const rows =
+    seconds > 0
+      ? [
+          ...lengths,
+          { label: text("inspector.time"), value: `≈ ${spokenTime(seconds)}` },
+        ]
+      : lengths;
+  const ordered =
+    whole && cutOrderEdit(document)
+      ? { ...inspection, cutOrder: true }
+      : inspection;
   const listedLengths =
-    lengths.length > 0 ? { ...inspection, lengths } : inspection;
+    rows.length > 0 ? { ...ordered, lengths: rows } : ordered;
   // The objects that only help to draw, which no export takes.
   const counted =
     ids.length > 0
@@ -547,6 +567,9 @@ export function inspect(
           ),
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
+          ...(placeholders(document, ids).length > 0
+            ? { series: placeholders(document, ids) }
+            : {}),
         };
   // The constraints of one path, each to remove from the list.
   const only = ids.length === 1 ? document.objects[ids[0] as Id] : undefined;
@@ -1004,6 +1027,10 @@ export function inspectorHtml(
       ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
       : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
+  // A series of the design, where its texts have placeholders such as {Name}.
+  const series = inspection.series
+    ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
+    : "";
   const align = inspection.align
     ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
@@ -1068,7 +1095,11 @@ export function inspectorHtml(
           (each) =>
             `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,
         )
-        .join("")}</dl></div>`
+        .join("")}</dl>${
+        inspection.cutOrder
+          ? `<div class="actions"><button type="button" data-act="cut-order" title="${escapeHtml(text("inspector.cutOrderHint"))}">${escapeHtml(text("inspector.cutOrder"))}</button></div>`
+          : ""
+      }</div>`
     : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
@@ -1082,7 +1113,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}` +
+    `${series}${align}${spacing}${actions}` +
     // What is used less folds away, each group as it was left.
     groupHtml(
       "bend",

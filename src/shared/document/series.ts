@@ -1,0 +1,226 @@
+/**
+ * A series of one design: a copy for each line of a list of names, or each row of a
+ * table of orders, whose texts take the values of the line where they say {Name} or
+ * the name of another column. The design itself takes the first line; the copies
+ * are nested on the artboard with it, each a group of its own.
+ */
+import { boxOf } from "./check.ts";
+import {
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Id,
+  newId,
+  type Text as TextObject,
+} from "./model.ts";
+import { nestEdit } from "./nest.ts";
+import type { Operation } from "./operations.ts";
+
+/** The most copies that a series makes at once. */
+export const MAX_SERIES = 500;
+
+const PLACEHOLDER = /\{([^{}\n]+)\}/g;
+
+/** The names of the placeholders of the texts of the design, in the order they come. */
+export function placeholders(document: Document, ids: readonly Id[]): string[] {
+  const found = ids.flatMap((id) => {
+    const object = document.objects[id];
+    return object?.kind === "text"
+      ? [...object.text.matchAll(PLACEHOLDER)].map(
+          (match) => match[1] as string,
+        )
+      : [];
+  });
+  return [...new Set(found)];
+}
+
+/**
+ * The lines of a list or a table: a table where its first line names a placeholder
+ * as a column, split by tabs, semicolons or commas; else each line is the value of
+ * the first placeholder.
+ */
+export function seriesRows(
+  input: string,
+  fields: readonly string[],
+): Record<string, string>[] {
+  const lines = input
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const first = lines[0] ?? "";
+  const separator = first.includes("\t")
+    ? "\t"
+    : first.includes(";")
+      ? ";"
+      : ",";
+  const header = first.split(separator).map((cell) => cell.trim());
+  if (lines.length > 1 && header.some((cell) => fields.includes(cell))) {
+    return lines.slice(1).map((line) => {
+      const cells = line.split(separator).map((cell) => cell.trim());
+      return Object.fromEntries(
+        header.map((name, at) => [name, cells[at] ?? ""]),
+      );
+    });
+  }
+  const field = fields[0] ?? "Name";
+  return lines.map((line) => ({ [field]: line }));
+}
+
+/** A text with the values of a line in place of its placeholders; one it doesn't name stays. */
+export function filled(
+  text: string,
+  row: Readonly<Record<string, string>>,
+): string {
+  return text.replace(PLACEHOLDER, (whole, name: string) => row[name] ?? whole);
+}
+
+/**
+ * The step that makes the series: the design takes the first line, a copy takes each
+ * other, its texts filled and their outlines drawn anew, and all are nested on the
+ * artboard; how many didn't fit.
+ */
+export function seriesEdit(
+  document: Document,
+  ids: readonly Id[],
+  rows: readonly Readonly<Record<string, string>>[],
+  outline: (text: TextObject, words: string) => string | null,
+  gap = 3,
+): { label: string; operations: Operation[]; left: number } {
+  if (ids.length === 0 || rows.length === 0) {
+    throw new DocumentError("A series needs a design and at least one line.");
+  }
+  if (rows.length > MAX_SERIES) {
+    throw new DocumentError(`A series makes at most ${MAX_SERIES} copies.`);
+  }
+  const operations: Operation[] = [];
+  let working = document;
+  const apply = (operation: Operation) => {
+    operations.push(operation);
+    if (operation.type === "add-object") {
+      working = {
+        ...working,
+        objects: {
+          ...working.objects,
+          [operation.object.id]: operation.object,
+        },
+        layers: working.layers.map((layer) =>
+          layer.id === operation.layer
+            ? { ...layer, objects: [...layer.objects, operation.object.id] }
+            : layer,
+        ),
+      };
+    } else if (operation.type === "add-group") {
+      working = {
+        ...working,
+        groups: { ...working.groups, [operation.group.id]: operation.group },
+      };
+    } else if (operation.type === "update-object") {
+      working = {
+        ...working,
+        objects: {
+          ...working.objects,
+          [operation.id]: {
+            ...(working.objects[operation.id] as DrawObject),
+            ...operation.patch,
+          } as DrawObject,
+        },
+      };
+    }
+  };
+  // A text of the design with the values of a line, and its outline anew.
+  const withText = (
+    object: DrawObject,
+    row: Readonly<Record<string, string>>,
+  ) => {
+    if (object.kind !== "text") {
+      return {};
+    }
+    const words = filled(object.text, row);
+    return words === object.text
+      ? {}
+      : { text: words, d: outline(object, words) ?? object.d };
+  };
+  // Ids that are taken before their objects are added.
+  const reserved = new Set<Id>();
+  const fresh = (prefix: string): Id => {
+    let taken = working;
+    let id = newId(taken, prefix);
+    while (reserved.has(id)) {
+      taken = {
+        ...taken,
+        objects: { ...taken.objects, [id]: {} as DrawObject },
+      };
+      id = newId(taken, prefix);
+    }
+    reserved.add(id);
+    return id;
+  };
+  const all: Id[] = [];
+  rows.forEach((row, at) => {
+    const label = Object.values(row).join(" ").trim() || String(at + 1);
+    const group = newId(working, "group");
+    apply({
+      type: "add-group",
+      group: { id: group, name: `${at + 1}: ${label}` },
+    });
+    // The copies of the design, their references to each other kept among them.
+    const copies = new Map<Id, Id>();
+    for (const id of ids) {
+      copies.set(
+        id,
+        at === 0 ? id : fresh((document.objects[id] as DrawObject).kind),
+      );
+    }
+    for (const id of ids) {
+      const object = document.objects[id] as DrawObject;
+      const own = copies.get(id) as Id;
+      const relink = (other: Id) => copies.get(other) ?? other;
+      // Each reference to another object of the design goes to its copy.
+      const references = Object.fromEntries(
+        (["follows", "centres", "along", "arcFrom"] as const).flatMap((key) => {
+          const reference = (object as unknown as Record<string, { id: Id }>)[
+            key
+          ];
+          return reference
+            ? [[key, { ...reference, id: relink(reference.id) }]]
+            : [];
+        }),
+      );
+      if (at === 0) {
+        apply({
+          type: "update-object",
+          id,
+          patch: { ...withText(object, row), group },
+        });
+      } else {
+        const layer = working.layers.find((each) =>
+          each.objects.includes(id),
+        ) as { id: Id; objects: readonly Id[] };
+        apply({
+          type: "add-object",
+          layer: layer.id,
+          index: layer.objects.length,
+          object: {
+            ...object,
+            ...references,
+            ...withText(object, row),
+            id: own,
+            name: `${object.name} ${at + 1}`,
+            group,
+          } as DrawObject,
+        });
+      }
+      all.push(own);
+    }
+  });
+  // All of them side by side on the artboard, as tightly as they fit.
+  const nested = nestEdit(working, all, (object) => boxOf(object), gap);
+  for (const operation of nested?.operations ?? []) {
+    operations.push(operation);
+  }
+  return {
+    label: `Make a series of ${rows.length}`,
+    operations,
+    left: nested?.left ?? 0,
+  };
+}
