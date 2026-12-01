@@ -372,8 +372,46 @@ function showMeasured() {
     : "";
   canvas.dataset.measured = output.textContent;
 }
-/** The smart guides of the move under way. */
+/** The smart guides of the move or the drawing under way. */
 let guides: Guide[] = [];
+/** The boxes of the objects on the layers that show, but those left out. */
+function shownBoxes(
+  shown: Document,
+  without: ReadonlySet<string> = new Set(),
+): Box[] {
+  return shown.layers
+    .filter((layer) => layer.visible)
+    .flatMap((layer) =>
+      layer.objects.flatMap((id) => {
+        const box = without.has(id)
+          ? null
+          : boundsOf(shown.objects[id] as DrawObject, measure);
+        return box ? [box] : [];
+      }),
+    );
+}
+/**
+ * A point of a new shape where it lines up with the edges and the middles of the
+ * others and of the artboard, within six pixels, while snapping is on; the guides
+ * show with what.
+ */
+function guided(
+  point: [number, number],
+  others: readonly Box[],
+): [number, number] {
+  guides = [];
+  if (!(snapping && view && current)) {
+    return point;
+  }
+  const lined = smartSnap(
+    { x: point[0], y: point[1], width: 0, height: 0 },
+    others,
+    current.artboard,
+    (6 * window.devicePixelRatio) / view.scale,
+  );
+  guides = lined.guides;
+  return [point[0] + lined.dx, point[1] + lined.dy];
+}
 /** The pointer on the artboard in mm, which the rulers and the status bar show. */
 let pointer: [number, number] | null = null;
 const accent = accentOf(appearance);
@@ -914,7 +952,13 @@ type Gesture =
       edit: Edit | null;
     }
   | { kind: "rotate"; box: Box; from: [number, number]; edit: Edit | null }
-  | { kind: "shape"; from: [number, number]; edit: Edit | null }
+  | {
+      kind: "shape";
+      from: [number, number];
+      edit: Edit | null;
+      /** The boxes of the objects that show, which its corners line up with. */
+      others: Box[];
+    }
   | {
       kind: "move";
       from: [number, number];
@@ -975,7 +1019,14 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (shapeOfTool(tool)) {
-    gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
+    // A new shape starts and ends where it lines up with the others, as a move does.
+    const others = shownBoxes(current);
+    gesture = {
+      kind: "shape",
+      from: guided(snappedIn(event, view), others),
+      edit: null,
+      others,
+    };
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
     const point = pointIn(event, view);
@@ -1025,16 +1076,7 @@ canvas.addEventListener("pointerdown", (event) => {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
-    const moving = new Set(stillThere(current, selection));
-    const shownLayers = current.layers.filter((layer) => layer.visible);
-    const others = shownLayers.flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const box = moving.has(id)
-          ? null
-          : boundsOf(current?.objects[id] as DrawObject, measure);
-        return box ? [box] : [];
-      }),
-    );
+    const others = shownBoxes(current, new Set(stillThere(current, selection)));
     gesture = {
       kind: "move",
       from: point,
@@ -1217,7 +1259,7 @@ canvas.addEventListener("pointermove", (event) => {
     kind &&
     dragBox({
       from: gesture.from,
-      to: snappedIn(event, view),
+      to: guided(snappedIn(event, view), gesture.others),
       square: event.shiftKey,
       centred: event.altKey,
     });
