@@ -18,6 +18,7 @@ import {
   PenTool,
   Plus,
   Redo2,
+  Ruler,
   Scan,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -63,6 +64,7 @@ import {
   drawDocument,
   drawGuides,
   drawMarquee,
+  drawMeasure,
   drawPoints,
   drawSelection,
   type PointsOverlay,
@@ -172,6 +174,7 @@ import {
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
+import { measurementText } from "./tools/measure.ts";
 import {
   addAnchor,
   closesAt,
@@ -249,6 +252,7 @@ createIcons({
     PanelRight,
     PenTool,
     Redo2,
+    Ruler,
     Scan,
     SlidersHorizontal,
     Sparkles,
@@ -337,6 +341,25 @@ text = textOf(locale);
 let gridSetting: GridSetting = "auto";
 let gridShown = true;
 let snapping = true;
+/** The line that the tool Measure measures, from where it went down to where it is. */
+let measuring: {
+  from: readonly [number, number];
+  to: readonly [number, number];
+} | null = null;
+/** Shows the distance and the angle of the measure in the status bar, while the tool is chosen. */
+function showMeasured() {
+  const output = document.querySelector("#measured") as HTMLOutputElement;
+  const shown = measuring && canvas.dataset.activeTool === "measure";
+  output.hidden = !shown;
+  output.textContent = shown
+    ? measurementText(
+        measuring?.from ?? [0, 0],
+        measuring?.to ?? [0, 0],
+        locale,
+      )
+    : "";
+  canvas.dataset.measured = output.textContent;
+}
 /** The smart guides of the move under way. */
 let guides: Guide[] = [];
 /** The pointer on the artboard in mm, which the rulers and the status bar show. */
@@ -505,6 +528,17 @@ function draw(shown: Document) {
       kit,
       surface.getCanvas(),
       marqueeRect(gesture.from, gesture.to),
+      view,
+      accent,
+      ratio,
+    );
+  }
+  if (measuring && canvas.dataset.activeTool === "measure") {
+    drawMeasure(
+      kit,
+      surface.getCanvas(),
+      measuring.from,
+      measuring.to,
       view,
       accent,
       ratio,
@@ -849,6 +883,7 @@ type Gesture =
       others: Box[];
     }
   | { kind: "pan"; x: number; y: number }
+  | { kind: "measure" }
   | {
       kind: "marquee";
       from: [number, number];
@@ -968,6 +1003,12 @@ canvas.addEventListener("pointerdown", (event) => {
     };
   } else if (tool === "hand") {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
+  } else if (tool === "measure") {
+    // A measure from where the pointer goes down, on the grid while snapping is on.
+    const from = snappedIn(event, view);
+    measuring = { from, to: from };
+    gesture = { kind: "measure" };
+    showMeasured();
   } else {
     return;
   }
@@ -1089,6 +1130,14 @@ canvas.addEventListener("pointermove", (event) => {
     draw(current);
     return;
   }
+  if (gesture.kind === "measure") {
+    if (measuring) {
+      measuring = { ...measuring, to: snappedIn(event, view) };
+      showMeasured();
+      draw(current);
+    }
+    return;
+  }
   if (gesture.kind === "move") {
     // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
@@ -1150,7 +1199,7 @@ const finish = async (event: PointerEvent) => {
     repaint();
     return;
   }
-  if (done?.kind === "pan" || !done) {
+  if (done?.kind === "pan" || done?.kind === "measure" || !done) {
     return;
   }
   // The points that were dragged are the points of the path now.
