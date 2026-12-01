@@ -18,9 +18,12 @@ import type * as Electron from "electron";
 import {
   type Attachment,
   attachmentsOf,
+  referencesOf,
   withAttachments,
+  withReferences,
 } from "../shared/attachments.ts";
-import { unpackProject } from "../shared/document/file.ts";
+import { type ChatLog, EMPTY_CHAT, logged } from "../shared/chat-log.ts";
+import { unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
@@ -41,7 +44,12 @@ import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
+import {
+  type ChatHolder,
+  PROJECT_COMMANDS,
+  Project,
+  type ProjectCommand,
+} from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import {
   readRecent,
@@ -361,6 +369,8 @@ export function startApp(
   } = electron;
   /** The project of the window, once the app is ready. */
   let project: Project | undefined;
+  // The chat of the project, which the app keeps once it is ready.
+  let chatHolder: ChatHolder | undefined;
 
   app.enableSandbox();
   protocol.registerSchemesAsPrivileged([
@@ -532,45 +542,83 @@ export function startApp(
       console.warn("The MCP server didn't start:", error);
       return error;
     });
-    let chatSession: string | null = null;
-    // A message of the chat: Claude Code works on it, and the page shows each event.
-    ipcMain.handle("chat", async (event, prompt: unknown, raw: unknown) => {
-      const files = attachmentsOf(raw, text);
-      if (
-        !agents ||
-        typeof prompt !== "string" ||
-        (!prompt.trim() && !(Array.isArray(files) && files.length > 0))
-      ) {
-        return;
-      }
-      if (typeof files === "string") {
-        event.sender.send("chat-event", { type: "error", message: files });
-        return;
-      }
-      const running = await served;
-      if (running instanceof Error) {
-        event.sender.send("chat-event", {
-          type: "error",
-          message: text("chat.noServer", { reason: running.message }),
-        });
-        return;
-      }
-      const config = agents.configFile(mcpConfig(running.url, chatToken));
-      const paths = files.length > 0 ? agents.attachments(files) : [];
-      for await (const chat of askClaude(
-        (args) => agents.spawn(args, settings.claudeCommand),
-        withAttachments(prompt.trim(), paths),
-        config,
-        chatSession,
-        text,
-        paths.length > 0,
-      )) {
-        if (chat.type === "session") {
-          chatSession = chat.id;
+    // The chat of the project, which its file keeps: each message and each event of the
+    // agent, and the session of Claude Code to go on with.
+    let chatLog: ChatLog = EMPTY_CHAT;
+    chatHolder = {
+      get: () => chatLog,
+      set: (log: ChatLog) => {
+        chatLog = log;
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-replaced", log);
         }
-        event.sender.send("chat-event", chat);
-      }
-    });
+      },
+    };
+    ipcMain.handle("chat-log", () => chatLog);
+    // A message of the chat: Claude Code works on it, and the page shows each event.
+    ipcMain.handle(
+      "chat",
+      async (event, prompt: unknown, raw: unknown, pointed: unknown) => {
+        const files = attachmentsOf(raw, text);
+        if (
+          !agents ||
+          typeof prompt !== "string" ||
+          (!prompt.trim() && !(Array.isArray(files) && files.length > 0))
+        ) {
+          return;
+        }
+        const references = referencesOf(pointed);
+        const emit = (chat: unknown) => {
+          chatLog = logged(chatLog, chat);
+          event.sender.send("chat-event", chat);
+        };
+        chatLog = logged(chatLog, {
+          type: "user",
+          prompt: prompt.trim(),
+          chips: [
+            ...references.map(({ name, kind }) => ({ name, kind })),
+            ...(Array.isArray(files) ? files : []).map(({ name }) => ({
+              name,
+            })),
+          ],
+        });
+        if (typeof files === "string") {
+          emit({ type: "error", message: files });
+          return;
+        }
+        const running = await served;
+        if (running instanceof Error) {
+          emit({
+            type: "error",
+            message: text("chat.noServer", { reason: running.message }),
+          });
+          return;
+        }
+        const config = agents.configFile(mcpConfig(running.url, chatToken));
+        const paths = files.length > 0 ? agents.attachments(files) : [];
+        const resumed = chatLog.session;
+        let done = false;
+        for await (const chat of askClaude(
+          (args) => agents.spawn(args, settings.claudeCommand),
+          withAttachments(withReferences(prompt.trim(), references), paths),
+          config,
+          resumed,
+          text,
+          paths.length > 0,
+        )) {
+          if (chat.type === "session") {
+            chatLog = { ...chatLog, session: chat.id };
+          }
+          done ||= chat.type === "done";
+          emit(chat);
+        }
+        // A session that Claude Code no longer has, such as one of a file from another
+        // computer, isn't asked for again: the next message starts a new one.
+        if (!done && resumed && chatLog.session === resumed) {
+          chatLog = { ...chatLog, session: null };
+        }
+      },
+    );
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
       const { label, operations } = (request ?? {}) as Record<string, unknown>;
@@ -622,6 +670,7 @@ export function startApp(
       changed,
       text,
       pagePicture(ipcMain, () => BrowserWindow.getAllWindows()[0] ?? null),
+      chatHolder,
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);
@@ -741,7 +790,8 @@ export function startApp(
           void dialogs.recover().then((restore) => {
             if (restore) {
               try {
-                opened.restore(unpackProject(left));
+                const restored = unpackProjectFile(left);
+                opened.restore(restored.document, restored.chat);
               } catch (error) {
                 console.warn("The copy of the changes was broken:", error);
               }

@@ -40,8 +40,8 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   type ObjectReference,
-  withReferences,
 } from "../shared/attachments.ts";
+import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
@@ -199,6 +199,7 @@ import {
   type AppApi,
   accentOf,
   type ChatChip,
+  type ChatEvent,
   canvasColors,
   chatEventHtml,
   fileForKey,
@@ -1867,18 +1868,33 @@ function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
-window.app.onChatEvent((event) => {
-  if (event.type === "tool-result") {
-    messages
-      .querySelector(`[data-call="${CSS.escape(event.id)}"]`)
-      ?.setAttribute("data-ok", String(event.ok));
+/** Shows an entry of the chat: a message of the user, or an event of the agent. */
+function showEntry(entry: ChatEntry | ChatEvent) {
+  if (entry.type === "user") {
+    show(userMessageHtml(entry.prompt, entry.chips));
     return;
   }
-  const html = chatEventHtml(event, text);
+  if (entry.type === "tool-result") {
+    messages
+      .querySelector(`[data-call="${CSS.escape(entry.id)}"]`)
+      ?.setAttribute("data-ok", String(entry.ok));
+    return;
+  }
+  const html = chatEventHtml(entry, text);
   if (html) {
     show(html);
   }
-});
+}
+/** The chat of a project, from its start: that of the file opened, or none for a new one. */
+function showChat(log: ChatLog) {
+  messages.innerHTML = "";
+  for (const entry of log.entries) {
+    showEntry(entry);
+  }
+}
+window.app.onChatEvent(showEntry);
+window.app.onChatReplaced(showChat);
+void window.app.chatLog().then(showChat);
 composer.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
@@ -1911,7 +1927,7 @@ composer.addEventListener("submit", async (event) => {
         data: new Uint8Array(await file.arrayBuffer()),
       })),
     );
-    await window.app.chat(withReferences(prompt, references), sent);
+    await window.app.chat(prompt, sent, references);
   } finally {
     document.body.classList.remove("thinking");
   }

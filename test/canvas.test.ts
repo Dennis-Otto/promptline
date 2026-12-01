@@ -963,6 +963,8 @@ describe("mount", () => {
     fonts: async () => [],
     fontBytes: async () => null,
     loadFont: async () => null,
+    chatLog: async () => ({ session: null, entries: [] }),
+    onChatReplaced: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

@@ -6,12 +6,13 @@
  */
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
 import {
   EXTENSION,
   packProject,
-  unpackProject,
+  unpackProjectFile,
 } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
@@ -70,6 +71,12 @@ export const PROJECT_COMMANDS = [
 ] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
+/** Where the chat of the project lives, which its file keeps and which opening it replaces. */
+export interface ChatHolder {
+  get(): ChatLog;
+  set(chat: ChatLog): void;
+}
+
 export class Project {
   #file: string | null = null;
   #saved: number;
@@ -79,6 +86,7 @@ export class Project {
   readonly #changed: (document: Document) => void;
   readonly #text: Text;
   readonly #picture: AskPicture;
+  readonly #chat: ChatHolder;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -93,7 +101,9 @@ export class Project {
     picture: AskPicture = async () => ({
       unavailable: "the window of Promptline isn't open",
     }),
+    chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
   ) {
+    this.#chat = chat;
     this.#picture = picture;
     this.#history = history;
     this.#dialogs = dialogs;
@@ -368,7 +378,10 @@ export class Project {
 
   async #write(file: string): Promise<boolean> {
     try {
-      await writeFile(file, packProject(this.#history.document, this.#app));
+      await writeFile(
+        file,
+        packProject(this.#history.document, this.#app, this.#chat.get()),
+      );
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notSaved", { file: path.basename(file) }),
@@ -394,9 +407,9 @@ export class Project {
     if (!file) {
       return false;
     }
-    let document: Document;
+    let opened: { document: Document; chat: ChatLog };
     try {
-      document = unpackProject(new Uint8Array(await readFile(file)));
+      opened = unpackProjectFile(new Uint8Array(await readFile(file)));
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
@@ -404,21 +417,21 @@ export class Project {
       );
       return false;
     }
-    this.#replace(document, file);
+    this.#replace(opened.document, file, opened.chat);
     return true;
   }
 
-  /** The project as its file would hold it, for the copy that recovery keeps. */
+  /** The project as its file would hold it, with its chat, for the copy that recovery keeps. */
   packed(): Uint8Array {
-    return packProject(this.#history.document, this.#app);
+    return packProject(this.#history.document, this.#app, this.#chat.get());
   }
 
   /**
-   * Takes back a document that a crash left, without a file and with its changes not
-   * saved, so that the user saves it where they want.
+   * Takes back a document and its chat that a crash left, without a file and with its
+   * changes not saved, so that the user saves it where they want.
    */
-  restore(document: Document): void {
-    this.#replace(document, null);
+  restore(document: Document, chat: ChatLog = EMPTY_CHAT): void {
+    this.#replace(document, null, chat);
     this.#saved = -1;
     this.#changed(document);
   }
@@ -432,7 +445,12 @@ export class Project {
     return true;
   }
 
-  #replace(document: Document, file: string | null): void {
+  #replace(
+    document: Document,
+    file: string | null,
+    chat: ChatLog = EMPTY_CHAT,
+  ): void {
+    this.#chat.set(chat);
     this.#history.reset(document);
     this.#file = file;
     this.#saved = this.#history.revision;

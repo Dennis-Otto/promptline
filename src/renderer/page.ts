@@ -7,7 +7,12 @@
 import { Paperclip, X } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
-import type { Attachment, ReferenceKind } from "../shared/attachments.ts";
+import type {
+  Attachment,
+  ObjectReference,
+  ReferenceKind,
+} from "../shared/attachments.ts";
+import type { ChatLog } from "../shared/chat-log.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -43,7 +48,15 @@ export interface AppApi {
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
   /** Sends a message to the agent of the chat, with the files that go with it. */
-  chat(prompt: string, files?: readonly Attachment[]): Promise<void>;
+  chat(
+    prompt: string,
+    files?: readonly Attachment[],
+    references?: readonly ObjectReference[],
+  ): Promise<void>;
+  /** The chat of the project, which its file keeps. */
+  chatLog(): Promise<ChatLog>;
+  /** Calls the listener with the chat of a project that was opened or started. */
+  onChatReplaced(listener: (log: ChatLog) => void): void;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
