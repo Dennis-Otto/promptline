@@ -1,0 +1,39 @@
+---
+description: "How parameters, formulas, constraints and objects that follow a side keep a design in Promptline true when a number changes."
+---
+
+# Parametric design
+
+A design in Promptline keeps its relations, not only its numbers, so that "make it for 4 mm plywood" changes one parameter and everything that depends on it follows. [Decision 0040](decisions/0040-everything-is-parametric.md) explains why. This page shows what is there today, by hand and for the agents.
+
+## Parameters and formulas
+
+The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. Every field of a number in the inspector takes a formula that starts with `=`, such as `=width/2 - kerf`. The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop.
+
+Agents use `set_parameter`, and write formulas with `update_object`.
+
+## Constraints of a path
+
+The points of a path can be kept true by constraints, which the solver PlaneGCS keeps after each change:
+
+- a **pin**, which holds a point where it is;
+- a side kept **horizontal** or **vertical**, or at a **length**;
+- a side kept **parallel**, **perpendicular**, at an **angle** to or **equal** in length to another side of the path.
+
+Select a point with the point tool: the inspector shows the constraints of its side, and how many degrees of freedom the path has left. The canvas marks every constraint next to its side, and the list in the inspector takes one off with its button. A constraint that contradicts the others is refused and names them.
+
+Agents use `constrain_side`, which returns the degrees of freedom left, and `unconstrain_side`.
+
+## Objects that follow a side
+
+An object can follow a side of another path. It keeps its centre on a point of that side and moves with it whenever the path moves or changes, in the same step, so that one undo takes both back. An example is a hole that stays at the middle of the side of a panel.
+
+- **Where along the side:** a share of its length, from 0 % at the point where it starts to 100 % at the next.
+- **How far across it:** a distance in mm; positive is inside a path drawn clockwise, as rectangles and boxes are.
+- **At what angle:** where asked, the object keeps an angle to the side and turns with it, such as a slot that stays across the edge of a panel. Empty keeps its own angle.
+
+In the inspector, "Follow a side" waits for a click on a side of a path, and Escape gives it up. The row then names the side, with fields for along, across and the turn, and a button that lets it go. The canvas marks where a selected object keeps its centre. Dragging the object slides it along its side, at the distance across where it was dropped, and turning it keeps its new angle to the side.
+
+An object can follow one that follows, a few rounds deep; a ring of them stops there. A path never moves for its follower: this is a relation, not a constraint of the solver.
+
+Agents use `follow_side` with `path`, `side`, `at`, `offset` and `turn`, and without `path` to let go.

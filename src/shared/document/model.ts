@@ -85,6 +85,12 @@ export interface Follow {
    * drawn clockwise, as a rectangle is; on the side where none.
    */
   readonly offset?: number;
+  /**
+   * The angle in degrees between the object and the way of the side, which it keeps
+   * when the side turns, such as a slot that stays across the edge of a panel; one
+   * without keeps its own angle.
+   */
+  readonly turn?: number;
 }
 
 /** Why a relation to a side is wrong, or null for one that is right. */
@@ -98,9 +104,11 @@ export function followProblem(follows: unknown, self: Id): string | null {
     raw.at >= 0 &&
     raw.at <= 1 &&
     (raw.offset === undefined ||
-      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000))
+      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000)) &&
+    (raw.turn === undefined ||
+      (typeof raw.turn === "number" && Math.abs(raw.turn) <= 360))
     ? null
-    : "it names another path, a point where a side starts, a share of its length from 0 to 1, and a distance from the side of at most 1000 mm";
+    : "it names another path, a point where a side starts, a share of its length from 0 to 1, a distance from the side of at most 1000 mm, and an angle to it of at most 360°";
 }
 
 /** A named parameter of the document, whose expression formulas refer to. */

@@ -5,8 +5,10 @@ import { boxOf } from "../src/shared/document/check.ts";
 import {
   followOperations,
   followPoint,
+  followWith,
   slideFollow,
   slideOperations,
+  turnOf,
 } from "../src/shared/document/follow.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -374,5 +376,77 @@ describe("an object that follows a side of a path", () => {
       offset: 3,
       at: 0,
     });
+  });
+
+  it("turns with its side at the angle given, and keeps a new one that a step gives it", () => {
+    const { space, call } = chat(plate());
+    const angle = () => {
+      const [a, b] = space.history.document.objects.hole?.transform ?? [];
+      return Math.round((Math.atan2(b as number, a as number) * 180) / Math.PI);
+    };
+    // The right side runs down the screen: along it is 90°.
+    call({ id: "hole", path: "panel", side: 1, turn: 0 });
+    assert.equal(angle(), 90);
+    assert.deepEqual(centre(space.history.document, "hole"), [110, 50]);
+    // The panel turns a quarter; the hole turns with it, in the same step.
+    space.history.commit({
+      label: "Turn",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "panel",
+          patch: { transform: [0, 1, -1, 0, 100, 0] },
+        },
+      ],
+    });
+    assert.equal(Math.abs(angle()), 180);
+    assert.deepEqual(centre(space.history.document, "hole"), [70, 100]);
+    // Turned by hand, it keeps its new angle to the side.
+    const r = Math.SQRT1_2;
+    space.history.commit({
+      label: "Turn the hole",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "hole",
+          patch: { transform: [-r, -r, r, -r, 70, 100] },
+        },
+      ],
+    });
+    assert.equal(space.history.document.objects.hole?.follows?.turn, 45);
+    assert.equal(angle(), -135);
+    // Without a side there is no angle to it.
+    assert.equal(
+      turnOf(
+        space.history.document,
+        { id: "gone", side: 0, at: 0 },
+        [1, 0, 0, 1, 0, 0],
+      ),
+      null,
+    );
+  });
+
+  it("takes an angle of at most 360° either way, and none to let it go", () => {
+    const follow = { id: "panel", side: 0, at: 0.5, turn: 10 };
+    assert.deepEqual(followWith(follow, "turn", 270), { ...follow, turn: -90 });
+    assert.deepEqual(followWith(follow, "turn", null), {
+      id: "panel",
+      side: 0,
+      at: 0.5,
+    });
+    assert.equal(followWith(follow, "turn", 361), null);
+    assert.throws(
+      () =>
+        applyAll(plate(), [
+          {
+            type: "update-object",
+            id: "hole",
+            patch: { follows: { id: "panel", side: 0, at: 0.5, turn: 400 } },
+          },
+        ]),
+      /an angle to it of at most 360/,
+    );
   });
 });

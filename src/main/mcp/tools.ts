@@ -1243,7 +1243,7 @@ export const TOOLS: readonly Tool[] = [
     name: "follow_side",
     title: "Keep an object on a side of a path",
     description:
-      "Keeps the centre of an object on a point of a side of a path, the side from its point `side` to the next, at a share `at` of its length (0.5, the middle, unless given) and `offset` mm across it (to the right of the way from the point where it starts, as the screen shows it: inside a path drawn clockwise, as rectangles and boxes are), so that it moves with the side whenever the path changes, such as a hole that stays at the middle of a side of a panel; moving the object afterwards slides it along its side to the nearest place, at the distance across where it was put; without `path` it lets the object go. Points count from 0 over all the parts of the path, as for constrain_side. Returns where the centre is now, in mm.",
+      "Keeps the centre of an object on a point of a side of a path, the side from its point `side` to the next, at a share `at` of its length (0.5, the middle, unless given) and `offset` mm across it (to the right of the way from the point where it starts, as the screen shows it: inside a path drawn clockwise, as rectangles and boxes are), so that it moves with the side whenever the path changes, such as a hole that stays at the middle of a side of a panel; with `turn` it also turns with the side, at that angle to it, such as a slot that stays across the edge; moving the object afterwards slides it along its side to the nearest place, at the distance across where it was put, and turning it keeps its new angle to the side; without `path` it lets the object go. Points count from 0 over all the parts of the path, as for constrain_side. Returns where the centre is now, in mm.",
     input: {
       id: z.string().describe("The id or the name of the object that follows"),
       path: z
@@ -1258,9 +1258,17 @@ export const TOOLS: readonly Tool[] = [
         .min(-1000)
         .max(1000)
         .optional(),
+      turn: z
+        .number()
+        .min(-360)
+        .max(360)
+        .optional()
+        .describe(
+          "The angle in degrees between the object and the way of the side, which it keeps when the side turns; 0 lays its width along the side. Leave it out to keep its own angle",
+        ),
     },
     readOnly: false,
-    run: (workspace, { id, path, side, at, offset }) => {
+    run: (workspace, { id, path, side, at, offset, turn }) => {
       const document = workspace.history.document;
       const object = objectId(document, id);
       if (path === undefined) {
@@ -1274,6 +1282,7 @@ export const TOOLS: readonly Tool[] = [
         side: side ?? 0,
         at: at ?? 0.5,
         ...(offset ? { offset } : {}),
+        ...(turn === undefined ? {} : { turn }),
       };
       if (follows.id === object || !followPoint(document, follows)) {
         throw new DocumentError("That point starts no side of another path.");

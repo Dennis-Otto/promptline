@@ -94,10 +94,11 @@ describe("following a side from the window", () => {
       label: "Folgt Seite 2 von Panel bei 50 %",
       at: "50",
       offset: "0",
+      turn: "",
     });
     assert.match(
       inspectorHtml(held, "de"),
-      /<div class="follow-fields"><label class="field field-mm"><span class="label">Entlang<\/span><input name="follow-at" value="50"[^>]*><span class="unit">%<\/span><\/label><label class="field field-mm"><span class="label">Quer<\/span><input name="follow-offset" value="0"[^>]*><span class="unit">mm<\/span><\/label><\/div>/,
+      /<div class="follow-fields"><label class="field field-mm"><span class="label">Entlang<\/span><input name="follow-at" value="50"[^>]*><span class="unit">%<\/span><\/label><label class="field field-mm"><span class="label">Quer<\/span><input name="follow-offset" value="0"[^>]*><span class="unit">mm<\/span><\/label><label class="field field-mm"><span class="label">Drehung<\/span><input name="follow-turn" value="" placeholder="eigene" title="Der Winkel zur Seite[^"]*"[^>]*><span class="unit">°<\/span><\/label><\/div>/,
     );
     assert.match(
       inspectorHtml(held, "de"),
@@ -115,6 +116,7 @@ describe("following a side from the window", () => {
         label: "Folgt Seite 2 von Panel bei 50 %, 2,5 mm daneben",
         at: "50",
         offset: "2,5",
+        turn: "",
       },
     );
     // Several objects, or none, show neither.
