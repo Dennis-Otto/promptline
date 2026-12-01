@@ -26,7 +26,7 @@ import { type ChatLog, EMPTY_CHAT, logged } from "../shared/chat-log.ts";
 import { unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
-import { welcomeDocument } from "../shared/document/welcome.ts";
+import { startDocument } from "../shared/document/start.ts";
 import {
   type Locale,
   resolveLocale,
@@ -103,6 +103,8 @@ export interface AppPaths {
   recent?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
+  /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
+  sample?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -183,6 +185,10 @@ export function fileMenu(
       label: text("file.open"),
       accelerator: "CmdOrCtrl+O",
       click: () => run("open"),
+    },
+    {
+      label: text("file.sample"),
+      click: () => run("sample"),
     },
     {
       label: text("file.openRecent"),
@@ -373,7 +379,7 @@ export function startApp(
   electron: ElectronApi,
   paths: AppPaths,
   platform: NodeJS.Platform = process.platform,
-  history: History = new History(welcomeDocument()),
+  history: History = new History(startDocument()),
   mcp: (options: McpOptions) => Promise<RunningMcp> = startMcp,
   environment: NodeJS.ProcessEnv = process.env,
   agents?: AgentHost,
@@ -516,9 +522,9 @@ export function startApp(
     // The welcome document, untouched, in the language of the window.
     if (
       history.revision === 0 &&
-      JSON.stringify(history.document) === JSON.stringify(welcomeDocument())
+      JSON.stringify(history.document) === JSON.stringify(startDocument())
     ) {
-      history.reset(welcomeDocument(locale));
+      history.reset(startDocument(locale));
     }
     const text: Text = (key, values) => textOf(locale)(key, values);
     ipcMain.handle("settings", () => settings);
@@ -530,8 +536,8 @@ export function startApp(
       if (localeOf(settings) !== locale) {
         // The welcome document, still untouched, takes the new language too.
         project?.translate(
-          welcomeDocument(locale),
-          welcomeDocument(localeOf(settings)),
+          startDocument(locale),
+          startDocument(localeOf(settings)),
         );
         locale = localeOf(settings);
         setMenuBar();
@@ -772,6 +778,8 @@ export function startApp(
       pageKerf(askGeometry),
       (file) =>
         openInXtool(file, platform, environment, existsSync, launchDetached),
+      null,
+      paths.sample ?? null,
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);

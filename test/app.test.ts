@@ -1028,6 +1028,7 @@ describe("the project of the app", () => {
       [
         "New",
         "Open…",
+        "Open the Sample Project",
         "Open Recent",
         undefined,
         "Save",

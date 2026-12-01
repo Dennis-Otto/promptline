@@ -19,7 +19,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc --project tsconfig.build.json && node scripts/copy-static.mjs && node scripts/bundle.mjs",
+    "build": "tsc --project tsconfig.build.json && node scripts/copy-static.mjs && node scripts/bundle.mjs && node --experimental-strip-types scripts/sample-project.ts",
     "start": "npm run build && node scripts/fetch-electron.mjs && electron .",
     "typecheck": "tsc --project tsconfig.json",
     "test": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/**/index.ts\" --test-coverage-exclude=\"src/**/*.cts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.ts\"",
