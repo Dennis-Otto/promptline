@@ -1289,6 +1289,14 @@ body.thinking .working {
   font-size: 12px;
 }
 
+#panel-inspector .spacing {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  align-items: end;
+  margin-top: 8px;
+}
+
 #panel-inspector .contour button {
   height: 26px;
   padding: 0 10px;
