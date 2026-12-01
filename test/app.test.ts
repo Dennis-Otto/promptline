@@ -1192,7 +1192,14 @@ describe("the project of the app", () => {
     );
     // A project that is gone says so, and leaves the list.
     recentItems()[0]?.click?.();
-    await new Promise((done) => setTimeout(done, 20));
+    // Opening tries the file first, which takes a moment under load.
+    for (
+      let wait = 0;
+      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait += 1
+    ) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
     assert.deepEqual(
       recentItems().map((item) => [item.label, item.enabled]),
@@ -1205,7 +1212,7 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     // Opened again from the list, it stays where it is.
     recentItems()[0]?.click?.();
-    await new Promise((done) => setTimeout(done, 20));
+    await new Promise((done) => setTimeout(done, 200));
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     recentItems().at(-1)?.click?.();
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
