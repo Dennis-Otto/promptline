@@ -1367,7 +1367,12 @@ export function pointHtml(
   at: readonly [number, number],
   name: string,
   locale: Locale = "en",
-  side: { kinds: readonly string[]; length: string } | null = null,
+  side: {
+    kinds: readonly string[];
+    length: string;
+    relating?: string | null;
+    problem?: string | null;
+  } | null = null,
 ): string {
   const text = textOf(locale);
   const mm = (value: number) => formatNumber(locale, formatMm(value));
@@ -1382,7 +1387,20 @@ export function pointHtml(
         .join("") +
       `<label class="field field-mm"><span class="label">${escapeHtml(text("constraints.length"))}</span>` +
       `<input name="constrain-length" value="${escapeHtml(side.length)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-      `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button></div>`
+      `<button type="button" data-act="constrain:length" aria-pressed="${side.kinds.includes("length")}">${escapeHtml(text("constraints.keep"))}</button>` +
+      // As another side: the button waits for the click on the point that starts it.
+      (["parallel", "perpendicular", "equal"] as const)
+        .map(
+          (kind) =>
+            `<button type="button" data-act="constrain:${kind}" aria-pressed="${side.kinds.includes(kind) || side.relating === kind}">${escapeHtml(text(`constraints.${kind}`))}</button>`,
+        )
+        .join("") +
+      (side.relating
+        ? `<p class="hint" role="status">${escapeHtml(text("constraints.pick"))}</p>`
+        : side.problem
+          ? `<p class="hint" role="alert">${escapeHtml(side.problem)}</p>`
+          : "") +
+      "</div>"
     : "";
   return (
     inspectorHtml(

@@ -18,6 +18,7 @@ import { boxOf, checkDocument } from "../../shared/document/check.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
+  relates,
   type Solver,
 } from "../../shared/document/constraints.ts";
 import { RASTER_MODES } from "../../shared/document/dither.ts";
@@ -1056,7 +1057,7 @@ export const TOOLS: readonly Tool[] = [
     name: "constrain_side",
     title: "Constrain a side of a path",
     description:
-      "Keeps a side of a path, from its point `from` to the next, horizontal, vertical, or of a length in mm, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. Horizontal and vertical take each other's place on a side.",
+      "Keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular) and one size (length, equal): a new one takes the place of the old one of its sort.",
     input: {
       id: z.string().describe("The id or the name of a path"),
       from: z.number().int().nonnegative(),
@@ -1064,18 +1065,34 @@ export const TOOLS: readonly Tool[] = [
       length: mm("For the kind length: the length of the side")
         .positive()
         .optional(),
+      other: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+          "For parallel, perpendicular and equal: the point that starts the other side",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { id, from, kind, length }) => {
+    run: async (workspace, { id, from, kind, length, other }) => {
       if (kind === "length" && length === undefined) {
         throw new DocumentError("A side of a length needs its length.");
+      }
+      if (relates(kind) && other === undefined) {
+        throw new DocumentError(`A side ${kind} to another needs the other.`);
       }
       const document = workspace.history.document;
       const path = objectId(document, id);
       const made = constrainEdit(
         document,
         path,
-        { kind, from, ...(kind === "length" ? { length } : {}) } as never,
+        {
+          kind,
+          from,
+          ...(kind === "length" ? { length } : {}),
+          ...(relates(kind) ? { other } : {}),
+        } as never,
         await solverOf(),
       );
       if (typeof made === "string") {

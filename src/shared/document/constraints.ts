@@ -1,6 +1,7 @@
 /**
  * Constraints on the sides of a path, the third stage of decision 0040: a side from a
- * point to the next stays horizontal, vertical, or of a length in mm, and the points
+ * point to the next stays horizontal, vertical, or of a length in mm, or parallel,
+ * perpendicular or as long as another side of the path, and the points
  * of the path move to keep them whenever one of them moves, solved by planegcs, the
  * solver of FreeCAD's sketches. A point is named by its place among all the points of
  * the path, part by part. Plain functions around the solver, which loads its WASM once.
@@ -9,8 +10,25 @@ import type { Document, DrawObject, Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
 
-export const CONSTRAINT_KINDS = ["horizontal", "vertical", "length"] as const;
+export const CONSTRAINT_KINDS = [
+  "horizontal",
+  "vertical",
+  "length",
+  "parallel",
+  "perpendicular",
+  "equal",
+] as const;
 export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number];
+
+/** The kinds that keep a side as another side of the path is. */
+export const RELATION_KINDS: readonly ConstraintKind[] = [
+  "parallel",
+  "perpendicular",
+  "equal",
+];
+
+/** The kinds that keep the size of a side; the others keep its direction. */
+const SIZE_KINDS: readonly ConstraintKind[] = ["length", "equal"];
 
 /** A side of a path, from its point `from` to the next point of its part, kept as its kind says. */
 export interface SideConstraint {
@@ -18,6 +36,13 @@ export interface SideConstraint {
   readonly from: number;
   /** The length in mm, for the kind length. */
   readonly length?: number;
+  /** The point that starts the other side, for parallel, perpendicular and equal. */
+  readonly other?: number;
+}
+
+/** Whether a kind keeps a side as another side is. */
+export function relates(kind: ConstraintKind): boolean {
+  return RELATION_KINDS.includes(kind);
 }
 
 /** The most constraints a path keeps. */
@@ -30,17 +55,21 @@ export function constraintsProblem(constraints: unknown): string | null {
   }
   const wrong = constraints.some((each: unknown) => {
     const raw = (each ?? {}) as Record<string, unknown>;
+    const point = (value: unknown) =>
+      Number.isInteger(value) && (value as number) >= 0;
     return (
       !CONSTRAINT_KINDS.includes(raw.kind as ConstraintKind) ||
-      !Number.isInteger(raw.from) ||
-      (raw.from as number) < 0 ||
+      !point(raw.from) ||
       (raw.kind === "length"
         ? !(typeof raw.length === "number" && raw.length > 0)
-        : raw.length !== undefined)
+        : raw.length !== undefined) ||
+      (relates(raw.kind as ConstraintKind)
+        ? !point(raw.other) || raw.other === raw.from
+        : raw.other !== undefined)
     );
   });
   return wrong
-    ? "each is horizontal, vertical or length, from a point, a length above 0 mm for length"
+    ? "each is horizontal, vertical, length, parallel, perpendicular or equal, from a point, a length above 0 mm for length, another point for the last three"
     : null;
 }
 
@@ -92,10 +121,17 @@ export function constraintsAfterInsert(
   constraints: readonly SideConstraint[],
   at: number,
 ): SideConstraint[] {
+  const moved = (point: number) => (point >= at ? point + 1 : point);
   return constraints.flatMap((each) =>
-    each.from === at - 1
+    each.from === at - 1 || each.other === at - 1
       ? []
-      : [each.from >= at ? { ...each, from: each.from + 1 } : each],
+      : [
+          {
+            ...each,
+            from: moved(each.from),
+            ...(each.other === undefined ? {} : { other: moved(each.other) }),
+          },
+        ],
   );
 }
 
@@ -108,10 +144,19 @@ export function constraintsAfterRemove(
   constraints: readonly SideConstraint[],
   at: number,
 ): SideConstraint[] {
+  const gone = (point: number) =>
+    point === at || nextPoint(parts, point) === at;
+  const moved = (point: number) => (point > at ? point - 1 : point);
   return constraints.flatMap((each) =>
-    each.from === at || nextPoint(parts, each.from) === at
+    gone(each.from) || (each.other !== undefined && gone(each.other))
       ? []
-      : [each.from > at ? { ...each, from: each.from - 1 } : each],
+      : [
+          {
+            ...each,
+            from: moved(each.from),
+            ...(each.other === undefined ? {} : { other: moved(each.other) }),
+          },
+        ],
   );
 }
 
@@ -148,14 +193,18 @@ export function movedParts(
 /** Solves constraints: the points where they hold, the points named fixed staying; null where none hold. */
 export type Solver = (
   points: readonly Point[],
-  sides: readonly {
-    kind: ConstraintKind;
-    from: number;
-    to: number;
-    length?: number;
-  }[],
+  sides: readonly SolverSide[],
   fixed: readonly number[],
 ) => Point[] | null;
+
+/** A constrained side for the solver: its two points, and those of the other side for a relation. */
+export interface SolverSide {
+  readonly kind: ConstraintKind;
+  readonly from: number;
+  readonly to: number;
+  readonly length?: number;
+  readonly with?: readonly [number, number];
+}
 
 /** The parts with their constraints kept, the points named fixed staying; null where the solver finds no way. */
 export function constrainedParts(
@@ -164,9 +213,18 @@ export function constrainedParts(
   fixed: readonly number[],
   solve: Solver,
 ): Draft[] | null {
-  const sides = constraints.flatMap((constraint) => {
+  const sides = constraints.flatMap((constraint): SolverSide[] => {
     const to = nextPoint(parts, constraint.from);
-    return to === null ? [] : [{ ...constraint, to }];
+    if (to === null) {
+      return [];
+    }
+    const { kind, from, length, other } = constraint;
+    const side = { kind, from, to, ...(length ? { length } : {}) };
+    if (other === undefined) {
+      return [side];
+    }
+    const otherTo = nextPoint(parts, other);
+    return otherTo === null ? [] : [{ ...side, with: [other, otherTo] }];
   });
   if (sides.length === 0) {
     return [...parts];
@@ -196,11 +254,23 @@ export function constrainEdit(
   ) {
     return "That point starts no side of a path.";
   }
-  // Horizontal and vertical take each other's place on a side; a length its length.
+  const otherTo =
+    constraint.other === undefined ? null : nextPoint(parts, constraint.other);
+  if (
+    relates(constraint.kind) &&
+    (otherTo === null || constraint.other === constraint.from)
+  ) {
+    return "The other point starts no other side of the path.";
+  }
+  // A side keeps one direction and one size: a constraint takes the place of the one
+  // of the same sort on the side, and of the same relation the other way round.
+  const sizes = (kind: ConstraintKind) => SIZE_KINDS.includes(kind);
   const replaces = (other: SideConstraint) =>
-    other.from === constraint.from &&
-    (other.kind === constraint.kind ||
-      (other.kind !== "length" && constraint.kind !== "length"));
+    (other.from === constraint.from &&
+      sizes(other.kind) === sizes(constraint.kind)) ||
+    (other.kind === constraint.kind &&
+      other.from === constraint.other &&
+      other.other === constraint.from);
   const constraints = [
     ...(path.constraints ?? []).filter((other) => !replaces(other)),
     constraint,
@@ -211,15 +281,41 @@ export function constrainEdit(
   const points = pointsOf(parts);
   const [start, end] = [points[constraint.from] as Point, points[to] as Point];
   const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
-  const length = constraint.length ?? (Math.hypot(dx, dy) || 1);
+  const own = Math.hypot(dx, dy);
+  // The other side, for a relation: its direction and its length.
+  const [ox, oy] =
+    otherTo === null
+      ? [1, 0]
+      : [
+          (points[otherTo] as Point)[0] -
+            (points[constraint.other as number] as Point)[0],
+          (points[otherTo] as Point)[1] -
+            (points[constraint.other as number] as Point)[1],
+        ];
+  const others = Math.hypot(ox, oy);
+  const unit = (x: number, y: number): Point => {
+    const size = Math.hypot(x, y);
+    return size === 0 ? [1, 0] : [x / size, y / size];
+  };
+  // The direction that a constraint sets, turned the way that the side points.
+  const facing = ([x, y]: Point): Point =>
+    x * dx + y * dy < 0 ? [-x, -y] : [x, y];
   const along: Point =
     constraint.kind === "horizontal"
-      ? [dx < 0 ? -1 : 1, 0]
+      ? facing([1, 0])
       : constraint.kind === "vertical"
-        ? [0, dy < 0 ? -1 : 1]
-        : Math.hypot(dx, dy) === 0
-          ? [1, 0]
-          : [dx / Math.hypot(dx, dy), dy / Math.hypot(dx, dy)];
+        ? facing([0, 1])
+        : constraint.kind === "parallel"
+          ? facing(unit(ox, oy))
+          : constraint.kind === "perpendicular"
+            ? facing(unit(-oy, ox))
+            : unit(dx, dy);
+  const length =
+    constraint.kind === "length"
+      ? (constraint.length as number)
+      : constraint.kind === "equal"
+        ? others || 1
+        : own || 1;
   points[to] = [start[0] + along[0] * length, start[1] + along[1] * length];
   const solved = constrainedParts(
     movedParts(parts, points),
@@ -234,7 +330,11 @@ export function constrainEdit(
     label:
       constraint.kind === "length"
         ? `Keep a side ${constraint.length} mm long`
-        : `Keep a side ${constraint.kind}`,
+        : constraint.kind === "equal"
+          ? "Keep a side as long as another"
+          : relates(constraint.kind)
+            ? `Keep a side ${constraint.kind} to another`
+            : `Keep a side ${constraint.kind}`,
     operations: [
       {
         type: "update-object",

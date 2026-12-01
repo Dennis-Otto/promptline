@@ -298,6 +298,17 @@ async function steps(page, app) {
     typed === "Move a point",
     `The typed place of a point made "${typed}".`,
   );
+  // A relation to another side waits for the click on its point, which Escape gives up
+  // without leaving the points.
+  await page.click('[data-act="constrain:parallel"]');
+  await page.waitForSelector('.constraints .hint[role="status"]', {
+    timeout: 10_000,
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector('.constraints .hint[role="status"]', {
+    state: "detached",
+    timeout: 10_000,
+  });
   // The side from the selected point keeps a constraint, which the solver of the page,
   // planegcs as WebAssembly, solves at once; undo takes it back.
   await page.click('[data-act="constrain:horizontal"]');

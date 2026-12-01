@@ -48,6 +48,7 @@ import {
   pathConstraints,
   pointIndex,
   pointsOf,
+  relates,
   type SideConstraint,
   type Solver,
 } from "../shared/document/constraints.ts";
@@ -386,6 +387,26 @@ let points: {
 } | null = null;
 /** The solver of the constraints, loaded once points are edited the first time. */
 let solver: Solver | null = null;
+/** The relation to another side that waits for the click on the point that starts it. */
+let relating: { kind: ConstraintKind; from: number } | null = null;
+/** Why the last constraint of a side failed, shown below its buttons until the next. */
+let constraintProblem: string | null = null;
+
+/** Keeps a side of the path whose points are edited as the constraint says; why not, or null. */
+function constrain(constraint: SideConstraint): string | null {
+  if (!(points && current && solver)) {
+    return text("constraints.loading");
+  }
+  const made = constrainEdit(current, points.id, constraint, solver);
+  if (typeof made === "string") {
+    return made;
+  }
+  const d = (made.operations[0] as unknown as { patch: { d: string } }).patch.d;
+  points.d = d;
+  points.parts = parsePath(d) ?? points.parts;
+  void commit(made);
+  return null;
+}
 let solverAsked = false;
 function loadSolver() {
   if (solverAsked) {
@@ -2458,32 +2479,26 @@ inspector.addEventListener("click", (event) => {
       if (!(points && selected && path)) {
         return;
       }
-      if (!solver) {
-        act.title = text("constraints.loading");
-        return;
-      }
+      // Before the solver loads, constrain says so below the buttons.
       const kind = what.slice("constrain:".length) as ConstraintKind;
-      const length = parseMm(constrainLength);
-      const made = constrainEdit(
-        current,
-        points.id,
-        {
-          kind,
-          from: pointIndex(points.parts, selected.part, selected.index),
-          ...(kind === "length" ? { length: length ?? 0 } : {}),
-        } as SideConstraint,
-        solver,
-      );
-      if (typeof made === "string") {
-        act.title = made;
-        act.setAttribute("aria-invalid", "true");
+      const from = pointIndex(points.parts, selected.part, selected.index);
+      constraintProblem = null;
+      if (relates(kind)) {
+        // The other side comes from the next click on a point; again, and it doesn't.
+        relating = relating?.kind === kind ? null : { kind, from };
+        repaint();
         return;
       }
-      const d = (made.operations[0] as unknown as { patch: { d: string } })
-        .patch.d;
-      points.d = d;
-      points.parts = parsePath(d) ?? points.parts;
-      void commit(made);
+      relating = null;
+      const length = parseMm(constrainLength);
+      constraintProblem = constrain({
+        kind,
+        from,
+        ...(kind === "length" ? { length: length ?? 0 } : {}),
+      });
+      if (constraintProblem) {
+        repaint();
+      }
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;
@@ -3595,6 +3610,8 @@ async function startPoints(id: string) {
   if (!(d && parts)) {
     return;
   }
+  relating = null;
+  constraintProblem = null;
   chooseTool("select");
   selection = [id];
   points = { id, d, parts, preview: null, selected: null };
@@ -3669,7 +3686,20 @@ function pointsDown(event: PointerEvent, point: [number, number]): boolean {
   const hit =
     local &&
     pointAt(points.parts, local, pointTolerance(object), points.selected);
+  if (relating && hit?.what === "at") {
+    // The point that starts the other side of a relation.
+    const { kind, from } = relating;
+    relating = null;
+    constraintProblem = constrain({
+      kind,
+      from,
+      other: pointIndex(points.parts, hit.part, hit.index),
+    });
+    repaint();
+    return true;
+  }
   if (hit) {
+    constraintProblem = null;
     points.selected = hit.what === "at" ? hit : points.selected;
     gesture = { kind: "points", ref: hit, edit: null };
     canvas.setPointerCapture(event.pointerId);
@@ -3776,6 +3806,12 @@ addEventListener(
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
+      // A relation that waits for its other side ends first, then the points.
+      if (relating) {
+        relating = null;
+        repaint();
+        return;
+      }
       points = null;
       repaint();
       return;
@@ -3843,7 +3879,12 @@ function selectedPointHtml(shown: Document): string {
     locale,
     to === null
       ? null
-      : { kinds: kept.map((each) => each.kind), length: constrainLength },
+      : {
+          kinds: kept.map((each) => each.kind),
+          length: constrainLength,
+          relating: relating?.from === from ? relating.kind : null,
+          problem: constraintProblem,
+        },
   );
 }
 
