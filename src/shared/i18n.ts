@@ -36,6 +36,9 @@ const EN = {
   "tools.ellipse": "Ellipse",
   "tools.text": "Text",
   "tools.hand": "Hand",
+  "tools.measure": "Measure",
+  "status.measured":
+    "The distance and the angle that the tool Measure measured",
   "tools.withKey": "{tool} ({key})",
   // The status bar.
   "status.status": "Status",
@@ -388,6 +391,8 @@ const DE: Record<MessageKey, string> = {
   "tools.ellipse": "Ellipse",
   "tools.text": "Text",
   "tools.hand": "Hand",
+  "tools.measure": "Messen",
+  "status.measured": "Abstand und Winkel, die das Werkzeug Messen gemessen hat",
   "tools.withKey": "{tool} ({key})",
   "status.status": "Status",
   "status.pointer": "Die Position des Zeigers auf der Zeichenfläche",
