@@ -63,4 +63,10 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerGeometry: (id: number, answer: unknown): void =>
         ipcRenderer.send("geometry-answer", id, answer),
+    // The picture of the artboard that the export asks for, which the page draws.
+    onPicture: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("picture", (_event, asked) => listener(asked));
+    },
+    answerPicture: (id: number, answer: unknown): void =>
+        ipcRenderer.send("picture-answer", id, answer),
 });

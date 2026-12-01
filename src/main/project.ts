@@ -27,6 +27,7 @@ import type { Operation } from "../shared/document/operations.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
+import type { AskPicture } from "./geometry.ts";
 
 /** What the user answers when changes would be lost. */
 export type Unsaved = "save" | "discard" | "cancel";
@@ -51,6 +52,9 @@ export interface Dialogs {
 /** The largest file that an import reads, in bytes. */
 export const MAX_IMPORT = 20 * 1024 * 1024;
 
+/** The density of an exported picture, in dots per inch, as raster engraving takes it. */
+export const PICTURE_DPI = 300;
+
 /** The commands of the menu File, which the page sends too. */
 export const PROJECT_COMMANDS = [
   "new",
@@ -70,6 +74,7 @@ export class Project {
   readonly #app: string;
   readonly #changed: (document: Document) => void;
   readonly #text: Text;
+  readonly #picture: AskPicture;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -81,7 +86,11 @@ export class Project {
     app: string,
     changed: (document: Document) => void,
     text: Text = textOf("en"),
+    picture: AskPicture = async () => ({
+      unavailable: "the window of Promptline isn't open",
+    }),
   ) {
+    this.#picture = picture;
     this.#history = history;
     this.#dialogs = dialogs;
     this.#app = app;
@@ -276,6 +285,10 @@ export class Project {
     if (!chosen) {
       return false;
     }
+    // A picture, drawn by the window, where the name says PNG.
+    if (/\.png$/i.test(chosen)) {
+      return this.#exportPicture(chosen);
+    }
     // DXF where its name says so, SVG otherwise.
     const dxf = /\.dxf$/i.test(chosen);
     const file = dxf || /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
@@ -306,6 +319,24 @@ export class Project {
           names: skipped.join(", "),
         }),
       );
+    }
+    return true;
+  }
+
+  /** Exports the artboard as PNG at the density of raster engraving, as the window draws it. */
+  async #exportPicture(file: string): Promise<boolean> {
+    const picture = await this.#picture(this.#history.document, PICTURE_DPI);
+    try {
+      if (!(picture instanceof Uint8Array)) {
+        throw new Error(picture.unavailable);
+      }
+      await writeFile(file, picture);
+    } catch (error) {
+      await this.#dialogs.failed(
+        this.#text("file.notExported", { file: path.basename(file) }),
+        (error as Error).message,
+      );
+      return false;
     }
     return true;
   }

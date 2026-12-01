@@ -140,6 +140,7 @@ export function electronDialogs(
           filters: [
             { name: text("file.svgKind"), extensions: ["svg"] },
             { name: text("file.dxfKind"), extensions: ["dxf"] },
+            { name: text("file.pngKind"), extensions: ["png"] },
           ],
         },
       );

@@ -67,6 +67,7 @@ import {
   zoomPercent,
 } from "./canvas/grid.ts";
 import type { Path as CanvasPath, PathBuilder } from "./canvas/kit.ts";
+import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
@@ -2606,6 +2607,11 @@ window.app.onGeometry(({ id, request, document: asked }) => {
     id,
     edit ? { label: edit.label, operations: edit.operations } : null,
   );
+});
+
+// The picture of the artboard that the export asks for, drawn by CanvasKit.
+window.app.onPicture(({ id, document: asked, dpi }) => {
+  window.app.answerPicture(id, rasterize(kit, asked, dpi));
 });
 
 // The text tool: a click writes a text there, which the inspector then changes; its
