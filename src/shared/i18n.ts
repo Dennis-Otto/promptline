@@ -353,6 +353,9 @@ const EN = {
   "inspector.crop": "Crop",
   "inspector.tracedOf": "{name} traced",
   "inspector.traceNothing": "Nothing in the picture is dark enough to trace.",
+  "inspector.traceColors": "Trace in colours",
+  "inspector.traceColorsNothing":
+    "Nothing in the picture shows but white paper to trace.",
   "field.offset": "Distance",
   "menu.selectAll": "Select All",
   "menu.selectSameColor": "Select Same Colors",
@@ -797,6 +800,9 @@ const DE: Record<MessageKey, string> = {
   "inspector.crop": "Zuschneiden",
   "inspector.tracedOf": "{name} nachgezeichnet",
   "inspector.traceNothing": "Nichts im Bild ist dunkel genug zum Nachzeichnen.",
+  "inspector.traceColors": "In Farben nachzeichnen",
+  "inspector.traceColorsNothing":
+    "Im Bild ist nichts außer weißem Papier zum Nachzeichnen.",
   "field.offset": "Abstand",
   "menu.selectAll": "Alles auswählen",
   "menu.selectSameColor": "Gleiche Farben auswählen",

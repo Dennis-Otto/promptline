@@ -33,6 +33,8 @@ export type GeometryRequest =
       readonly ids: readonly string[];
       /** The grey from 0 to 255 under which a pixel is dark. */
       readonly threshold: number;
+      /** In place of the dark shapes: the picture in at most this many colours, each a drawing. */
+      readonly colors?: number;
     }
   | {
       /** The one picture, cut to a part of it in its own mm. */
