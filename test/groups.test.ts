@@ -302,6 +302,11 @@ describe("the tree of the objects and the commands of groups", () => {
     );
     assert.match(rows, /aria-label="Gruppe einklappen"/);
     assert.match(rows, /<span class="count">2<\/span>/);
+    // A group points to itself in the chat, as an object does.
+    assert.match(
+      rows,
+      /data-group="group-1"[\s\S]*?data-act="refer-group" aria-label="Im Chat auf Shapes verweisen"/,
+    );
     assert.match(
       rows,
       /data-object="frame" draggable="true" aria-selected="false"/,

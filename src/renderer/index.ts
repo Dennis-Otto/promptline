@@ -1769,20 +1769,33 @@ function chipOf(item: Pending): ChatChip {
   if ("file" in item) {
     return { name: item.file.name };
   }
-  const object = current?.objects[item.object.id];
-  return { name: object?.name ?? item.object.name, kind: item.object.kind };
+  return {
+    name: referenceOf(item.object.id)?.name ?? item.object.name,
+    kind: item.object.kind,
+  };
 }
 function showPending() {
   pendingList.innerHTML = pendingFilesHtml(pending.map(chipOf), text);
 }
-/** An object of the document for the next message, once, and the chat to write it in. */
-function referObject(id: string) {
+/** What a reference names now: an object or a group of the document by its id, or nothing where it is gone. */
+function referenceOf(id: string): ObjectReference | null {
   const object = current?.objects[id];
-  if (!object) {
-    return;
+  if (object) {
+    return { id, name: object.name, kind: object.kind };
   }
-  if (!pending.some((item) => "object" in item && item.object.id === id)) {
-    pending.push({ object: { id, name: object.name, kind: object.kind } });
+  const group = current?.groups?.[id];
+  return group ? { id, name: group.name, kind: "group" } : null;
+}
+/** Objects or groups of the document for the next message, each once, and the chat to write it in. */
+function refer(ids: readonly string[]) {
+  for (const id of ids) {
+    const reference = referenceOf(id);
+    if (
+      reference &&
+      !pending.some((item) => "object" in item && item.object.id === id)
+    ) {
+      pending.push({ object: reference });
+    }
   }
   showPending();
   showPanel("chat");
@@ -1877,7 +1890,7 @@ composer.addEventListener("submit", async (event) => {
   }
   // The objects that are still there, by their names now.
   const items = pending.filter(
-    (item) => "file" in item || current?.objects[item.object.id],
+    (item) => "file" in item || referenceOf(item.object.id),
   );
   const chips = items.map(chipOf);
   const files = filesOf(items);
@@ -2112,6 +2125,26 @@ async function run(command: MenuCommand) {
     case "redo":
       await window.app[command]();
       return;
+    case "refer": {
+      // A group whose members are all selected goes as the group, the rest one by one.
+      const chosen = stillThere(current, selection);
+      const whole = new Set(
+        chosen.flatMap((id) => {
+          const group = current?.objects[id]?.group;
+          const members = Object.values(current?.objects ?? {}).filter(
+            (each) => each.group === group,
+          );
+          return group && members.every((each) => chosen.includes(each.id))
+            ? [group]
+            : [];
+        }),
+      );
+      refer([
+        ...whole,
+        ...chosen.filter((id) => !whole.has(current?.objects[id]?.group ?? "")),
+      ]);
+      return;
+    }
     case "copy":
     case "cut":
       if (selection.length === 0) {
@@ -3110,7 +3143,12 @@ layerList.addEventListener("click", (event) => {
   // The lock of an object, in its row of the tree, and its button into the chat.
   const row = button?.closest<HTMLElement>("li.node[data-object]");
   if (button?.dataset.act === "refer-object" && row) {
-    referObject(row.dataset.object as string);
+    refer([row.dataset.object as string]);
+    return;
+  }
+  const groupRow = button?.closest<HTMLElement>("li.node[data-group]");
+  if (button?.dataset.act === "refer-group" && groupRow) {
+    refer([groupRow.dataset.group as string]);
     return;
   }
   if (button?.dataset.act === "lock-object" && row && current) {

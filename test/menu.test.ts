@@ -25,6 +25,7 @@ describe("the context menu", () => {
       "Duplicate",
       "Delete",
       "Export Selection…",
+      "Point to in the chat",
       "Copy Style",
       "Paste Style",
       "—",

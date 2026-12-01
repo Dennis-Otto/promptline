@@ -7,9 +7,9 @@
 import { Paperclip, X } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
-import type { Attachment } from "../shared/attachments.ts";
+import type { Attachment, ReferenceKind } from "../shared/attachments.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import type { Document, DrawObject } from "../shared/document/model.ts";
+import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type {
   AskedGeometry,
@@ -142,7 +142,7 @@ function toolLabel(name: string, text: Text): string {
 /** A file or an object of the document that goes with a message: an object shows the icon of its kind. */
 export interface ChatChip {
   readonly name: string;
-  readonly kind?: DrawObject["kind"] | undefined;
+  readonly kind?: ReferenceKind | undefined;
 }
 
 /** The icon before the name of a chip: the paperclip of a file, or the kind of an object. */
