@@ -2374,6 +2374,53 @@ function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
+// The slideshow of new pictures: the arrows and the thumbnails show another, and a
+// button keeps the one shown in the chat, or puts it onto the drawing too.
+messages.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const slideshow = target.closest<HTMLElement>(".slideshow");
+  if (!slideshow) {
+    return;
+  }
+  const files = [
+    ...slideshow.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+  ];
+  const step = target.closest<HTMLElement>("[data-slide]");
+  const to = target.closest<HTMLElement>("[data-slide-to]");
+  const pick = target.closest<HTMLElement>("[data-pick]");
+  const now = Number(slideshow.dataset.index);
+  if (step || to) {
+    const next = to
+      ? Number(to.dataset.slideTo)
+      : (now + Number(step?.dataset.slide) + files.length) % files.length;
+    slideshow.dataset.index = String(next);
+    const image = slideshow.querySelector<HTMLImageElement>(".slide");
+    if (image) {
+      image.src = files[next]?.dataset.url ?? "";
+      image.alt = text("chat.picture", {
+        number: next + 1,
+        count: files.length,
+      });
+      animate(image, "enter");
+    }
+    const count = slideshow.querySelector(".slide-count");
+    if (count) {
+      count.textContent = `${next + 1} / ${files.length}`;
+    }
+    for (const thumb of slideshow.querySelectorAll("[data-slide-to]")) {
+      thumb.setAttribute(
+        "aria-pressed",
+        String(Number((thumb as HTMLElement).dataset.slideTo) === next),
+      );
+    }
+  } else if (pick) {
+    const file = files[now]?.dataset.path;
+    if (file) {
+      slideshow.classList.add("picked");
+      void window.app.pickPicture(file, pick.dataset.pick === "place");
+    }
+  }
+});
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "user") {

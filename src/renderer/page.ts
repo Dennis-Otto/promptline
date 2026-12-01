@@ -4,7 +4,7 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
-import { Copy, Paperclip, X } from "lucide";
+import { ChevronLeft, ChevronRight, Copy, Paperclip, X } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
@@ -82,6 +82,8 @@ export interface AppApi {
   exportSelection(ids: readonly string[]): Promise<boolean>;
   /** Calls the listener with the title of the project after each change. */
   onProjectChanged(listener: (title: string) => void): void;
+  /** Keeps a picture of the slideshow in the chat, and places it on the canvas where asked. */
+  pickPicture(file: string, place: boolean): Promise<boolean>;
   /** The tabs of the documents and the one worked on. */
   tabs(): Promise<TabList>;
   /** Works on the document of another tab; false while an agent works. */
@@ -172,7 +174,17 @@ export type ChatEvent =
       readonly text: string;
     }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
-  | { readonly type: "error"; readonly message: string };
+  | { readonly type: "error"; readonly message: string }
+  /** New pictures of Codex to choose from, each with its file and its data. */
+  | {
+      readonly type: "pictures";
+      readonly pictures: readonly {
+        readonly path: string;
+        readonly url: string;
+      }[];
+    }
+  /** A picture chosen in the chat. */
+  | { readonly type: "picture"; readonly src: string };
 
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
@@ -292,9 +304,56 @@ export function chatEventHtml(
       return event.ok
         ? null
         : `<li class="message failure">${escapeHtml(event.text || text("chat.stopped"))}</li>`;
+    case "pictures":
+      return slideshowHtml(event.pictures, text);
+    case "picture":
+      return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"></li>`;
     default:
       return null;
   }
+}
+
+/**
+ * The new pictures of Codex as a slideshow: one large, arrows and a row of thumbnails
+ * to go through them, and buttons that keep the one shown in the chat or put it onto
+ * the drawing.
+ */
+export function slideshowHtml(
+  pictures: readonly { readonly path: string; readonly url: string }[],
+  text: Text = ENGLISH,
+): string {
+  const first = pictures[0];
+  if (!first) {
+    return "";
+  }
+  const many = pictures.length > 1;
+  return (
+    `<li class="slideshow" data-index="0">` +
+    `<div class="slide-stage"><img class="slide" src="${escapeHtml(first.url)}" alt="${escapeHtml(text("chat.picture", { number: 1, count: pictures.length }))}">` +
+    (many
+      ? `<button type="button" class="slide-step" data-slide="-1" aria-label="${escapeHtml(text("chat.slidePrevious"))}">${iconSvg(ChevronLeft)}</button>` +
+        `<button type="button" class="slide-step next" data-slide="1" aria-label="${escapeHtml(text("chat.slideNext"))}">${iconSvg(ChevronRight)}</button>` +
+        `<span class="slide-count">1 / ${pictures.length}</span>`
+      : "") +
+    "</div>" +
+    (many
+      ? `<div class="slide-thumbs">${pictures
+          .map(
+            (picture, at) =>
+              `<button type="button" class="slide-thumb" data-slide-to="${at}" aria-pressed="${at === 0}" aria-label="${escapeHtml(text("chat.picture", { number: at + 1, count: pictures.length }))}"><img src="${escapeHtml(picture.url)}" alt=""></button>`,
+          )
+          .join("")}</div>`
+      : "") +
+    `<div class="slide-files" hidden>${pictures
+      .map(
+        (picture) =>
+          `<span data-path="${escapeHtml(picture.path)}" data-url="${escapeHtml(picture.url)}"></span>`,
+      )
+      .join("")}</div>` +
+    `<div class="slide-actions"><button type="button" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
+    `<button type="button" class="primary" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button></div>` +
+    "</li>"
+  );
 }
 
 /** What draws a document onto the canvas, as index.ts sets it up with CanvasKit. */

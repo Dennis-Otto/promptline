@@ -34,6 +34,7 @@ import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
+  type PictureSize,
   pictureMm,
   pictureSize,
   withinPicture,
@@ -146,6 +147,49 @@ export interface Workspace {
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /**
+   * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
+   * that they start from; their files, which the chat shows to choose from, or why
+   * there are none. Without it, the client generates no picture.
+   */
+  readonly generate?:
+    | ((
+        prompt: string,
+        count: number,
+        from: readonly string[],
+      ) => Promise<{ files: string[] } | { why: string }>)
+    | undefined;
+}
+
+/** A picture of the chat as a data URL, read by the attachments of the workspace. */
+function chatPicture(
+  workspace: Workspace,
+  file: string,
+): {
+  bytes: Uint8Array;
+  type: "png" | "jpeg";
+  url: string;
+} {
+  if (!workspace.attachment) {
+    throw new DocumentError(
+      "This client can place no pictures: only the chat of Promptline sends them.",
+    );
+  }
+  const bytes = workspace.attachment(file);
+  if (bytes.length > MAX_PICTURE) {
+    throw new DocumentError(
+      `The picture has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
+    );
+  }
+  const size = pictureSize(bytes);
+  if (!size) {
+    throw new DocumentError("Only a PNG or a JPEG can be placed.");
+  }
+  return {
+    bytes,
+    type: size.type,
+    url: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
+  };
 }
 
 /** The largest picture that an agent places, as the import takes it. */
@@ -1754,6 +1798,91 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "generate_pictures",
+    title: "Generate pictures",
+    description:
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two. The chat shows the pictures as a slideshow, where the user chooses one; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so. Returns the paths of the new pictures.",
+    input: {
+      prompt: z
+        .string()
+        .min(1)
+        .describe("What the pictures show, or what changes in those given"),
+      count: z.number().int().min(1).max(4).optional(),
+      from: z
+        .array(z.string())
+        .max(4)
+        .optional()
+        .describe(
+          "Ids or names of pictures of the drawing, or paths of pictures of the chat, that the new ones start from",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { prompt, count, from }) => {
+      if (!workspace.generate) {
+        throw new DocumentError(
+          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+        );
+      }
+      const document = workspace.history.document;
+      const sources = (from ?? []).map((each) => {
+        const id = Object.hasOwn(document.objects, each)
+          ? each
+          : Object.values(document.objects).find(
+              (object) => object.name === each,
+            )?.id;
+        const object = id ? document.objects[id] : undefined;
+        if (object) {
+          if (object.kind !== "image") {
+            throw new DocumentError(
+              `${object.name} is no picture; only pictures start new ones.`,
+            );
+          }
+          return object.src;
+        }
+        return chatPicture(workspace, each).url;
+      });
+      const made = await workspace.generate(prompt, count ?? 1, sources);
+      if ("why" in made) {
+        throw new DocumentError(`Codex made no picture: ${made.why}`);
+      }
+      return { files: made.files };
+    },
+  }),
+  tool({
+    name: "replace_picture",
+    title: "Replace a picture",
+    description:
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place, keeping its engraving. The step shows before and after in the chat like any other. Returns the size in mm.",
+    input: {
+      id: z.string().describe("The id or the name of the picture to replace"),
+      file: z
+        .string()
+        .min(1)
+        .describe("The path of the new picture, as the chat names it"),
+    },
+    readOnly: false,
+    run: (workspace, { id, file }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is replaced.`,
+        );
+      }
+      const next = chatPicture(workspace, file);
+      const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
+      const height = (picture.width * natural.height) / natural.width;
+      step(workspace, `Replace the picture of ${picture.name}`, [
+        {
+          type: "update-object",
+          id: picture.id,
+          patch: { src: next.url, height },
+        },
+      ]);
+      return { id: picture.id, width: picture.width, height };
+    },
+  }),
+  tool({
     name: "add_picture",
     title: "Place a picture",
     description:
@@ -1779,16 +1908,8 @@ export const TOOLS: readonly Tool[] = [
           "This client can place no pictures: only the chat of Promptline sends them.",
         );
       }
-      const bytes = workspace.attachment(args.file);
-      if (bytes.length > MAX_PICTURE) {
-        throw new DocumentError(
-          `The picture has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
-        );
-      }
-      const size = pictureSize(bytes);
-      if (!size) {
-        throw new DocumentError("Only a PNG or a JPEG can be placed.");
-      }
+      const picture = chatPicture(workspace, args.file);
+      const size = pictureSize(picture.bytes) as PictureSize;
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g)$/i,
@@ -1840,7 +1961,7 @@ export const TOOLS: readonly Tool[] = [
             process: null,
             width,
             height,
-            src: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
+            src: picture.url,
           },
         },
       ]);

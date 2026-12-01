@@ -3,12 +3,16 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { windowsCodexPackage } from "../src/main/agents/codex.ts";
 import { attachedFiles } from "../src/main/attached.ts";
 import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { chatEventHtml, slideshowHtml } from "../src/renderer/page.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import { entryFrom, MAX_PICTURE_URL } from "../src/shared/chat-log.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Picture } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { textOf } from "../src/shared/i18n.ts";
 
 /** A PNG of the size, at 254 pixels per inch: 10 pixels a mm. */
 function pngBytes(width: number, height: number): Uint8Array {
@@ -148,5 +152,154 @@ describe("a picture that an agent places", () => {
       () => outside.call({ file: baby, x: 0, y: 0 }),
       /only the chat of Promptline sends them/,
     );
+  });
+});
+
+describe("pictures that Codex makes for the agent", () => {
+  const baby = "/chat/1/Baby.png";
+  const withPicture = () => {
+    const { space, call } = placing({ [baby]: pngBytes(300, 400) });
+    const placed = call({ file: baby, x: 10, y: 10, width: 30 });
+    return { space, placed };
+  };
+  const run = (space: Workspace, name: string, args: Record<string, unknown>) =>
+    (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number]).run(
+      space,
+      args as never,
+    );
+
+  it("start from pictures of the drawing or of the chat, and come back as files", async () => {
+    const { space, placed } = withPicture();
+    const asked: unknown[] = [];
+    const generating: Workspace = {
+      ...space,
+      generate: async (prompt, count, from) => {
+        asked.push({
+          prompt,
+          count,
+          from: from.map((url) => url.slice(0, 22)),
+        });
+        return { files: ["/codex/a.png"] };
+      },
+    };
+    assert.deepEqual(
+      await run(generating, "generate_pictures", {
+        prompt: "a cartoon",
+        from: [placed.id, "Baby", baby],
+      }),
+      { files: ["/codex/a.png"] },
+    );
+    assert.deepEqual(asked, [
+      {
+        prompt: "a cartoon",
+        count: 1,
+        from: [
+          "data:image/png;base64,",
+          "data:image/png;base64,",
+          "data:image/png;base64,",
+        ],
+      },
+    ]);
+    await assert.rejects(
+      async () =>
+        run(generating, "generate_pictures", { prompt: "x", from: ["Frame"] }),
+      /Frame is no picture/,
+    );
+    await assert.rejects(
+      async () =>
+        run(
+          { ...space, generate: async () => ({ why: "not signed in" }) },
+          "generate_pictures",
+          { prompt: "x", count: 2 },
+        ),
+      /Codex made no picture: not signed in/,
+    );
+    await assert.rejects(
+      async () => run(space, "generate_pictures", { prompt: "x" }),
+      /only the chat of Promptline does, through Codex/,
+    );
+  });
+
+  it("need the pictures of the chat to start from them", async () => {
+    const { space } = withPicture();
+    const { attachment: _reader, ...unread } = space;
+    await assert.rejects(
+      async () =>
+        run(
+          { ...unread, generate: async () => ({ files: [] }) },
+          "generate_pictures",
+          { prompt: "x", from: [baby] },
+        ),
+      /only the chat of Promptline sends them/,
+    );
+    // Asked of Windows, the folder of the app of Codex, or none.
+    const found = windowsCodexPackage();
+    assert.ok(found === null || typeof found === "string");
+  });
+
+  it("take the place of a picture of the drawing, as wide as it was", () => {
+    const { space, placed } = withPicture();
+    const attached = attachedFiles(() => pngBytes(200, 100));
+    attached.add("/codex/wide.png");
+    const replacing: Workspace = { ...space, attachment: attached.read };
+    assert.deepEqual(
+      run(replacing, "replace_picture", {
+        id: placed.id,
+        file: "/codex/wide.png",
+      }),
+      { id: placed.id, width: 30, height: 15 },
+    );
+    const picture = replacing.history.document.objects[placed.id] as Picture;
+    assert.equal(picture.height, 15);
+    assert.equal(
+      replacing.history.steps.at(-1)?.label,
+      "Replace the picture of Baby",
+    );
+    assert.equal(
+      stepLabel("Replace the picture of Baby", "de"),
+      "Bild von Baby ersetzen",
+    );
+    assert.throws(
+      () =>
+        run(replacing, "replace_picture", {
+          id: "frame",
+          file: "/codex/wide.png",
+        }),
+      /Frame is no picture/,
+    );
+  });
+
+  it("show in the chat as a slideshow, and a chosen one stays", () => {
+    const pictures = [
+      { path: "/codex/a.png", url: "data:image/png;base64,AAAA" },
+      { path: "/codex/b.png", url: "data:image/png;base64,BBBB" },
+    ];
+    const many = chatEventHtml({ type: "pictures", pictures }, textOf("de"));
+    assert.match(many ?? "", /<li class="slideshow" data-index="0">/);
+    assert.match(many ?? "", /<span class="slide-count">1 \/ 2<\/span>/);
+    assert.match(many ?? "", /data-slide-to="1" aria-pressed="false"/);
+    assert.match(many ?? "", /data-path="\/codex\/b.png"/);
+    assert.match(many ?? "", /Im Chat behalten.*Auf die Zeichenfläche/);
+    const one = slideshowHtml([pictures[0] as (typeof pictures)[number]]);
+    assert.equal(one.includes("slide-thumbs"), false);
+    assert.equal(slideshowHtml([]), "");
+    assert.match(
+      chatEventHtml({ type: "picture", src: "data:image/png;base64,AAAA" }) ??
+        "",
+      /<li class="message picture"><img src="data:image\/png;base64,AAAA"/,
+    );
+    // The chat keeps a chosen picture, and only a picture.
+    assert.deepEqual(
+      entryFrom({ type: "picture", src: "data:image/jpeg;base64,AAAA" }),
+      { type: "picture", src: "data:image/jpeg;base64,AAAA" },
+    );
+    for (const src of [
+      "javascript:alert(1)",
+      "data:image/svg+xml;base64,AAAA",
+      7,
+      `data:image/png;base64,${"A".repeat(MAX_PICTURE_URL)}`,
+    ]) {
+      assert.equal(entryFrom({ type: "picture", src }), null);
+    }
   });
 });

@@ -1,0 +1,182 @@
+/**
+ * Pictures from Codex, the agent of OpenAI, which the user signed in to with their
+ * ChatGPT subscription: its built-in tool image_gen generates a picture, or a new one
+ * from pictures it is given, without a key of an API. Promptline runs `codex exec`
+ * with the request on stdin and takes the pictures that the run saved under
+ * $CODEX_HOME/generated_images/<thread>, as Codex keeps them.
+ */
+import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { lines, type Spawn } from "./claude.ts";
+
+/** The most pictures that one request makes. */
+export const MAX_PICTURES = 4;
+
+/**
+ * Where the program of Codex is: the one that PROMPTLINE_CODEX names, the one that
+ * the app of Codex brings on Windows, from the Microsoft Store, or on macOS; null
+ * where none is.
+ */
+export function codexProgram(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  exists: (file: string) => boolean,
+  packageDir: () => string | null,
+): string | null {
+  const named = env.PROMPTLINE_CODEX;
+  if (named && exists(named)) {
+    return named;
+  }
+  const found =
+    platform === "win32"
+      ? ((dir) =>
+          dir ? path.win32.join(dir, "app", "resources", "codex.exe") : null)(
+          packageDir(),
+        )
+      : platform === "darwin"
+        ? "/Applications/Codex.app/Contents/Resources/codex"
+        : null;
+  return found && exists(found) ? found : null;
+}
+
+/** The folder of the app of Codex from the Microsoft Store; null without it. */
+export function windowsCodexPackage(
+  run: (file: string, args: readonly string[]) => string = (file, args) =>
+    execFileSync(file, args, { encoding: "utf8", windowsHide: true }),
+): string | null {
+  try {
+    const dir = run("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "(Get-AppxPackage -Name OpenAI.Codex).InstallLocation",
+    ]).trim();
+    return dir || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Where Codex keeps its data, and the pictures that it generates. */
+export function codexHome(env: NodeJS.ProcessEnv, home = os.homedir()): string {
+  return env.CODEX_HOME || path.join(home, ".codex");
+}
+
+/** A request for pictures: what they show, how many, and the pictures to start from. */
+export interface PictureJob {
+  readonly prompt: string;
+  readonly count: number;
+  /** Paths of pictures that the new ones start from, such as one to edit. */
+  readonly references: readonly string[];
+}
+
+/** The arguments of `codex exec` for a request, which reads its prompt on stdin. */
+export function codexArgs(
+  folder: string,
+  references: readonly string[],
+): string[] {
+  return [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "-C",
+    folder,
+    ...references.flatMap((file) => ["-i", file]),
+    "-",
+  ];
+}
+
+/** What Codex is told: to make the pictures with image_gen, and nothing else. */
+export function picturePrompt(job: PictureJob): string {
+  const count = Math.max(1, Math.min(MAX_PICTURES, Math.round(job.count)));
+  return [
+    `Use your built-in image_gen tool to make ${count === 1 ? "one picture" : `${count} different pictures, one image_gen call each`}.`,
+    ...(job.references.length > 0
+      ? [
+          "Start from the attached picture: change what the request asks and keep everything else of it as it is.",
+        ]
+      : []),
+    "The pictures are for a laser engraver and cutter: clear shapes and good contrast, unless the request says otherwise.",
+    "Do not write code, do not run commands and do not save, move or copy files; reply with one short sentence once the pictures are made.",
+    "",
+    `Request: ${job.prompt}`,
+  ].join("\n");
+}
+
+/** The pictures in a folder, PNG, JPEG or WebP, in the order of their names; none without it. */
+export function picturesIn(folder: string): string[] {
+  try {
+    return readdirSync(folder)
+      .filter((name) => /\.(png|jpe?g|webp)$/i.test(name))
+      .sort()
+      .map((name) => path.join(folder, name));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Asks Codex for pictures and gives their files, as the run saved them; why not
+ * where it made none, in the words of Codex or of its process.
+ */
+export async function generatePictures(
+  spawn: Spawn,
+  job: PictureJob,
+  folder: string,
+  home: string,
+  list: (folder: string) => string[] = picturesIn,
+  signal?: AbortSignal,
+): Promise<{ files: string[] } | { why: string }> {
+  const child = spawn(codexArgs(folder, job.references));
+  const stop = () => child.kill();
+  signal?.addEventListener("abort", stop, { once: true });
+  const exit = new Promise<number | string>((resolve) => {
+    child.on("close", (code) => resolve(code ?? -1));
+    child.on("error", (error) => resolve(error.message));
+  });
+  child.stdin.end(picturePrompt(job));
+  const errors: string[] = [];
+  const stderr = (async () => {
+    for await (const line of lines(child.stderr)) {
+      errors.push(line);
+    }
+  })();
+  let thread: string | null = null;
+  let said = "";
+  for await (const line of lines(child.stdout)) {
+    let event: {
+      type?: string;
+      thread_id?: string;
+      item?: { type?: string; text?: string };
+    };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event.type === "thread.started" && event.thread_id) {
+      thread = event.thread_id;
+    } else if (
+      event.type === "item.completed" &&
+      event.item?.type === "agent_message" &&
+      event.item.text
+    ) {
+      said = event.item.text;
+    }
+  }
+  const ended = await exit;
+  await stderr;
+  signal?.removeEventListener("abort", stop);
+  const files = thread ? list(path.join(home, "generated_images", thread)) : [];
+  if (files.length > 0) {
+    return { files };
+  }
+  return {
+    why:
+      said ||
+      errors.at(-1) ||
+      (typeof ended === "string" ? ended : `Codex made no picture (${ended}).`),
+  };
+}

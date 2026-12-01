@@ -1,0 +1,3 @@
+### Features
+
+- **Pictures from Codex:** the agent of the chat makes pictures with Codex, the app of OpenAI signed in with ChatGPT, without a key: "generate four pictures of …", "remove the background", "make it a cartoon", "prepare it for engraving", from a picture of the chat or of the drawing. The new pictures come as a slideshow in the chat, with arrows and thumbnails; "Im Chat behalten" keeps the one shown, "Auf die Zeichenfläche" places it in the middle of the artboard. A picture of the drawing that the user asks to change is replaced in place, a step that the chat shows before and after like any other.

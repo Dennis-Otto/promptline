@@ -39,6 +39,11 @@ import {
   type Settings,
 } from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
+import {
+  codexHome,
+  codexProgram,
+  windowsCodexPackage,
+} from "./agents/codex.ts";
 import { attachedFiles } from "./attached.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
@@ -52,6 +57,13 @@ import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
+import { TOOLS } from "./mcp/tools.ts";
+import {
+  chatPictures,
+  type PictureHost,
+  pickedPlace,
+  pictureUrl,
+} from "./pictures.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -633,6 +645,21 @@ export function startApp(
     );
     // The files sent with the chat, which add_picture alone may read.
     const attached = attachedFiles();
+    // The pictures that Codex makes for the chat, through the user's ChatGPT.
+    const pictureHost: PictureHost = {
+      program: () =>
+        codexProgram(platform, environment, existsSync, windowsCodexPackage),
+      spawn: agents
+        ? (args, program) => agents.spawn(args, program)
+        : undefined,
+      home: codexHome(environment),
+      attached,
+      show: (pictures) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", { type: "pictures", pictures });
+        }
+      },
+    };
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -641,6 +668,8 @@ export function startApp(
       geometry: askGeometry,
       picture: askPicture,
       attachment: attached.read,
+      generate: (prompt, count, from) =>
+        chatPictures(pictureHost, prompt, count, from),
       fonts,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -660,6 +689,42 @@ export function startApp(
       },
     };
     ipcMain.handle("chat-log", () => chatLog);
+    // A picture chosen in the slideshow of the chat stays in the chat, and goes onto
+    // the drawing where the user wants it there.
+    ipcMain.handle(
+      "picture-pick",
+      async (_event, file: unknown, place: unknown) => {
+        if (typeof file !== "string") {
+          return false;
+        }
+        let bytes: Uint8Array;
+        try {
+          bytes = attached.read(file);
+        } catch {
+          return false;
+        }
+        const src = pictureUrl(bytes);
+        chatLog = logged(chatLog, { type: "picture", src });
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", { type: "picture", src });
+        }
+        const spot =
+          place === true ? pickedPlace(bytes, history.document.artboard) : null;
+        if (spot) {
+          const tool = TOOLS.find((each) => each.name === "add_picture");
+          await tool?.run(
+            {
+              history,
+              client: "Promptline",
+              changed,
+              attachment: attached.read,
+            },
+            { file, x: spot.x, y: spot.y, width: spot.width } as never,
+          );
+        }
+        return true;
+      },
+    );
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
     ipcMain.handle("chat-stop", () => {
