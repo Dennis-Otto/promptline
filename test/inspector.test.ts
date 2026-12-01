@@ -80,6 +80,8 @@ describe("the inspector", () => {
     assert.deepEqual(Object.keys(values(["title"])), [
       "text",
       "fontSize",
+      "letterSpacing",
+      "lineHeight",
       "x",
       "y",
       "rotation",
@@ -111,7 +113,7 @@ describe("the inspector", () => {
     assert.match(html, /<strong>Frame<\/strong><span>Rectangle<\/span>/);
     assert.match(
       html,
-      /<input name="width" value="260" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm<\/span>/,
+      /<input name="width" value="260" spellcheck="false" autocomplete="off" inputmode="decimal"><button type="button" class="variables" data-variables="width"[^>]*>.*?<\/button><span class="unit">mm<\/span>/,
     );
     assert.match(
       html,

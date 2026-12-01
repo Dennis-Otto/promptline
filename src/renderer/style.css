@@ -142,6 +142,55 @@ button:where(:disabled) {
   opacity: 0.4;
 }
 
+/* The list of the parameters under a field, each with its value; a click puts it in. */
+.variables-menu {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  min-width: 180px;
+  max-width: 320px;
+  max-height: 260px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 8px;
+}
+
+:where(.variables-menu) button {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+:where(.variables-menu) button:hover,
+:where(.variables-menu) button:focus-visible {
+  background: var(--accent);
+  color: white;
+}
+
+:where(.variables-menu) .name {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+:where(.variables-menu) .value {
+  color: inherit;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.variables-menu) .hint {
+  max-width: 260px;
+  margin: 4px 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 svg.lucide {
   width: 18px;
   height: 18px;
@@ -1483,13 +1532,13 @@ body.thinking .working {
 #panel-inspector .parameters li,
 #panel-inspector .add-parameter {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto auto;
   gap: 6px;
   align-items: center;
 }
 
 #panel-inspector .add-parameter {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto;
 }
 
 #panel-inspector .parameters input {
@@ -1609,4 +1658,28 @@ body.thinking .working {
   padding: 0 10px;
   background: var(--fill);
   font-size: 12px;
+}
+
+/* The button beside a field that takes a formula, which lists the parameters. */
+#panel-inspector button.variables {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+#panel-inspector button.variables:hover,
+#panel-inspector button.variables[aria-expanded="true"] {
+  background: var(--fill);
+  color: var(--text);
+}
+
+#panel-inspector button.variables svg.lucide {
+  width: 13px;
+  height: 13px;
 }

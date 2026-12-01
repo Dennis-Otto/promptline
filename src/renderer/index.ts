@@ -43,7 +43,12 @@ import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
-import { type OutlineFont, textOutline } from "../shared/document/text.ts";
+import {
+  type OutlineFont,
+  type TextAlign,
+  type TextLayout,
+  textOutline,
+} from "../shared/document/text.ts";
 import {
   formatNumber,
   type Locale,
@@ -57,13 +62,18 @@ import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
   drawGuides,
+  drawMarquee,
   drawPoints,
   drawSelection,
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
 } from "./canvas/draw.ts";
-import { engravePicture, rasterEdit } from "./canvas/engrave.ts";
+import {
+  engravePicture,
+  pictureOutline,
+  rasterEdit,
+} from "./canvas/engrave.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -103,12 +113,15 @@ import {
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
+  insertVariable,
   inspect,
   inspectorHtml,
   parseMm,
   pointHtml,
   type RepeatFields,
   readRepeat,
+  variablesMenuHtml,
+  variablesOf,
 } from "./inspector.ts";
 import {
   addLayerEdit,
@@ -139,6 +152,7 @@ import {
   type Geometry,
   offsetEdit,
 } from "./tools/boolean.ts";
+import { breakApartEdit, breakable } from "./tools/break.ts";
 import {
   arrangeEdit,
   type Copied,
@@ -160,6 +174,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import {
   addAnchor,
   closesAt,
@@ -487,6 +502,16 @@ function draw(shown: Document) {
   );
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
+  }
+  if (gesture?.kind === "marquee") {
+    drawMarquee(
+      kit,
+      surface.getCanvas(),
+      marqueeRect(gesture.from, gesture.to),
+      view,
+      accent,
+      ratio,
+    );
   }
   const overlay = overlayOf();
   if (overlay) {
@@ -827,6 +852,14 @@ type Gesture =
       others: Box[];
     }
   | { kind: "pan"; x: number; y: number }
+  | {
+      kind: "marquee";
+      from: [number, number];
+      to: [number, number];
+      /** The selection when it began, which Shift adds to. */
+      selected: readonly string[];
+      extend: boolean;
+    }
   | { kind: "points"; ref: PointRef; edit: Edit | null };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
@@ -903,7 +936,19 @@ canvas.addEventListener("pointerdown", (event) => {
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
     repaint();
-    if (!hit || !selection.includes(hit)) {
+    // On the empty canvas, a drag draws the selection rectangle.
+    if (!hit) {
+      gesture = {
+        kind: "marquee",
+        from: point,
+        to: point,
+        selected: [...selection],
+        extend: event.shiftKey,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (!selection.includes(hit)) {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
@@ -1028,6 +1073,25 @@ canvas.addEventListener("pointermove", (event) => {
     repaint(moved);
     return;
   }
+  if (gesture.kind === "marquee") {
+    gesture.to = pointIn(event, view);
+    // A click that hardly moves stays a click, which only cleared the selection.
+    const [dx, dy] = [
+      (gesture.to[0] - gesture.from[0]) * view.scale,
+      (gesture.to[1] - gesture.from[1]) * view.scale,
+    ];
+    if (Math.hypot(dx, dy) >= 3 * window.devicePixelRatio) {
+      selection = marqueeSelection(
+        current,
+        marqueeRect(gesture.from, gesture.to),
+        (object) => boundsOf(object, measure),
+        gesture.selected,
+        gesture.extend,
+      );
+    }
+    draw(current);
+    return;
+  }
   if (gesture.kind === "move") {
     // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
@@ -1084,6 +1148,10 @@ const finish = async (event: PointerEvent) => {
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
+  }
+  if (done?.kind === "marquee") {
+    repaint();
+    return;
   }
   if (done?.kind === "pan" || !done) {
     return;
@@ -1243,20 +1311,26 @@ inspector.addEventListener("change", (event) => {
   }
   // The angle of a linear gradient, in degrees.
   // The words and the size of a text, whose outline the font of the page gives.
-  if (input.name === "text" || input.name === "fontSize") {
+  if (
+    input.name === "text" ||
+    input.name === "fontSize" ||
+    input.name === "letterSpacing" ||
+    input.name === "lineHeight"
+  ) {
     const id = stillThere(current, selection)[0];
-    const size = input.name === "fontSize" ? parseMm(input.value) : undefined;
+    const number = parseMm(input.value) ?? Number.NaN;
     const edit = id
       ? textEdit(
           current,
           id,
           input.name === "text"
             ? { text: input.value }
-            : { fontSize: size ?? Number.NaN },
+            : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
             empty: text("refused.text"),
+            layout: text("refused.lineHeight"),
           },
         )
       : null;
@@ -1418,6 +1492,14 @@ async function run(command: MenuCommand) {
     case "back":
       await commit(arrangeEdit(current, selection, command));
       return;
+    case "break-apart": {
+      const made = breakApartEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = made.ids;
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1512,6 +1594,7 @@ canvas.addEventListener("contextmenu", (event) => {
         gridShown,
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
+        breakable: breakable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
@@ -1566,8 +1649,106 @@ async function chooseColor(field: "fill" | "stroke" | "stop", color: string) {
     }
   }
 }
+// The parameters beside a field that takes a formula: a click on the button lists
+// them under it, a click on one puts its name in where the cursor is, and the field
+// keeps its focus, so that Enter or leaving it takes the formula, as typing does.
+let variablesMenu: HTMLElement | null = null;
+function closeVariables() {
+  variablesMenu?.remove();
+  variablesMenu = null;
+  for (const button of inspector.querySelectorAll("button.variables")) {
+    button.setAttribute("aria-expanded", "false");
+  }
+}
+function openVariables(button: HTMLElement) {
+  const field = button.parentElement?.querySelector<HTMLInputElement>("input");
+  if (!(field && current)) {
+    return;
+  }
+  closeVariables();
+  const own =
+    field.name === "parameter-expression"
+      ? (button.closest<HTMLElement>("[data-parameter]")?.dataset.parameter ??
+        null)
+      : null;
+  const menu = document.createElement("div");
+  menu.className = "variables-menu glass";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = variablesMenuHtml(variablesOf(current, locale, own), locale);
+  const box = field.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`;
+  menu.style.top = `${box.bottom + 4}px`;
+  // A press on the list keeps the cursor in the field.
+  menu.addEventListener("mousedown", (event) => event.preventDefault());
+  menu.addEventListener("click", (event) => {
+    const item = (event.target as Element).closest<HTMLElement>(
+      "[data-insert]",
+    );
+    if (!item) {
+      return;
+    }
+    const { value, caret } = insertVariable(
+      field.value,
+      field.selectionStart ?? field.value.length,
+      field.selectionEnd ?? field.value.length,
+      item.dataset.insert as string,
+      !field.name.startsWith("parameter-"),
+    );
+    field.value = value;
+    field.focus();
+    field.setSelectionRange(caret, caret);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    // Set by the page, the value takes Enter or leaving the field to commit.
+    const commitOnce = () => {
+      field.removeEventListener("blur", commitOnce);
+      field.removeEventListener("keydown", onEnter);
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const onEnter = (key: KeyboardEvent) => {
+      if (key.key === "Enter") {
+        commitOnce();
+      }
+    };
+    field.addEventListener("blur", commitOnce);
+    field.addEventListener("keydown", onEnter);
+    closeVariables();
+  });
+  document.body.append(menu);
+  variablesMenu = menu;
+  button.setAttribute("aria-expanded", "true");
+}
+inspector.addEventListener("mousedown", (event) => {
+  // The button keeps the cursor where it is in its field.
+  if ((event.target as Element).closest("button.variables")) {
+    event.preventDefault();
+  }
+});
+document.addEventListener("mousedown", (event) => {
+  const target = event.target as Element;
+  if (
+    variablesMenu &&
+    !variablesMenu.contains(target) &&
+    !target.closest("button.variables")
+  ) {
+    closeVariables();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && variablesMenu) {
+    closeVariables();
+  }
+});
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  const opener = target.closest<HTMLElement>("button.variables");
+  if (opener) {
+    if (opener.getAttribute("aria-expanded") === "true") {
+      closeVariables();
+    } else {
+      openVariables(opener);
+    }
+    return;
+  }
   // A button below the fields, such as a size of the artboard.
   const act = target.closest<HTMLElement>("button[data-act]");
   if (act && current) {
@@ -1627,6 +1808,16 @@ inspector.addEventListener("click", (event) => {
           ? engravePicture(kit, picture, raster)
           : null;
       void commit(rasterEdit(current, id, raster, src));
+    } else if (what.startsWith("textAlign:")) {
+      const id = stillThere(current, selection)[0] as string;
+      const edit = textEdit(
+        current,
+        id,
+        { align: what.slice("textAlign:".length) as TextAlign },
+        outline,
+        { size: text("refused.size"), empty: text("refused.text") },
+      );
+      void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -1637,12 +1828,19 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
+      // A picture's contour follows what it shows, traced from its pixels.
+      const chosen = stillThere(current, selection);
+      const only =
+        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
+      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          stillThere(current, selection),
+          chosen,
           what === "contour:in" ? -typed : typed,
-          geometry,
+          only?.kind === "image"
+            ? { ...geometry, outline: () => traced }
+            : geometry,
           (name) => text("inspector.contourOf", { name }),
         ),
       );
@@ -2779,8 +2977,12 @@ void fetch("fonts/Inter-Regular.woff")
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
 /** The outline of a text in the font of the page, or null before it is read. */
-function outline(words: string, fontSize: number): string | null {
-  return font ? textOutline(font, words, fontSize) : null;
+function outline(
+  words: string,
+  fontSize: number,
+  layout?: TextLayout,
+): string | null {
+  return font ? textOutline(font, words, fontSize, layout) : null;
 }
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {
