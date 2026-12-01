@@ -3,6 +3,7 @@
  * docs/decisions/0006-every-change-is-an-operation.md decides: each one is a value,
  * and applying it gives the new document and the operation that undoes it.
  */
+import { NAME, parameterValues } from "./formula.ts";
 import {
   type Artboard,
   checkArtboard,
@@ -17,6 +18,7 @@ import {
   layerHolding,
   layerOf,
   objectOf,
+  type Parameter,
 } from "./model.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
@@ -57,6 +59,11 @@ export type Operation =
       readonly index: number;
     }
   | { readonly type: "set-artboard"; readonly artboard: Artboard }
+  | {
+      readonly type: "set-parameter";
+      readonly name: string;
+      readonly parameter: Parameter | null;
+    }
   | { readonly type: "add-group"; readonly group: Group }
   | { readonly type: "remove-group"; readonly id: Id }
   | {
@@ -269,7 +276,7 @@ export function apply(document: Document, operation: Operation): Applied {
       }
       // A group is the one key that an object may lack and still take.
       const unknown = Object.keys(operation.patch).filter(
-        (key) => !(key in object) && key !== "group",
+        (key) => !(key in object) && key !== "group" && key !== "formulas",
       );
       if (unknown.length > 0) {
         throw new DocumentError(
@@ -317,6 +324,43 @@ export function apply(document: Document, operation: Operation): Applied {
           layer: from.id,
           index: from.objects.indexOf(operation.id),
         },
+      };
+    }
+    case "set-parameter": {
+      const { name, parameter } = operation;
+      if (
+        !NAME.test(name) ||
+        (parameter !== null &&
+          (typeof parameter !== "object" ||
+            parameter.name !== name ||
+            typeof parameter.expression !== "string"))
+      ) {
+        throw new DocumentError(
+          `A parameter needs a name of letters, digits and underscores: ${name}.`,
+        );
+      }
+      const parameters = { ...document.parameters };
+      const before = parameters[name] ?? null;
+      if (parameter === null) {
+        delete parameters[name];
+      } else {
+        parameters[name] = parameter;
+      }
+      try {
+        parameterValues(
+          new Map(
+            Object.values(parameters).map((each) => [
+              each.name,
+              each.expression,
+            ]),
+          ),
+        );
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      return {
+        document: { ...document, parameters },
+        inverse: { type: "set-parameter", name, parameter: before },
       };
     }
     case "add-group": {

@@ -15,12 +15,13 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `export_svg` | the SVG that File > Export as SVG writes for xTool Studio |
 | `add_shape` | a rectangle, an ellipse or a path, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in Inter, in a size of font in mm, which goes out as its outline |
-| `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name or process of an object |
+| `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process or formulas of an object |
 | `remove_objects` | objects, as one step |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker |
+| `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |
 | `set_artboard` | the size of the artboard, such as the working area of a machine |
 | `undo`, `redo` | the newest step of the history, whoever made it |

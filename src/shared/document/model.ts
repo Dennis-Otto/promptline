@@ -57,6 +57,16 @@ interface Common {
   readonly process: Process | null;
   /** The group that the object belongs to, which the canvas selects as one. */
   readonly group?: Id | null;
+  /** The formulas of its fields, by the key of the field, without their =. */
+  readonly formulas?: Readonly<Record<string, string>>;
+}
+
+/** A named parameter of the document, whose expression formulas refer to. */
+export interface Parameter {
+  readonly name: string;
+  /** A number, or a formula of other parameters, without its =. */
+  readonly expression: string;
+  readonly description?: string;
 }
 
 /** A group of objects, with a name of its own, which its objects name by its id. */
@@ -130,6 +140,8 @@ export interface Document {
   readonly objects: Readonly<Record<Id, DrawObject>>;
   /** The groups of objects; a document of an older Promptline has none. */
   readonly groups?: Readonly<Record<Id, Group>>;
+  /** The parameters, by their names; a document of an older Promptline has none. */
+  readonly parameters?: Readonly<Record<string, Parameter>>;
 }
 
 /** A change that the document refuses, with what an agent needs to correct it. */
@@ -295,6 +307,12 @@ export function checkObject(object: DrawObject): void {
     );
   }
   checkStyle(object.style, what);
+  if (
+    object.formulas !== undefined &&
+    !Object.values(object.formulas).every((each) => typeof each === "string")
+  ) {
+    throw new DocumentError(`The formulas of ${what} are text.`);
+  }
   checkProcess(object.process, what, { optional: true });
   switch (object.kind) {
     case "rect":

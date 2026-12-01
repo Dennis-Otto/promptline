@@ -4,7 +4,9 @@
  * document read from a file is built again operation by operation, so that it passes
  * every check that a step of the user or of an agent passes.
  */
+
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { namesOf } from "./formula.ts";
 import {
   checkArtboard,
   type Document,
@@ -13,6 +15,7 @@ import {
   FORMAT_VERSION,
   type Group,
   type Layer,
+  type Parameter,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -65,6 +68,47 @@ export function documentFrom(data: unknown): Document {
   }
   for (const group of Object.values(groups)) {
     operations.push({ type: "add-group", group });
+  }
+  // The parameters, all of them, before the objects whose formulas name them.
+  const parameters = (raw.parameters ?? {}) as Record<string, Parameter>;
+  if (typeof parameters !== "object") {
+    refuse("its parameters are no object.");
+  }
+  // Each after those that its expression names, so that each step can compute.
+  const ordered: Parameter[] = [];
+  const visit = (parameter: Parameter, path: string[]) => {
+    if (ordered.includes(parameter)) {
+      return;
+    }
+    if (typeof parameter !== "object" || parameter === null) {
+      refuse("one of its parameters is no object.");
+    }
+    if (path.includes(parameter.name)) {
+      return;
+    }
+    let names: string[] = [];
+    try {
+      names = namesOf(String(parameter?.expression));
+    } catch {
+      // The step of the parameter says what is wrong with its expression.
+    }
+    for (const name of names) {
+      const other = parameters[name];
+      if (other) {
+        visit(other, [...path, parameter.name]);
+      }
+    }
+    ordered.push(parameter);
+  };
+  for (const parameter of Object.values(parameters)) {
+    visit(parameter, []);
+  }
+  for (const parameter of ordered) {
+    operations.push({
+      type: "set-parameter",
+      name: String(parameter?.name),
+      parameter,
+    });
   }
   const held = new Set<string>();
   layers.forEach((layer, index) => {

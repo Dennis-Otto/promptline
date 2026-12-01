@@ -22,6 +22,13 @@ import {
   type ObjectPatch,
   type Operation,
 } from "../../shared/document/operations.ts";
+import {
+  FORMULA_KEYS,
+  type FormulaKey,
+  formulaEdit,
+  parameterEdit,
+  valuesOf,
+} from "../../shared/document/parametric.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import { FONT_FAMILY, textOutline } from "../../shared/document/text.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
@@ -93,7 +100,22 @@ export function summary(document: Document) {
       id: group.id,
       name: group.name,
     })),
+    parameters: parameterList(document),
   };
+}
+
+/** The parameters with their expressions and values, or why they have none. */
+function parameterList(document: Document) {
+  let values: Map<string, number> | null = null;
+  try {
+    values = valuesOf(document);
+  } catch {
+    values = null;
+  }
+  return Object.values(document.parameters ?? {}).map((parameter) => ({
+    ...parameter,
+    value: values?.get(parameter.name) ?? null,
+  }));
 }
 
 /**
@@ -346,6 +368,12 @@ export const TOOLS: readonly Tool[] = [
       d: z.string().optional(),
       name: z.string().optional(),
       text: z.string().optional().describe("The words of a text"),
+      formulas: z
+        .record(z.enum(FORMULA_KEYS), z.string().nullable())
+        .optional()
+        .describe(
+          'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, such as {"width": "length - 2*thickness"}; null takes a formula away',
+        ),
       fontSize: mm("The size of the font of a text").positive().optional(),
       process: process.nullable().optional(),
       ...shapeStyle,
@@ -401,9 +429,35 @@ export const TOOLS: readonly Tool[] = [
           ...(next === undefined ? {} : { gradient: next }),
         };
       }
-      step(workspace, `Change ${object.name}`, [
-        { type: "update-object", id: object.id, patch: patch as ObjectPatch },
-      ]);
+      const { formulas, ...plain } = patch as Record<string, unknown> & {
+        formulas?: Record<FormulaKey, string | null>;
+      };
+      let running = document;
+      const operations: Operation[] = [];
+      const run = (operation: Operation) => {
+        running = apply(running, operation).document;
+        operations.push(operation);
+      };
+      if (Object.keys(plain).length > 0) {
+        run({
+          type: "update-object",
+          id: object.id,
+          patch: plain as ObjectPatch,
+        });
+      }
+      for (const [key, formula] of Object.entries(formulas ?? {})) {
+        const edit = formulaEdit(
+          running,
+          [object.id],
+          key as FormulaKey,
+          formula,
+        );
+        if (typeof edit === "string") {
+          throw new DocumentError(edit);
+        }
+        edit.operations.forEach(run);
+      }
+      step(workspace, `Change ${object.name}`, operations);
       return { id: object.id, changed: Object.keys(patch) };
     },
   }),
@@ -700,6 +754,41 @@ export const TOOLS: readonly Tool[] = [
         { type: "add-object", object, layer, index },
       ]);
       return { id, layer };
+    },
+  }),
+  tool({
+    name: "set_parameter",
+    title: "Set a parameter",
+    description:
+      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain.',
+    input: {
+      name: z
+        .string()
+        .describe("Letters, digits and underscores, a letter first"),
+      expression: z
+        .string()
+        .nullable()
+        .describe("A number or a formula, or null"),
+      description: z.string().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { name, expression, description }) => {
+      const edit = parameterEdit(
+        workspace.history.document,
+        name,
+        expression,
+        description,
+      );
+      if (typeof edit === "string") {
+        throw new DocumentError(edit);
+      }
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return {
+        parameters: parameterList(workspace.history.document),
+        changed: edit ? edit.operations.length - 1 : 0,
+      };
     },
   }),
   tool({
