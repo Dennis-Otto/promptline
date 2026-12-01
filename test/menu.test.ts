@@ -59,6 +59,7 @@ describe("the context menu", () => {
       "—",
       "Polygon",
       "Star",
+      "Living Hinge",
       "Box with Finger Joints…",
       "—",
       "Fit the Artboard",

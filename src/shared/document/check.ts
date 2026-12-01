@@ -267,7 +267,12 @@ export function checkDocument(document: Document): Finding[] {
         outside.push(object.id);
       }
       if (CUTTING.includes(process)) {
-        if (object.kind === "path" && outlineOf(object.d)?.closed === false) {
+        // A living hinge is open lines by its nature.
+        if (
+          object.kind === "path" &&
+          object.generator?.type !== "hinge" &&
+          outlineOf(object.d)?.closed === false
+        ) {
           open.push(object.id);
         }
         if (box && (box.width < TINY || box.height < TINY)) {
