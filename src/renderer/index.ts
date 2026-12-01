@@ -39,6 +39,7 @@ import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import { repeatEdit } from "../shared/document/repeat.ts";
 import { type OutlineFont, textOutline } from "../shared/document/text.ts";
 import {
   formatNumber,
@@ -94,12 +95,15 @@ import {
   actionEdit,
   boxActionEdit,
   colorPickerHtml,
+  DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
   inspect,
   inspectorHtml,
   parseMm,
   pointHtml,
+  type RepeatFields,
+  readRepeat,
 } from "./inspector.ts";
 import {
   addLayerEdit,
@@ -530,7 +534,14 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
-  const inspection = inspect(shown, selected, measure, locale, contourDistance);
+  const inspection = inspect(
+    shown,
+    selected,
+    measure,
+    locale,
+    contourDistance,
+    repeatFields,
+  );
   // A marker of a gradient that is gone is no longer selected.
   const stops = inspection.gradient?.value?.stops.length ?? 0;
   if (selectedStop !== null && selectedStop >= stops) {
@@ -1169,6 +1180,14 @@ inspector.addEventListener("change", (event) => {
     contourDistance = input.value;
     return;
   }
+  // So do the numbers of a repeat.
+  if (input.name.startsWith("repeat-")) {
+    repeatFields = {
+      ...repeatFields,
+      [input.name.slice("repeat-".length)]: input.value,
+    };
+    return;
+  }
   // The angle of a linear gradient, in degrees.
   // The words and the size of a text, whose outline the font of the page gives.
   if (input.name === "text" || input.name === "fontSize") {
@@ -1488,6 +1507,26 @@ inspector.addEventListener("click", (event) => {
           (object) => boundsOf(object, measure),
         ),
       );
+    } else if (what.startsWith("repeat:")) {
+      const repeat = readRepeat(
+        repeatFields,
+        what === "repeat:grid" ? "grid" : "circle",
+        locale,
+      );
+      const ids = stillThere(current, selection);
+      const made =
+        typeof repeat === "string"
+          ? repeat
+          : repeatEdit(current, ids, repeat, (object) =>
+              boundsOf(object, measure),
+            );
+      if (typeof made === "string") {
+        act.title = made;
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      selection = [...ids, ...made.ids];
+      void commit(made);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
@@ -1984,6 +2023,7 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+let repeatFields: RepeatFields = DEFAULT_REPEAT;
 const PATH_OPS = {
   union: "Union",
   subtract: "Difference",

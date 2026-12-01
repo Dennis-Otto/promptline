@@ -198,6 +198,16 @@ const EN = {
   "inspector.outer": "Outside sizes",
   "refused.box":
     "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
+  "inspector.repeat": "Repeat",
+  "inspector.grid": "Grid",
+  "inspector.circle": "Circle",
+  "field.repeat.columns": "Columns",
+  "field.repeat.rows": "Rows",
+  "field.repeat.gap": "Gap",
+  "field.repeat.count": "Count",
+  "field.repeat.radius": "Radius",
+  "refused.repeat":
+    "A repeat takes whole numbers of 1 or more that make at least one copy, a gap in mm and a radius of more than 0 mm.",
   "align.left": "Align left edges",
   "align.center": "Align centres",
   "align.right": "Align right edges",
@@ -511,6 +521,16 @@ const DE: Record<MessageKey, string> = {
   "inspector.outer": "Außenmaße",
   "refused.box":
     "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
+  "inspector.repeat": "Wiederholen",
+  "inspector.grid": "Raster",
+  "inspector.circle": "Kreis",
+  "field.repeat.columns": "Spalten",
+  "field.repeat.rows": "Zeilen",
+  "field.repeat.gap": "Abstand",
+  "field.repeat.count": "Anzahl",
+  "field.repeat.radius": "Radius",
+  "refused.repeat":
+    "Wiederholen nimmt ganze Zahlen ab 1, die mindestens eine Kopie ergeben, einen Abstand in mm und einen Radius über 0 mm.",
   "align.left": "Linksbündig ausrichten",
   "align.center": "Horizontal zentrieren",
   "align.right": "Rechtsbündig ausrichten",

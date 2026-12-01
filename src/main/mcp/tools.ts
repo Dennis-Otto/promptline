@@ -4,6 +4,7 @@
  * each call is one step of the history, with the agent as its author, and every length
  * is in millimetres. server.ts serves them over MCP; here they are plain functions.
  */
+
 import { z } from "zod";
 import {
   ALIGNMENTS,
@@ -36,6 +37,7 @@ import {
   parameterEdit,
   valuesOf,
 } from "../../shared/document/parametric.ts";
+import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import { FONT_FAMILY, textOutline } from "../../shared/document/text.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
@@ -651,6 +653,45 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
       };
+    },
+  }),
+  tool({
+    name: "repeat_objects",
+    title: "Repeat objects",
+    description:
+      "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      columns: z.number().int().min(1).optional(),
+      rows: z.number().int().min(1).optional(),
+      gap: mm("The space between the copies of a grid").optional(),
+      count: z
+        .number()
+        .int()
+        .min(2)
+        .optional()
+        .describe("How many around a circle, the objects included"),
+      radius: mm("The radius of the circle").positive().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { ids, columns, rows, gap, count, radius }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
+      const repeat: Repeat =
+        count === undefined
+          ? {
+              kind: "grid",
+              columns: columns ?? 1,
+              rows: rows ?? 1,
+              gap: gap ?? 5,
+            }
+          : { kind: "circle", count, radius: radius ?? 30 };
+      const made = repeatEdit(document, found, repeat, boxOf);
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return { copies: made.ids };
     },
   }),
   tool({

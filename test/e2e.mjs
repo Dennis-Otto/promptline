@@ -422,6 +422,38 @@ async function steps(page, app) {
     [xField, xBefore],
     { timeout: 5_000 },
   );
+  // Repeat makes a row of three, two copies as one step; undo takes them back.
+  const objects = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ),
+    );
+  const single = await objects();
+  await page.click('#panel-inspector [data-act="repeat:grid"]');
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 2,
+    single,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    single,
+    { timeout: 5_000 },
+  );
+  // The rectangle alone is selected again, for the steps that follow.
+  await page.mouse.click(x + 40, y + 25);
 
   // The swatch of the fill opens the picker of colours, and a colour of its palette
   // fills the rectangle, as one step.
