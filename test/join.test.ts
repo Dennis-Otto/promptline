@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { commandForKey, contextMenu } from "../src/renderer/menu.ts";
+import { groupEdit } from "../src/renderer/tools/groups.ts";
+import { joinable, joinEdit, joinParts } from "../src/renderer/tools/join.ts";
+import { toPathData } from "../src/renderer/tools/points.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { type Draft, parsePath } from "../src/shared/document/path-data.ts";
+
+const parts = (d: string) => parsePath(d) as Draft[];
+const joined = (d: string) => {
+  const result = joinParts(parts(d));
+  return { d: toPathData(result.parts), joins: result.joins };
+};
+
+/** A document of paths, each [id, path data, transform] in its order from the bottom. */
+function withPaths(
+  ...paths: [string, string, DrawObject["transform"]?][]
+): Document {
+  return paths.reduce(
+    (document, [id, d, transform], index) =>
+      apply(document, {
+        type: "add-object",
+        layer: "layer-1",
+        index,
+        object: {
+          id,
+          kind: "path",
+          name: `Line ${id}`,
+          transform: transform ?? [1, 0, 0, 1, 0, 0],
+          style: DEFAULT_STYLE,
+          process: "cut",
+          d,
+        },
+      }).document,
+    createDocument(),
+  );
+}
+
+describe("joining paths", () => {
+  it("chains open parts whose ends meet, either way round, and closes a ring", () => {
+    // Four sides of a square, one run the other way, the last end 0.03 mm off.
+    assert.deepEqual(
+      joined("M0 0 L10 0 M10 10 L10 0 M10 10 L0 10 M0 10 L0 0.03"),
+      {
+        d: "M 0 0 L 10 0 L 10 10 L 0 10 Z",
+        joins: 4,
+      },
+    );
+    // A part that comes before the chain, either way round.
+    assert.deepEqual(joined("M5 0 L10 0 M0 0 L5 0"), {
+      d: "M 0 0 L 5 0 L 10 0",
+      joins: 1,
+    });
+    assert.deepEqual(joined("M5 0 L10 0 M5 0 L0 0"), {
+      d: "M 0 0 L 5 0 L 10 0",
+      joins: 1,
+    });
+  });
+
+  it("keeps the handles of curves, turned with a part that runs the other way", () => {
+    assert.deepEqual(
+      joinParts(parts("M0 0 C1 1 2 1 3 0 M6 0 C5 -1 4 -1 3 0")).parts,
+      [
+        {
+          anchors: [
+            { at: [0, 0], out: [1, 1] },
+            { at: [3, 0], in: [2, 1], out: [4, -1] },
+            { at: [6, 0], in: [5, -1] },
+          ],
+          closed: false,
+        },
+      ],
+    );
+  });
+
+  it("leaves closed parts, single points, ends apart and a line onto itself as they are", () => {
+    assert.deepEqual(joined("M20 0 L30 0 L30 5 Z M5 5 M0 0 L1 0 M3 0 L4 0"), {
+      d: "M 20 0 L 30 0 L 30 5 Z M 5 5 M 0 0 L 1 0 M 3 0 L 4 0",
+      joins: 0,
+    });
+    assert.equal(joined("M0 0 L0 0.01").joins, 0);
+    assert.equal(joinParts(parts("M0 0 L1 0 M1.5 0 L2 0"), 1).joins, 1);
+  });
+
+  it("joins the selected paths into one in the place of the lowest, on the artboard", () => {
+    const document = withPaths(
+      ["a", "M0 0 L10 0"],
+      ["other", "M50 50 L60 60"],
+      ["b", "M0 0 L0 10", [1, 0, 0, 1, 10, 0]],
+      ["c", "M10 10 L0 0"],
+    );
+    assert.equal(joinable(document, ["a", "b", "c"]), true);
+    assert.equal(joinable(document, ["a", "other"]), false);
+    const made = joinEdit(document, ["c", "b", "a"]);
+    assert.ok(made);
+    assert.equal(made.edit.label, "Join 3 path(s)");
+    const after = applyAll(document, made.edit.operations).document;
+    const path = after.objects[made.id];
+    assert.deepEqual(after.layers[0]?.objects, [made.id, "other"]);
+    assert.ok(path?.kind === "path");
+    assert.equal(path.d, "M 0 0 L 10 0 L 10 10 Z");
+    assert.equal(path.name, "Line a");
+    assert.equal(path.process, "cut");
+    assert.deepEqual(path.transform, [1, 0, 0, 1, 0, 0]);
+    // Shapes of other kinds stay out, and nothing that meets gives no step.
+    const square = apply(document, {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "square",
+        kind: "rect",
+        name: "Square",
+        transform: [1, 0, 0, 1, 10, 0],
+        style: DEFAULT_STYLE,
+        process: null,
+        width: 10,
+        height: 10,
+        cornerRadius: 0,
+      },
+    }).document;
+    assert.equal(joinable(square, ["square", "a"]), false);
+    assert.equal(joinEdit(document, ["a", "other"]), null);
+    assert.equal(joinEdit(document, []), null);
+  });
+
+  it("moves the handles of curves with their transform, and passes over unreadable data", () => {
+    const document = withPaths(
+      ["curve", "M0 0 C1 1 2 1 3 0", [1, 0, 0, 1, 10, 0]],
+      ["line", "M13 0 L20 0"],
+      ["odd", "M0 0 K1 1"],
+    );
+    const made = joinEdit(document, ["curve", "line", "odd"]);
+    assert.ok(made);
+    const after = applyAll(document, made.edit.operations).document;
+    const path = after.objects[made.id];
+    assert.ok(path?.kind === "path");
+    assert.equal(path.d, "M 10 0 C 11 1 12 1 13 0 L 20 0");
+    assert.equal(joinable(document, ["odd"]), false);
+  });
+
+  it("keeps the group of the lowest path", () => {
+    const lines = withPaths(["a", "M0 0 L1 0"], ["b", "M1 0 L2 0"]);
+    const grouping = groupEdit(lines, ["a", "b"], "Lines");
+    assert.ok(grouping && typeof grouping !== "string");
+    const document = applyAll(lines, grouping.operations).document;
+    const made = joinEdit(document, ["a", "b"]);
+    assert.ok(made);
+    const after = applyAll(document, made.edit.operations).document;
+    assert.equal(after.objects[made.id]?.group, document.objects.a?.group);
+  });
+
+  it("stands in the context menu where it changes something, and on Ctrl+J", () => {
+    const labels = (joinable: boolean) =>
+      contextMenu({
+        selected: 2,
+        canPaste: false,
+        gridShown: true,
+        snapping: true,
+        joinable,
+      }).map((item) => ("separator" in item ? "—" : item.label));
+    assert.ok(labels(true).includes("Join Paths"));
+    assert.equal(labels(false).includes("Join Paths"), false);
+    const key = (shiftKey: boolean) =>
+      commandForKey(
+        {
+          key: "j",
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey,
+          altKey: false,
+          inField: false,
+        },
+        "win32",
+      );
+    assert.equal(key(false), "join");
+    assert.equal(key(true), null);
+  });
+});

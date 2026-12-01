@@ -187,6 +187,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { joinable, joinEdit } from "./tools/join.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -1622,6 +1623,14 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "join": {
+      const made = joinEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = [made.id];
+        await commit(made.edit);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -1720,6 +1729,7 @@ canvas.addEventListener("contextmenu", (event) => {
         snapping,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
+        joinable: joinable(shown, selection),
         editable:
           selection.length === 1 &&
           ["rect", "ellipse", "path"].includes(
