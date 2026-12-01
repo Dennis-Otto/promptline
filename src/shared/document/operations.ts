@@ -293,7 +293,11 @@ export function apply(document: Document, operation: Operation): Applied {
           !(key in object) &&
           key !== "group" &&
           key !== "formulas" &&
-          !(key === "generator" && object.kind === "path"),
+          !(key === "generator" && object.kind === "path") &&
+          !(
+            (key === "original" || key === "raster") &&
+            object.kind === "image"
+          ),
       );
       if (unknown.length > 0) {
         throw new DocumentError(
