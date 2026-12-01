@@ -1233,6 +1233,108 @@ async function steps(page, app) {
     '#panel-inspector [data-act="textAlign:center"][aria-pressed="true"]',
     { timeout: 5_000 },
   );
+  // It bends up as a half circle; a real drag of the slider of its angle keeps the
+  // slider and the document until it is let go, which bends it more as one step.
+  const textId = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.selected,
+  );
+  const arcOf = () =>
+    page.evaluate(
+      async (id) => (await window.app.document()).objects[id]?.arc ?? 0,
+      textId,
+    );
+  await page.click('#panel-inspector [data-act="bend:up"]');
+  await page.waitForSelector('#panel-inspector input[name="bend-angle"]', {
+    timeout: 5_000,
+  });
+  const half = await arcOf();
+  expect(half > 0, `The text bent up has the arc ${half}.`);
+  const slider = await page
+    .locator('#panel-inspector input[name="bend-angle"]')
+    .boundingBox();
+  const sliderAt = (degrees) =>
+    slider.x + 8 + ((degrees - 5) / 355) * (slider.width - 16);
+  await page.mouse.move(sliderAt(180), slider.y + slider.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sliderAt(300), slider.y + slider.height / 2, {
+    steps: 6,
+  });
+  expect(
+    (await arcOf()) === half,
+    "The slider of the bend changed the document before it was let go.",
+  );
+  await page.mouse.up();
+  await page.waitForFunction(
+    async ([id, was]) => {
+      const arc = (await window.app.document()).objects[id]?.arc ?? 0;
+      return arc > 0 && arc < was;
+    },
+    [textId, half],
+    { timeout: 5_000 },
+  );
+  // It takes the radius of a circle where it stands, and follows it.
+  const circle = await page.evaluate(
+    async () =>
+      Object.values((await window.app.document()).objects).find(
+        (object) => object.kind === "ellipse",
+      )?.id,
+  );
+  await page.evaluate(
+    ([id, from]) =>
+      window.app.edit("Take a radius", [
+        { type: "update-object", id, patch: { arcFrom: { id: from } } },
+      ]),
+    [textId, circle],
+  );
+  await page.waitForSelector('#panel-inspector [data-act="arcFrom:release"]', {
+    timeout: 5_000,
+  });
+  const radius = await page.evaluate(
+    async (id) => (await window.app.document()).objects[id]?.radiusX,
+    circle,
+  );
+  await page.evaluate(
+    ([id, r]) =>
+      window.app.edit("Bigger", [
+        {
+          type: "update-object",
+          id,
+          patch: { radiusX: r + 10, radiusY: r + 10 },
+        },
+      ]),
+    [circle, radius],
+  );
+  await page.waitForFunction(
+    async ([id, r]) =>
+      (await window.app.document()).objects[id]?.arc === r + 10,
+    [textId, radius],
+    { timeout: 5_000 },
+  );
+  // Along the circle instead: the inspector names it, and the text lies on it.
+  await page.evaluate(
+    ([id, along]) =>
+      window.app.edit("Along", [
+        {
+          type: "update-object",
+          id,
+          patch: { arcFrom: undefined, along: { id: along, at: 0.75 } },
+        },
+      ]),
+    [textId, circle],
+  );
+  await page.waitForSelector('#panel-inspector [data-act="along:release"]', {
+    timeout: 5_000,
+  });
+  await page.waitForFunction(
+    async (id) =>
+      (await window.app.document()).objects[id]?.transform.join(",") ===
+      "1,0,0,1,0,0",
+    textId,
+    { timeout: 5_000 },
+  );
+  for (let step = 0; step < 5; step += 1) {
+    await page.evaluate(() => window.app.undo());
+  }
   const centred = await page.evaluate(() => window.app.undo());
   expect(
     centred === "Change the layout of the text",
