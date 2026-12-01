@@ -51,6 +51,7 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
+import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
   LINE_HEIGHT,
@@ -97,6 +98,12 @@ export type FieldKey =
   | "letterSpacing"
   | "lineHeight"
   | "arc"
+  | "tabs"
+  | "tabWidth"
+  | "threshold"
+  | "brightness"
+  | "contrast"
+  | "gamma"
   | "sides"
   | "points"
   | "radius"
@@ -232,6 +239,12 @@ const LABELS: Record<FieldKey, string> = {
   letterSpacing: "Letter spacing",
   lineHeight: "Line height",
   arc: "Arc",
+  tabs: "Tabs",
+  tabWidth: "Tab width",
+  threshold: "Threshold",
+  brightness: "Brightness",
+  contrast: "Contrast",
+  gamma: "Gamma",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -436,6 +449,7 @@ function inspectPlain(
           label: text(`menu.${op}`),
         })),
         { act: "nest", label: text("inspector.nest") },
+        { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
     };
@@ -491,6 +505,18 @@ function inspectPlain(
             field("bridge", mm(generator.bridge), "mm", text),
             field("spacing", mm(generator.spacing), "mm", text),
           ];
+  // The tabs of a shape, which hold it in the material.
+  const tabFields =
+    object.kind === "rect" ||
+    object.kind === "ellipse" ||
+    object.kind === "path"
+      ? [
+          field("tabs", String(object.tabs?.count ?? 0), "text", text),
+          ...(object.tabs
+            ? [field("tabWidth", mm(object.tabs.width), "mm", text)]
+            : []),
+        ]
+      : [];
   // A text: its words and its size first, which its outline follows.
   const words =
     object.kind === "text"
@@ -520,18 +546,49 @@ function inspectPlain(
       : {};
   if (object.kind === "image") {
     // How it is engraved: as it came, in grey, or in dots of black and white.
-    const chosen = object.raster?.mode ?? "none";
+    const raster = object.raster;
+    const chosen = raster?.mode ?? "none";
+    // Engraved, its greys can be adjusted before the dots are made.
+    const number = (value: number) => formatNumber(locale, formatMm(value));
+    const adjustments = raster
+      ? [
+          ...(raster.mode === "threshold"
+            ? [
+                field(
+                  "threshold",
+                  number(raster.threshold ?? 128),
+                  "text",
+                  text,
+                ),
+              ]
+            : []),
+          field("brightness", number(raster.brightness ?? 0), "text", text),
+          field("contrast", number(raster.contrast ?? 0), "text", text),
+          field("gamma", number(raster.gamma ?? 1), "text", text),
+        ]
+      : [];
     return {
       title: object.name,
       detail: text("kind.image"),
-      fields: [...position, ...size, ...rotation],
+      fields: [...position, ...size, ...rotation, ...adjustments],
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
-      actions: (["none", ...RASTER_MODES] as const).map((mode) => ({
-        act: `raster:${mode}`,
-        label: text(`raster.${mode}`),
-        pressed: mode === chosen,
-      })),
+      actions: [
+        ...(["none", ...RASTER_MODES] as const).map((mode) => ({
+          act: `raster:${mode}`,
+          label: text(`raster.${mode}`),
+          pressed: mode === chosen,
+        })),
+        ...(raster
+          ? [
+              {
+                act: "raster:invert",
+                label: text("raster.invert"),
+                pressed: !!raster.invert,
+              },
+            ]
+          : []),
+      ],
     };
   }
   return {
@@ -546,11 +603,19 @@ function inspectPlain(
       field("fill", object.style.fill ?? "", "color", text),
       field("stroke", object.style.stroke ?? "", "color", text),
       field("strokeWidth", mm(object.style.strokeWidth), "mm", text),
+      ...tabFields,
     ],
     ...(box
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
-    ...sides,
+    // The buttons of a text, and that of a shape with a stroke, which can become
+    // the area that its stroke covers.
+    ...((list) => (list.length > 0 ? { actions: list } : {}))([
+      ...("actions" in sides ? sides.actions : []),
+      ...(object.style.stroke && object.style.strokeWidth > 0
+        ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
+        : []),
+    ]),
     ...(object.kind === "text" ? { font: object.fontFamily } : {}),
   };
 }
@@ -970,13 +1035,48 @@ export function fieldEdit(
       ],
     };
   }
+  // The tabs of a shape: how many, none for 0, and how wide.
+  if (key === "tabs" || key === "tabWidth") {
+    const only = stillThere(document, selection);
+    const object =
+      only.length === 1 ? document.objects[only[0] as Id] : undefined;
+    const value = parseMm(typed);
+    if (!object || object.kind === "text" || object.kind === "image") {
+      return null;
+    }
+    if (key === "tabs" && value === 0) {
+      return {
+        label: "Take the tabs away",
+        operations: [
+          { type: "update-object", id: object.id, patch: { tabs: undefined } },
+        ],
+      };
+    }
+    const tabs = {
+      count: key === "tabs" ? value : (object.tabs?.count ?? 4),
+      width: key === "tabWidth" ? value : (object.tabs?.width ?? 1),
+    };
+    if (tabsProblem(tabs)) {
+      return text("refused.tabs");
+    }
+    return {
+      label: `Set the tabs of ${object.name}`,
+      operations: [
+        { type: "update-object", id: object.id, patch: { tabs: tabs as Tabs } },
+      ],
+    };
+  }
   // The words and the size of a text are the page's to set, which has the font.
   if (
     key === "text" ||
     key === "fontSize" ||
     key === "letterSpacing" ||
     key === "lineHeight" ||
-    key === "arc"
+    key === "arc" ||
+    key === "threshold" ||
+    key === "brightness" ||
+    key === "contrast" ||
+    key === "gamma"
   ) {
     return null;
   }
