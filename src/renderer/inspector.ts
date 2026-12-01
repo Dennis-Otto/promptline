@@ -608,6 +608,8 @@ function inspectPlain(
               },
             ]
           : []),
+        // Traced into a drawing of its dark shapes, as paths to cut or engrave.
+        { act: "trace", label: text("inspector.trace") },
       ],
     };
   }

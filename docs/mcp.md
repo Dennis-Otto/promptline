@@ -31,12 +31,13 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
+| `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility or lock; its place from the top |
 | `set_artboard` | the size of the artboard, such as the working area of a machine |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour` and `engrave_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

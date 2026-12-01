@@ -54,6 +54,7 @@ import {
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
+import { tracedEdit } from "../shared/document/trace.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -79,6 +80,7 @@ import {
 } from "./canvas/draw.ts";
 import {
   engravePicture,
+  pictureDrawing,
   pictureOutline,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -1991,6 +1993,30 @@ inspector.addEventListener("click", (event) => {
       }
       selection = [...ids, ...made.ids];
       void commit(made);
+    } else if (what === "trace") {
+      // The dark shapes of a picture as a drawing above it, at its threshold or 128.
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      const d =
+        picture?.kind === "image"
+          ? pictureDrawing(kit, picture, picture.raster?.threshold ?? 128)
+          : null;
+      const made =
+        d && picture
+          ? tracedEdit(
+              current,
+              id,
+              d,
+              text("inspector.tracedOf", { name: picture.name }),
+            )
+          : null;
+      if (!made) {
+        act.title = text("inspector.traceNothing");
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      selection = [made.id];
+      void commit(made);
     } else if (what.startsWith("raster:")) {
       // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
       // keeps the adjustments, and Invert swaps light and dark.
@@ -3285,6 +3311,22 @@ function answerOf(asked: Document, request: GeometryRequest) {
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
+  } else if (request.kind === "trace") {
+    const id = request.ids[0] as string;
+    const picture = asked.objects[id];
+    const d =
+      picture?.kind === "image"
+        ? pictureDrawing(kit, picture, request.threshold)
+        : null;
+    edit =
+      d && picture
+        ? tracedEdit(
+            asked,
+            id,
+            d,
+            text("inspector.tracedOf", { name: picture.name }),
+          )
+        : null;
   } else {
     const picture = asked.objects[request.ids[0] as string];
     const src =

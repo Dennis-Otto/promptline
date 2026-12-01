@@ -7,7 +7,8 @@
  * without a page.
  */
 
-import type { Matrix } from "./model.ts";
+import { type Document, type Id, type Matrix, newId } from "./model.ts";
+import type { Operation } from "./operations.ts";
 
 type Point = readonly [number, number];
 
@@ -143,6 +144,37 @@ export function simplified(
   ];
 }
 
+/** The loops as path data in mm on the artboard, for a picture of a width and a height in mm. */
+function pathOfLoops(
+  loops: readonly (readonly Point[])[],
+  width: number,
+  height: number,
+  widthMm: number,
+  heightMm: number,
+  transform: Matrix,
+): string {
+  const sx = widthMm / width;
+  const sy = heightMm / height;
+  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  const [a, b, c, d, e, f] = transform;
+  return loops
+    .map((loop) => {
+      // Closed: the start once more at the end, so that the first corner is kept.
+      const straight = simplified([...loop, loop[0] as Point], 0.7).slice(
+        0,
+        -1,
+      );
+      // Each corner in mm, then where the transform of the picture puts it.
+      const [first, ...rest] = straight.map(([px, py]) => {
+        const [x, y] = [px * sx, py * sy];
+        return `${tidy(a * x + c * y + e)} ${tidy(b * x + d * y + f)}`;
+      });
+      // A loop keeps its farthest corner from its start, so two at least.
+      return `M${first} L${rest.join(" L")} Z`;
+    })
+    .join(" ");
+}
+
 /**
  * The outer outlines of what a picture of pixels shows, as path data in mm for a
  * picture of a width and a height in mm; null where it shows nothing.
@@ -158,27 +190,95 @@ export function traceOutline(
   const loops = loopsOf(maskOf(rgba, width, height), width, height).filter(
     (loop) => turning(loop) > 0,
   );
-  if (loops.length === 0) {
+  return loops.length === 0
+    ? null
+    : pathOfLoops(loops, width, height, widthMm, heightMm, transform);
+}
+
+/** The mask of the dark pixels: those whose grey is below a threshold from 0 to 255. */
+export function darkMask(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  threshold: number,
+): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let at = 0; at < width * height; at += 1) {
+    const grey =
+      0.299 * (rgba[at * 4] as number) +
+      0.587 * (rgba[at * 4 + 1] as number) +
+      0.114 * (rgba[at * 4 + 2] as number);
+    mask[at] = grey < threshold ? 1 : 0;
+  }
+  return mask;
+}
+
+/** The fewest pixels that a shape or a hole of a tracing has, below which it is a speck and goes. */
+export const MIN_TRACE_PIXELS = 4;
+
+/**
+ * A picture traced into a drawing: the dark pixels, below a threshold of grey, as the
+ * outlines of their shapes with their holes, each hole turning the other way, so that
+ * a fill leaves it open; specks of fewer than four pixels go. Path data in mm on the
+ * artboard; null where nothing is dark.
+ */
+export function traceDrawing(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  widthMm: number,
+  heightMm: number,
+  transform: Matrix = [1, 0, 0, 1, 0, 0],
+  threshold = 128,
+): string | null {
+  const loops = loopsOf(
+    darkMask(rgba, width, height, threshold),
+    width,
+    height,
+  ).filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS);
+  return loops.length === 0
+    ? null
+    : pathOfLoops(loops, width, height, widthMm, heightMm, transform);
+}
+
+/**
+ * The step that puts the drawing traced from a picture right above it, filled black
+ * without a stroke, in the process of its layer; null where the picture is gone. It
+ * also gives the id of the drawing, which becomes the selection.
+ */
+export function tracedEdit(
+  document: Document,
+  pictureId: Id,
+  d: string,
+  name: string,
+): { label: string; operations: Operation[]; id: Id } | null {
+  const picture = document.objects[pictureId];
+  const layer = document.layers.find((each) =>
+    each.objects.includes(pictureId),
+  );
+  if (picture?.kind !== "image" || !layer) {
     return null;
   }
-  const sx = widthMm / width;
-  const sy = heightMm / height;
-  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
-  return loops
-    .map((loop) => {
-      // Closed: the start once more at the end, so that the first corner is kept.
-      const straight = simplified([...loop, loop[0] as Point], 0.7).slice(
-        0,
-        -1,
-      );
-      // Each corner in mm, then where the transform of the picture puts it.
-      const [a, b, c, d, e, f] = transform;
-      const [start, ...rest] = straight.map(([px, py]) => {
-        const [x, y] = [px * sx, py * sy];
-        return `${tidy(a * x + c * y + e)} ${tidy(b * x + d * y + f)}`;
-      });
-      // A loop keeps its farthest corner from its start, so two at least.
-      return `M${start} L${rest.join(" L")} Z`;
-    })
-    .join(" ");
+  const id = newId(document, "path");
+  return {
+    label: `Trace ${picture.name}`,
+    operations: [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: layer.objects.indexOf(pictureId) + 1,
+        object: {
+          id,
+          kind: "path",
+          name,
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          ...(picture.group ? { group: picture.group } : {}),
+          d,
+        },
+      },
+    ],
+    id,
+  };
 }

@@ -1028,6 +1028,39 @@ export const TOOLS: readonly Tool[] = [
       geometryStep(workspace, { kind: "contour", ids, distance }),
   }),
   tool({
+    name: "trace_picture",
+    title: "Trace a picture",
+    description:
+      "Traces a picture (PNG or JPEG), named by its id or name, into a drawing of its dark shapes: the pixels below a threshold of grey become filled paths with their holes, right above the picture, at 10 dots per mm, specks left out, to cut or engrave as vectors. Returns the id of the drawing.",
+    input: {
+      id: z.string(),
+      threshold: z
+        .number()
+        .min(0)
+        .max(255)
+        .optional()
+        .describe(
+          "The grey from 0 (black) to 255 (white) under which a pixel is dark, 128 unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, threshold }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is traced.`,
+        );
+      }
+      const { added } = await geometryStep(
+        workspace,
+        { kind: "trace", ids: [picture.id], threshold: threshold ?? 128 },
+        `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
+      );
+      return { id: added[0] };
+    },
+  }),
+  tool({
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
