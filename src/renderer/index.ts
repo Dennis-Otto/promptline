@@ -1912,7 +1912,13 @@ async function keepSidebarWidth(width: number) {
   repaint();
   await window.app.setSettings({ sidebarWidth: width });
 }
+/** Where the pointer took hold of the edge, from the left of the sidebar. */
+let gripOffset = 0;
 grip.addEventListener("pointerdown", (event) => {
+  gripOffset =
+    event.clientX -
+    (document.querySelector("#sidebar") as HTMLElement).getBoundingClientRect()
+      .left;
   grip.setPointerCapture(event.pointerId);
   document.body.classList.add("resizing-sidebar");
 });
@@ -1923,7 +1929,9 @@ grip.addEventListener("pointermove", (event) => {
   const gap = Number.parseFloat(
     getComputedStyle(document.documentElement).getPropertyValue("--gap"),
   );
-  showSidebarWidth(sidebarWidth(event.clientX, innerWidth, gap || 0));
+  showSidebarWidth(
+    sidebarWidth(event.clientX - gripOffset, innerWidth, gap || 0),
+  );
   repaint();
 });
 grip.addEventListener("pointerup", (event) => {
