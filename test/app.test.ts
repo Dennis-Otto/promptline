@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -622,6 +622,14 @@ describe("the project of the app", () => {
     fake.answer(1);
     assert.equal(await call("new"), "Untitled");
     assert.equal(fake.served[0]?.history.document.layers.length, 1);
+    // A PNG asks the window to draw it, whose page still loads here: nothing is written.
+    const png = path.join(tmpdir(), `promptline-${process.pid}.png`);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({ canceled: false, filePath: png });
+    assert.equal(await call("export"), "Untitled");
+    fake.windows.length = 0;
+    assert.equal(await call("export"), "Untitled");
+    assert.equal(existsSync(png), false);
   });
 
   it("has a menu bar on macOS only, and pops the menu File up under its button", async () => {

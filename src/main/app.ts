@@ -27,7 +27,7 @@ import {
 } from "../shared/settings.ts";
 import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
-import { pageGeometry } from "./geometry.ts";
+import { pageGeometry, pagePicture } from "./geometry.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { PROJECT_COMMANDS, Project, type ProjectCommand } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
@@ -524,6 +524,7 @@ export function startApp(
       app.getVersion(),
       changed,
       text,
+      pagePicture(ipcMain, () => BrowserWindow.getAllWindows()[0] ?? null),
     );
     const opened = project;
     const run = (command: ProjectCommand) => void opened.run(command);

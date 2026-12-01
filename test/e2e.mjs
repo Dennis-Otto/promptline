@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,redo,setSettings,settings,undo",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -887,6 +887,24 @@ async function steps(page, app) {
   expect(
     dxf.includes("AC1009") && dxf.includes("POLYLINE"),
     "The exported DXF lacks its version or its polylines.",
+  );
+  // With a name that ends in .png, the window draws the artboard at 300 dpi.
+  const exportedPng = file.replace(/\.promptline$/, ".png");
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
+  }, exportedPng);
+  await page.evaluate(() => window.app.project("export"));
+  const png = await app.evaluate((_electron, path) => {
+    const bytes = process.getBuiltinModule("node:fs").readFileSync(path);
+    return {
+      signature: bytes.subarray(1, 4).toString("latin1"),
+      width: bytes.readUInt32BE(16),
+      height: bytes.readUInt32BE(20),
+    };
+  }, exportedPng);
+  expect(
+    png.signature === "PNG" && png.width === 3543 && png.height === 2362,
+    `The exported PNG is ${JSON.stringify(png)} rather than 3543 × 2362 pixels.`,
   );
   // Import brings the exported shapes back onto a layer of their own, named after the
   // file, as one step that undo takes back.
