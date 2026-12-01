@@ -873,6 +873,21 @@ async function steps(page, app) {
     (await title()) === name,
     `The export changed the title to "${await title()}".`,
   );
+  // The same export with a name that ends in .dxf writes DXF for laser software.
+  const dxfFile = file.replace(/\.promptline$/, ".dxf");
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
+  }, dxfFile);
+  await page.evaluate(() => window.app.project("export"));
+  const dxf = await app.evaluate(
+    (_electron, path) =>
+      process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),
+    dxfFile,
+  );
+  expect(
+    dxf.includes("AC1009") && dxf.includes("POLYLINE"),
+    "The exported DXF lacks its version or its polylines.",
+  );
   // Import brings the exported shapes back onto a layer of their own, named after the
   // file, as one step that undo takes back.
   await app.evaluate(({ dialog }, chosen) => {

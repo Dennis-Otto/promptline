@@ -14,22 +14,9 @@ import {
 } from "../../shared/document/model.ts";
 import type { Edit } from "./shapes.ts";
 
-export type Point = readonly [number, number];
+export type { Anchor, Draft, Point } from "../../shared/document/path-data.ts";
 
-/** A point of the path, with the handles of a smooth one; in mm on the artboard. */
-export interface Anchor {
-  readonly at: Point;
-  /** The handle towards the segment before the point. */
-  readonly in?: Point;
-  /** The handle towards the segment after it. */
-  readonly out?: Point;
-}
-
-/** A path being drawn. */
-export interface Draft {
-  readonly anchors: readonly Anchor[];
-  readonly closed: boolean;
-}
+import type { Anchor, Draft, Point } from "../../shared/document/path-data.ts";
 
 /** A drag shorter than this, in mm, sets a corner rather than a smooth point. */
 export const MIN_HANDLE = 0.2;

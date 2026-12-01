@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { type Dialogs, Project } from "../src/main/project.ts";
+import {
+  documentDxf,
+  dxfName,
+  polylines,
+  STEP,
+} from "../src/shared/document/dxf.ts";
+import { History } from "../src/shared/document/history.ts";
+import type { DrawObject } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const welcome = welcomeDocument();
+const object = (id: string) => welcome.objects[id] as DrawObject;
+
+describe("the export of DXF", () => {
+  it("turns each kind of shape into polylines in its own coordinates", () => {
+    const sharp = { ...object("frame"), cornerRadius: 0 } as DrawObject;
+    assert.deepEqual(polylines(sharp), [
+      {
+        points: [
+          [0, 0],
+          [260, 0],
+          [260, 160],
+          [0, 160],
+        ],
+        closed: true,
+      },
+    ]);
+    const round = polylines(object("frame"))?.[0];
+    assert.equal(round?.closed, true);
+    assert.ok((round?.points.length ?? 0) > 16);
+    const circle = polylines(object("circle"))?.[0];
+    // An arc of short lines, each at most a quarter of a mm or so.
+    assert.ok(
+      (circle?.points.length ?? 0) >= Math.ceil((40 * 2 * Math.PI) / STEP),
+    );
+    assert.deepEqual(circle?.points[0], [40, 0]);
+    const star = polylines(object("star"))?.[0];
+    assert.equal(star?.points.length, 10);
+    assert.equal(star?.closed, true);
+    // Curves of a text in short lines; an open path stays open.
+    assert.ok((polylines(object("title"))?.length ?? 0) > 5);
+    const open = {
+      ...object("star"),
+      d: "M0 0 C 10 0 10 10 20 10",
+    } as DrawObject;
+    const line = polylines(open)?.[0];
+    assert.equal(line?.closed, false);
+    assert.deepEqual(line?.points.at(-1), [20, 10]);
+    assert.equal(polylines({ ...object("star"), d: "M" } as DrawObject), null);
+  });
+
+  it("writes R12 in mm, a layer for each visible one, colours by process, y upward", () => {
+    const { dxf, skipped } = documentDxf(welcome);
+    assert.deepEqual(skipped, []);
+    assert.match(
+      dxf,
+      /^0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n9\n\$INSUNITS\n70\n4\n/,
+    );
+    assert.match(dxf, /0\nLAYER\n2\nCut\n70\n0\n62\n1\n6\nCONTINUOUS/);
+    assert.match(dxf, /0\nLAYER\n2\nEngrave\n70\n0\n62\n5\n/);
+    // The top left corner of the frame, 20 mm from the left and from the top of 200.
+    assert.match(dxf, /0\nVERTEX\n8\nCut\n10\n\d+(\.\d+)?\n20\n180\n/);
+    assert.ok(dxf.endsWith("0\nEOF\n"));
+    assert.equal(dxfName("Gravur & Schnitt"), "Gravur_Schnitt");
+    assert.equal(dxfName("!!!"), "_");
+    assert.equal(dxfName(""), "Layer");
+  });
+
+  it("names two layers of one name apart, leaves hidden ones and pictures out", () => {
+    const document = applyAll(welcome, [
+      { type: "update-layer", id: "engrave", patch: { name: "Cut" } },
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 10,
+          height: 10,
+          src: "data:image/png;base64,iVBORw0KGgo=",
+        },
+      },
+    ]).document;
+    const { dxf, skipped } = documentDxf(document);
+    assert.match(dxf, /2\nCut_2\n/);
+    assert.deepEqual(skipped, ["Photo"]);
+    const hidden = applyAll(welcome, [
+      { type: "update-layer", id: "engrave", patch: { visible: false } },
+    ]).document;
+    assert.ok(!documentDxf(hidden).dxf.includes("Engrave"));
+  });
+
+  it("goes to a file whose name ends in .dxf, from the menu File", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-dxf-"));
+    const asked: string[] = [];
+    const dialogs = {
+      exportTo: async () => path.join(folder, "Plate.dxf"),
+      warned: async (message: string) => {
+        asked.push(message);
+      },
+      failed: async () => {},
+    } as unknown as Dialogs;
+    const project = new Project(
+      new History(welcome),
+      dialogs,
+      "0.1.0",
+      () => {},
+    );
+    assert.equal(await project.export(), true);
+    assert.match(
+      readFileSync(path.join(folder, "Plate.dxf"), "utf8"),
+      /AC1009/,
+    );
+    assert.deepEqual(asked, []);
+    // A picture stays out of DXF, which the export says.
+    const pictured = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 10,
+          height: 10,
+          src: "data:image/png;base64,iVBORw0KGgo=",
+        },
+      },
+    ]).document;
+    const withPhoto = new Project(
+      new History(pictured),
+      dialogs,
+      "0.1.0",
+      () => {},
+    );
+    assert.equal(await withPhoto.export(), true);
+    assert.match(asked.at(-1) ?? "", /Plate\.dxf lacks 1/);
+  });
+});

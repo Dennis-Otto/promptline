@@ -6,6 +6,7 @@
  */
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { documentDxf } from "../shared/document/dxf.ts";
 import {
   EXTENSION,
   packProject,
@@ -275,10 +276,19 @@ export class Project {
     if (!chosen) {
       return false;
     }
-    const file = /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
-    const { svg, skipped } = documentSvg(this.#history.document);
+    // DXF where its name says so, SVG otherwise.
+    const dxf = /\.dxf$/i.test(chosen);
+    const file = dxf || /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
+    const made = dxf
+      ? (({ dxf: data, skipped }) => ({ data, skipped }))(
+          documentDxf(this.#history.document),
+        )
+      : (({ svg: data, skipped }) => ({ data, skipped }))(
+          documentSvg(this.#history.document),
+        );
+    const skipped = made.skipped;
     try {
-      await writeFile(file, svg);
+      await writeFile(file, made.data);
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notExported", { file: path.basename(file) }),
@@ -292,7 +302,9 @@ export class Project {
           file: path.basename(file),
           count: skipped.length,
         }),
-        this.#text("file.textsWhy", { names: skipped.join(", ") }),
+        this.#text(dxf ? "file.dxfWhy" : "file.textsWhy", {
+          names: skipped.join(", "),
+        }),
       );
     }
     return true;

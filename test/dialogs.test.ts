@@ -123,7 +123,10 @@ describe("the dialogs of the project", () => {
     );
     assert.deepEqual(calls[0]?.[1], {
       defaultPath: "B.svg",
-      filters: [{ name: "SVG for xTool Studio", extensions: ["svg"] }],
+      filters: [
+        { name: "SVG for xTool Studio", extensions: ["svg"] },
+        { name: "DXF for laser software", extensions: ["dxf"] },
+      ],
     });
     const cancelled = electronDialogs(fakeDialog({}).dialog, () => null);
     assert.equal(await cancelled.exportTo("B.svg"), null);

@@ -137,7 +137,10 @@ export function electronDialogs(
         dialog.showSaveDialog as Show<Electron.SaveDialogReturnValue>,
         {
           defaultPath: suggested,
-          filters: [{ name: text("file.svgKind"), extensions: ["svg"] }],
+          filters: [
+            { name: text("file.svgKind"), extensions: ["svg"] },
+            { name: text("file.dxfKind"), extensions: ["dxf"] },
+          ],
         },
       );
       return result.canceled || !result.filePath ? null : result.filePath;
