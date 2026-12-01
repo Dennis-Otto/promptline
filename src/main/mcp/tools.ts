@@ -13,6 +13,7 @@ import {
 } from "../../shared/document/align.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { boxOf, checkDocument } from "../../shared/document/check.ts";
+import { RASTER_MODES } from "../../shared/document/dither.ts";
 import { generatorPath } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
@@ -65,6 +66,12 @@ const textLayout = {
     .enum(TEXT_ALIGNS)
     .optional()
     .describe("Which side the lines of a text line up on"),
+  arc: z
+    .number()
+    .optional()
+    .describe(
+      "The radius in mm of a circle that the text runs along, its middle at the top; below 0 along the bottom; 0 for a straight text",
+    ),
 };
 
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
@@ -475,6 +482,22 @@ export const TOOLS: readonly Tool[] = [
         ),
       fontSize: mm("The size of the font of a text").positive().optional(),
       ...textLayout,
+      locked: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the canvas leaves the object alone, as a material outline",
+        ),
+      tabs: z
+        .object({
+          count: z.number().int().min(1).max(100),
+          width: mm("How wide each gap is").positive(),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; null takes them away",
+        ),
       process: process.nullable().optional(),
       ...shapeStyle,
     },
@@ -491,6 +514,10 @@ export const TOOLS: readonly Tool[] = [
       const patch: Record<string, unknown> = Object.fromEntries(
         Object.entries(rest).filter(([, value]) => value !== undefined),
       );
+      // Tabs of null are none.
+      if (rest.tabs === null) {
+        patch.tabs = undefined;
+      }
       // Other words, size or layout give a text its outline anew.
       if (
         object.kind === "text" &&
@@ -498,7 +525,8 @@ export const TOOLS: readonly Tool[] = [
           rest.fontSize !== undefined ||
           rest.letterSpacing !== undefined ||
           rest.lineHeight !== undefined ||
-          rest.align !== undefined)
+          rest.align !== undefined ||
+          rest.arc !== undefined)
       ) {
         patch.d = outlineOf(
           rest.text ?? object.text,
@@ -907,6 +935,47 @@ export const TOOLS: readonly Tool[] = [
       geometryStep(workspace, { kind: "contour", ids, distance }),
   }),
   tool({
+    name: "engrave_picture",
+    title: "Engrave a picture in raster",
+    description:
+      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg, atkinson), by an ordered pattern or at a threshold, 10 dots per mm. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
+    input: {
+      id: z.string(),
+      mode: z.enum([...RASTER_MODES, "none"]),
+      threshold: z
+        .number()
+        .min(0)
+        .max(255)
+        .optional()
+        .describe(
+          "For the mode threshold: the grey from 0 (black) to 255 (white) under which a dot is black",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, mode, threshold }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is engraved in raster.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        {
+          kind: "engrave",
+          ids: [picture.id],
+          raster:
+            mode === "none"
+              ? null
+              : { mode, ...(threshold === undefined ? {} : { threshold }) },
+        },
+        `Nothing would change: ${picture.name} shows its picture as it came already.`,
+      );
+      return { id: picture.id, mode };
+    },
+  }),
+  tool({
     name: "add_text",
     title: "Write a text",
     description:
@@ -1128,7 +1197,8 @@ export const TOOLS: readonly Tool[] = [
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
-): Promise<unknown> {
+  nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
+): Promise<{ added: string[] }> {
   const document = workspace.history.document;
   const ids = request.ids.map((ref) => objectId(document, ref));
   if (!workspace.geometry) {
@@ -1143,9 +1213,7 @@ async function geometryStep(
     );
   }
   if (!answer) {
-    throw new DocumentError(
-      "Nothing would change: nothing is left of the shapes, or none has an outline.",
-    );
+    throw new DocumentError(nothing);
   }
   step(workspace, answer.label, [...answer.operations]);
   return {

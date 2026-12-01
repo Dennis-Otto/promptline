@@ -105,7 +105,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,contextMenu,document,edit,fileMenu,fontBytes,fonts,loadFont,onAlert,onChatEvent,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,project,readClipboard,redo,setSettings,settings,undo,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 
@@ -215,6 +215,32 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The lock of an object in its row of the tree: Select All leaves it out then, and
+  // undo takes the lock back.
+  await page.hover('#layers .node[data-object="frame"]');
+  await page.click(
+    '#layers .node[data-object="frame"] [data-act="lock-object"]',
+  );
+  await page.waitForSelector(
+    '#layers .node[data-object="frame"] [data-act="lock-object"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${ctrl}+a`);
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 3,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector(
+    '#layers .node[data-object="frame"] [data-act="lock-object"][aria-pressed="false"]',
+    { timeout: 5_000 },
+  );
   // Enter shows the points of the selected star; a drag moves its first point, a
   // double click on it makes a curve of the corner, each one step; Escape ends it.
   await page.click('#layers .node[data-object="star"]');
@@ -277,6 +303,29 @@ async function steps(page, app) {
   await page.waitForFunction(
     () => document.querySelector("#canvas").dataset.points === undefined,
     null,
+    { timeout: 5_000 },
+  );
+
+  // Shift+2 zooms to the selection, here the star alone, and Shift+1 back to the
+  // artboard, as the steps below expect it.
+  await page.keyboard.press("Shift+Digit1");
+  const fitted = await page.textContent("#zoom");
+  await page.click('#layers .node[data-object="star"]');
+  await page.keyboard.press("Shift+Digit2");
+  await page.waitForFunction(
+    (before) => document.querySelector("#zoom").textContent !== before,
+    fitted,
+    { timeout: 5_000 },
+  );
+  const closer = await page.textContent("#zoom");
+  expect(
+    Number.parseInt(closer, 10) > Number.parseInt(fitted, 10),
+    `Zoom to the selection went from ${fitted} to ${closer}.`,
+  );
+  await page.keyboard.press("Shift+Digit1");
+  await page.waitForFunction(
+    (before) => document.querySelector("#zoom").textContent === before,
+    fitted,
     { timeout: 5_000 },
   );
 
@@ -751,6 +800,14 @@ async function steps(page, app) {
     shapesNow,
     { timeout: 5_000 },
   );
+  // Its font: the button lists the fonts, each with the words in it; Inter, which
+  // Promptline brings, shows its preview, and Escape closes the list.
+  await page.click("#panel-inspector [data-font]");
+  await page.waitForSelector('.font-menu [data-preview="Inter"] svg path', {
+    timeout: 5_000,
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".font-menu", { state: "detached" });
   // Its lines line up in the middle, a step that undo takes back first.
   await page.click('#panel-inspector [data-act="textAlign:center"]');
   await page.waitForSelector(

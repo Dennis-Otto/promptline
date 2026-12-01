@@ -77,6 +77,12 @@ export interface AppApi {
   readClipboard(): Promise<Pasted>;
   /** Puts the SVG of what Promptline copied onto the clipboard of the system. */
   writeClipboard(svg: string): Promise<boolean>;
+  /** The families of the fonts of the system, read once. */
+  fonts(): Promise<{ family: string; style: string }[]>;
+  /** The file of a family of the system as bytes, or null for one it hasn't. */
+  fontBytes(family: string): Promise<Uint8Array | null>;
+  /** A font file that the user picks: its family and a data URL, why not, or null. */
+  loadFont(): Promise<{ family: string; src: string } | { why: string } | null>;
   /** Calls the listener with each request of geometry of the chat. */
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
@@ -229,6 +235,34 @@ export function toolForKey(event: {
     return null;
   }
   return TOOLS.find((tool) => tool.key === event.key.toLowerCase())?.id ?? null;
+}
+
+/**
+ * The zoom that Shift+1 (the artboard) and Shift+2 (the selection) choose, as in other
+ * editors; by the place of the key, so that it holds for each layout of the keyboard.
+ */
+export function zoomForKey(event: {
+  code: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  inField: boolean;
+}): "zoom-fit" | "zoom-selection" | null {
+  if (
+    !event.shiftKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.inField
+  ) {
+    return null;
+  }
+  return event.code === "Digit1"
+    ? "zoom-fit"
+    : event.code === "Digit2"
+      ? "zoom-selection"
+      : null;
 }
 
 /**

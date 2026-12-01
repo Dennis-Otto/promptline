@@ -64,6 +64,14 @@ export function smartSnap(
         : { ...moved, y: moved.y + best };
     const across = axis === "x" ? "y" : "x";
     for (const mine of marks(placed, axis)) {
+      // A point has one line, not three.
+      if (
+        guides.some(
+          (guide) => guide.axis === axis && Math.abs(guide.at - mine) < 1e-6,
+        )
+      ) {
+        continue;
+      }
       const sharing = targets.filter((target) =>
         marks(target, axis).some((theirs) => Math.abs(theirs - mine) < 1e-6),
       );

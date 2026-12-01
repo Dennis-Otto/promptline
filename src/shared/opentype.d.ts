@@ -14,8 +14,13 @@ declare module "opentype.js" {
     readonly ascender: number;
     charToGlyph(character: string): Glyph;
     getKerningValue(left: Glyph, right: Glyph): number;
+    /** A name of the font in English, such as its family; undefined where it has none. */
+    getEnglishName(name: string): string | undefined;
   }
-  export function parse(buffer: ArrayBuffer): Font;
+  export function parse(
+    buffer: ArrayBuffer,
+    options?: { readonly lowMemory?: boolean },
+  ): Font;
   const opentype: { parse: typeof parse };
   export default opentype;
 }

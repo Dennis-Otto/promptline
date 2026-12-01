@@ -40,16 +40,19 @@ import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
 import { nestEdit } from "../shared/document/nest.ts";
+import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
+  FONT_FAMILY,
   type OutlineFont,
   type TextAlign,
   type TextLayout,
   textOutline,
 } from "../shared/document/text.ts";
+import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
   type Locale,
@@ -92,6 +95,7 @@ import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fit,
+  fitBox,
   type Insets,
   pan,
   toDocument,
@@ -109,6 +113,7 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
+import { escapeHtml } from "./html.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -116,6 +121,8 @@ import {
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
+  fontMenuHtml,
+  fontPreviewSvg,
   insertVariable,
   inspect,
   inspectorHtml,
@@ -148,6 +155,7 @@ import {
   type Tool,
   toolForKey,
   userMessageHtml,
+  zoomForKey,
 } from "./page.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import {
@@ -366,8 +374,46 @@ function showMeasured() {
     : "";
   canvas.dataset.measured = output.textContent;
 }
-/** The smart guides of the move under way. */
+/** The smart guides of the move or the drawing under way. */
 let guides: Guide[] = [];
+/** The boxes of the objects on the layers that show, but those left out. */
+function shownBoxes(
+  shown: Document,
+  without: ReadonlySet<string> = new Set(),
+): Box[] {
+  return shown.layers
+    .filter((layer) => layer.visible)
+    .flatMap((layer) =>
+      layer.objects.flatMap((id) => {
+        const box = without.has(id)
+          ? null
+          : boundsOf(shown.objects[id] as DrawObject, measure);
+        return box ? [box] : [];
+      }),
+    );
+}
+/**
+ * A point of a new shape where it lines up with the edges and the middles of the
+ * others and of the artboard, within six pixels, while snapping is on; the guides
+ * show with what.
+ */
+function guided(
+  point: [number, number],
+  others: readonly Box[],
+): [number, number] {
+  guides = [];
+  if (!(snapping && view && current)) {
+    return point;
+  }
+  const lined = smartSnap(
+    { x: point[0], y: point[1], width: 0, height: 0 },
+    others,
+    current.artboard,
+    (6 * window.devicePixelRatio) / view.scale,
+  );
+  guides = lined.guides;
+  return [point[0] + lined.dx, point[1] + lined.dy];
+}
 /** The pointer on the artboard in mm, which the rulers and the status bar show. */
 let pointer: [number, number] | null = null;
 const accent = accentOf(appearance);
@@ -617,6 +663,10 @@ function showInspector(shown: Document, selected: readonly string[]) {
     contourDistance,
     repeatFields,
   );
+  // The font of a selected text is read now, for its changes to come.
+  if (inspection.font) {
+    void fontFor(inspection.font);
+  }
   // A marker of a gradient that is gone is no longer selected.
   const stops = inspection.gradient?.value?.stops.length ?? 0;
   if (selectedStop !== null && selectedStop >= stops) {
@@ -738,6 +788,25 @@ function fitArtboard() {
   if (current) {
     repaint(fit(current.artboard, canvas.width, canvas.height, insets()));
   }
+}
+
+/** Zooms to the box of the selection; to the artboard when nothing is selected. */
+function zoomToSelection() {
+  if (!current) {
+    return;
+  }
+  const shown = current;
+  const box = frameOf(
+    stillThere(shown, selection).flatMap((id) => {
+      const each = boundsOf(shown.objects[id] as DrawObject, measure);
+      return each ? [each] : [];
+    }),
+  );
+  if (!box) {
+    fitArtboard();
+    return;
+  }
+  repaint(fitBox(box, canvas.width, canvas.height, insets()));
 }
 
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
@@ -863,6 +932,12 @@ addEventListener("keydown", (event) => {
     void run(command);
     return;
   }
+  const zoomTo = zoomForKey({ ...keys, code: event.code });
+  if (zoomTo) {
+    event.preventDefault();
+    void run(zoomTo);
+    return;
+  }
   const tool = toolForKey(keys);
   if (tool) {
     chooseTool(tool);
@@ -879,7 +954,13 @@ type Gesture =
       edit: Edit | null;
     }
   | { kind: "rotate"; box: Box; from: [number, number]; edit: Edit | null }
-  | { kind: "shape"; from: [number, number]; edit: Edit | null }
+  | {
+      kind: "shape";
+      from: [number, number];
+      edit: Edit | null;
+      /** The boxes of the objects that show, which its corners line up with. */
+      others: Box[];
+    }
   | {
       kind: "move";
       from: [number, number];
@@ -940,7 +1021,14 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (shapeOfTool(tool)) {
-    gesture = { kind: "shape", from: snappedIn(event, view), edit: null };
+    // A new shape starts and ends where it lines up with the others, as a move does.
+    const others = shownBoxes(current);
+    gesture = {
+      kind: "shape",
+      from: guided(snappedIn(event, view), others),
+      edit: null,
+      others,
+    };
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
     const point = pointIn(event, view);
@@ -990,16 +1078,7 @@ canvas.addEventListener("pointerdown", (event) => {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
-    const moving = new Set(stillThere(current, selection));
-    const shownLayers = current.layers.filter((layer) => layer.visible);
-    const others = shownLayers.flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const box = moving.has(id)
-          ? null
-          : boundsOf(current?.objects[id] as DrawObject, measure);
-        return box ? [box] : [];
-      }),
-    );
+    const others = shownBoxes(current, new Set(stillThere(current, selection)));
     gesture = {
       kind: "move",
       from: point,
@@ -1182,7 +1261,7 @@ canvas.addEventListener("pointermove", (event) => {
     kind &&
     dragBox({
       from: gesture.from,
-      to: snappedIn(event, view),
+      to: guided(snappedIn(event, view), gesture.others),
       square: event.shiftKey,
       centred: event.altKey,
     });
@@ -1367,7 +1446,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "text" ||
     input.name === "fontSize" ||
     input.name === "letterSpacing" ||
-    input.name === "lineHeight"
+    input.name === "lineHeight" ||
+    input.name === "arc"
   ) {
     const id = stillThere(current, selection)[0];
     const number = parseMm(input.value) ?? Number.NaN;
@@ -1607,6 +1687,9 @@ async function run(command: MenuCommand) {
     }
     case "zoom-fit":
       fitArtboard();
+      return;
+    case "zoom-selection":
+      zoomToSelection();
       return;
     case "grid":
       gridButton.click();
@@ -1880,18 +1963,12 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       // A picture's contour follows what it shows, traced from its pixels.
-      const chosen = stillThere(current, selection);
-      const only =
-        chosen.length === 1 ? current.objects[chosen[0] as string] : null;
-      const traced = only?.kind === "image" ? pictureOutline(kit, only) : null;
       void commit(
         offsetEdit(
           current,
-          chosen,
+          stillThere(current, selection),
           what === "contour:in" ? -typed : typed,
-          only?.kind === "image"
-            ? { ...geometry, outline: () => traced }
-            : geometry,
+          tracing,
           (name) => text("inspector.contourOf", { name }),
         ),
       );
@@ -2212,6 +2289,24 @@ layerList.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
     "button[data-act]",
   );
+  // The lock of an object, in its row of the tree.
+  const row = button?.closest<HTMLElement>("li.node[data-object]");
+  if (button?.dataset.act === "lock-object" && row && current) {
+    const object = current.objects[row.dataset.object as string];
+    if (object) {
+      void commit({
+        label: `${object.locked ? "Unlock" : "Lock"} ${object.name}`,
+        operations: [
+          {
+            type: "update-object",
+            id: object.id,
+            patch: { locked: !object.locked },
+          },
+        ],
+      });
+    }
+    return;
+  }
   const id = layerIdOf(button);
   const layer = current?.layers.find((each) => each.id === id);
   if (!(button && current && id && layer)) {
@@ -2522,6 +2617,15 @@ const geometry: Geometry = {
     path.delete();
     return dataOf(grown);
   },
+};
+
+/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+const tracing: Geometry = {
+  ...geometry,
+  outline: (object) =>
+    object.kind === "image"
+      ? pictureOutline(kit, object)
+      : geometry.outline(object),
 };
 /** Combines the selection into one path, which becomes the selection. */
 async function combine(op: BooleanOp) {
@@ -3063,17 +3167,27 @@ function selectedPointHtml(shown: Document): string {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  const edit =
-    request.kind === "combine"
-      ? booleanEdit(asked, request.ids, request.op, geometry)
-      : offsetEdit(asked, request.ids, request.distance, geometry, (name) =>
-          text("inspector.contourOf", { name }),
-        );
-  window.app.answerGeometry(
-    id,
-    edit ? { label: edit.label, operations: edit.operations } : null,
-  );
+  window.app.answerGeometry(id, answerOf(asked, request));
 });
+/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
+function answerOf(asked: Document, request: GeometryRequest) {
+  let edit: Edit | null;
+  if (request.kind === "combine") {
+    edit = booleanEdit(asked, request.ids, request.op, geometry);
+  } else if (request.kind === "contour") {
+    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
+      text("inspector.contourOf", { name }),
+    );
+  } else {
+    const picture = asked.objects[request.ids[0] as string];
+    const src =
+      request.raster && picture?.kind === "image"
+        ? engravePicture(kit, picture, request.raster)
+        : null;
+    edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
+  }
+  return edit ? { label: edit.label, operations: edit.operations } : null;
+}
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
 window.app.onPicture(({ id, document: asked, dpi }) => {
@@ -3086,16 +3200,215 @@ void fetch("fonts/Inter-Regular.woff")
   .then((response) => response.arrayBuffer())
   .then((bytes) => {
     font = opentype.parse(bytes);
+    fonts.set(FONT_FAMILY, font);
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
-/** The outline of a text in the font of the page, or null before it is read. */
+/** The fonts that the page has read, by their families: Inter, and those asked for. */
+const fonts = new Map<string, OutlineFont>();
+/** The bytes of a data URL. */
+function bytesOfUrl(url: string): ArrayBuffer {
+  return Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (character) =>
+    character.charCodeAt(0),
+  ).buffer;
+}
+/**
+ * The font of a family, read once: one that the document keeps, or one of this
+ * computer; null for one that neither has.
+ */
+async function fontFor(family: string): Promise<OutlineFont | null> {
+  const known = fonts.get(family);
+  if (known) {
+    return known;
+  }
+  const own = current?.fonts?.[family];
+  const bytes = own
+    ? bytesOfUrl(own.src)
+    : family === FONT_FAMILY
+      ? null
+      : ((await window.app.fontBytes(family))?.slice().buffer ?? null);
+  if (!bytes) {
+    return null;
+  }
+  try {
+    const parsed = opentype.parse(bytes as ArrayBuffer);
+    fonts.set(family, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+/** The outline of a text in a font that the page has read, or null before it is. */
 function outline(
   words: string,
   fontSize: number,
   layout?: TextLayout,
+  family: string = FONT_FAMILY,
 ): string | null {
-  return font ? textOutline(font, words, fontSize, layout) : null;
+  const chosen = fonts.get(family);
+  return chosen ? textOutline(chosen, words, fontSize, layout) : null;
 }
+
+// The font of a text: its button lists the fonts of the document, of Promptline and
+// of this computer, each with the text in it, read as it comes into view; a click
+// takes one, and a font file can be loaded, which the document then keeps.
+let fontMenu: HTMLElement | null = null;
+let systemFamilies: string[] | null = null;
+function closeFonts() {
+  fontMenu?.remove();
+  fontMenu = null;
+  inspector
+    .querySelector("[data-font]")
+    ?.setAttribute("aria-expanded", "false");
+}
+/** The selected text, if one text alone is selected. */
+function selectedText() {
+  const ids = current ? stillThere(current, selection) : [];
+  const object =
+    ids.length === 1 && current ? current.objects[ids[0] as string] : null;
+  return object?.kind === "text" ? object : null;
+}
+/** Commits the font of the selected text, once the page has read it. */
+async function chooseFont(family: string, before: Operation[] = []) {
+  const chosen = selectedText();
+  if (!(chosen && current && (await fontFor(family)))) {
+    return;
+  }
+  const edit = textEdit(current, chosen.id, { fontFamily: family }, outline, {
+    size: text("refused.size"),
+    empty: text("refused.text"),
+  });
+  if (typeof edit === "string") {
+    return;
+  }
+  const operations = [...before, ...(edit?.operations ?? [])];
+  if (operations.length > 0) {
+    await commit({
+      label: edit?.label ?? `Load the font ${family}`,
+      operations,
+    });
+  }
+}
+function showFonts(button: HTMLElement) {
+  const chosen = selectedText();
+  if (!(chosen && current)) {
+    return;
+  }
+  closeFonts();
+  const menu = document.createElement("div");
+  menu.className = "font-menu glass";
+  menu.setAttribute("role", "listbox");
+  const sample =
+    chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  const fill = () => {
+    menu.innerHTML = fontMenuHtml(
+      {
+        document: Object.keys(current?.fonts ?? {}),
+        system: systemFamilies,
+      },
+      chosen.fontFamily,
+      locale,
+    );
+    // Each preview drawn once it shows, in its font.
+    const watcher = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            continue;
+          }
+          const place = entry.target as HTMLElement;
+          watcher.unobserve(place);
+          void fontFor(place.dataset.preview as string).then((each) => {
+            const d = each ? textOutline(each, sample, 10) : null;
+            place.innerHTML = fontPreviewSvg(d, d ? measure(d) : null);
+          });
+        }
+      },
+      { root: menu },
+    );
+    for (const place of menu.querySelectorAll("[data-preview]")) {
+      watcher.observe(place);
+    }
+  };
+  fill();
+  if (systemFamilies === null) {
+    void window.app.fonts().then((found) => {
+      systemFamilies = found.map((each) => each.family);
+      if (fontMenu === menu) {
+        fill();
+      }
+    });
+  }
+  const box = button.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
+  menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;
+  menu.addEventListener("click", async (event) => {
+    const target = event.target as Element;
+    const option = target.closest<HTMLElement>("[data-family]");
+    if (option) {
+      closeFonts();
+      await chooseFont(option.dataset.family as string);
+      return;
+    }
+    if (target.closest("[data-load-font]")) {
+      const loaded = await window.app.loadFont();
+      if (!loaded) {
+        return;
+      }
+      if ("why" in loaded) {
+        menu.insertAdjacentHTML(
+          "afterbegin",
+          `<p class="hint">${escapeHtml(loaded.why)}</p>`,
+        );
+        return;
+      }
+      closeFonts();
+      try {
+        fonts.set(loaded.family, opentype.parse(bytesOfUrl(loaded.src)));
+      } catch {
+        return;
+      }
+      await chooseFont(loaded.family, [
+        { type: "set-font", family: loaded.family, font: loaded },
+      ]);
+    }
+  });
+  document.body.append(menu);
+  fontMenu = menu;
+  button.setAttribute("aria-expanded", "true");
+}
+inspector.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>("[data-font]");
+  if (!button) {
+    return;
+  }
+  if (fontMenu) {
+    closeFonts();
+  } else {
+    showFonts(button);
+  }
+});
+document.addEventListener("mousedown", (event) => {
+  const target = event.target as Element;
+  if (
+    fontMenu &&
+    !fontMenu.contains(target) &&
+    !target.closest("[data-font]")
+  ) {
+    closeFonts();
+  }
+});
+// Escape closes the list alone, before the canvas takes it to clear the selection.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Escape" && fontMenu) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      closeFonts();
+    }
+  },
+  true,
+);
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {
   if (!current) {
