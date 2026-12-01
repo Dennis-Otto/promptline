@@ -37,6 +37,7 @@ import { checkDocument, type Finding } from "../shared/document/check.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
+import { nestEdit } from "../shared/document/nest.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
@@ -1506,6 +1507,14 @@ inspector.addEventListener("click", (event) => {
           (object) => boundsOf(object, measure),
         ),
       );
+    } else if (what === "nest") {
+      const made = nestEdit(current, stillThere(current, selection), (object) =>
+        boundsOf(object, measure),
+      );
+      if (made && made.left > 0) {
+        act.title = text("inspector.nestLeft", { count: made.left });
+      }
+      void commit(made);
     } else if (what.startsWith("repeat:")) {
       const repeat = readRepeat(
         repeatFields,

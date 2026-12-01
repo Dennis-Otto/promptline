@@ -25,6 +25,7 @@ import {
   PROCESSES,
   topOpenLayer,
 } from "../../shared/document/model.ts";
+import { nestEdit } from "../../shared/document/nest.ts";
 import {
   apply,
   type ObjectPatch,
@@ -669,6 +670,33 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.label, made.operations);
       return { copies: made.ids };
+    },
+  }),
+  tool({
+    name: "nest_objects",
+    title: "Nest objects on the artboard",
+    description:
+      "Packs objects onto the artboard, the material of the laser, from the top left corner with a gap between them, the tallest first, so that little material is left over. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. Parts that don't fit stay where they are. Returns the ids that moved and how many parts didn't fit.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      gap: mm("The space between the parts").nonnegative().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { ids, gap }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
+      const made = nestEdit(document, found, boxOf, gap);
+      if (!made) {
+        throw new DocumentError("None of the objects has a size to nest.");
+      }
+      step(workspace, made.label, made.operations);
+      return {
+        // Each of its operations moves one object.
+        moved: made.operations.map(
+          (operation) => (operation as { id: string }).id,
+        ),
+        left: made.left,
+      };
     },
   }),
   tool({
