@@ -20,7 +20,11 @@
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
     "forceConsistentCasingInFileNames": true,
-    "noEmit": true
+    "noEmit": true,
+    // The declarations of packages aren't checked themselves: those of planegcs, the
+    // solver of constraints, import each other without extensions, which nodenext
+    // refuses. The code of this project is checked against them as before.
+    "skipLibCheck": true
   },
   "include": ["src", "test"]
 }

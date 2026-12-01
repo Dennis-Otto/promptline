@@ -1,0 +1,123 @@
+/**
+ * Constraints on the sides of a path, the third stage of decision 0040: a side from a
+ * point to the next stays horizontal, vertical, or of a length in mm, and the points
+ * of the path move to keep them whenever one of them moves, solved by planegcs, the
+ * solver of FreeCAD's sketches. A point is named by its place among all the points of
+ * the path, part by part. Plain functions around the solver, which loads its WASM once.
+ */
+import type { Draft, Point } from "./path-data.ts";
+
+export const CONSTRAINT_KINDS = ["horizontal", "vertical", "length"] as const;
+export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number];
+
+/** A side of a path, from its point `from` to the next point of its part, kept as its kind says. */
+export interface SideConstraint {
+  readonly kind: ConstraintKind;
+  readonly from: number;
+  /** The length in mm, for the kind length. */
+  readonly length?: number;
+}
+
+/** The most constraints a path keeps. */
+export const MAX_CONSTRAINTS = 500;
+
+/** Why the constraints of a path are wrong, or null for those that are right. */
+export function constraintsProblem(constraints: unknown): string | null {
+  if (!Array.isArray(constraints) || constraints.length > MAX_CONSTRAINTS) {
+    return `they are a list of at most ${MAX_CONSTRAINTS}`;
+  }
+  const wrong = constraints.some((each: unknown) => {
+    const raw = (each ?? {}) as Record<string, unknown>;
+    return (
+      !CONSTRAINT_KINDS.includes(raw.kind as ConstraintKind) ||
+      !Number.isInteger(raw.from) ||
+      (raw.from as number) < 0 ||
+      (raw.kind === "length"
+        ? !(typeof raw.length === "number" && raw.length > 0)
+        : raw.length !== undefined)
+    );
+  });
+  return wrong
+    ? "each is horizontal, vertical or length, from a point, a length above 0 mm for length"
+    : null;
+}
+
+/** The point after a point of a path, as its place among all, or null at the end of an open part. */
+export function nextPoint(
+  parts: readonly Draft[],
+  from: number,
+): number | null {
+  let start = 0;
+  for (const part of parts) {
+    const count = part.anchors.length;
+    if (from < start + count) {
+      const index = from - start;
+      if (index + 1 < count) {
+        return from + 1;
+      }
+      return part.closed && count > 1 ? start : null;
+    }
+    start += count;
+  }
+  return null;
+}
+
+/** The points of the parts, all in a row. */
+export function pointsOf(parts: readonly Draft[]): Point[] {
+  return parts.flatMap((part) => part.anchors.map((anchor) => anchor.at));
+}
+
+/**
+ * The parts with each point moved to where the solver put it, its handles with it.
+ * Points beyond the list stay where they are.
+ */
+export function movedParts(
+  parts: readonly Draft[],
+  points: readonly Point[],
+): Draft[] {
+  let at = 0;
+  return parts.map((part) => ({
+    closed: part.closed,
+    anchors: part.anchors.map((anchor) => {
+      const to = points[at] ?? anchor.at;
+      at += 1;
+      const [dx, dy] = [to[0] - anchor.at[0], to[1] - anchor.at[1]];
+      const moved = (point: Point): Point => [point[0] + dx, point[1] + dy];
+      return {
+        at: to,
+        ...(anchor.in ? { in: moved(anchor.in) } : {}),
+        ...(anchor.out ? { out: moved(anchor.out) } : {}),
+      };
+    }),
+  }));
+}
+
+/** Solves constraints: the points where they hold, the points named fixed staying; null where none hold. */
+export type Solver = (
+  points: readonly Point[],
+  sides: readonly {
+    kind: ConstraintKind;
+    from: number;
+    to: number;
+    length?: number;
+  }[],
+  fixed: readonly number[],
+) => Point[] | null;
+
+/** The parts with their constraints kept, the points named fixed staying; null where the solver finds no way. */
+export function constrainedParts(
+  parts: readonly Draft[],
+  constraints: readonly SideConstraint[],
+  fixed: readonly number[],
+  solve: Solver,
+): Draft[] | null {
+  const sides = constraints.flatMap((constraint) => {
+    const to = nextPoint(parts, constraint.from);
+    return to === null ? [] : [{ ...constraint, to }];
+  });
+  if (sides.length === 0) {
+    return [...parts];
+  }
+  const solved = solve(pointsOf(parts), sides, fixed);
+  return solved ? movedParts(parts, solved) : null;
+}
