@@ -20,6 +20,7 @@ import {
   createDocument,
   type Document,
   DocumentError,
+  type DrawObject,
 } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -228,10 +229,7 @@ describe("the project of the window", () => {
     assert.equal(await opened.run("export"), true);
     const svg = readFileSync(path.join(folder, "Plate.svg"), "utf8");
     assert.match(svg, /width="300mm" height="200mm"/);
-    assert.deepEqual(asked, [
-      "export Untitled.svg",
-      "warned Plate.svg lacks 1 text(s). Promptline turns text into paths once the text tool comes. Until then, set it in xTool Studio: Title.",
-    ]);
+    assert.deepEqual(asked, ["export Untitled.svg"]);
     assert.equal(opened.dirty, true);
     assert.equal(opened.file, null);
     // A name that ends in .svg stays; a document without text says nothing.
@@ -325,6 +323,32 @@ describe("the project of the window", () => {
     writeFileSync(huge, Buffer.alloc(MAX_IMPORT + 1, 32));
     const large = project({ importFrom: huge });
     assert.equal(await large.opened.import(), false);
+  });
+
+  it("says which texts of an older Promptline the export lacks, without an outline", async () => {
+    const history = new History(welcomeDocument());
+    const { d: _outline, ...bare } = history.document.objects
+      .title as DrawObject & { d: string };
+    history.commit({
+      label: "Old",
+      author: { kind: "user" },
+      operations: [
+        { type: "remove-object", id: "title" },
+        {
+          type: "add-object",
+          layer: "engrave",
+          index: 2,
+          object: bare as DrawObject,
+        },
+      ],
+    });
+    const answered = dialogs({ exportTo: path.join(folder, "Old") });
+    const exporter = new Project(history, answered.fake, "0.1.0", () => {});
+    assert.equal(await exporter.export(), true);
+    assert.match(
+      answered.asked.at(-1) ?? "",
+      /warned Old\.svg lacks 1 text\(s\)\. These texts have no outline.*: Title\./,
+    );
   });
 
   it("exports nothing when the user cancels, and says why an export fails", async () => {

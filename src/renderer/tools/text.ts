@@ -1,0 +1,98 @@
+/**
+ * The text tool: a click puts a text where it is, on the top layer that isn't locked,
+ * and the inspector changes its words and its size. The text keeps its outline, which
+ * the font gives it, so that the canvas and the export draw it as a path. Each change
+ * is one step of the history. As plain functions, so that the tests run them without
+ * a page; the page gives them the outline of its font.
+ */
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  newId,
+  topOpenLayer,
+} from "../../shared/document/model.ts";
+import { FONT_FAMILY } from "../../shared/document/text.ts";
+import type { Edit } from "./shapes.ts";
+
+/** The outline of a text in a size, or null where the font isn't there or no glyph draws. */
+export type Outline = (text: string, fontSize: number) => string | null;
+
+/** The size of a new text, in mm. */
+export const TEXT_SIZE = 10;
+
+/** The step that puts a text at a point; null without an open layer or an outline. */
+export function newTextEdit(
+  document: Document,
+  at: readonly [number, number],
+  text: string,
+  outline: Outline,
+  fontSize: number = TEXT_SIZE,
+): Edit | null {
+  const layer = topOpenLayer(document);
+  const d = outline(text, fontSize);
+  if (!(layer && d)) {
+    return null;
+  }
+  const id = newId(document, "text");
+  const object: DrawObject = {
+    id,
+    kind: "text",
+    name: id,
+    transform: [1, 0, 0, 1, at[0], at[1]],
+    style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+    process: null,
+    text,
+    fontFamily: FONT_FAMILY,
+    fontSize,
+    d,
+  };
+  return {
+    label: "Write a text",
+    operations: [
+      {
+        type: "add-object",
+        object,
+        layer: layer.id,
+        index: layer.objects.length,
+      },
+    ],
+  };
+}
+
+/**
+ * The step that gives a text other words or another size, and the outline of them;
+ * why not where the size isn't one or no glyph would draw; null where it stays.
+ */
+export function textEdit(
+  document: Document,
+  id: Id,
+  change: { readonly text?: string; readonly fontSize?: number },
+  outline: Outline,
+  refused: { readonly size: string; readonly empty: string },
+): Edit | string | null {
+  const object = document.objects[id];
+  if (object?.kind !== "text") {
+    return null;
+  }
+  const text = change.text ?? object.text;
+  const fontSize =
+    change.fontSize === undefined
+      ? object.fontSize
+      : Math.round(change.fontSize * 100) / 100;
+  if (!(fontSize > 0)) {
+    return refused.size;
+  }
+  if (text === object.text && fontSize === object.fontSize) {
+    return null;
+  }
+  const d = outline(text, fontSize);
+  if (!d) {
+    return refused.empty;
+  }
+  return {
+    label:
+      text === object.text ? "Change the size of the text" : "Change the text",
+    operations: [{ type: "update-object", id, patch: { text, fontSize, d } }],
+  };
+}

@@ -234,9 +234,16 @@ function shape(
       path.delete();
       return true;
     }
-    case "text":
-      // Text needs the fonts of the user, which the milestone of the text tool brings.
-      return false;
+    case "text": {
+      // A text draws its outline, which its font gave it.
+      const path = object.d ? kit.Path.MakeFromSVGString(object.d) : null;
+      if (!path) {
+        return false;
+      }
+      canvas.drawPath(path, with_);
+      path.delete();
+      return true;
+    }
   }
 }
 

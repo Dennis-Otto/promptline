@@ -14,7 +14,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `check_document` | what xTool Studio would get wrong: objects beyond the artboard, open paths to cut, shapes cut twice, parts under 0.5 mm, text, layers without a process, hidden layers |
 | `export_svg` | the SVG that File > Export as SVG writes for xTool Studio |
 | `add_shape` | a rectangle, an ellipse or a path, in mm, on a layer, with a fill, a stroke or a gradient |
-| `update_object` | the position, size, path, style (fill, stroke, gradient), name or process of an object |
+| `add_text` | a text in Inter, in a size of font in mm, which goes out as its outline |
+| `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name or process of an object |
 | `remove_objects` | objects, as one step |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |

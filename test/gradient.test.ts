@@ -106,8 +106,12 @@ describe("gradients", () => {
     assert.deepEqual(radial.centre, [0, 0]);
     assert.equal(Math.round(radial.radius * 100) / 100, 56.57);
     assert.ok(localBox(object("star")));
-    assert.equal(localBox(object("title")), null);
-    assert.equal(gradientGeometry(object("title"), black), null);
+    assert.ok(localBox(object("title")));
+    const { d: _outline, ...bare } = object("title") as DrawObject & {
+      d: string;
+    };
+    assert.equal(localBox(bare as DrawObject), null);
+    assert.equal(gradientGeometry(bare as DrawObject, black), null);
     // A shape without width or height still has a gradient that runs somewhere.
     const dot = { ...frame, kind: "path", d: "M5 5" } as DrawObject;
     assert.deepEqual(gradientGeometry(dot, black), {

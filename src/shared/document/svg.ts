@@ -97,7 +97,8 @@ function elementOf(
     case "image":
       return `<image${common} width="${svgNumber(object.width)}" height="${svgNumber(object.height)}" preserveAspectRatio="none" href="${object.src}"/>`;
     case "text":
-      return null;
+      // Text goes out as its outline, as a path, which xTool Studio takes.
+      return object.d ? `<path${common} d="${escapeXml(object.d)}"/>` : null;
   }
 }
 

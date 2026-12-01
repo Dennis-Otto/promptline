@@ -231,6 +231,7 @@ describe("importing an SVG file", () => {
         ["Frame", 20, 20],
         ["Star", 40, 50],
         ["Circle", 210, 100],
+        ["Title", 30, 26],
       ],
     );
   });

@@ -67,8 +67,9 @@ export function localBox(
       return [0, 0, object.width, object.height];
     case "ellipse":
       return [-object.radiusX, -object.radiusY, object.radiusX, object.radiusY];
-    case "path": {
-      const points = outlineOf(object.d)?.points ?? [];
+    case "path":
+    case "text": {
+      const points = (object.d ? outlineOf(object.d)?.points : null) ?? [];
       if (points.length === 0) {
         return null;
       }
@@ -81,8 +82,6 @@ export function localBox(
         Math.max(...ys),
       ];
     }
-    case "text":
-      return null;
   }
 }
 

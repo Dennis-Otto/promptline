@@ -78,6 +78,11 @@ describe("the inspector", () => {
       "strokeWidth",
     ]);
     assert.deepEqual(Object.keys(values(["title"])), [
+      "text",
+      "fontSize",
+      "x",
+      "y",
+      "rotation",
       "fill",
       "stroke",
       "strokeWidth",
@@ -94,7 +99,10 @@ describe("the inspector", () => {
       width: "260",
       height: "160",
     });
-    assert.equal(inspect(welcome, ["title", "title"], bounds)?.detail, "");
+    assert.equal(
+      inspect(welcome, ["title", "title"], bounds)?.detail,
+      "100 × 90 mm",
+    );
     assert.equal(inspect(welcome, ["gone"], bounds).title, "Artboard");
   });
 
@@ -425,7 +433,9 @@ describe("a value typed into the inspector", () => {
       inspect(welcome, ["frame", "circle"], bounds).gradient,
       undefined,
     );
-    assert.equal(inspect(welcome, ["title"], bounds).gradient, undefined);
+    assert.deepEqual(inspect(welcome, ["title"], bounds).gradient, {
+      value: null,
+    });
     const html = inspectorHtml(inspection, "en", 1);
     assert.match(html, /<div class="gradient-bar"/);
     assert.match(html, /data-pick="stop" data-color="#800080"/);

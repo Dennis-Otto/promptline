@@ -145,8 +145,7 @@ const EN = {
   "check.duplicate":
     "{count} objects lie on each other: the laser would cut there twice.",
   "check.tiny": "{count} part(s) to cut are smaller than 0.5 mm.",
-  "check.text":
-    "{count} text(s) stay out of the export until the text tool comes.",
+  "check.text": "{count} text(s) without an outline stay out of the export.",
   "check.no-process": "The layer {layer} has no process for {count} object(s).",
   "check.hidden":
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
@@ -161,6 +160,10 @@ const EN = {
   "gradient.hint":
     "A click on the bar adds a colour; drag a marker to move it.",
   "menu.editPoints": "Edit Points",
+  "textTool.default": "Text",
+  "field.text": "Text",
+  "field.fontSize": "Size",
+  "refused.text": "The text needs a letter that draws.",
   "inspector.point": "Point",
   "field.pointX": "X",
   "field.pointY": "Y",
@@ -208,7 +211,7 @@ const EN = {
   "file.notExported": "{file} couldn't be exported.",
   "file.textsLeft": "{file} lacks {count} text(s).",
   "file.textsWhy":
-    "Promptline turns text into paths once the text tool comes. Until then, set it in xTool Studio: {names}.",
+    "These texts have no outline, as an older Promptline left them: write them again with the text tool: {names}.",
   "file.import": "Import…",
   "file.importKind": "Drawings and pictures",
   "file.notImported": "{file} couldn't be imported.",
@@ -392,8 +395,7 @@ const DE: Record<MessageKey, string> = {
   "check.duplicate":
     "{count} Objekte liegen aufeinander: Der Laser schneidet dort doppelt.",
   "check.tiny": "{count} Teil(e) zum Schneiden sind kleiner als 0,5 mm.",
-  "check.text":
-    "{count} Text(e) fehlen im Export, bis das Text-Werkzeug kommt.",
+  "check.text": "{count} Text(e) ohne Kontur fehlen im Export.",
   "check.no-process":
     "Die Ebene „{layer}“ hat für {count} Objekt(e) keinen Prozess.",
   "check.hidden":
@@ -409,6 +411,10 @@ const DE: Record<MessageKey, string> = {
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
   "menu.editPoints": "Punkte bearbeiten",
+  "textTool.default": "Text",
+  "field.text": "Text",
+  "field.fontSize": "Größe",
+  "refused.text": "Der Text braucht ein Zeichen, das sich zeichnen lässt.",
   "inspector.point": "Punkt",
   "field.pointX": "X",
   "field.pointY": "Y",
@@ -456,7 +462,7 @@ const DE: Record<MessageKey, string> = {
   "file.notExported": "„{file}“ konnte nicht exportiert werden.",
   "file.textsLeft": "In „{file}“ fehlen {count} Text(e).",
   "file.textsWhy":
-    "Promptline wandelt Text erst mit dem Text-Werkzeug in Pfade um. Setze ihn bis dahin in xTool Studio: {names}.",
+    "Diese Texte haben keine Kontur, wie ein älteres Promptline sie hinterließ: Schreibe sie mit dem Text-Werkzeug neu: {names}.",
   "file.import": "Importieren …",
   "file.importKind": "Zeichnungen und Bilder",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",

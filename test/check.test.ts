@@ -116,7 +116,12 @@ describe("the outline of path data", () => {
       height: 5,
     });
     assert.equal(boxOf(path("p", "M")), null);
-    assert.equal(boxOf(welcome.objects.title as DrawObject), null);
+    // A text without an outline has none; with one, the box of its outline.
+    const { d: _outline, ...bare } = welcome.objects.title as DrawObject & {
+      d: string;
+    };
+    assert.equal(boxOf(bare as DrawObject), null);
+    assert.ok(boxOf(welcome.objects.title as DrawObject));
   });
 });
 
@@ -152,7 +157,20 @@ describe("the check for the machine", () => {
 
   it("notes layers without a process, hidden ones, and text in the welcome", () => {
     const welcome = welcomeDocument();
-    assert.deepEqual(kinds(welcome), [["text", ["title"]]]);
+    assert.deepEqual(kinds(welcome), []);
+    const { d: _outline, ...bare } = welcome.objects.title as DrawObject & {
+      d: string;
+    };
+    const unwritten = applyAll(welcome, [
+      { type: "remove-object", id: "title" },
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 2,
+        object: bare as DrawObject,
+      },
+    ]).document;
+    assert.deepEqual(kinds(unwritten), [["text", ["title"]]]);
     const document = applyAll(welcome, [
       { type: "update-layer", id: "engrave", patch: { process: "none" } },
       {
