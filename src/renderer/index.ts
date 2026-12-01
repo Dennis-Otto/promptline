@@ -54,6 +54,7 @@ import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
   drawDocument,
   drawGuides,
+  drawMarquee,
   drawPoints,
   drawSelection,
   type PointsOverlay,
@@ -154,6 +155,7 @@ import {
   withGroups,
 } from "./tools/groups.ts";
 import { type Guide, smartSnap } from "./tools/guides.ts";
+import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import {
   addAnchor,
   closesAt,
@@ -481,6 +483,16 @@ function draw(shown: Document) {
   );
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
+  }
+  if (gesture?.kind === "marquee") {
+    drawMarquee(
+      kit,
+      surface.getCanvas(),
+      marqueeRect(gesture.from, gesture.to),
+      view,
+      accent,
+      ratio,
+    );
   }
   const overlay = overlayOf();
   if (overlay) {
@@ -821,6 +833,14 @@ type Gesture =
       others: Box[];
     }
   | { kind: "pan"; x: number; y: number }
+  | {
+      kind: "marquee";
+      from: [number, number];
+      to: [number, number];
+      /** The selection when it began, which Shift adds to. */
+      selected: readonly string[];
+      extend: boolean;
+    }
   | { kind: "points"; ref: PointRef; edit: Edit | null };
 let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
@@ -897,7 +917,19 @@ canvas.addEventListener("pointerdown", (event) => {
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
     repaint();
-    if (!hit || !selection.includes(hit)) {
+    // On the empty canvas, a drag draws the selection rectangle.
+    if (!hit) {
+      gesture = {
+        kind: "marquee",
+        from: point,
+        to: point,
+        selected: [...selection],
+        extend: event.shiftKey,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (!selection.includes(hit)) {
       return;
     }
     // The boxes that the selection lines up with: the other objects that show.
@@ -1022,6 +1054,25 @@ canvas.addEventListener("pointermove", (event) => {
     repaint(moved);
     return;
   }
+  if (gesture.kind === "marquee") {
+    gesture.to = pointIn(event, view);
+    // A click that hardly moves stays a click, which only cleared the selection.
+    const [dx, dy] = [
+      (gesture.to[0] - gesture.from[0]) * view.scale,
+      (gesture.to[1] - gesture.from[1]) * view.scale,
+    ];
+    if (Math.hypot(dx, dy) >= 3 * window.devicePixelRatio) {
+      selection = marqueeSelection(
+        current,
+        marqueeRect(gesture.from, gesture.to),
+        (object) => boundsOf(object, measure),
+        gesture.selected,
+        gesture.extend,
+      );
+    }
+    draw(current);
+    return;
+  }
   if (gesture.kind === "move") {
     // The selection moves by whole steps of the grid while snapping is on.
     const [x, y] = pointIn(event, view);
@@ -1078,6 +1129,10 @@ const finish = async (event: PointerEvent) => {
   delete canvas.dataset.panning;
   if (canvas.hasPointerCapture(event.pointerId)) {
     canvas.releasePointerCapture(event.pointerId);
+  }
+  if (done?.kind === "marquee") {
+    repaint();
+    return;
   }
   if (done?.kind === "pan" || !done) {
     return;

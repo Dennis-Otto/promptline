@@ -16,6 +16,8 @@ export interface Shader {
 }
 
 export interface Paint {
+  /** The opacity of the colour of the paint, from 0 to 1. */
+  setAlphaf(alpha: number): void;
   setShader(shader: Shader | null): void;
   setAntiAlias(on: boolean): void;
   setColor(color: Value): void;

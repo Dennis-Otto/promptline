@@ -6,6 +6,7 @@ import {
   DARK,
   drawDocument,
   drawGuides,
+  drawMarquee,
   drawPoints,
   drawSelection,
   GUIDE_COLOR,
@@ -135,6 +136,9 @@ function fakeKit(pathParses = true) {
     }
     setShader(shader: string) {
       this.color = shader;
+    }
+    setAlphaf(alpha: number) {
+      this.color = `${this.color}@${alpha}`;
     }
     delete() {
       deleted += 1;
@@ -307,6 +311,28 @@ describe("the smart guides", () => {
       ],
     );
     assert.equal(fake.deleted(), 1);
+  });
+});
+
+describe("the selection rectangle", () => {
+  it("draws a faint fill in the accent and its edge", () => {
+    const fake = fakeKit();
+    drawMarquee(
+      fake.kit,
+      fake.canvas,
+      { x: 1, y: 2, width: 3, height: 4 },
+      { scale: 2, offsetX: 10, offsetY: 5 },
+      "#0a84ff",
+      2,
+    );
+    assert.deepEqual(
+      fake.calls.filter((call) => call.startsWith("rect ")),
+      [
+        "rect [12,9,6,8] fill:#0a84ff@0.12:0",
+        "rect [12,9,6,8] stroke:#0a84ff:2",
+      ],
+    );
+    assert.equal(fake.deleted(), 2);
   });
 });
 

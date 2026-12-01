@@ -1224,6 +1224,25 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // A drag on the empty canvas draws the selection rectangle, which selects what it
+  // touches: across the whole artboard, every object.
+  await page.keyboard.press("Escape");
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  await page.waitForFunction(
+    (n) =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === n,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+
   // The pen: two clicks and a drag set two corners and a smooth point, Enter ends the
   // path as one step on the top layer, and the canvas draws it.
   await page.keyboard.press("p");
