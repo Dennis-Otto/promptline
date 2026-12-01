@@ -147,6 +147,10 @@ function dialogs(answers: {
       asked.push("import");
       return answers.importFrom ?? null;
     },
+    recover: async () => {
+      asked.push("recover");
+      return false;
+    },
   };
   return { fake, asked };
 }
@@ -178,6 +182,29 @@ describe("the project of the window", () => {
     assert.equal(opened.file, null);
     history.commit(hide);
     assert.equal(opened.title, "Untitled — Edited");
+  });
+
+  it("packs its document for the copy after a crash, and takes such a copy back with its changes", () => {
+    const { history, opened, shown } = project({});
+    history.commit(hide);
+    const copy = opened.packed();
+    assert.equal(
+      unpackProject(copy).layers.find((layer) => layer.id === "engrave")
+        ?.visible,
+      false,
+    );
+    const fresh = project({});
+    fresh.opened.restore(unpackProject(copy));
+    assert.equal(fresh.opened.file, null);
+    assert.equal(fresh.opened.dirty, true);
+    assert.equal(fresh.opened.title, "Untitled — Edited");
+    assert.equal(
+      fresh.history.document.layers.find((layer) => layer.id === "engrave")
+        ?.visible,
+      false,
+    );
+    assert.equal(fresh.shown.length, 2);
+    assert.equal(shown.length, 0);
   });
 
   it("asks where to save the first time, adds the extension, and saves there after", async () => {

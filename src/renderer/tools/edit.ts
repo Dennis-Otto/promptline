@@ -39,16 +39,18 @@ function moved(object: DrawObject, dx: number, dy: number): DrawObject {
 
 /**
  * The step that adds copies of the objects, each on its layer where that is open and
- * on the top open layer otherwise, moved by dx, dy, each with an id of its own; null
+ * on the top open layer otherwise, or all on the layer named, moved by dx, dy, each
+ * with an id of its own; null
  * without objects or without an open layer. It also gives the ids of the copies, which
  * become the selection.
  */
-function copiesEdit(
+export function copiesEdit(
   document: Document,
   copied: readonly Copied[],
   dx: number,
   dy: number,
   verb: string,
+  into?: Id,
 ): { edit: Edit; ids: Id[] } | null {
   if (copied.length === 0 || !topOpenLayer(document)) {
     return null;
@@ -98,7 +100,7 @@ function copiesEdit(
     const object: DrawObject = group ? { ...loose, group } : loose;
     // The layer of the original while it is open, else the top open one, which
     // exists, since the locks don't change here.
-    const own = working.layers.find((each) => each.id === layer);
+    const own = working.layers.find((each) => each.id === (into ?? layer));
     const target = own && !own.locked ? own : (topOpenLayer(working) as Layer);
     const id = newId(working, object.kind);
     const operation: Operation = {

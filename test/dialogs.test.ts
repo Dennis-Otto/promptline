@@ -75,6 +75,19 @@ describe("the dialogs of the project", () => {
         /save the changes to Box\?/,
       );
     }
+    // Restore what a crash left, or not.
+    for (const [response, restore] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const { dialog: asking, calls: asked } = fakeDialog({ response });
+      assert.equal(
+        await electronDialogs(asking, () => window).recover(),
+        restore,
+      );
+      const options = asked[0]?.[1] as { message: string } | undefined;
+      assert.match(String(options?.message), /Restore the changes/);
+    }
     const { dialog, calls } = fakeDialog({});
     await electronDialogs(dialog, () => null).failed("No", "Why");
     assert.deepEqual(calls[0], [

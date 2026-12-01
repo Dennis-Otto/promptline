@@ -269,6 +269,7 @@ describe("the main process in German", () => {
         exportTo: async () => null,
         warned: async () => {},
         importFrom: async () => null,
+        recover: async () => false,
       },
       "0.1.0",
       () => {},

@@ -164,6 +164,8 @@ export interface Inspection {
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** The radius that the corners of the selected paths are rounded by, as typed. */
+  readonly corners?: string;
   /** The numbers of a repeat of the selection, as its fields show them. */
   readonly repeat?: RepeatFields;
   /** The parameters of the document, below the artboard. */
@@ -361,15 +363,14 @@ export function inspect(
   contour = "2",
   repeat: RepeatFields = DEFAULT_REPEAT,
   spacing = "5",
+  corners = "2",
 ): Inspection {
-  const inspection = inspectPlain(
-    document,
-    selection,
-    pathBounds,
-    locale,
-    contour,
-  );
+  const plain = inspectPlain(document, selection, pathBounds, locale, contour);
   const ids = stillThere(document, selection);
+  // A path's sharp corners can be rounded.
+  const inspection = ids.some((id) => document.objects[id]?.kind === "path")
+    ? { ...plain, corners }
+    : plain;
   // The length of the paths, of the selection or of the whole document.
   const text = textOf(locale);
   const lengths = processLengths(
@@ -724,6 +725,14 @@ export function inspectorHtml(
           })
           .join("") +
         "</div>";
+  // The corners of the selected paths, rounded by a radius.
+  const roundRow =
+    inspection.corners === undefined
+      ? ""
+      : `<div class="contour"><span class="title">${escapeHtml(text("inspector.round"))}</span>` +
+        `<label class="field field-mm"><span class="label">${escapeHtml(text("field.radius"))}</span>` +
+        `<input name="round-radius" value="${escapeHtml(inspection.corners)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+        `<button type="button" data-act="round">${escapeHtml(text("inspector.roundAct"))}</button></div>`;
   // A repeat: a grid of columns and rows with a gap, or a number around a circle.
   const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
     `<label class="field field-${unit ? "mm" : "text"}"><span class="label">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
@@ -773,7 +782,7 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${align}${spacing}${actions}${contour}${repeat}${lengths}${hint}${parameters}`
+    `${align}${spacing}${actions}${contour}${roundRow}${repeat}${lengths}${hint}${parameters}`
   );
 }
 

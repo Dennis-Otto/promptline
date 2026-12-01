@@ -48,6 +48,8 @@ export interface Dialogs {
   warned(message: string, detail: string): Promise<void>;
   /** The path of an SVG to import, or null when the user cancels. */
   importFrom(): Promise<string | null>;
+  /** Asks whether to restore the changes that a crash left; true to restore them. */
+  recover(): Promise<boolean>;
 }
 
 /** The largest file that an import reads, in bytes. */
@@ -401,6 +403,21 @@ export class Project {
     }
     this.#replace(document, file);
     return true;
+  }
+
+  /** The project as its file would hold it, for the copy that recovery keeps. */
+  packed(): Uint8Array {
+    return packProject(this.#history.document, this.#app);
+  }
+
+  /**
+   * Takes back a document that a crash left, without a file and with its changes not
+   * saved, so that the user saves it where they want.
+   */
+  restore(document: Document): void {
+    this.#replace(document, null);
+    this.#saved = -1;
+    this.#changed(document);
   }
 
   /** Starts an empty document, once the changes of this one are safe. */

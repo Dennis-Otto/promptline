@@ -53,6 +53,7 @@ import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
+import { roundEdit } from "../shared/document/round.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   FONT_FAMILY,
@@ -150,12 +151,20 @@ import {
 } from "./inspector.ts";
 import {
   addLayerEdit,
+  duplicateLayerEdit,
+  layerObjects,
   layerPatchEdit,
+  mergeDownEdit,
   moveLayerEdit,
   removeLayerEdit,
 } from "./layers.ts";
 import { localize } from "./localize.ts";
-import { commandForKey, contextMenu, type MenuCommand } from "./menu.ts";
+import {
+  commandForKey,
+  contextMenu,
+  layerMenu,
+  type MenuCommand,
+} from "./menu.ts";
 import {
   type AppApi,
   accentOf,
@@ -724,6 +733,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     contourDistance,
     repeatFields,
     spacingGap,
+    roundRadius,
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -1649,13 +1659,17 @@ inspector.addEventListener("change", (event) => {
   if (input.name === "parameter-new") {
     return;
   }
-  // The distance of the contour waits for its buttons, and so does the gap.
+  // The distance of the contour waits for its buttons, and so do the gap and the radius.
   if (input.name === "offset") {
     contourDistance = input.value;
     return;
   }
   if (input.name === "spacing") {
     spacingGap = input.value;
+    return;
+  }
+  if (input.name === "round-radius") {
+    roundRadius = input.value;
     return;
   }
   // So do the numbers of a repeat.
@@ -1885,6 +1899,20 @@ async function run(command: MenuCommand) {
         await commit(pasteStyleEdit(current, selection, styleCopied));
       }
       return;
+    case "layer-select":
+      selection = layerObjects(current, menuLayer as string);
+      repaint();
+      return;
+    case "layer-duplicate": {
+      const made = duplicateLayerEdit(current, menuLayer as string, text);
+      if (made) {
+        await commit(made.edit);
+      }
+      return;
+    }
+    case "layer-merge-down":
+      await commit(mergeDownEdit(current, menuLayer as string));
+      return;
     case "front":
     case "forward":
     case "backward":
@@ -1999,6 +2027,19 @@ async function run(command: MenuCommand) {
   }
 }
 window.app.onMenuCommand((command) => void run(command));
+
+// A right click on a layer opens its menu: select its objects, duplicate it, merge it down.
+let menuLayer: string | null = null;
+document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
+  const row = (event.target as Element).closest<HTMLElement>("li[data-layer]");
+  if (!(row && current)) {
+    return;
+  }
+  event.preventDefault();
+  menuLayer = row.dataset.layer as string;
+  const index = current.layers.findIndex((layer) => layer.id === menuLayer);
+  void window.app.contextMenu(layerMenu(index > 0, locale));
+});
 
 // A right click selects what is under the pointer, as a left click does, unless it is
 // selected already, and opens the menu of the selection, or of the canvas.
@@ -2236,6 +2277,19 @@ inspector.addEventListener("click", (event) => {
           gap,
         ),
       );
+    } else if (what === "round") {
+      const radius = parseMm(roundRadius);
+      const edit =
+        radius !== null && radius > 0
+          ? roundEdit(current, stillThere(current, selection), radius)
+          : null;
+      if (!edit) {
+        inspector
+          .querySelector('input[name="round-radius"]')
+          ?.setAttribute("aria-invalid", "true");
+        return;
+      }
+      void commit(edit);
     } else if (what === "nest") {
       const made = nestEdit(current, stillThere(current, selection), (object) =>
         boundsOf(object, measure),
@@ -2915,6 +2969,8 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 let contourDistance = "2";
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
+/** The radius that Round rounds the corners of paths by, as typed. */
+let roundRadius = "2";
 /** Engraves a picture as the raster says, or brings it back as it came, as one step. */
 function engraveAs(id: string, raster: Raster | null) {
   if (!current) {

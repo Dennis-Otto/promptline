@@ -132,6 +132,15 @@ export function electronDialogs(
       });
       return ANSWERS[response] ?? "cancel";
     },
+    recover: async () =>
+      (await ask({
+        kind: "warning",
+        message: text("file.recoverTitle"),
+        detail: text("file.recoverDetail"),
+        buttons: [text("file.restore"), text("file.dontRestore")],
+        defaultId: 0,
+        cancelId: 1,
+      })) === 0,
     exportTo: async (suggested) => {
       const result = await show(
         dialog.showSaveDialog as Show<Electron.SaveDialogReturnValue>,

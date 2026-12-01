@@ -43,6 +43,7 @@ import {
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
+import { roundEdit } from "../../shared/document/round.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   FONT_FAMILY,
@@ -971,6 +972,36 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.edit.label, made.edit.operations);
       return { id: made.id };
+    },
+  }),
+  tool({
+    name: "round_corners",
+    title: "Round corners",
+    description:
+      "Rounds the sharp corners of the paths named by ids or names, where two straight sides meet, by a radius in mm, as arcs; a radius that the sides can't hold shrinks to fit, and corners at curves and the ends of open paths stay. A polygon or a star becomes a plain path. Returns the ids that changed.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      radius: mm("The radius of the corners").positive(),
+    },
+    readOnly: false,
+    run: (workspace, { ids, radius }) => {
+      const document = workspace.history.document;
+      const made = roundEdit(
+        document,
+        ids.map((ref) => objectId(document, ref)),
+        radius,
+      );
+      if (!made) {
+        throw new DocumentError(
+          "Nothing would change: none of these is a path with a sharp corner.",
+        );
+      }
+      step(workspace, made.label, made.operations);
+      return {
+        changed: made.operations.map(
+          (operation) => (operation as { id: string }).id,
+        ),
+      };
     },
   }),
   tool({
