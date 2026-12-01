@@ -20,6 +20,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
+| `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |

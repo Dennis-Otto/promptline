@@ -9,7 +9,14 @@
  * joints sit tight. Plain functions, so that the window and the chat make the same.
  */
 
-import { type Document, type Id, newId } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  type Layer,
+  type Matrix,
+  newId,
+} from "./model.ts";
 import { apply, type Operation } from "./operations.ts";
 
 export interface BoxSize {
@@ -214,6 +221,52 @@ export function boxPanels(size: BoxSize): Panel[] {
     : panels;
 }
 
+const LENGTHS = ["width", "depth", "height", "thickness"] as const;
+
+/** Why numbers make no box, or null for numbers that do. */
+export function boxProblem(size: unknown): string | null {
+  const raw = (size ?? {}) as Record<string, unknown>;
+  const finite = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value);
+  if (
+    typeof size !== "object" ||
+    !LENGTHS.every((key) => finite(raw[key])) ||
+    !(["finger", "kerf"] as const).every(
+      (key) => raw[key] === undefined || finite(raw[key]),
+    ) ||
+    !(["lid", "outer"] as const).every(
+      (key) => raw[key] === undefined || typeof raw[key] === "boolean",
+    )
+  ) {
+    return "A box takes its width, depth, height and thickness in mm.";
+  }
+  const box = raw as unknown as BoxSize;
+  // So many fingers that a typo can't make a million points.
+  const finger = box.finger ?? 3 * box.thickness;
+  if (Math.max(box.width, box.depth, box.height) / finger > MAX_FINGERS) {
+    return `A box takes at most ${MAX_FINGERS} fingers along an edge.`;
+  }
+  try {
+    boxPanels(box);
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+/** The most fingers along an edge. */
+export const MAX_FINGERS = 500;
+
+/** The numbers of a box as its group keeps them, without those not given. */
+export function keptBox(size: BoxSize): BoxSize {
+  return Object.fromEntries(
+    Object.entries(size).filter(([, value]) => value !== undefined),
+  ) as unknown as BoxSize;
+}
+
+/** The space between the panels of a row, in mm. */
+const GAP = 5;
+
 /**
  * The step that adds the panels of a box in a row from a corner, to cut, as a group
  * under a name that no other group has (Box 1, Box 2, …), on a layer; throws a
@@ -246,7 +299,10 @@ export function boxEdit(
     running = apply(running, operation).document;
     operations.push(operation);
   };
-  run({ type: "add-group", group: { id: group, name: title } });
+  run({
+    type: "add-group",
+    group: { id: group, name: title, box: keptBox(size) },
+  });
   let left = place.x;
   const ids: Id[] = [];
   for (const panel of panels) {
@@ -268,7 +324,105 @@ export function boxEdit(
       },
     });
     ids.push(id);
-    left += panel.width + 5;
+    left += panel.width + GAP;
   }
   return { label: `Add ${title}`, operations, group, panels: ids };
+}
+
+/** The panels of a group in the order of the layers, which is the order they were added in. */
+function panelsOf(document: Document, group: Id): { layer: Id; id: Id }[] {
+  return document.layers.flatMap((layer) =>
+    layer.objects
+      .filter((id) => {
+        const object = document.objects[id] as DrawObject;
+        return object.group === group && object.kind === "path";
+      })
+      .map((id) => ({ layer: layer.id, id })),
+  );
+}
+
+/**
+ * The step that draws the panels of a box again from new numbers, kept by its group:
+ * the panels in a row from where the first one is, a panel added for a lid and taken
+ * away without one. Throws a RangeError for a group without a box or a box without
+ * panels, and for numbers that make no box.
+ */
+export function boxRebuild(
+  document: Document,
+  group: Id,
+  size: BoxSize,
+): { label: string; operations: Operation[] } {
+  const kept = document.groups?.[group];
+  const members = panelsOf(document, group);
+  const first = members[0];
+  if (!(kept?.box && first)) {
+    throw new RangeError("The group holds no box with its panels.");
+  }
+  const problem = boxProblem(size);
+  if (problem) {
+    throw new RangeError(problem);
+  }
+  const panels = boxPanels(size);
+  const start = (document.objects[first.id] as DrawObject).transform;
+  let running = document;
+  const operations: Operation[] = [];
+  const run = (operation: Operation) => {
+    running = apply(running, operation).document;
+    operations.push(operation);
+  };
+  run({ type: "update-group", id: group, patch: { box: keptBox(size) } });
+  let left = start[4];
+  panels.forEach((panel, at) => {
+    const transform: Matrix = [1, 0, 0, 1, left, start[5]];
+    const member = members[at];
+    if (member) {
+      run({
+        type: "update-object",
+        id: member.id,
+        patch: { d: panel.d, transform },
+      });
+    } else {
+      const target = running.layers.find(
+        (each) => each.id === first.layer,
+      ) as Layer;
+      run({
+        type: "add-object",
+        layer: first.layer,
+        index: target.objects.length,
+        object: {
+          id: newId(running, "path"),
+          kind: "path",
+          name: `${kept.name} ${panel.name}`,
+          transform,
+          style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+          process: "cut",
+          group,
+          d: panel.d,
+        },
+      });
+    }
+    left += panel.width + GAP;
+  });
+  for (const member of members.slice(panels.length)) {
+    run({ type: "remove-object", id: member.id });
+  }
+  return { label: `Change ${kept.name}`, operations };
+}
+
+/** The group of a box whose every panel, and nothing else, the selection holds. */
+export function selectedBox(
+  document: Document,
+  selection: readonly Id[],
+): Id | null {
+  const groups = new Set(
+    selection.map((id) => document.objects[id]?.group ?? null),
+  );
+  const [group] = [...groups];
+  if (groups.size !== 1 || !group || !document.groups?.[group]?.box) {
+    return null;
+  }
+  const members = Object.values(document.objects).filter(
+    (object) => object.group === group,
+  );
+  return members.length === selection.length ? group : null;
 }

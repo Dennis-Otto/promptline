@@ -3,6 +3,7 @@
  * docs/decisions/0006-every-change-is-an-operation.md decides: each one is a value,
  * and applying it gives the new document and the operation that undoes it.
  */
+import { type BoxSize, boxProblem } from "./box.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import {
   type Artboard,
@@ -69,7 +70,11 @@ export type Operation =
   | {
       readonly type: "update-group";
       readonly id: Id;
-      readonly patch: { readonly name: string };
+      /** A new name, or new numbers of a box; undefined numbers take them away. */
+      readonly patch: {
+        readonly name?: string;
+        readonly box?: BoxSize | undefined;
+      };
     };
 
 export interface Applied {
@@ -114,6 +119,14 @@ function groupOf(document: Document, id: Id): Group {
     throw new DocumentError(`The document has no group ${id}.`);
   }
   return group;
+}
+
+/** The numbers of a box make one, where a group has them. */
+function checkBox(id: Id, box: unknown): void {
+  const problem = box === undefined ? null : boxProblem(box);
+  if (problem) {
+    throw new DocumentError(`The box of the group ${id} is wrong: ${problem}`);
+  }
 }
 
 /** An object names a group that the document has, or none. */
@@ -368,10 +381,11 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name } = operation.group;
+      const { id, name, box } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
+      checkBox(id, box);
       if (document.groups?.[id] || document.objects[id]) {
         throw new DocumentError(
           `The document has a group or object ${id} already.`,
@@ -380,7 +394,10 @@ export function apply(document: Document, operation: Operation): Applied {
       return {
         document: {
           ...document,
-          groups: { ...document.groups, [id]: { id, name } },
+          groups: {
+            ...document.groups,
+            [id]: box === undefined ? { id, name } : { id, name, box },
+          },
         },
         inverse: { type: "remove-group", id },
       };
@@ -403,24 +420,31 @@ export function apply(document: Document, operation: Operation): Applied {
     }
     case "update-group": {
       const group = groupOf(document, operation.id);
-      if (
-        typeof operation.patch.name !== "string" ||
-        !operation.patch.name.trim()
-      ) {
+      const { patch } = operation;
+      const name = "name" in patch ? patch.name : group.name;
+      if (typeof name !== "string" || !name.trim()) {
         throw new DocumentError(`The group ${group.id} needs a name.`);
       }
+      const box = "box" in patch ? patch.box : group.box;
+      checkBox(group.id, box);
+      const { box: _before, ...plain } = group;
       return {
         document: {
           ...document,
           groups: {
             ...document.groups,
-            [group.id]: { ...group, name: operation.patch.name },
+            [group.id]:
+              box === undefined ? { ...plain, name } : { ...plain, name, box },
           },
         },
         inverse: {
           type: "update-group",
           id: group.id,
-          patch: { name: group.name },
+          // The numbers of the box come back only where the step changed them.
+          patch:
+            "box" in patch
+              ? { name: group.name, box: group.box }
+              : { name: group.name },
         },
       };
     }
