@@ -17,6 +17,9 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { packProject } from "../src/shared/document/file.ts";
+import { History } from "../src/shared/document/history.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -842,6 +845,92 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     recentItems().at(-1)?.click?.();
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
+  });
+
+  it("offers back the changes that a crash left, and keeps a copy while there are changes", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const file = path.join(folder, "recovery.promptline");
+    const crashed = new History(welcomeDocument());
+    crashed.commit({
+      label: "Hide",
+      author: { kind: "user" },
+      operations: hide as never,
+    });
+    writeFileSync(file, packProject(crashed.document, "0.1.0"));
+    const fake = fakeElectron(false);
+    const ticks: (() => void)[] = [];
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      (run) => ticks.push(run),
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // Once the page is there, Restore takes the copy back, without a file.
+    fake.answer(0);
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const history = fake.served[0]?.history;
+    assert.equal(
+      history?.document.layers.find((layer) => layer.id === "engrave")?.visible,
+      false,
+    );
+    const title = fake.handlers.get("project");
+    assert.equal(
+      await title?.(...([{}, undefined] as never[])),
+      "Untitled — Edited",
+    );
+    assert.equal(existsSync(file), false);
+    // Every two minutes the changes are kept.
+    ticks[0]?.();
+    assert.equal(existsSync(file), true);
+    // Closed without saving, as the user wants: no copy.
+    fake.answer(1);
+    (window.listeners.get("close") as (event: object) => void)({
+      preventDefault: () => {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(existsSync(file), false);
+  });
+
+  it("drops a copy that is broken or that the user discards, and a window without changes leaves none", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const file = path.join(folder, "recovery.promptline");
+    for (const [answer, bytes] of [
+      [0, "no project"],
+      [1, packProject(welcomeDocument(), "0.1.0")],
+    ] as const) {
+      writeFileSync(file, bytes);
+      const fake = fakeElectron(false);
+      startApp(
+        fake.electron,
+        { ...paths, recovery: file },
+        "linux",
+        undefined,
+        fake.mcp,
+        {},
+      );
+      await fake.becomeReady();
+      const window = fake.windows[0];
+      assert.ok(window);
+      fake.answer(answer);
+      (window.contentsListeners.get("did-finish-load") as () => void)();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(existsSync(file), false);
+      assert.equal(fake.served[0]?.history.steps.length, 0);
+      // Without changes, a close drops a copy that a tick left.
+      writeFileSync(file, "left");
+      (window.listeners.get("close") as (event: object) => void)({
+        preventDefault: () => {},
+      });
+      assert.equal(existsSync(file), false);
+    }
   });
 
   it("asks before a window with changes closes, and closes it once they are safe", async () => {

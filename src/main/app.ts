@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
+import { unpackProject } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { welcomeDocument } from "../shared/document/welcome.ts";
@@ -44,6 +45,7 @@ import {
   withRecent,
   writeRecent,
 } from "./recent.ts";
+import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import {
   MIN_HEIGHT,
@@ -84,6 +86,8 @@ export interface AppPaths {
   window?: string;
   /** The file of the projects opened last; without it, they stay in memory. */
   recent?: string;
+  /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
+  recovery?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -327,7 +331,12 @@ export function startApp(
   mcp: (options: McpOptions) => Promise<RunningMcp> = startMcp,
   environment: NodeJS.ProcessEnv = process.env,
   agents?: AgentHost,
+  every: (run: () => void, ms: number) => void = (run, ms) => {
+    setInterval(run, ms).unref();
+  },
 ): void {
+  // The copy of a project with changes, for after a crash.
+  const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
   const {
     app,
     BrowserWindow,
@@ -403,12 +412,15 @@ export function startApp(
         });
       }
       if (leaving || !project?.dirty) {
+        // Closed as the user wanted: no copy for after a crash.
+        recovery?.clear();
         return;
       }
       event.preventDefault();
       void project.mayLeave().then((may) => {
         if (may) {
           leaving = true;
+          recovery?.clear();
           window.close();
         }
       });
@@ -576,17 +588,18 @@ export function startApp(
         return label;
       });
     }
+    const dialogs = electronDialogs(
+      dialog,
+      () =>
+        BrowserWindow.getFocusedWindow() ??
+        BrowserWindow.getAllWindows()[0] ??
+        null,
+      text,
+      pageAlerts(ipcMain),
+    );
     project = new Project(
       history,
-      electronDialogs(
-        dialog,
-        () =>
-          BrowserWindow.getFocusedWindow() ??
-          BrowserWindow.getAllWindows()[0] ??
-          null,
-        text,
-        pageAlerts(ipcMain),
-      ),
+      dialogs,
       app.getVersion(),
       changed,
       text,
@@ -691,7 +704,29 @@ export function startApp(
       accent: accentColor(systemPreferences),
       platform,
     }));
+    // A copy that a crash left is offered back once the page shows, then dropped; the
+    // changes are kept every two minutes from now on.
+    const left = recovery?.load() ?? null;
     openWindow();
+    if (recovery && left) {
+      BrowserWindow.getAllWindows()[0]?.webContents.once(
+        "did-finish-load",
+        () =>
+          void dialogs.recover().then((restore) => {
+            if (restore) {
+              try {
+                opened.restore(unpackProject(left));
+              } catch (error) {
+                console.warn("The copy of the changes was broken:", error);
+              }
+            }
+            recovery.clear();
+          }),
+      );
+    }
+    if (recovery) {
+      every(() => keepRecovery(opened, recovery), RECOVERY_INTERVAL);
+    }
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         openWindow();
