@@ -44,7 +44,7 @@ Selection, moving, scaling and rotating with exact values, the pen tool for path
 
 ### Parametric design
 
-Everything is parametric, as in a program of CAD and as [decision 0040](decisions/0040-everything-is-parametric.md) decides:
+Everything is parametric, as in a program of CAD and as [decision 0040](decisions/0040-everything-is-parametric.md) decides; [Parametric design](parametric.md) shows how it works today:
 
 - **Parameters** of the document, such as `thickness = 3 mm` or `width = 120 mm`, with a unit and a description.
 - **Formulas** in every field of a number, such as `=width/2 - kerf`; an object keeps them, and follows every change of a parameter.
