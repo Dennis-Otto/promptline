@@ -57,3 +57,9 @@ Agents use `text_along` with `curve`, `at`, `offset` and `flip`, and without `cu
 A text can also stay where it stands and take only the radius of another object for its bend, such as a text whose arc matches the edge of a round coaster beside it: the radius of a circle, the middle radius of an ellipse, or that of the circle through the start, the middle and the end of a curved path. A distance adds to it, as for a text that runs a few mm outside the circle, and *Up* and *Down* choose the side of the circle. The text bends anew whenever the radius changes, in the same step. In the inspector, "Radius übernehmen" in the section *Bend* waits for a click on the other object; *Straight* lets it go, and the cross keeps the radius as it is.
 
 Agents use `text_radius_from` with `from`, `offset` and `down`, and without `from` to keep the radius.
+
+## Helpers
+
+An object can only help to draw, such as a circle that a text takes its radius from, a line to measure from, or a side that holes follow. "Hilfsobjekt" in the inspector makes the selected objects helpers: the canvas draws each as a thin purple line and the tree names it in purple, and they keep every relation. No export to another format takes them, neither SVG nor DXF nor PNG, and neither the lengths of the cuts nor the check of the fabrication counts them; the project file keeps them.
+
+Agents set it with `update_object` and `helper`.

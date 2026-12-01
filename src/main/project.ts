@@ -25,6 +25,7 @@ import {
   type Document,
   newId,
   withOnly,
+  withoutHelpers,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { documentSvg } from "../shared/document/svg.ts";
@@ -312,10 +313,11 @@ export class Project {
     if (!chosen) {
       return false;
     }
-    // The objects named alone, such as the selection, or the whole document.
-    const document = only
-      ? withOnly(this.#history.document, only)
-      : this.#history.document;
+    // The objects named alone, such as the selection, or the whole document, without
+    // the objects that only help to draw.
+    const document = withoutHelpers(
+      only ? withOnly(this.#history.document, only) : this.#history.document,
+    );
     // A picture, drawn by the window, where the name says PNG.
     if (/\.png$/i.test(chosen)) {
       return this.#exportPicture(chosen, document);

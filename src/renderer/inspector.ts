@@ -164,6 +164,8 @@ export interface Action {
 }
 
 export interface Inspection {
+  /** Whether every selected object only helps to draw, as its button shows it. */
+  readonly helper?: boolean;
   /** How the one selected text bends, with the radius of its arc as its field shows it. */
   readonly bend?: {
     readonly direction: BendDirection;
@@ -440,7 +442,16 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  const counted = lengths.length > 0 ? { ...inspection, lengths } : inspection;
+  const listedLengths =
+    lengths.length > 0 ? { ...inspection, lengths } : inspection;
+  // The objects that only help to draw, which no export takes.
+  const counted =
+    ids.length > 0
+      ? {
+          ...listedLengths,
+          helper: ids.every((id) => document.objects[id]?.helper === true),
+        }
+      : listedLengths;
   // One text bends up or down, by the angle that it spans on its circle.
   const alone = ids.length === 1 ? document.objects[ids[0] as Id] : undefined;
   const measured =
@@ -974,6 +985,9 @@ export function inspectorHtml(
         `<button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    (inspection.helper === undefined
+      ? ""
+      : `<div class="helper-row"><button type="button" class="bend-option" data-act="helper" aria-pressed="${inspection.helper}">${escapeHtml(text("helper.toggle"))}</button><span>${escapeHtml(text("helper.hint"))}</span></div>`) +
     bendRow(inspection, text) +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)

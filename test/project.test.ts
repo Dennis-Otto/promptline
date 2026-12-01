@@ -272,6 +272,28 @@ describe("the project of the window", () => {
     assert.deepEqual(quiet.asked, ["export Untitled.svg"]);
   });
 
+  it("leaves out the objects that only help to draw, in SVG and in DXF", async () => {
+    for (const name of ["Helped.svg", "Helped.dxf"]) {
+      const { history, opened } = project({
+        exportTo: path.join(folder, name),
+      });
+      const whole = await (async () => {
+        assert.equal(await opened.export(), true);
+        return readFileSync(path.join(folder, name), "utf8");
+      })();
+      history.commit({
+        label: "Helper",
+        author: { kind: "user" },
+        operations: [
+          { type: "update-object", id: "circle", patch: { helper: true } },
+        ],
+      });
+      assert.equal(await opened.export(), true);
+      const helped = readFileSync(path.join(folder, name), "utf8");
+      assert.ok(helped.length < whole.length, name);
+    }
+  });
+
   it("exports the objects named alone, such as the selection", async () => {
     const { opened } = project({ exportTo: path.join(folder, "Star.svg") });
     assert.equal(await opened.export(["star"]), true);

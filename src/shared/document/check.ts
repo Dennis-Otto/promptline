@@ -5,7 +5,9 @@
  * them. Plain functions over the document, without CanvasKit, so that the main
  * process checks for the chat as the window does for the user.
  */
+
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
+import { withoutHelpers } from "./model.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -209,7 +211,9 @@ function geometryKey(object: DrawObject): string {
 }
 
 /** The findings of the check, the errors first. */
-export function checkDocument(document: Document): Finding[] {
+export function checkDocument(drawn: Document): Finding[] {
+  // Helpers aren't made.
+  const document = withoutHelpers(drawn);
   const findings: Finding[] = [];
   const add = (kind: FindingKind, ids: readonly Id[], layer?: Id) => {
     if (ids.length > 0) {
