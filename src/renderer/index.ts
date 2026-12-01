@@ -34,6 +34,7 @@ import opentype from "opentype.js";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
+import type { Raster } from "../shared/document/dither.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { Document, DrawObject } from "../shared/document/model.ts";
 import { topOpenLayer } from "../shared/document/model.ts";
@@ -60,6 +61,7 @@ import {
   pathBounds,
   ROTATE_GAP,
 } from "./canvas/draw.ts";
+import { engravePicture, rasterEdit } from "./canvas/engrave.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -1574,6 +1576,17 @@ inspector.addEventListener("click", (event) => {
       }
       selection = [...ids, ...made.ids];
       void commit(made);
+    } else if (what.startsWith("raster:")) {
+      // A picture engraved by the page, which has CanvasKit, or as it came.
+      const mode = what.slice("raster:".length);
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      const raster = mode === "none" ? null : ({ mode } as unknown as Raster);
+      const src =
+        raster && picture?.kind === "image"
+          ? engravePicture(kit, picture, raster)
+          : null;
+      void commit(rasterEdit(current, id, raster, src));
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
     } else if (what.startsWith("contour:")) {
