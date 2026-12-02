@@ -1,0 +1,224 @@
+/**
+ * How a design looks made of its material, for a customer to approve: the sheet in the
+ * colour of the material, the grain of wood across it, engraved areas and lines in the
+ * colour that the laser burns or frosts, cuts as the dark line of a burnt edge or the
+ * bright one of polished acrylic, and nothing of helpers or of layers the laser leaves.
+ */
+import { MATERIALS } from "./materials.ts";
+import type { Document, DrawObject, Process } from "./model.ts";
+
+/** The colours of a material and of what the laser makes of it. */
+export interface Look {
+  readonly material: string;
+  /** The sheet, and the grain across it where it is wood; null for none. */
+  readonly sheet: string;
+  readonly grain: string | null;
+  /** What an engraving, a cut and a score look like. */
+  readonly engrave: string;
+  readonly cut: string;
+  readonly score: string;
+}
+
+/** The look of each material that Promptline knows. */
+export const LOOKS: Readonly<Record<string, Look>> = {
+  "plywood-3": {
+    material: "plywood-3",
+    sheet: "#e8d1a4",
+    grain: "#cfae78",
+    engrave: "#5b3a1f",
+    cut: "#3a2412",
+    score: "#9a7044",
+  },
+  "plywood-6": {
+    material: "plywood-6",
+    sheet: "#e3c995",
+    grain: "#c9a36a",
+    engrave: "#563619",
+    cut: "#2f1d0e",
+    score: "#946a3e",
+  },
+  "mdf-3": {
+    material: "mdf-3",
+    sheet: "#b98b5c",
+    grain: null,
+    engrave: "#4a2c15",
+    cut: "#2a180a",
+    score: "#7d5530",
+  },
+  "acrylic-3": {
+    material: "acrylic-3",
+    sheet: "#cfdde6",
+    grain: null,
+    engrave: "#f7fbfd",
+    cut: "#eef5f9",
+    score: "#e2ecf2",
+  },
+  "leather-2": {
+    material: "leather-2",
+    sheet: "#8c5a2c",
+    grain: null,
+    engrave: "#3c2210",
+    cut: "#2a170a",
+    score: "#5e3a1c",
+  },
+  "card-1": {
+    material: "card-1",
+    sheet: "#efe8da",
+    grain: null,
+    engrave: "#6b4a2d",
+    cut: "#4a321c",
+    score: "#a98b68",
+  },
+  "anodised-aluminium": {
+    material: "anodised-aluminium",
+    sheet: "#27313b",
+    grain: null,
+    engrave: "#dfe3e8",
+    cut: "#dfe3e8",
+    score: "#b9c0c8",
+  },
+  slate: {
+    material: "slate",
+    sheet: "#3b4045",
+    grain: null,
+    engrave: "#c4c9ce",
+    cut: "#c4c9ce",
+    score: "#9aa1a8",
+  },
+};
+
+/**
+ * The material of a document, as the laser of its layers says: the first that has
+ * the values of one of its layers for that layer's process; null for none.
+ */
+export function documentMaterial(document: Document): string | null {
+  for (const material of MATERIALS) {
+    const matches = document.layers.some((layer) => {
+      const own = material.laser[layer.process];
+      return (
+        own !== undefined &&
+        layer.laser !== undefined &&
+        own.power === layer.laser.power &&
+        own.speed === layer.laser.speed &&
+        own.passes === layer.laser.passes
+      );
+    });
+    if (matches) {
+      return material.id;
+    }
+  }
+  return null;
+}
+
+/** The look of a material, birch plywood where Promptline knows none. */
+export function lookOf(material: string | null): Look {
+  return (material && LOOKS[material]) || (LOOKS["plywood-3"] as Look);
+}
+
+/**
+ * An object as it looks made: its style in the colours of the look by its process, or
+ * null for one that isn't made, a helper or one of no process.
+ */
+export function lookedObject(
+  object: DrawObject,
+  process: Process,
+  look: Look,
+): DrawObject | null {
+  if (object.helper || process === "none") {
+    return null;
+  }
+  if (object.kind === "image") {
+    return object;
+  }
+  const { style } = object;
+  if (process === "cut" || process === "score") {
+    return {
+      ...object,
+      style: {
+        fill: null,
+        stroke: process === "cut" ? look.cut : look.score,
+        strokeWidth: process === "cut" ? 0.3 : 0.2,
+      },
+    };
+  }
+  if (process === "print-and-cut") {
+    // What is printed keeps its colours; its edge is cut.
+    return {
+      ...object,
+      style: { ...style, stroke: look.cut, strokeWidth: 0.3 },
+    };
+  }
+  // An engraving: its area and its line in the colour of the burn; a light colour,
+  // white by the custom of the workshop, stays the material, as over another engraving.
+  const filled = style.fill !== null || style.gradient !== undefined;
+  const burn = (color: string | null) =>
+    color !== null && light(color) ? look.sheet : look.engrave;
+  return {
+    ...object,
+    style: {
+      fill: filled ? burn(style.fill) : null,
+      stroke: style.stroke === null ? null : burn(style.stroke),
+      strokeWidth: Math.max(style.strokeWidth, 0.15),
+    },
+  };
+}
+
+/** Whether a colour as #rrggbb is light, as white and near it, which the laser leaves. */
+export function light(color: string): boolean {
+  const value = Number.parseInt(color.slice(1, 7), 16);
+  if (!/^#[0-9a-f]{6}$/i.test(color)) {
+    return false;
+  }
+  const [red, green, blue] = [value >> 16, (value >> 8) & 255, value & 255];
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.8 * 255;
+}
+
+const tidy = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * The grain of wood across a sheet as SVG path data: wavy lines from left to right a
+ * few mm apart, each bending in its own way, the same for the same size.
+ */
+export function grainPath(width: number, height: number): string {
+  const key = `${width}×${height}`;
+  const known = grains.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const made = grainOf(width, height);
+  grains.set(key, made);
+  return made;
+}
+
+/** The grain of each size of sheet, which stays as it is. */
+const grains = new Map<string, string>();
+
+function grainOf(width: number, height: number): string {
+  // A small generator of numbers, so that the grain stays as it is.
+  let seed = 7;
+  const next = () => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return seed / 2_147_483_647;
+  };
+  const lines: string[] = [];
+  const step = 4;
+  // Each line keeps 2.5 mm from the top and the bottom, which its waves don't leave.
+  for (
+    let y = 2.5 + next() * step;
+    y < height - 2.5;
+    y += step * (0.5 + next())
+  ) {
+    const waves = 1 + next() * 3;
+    const swing = 0.4 + next() * 1.3;
+    const phase = next() * Math.PI * 2;
+    const points: string[] = [];
+    for (let x = 0; x <= width; x += Math.max(2, width / 80)) {
+      const dy =
+        swing * Math.sin((x / width) * waves * Math.PI * 2 + phase) +
+        0.2 * Math.sin(x / 7 + phase * 3);
+      points.push(`${tidy(x)} ${tidy(y + dy)}`);
+    }
+    lines.push(`M${points.join(" L")}`);
+  }
+  return lines.join(" ");
+}

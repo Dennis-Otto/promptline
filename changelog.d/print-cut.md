@@ -1,0 +1,3 @@
+### Features
+
+- **Print and cut:** "Passermarken" in the "+" menu adds registration marks at the corners of the artboard. They are filled circles printed with the design, which the camera of the C1, or of a laser after a printer, finds to lay the cut onto the print. With three marks, the bottom right corner stays free so the camera knows which way the sheet lies. "Sticker" beside the contour in the inspector prints the selection and cuts its contour at the distance on the layer that cuts; a picture's contour follows what it shows. The agent does both with add_registration_marks and make_sticker, for example after removing a picture's background.

@@ -33,6 +33,7 @@ export const MENU_COMMANDS = [
   "join",
   "finger-box",
   "test-grid",
+  "registration",
   "qr-code",
   "import",
   "shortcuts",
@@ -65,6 +66,8 @@ export const MENU_COMMANDS = [
   "snap",
   "clear-guides",
   "outline-view",
+  "material-view",
+  "save-preview",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -99,6 +102,8 @@ export interface MenuState {
   readonly guides?: boolean;
   /** Whether the canvas shows only the outlines. */
   readonly outlineView?: boolean;
+  /** Whether the canvas shows the design made of its material. */
+  readonly materialView?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
@@ -265,6 +270,12 @@ export function contextMenu(
       label: text("menu.outlineView"),
       checked: state.outlineView ?? false,
     },
+    {
+      id: "material-view",
+      label: text("menu.materialView"),
+      checked: state.materialView ?? false,
+    },
+    { id: "save-preview", label: text("menu.savePreview") },
     ...(state.guides
       ? [{ id: "clear-guides", label: text("menu.clearGuides") } as const]
       : []),
@@ -354,6 +365,7 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "finger-box", label: text("menu.fingerBox") },
     { id: "qr-code", label: text("menu.qrCode") },
     { id: "test-grid", label: text("menu.testGrid") },
+    { id: "registration", label: text("menu.registration") },
     SEPARATOR,
     { id: "import", label: text("menu.importPicture") },
   ];

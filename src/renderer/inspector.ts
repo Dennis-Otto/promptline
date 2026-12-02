@@ -1206,7 +1206,9 @@ export function inspectorHtml(
         `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.offset"))}">${escapeHtml(text("field.offset"))}</span>` +
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         `<button type="button" data-act="contour:out">${escapeHtml(text("inspector.outside"))}</button>` +
-        `<button type="button" data-act="contour:in">${escapeHtml(text("inspector.inside"))}</button></div>`;
+        `<button type="button" data-act="contour:in">${escapeHtml(text("inspector.inside"))}</button>` +
+        // A sticker: printed, its contour at the distance cut.
+        `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>`;
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";

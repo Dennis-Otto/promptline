@@ -10,6 +10,11 @@ import {
   gradientGeometry,
   sortedStops,
 } from "../../shared/document/gradient.ts";
+import {
+  grainPath,
+  type Look,
+  lookedObject,
+} from "../../shared/document/look.ts";
 import type {
   Document,
   DrawObject,
@@ -146,7 +151,12 @@ export const PICTURES = 16;
  * Draws a picture into its box, decoded once and kept for the next drawing; false for
  * data that CanvasKit can't decode.
  */
-function drawPicture(kit: Kit, canvas: Canvas, picture: Picture): boolean {
+function drawPicture(
+  kit: Kit,
+  canvas: Canvas,
+  picture: Picture,
+  burnt = false,
+): boolean {
   let image = pictures.get(picture.src);
   if (image === undefined) {
     const base64 = picture.src.slice(picture.src.indexOf(",") + 1);
@@ -168,6 +178,10 @@ function drawPicture(kit: Kit, canvas: Canvas, picture: Picture): boolean {
   }
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
+  // Burnt into a material, the light of the picture is the material, its dark the burn.
+  if (burnt) {
+    smooth.setBlendMode(kit.BlendMode.Multiply);
+  }
   canvas.drawImageRect(
     image,
     kit.XYWHRect(0, 0, image.width(), image.height()),
@@ -307,6 +321,7 @@ export function drawDocument(
   colors: CanvasColors = LIGHT,
   grid: Grid | null = null,
   outline = false,
+  look: Look | null = null,
 ): Drawn {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
@@ -318,9 +333,22 @@ export function drawDocument(
     document.artboard.width,
     document.artboard.height,
   );
-  const boardFill = paint(kit, colors.artboard, "fill");
+  // Made of its material, the sheet in its colour, and the grain across it of wood.
+  const boardFill = paint(kit, look ? look.sheet : colors.artboard, "fill");
   canvas.drawRect(board, boardFill);
   boardFill.delete();
+  const grain = look?.grain
+    ? keptPath(
+        kit,
+        grainPath(document.artboard.width, document.artboard.height),
+      )
+    : null;
+  if (look?.grain && grain) {
+    const lines = paint(kit, look.grain, "stroke", 0.35);
+    lines.setAlphaf(0.55);
+    canvas.drawPath(grain, lines);
+    lines.delete();
+  }
   canvas.restore();
   if (grid) {
     drawGrid(kit, canvas, document.artboard, view, colors, grid);
@@ -358,13 +386,20 @@ export function drawDocument(
       continue;
     }
     for (const id of layer.objects) {
-      const object = document.objects[id];
+      const own = document.objects[id];
+      if (!own) {
+        continue;
+      }
+      // Made of its material: in the colours of the burn, and only what is made.
+      const object = look
+        ? lookedObject(own, own.process ?? layer.process, look)
+        : own;
       if (!object) {
         continue;
       }
       // The outline view: each shape as the hairline of its outline, a picture as its
       // frame; one that only helps to draw is such a hairline in every view, in purple.
-      if (outline || object.helper) {
+      if ((outline && !look) || object.helper) {
         const color = object.helper
           ? colors.helper
           : (object.style.stroke ??
@@ -393,7 +428,7 @@ export function drawDocument(
       if (object.kind === "image") {
         canvas.save();
         canvas.concat(rows(multiply(toScreen, object.transform)));
-        const shown = drawPicture(kit, canvas, object);
+        const shown = drawPicture(kit, canvas, object, look !== null);
         canvas.restore();
         if (shown) {
           objects += 1;

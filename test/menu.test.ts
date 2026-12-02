@@ -80,6 +80,8 @@ describe("the context menu", () => {
       "Show the Grid",
       "Snap to the Grid",
       "Outline View",
+      "Material Preview",
+      "Save the Material Preview…",
       "—",
       "Undo",
       "Redo",
@@ -93,6 +95,7 @@ describe("the context menu", () => {
       ["grid", false],
       ["snap", true],
       ["outline-view", false],
+      ["material-view", false],
     ]);
     // Every command of a menu is one that the page runs.
     for (const item of items) {
@@ -181,6 +184,7 @@ describe("the menu of the + of the tools", () => {
       "Box mit Fingerzinken …",
       "QR-Code …",
       "Materialtest",
+      "Passermarken",
       "—",
       "Bild importieren …",
     ]);

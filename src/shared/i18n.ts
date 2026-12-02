@@ -179,6 +179,12 @@ const EN = {
   "layers.mergeDown": "Merge Down",
   "inspector.lengths": "Length of the paths",
   "inspector.time": "Time of the job",
+  "inspector.sticker": "Sticker",
+  "inspector.stickerHint":
+    "Prints the selection and cuts its contour at the distance, for the C1 or a printer with registration marks",
+  "sticker.layer": "Cut",
+  "menu.registration": "Registration Marks",
+  "registration.layer": "Registration marks",
   "dimension.add": "Add Dimensions",
   "dimension.hint":
     "Its width above and its height to the left as dimension lines, helpers that no export takes",
@@ -570,6 +576,10 @@ const EN = {
   "menu.snap": "Snap to the Grid",
   "menu.clearGuides": "Clear the Guides",
   "menu.outlineView": "Outline View",
+  "menu.materialView": "Material Preview",
+  "menu.savePreview": "Save the Material Preview…",
+  "status.look": "Material preview",
+  "look.file": "{name} – preview",
   // The menu File, the menu bar of macOS and the dialogs of the project.
   "file.new": "New",
   "file.open": "Open…",
@@ -864,6 +874,12 @@ const DE: Record<MessageKey, string> = {
   "layers.mergeDown": "Mit der Ebene darunter zusammenführen",
   "inspector.lengths": "Länge der Wege",
   "inspector.time": "Laufzeit",
+  "inspector.sticker": "Sticker",
+  "inspector.stickerHint":
+    "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
+  "sticker.layer": "Schnitt",
+  "menu.registration": "Passermarken",
+  "registration.layer": "Passermarken",
   "dimension.add": "Bemaßen",
   "dimension.hint":
     "Breite oben und Höhe links als Maßlinien, Hilfslinien, die kein Export mitnimmt",
@@ -1257,6 +1273,10 @@ const DE: Record<MessageKey, string> = {
   "menu.snap": "Am Raster ausrichten",
   "menu.clearGuides": "Hilfslinien entfernen",
   "menu.outlineView": "Pfadansicht",
+  "menu.materialView": "Materialvorschau",
+  "menu.savePreview": "Materialvorschau speichern …",
+  "status.look": "Materialvorschau",
+  "look.file": "{name} – Vorschau",
   "file.new": "Neu",
   "file.open": "Öffnen …",
   "file.sample": "Beispielprojekt öffnen",

@@ -56,6 +56,7 @@ import {
   zoomForKey,
 } from "../src/renderer/page.ts";
 import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
+import { LOOKS } from "../src/shared/document/look.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -157,6 +158,9 @@ function fakeKit(pathParses = true) {
     setAlphaf(alpha: number) {
       this.color = `${this.color}@${alpha}`;
     }
+    setBlendMode(mode: string) {
+      this.color = `${this.color}&${mode}`;
+    }
     delete() {
       deleted += 1;
     }
@@ -164,6 +168,7 @@ function fakeKit(pathParses = true) {
   const kit = {
     Paint,
     PaintStyle: { Fill: "fill", Stroke: "stroke" },
+    BlendMode: { Multiply: "multiply" },
     parseColorString: (color: string) => color,
     Color4f: (r: number, g: number, b: number, a: number) =>
       `rgba(${[r, g, b].map((part) => Math.round(part * 255)).join(",")},${Math.round(a * 1000) / 1000})`,
@@ -1324,5 +1329,129 @@ describe("the chat", () => {
         "<p>Line<br>&lt;b&gt;x&lt;/b&gt;</p>",
     );
     assert.equal(markdownHtml("- a\nb"), "<p>- a<br>b</p>");
+  });
+});
+
+describe("the material preview", () => {
+  const view = { scale: 2, offsetX: 0, offsetY: 0 };
+  const wood = LOOKS["plywood-3"];
+  const acrylic = LOOKS["acrylic-3"];
+
+  /** The welcome drawing with a picture to engrave on a layer of its own. */
+  function withPhoto() {
+    return applyAll(welcomeDocument(), [
+      // A helper, which the preview leaves out.
+      { type: "update-object", id: "star", patch: { helper: true } },
+      {
+        type: "add-layer",
+        layer: {
+          id: "photos",
+          name: "Photos",
+          visible: true,
+          locked: false,
+          process: "engrave-raster",
+          objects: [],
+        },
+        index: 0,
+      },
+      {
+        type: "add-object",
+        layer: "photos",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 10,
+          height: 5,
+          src: "data:image/png;base64,AAAAAA==",
+        },
+      },
+    ]).document;
+  }
+
+  it("draws the sheet in the colour of its material, with the grain of wood", () => {
+    assert.ok(wood && acrylic);
+    const fake = fakeKit();
+    drawDocument(
+      fake.kit,
+      fake.canvas,
+      withPhoto(),
+      view,
+      LIGHT,
+      null,
+      true,
+      wood,
+    );
+    assert.ok(
+      fake.calls.some(
+        (call) =>
+          call.startsWith(`rect `) && call.includes(`fill:${wood.sheet}`),
+      ),
+    );
+    assert.ok(
+      fake.calls.some((call) =>
+        call.includes(`stroke:${wood.grain}@0.55:0.35`),
+      ),
+    );
+    // The cut frame in the colour of a burnt edge, the outline view left aside.
+    assert.ok(
+      fake.calls.some((call) => call.includes(`stroke:${wood.cut}:0.3`)),
+    );
+    // The picture burnt in.
+    assert.ok(fake.calls.some((call) => call.startsWith("image ")));
+    const clear = fakeKit();
+    drawDocument(
+      clear.kit,
+      clear.canvas,
+      withPhoto(),
+      view,
+      LIGHT,
+      null,
+      false,
+      acrylic,
+    );
+    assert.equal(
+      clear.calls.some((call) => call.includes("@0.55")),
+      false,
+    );
+    // Without a path of the grain, the sheet alone.
+    const plain = fakeKit(false);
+    drawDocument(
+      plain.kit,
+      plain.canvas,
+      withPhoto(),
+      view,
+      LIGHT,
+      null,
+      false,
+      wood,
+    );
+    assert.equal(
+      plain.calls.some((call) => call.includes("@0.55")),
+      false,
+    );
+  });
+
+  it("draws a picture of the material, as a customer sees it", () => {
+    const fake = fakeKit();
+    Object.assign(fake.kit, {
+      MakeSurface: () => ({
+        getCanvas: () => fake.canvas,
+        makeImageSnapshot: () => ({
+          encodeToBytes: () => new Uint8Array([1]),
+          delete: () => {},
+        }),
+        delete: () => {},
+      }),
+    });
+    assert.deepEqual(
+      rasterize(fake.kit, withPhoto(), 25.4, wood ?? null),
+      new Uint8Array([1]),
+    );
+    assert.ok(fake.calls.some((call) => call.includes(`fill:${wood?.sheet}`)));
   });
 });

@@ -93,6 +93,11 @@ import {
   type Rates,
 } from "../../shared/document/price.ts";
 import {
+  DEFAULT_REGISTRATION,
+  registrationEdit,
+  stickerEdit,
+} from "../../shared/document/print-cut.ts";
+import {
   MAX_QR_TEXT,
   QR_LEVELS,
   qrModules,
@@ -1009,6 +1014,70 @@ export const TOOLS: readonly Tool[] = [
       );
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
+    },
+  }),
+  tool({
+    name: "add_registration_marks",
+    title: "Add registration marks",
+    description:
+      "Adds registration marks for print and cut: filled circles at the corners of the artboard on a layer to print, which the camera of the C1, or of a laser after a printer, finds to lay the cut onto the print. Three leave the corner at the bottom right free, so that the camera knows which way the sheet lies. Returns their group.",
+    input: {
+      count: z.union([z.literal(3), z.literal(4)]).optional(),
+      size: mm("The diameter of a mark, 5 unless given").positive().optional(),
+      margin: mm("The distance of a mark from the edges, 5 unless given")
+        .min(0)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { count, size, margin }) => {
+      const made = registrationEdit(workspace.history.document, {
+        count: count ?? DEFAULT_REGISTRATION.count,
+        size: size ?? DEFAULT_REGISTRATION.size,
+        margin: margin ?? DEFAULT_REGISTRATION.margin,
+      });
+      step(workspace, made.label, made.operations);
+      return { group: made.group };
+    },
+  }),
+  tool({
+    name: "make_sticker",
+    title: "Make stickers",
+    description:
+      "Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      distance: mm("How far outside the cut runs, 2 unless given")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, distance }) => {
+      const document = workspace.history.document;
+      const own = ids.map((ref) => objectId(document, ref));
+      if (!workspace.geometry) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which computes the geometry.",
+        );
+      }
+      const answer = await workspace.geometry(
+        { kind: "contour", ids: own, distance: distance ?? 2 },
+        document,
+      );
+      if (answer && "unavailable" in answer) {
+        throw new DocumentError(
+          `The geometry can't be computed: ${answer.unavailable}.`,
+        );
+      }
+      const made = stickerEdit(document, own, answer);
+      if (!made) {
+        throw new DocumentError("None of them has an outline to cut around.");
+      }
+      step(workspace, made.label, made.operations);
+      return {
+        contours: made.operations.flatMap((operation) =>
+          operation.type === "add-object" ? [operation.object.id] : [],
+        ),
+      };
     },
   }),
   tool({

@@ -161,6 +161,9 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
   [/^Order the cuts inside out$/, () => "Schnittreihenfolge optimieren"],
   [/^Add the dimensions (.+)$/, (a) => `Maße ${a} hinzufügen`],
+  [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],
+  [/^Make a sticker$/, () => "Sticker erstellen"],
+  [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
     /^Add a (gear|comb|dovetail|tslot|tag|coaster)$/,
     (a) => `${PARTS[a]} hinzufügen`,

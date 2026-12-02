@@ -4,6 +4,7 @@
  * or the edge of the canvas, and encoded as PNG.
  */
 
+import type { Look } from "../../shared/document/look.ts";
 import type { Document } from "../../shared/document/model.ts";
 import { drawDocument, LIGHT } from "./draw.ts";
 import type { Kit } from "./kit.ts";
@@ -31,6 +32,7 @@ export function rasterize(
   kit: Kit,
   document: Document,
   dpi: number = DPI,
+  look: Look | null = null,
 ): Uint8Array | string {
   const { width, height } = rasterSize(document, dpi);
   if (width * height > MAX_PIXELS) {
@@ -46,6 +48,9 @@ export function rasterize(
     document,
     { scale: dpi / 25.4, offsetX: 0, offsetY: 0 },
     { ...LIGHT, background: "#ffffff", artboard: "#ffffff", edge: "#ffffff" },
+    null,
+    false,
+    look,
   );
   const image = surface.makeImageSnapshot();
   const bytes = image.encodeToBytes();
