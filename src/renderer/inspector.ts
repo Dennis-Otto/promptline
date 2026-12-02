@@ -39,12 +39,14 @@ import {
   selectedBox,
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
+import { boxAround } from "../shared/document/dimension.ts";
 import { RASTER_MODES } from "../shared/document/dither.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
   generatorPath,
   generatorProblem,
+  type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
@@ -67,6 +69,7 @@ import {
   formulaEdit,
   valuesOf,
 } from "../shared/document/parametric.ts";
+import type { Price } from "../shared/document/price.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { placeholders } from "../shared/document/series.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
@@ -86,6 +89,7 @@ import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { priceHtml } from "./price-view.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
 import {
   boundsOf,
@@ -133,6 +137,29 @@ export type FieldKey =
   | "slit"
   | "bridge"
   | "spacing"
+  | "teeth"
+  | "module"
+  | "bore"
+  | "material"
+  | "slots"
+  | "slotStep"
+  | "slotDepth"
+  | "boardLength"
+  | "boardBreadth"
+  | "tails"
+  | "tailDepth"
+  | "tailAngle"
+  | "screw"
+  | "screwLength"
+  | "nut"
+  | "nutThickness"
+  | "nutAt"
+  | "tagLength"
+  | "tagBreadth"
+  | "tagCorner"
+  | "hole"
+  | "diameter"
+  | "scallops"
   | "boxWidth"
   | "depth"
   | "boxHeight"
@@ -239,6 +266,10 @@ export interface Inspection {
   }[];
   /** Whether the layers that cut may be put in a better order: inside out, short moves. */
   readonly cutOrder?: boolean;
+  /** Whether the selection has a size, which dimension lines can show. */
+  readonly dimension?: boolean;
+  /** The price of the job, with nothing selected, as the window reckons it from the settings. */
+  readonly price?: Price;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -362,6 +393,29 @@ const LABELS: Record<FieldKey, string> = {
   slit: "Slit",
   bridge: "Bridge",
   spacing: "Spacing",
+  teeth: "Teeth",
+  module: "Module",
+  bore: "Bore",
+  material: "Material",
+  slots: "Slots",
+  slotStep: "Step",
+  slotDepth: "Slot depth",
+  boardLength: "Board length",
+  boardBreadth: "Board width",
+  tails: "Tails",
+  tailDepth: "Tail depth",
+  tailAngle: "Tail angle",
+  screw: "Screw",
+  screwLength: "Screw length",
+  nut: "Nut",
+  nutThickness: "Nut thickness",
+  nutAt: "Nut at",
+  tagLength: "Length",
+  tagBreadth: "Width",
+  tagCorner: "Corners",
+  hole: "Hole",
+  diameter: "Diameter",
+  scallops: "Scallops",
   boxWidth: "Width",
   depth: "Depth",
   boxHeight: "Height",
@@ -371,6 +425,51 @@ const LABELS: Record<FieldKey, string> = {
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
 };
+
+/** The fields of each part of the workshop, in the order the inspector shows them. */
+const PART_KEYS: Record<
+  Part["type"],
+  readonly (readonly [FieldKey, Field["kind"]])[]
+> = {
+  gear: [
+    ["teeth", "text"],
+    ["module", "mm"],
+    ["bore", "mm"],
+  ],
+  comb: [
+    ["material", "mm"],
+    ["slots", "text"],
+    ["slotStep", "mm"],
+    ["slotDepth", "mm"],
+  ],
+  dovetail: [
+    ["boardLength", "mm"],
+    ["boardBreadth", "mm"],
+    ["tails", "text"],
+    ["tailDepth", "mm"],
+    ["tailAngle", "deg"],
+  ],
+  tslot: [
+    ["screw", "mm"],
+    ["screwLength", "mm"],
+    ["nut", "mm"],
+    ["nutThickness", "mm"],
+    ["nutAt", "mm"],
+  ],
+  tag: [
+    ["tagLength", "mm"],
+    ["tagBreadth", "mm"],
+    ["tagCorner", "mm"],
+    ["hole", "mm"],
+  ],
+  coaster: [
+    ["diameter", "mm"],
+    ["scallops", "text"],
+  ],
+};
+const PART_FIELD_KEYS: ReadonlySet<string> = new Set(
+  Object.values(PART_KEYS).flatMap((keys) => keys.map(([key]) => key)),
+);
 
 /** A length as the inspector shows it: at most two decimals, without trailing zeros. */
 export function formatMm(value: number): string {
@@ -488,8 +587,11 @@ export function inspect(
     whole && cutOrderEdit(document)
       ? { ...inspection, cutOrder: true }
       : inspection;
-  const listedLengths =
-    rows.length > 0 ? { ...ordered, lengths: rows } : ordered;
+  const sized =
+    ids.length > 0 && boxAround(document, ids)
+      ? { ...ordered, dimension: true }
+      : ordered;
+  const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
     ids.length > 0
@@ -788,11 +890,28 @@ function inspectPlain(
             field("outer", mm(generator.outer), "mm", text),
             field("inner", mm(generator.inner), "mm", text),
           ]
-        : [
-            field("slit", mm(generator.slit), "mm", text),
-            field("bridge", mm(generator.bridge), "mm", text),
-            field("spacing", mm(generator.spacing), "mm", text),
-          ];
+        : generator.type === "hinge"
+          ? [
+              field("slit", mm(generator.slit), "mm", text),
+              field("bridge", mm(generator.bridge), "mm", text),
+              field("spacing", mm(generator.spacing), "mm", text),
+            ]
+          : PART_KEYS[generator.type].map(([key, kind]) =>
+              field(
+                key,
+                kind === "text"
+                  ? String(
+                      (generator as unknown as Record<string, number>)[key],
+                    )
+                  : mm(
+                      (generator as unknown as Record<string, number>)[
+                        key
+                      ] as number,
+                    ),
+                kind,
+                text,
+              ),
+            );
   // The tabs of a shape, which hold it in the material.
   const tabFields =
     object.kind === "rect" ||
@@ -1028,9 +1147,14 @@ export function inspectorHtml(
       : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
   // A series of the design, where its texts have placeholders such as {Name}.
-  const series = inspection.series
-    ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
-    : "";
+  const series =
+    (inspection.series
+      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
+      : "") +
+    // Dimension lines of the selection, as helpers that no export takes.
+    (inspection.dimension
+      ? `<div class="actions dimension"><button type="button" data-act="dimension" title="${escapeHtml(text("dimension.hint"))}">${escapeHtml(text("dimension.add"))}</button></div>`
+      : "");
   const align = inspection.align
     ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
@@ -1142,7 +1266,7 @@ export function inspectorHtml(
       Boolean(inspection.follow?.label || inspection.follow?.centre),
     ) +
     (inspection.helper === undefined
-      ? lengths
+      ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
       : groupHtml(
           "laser",
           text("group.laser"),
@@ -1575,6 +1699,7 @@ export function fieldEdit(
   }
   // The numbers of a parametric shape, whose outline they draw again.
   if (
+    PART_FIELD_KEYS.has(key) ||
     key === "sides" ||
     key === "points" ||
     key === "radius" ||

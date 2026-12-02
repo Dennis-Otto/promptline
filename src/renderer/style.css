@@ -2026,6 +2026,44 @@ body.resizing-sidebar {
   margin-top: 8px;
 }
 
+/* The price of the job: the quantity, and what it costs, as the lengths list theirs. */
+#panel-inspector .price {
+  margin-top: 12px;
+}
+
+#panel-inspector .price .title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .price .field {
+  margin-bottom: 6px;
+}
+
+#panel-inspector .price dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+#panel-inspector .price dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The total stands out, under a line. */
+#panel-inspector .price dt:last-of-type,
+#panel-inspector .price dd:last-of-type {
+  padding-top: 4px;
+  border-top: 1px solid var(--separator);
+  font-weight: 600;
+}
+
 /* The size or the offset beside the pointer while a drag changes the drawing. */
 #size-tag {
   position: fixed;
@@ -2036,6 +2074,21 @@ body.resizing-sidebar {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* The distances of a move, each a small tag in the middle of its line. */
+.distance-tag {
+  position: fixed;
+  z-index: 40;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ff9f0a;
+  color: #ffffff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  translate: -50% -50%;
 }
 
 /* A name that is too long for its tab ends in an ellipsis rather than leaving it. */

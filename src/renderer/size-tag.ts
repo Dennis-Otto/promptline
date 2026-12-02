@@ -26,3 +26,8 @@ export function offsetText(
   const signed = (value: number) => mm(value, locale).replace("-", "−");
   return `Δ ${signed(dx)}${locale === "de" ? "; " : ", "}${signed(dy)} mm`;
 }
+
+/** A distance, such as "12.5 mm". */
+export function distanceText(value: number, locale: Locale = "en"): string {
+  return `${mm(value, locale)} mm`;
+}

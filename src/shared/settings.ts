@@ -46,6 +46,11 @@ export interface Settings {
   readonly checkForUpdates: boolean;
   /** How wide the sidebar is, in pixels, as its left edge was dragged. */
   readonly sidebarWidth: number;
+  /** What a job costs: an hour of the machine, the setup of an order and a m² of material in €, and the markup in percent. */
+  readonly hourlyRate: number;
+  readonly setupCost: number;
+  readonly materialPrice: number;
+  readonly margin: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -62,6 +67,10 @@ export const DEFAULT_SETTINGS: Settings = {
   mcpPort: 47321,
   checkForUpdates: true,
   sidebarWidth: 320,
+  hourlyRate: 40,
+  setupCost: 5,
+  materialPrice: 25,
+  margin: 30,
 };
 
 /** The models that the chat offers, by the names of Claude Code; "" is its own default. */
@@ -80,6 +89,17 @@ function length(value: unknown, minimum: number): number | null {
   }
   const rounded = Math.round(number * 100) / 100;
   return rounded >= minimum && rounded <= 1000 ? rounded : null;
+}
+
+/** An amount of money or a percentage that a setting takes: from 0 to its most, rounded to a cent. */
+function amount(value: unknown, most: number): number | null {
+  const number =
+    typeof value === "string" ? Number(value.replace(",", ".")) : value;
+  if (typeof number !== "number" || !Number.isFinite(number)) {
+    return null;
+  }
+  const rounded = Math.round(number * 100) / 100;
+  return rounded >= 0 && rounded <= most ? rounded : null;
 }
 
 function flag(value: unknown): boolean | null {
@@ -133,6 +153,10 @@ const CHECKS: {
       : null;
   },
   checkForUpdates: flag,
+  hourlyRate: (value) => amount(value, 10_000),
+  setupCost: (value) => amount(value, 10_000),
+  materialPrice: (value) => amount(value, 10_000),
+  margin: (value) => amount(value, 1000),
 };
 
 /**

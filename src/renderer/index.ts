@@ -76,6 +76,7 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
+import { dimensionEdit } from "../shared/document/dimension.ts";
 import {
   engravingRaster,
   type Raster,
@@ -109,6 +110,7 @@ import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import { priceOf } from "../shared/document/price.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
@@ -144,6 +146,7 @@ import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import {
+  DISTANCE_COLOR,
   drawDocument,
   drawGuides,
   drawHighlight,
@@ -279,7 +282,7 @@ import {
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
-import { offsetText, sizeText } from "./size-tag.ts";
+import { distanceText, offsetText, sizeText } from "./size-tag.ts";
 import {
   type BooleanOp,
   booleanEdit,
@@ -313,13 +316,16 @@ import {
 } from "./tools/groups.ts";
 import {
   draggedGuides,
+  evenSnap,
   type Guide,
   type GuideDrag,
   guideEdit,
   rulerBoxes,
   rulerGuideAt,
   rulerLines,
+  type Spacing,
   smartSnap,
+  spacings,
 } from "./tools/guides.ts";
 import { kerfEdit } from "./tools/kerf.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
@@ -611,6 +617,9 @@ function showMeasured() {
 }
 /** The smart guides of the move or the drawing under way. */
 let guides: Guide[] = [];
+/** The distances of the selection being moved to its nearest neighbours, with their lengths. */
+let distances: Spacing[] = [];
+const distanceTags = document.querySelector("#distance-tags") as HTMLElement;
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
   shown: Document,
@@ -829,6 +838,17 @@ function draw(shown: Document) {
   if (guides.length > 0) {
     drawGuides(kit, surface.getCanvas(), guides, view, ratio);
   }
+  if (distances.length > 0) {
+    drawGuides(
+      kit,
+      surface.getCanvas(),
+      distances,
+      view,
+      ratio,
+      DISTANCE_COLOR,
+    );
+  }
+  showDistanceTags(view);
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
@@ -915,6 +935,8 @@ function paintSwatches(root: ParentNode) {
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
 /** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
 let keepRatio = false;
+/** How many pieces the price in the inspector is reckoned for. */
+let quantity = 1;
 function showInspector(shown: Document, selected: readonly string[]) {
   const focused =
     document.activeElement instanceof HTMLInputElement &&
@@ -941,9 +963,20 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
+  // With nothing selected, the price of the job by the rates of the settings.
+  const price =
+    selected.length === 0 && inspection
+      ? priceOf(shown, settings, quantity)
+      : null;
   inspector.innerHTML =
     selectedPointHtml(shown) +
-    inspectorHtml(inspection, locale, selectedStop, keepRatio, openGroups());
+    inspectorHtml(
+      price && inspection ? { ...inspection, price } : inspection,
+      locale,
+      selectedStop,
+      keepRatio,
+      openGroups(),
+    );
   // What is selected anew fades in; a change of the same selection doesn't move.
   const inspected = selected.join(" ");
   if (inspected !== lastInspected) {
@@ -1908,6 +1941,28 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 // The tag beside the pointer while a drag draws, scales or moves; hidden otherwise.
 const sizeTag = document.querySelector("#size-tag") as HTMLOutputElement;
+// The lengths of the distances of a move, each in the middle of its line.
+function showDistanceTags(at: View) {
+  if (distances.length === 0 && distanceTags.childElementCount === 0) {
+    return;
+  }
+  const box = canvas.getBoundingClientRect();
+  const across = box.width / canvas.width;
+  const down = box.height / canvas.height;
+  distanceTags.replaceChildren(
+    ...distances.map((spacing) => {
+      const tag = document.createElement("output");
+      tag.className = "distance-tag";
+      tag.textContent = distanceText(spacing.distance, locale);
+      const middle = (spacing.from + spacing.to) / 2;
+      const [x, y] =
+        spacing.axis === "x" ? [spacing.at, middle] : [middle, spacing.at];
+      tag.style.left = `${box.left + (x * at.scale + at.offsetX) * across}px`;
+      tag.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
+      return tag;
+    }),
+  );
+}
 function showSizeTag(event: PointerEvent, words: string | null) {
   sizeTag.hidden = words === null;
   sizeTag.textContent = words ?? "";
@@ -2086,7 +2141,24 @@ canvas.addEventListener("pointermove", (event) => {
       dx += lined.dx;
       dy += lined.dy;
       guides = lined.guides;
+      // Where no edge lines up, as far from the one beside it as from the other.
+      const even = evenSnap(
+        { ...start, x: start.x + dx, y: start.y + dy },
+        gesture.others,
+        (6 * window.devicePixelRatio) / view.scale,
+      );
+      dx += lined.dx === 0 ? even.dx : 0;
+      dy += lined.dy === 0 ? even.dy : 0;
     }
+    // How far it lies from those beside it, as lines with their lengths.
+    distances =
+      snapping && start
+        ? spacings(
+            { ...start, x: start.x + dx, y: start.y + dy },
+            gesture.others,
+            current.artboard,
+          )
+        : [];
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
     showSizeTag(event, gesture.edit && offsetText(dx, dy, locale));
     draw(
@@ -2123,6 +2195,7 @@ const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
   guides = [];
+  distances = [];
   sizeTag.hidden = true;
   snapMark = null;
   delete canvas.dataset.panning;
@@ -2624,6 +2697,12 @@ inspector.addEventListener("change", (event) => {
   if (input.name === "parameter-new") {
     return;
   }
+  // The quantity of the price, which the inspector reckons anew.
+  if (input.name === "quantity") {
+    quantity = Math.max(1, Math.round(Number(input.value)) || 1);
+    showInspector(current, stillThere(current, selection));
+    return;
+  }
   // The distance of the contour waits for its buttons, and so do the gap and the radius.
   if (input.name === "offset") {
     contourDistance = input.value;
@@ -3115,7 +3194,13 @@ async function run(command: MenuCommand) {
     }
     case "polygon":
     case "star":
-    case "hinge": {
+    case "hinge":
+    case "gear":
+    case "comb":
+    case "dovetail":
+    case "tslot":
+    case "tag":
+    case "coaster": {
       const edit = generatedEdit(current, command, pointer ?? [50, 50]);
       const added = edit?.operations[0];
       if (added?.type === "add-object") {
@@ -3741,6 +3826,15 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       void commit(edit);
+    } else if (what === "dimension") {
+      const made = dimensionEdit(
+        current,
+        stillThere(current, selection),
+        (words, size) => outline(words, size),
+        (mm) => `${formatNumber(locale, formatPosition(mm))} mm`,
+        text("dimension.layer"),
+      );
+      void commit(made);
     } else if (what === "cut-order") {
       const edit = cutOrderEdit(current);
       if (edit) {

@@ -20,6 +20,7 @@ describe("the sheet of the settings", () => {
         "settings.canvas",
         "settings.tools",
         "settings.chat",
+        "settings.pricing",
         "settings.other",
       ],
     );
@@ -61,7 +62,7 @@ describe("the sheet of the settings", () => {
       html,
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 13);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 17);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

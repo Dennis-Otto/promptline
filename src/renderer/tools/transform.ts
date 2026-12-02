@@ -12,6 +12,7 @@
 import {
   generatorPath,
   generatorProblem,
+  scaledGenerator,
 } from "../../shared/document/generator.ts";
 import type {
   Document,
@@ -209,18 +210,7 @@ function transformedObject(
       if (Math.abs(scaleX - sy) > 1e-9) {
         return { transform, d, generator: undefined };
       }
-      return {
-        transform,
-        d,
-        generator:
-          generator.type === "polygon"
-            ? { ...generator, radius: tidy(generator.radius * scaleX) }
-            : {
-                ...generator,
-                outer: tidy(generator.outer * scaleX),
-                inner: tidy(generator.inner * scaleX),
-              },
-      };
+      return { transform, d, generator: scaledGenerator(generator, scaleX) };
     }
   }
 }

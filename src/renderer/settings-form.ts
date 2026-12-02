@@ -26,7 +26,8 @@ type Control =
   | { readonly kind: "mm" }
   | { readonly kind: "text" }
   | { readonly kind: "port" }
-  | { readonly kind: "pixels" };
+  | { readonly kind: "pixels" }
+  | { readonly kind: "amount"; readonly unit: string };
 
 interface Row {
   readonly key: keyof Settings;
@@ -124,6 +125,19 @@ export const SETTINGS_GROUPS: readonly Group[] = [
     ],
   },
   {
+    title: "settings.pricing",
+    rows: [
+      { key: "hourlyRate", control: { kind: "amount", unit: "€/h" } },
+      { key: "setupCost", control: { kind: "amount", unit: "€" } },
+      {
+        key: "materialPrice",
+        hint: "settings.materialPrice.hint",
+        control: { kind: "amount", unit: "€/m²" },
+      },
+      { key: "margin", control: { kind: "amount", unit: "%" } },
+    ],
+  },
+  {
     title: "settings.other",
     rows: [
       {
@@ -165,6 +179,8 @@ function controlHtml(
       return `<input type="checkbox" role="switch" ${name}${value ? " checked" : ""}>`;
     case "mm":
       return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">mm</span></span>`;
+    case "amount":
+      return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">${escapeHtml(row.control.unit)}</span></span>`;
     case "port":
       return `<input ${name} inputmode="numeric" value="${escapeHtml(String(value))}">`;
     case "pixels":

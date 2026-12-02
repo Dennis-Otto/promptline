@@ -28,9 +28,19 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
+import {
+  DIMENSION_LAYERS,
+  dimensionEdit,
+} from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
-import { generatorPath } from "../../shared/document/generator.ts";
+import {
+  type Generator,
+  generatorPath,
+  generatorProblem,
+  PART_DEFAULTS,
+  PART_TYPES,
+} from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
@@ -76,6 +86,12 @@ import {
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
+import {
+  DEFAULT_RATES,
+  MAX_QUANTITY,
+  priceOf,
+  type Rates,
+} from "../../shared/document/price.ts";
 import {
   MAX_QR_TEXT,
   QR_LEVELS,
@@ -162,6 +178,8 @@ function timeOf(document: Document) {
 
 export interface Workspace {
   readonly history: History;
+  /** The rates of the settings that a price is reckoned by; the defaults without it. */
+  readonly rates?: (() => Rates) | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
@@ -992,6 +1010,156 @@ export const TOOLS: readonly Tool[] = [
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
     },
+  }),
+  tool({
+    name: "estimate_price",
+    title: "Estimate the price of the job",
+    description:
+      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Returns each part of it, the price per piece and the total, in €, for the quantity.",
+    input: {
+      quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
+      hourlyRate: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per hour of the machine"),
+      setupCost: z.number().min(0).optional().describe("€ per order"),
+      materialPrice: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per m² of material"),
+      margin: z.number().min(0).optional().describe("The markup in percent"),
+    },
+    readOnly: true,
+    run: (workspace, { quantity, ...given }) => {
+      const base = workspace.rates?.() ?? DEFAULT_RATES;
+      const rates: Rates = {
+        hourlyRate: given.hourlyRate ?? base.hourlyRate,
+        setupCost: given.setupCost ?? base.setupCost,
+        materialPrice: given.materialPrice ?? base.materialPrice,
+        margin: given.margin ?? base.margin,
+      };
+      const price = priceOf(workspace.history.document, rates, quantity ?? 1);
+      if (!price) {
+        throw new DocumentError(
+          "The design has no part that the machine makes.",
+        );
+      }
+      const cents = (value: number) => Math.round(value * 100) / 100;
+      return {
+        quantity: price.quantity,
+        rates,
+        areaMm2: Math.round(price.area),
+        seconds: Math.round(price.seconds),
+        materialEach: cents(price.material),
+        laserEach: cents(price.laser),
+        setup: cents(price.setup),
+        each: cents(price.each),
+        total: cents(price.total),
+      };
+    },
+  }),
+  tool({
+    name: "add_part",
+    title: "Add or change a part of the workshop",
+    description:
+      "Adds a parametric part to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. The parts and their numbers (lengths in mm), each with its default: gear (teeth 20, module 2, bore 5; involute teeth, centred at x, y), comb (material 3, slots 6, slotStep 0.05, slotDepth 8; a kerf test: each slot a step narrower than the material, the one that holds tight tells the kerf), dovetail (boardLength 80, boardBreadth 40, tails 3, tailDepth 6, tailAngle 10 degrees; two boards side by side, tails and sockets), tslot (screw 3, screwLength 12, nut 5.7, nutThickness 2.6, nutAt 5; the slot of a screw and its nut, open at the top at x, y, to subtract from the edge of a board), tag (tagLength 60, tagBreadth 25, tagCorner 4, hole 5), coaster (diameter 95, scallops 12, 0 for a plain circle; centred). Returns its id.",
+    input: {
+      type: z.enum(PART_TYPES),
+      numbers: z
+        .record(z.string(), z.number())
+        .optional()
+        .describe("The numbers that differ from the defaults, by name"),
+      id: z
+        .string()
+        .optional()
+        .describe("The id or name of a part whose numbers change"),
+      x: mm("Where it goes across").optional(),
+      y: mm("Where it goes down").optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { type, numbers, id, x, y, layer }) => {
+      const document = workspace.history.document;
+      const before = id ? document.objects[objectId(document, id)] : undefined;
+      const start =
+        before?.kind === "path" && before.generator?.type === type
+          ? before.generator
+          : PART_DEFAULTS[type];
+      const generator = { ...start, ...numbers, type } as Generator;
+      const problem = generatorProblem(generator);
+      if (problem) {
+        throw new DocumentError(`The ${type} is wrong: ${problem}.`);
+      }
+      if (before) {
+        step(workspace, `Change the ${type}`, [
+          {
+            type: "update-object",
+            id: before.id,
+            patch: { generator, d: generatorPath(generator) },
+          },
+        ]);
+        return { id: before.id };
+      }
+      const made = newId(document, "path");
+      const target = targetLayer(document, layer);
+      step(workspace, `Add a ${type}`, [
+        {
+          type: "add-object",
+          layer: target,
+          index: (
+            document.layers.find((each) => each.id === target) as {
+              objects: readonly string[];
+            }
+          ).objects.length,
+          object: {
+            id: made,
+            kind: "path",
+            name: made,
+            transform: [1, 0, 0, 1, x ?? 50, y ?? 50],
+            style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+            process: "cut",
+            d: generatorPath(generator),
+            generator,
+          },
+        },
+      ]);
+      return { id: made };
+    },
+  }),
+  tool({
+    name: "add_dimensions",
+    title: "Add dimension lines",
+    description:
+      "Adds dimension lines to objects, as in a workshop drawing: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. Returns the group of the dimension lines.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names of the objects"),
+      offset: z
+        .number()
+        .min(2)
+        .max(50)
+        .optional()
+        .describe("How far from the objects in mm, 6 unless said"),
+    },
+    readOnly: false,
+    run: (workspace, { ids, offset }) =>
+      then(
+        fontFor(workspace, workspace.history.document, FONT_FAMILY),
+        (font) => {
+          const document = workspace.history.document;
+          const made = dimensionEdit(
+            document,
+            ids.map((each) => objectId(document, each)),
+            (words, size) => outlineOf(font, words, size, {}),
+            (mm) => `${Math.round(mm * 10) / 10} mm`,
+            DIMENSION_LAYERS[0],
+            offset,
+          );
+          step(workspace, made.label, made.operations);
+          return { group: made.group };
+        },
+      ),
   }),
   tool({
     name: "add_test_grid",

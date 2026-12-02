@@ -671,6 +671,7 @@ export function startApp(
       generate: (prompt, count, from) =>
         chatPictures(pictureHost, prompt, count, from),
       fonts,
+      rates: () => settings,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);

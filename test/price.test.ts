@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import { euros, priceHtml } from "../src/renderer/price-view.ts";
+import { settingsHtml } from "../src/renderer/settings-form.ts";
+import { History } from "../src/shared/document/history.ts";
+import { jobTime } from "../src/shared/document/job.ts";
+import {
+  createDocument,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import {
+  DEFAULT_RATES,
+  MAX_QUANTITY,
+  priceOf,
+} from "../src/shared/document/price.ts";
+import { checkSettings, DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+
+const part = (id: string, x: number, more: Partial<DrawObject> = {}) =>
+  ({
+    id,
+    kind: "rect",
+    name: id,
+    transform: [1, 0, 0, 1, x, 0],
+    style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+    process: null,
+    width: 100,
+    height: 50,
+    cornerRadius: 0,
+    ...more,
+  }) as DrawObject;
+
+/** Two parts of 100 × 50 mm side by side on a layer that cuts, and a helper beside them. */
+function sheet(): Document {
+  const base = createDocument({ width: 400, height: 300 });
+  return applyAll(base, [
+    { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+    { type: "add-object", layer: "layer-1", index: 0, object: part("a", 0) },
+    { type: "add-object", layer: "layer-1", index: 1, object: part("b", 100) },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 2,
+      object: part("help", 300, { helper: true }),
+    },
+  ]).document;
+}
+
+describe("the price of a job", () => {
+  it("reckons the material of the box around the parts, the laser time, the setup and the markup", () => {
+    const document = sheet();
+    const price = priceOf(document, DEFAULT_RATES, 10);
+    assert.ok(price);
+    // 200 × 50 mm, not the helper.
+    assert.equal(price.area, 10_000);
+    assert.equal(price.material, 0.25);
+    const seconds = jobTime(document).seconds;
+    assert.equal(price.seconds, seconds);
+    assert.ok(Math.abs(price.laser - (seconds / 3600) * 40) < 1e-12);
+    assert.equal(price.setup, 5);
+    const total = (5 + 10 * (0.25 + price.laser)) * 1.3;
+    assert.ok(Math.abs(price.total - total) < 1e-9);
+    assert.ok(Math.abs(price.each - total / 10) < 1e-9);
+    // The same document again: the box is known.
+    assert.deepEqual(priceOf(document, DEFAULT_RATES, 10), price);
+    // A quantity is a whole number from 1 to the most.
+    assert.equal(priceOf(document, DEFAULT_RATES, 0)?.quantity, 1);
+    assert.equal(priceOf(document, DEFAULT_RATES, 2.6)?.quantity, 3);
+    assert.equal(priceOf(document, DEFAULT_RATES, 1e9)?.quantity, MAX_QUANTITY);
+  });
+
+  it("has none where nothing is made: hidden layers and layers without a process", () => {
+    const hidden = applyAll(sheet(), [
+      { type: "update-layer", id: "layer-1", patch: { visible: false } },
+    ]).document;
+    assert.equal(priceOf(hidden, DEFAULT_RATES, 1), null);
+    const none = applyAll(sheet(), [
+      { type: "update-layer", id: "layer-1", patch: { process: "none" } },
+    ]).document;
+    assert.equal(priceOf(none, DEFAULT_RATES, 1), null);
+  });
+
+  it("shows in the inspector, the total under a line", () => {
+    const price = priceOf(sheet(), DEFAULT_RATES, 4);
+    assert.ok(price);
+    assert.equal(euros(12.5, "de"), "12,50 €");
+    assert.equal(euros(3), "3.00 €");
+    const html = priceHtml(price, "de");
+    assert.match(html, /<span class="title">Preis<\/span>/);
+    assert.match(html, /name="quantity" value="4"/);
+    assert.match(html, /<dt>Je Stück<\/dt><dd>[\d,]+ €<\/dd><dt>Gesamt<\/dt>/);
+    const bounds = () => [0, 0, 1, 1] as const;
+    const inspection = inspect(sheet(), [], bounds, "de");
+    assert.ok(inspection);
+    assert.match(
+      inspectorHtml({ ...inspection, price }, "de"),
+      /<\/dl><\/div><div class="price">/,
+    );
+    assert.doesNotMatch(inspectorHtml(inspection, "de"), /class="price"/);
+  });
+
+  it("takes its rates from the settings", () => {
+    assert.equal(DEFAULT_SETTINGS.hourlyRate, DEFAULT_RATES.hourlyRate);
+    const checked = checkSettings(DEFAULT_SETTINGS, {
+      hourlyRate: "55,5",
+      setupCost: 0,
+      materialPrice: 10_001,
+      margin: -1,
+    });
+    assert.equal(checked.settings.hourlyRate, 55.5);
+    assert.equal(checked.settings.setupCost, 0);
+    assert.deepEqual(checked.refused, ["materialPrice", "margin"]);
+    assert.deepEqual(
+      checkSettings(DEFAULT_SETTINGS, { margin: "viel" }).refused,
+      ["margin"],
+    );
+    const html = settingsHtml(DEFAULT_SETTINGS, "de");
+    assert.match(html, /<h3>Preise<\/h3>/);
+    assert.match(
+      html,
+      /name="materialPrice" id="setting-materialPrice" inputmode="decimal" value="25"><span class="unit">€\/m²<\/span>/,
+    );
+  });
+
+  it("comes from the chat, by the rates of the settings or those given", () => {
+    const space: Workspace = {
+      history: new History(sheet()),
+      client: "Test agent",
+      changed: () => {},
+      rates: () => ({ ...DEFAULT_RATES, margin: 0, setupCost: 0 }),
+    };
+    const tool = TOOLS.find((each) => each.name === "estimate_price");
+    assert.ok(tool);
+    const call = (args: object) =>
+      tool.run(space, args as never) as Record<string, number>;
+    const one = call({});
+    assert.equal(one.quantity, 1);
+    assert.equal(one.areaMm2, 10_000);
+    assert.equal(one.setup, 0);
+    assert.equal(one.materialEach, 0.25);
+    assert.equal(one.each, one.total);
+    const given = call({
+      quantity: 2,
+      hourlyRate: 0,
+      setupCost: 10,
+      materialPrice: 100,
+      margin: 50,
+    });
+    assert.equal(given.total, (10 + 2 * 1) * 1.5);
+    // Without the rates of the settings, the defaults.
+    const plain: Workspace = { ...space, rates: undefined };
+    assert.deepEqual(
+      (tool.run(plain, {} as never) as { rates: object }).rates,
+      DEFAULT_RATES,
+    );
+    const empty: Workspace = {
+      ...space,
+      history: new History(createDocument()),
+    };
+    assert.throws(
+      () => tool.run(empty, {} as never),
+      /The design has no part that the machine makes/,
+    );
+  });
+});
