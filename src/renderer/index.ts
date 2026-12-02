@@ -533,6 +533,8 @@ function showPickHint(hint: string | null) {
   (bar.lastElementChild as HTMLElement).textContent = text("pick.cancel");
 }
 let view: View | undefined;
+/** The view as it was fitted by itself, which follows the window until the user moves it. */
+let autoView: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
 canvas.addEventListener("webglcontextlost", () => {
@@ -847,7 +849,10 @@ function draw(shown: Document) {
     Math.round(canvas.clientHeight * ratio),
   );
   canvas.dataset.renderer = drawing.renderer;
-  view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
+  if (!view) {
+    view = fit(shown.artboard, canvas.width, canvas.height, insets());
+    autoView = view;
+  }
   // The grid follows the zoom in pixels of the screen, not of the canvas.
   const spacing = gridSpacing(gridSetting, view.scale / ratio);
   const drawn = drawDocument(
@@ -2446,7 +2451,21 @@ spacingSelect.addEventListener("change", () => {
     spacingSelect.value === "auto" ? "auto" : Number(spacingSelect.value);
   repaint();
 });
-new ResizeObserver(() => repaint()).observe(canvas);
+// While the artboard is fitted as it came, it fits again as the window, the sidebar or
+// the start page change what is free of the canvas, so that nothing lies behind them.
+const refit = new ResizeObserver(() => {
+  if (view && view === autoView) {
+    view = undefined;
+  }
+  repaint();
+});
+refit.observe(canvas);
+for (const selector of ["#sidebar", "#tools"]) {
+  const element = document.querySelector(selector);
+  if (element) {
+    refit.observe(element);
+  }
+}
 
 // The chat: a message goes to the agent, and each of its events shows as it comes.
 const messages = document.querySelector("#messages") as HTMLOListElement;

@@ -1,6 +1,6 @@
 /**
- * The document that Promptline starts with: an empty artboard of a laser's working
- * area, with a layer to cut and one to engrave, named in the language of the window.
+ * The document that Promptline starts with: an empty artboard of the working area of
+ * the X1, with a layer to cut and one to engrave, named in the language of the window.
  */
 import { createDocument, type Document } from "./model.ts";
 import { applyAll } from "./operations.ts";
@@ -12,7 +12,8 @@ const START_NAMES = {
 
 export function startDocument(locale: "en" | "de" = "en"): Document {
   const names = START_NAMES[locale];
-  return applyAll(createDocument({ width: 300, height: 200 }), [
+  // The working area of the xTool X1.
+  return applyAll(createDocument({ width: 615, height: 320 }), [
     {
       type: "update-layer",
       id: "layer-1",
