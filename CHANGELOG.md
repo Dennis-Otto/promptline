@@ -9,15 +9,21 @@ requests when there is none.
 
 ## [0.2.1](https://github.com/Dennis-Otto/promptline/compare/v0.2.0...v0.2.1) (2026-12-02)
 
-
 ### Features
 
-* app icon, configurable material test, explained + menu and tooltips, clean photo engraving, dark mode fixes ([#189](https://github.com/Dennis-Otto/promptline/issues/189)) ([ca3628a](https://github.com/Dennis-Otto/promptline/commit/ca3628ac27771b9c0ba303aade1fdd5bf69b4b0f))
-
+- **An icon of its own:** Promptline has a logo. A prompt "›" becomes a line of a vector with its anchor and handle, which ends in the spark of the laser. It is the icon of the app, its installers and the taskbar.
+- **Configurable material test:** "Materialtest …" in the "+" menu opens a sheet. In it you choose the process, the powers and the speeds from one value to another in so many rows and columns, the passes, the size of a square and the space between. A line says how many squares that makes and how large the grid is. The agent's add_test_grid also takes the passes.
+- **The "+" menu explains itself:** it opens as a menu of Promptline in groups, Formen, Teile zum Schneiden, Werkstatt and Bilder. Each entry has a line that says what it makes, such as what registration marks are for.
+- **Explanations on hover:** the buttons and groups of the inspector, the dithering modes of a picture, the process of a layer, the material, and the ideas of the start page now say what they do when the pointer rests on them.
 
 ### Bug fixes
 
-* **deps:** node-tar 8.0.5 for electron-builder, closing 34 security findings ([#191](https://github.com/Dennis-Otto/promptline/issues/191)) ([01f4fc1](https://github.com/Dennis-Otto/promptline/commit/01f4fc192119ed57ffeec03f199d98067871049b))
+- **Pictures engrave cleanly:** a picture with a transparent background no longer turns white where nothing is: what the laser leaves stays clear. A picture is drawn smoothly at every zoom, without the coarse dots of a picture made smaller. "Für Gravur optimieren" now uses Floyd and Steinberg's finer dots instead of Atkinson's, which lost the darkest and lightest tones of a photo.
+- **Dark mode:** the text of the start page, placeholders, the lists of the layers and the material, the fields of the lasers, the sheets and the QR code's buttons are readable in dark mode, on surfaces that no longer let the drawing shine through.
+
+### Security
+
+- **Building the installers:** electron-builder now unpacks its downloads with node-tar 8.0.5 instead of 7.5.24, which had sixteen advisories about symlinks and PAX headers that let an archive write outside its folder. Only the build used it; the app itself never contained it.
 
 ## [0.2.0](https://github.com/Dennis-Otto/promptline/compare/v0.1.0...v0.2.0) (2026-12-02)
 
