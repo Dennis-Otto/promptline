@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.2.3](https://github.com/Dennis-Otto/promptline/compare/v0.2.2...v0.2.3) (2026-12-02)
+
+### Bug fixes
+
+- **Sharp installer on Windows:** the installer draws its text at the scale of the display. At 125 % or more, Windows no longer enlarges it as a blurred picture.
+
 ## [0.2.2](https://github.com/Dennis-Otto/promptline/compare/v0.2.1...v0.2.2) (2026-12-02)
 
 ### Bug fixes
