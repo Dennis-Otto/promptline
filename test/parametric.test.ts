@@ -393,7 +393,10 @@ describe("parameters and formulas in the inspector", () => {
       /<li data-parameter="Höhe"><span class="name">Höhe<\/span><input name="parameter-expression" value="Breite \* 1,5"/,
     );
     assert.match(html, /<output>150<\/output>/);
-    assert.match(html, /data-act="parameter:add">Hinzufügen/);
+    assert.match(
+      html,
+      /data-act="parameter:add" title="Einen benannten Wert[^"]+">Hinzufügen/,
+    );
     assert.match(html, /aria-label="Höhe entfernen"/);
     // A loop in the file shows why its rows have no value.
     const broken = {

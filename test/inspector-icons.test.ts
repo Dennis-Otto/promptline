@@ -20,7 +20,7 @@ describe("the buttons of the inspector that are icons", () => {
     );
     assert.match(
       html,
-      /<button type="button" data-act="nest">[^<]+<\/button><label class="action-check"><input type="checkbox" data-act="nest:turn"><span>Teile drehen<\/span><\/label>/,
+      /<button type="button" data-act="nest" title="Die gewählten Teile eng[^"]+">[^<]+<\/button><label class="action-check" title="Beim Anordnen dürfen die Teile gedreht werden"><input type="checkbox" data-act="nest:turn"><span>Teile drehen<\/span><\/label>/,
     );
     assert.match(html, /<span class="section-title">Ausrichten<\/span>/);
   });

@@ -196,7 +196,31 @@ export interface Action {
   readonly icon?: IconNode;
   /** Whether it is a checkbox that the next action reads, rather than a button. */
   readonly check?: boolean;
+  /** What it does, as its tooltip says. */
+  readonly hint?: string;
 }
+
+/** What the actions of the inspector do, by their names, as their tooltips say; each action has one here or its own. */
+const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
+  swap: "hint.swap",
+  nest: "hint.nest",
+  "nest:turn": "hint.nestTurn",
+  "outline-stroke": "hint.outlineStroke",
+  "box:lid": "hint.boxLid",
+  "box:outer": "hint.boxOuter",
+  "raster:none": "hint.rasterNone",
+  "raster:grey": "hint.rasterGrey",
+  "raster:threshold": "hint.rasterThreshold",
+  "raster:floyd-steinberg": "hint.rasterFloyd",
+  "raster:atkinson": "hint.rasterAtkinson",
+  "raster:ordered": "hint.rasterOrdered",
+  "raster:invert": "hint.rasterInvert",
+  "raster:levels": "hint.rasterLevels",
+  "raster:optimize": "hint.rasterOptimize",
+  trace: "hint.trace",
+  "trace:colors": "hint.traceColors",
+  crop: "hint.crop",
+};
 
 /** The icons of the operations of shapes, for their buttons. */
 const BOOLEAN_ICONS: Record<string, IconNode> = {
@@ -534,12 +558,21 @@ function artboardInspection(document: Document, locale: Locale): Inspection {
       ...ARTBOARD_PRESETS.map((preset) => ({
         act: `preset:${preset.name}`,
         label: preset.name,
+        hint: text("hint.preset", {
+          name: preset.name,
+          width: mm(preset.width),
+          height: mm(preset.height),
+        }),
         pressed:
           (preset.width === width && preset.height === height) ||
           (preset.width === height && preset.height === width),
       })),
       { act: "swap", label: text("inspector.swap") },
-      { act: "fit", label: text("inspector.fit", { margin: FIT_MARGIN }) },
+      {
+        act: "fit",
+        label: text("inspector.fit", { margin: FIT_MARGIN }),
+        hint: text("hint.fit", { margin: FIT_MARGIN }),
+      },
     ],
     hint: text("inspector.artboardHint"),
     parameters: parameterRows(document, locale),
@@ -1058,13 +1091,14 @@ const LASER_FIELDS: readonly string[] = ["tabs", "tabWidth"];
 function groupHtml(
   name: InspectorGroup,
   title: string,
+  hint: string,
   body: string,
   open: ReadonlySet<string>,
   set: boolean,
 ): string {
   return body
     ? `<details class="group" data-group="${name}"${open.has(name) ? " open" : ""}>` +
-        `<summary><span>${escapeHtml(title)}</span>${set ? '<span class="set" aria-hidden="true"></span>' : ""}</summary>` +
+        `<summary title="${escapeHtml(hint)}"><span>${escapeHtml(title)}</span>${set ? '<span class="set" aria-hidden="true"></span>' : ""}</summary>` +
         `<div class="group-body">${body}</div></details>`
     : "";
 }
@@ -1087,7 +1121,7 @@ export function inspectorHtml(
       each.kind === "color"
         ? `<button type="button" class="swatch${each.value ? "" : " none"}" data-pick="${each.key}"` +
           `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
-          ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
+          ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" title="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
         : "";
     const unit =
       each.kind === "mm"
@@ -1121,12 +1155,15 @@ export function inspectorHtml(
   );
   // The buttons of the selection: with icons in a row of their own, then the others,
   // a checkbox where it qualifies the action before it.
+  // Each action with a tooltip of what it does, as its name alone doesn't say it.
+  const hintOf = (action: Action) =>
+    ` title="${escapeHtml(action.hint ?? text(ACT_HINTS[action.act] as MessageKey))}"`;
   const actionHtml = (action: Action) =>
     action.check
-      ? `<label class="action-check"><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
+      ? `<label class="action-check"${hintOf(action)}><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
       : action.icon
         ? `<button type="button" class="icon-action" data-act="${escapeHtml(action.act)}" aria-label="${escapeHtml(action.label)}" title="${escapeHtml(action.label)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${iconSvg(action.icon)}</button>`
-        : `<button type="button" data-act="${escapeHtml(action.act)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`;
+        : `<button type="button" data-act="${escapeHtml(action.act)}"${hintOf(action)}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`;
   const withIcons = (inspection.actions ?? []).filter((each) => each.icon);
   const plain = (inspection.actions ?? []).filter(
     (each) => !each.icon && each.act !== "outline-stroke",
@@ -1193,10 +1230,10 @@ export function inspectorHtml(
       repeatField("columns", inspection.repeat.columns, false) +
       repeatField("rows", inspection.repeat.rows, false) +
       repeatField("gap", inspection.repeat.gap, true) +
-      `<button type="button" data-act="repeat:grid">${escapeHtml(text("inspector.grid"))}</button>` +
+      `<button type="button" data-act="repeat:grid" title="${escapeHtml(text("hint.repeatGrid"))}">${escapeHtml(text("inspector.grid"))}</button>` +
       repeatField("count", inspection.repeat.count, false) +
       repeatField("radius", inspection.repeat.radius, true) +
-      `<span></span><button type="button" data-act="repeat:circle">${escapeHtml(text("inspector.circle"))}</button></div>`
+      `<span></span><button type="button" data-act="repeat:circle" title="${escapeHtml(text("hint.repeatCircle"))}">${escapeHtml(text("inspector.circle"))}</button></div>`
     : "";
   // The contour at a distance: its field, and a button for each side.
   const contour =
@@ -1205,8 +1242,8 @@ export function inspectorHtml(
       : `<div class="contour"><span class="title">${escapeHtml(text("inspector.contour"))}</span>` +
         `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.offset"))}">${escapeHtml(text("field.offset"))}</span>` +
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-        `<button type="button" data-act="contour:out">${escapeHtml(text("inspector.outside"))}</button>` +
-        `<button type="button" data-act="contour:in">${escapeHtml(text("inspector.inside"))}</button>` +
+        `<button type="button" data-act="contour:out" title="${escapeHtml(text("hint.contourOut"))}">${escapeHtml(text("inspector.outside"))}</button>` +
+        `<button type="button" data-act="contour:in" title="${escapeHtml(text("hint.contourIn"))}">${escapeHtml(text("inspector.inside"))}</button>` +
         // A sticker: printed, its contour at the distance cut.
         `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>`;
   const hint = inspection.hint
@@ -1244,6 +1281,7 @@ export function inspectorHtml(
     groupHtml(
       "bend",
       text("bend.title"),
+      text("group.hint.bend"),
       bendRow(inspection, text),
       open,
       Boolean(
@@ -1256,6 +1294,7 @@ export function inspectorHtml(
     groupHtml(
       "make",
       text("group.make"),
+      text("group.hint.make"),
       `${contour}${roundRow}${repeat}${outline}`,
       open,
       false,
@@ -1263,6 +1302,7 @@ export function inspectorHtml(
     groupHtml(
       "link",
       text("link.title"),
+      text("group.hint.link"),
       followRow(inspection, text),
       open,
       Boolean(inspection.follow?.label || inspection.follow?.centre),
@@ -1272,6 +1312,7 @@ export function inspectorHtml(
       : groupHtml(
           "laser",
           text("group.laser"),
+          text("group.hint.laser"),
           `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>` +
             (laserFields.length > 0
               ? `<form class="fields">${laserFields.map(fieldHtml).join("")}</form>`
@@ -2234,7 +2275,7 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
     `<ul>${items}</ul>` +
     `<div class="add-parameter"><input name="parameter-name" placeholder="${escapeHtml(text("parameters.name"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.name"))}">` +
     `<input name="parameter-new" placeholder="${escapeHtml(text("parameters.expression"))}" spellcheck="false" autocomplete="off" data-formula="parameter" aria-label="${escapeHtml(text("parameters.expression"))}">` +
-    `<button type="button" data-act="parameter:add">${escapeHtml(text("parameters.add"))}</button></div>` +
+    `<button type="button" data-act="parameter:add" title="${escapeHtml(text("hint.parameterAdd"))}">${escapeHtml(text("parameters.add"))}</button></div>` +
     `<p class="hint">${escapeHtml(text("parameters.hint"))}</p></div>`
   );
 }

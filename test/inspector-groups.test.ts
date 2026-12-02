@@ -20,7 +20,7 @@ const groups = (html: string) =>
 const dotted = (html: string) =>
   [
     ...html.matchAll(
-      /data-group="(\w+)"[^>]*><summary><span>[^<]+<\/span><span class="set"/g,
+      /data-group="(\w+)"[^>]*><summary title="[^"]+"><span>[^<]+<\/span><span class="set"/g,
     ),
   ].map(([, name]) => name);
 
@@ -36,12 +36,18 @@ describe("the groups of the inspector that fold away", () => {
       ["bend+", "make+", "link+", "laser+"],
     );
     const html = inspectorHtml(frame, "de");
-    assert.match(html, /<summary><span>Erzeugen<\/span><\/summary>/);
-    assert.match(html, /<summary><span>Laser<\/span><\/summary>/);
+    assert.match(
+      html,
+      /<summary title="Neue Formen aus der Auswahl: Konturen, runde Ecken, Wiederholungen"><span>Erzeugen<\/span><\/summary>/,
+    );
+    assert.match(
+      html,
+      /<summary title="Wie der Laser[^"]+"><span>Laser<\/span><\/summary>/,
+    );
     // The laser holds the helper, the tabs and the lengths of the ways.
     assert.match(
       html,
-      /data-group="laser"><summary>[\s\S]*?data-act="helper"[\s\S]*?<input name="tabs"[\s\S]*?Länge der Wege/,
+      /data-group="laser"><summary title=[\s\S]*?data-act="helper"[\s\S]*?<input name="tabs"[\s\S]*?Länge der Wege/,
     );
   });
 

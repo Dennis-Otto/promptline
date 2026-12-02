@@ -319,7 +319,7 @@ const EN = {
   "menu.join": "Join Paths",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.qrCode": "QR Code…",
-  "menu.testGrid": "Material Test Grid",
+  "menu.testGrid": "Material Test Grid…",
   "series.title": "Series",
   "series.make": "Make the Series",
   "series.cancel": "Cancel",
@@ -332,6 +332,54 @@ const EN = {
     "{count} didn't fit on the artboard; make it larger, or make fewer at once.",
   "menu.importPicture": "Import a Picture…",
   "qr.title": "QR code",
+  "add.shapes": "Shapes",
+  "add.parts": "Parts to cut",
+  "add.workshop": "Workshop",
+  "add.pictures": "Pictures",
+  "add.hint.polygon":
+    "A regular shape with as many corners as you like; the inspector changes them.",
+  "add.hint.star":
+    "A star whose points and inner radius the inspector changes.",
+  "add.hint.qr-code": "A QR code of a text or a web address, to engrave.",
+  "add.hint.finger-box":
+    "The sides of a box that plug together, for the thickness of your material.",
+  "add.hint.hinge":
+    "Rows of slits that make a stiff sheet bend, such as plywood.",
+  "add.hint.gear":
+    "A gear with real teeth, its number of teeth and its size to set.",
+  "add.hint.dovetail": "Two boards that interlock with dovetails.",
+  "add.hint.tslot":
+    "The slot of a screw and its nut, to cut into the edge of a board.",
+  "add.hint.tag": "A tag with round corners and a hole to hang it.",
+  "add.hint.coaster": "A round coaster with a scalloped or a plain edge.",
+  "add.hint.test-grid":
+    "Squares of different power and speed: lasered once, they show the best values for a material.",
+  "add.hint.comb":
+    "Slots that get narrower step by step: the one that holds tight tells the width of the laser's cut.",
+  "add.hint.registration":
+    "Dots in the corners that the camera finds to lay the cut onto a print, for stickers.",
+  "add.hint.import":
+    "A photo or a picture from your computer, to engrave or to trace.",
+  "grid.title": "Material test",
+  "grid.hint":
+    "A square for each power and speed, each on a layer of its own with its values. Laser it once on a rest of the material: the best square shows the values, and its layer keeps them.",
+  "grid.process": "Process",
+  "grid.power": "Power",
+  "grid.powerHint": "From the lowest to the highest power, in percent",
+  "grid.powerSteps": "Rows of power",
+  "grid.speed": "Speed",
+  "grid.speedHint": "From the slowest to the fastest speed, in mm/s",
+  "grid.speedSteps": "Columns of speed",
+  "grid.passes": "Passes",
+  "grid.cell": "Size of a square",
+  "grid.gap": "Space between",
+  "grid.make": "Add the test",
+  "grid.summary": "{count} squares, about {width} × {height} mm",
+  "grid.refusedPower": "The power is 1 to 100 %.",
+  "grid.refusedSpeed": "The speed is 0.1 to 1000 mm/s.",
+  "grid.refusedSteps": "Rows and columns are 1 to {most}.",
+  "grid.refusedPasses": "The passes are 1 to 50.",
+  "grid.refusedCell": "A square is 2 to 100 mm, the space 0 to 50 mm.",
   "qr.text": "Text or address",
   "qr.size": "Size",
   "qr.correction": "Correction",
@@ -477,6 +525,55 @@ const EN = {
   "link.title": "Link",
   "group.make": "Create",
   "group.laser": "Laser",
+  "group.hint.bend": "Bend the text along an arc or a path",
+  "group.hint.make":
+    "Make new shapes from the selection: contours, rounded corners, repeats",
+  "group.hint.link":
+    "Tie the selection to another object, so that it follows it",
+  "group.hint.laser":
+    "How the laser treats it: helper lines, tabs and the lengths it cuts",
+  "hint.preset": "Set the artboard to {name}: {width} × {height} mm",
+  "hint.swap": "Swap width and height: portrait or landscape",
+  "hint.fit":
+    "Shrink or grow the artboard to the drawing, with {margin} mm around it",
+  "hint.rasterNone": "Engrave the picture as it is, in greys",
+  "hint.rasterGrey": "Engrave in shades of grey, by the power of the laser",
+  "hint.rasterThreshold":
+    "Only black and white: everything darker than the threshold burns",
+  "hint.rasterFloyd": "Dots spread finely, for photos: the smoothest result",
+  "hint.rasterAtkinson":
+    "Dots with more contrast, for drawings and bright pictures",
+  "hint.rasterOrdered": "Dots in a regular pattern, like a newspaper print",
+  "hint.rasterInvert":
+    "Swap light and dark, e.g. for dark materials such as slate",
+  "hint.rasterLevels":
+    "Stretch the greys so that the darkest is black and the lightest is white",
+  "hint.rasterOptimize":
+    "Set what suits most photos at once: levels, contrast, sharper and Floyd–Steinberg",
+  "hint.trace":
+    "Turn the dark shapes of the picture into paths that the laser can cut or score",
+  "hint.traceColors": "Turn each colour of the picture into its own drawing",
+  "hint.crop": "Cut the picture to a part: drag over it to frame it",
+  "hint.nest":
+    "Pack the selected parts tightly on the artboard to save material",
+  "hint.nestTurn": "Allow the parts to be turned while nesting",
+  "hint.outlineStroke":
+    "Turn the line into a shape of its width, so that the laser cuts its outline",
+  "hint.boxLid": "Add a lid as a seventh panel",
+  "hint.boxOuter": "The sizes are the outside of the box, not its inside",
+  "hint.repeatGrid": "Repeat the selection in rows and columns",
+  "hint.repeatCircle": "Repeat the selection around a centre",
+  "hint.contourOut":
+    "Draw a line at this distance outside the shape, e.g. for a sticker border",
+  "hint.contourIn": "Draw a line at this distance inside the shape",
+  "hint.parameterAdd":
+    "Add a named value, such as the thickness, that sizes and formulas can use",
+  "layers.processHint":
+    "What the laser does with this layer: engrave, score or cut",
+  "layers.materialHint":
+    "The material that you laser: it sets the power and speed of each layer",
+  "start.blankHint": "An empty artboard, without the chat",
+  "start.sampleHint": "A finished project to look around in",
   "pick.cancel": "Cancel",
   "inspector.nestLeft":
     "{count} part(s) didn't fit onto the artboard and stay where they are.",
@@ -1193,7 +1290,7 @@ const DE: Record<MessageKey, string> = {
   "menu.join": "Pfade verbinden",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.qrCode": "QR-Code …",
-  "menu.testGrid": "Materialtest",
+  "menu.testGrid": "Materialtest …",
   "series.title": "Serie",
   "series.make": "Serie erstellen",
   "series.cancel": "Abbrechen",
@@ -1206,6 +1303,58 @@ const DE: Record<MessageKey, string> = {
     "{count} passten nicht auf die Arbeitsfläche: Vergrößere sie oder mach weniger auf einmal.",
   "menu.importPicture": "Bild importieren …",
   "qr.title": "QR-Code",
+  "add.shapes": "Formen",
+  "add.parts": "Teile zum Schneiden",
+  "add.workshop": "Werkstatt",
+  "add.pictures": "Bilder",
+  "add.hint.polygon":
+    "Eine gleichmäßige Form mit beliebig vielen Ecken; der Inspektor ändert sie.",
+  "add.hint.star":
+    "Ein Stern, dessen Zacken und Innenradius der Inspektor ändert.",
+  "add.hint.qr-code":
+    "Ein QR-Code aus einem Text oder einer Webadresse, zum Gravieren.",
+  "add.hint.finger-box":
+    "Die Seiten einer Box, die ineinander stecken, für die Dicke deines Materials.",
+  "add.hint.hinge":
+    "Reihen von Schlitzen, mit denen sich eine feste Platte wie Sperrholz biegen lässt.",
+  "add.hint.gear":
+    "Ein Zahnrad mit echten Zähnen; Zähnezahl und Größe stellst du ein.",
+  "add.hint.dovetail":
+    "Zwei Bretter, die mit Schwalbenschwänzen ineinandergreifen.",
+  "add.hint.tslot":
+    "Der Schlitz für eine Schraube und ihre Mutter, zum Schneiden in die Kante eines Bretts.",
+  "add.hint.tag": "Ein Anhänger mit runden Ecken und einem Loch zum Aufhängen.",
+  "add.hint.coaster": "Ein runder Untersetzer mit gewelltem oder glattem Rand.",
+  "add.hint.test-grid":
+    "Felder mit verschiedener Leistung und Geschwindigkeit: einmal gelasert, zeigen sie die besten Werte für ein Material.",
+  "add.hint.comb":
+    "Schlitze, die Schritt für Schritt enger werden: Der, der fest hält, zeigt die Schnittbreite deines Lasers.",
+  "add.hint.registration":
+    "Punkte in den Ecken, die die Kamera findet, um den Schnitt genau auf einen Druck zu legen, für Sticker.",
+  "add.hint.import":
+    "Ein Foto oder Bild von deinem Computer, zum Gravieren oder Nachzeichnen.",
+  "grid.title": "Materialtest",
+  "grid.hint":
+    "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal auf einem Rest des Materials: Das schönste Feld zeigt die Werte, und seine Ebene behält sie.",
+  "grid.process": "Vorgang",
+  "grid.power": "Leistung",
+  "grid.powerHint": "Von der niedrigsten bis zur höchsten Leistung, in Prozent",
+  "grid.powerSteps": "Zeilen der Leistung",
+  "grid.speed": "Geschwindigkeit",
+  "grid.speedHint":
+    "Von der langsamsten bis zur schnellsten Geschwindigkeit, in mm/s",
+  "grid.speedSteps": "Spalten der Geschwindigkeit",
+  "grid.passes": "Durchgänge",
+  "grid.cell": "Größe eines Felds",
+  "grid.gap": "Abstand dazwischen",
+  "grid.make": "Test hinzufügen",
+  "grid.summary": "{count} Felder, etwa {width} × {height} mm",
+  "grid.refusedPower": "Die Leistung ist 1 bis 100 %.",
+  "grid.refusedSpeed": "Die Geschwindigkeit ist 0,1 bis 1000 mm/s.",
+  "grid.refusedSteps": "Zeilen und Spalten sind 1 bis {most}.",
+  "grid.refusedPasses": "Die Durchgänge sind 1 bis 50.",
+  "grid.refusedCell":
+    "Ein Feld ist 2 bis 100 mm groß, der Abstand 0 bis 50 mm.",
   "qr.text": "Text oder Adresse",
   "qr.size": "Größe",
   "qr.correction": "Fehlerkorrektur",
@@ -1353,6 +1502,58 @@ const DE: Record<MessageKey, string> = {
   "link.title": "Verknüpfen",
   "group.make": "Erzeugen",
   "group.laser": "Laser",
+  "group.hint.bend": "Den Text entlang eines Bogens oder Pfads biegen",
+  "group.hint.make":
+    "Neue Formen aus der Auswahl: Konturen, runde Ecken, Wiederholungen",
+  "group.hint.link":
+    "Die Auswahl an ein anderes Objekt binden, damit sie ihm folgt",
+  "group.hint.laser":
+    "Wie der Laser es behandelt: Hilfslinien, Stege und die Schnittlängen",
+  "hint.preset": "Die Zeichenfläche auf {name} setzen: {width} × {height} mm",
+  "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
+  "hint.fit":
+    "Die Zeichenfläche an die Zeichnung anpassen, mit {margin} mm Rand",
+  "hint.rasterNone": "Das Bild unverändert in Graustufen gravieren",
+  "hint.rasterGrey": "In Graustufen gravieren, über die Leistung des Lasers",
+  "hint.rasterThreshold":
+    "Nur Schwarz und Weiß: alles Dunklere als der Schwellwert wird gebrannt",
+  "hint.rasterFloyd": "Fein verteilte Punkte, für Fotos: das weichste Ergebnis",
+  "hint.rasterAtkinson":
+    "Punkte mit mehr Kontrast, für Zeichnungen und helle Bilder",
+  "hint.rasterOrdered":
+    "Punkte in einem regelmäßigen Raster, wie ein Zeitungsdruck",
+  "hint.rasterInvert":
+    "Hell und dunkel tauschen, z. B. für dunkle Materialien wie Schiefer",
+  "hint.rasterLevels":
+    "Die Grautöne strecken, sodass das Dunkelste schwarz und das Hellste weiß wird",
+  "hint.rasterOptimize":
+    "Auf einmal einstellen, was den meisten Fotos passt: Tonwerte, Kontrast, schärfer und Floyd–Steinberg",
+  "hint.trace":
+    "Die dunklen Formen des Bildes in Pfade umwandeln, die der Laser schneiden oder ritzen kann",
+  "hint.traceColors":
+    "Jede Farbe des Bildes in eine eigene Zeichnung umwandeln",
+  "hint.crop":
+    "Das Bild auf einen Ausschnitt zuschneiden: zum Rahmen darüberziehen",
+  "hint.nest":
+    "Die gewählten Teile eng auf der Zeichenfläche anordnen, um Material zu sparen",
+  "hint.nestTurn": "Beim Anordnen dürfen die Teile gedreht werden",
+  "hint.outlineStroke":
+    "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
+  "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",
+  "hint.boxOuter": "Die Maße sind die Außenmaße der Box, nicht ihre Innenmaße",
+  "hint.repeatGrid": "Die Auswahl in Zeilen und Spalten wiederholen",
+  "hint.repeatCircle": "Die Auswahl im Kreis um einen Mittelpunkt wiederholen",
+  "hint.contourOut":
+    "Eine Linie in diesem Abstand außen um die Form ziehen, z. B. als Sticker-Rand",
+  "hint.contourIn": "Eine Linie in diesem Abstand innerhalb der Form ziehen",
+  "hint.parameterAdd":
+    "Einen benannten Wert wie die Materialstärke anlegen, den Maße und Formeln nutzen können",
+  "layers.processHint":
+    "Was der Laser mit dieser Ebene macht: gravieren, ritzen oder schneiden",
+  "layers.materialHint":
+    "Das Material, das du laserst: es bestimmt Leistung und Geschwindigkeit jeder Ebene",
+  "start.blankHint": "Eine leere Zeichenfläche, ohne den Chat",
+  "start.sampleHint": "Ein fertiges Projekt zum Umsehen",
   "pick.cancel": "Abbrechen",
   "inspector.nestLeft":
     "{count} Teil(e) passten nicht auf die Arbeitsfläche und bleiben, wo sie sind.",

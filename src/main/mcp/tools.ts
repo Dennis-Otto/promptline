@@ -1242,9 +1242,16 @@ export const TOOLS: readonly Tool[] = [
       speeds: z.array(z.number().min(0.1).max(1000)).min(1).max(10).optional(),
       x: mm("The left edge").optional(),
       y: mm("The top edge").optional(),
+      passes: z
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("How often the laser runs over each square, 1 unless given"),
     },
     readOnly: false,
-    run: (workspace, { process: chosen, powers, speeds, x, y }) =>
+    run: (workspace, { process: chosen, powers, speeds, x, y, passes }) =>
       then(
         fontFor(workspace, workspace.history.document, FONT_FAMILY),
         (font) => {
@@ -1257,6 +1264,7 @@ export const TOOLS: readonly Tool[] = [
               ...(speeds ? { speeds } : {}),
               ...(x === undefined ? {} : { x }),
               ...(y === undefined ? {} : { y }),
+              ...(passes === undefined ? {} : { passes }),
             },
             (words, size) => outlineOf(font, words, size, {}),
           );

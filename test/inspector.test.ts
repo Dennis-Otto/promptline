@@ -120,7 +120,7 @@ describe("the inspector", () => {
     );
     assert.match(
       html,
-      /<button type="button" class="swatch none" data-pick="fill" aria-label="Choose the fill" aria-haspopup="dialog"><\/button>/,
+      /<button type="button" class="swatch none" data-pick="fill" aria-label="Choose the fill" title="Choose the fill" aria-haspopup="dialog"><\/button>/,
     );
     assert.match(html, /data-color="#d6336c"/);
     assert.match(html, /placeholder="None"/);
@@ -295,9 +295,12 @@ describe("a value typed into the inspector", () => {
     const html = inspectorHtml(inspection, "de");
     assert.match(
       html,
-      /<div class="actions"><button type="button" data-act="preset:A4" aria-pressed="false">A4<\/button>/,
+      /<div class="actions"><button type="button" data-act="preset:A4" title="Die Zeichenfläche auf A4 setzen: 210 × 297 mm" aria-pressed="false">A4<\/button>/,
     );
-    assert.match(html, /data-act="swap">Hoch ⇄ quer</);
+    assert.match(
+      html,
+      /data-act="swap" title="Breite und Höhe tauschen: Hoch- oder Querformat">Hoch ⇄ quer</,
+    );
     assert.match(html, /An Inhalt anpassen \(5 mm Rand\)/);
     assert.match(html, /Die Fläche drumherum ist unbegrenzt/);
     // A turned preset counts as that preset too.

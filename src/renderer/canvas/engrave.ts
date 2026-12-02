@@ -4,6 +4,7 @@
  * engraved in grey or in black and white, and encoded as PNG again. The step keeps the
  * picture as it came, so that Original brings it back.
  */
+
 import {
   engrave,
   engravingSize,
@@ -17,6 +18,7 @@ import {
 } from "../../shared/document/trace.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Kit } from "./kit.ts";
+import { drawSmooth, withMipmaps } from "./smooth.ts";
 
 function bytesOf(url: string): Uint8Array {
   const base64 = url.slice(url.indexOf(",") + 1);
@@ -43,12 +45,14 @@ function picturePixels(
   height: number,
   white: boolean,
 ): Uint8Array | null {
-  const image = kit.MakeImageFromEncoded(
+  const decoded = kit.MakeImageFromEncoded(
     bytesOf(picture.original ?? picture.src),
   );
-  if (!image) {
+  if (!decoded) {
     return null;
   }
+  // A large photo shrinks to the dots of the engraving through its mipmaps, smoothly.
+  const image = withMipmaps(decoded);
   const surface = kit.MakeSurface(width, height);
   if (!surface) {
     image.delete();
@@ -60,7 +64,9 @@ function picturePixels(
   );
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
-  canvas.drawImageRect(
+  drawSmooth(
+    kit,
+    canvas,
     image,
     kit.XYWHRect(0, 0, image.width(), image.height()),
     kit.XYWHRect(0, 0, width, height),

@@ -37,10 +37,11 @@ function flat(grey: number, width: number, height: number): Uint8Array {
 }
 
 /** How many pixels of the engraving are black. */
+/** The dots that the laser burns: black and opaque; what it leaves is clear. */
 function blacks(rgba: Uint8Array): number {
   let count = 0;
   for (let at = 0; at < rgba.length; at += 4) {
-    count += rgba[at] === 0 ? 1 : 0;
+    count += rgba[at] === 0 && rgba[at + 3] === 255 ? 1 : 0;
   }
   return count;
 }
@@ -79,9 +80,15 @@ describe("raster engraving", () => {
   });
 
   it("engraves in grey, at a threshold, and in an ordered pattern", () => {
+    // A grey burns as black as deep as it is dark, over clear: over white it is the same grey.
     assert.deepEqual(
       [...engrave(flat(100, 1, 1), 1, 1, { mode: "grey" })],
-      [100, 100, 100, 255],
+      [0, 0, 0, 155],
+    );
+    // What the laser leaves is clear, so that no white sheet lies over the artboard.
+    assert.deepEqual(
+      [...engrave(flat(255, 1, 1), 1, 1, { mode: "threshold" })],
+      [0, 0, 0, 0],
     );
     assert.equal(
       blacks(engrave(flat(100, 2, 2), 2, 2, { mode: "threshold" })),
@@ -389,7 +396,7 @@ describe("a picture optimised for engraving", () => {
 
   it("suits a laser on a light and on a dark material, and checks its numbers", () => {
     assert.deepEqual(engravingRaster(), {
-      mode: "atkinson",
+      mode: "floyd-steinberg",
       levels: true,
       sharpen: 1,
       contrast: 15,
