@@ -24,6 +24,7 @@ import {
   TITLE_BAR,
   windowChrome,
 } from "../src/main/app.ts";
+import { languageNote } from "../src/main/language.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -615,7 +616,8 @@ describe("the chat of the app", () => {
       JSON.parse(configs[0] ?? "").mcpServers.promptline.headers,
       { Authorization: `Bearer ${token}` },
     );
-    assert.equal(runs[0]?.prompt, "Draw a red circle");
+    // With the language of every message of the turn: the user writes English.
+    assert.equal(runs[0]?.prompt, `Draw a red circle${languageNote("en")}`);
     assert.ok(!runs[0]?.args.includes("--resume"));
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -717,7 +719,7 @@ describe("the chat of the app", () => {
     assert.equal(fake.served[0]?.clients.get(token), "Codex");
     assert.match(
       codex?.prompt ?? "",
-      /^The chat so far[\s\S]*User: Draw a red circle[\s\S]*The message now:\nNow a rectangle$/,
+      /^The chat so far[\s\S]*User: Draw a red circle[\s\S]*The message now:\nNow a rectangle\n\n\(Write every message of this turn in English/,
     );
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -740,7 +742,7 @@ describe("the chat of the app", () => {
     await chat?.(...([event, "And another"] as never[]));
     assert.deepEqual(runs.at(-1)?.args.slice(0, 2), ["exec", "resume"]);
     assert.ok(runs.at(-1)?.args.includes("thread-1"));
-    assert.equal(runs.at(-1)?.prompt, "And another");
+    assert.equal(runs.at(-1)?.prompt, `And another${languageNote("en")}`);
     // A picture that goes with a message goes to Codex as a picture.
     await chat?.(
       ...([
@@ -804,6 +806,8 @@ describe("the chat of the app", () => {
       /^Promptline checked the drawing for the machine after your changes and found new problems:\n- Far \(far\) lies beyond the artboard/,
     );
     assert.ok(runs[1]?.args.includes("--resume"));
+    // The review keeps the language of the user's message.
+    assert.ok(runs[1]?.prompt.endsWith(languageNote("en")));
     assert.ok(
       sent.some(
         ([channel, chat]) =>
@@ -949,7 +953,7 @@ describe("the chat of the app", () => {
     assert.deepEqual(saved, [["sketch.png"]]);
     assert.equal(
       runs[0]?.prompt,
-      "A box like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png",
+      `A box like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png${languageNote("en")}`,
     );
     assert.ok(runs[0]?.args.includes("mcp__promptline,Read"));
     // Files alone make a message too; a file that can't go says why, and nothing runs.
