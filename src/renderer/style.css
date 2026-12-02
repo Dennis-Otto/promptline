@@ -488,6 +488,24 @@ body.sidebar-hidden #sidebar {
   background: var(--fill);
 }
 
+/* The models of the chat, small under the field: the one that chats, the one that draws pictures. */
+.chat-models {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.chat-models select {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .composer textarea {
   flex: 1;
   min-width: 0;

@@ -22,7 +22,15 @@ import {
   withAttachments,
   withReferences,
 } from "../shared/attachments.ts";
-import { type ChatLog, EMPTY_CHAT, logged } from "../shared/chat-log.ts";
+import {
+  type ChatAgent,
+  type ChatLog,
+  EMPTY_CHAT,
+  logged,
+  missedTurns,
+  sessionOf,
+  withSession,
+} from "../shared/chat-log.ts";
 import { unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
@@ -44,6 +52,12 @@ import {
   codexProgram,
   windowsCodexPackage,
 } from "./agents/codex.ts";
+import {
+  askCodex,
+  CODEX_TOKEN_VARIABLE,
+  type CodexModel,
+  codexModels,
+} from "./agents/codex-chat.ts";
 import { attachedFiles } from "./attached.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
@@ -418,8 +432,12 @@ export function nativeItems(
 
 /** How the app starts an agent: its process, and the file of its configuration of MCP. */
 export interface AgentHost {
-  /** Starts the agent by its command, as the settings name it, with the arguments. */
-  spawn(args: readonly string[], command: string): ReturnType<Spawn>;
+  /** Starts the agent by its command, as the settings name it, with the arguments, and more of the environment. */
+  spawn(
+    args: readonly string[],
+    command: string,
+    environment?: Readonly<Record<string, string>>,
+  ): ReturnType<Spawn>;
   /** Writes the configuration where only the user may read it, and returns its path. */
   configFile(content: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
@@ -629,6 +647,9 @@ export function startApp(
     const clients = mcpClients(environment);
     const chatToken = randomUUID();
     clients.set(chatToken, "Claude Code");
+    // Codex, when it is the agent of the chat, has a token of its own.
+    const codexToken = randomUUID();
+    clients.set(codexToken, "Codex");
     // The fonts of the system, read at the first ask, for the page and for the chat.
     const fonts = fontLibrary(() =>
       fontFolders(platform, environment, homedir()),
@@ -668,8 +689,11 @@ export function startApp(
       geometry: askGeometry,
       picture: askPicture,
       attachment: attached.read,
-      generate: (prompt, count, from) =>
-        chatPictures(pictureHost, prompt, count, from),
+      // No pictures where the chat says so.
+      generate: async (prompt, count, from) =>
+        settings.pictureModel === "off"
+          ? { why: text("pictures.off") }
+          : chatPictures(pictureHost, prompt, count, from),
       fonts,
       rates: () => settings,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
@@ -726,12 +750,23 @@ export function startApp(
         return true;
       },
     );
+    // The models of Codex that the chat offers, read from its catalog once.
+    let models: Promise<CodexModel[]> | null = null;
+    ipcMain.handle("chat-models", async () => {
+      const program = pictureHost.program();
+      if (!(program && agents)) {
+        return { codex: null };
+      }
+      models ??= codexModels(agents.spawn(["debug", "models"], program));
+      return { codex: await models };
+    });
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
     ipcMain.handle("chat-stop", () => {
       turn?.abort();
     });
-    // A message of the chat: Claude Code works on it, and the page shows each event.
+    // A message of the chat: the agent that the chat chose works on it, Claude Code or
+    // Codex, and the page shows each event.
     ipcMain.handle(
       "chat",
       async (event, prompt: unknown, raw: unknown, pointed: unknown) => {
@@ -748,8 +783,12 @@ export function startApp(
           chatLog = logged(chatLog, chat);
           event.sender.send("chat-event", chat);
         };
+        // The agent of this message, and what it missed while the other answered.
+        const agent: ChatAgent = settings.chatAgent;
+        const missed = missedTurns(chatLog, agent);
         chatLog = logged(chatLog, {
           type: "user",
+          agent,
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
@@ -771,53 +810,80 @@ export function startApp(
           });
           return;
         }
-        const config = agents.configFile(mcpConfig(running.url, chatToken));
+        const codex = agent === "codex" ? pictureHost.program() : null;
+        if (agent === "codex" && !codex) {
+          emit({ type: "error", message: text("chat.noCodexApp") });
+          return;
+        }
         const paths = files.length > 0 ? agents.attachments(files) : [];
         for (const saved of paths) {
           attached.add(saved);
         }
-        const resumed = chatLog.session;
+        const resumed = sessionOf(chatLog, agent);
         const before = history.steps.length;
         let done = false;
         const stopping = new AbortController();
         turn = stopping;
-        for await (const chat of askClaude(
-          (args) => agents.spawn(args, settings.claudeCommand),
-          withAttachments(withReferences(prompt.trim(), references), paths),
-          config,
-          resumed,
-          text,
-          paths.length > 0,
-          stopping.signal,
-          settings.claudeModel,
-        )) {
+        const message =
+          missed +
+          withAttachments(withReferences(prompt.trim(), references), paths);
+        const events =
+          agent === "codex"
+            ? askCodex(
+                (args) =>
+                  agents.spawn(args, codex as string, {
+                    [CODEX_TOKEN_VARIABLE]: codexToken,
+                  }),
+                message,
+                {
+                  url: running.url,
+                  session: resumed,
+                  model: settings.codexModel,
+                  images: paths.filter((file) =>
+                    /\.(png|jpe?g|gif|webp)$/i.test(file),
+                  ),
+                },
+                text,
+                stopping.signal,
+              )
+            : askClaude(
+                (args) => agents.spawn(args, settings.claudeCommand),
+                message,
+                agents.configFile(mcpConfig(running.url, chatToken)),
+                resumed,
+                text,
+                paths.length > 0,
+                stopping.signal,
+                settings.claudeModel,
+              );
+        for await (const chat of events) {
           if (chat.type === "session") {
-            chatLog = { ...chatLog, session: chat.id };
+            chatLog = withSession(chatLog, agent, chat.id);
           }
           done ||= chat.type === "done";
           emit(chat);
         }
         turn = null;
         // The steps of the agent in this turn, which the chat keeps or takes back.
+        const client = agent === "codex" ? "Codex" : "Claude Code";
         const made = history.steps
           .slice(before)
           .filter(
             (step) =>
-              step.author.kind === "agent" &&
-              step.author.client === "Claude Code",
+              step.author.kind === "agent" && step.author.client === client,
           ).length;
         if (made > 0) {
           event.sender.send("chat-event", { type: "changes", count: made });
         }
-        // A session that Claude Code no longer has, such as one of a file from another
+        // A session that the agent no longer has, such as one of a file from another
         // computer, isn't asked for again: the next message starts a new one.
         if (
           !done &&
           !stopping.signal.aborted &&
           resumed &&
-          chatLog.session === resumed
+          sessionOf(chatLog, agent) === resumed
         ) {
-          chatLog = { ...chatLog, session: null };
+          chatLog = withSession(chatLog, agent, null);
         }
       },
     );

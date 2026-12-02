@@ -77,6 +77,8 @@ contextBridge.exposeInMainWorld("app", {
     },
     // The settings of the app: read, changed, and opened from the menu of macOS.
     settings: (): Promise<unknown> => ipcRenderer.invoke("settings"),
+    // The models of Codex that the chat offers, or null without Codex.
+    chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),
     onSettingsChanged: (listener: (settings: unknown) => void): void => {

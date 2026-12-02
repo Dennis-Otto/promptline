@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"thread-1"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"Checking the artboard."}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"I'll check the artboard first."}}
+{"type":"item.started","item":{"id":"item_2","type":"mcp_tool_call","server":"promptline","tool":"get_document","arguments":{},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"promptline","tool":"get_document","arguments":{},"result":{"content":[{"type":"text","text":"{\"artboard\":{\"width\":300,\"height\":200}}"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_3","type":"mcp_tool_call","server":"promptline","tool":"add_shape","arguments":{"kind":"rect","width":40,"height":20,"x":130,"y":90},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"mcp_tool_call","server":"promptline","tool":"add_shape","arguments":{"kind":"rect","width":40,"height":20,"x":130,"y":90},"result":{"content":[{"type":"text","text":"{\"id\":\"rect-1\",\"layer\":\"engrave\"}"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"The 40 × 20 mm rectangle lies in the middle."}}
+{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}

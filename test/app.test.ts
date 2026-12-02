@@ -436,7 +436,7 @@ describe("the MCP server of the app", () => {
     assert.ok(options);
     assert.equal(options.port, MCP_PORT);
     // Only the token of the chat, which no other client knows.
-    assert.deepEqual([...options.clients.values()], ["Claude Code"]);
+    assert.deepEqual([...options.clients.values()], ["Claude Code", "Codex"]);
     options.changed(options.history.document);
     assert.deepEqual(fake.sent, [
       ["document-changed", options.history.document],
@@ -543,6 +543,169 @@ describe("the chat of the app", () => {
     ]);
     await chat?.(...([event, "And a blue one"] as never[]));
     assert.deepEqual(runs[1]?.args.slice(-2), ["--resume", "session-1"]);
+  });
+
+  it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
+    const codexRecording = readFileSync(
+      "test/fixtures/codex-add-rect.jsonl",
+      "utf8",
+    );
+    const catalog = JSON.stringify({
+      models: [
+        {
+          slug: "gpt-6.2-sol",
+          display_name: "GPT-6.2-Sol",
+          visibility: "list",
+        },
+      ],
+    });
+    const runs: {
+      args: readonly string[];
+      command: string;
+      environment: Record<string, string> | undefined;
+      prompt: string;
+    }[] = [];
+    const fake = fakeElectron(false);
+    const agents: AgentHost = {
+      attachments: (files) => files.map((file) => `/agent/${file.name}`),
+      configFile: () => "mcp.json",
+      spawn: (args, command, environment) => {
+        const run = { args, command, environment, prompt: "" };
+        runs.push(run);
+        // Codex makes a step of its own, as its tools would.
+        if (args[0] === "exec") {
+          fake.served[0]?.history.commit({
+            label: "Hide",
+            author: { kind: "agent", client: "Codex" },
+            operations: [
+              {
+                type: "update-layer",
+                id: "engrave",
+                patch: { visible: false },
+              },
+            ],
+          });
+        }
+        return {
+          stdin: { end: (text: string) => (run.prompt = text) },
+          stdout: chunks(
+            args[0] === "debug"
+              ? catalog
+              : args[0] === "exec"
+                ? codexRecording
+                : recording,
+          ),
+          stderr: chunks(""),
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(0));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const set = fake.handlers.get("set-settings");
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    // The models of Codex, read once.
+    const models = fake.handlers.get("chat-models");
+    assert.deepEqual(await models?.(...([{}] as never[])), {
+      codex: [{ slug: "gpt-6.2-sol", name: "GPT-6.2-Sol" }],
+    });
+    await models?.(...([{}] as never[]));
+    assert.equal(runs.filter((run) => run.args[0] === "debug").length, 1);
+    // Claude first, then Codex, which hears what Claude was told and said.
+    await chat?.(...([event, "Draw a red circle"] as never[]));
+    set?.(
+      ...([{}, { chatAgent: "codex", codexModel: "gpt-6.2-sol" }] as never[]),
+    );
+    await chat?.(...([event, "Now a rectangle"] as never[]));
+    const codex = runs.at(-1);
+    assert.equal(codex?.command, process.execPath);
+    assert.equal(codex?.args[0], "exec");
+    assert.ok(codex?.args.includes("gpt-6.2-sol"));
+    const token = codex?.environment?.PROMPTLINE_CHAT_TOKEN as string;
+    assert.equal(fake.served[0]?.clients.get(token), "Codex");
+    assert.match(
+      codex?.prompt ?? "",
+      /^The chat so far[\s\S]*User: Draw a red circle[\s\S]*The message now:\nNow a rectangle$/,
+    );
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "changes", count: 1 },
+    ]);
+    const log = () =>
+      fake.handlers.get("chat-log")?.(...([{}] as never[])) as {
+        session: string | null;
+        codexSession?: string;
+        entries: { type: string; agent?: string }[];
+      };
+    assert.equal(log().codexSession, "thread-1");
+    assert.equal(
+      log()
+        .entries.filter((entry) => entry.type === "user")
+        .at(-1)?.agent,
+      "codex",
+    );
+    // Its next message goes on with its session, and hears nothing again.
+    await chat?.(...([event, "And another"] as never[]));
+    assert.deepEqual(runs.at(-1)?.args.slice(0, 2), ["exec", "resume"]);
+    assert.ok(runs.at(-1)?.args.includes("thread-1"));
+    assert.equal(runs.at(-1)?.prompt, "And another");
+    // A picture that goes with a message goes to Codex as a picture.
+    await chat?.(
+      ...([
+        event,
+        "Use this",
+        [{ name: "fox.png", data: new Uint8Array([1]) }],
+      ] as never[]),
+    );
+    const images = runs.at(-1)?.args ?? [];
+    assert.equal(images[images.indexOf("--image") + 1], "/agent/fox.png");
+    // No pictures where the chat says so.
+    set?.(...([{}, { pictureModel: "off" }] as never[]));
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "Pictures are off in the chat; choose a picture model under the chat.",
+    });
+  });
+
+  it("says that ChatGPT needs Codex where it isn't installed", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PATH: "" },
+      agents,
+    );
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("chat-models")?.(...([{}] as never[])),
+      { codex: null },
+    );
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    await fake.handlers.get("chat")?.(...([event, "Hello"] as never[]));
+    assert.equal(runs.length, 0);
+    assert.match(
+      (sent.at(-1) as [string, { message: string }])[1].message,
+      /needs the Codex app/,
+    );
   });
 
   it("asks Codex for pictures, shows them, and keeps or places the one chosen", async () => {
@@ -691,6 +854,7 @@ describe("the chat of the app", () => {
       type: "user",
       prompt: "Round this",
       chips: [{ name: "Frame", kind: "rect" }, { name: "sketch.png" }],
+      agent: "claude",
     });
     assert.deepEqual(kept.entries.at(-1), {
       type: "done",

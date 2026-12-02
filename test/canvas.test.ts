@@ -1047,6 +1047,7 @@ describe("mount", () => {
     contextMenu: async () => {},
     onMenuCommand: () => {},
     settings: async () => DEFAULT_SETTINGS,
+    chatModels: async () => ({ codex: null }),
     setSettings: async () => ({ settings: DEFAULT_SETTINGS, refused: [] }),
     onSettingsChanged: () => {},
     onOpenSettings: () => {},

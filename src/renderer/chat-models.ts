@@ -1,0 +1,114 @@
+/**
+ * The two choices under the chat: the model that chats, Claude Code in one of its
+ * models or ChatGPT through Codex in one of those of its catalog, and the model that
+ * makes the pictures. Each choice is a setting, so that it holds for the next message
+ * and the next start; the chat goes on with the other agent where it is changed.
+ * Plain functions, so that the tests run them without a page.
+ */
+import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import {
+  CLAUDE_MODELS,
+  type ClaudeModel,
+  PICTURE_MODELS,
+  type Settings,
+} from "../shared/settings.ts";
+import { escapeHtml } from "./html.ts";
+
+/** A model of Codex as the main process lists it. */
+export interface ListedModel {
+  readonly slug: string;
+  readonly name: string;
+}
+
+/** The value of the chosen chat model in the list: its agent and its model. */
+export function chatModelValue(settings: Settings): string {
+  return settings.chatAgent === "codex"
+    ? `codex:${settings.codexModel}`
+    : `claude:${settings.claudeModel}`;
+}
+
+const option = (value: string, label: string, chosen: string) =>
+  `<option value="${escapeHtml(value)}"${value === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
+
+/**
+ * The options of the chat model: Claude Code's, and ChatGPT's of the catalog of
+ * Codex; ChatGPT can't be chosen where Codex isn't installed. A model chosen before
+ * that the catalog no longer lists stays, under its slug.
+ */
+export function chatModelOptions(
+  settings: Settings,
+  codex: readonly ListedModel[] | null,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const chosen = chatModelValue(settings);
+  const claude = CLAUDE_MODELS.map((model) =>
+    option(
+      `claude:${model}`,
+      model
+        ? `Claude · ${text(`settings.claudeModel.${model}` as MessageKey)}`
+        : text("chat.claudeDefault"),
+      chosen,
+    ),
+  ).join("");
+  if (codex === null) {
+    return (
+      `<optgroup label="${escapeHtml(text("chat.claude"))}">${claude}</optgroup>` +
+      `<optgroup label="${escapeHtml(text("chat.chatgpt"))}"><option value="codex:" disabled>${escapeHtml(text("chat.noCodex"))}</option></optgroup>`
+    );
+  }
+  const listed = [
+    ...codex,
+    // One chosen before that the catalog doesn't list any more.
+    ...(settings.codexModel &&
+    !codex.some((model) => model.slug === settings.codexModel)
+      ? [{ slug: settings.codexModel, name: settings.codexModel }]
+      : []),
+  ];
+  const chatgpt =
+    option("codex:", text("chat.chatgptDefault"), chosen) +
+    listed
+      .map((model) =>
+        option(`codex:${model.slug}`, `ChatGPT · ${model.name}`, chosen),
+      )
+      .join("");
+  return (
+    `<optgroup label="${escapeHtml(text("chat.claude"))}">${claude}</optgroup>` +
+    `<optgroup label="${escapeHtml(text("chat.chatgpt"))}">${chatgpt}</optgroup>`
+  );
+}
+
+/** The settings that a chosen chat model changes; none for a value that is no model. */
+export function chatModelChanges(value: string): Partial<Settings> | null {
+  const [agent, ...rest] = value.split(":");
+  const model = rest.join(":");
+  if (agent === "claude" && CLAUDE_MODELS.includes(model as ClaudeModel)) {
+    return { chatAgent: "claude", claudeModel: model as ClaudeModel };
+  }
+  if (agent === "codex" && /^([a-z0-9][a-z0-9.-]{0,63})?$/.test(model)) {
+    return { chatAgent: "codex", codexModel: model };
+  }
+  return null;
+}
+
+/** The options of the picture model. */
+export function pictureModelOptions(
+  settings: Settings,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return PICTURE_MODELS.map((model) =>
+    option(
+      model,
+      text(model === "chatgpt" ? "chat.pictureChatgpt" : "chat.pictureOff"),
+      settings.pictureModel,
+    ),
+  ).join("");
+}
+
+/** What the chat says while the agent of the settings works. */
+export function workingText(settings: Settings, locale: Locale = "en"): string {
+  return textOf(locale)(
+    settings.chatAgent === "codex" ? "chat.thinkingCodex" : "chat.thinking",
+  );
+}

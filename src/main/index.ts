@@ -46,12 +46,17 @@ function agentFolder(): string {
  * flags, a path and a session id, and the prompt goes in on stdin, so no text of the
  * user reaches the command line.
  */
-function spawnClaude(args: readonly string[], command: string): AgentProcess {
-  // A tool of Promptline may take minutes, such as the pictures that Codex makes.
+function spawnClaude(
+  args: readonly string[],
+  command: string,
+  environment: Readonly<Record<string, string>> = {},
+): AgentProcess {
+  // A tool of Promptline may take minutes, such as the pictures that Codex makes;
+  // Codex in the chat gets the token of the server here, not on the command line.
   const options = {
     cwd: agentFolder(),
     stdio: "pipe" as const,
-    env: { ...process.env, MCP_TOOL_TIMEOUT: "900000" },
+    env: { ...process.env, MCP_TOOL_TIMEOUT: "900000", ...environment },
   };
   const child =
     process.platform === "win32"

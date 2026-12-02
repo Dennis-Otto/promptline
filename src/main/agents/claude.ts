@@ -200,7 +200,28 @@ export async function* askClaude(
   signal?: AbortSignal,
   model = "",
 ): AsyncGenerator<ChatEvent> {
-  const child = spawn(claudeArgs(configFile, session, read, model));
+  yield* agentTurn(
+    spawn(claudeArgs(configFile, session, read, model)),
+    prompt,
+    parseClaudeLine,
+    text,
+    signal,
+  );
+}
+
+/**
+ * One turn of an agent's process: the prompt in on stdin, its lines out as the events
+ * of the chat, read by the parser of its kind, until it is done. A process that fails
+ * to start or ends without a result yields an error that says why; one that the
+ * signal stopped ends as a turn that wasn't done, and says no more.
+ */
+export async function* agentTurn(
+  child: AgentProcess,
+  prompt: string,
+  parse: (line: string) => ChatEvent[],
+  text: Text = textOf("en"),
+  signal?: AbortSignal,
+): AsyncGenerator<ChatEvent> {
   const stop = () => child.kill();
   signal?.addEventListener("abort", stop, { once: true });
   const exit = new Promise<number | string>((resolve) => {
@@ -216,7 +237,7 @@ export async function* askClaude(
   child.stdin.end(prompt);
   let done = false;
   for await (const line of lines(child.stdout)) {
-    for (const event of parseClaudeLine(line)) {
+    for (const event of parse(line)) {
       done ||= event.type === "done";
       yield event;
     }

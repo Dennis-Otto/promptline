@@ -101,7 +101,7 @@ const EN = {
   "chat.intro":
     "Describe what to draw, and Claude Code or Codex draws it on the canvas.",
   "chat.plan":
-    "Claude Code works with your own plan, through the tools of Promptline only.",
+    "Claude Code and Codex work with your own plans, through the tools of Promptline only.",
   "chat.message": "Message",
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
@@ -698,6 +698,26 @@ const EN = {
     "Takes 260 to 1600 pixels; drag the left edge of the sidebar.",
   "takes.claudeCommand": "Takes a command without quotes, such as claude.",
   "takes.claudeModel": "Takes a model of the list.",
+  "takes.chatAgent": "Takes Claude or ChatGPT.",
+  "takes.codexModel": "Takes a model of Codex.",
+  "takes.pictureModel": "Takes ChatGPT or none.",
+  "settings.chatAgent": "Chat model",
+  "settings.codexModel": "Model of ChatGPT",
+  "settings.pictureModel": "Picture model",
+  "chat.model": "Chat model",
+  "chat.pictureModel": "Picture model",
+  "chat.claude": "Claude",
+  "chat.chatgpt": "ChatGPT",
+  "chat.claudeDefault": "Claude · default",
+  "chat.chatgptDefault": "ChatGPT · default",
+  "chat.noCodex": "ChatGPT · needs the Codex app",
+  "chat.pictureChatgpt": "ChatGPT · gpt-image-2",
+  "chat.pictureOff": "No pictures",
+  "chat.thinkingCodex": "Codex is working…",
+  "chat.noCodexApp":
+    "ChatGPT in the chat needs the Codex app of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
+  "pictures.off":
+    "Pictures are off in the chat; choose a picture model under the chat.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
   "takes.checkForUpdates": "Takes on or off.",
   // A failure as the page starts.
@@ -795,7 +815,7 @@ const DE: Record<MessageKey, string> = {
   "chat.intro":
     "Beschreibe, was du zeichnen möchtest, und Claude Code oder Codex zeichnet es auf die Zeichenfläche.",
   "chat.plan":
-    "Claude Code arbeitet mit deinem eigenen Abo, und nur mit den Werkzeugen von Promptline.",
+    "Claude Code und Codex arbeiten mit deinen eigenen Abos, und nur mit den Werkzeugen von Promptline.",
   "chat.message": "Nachricht",
   "chat.placeholder": "Zeichne eine Box von 10 × 8 cm …",
   "chat.send": "Senden",
@@ -1395,6 +1415,26 @@ const DE: Record<MessageKey, string> = {
   "takes.claudeCommand":
     "Erlaubt ist ein Befehl ohne Anführungszeichen, etwa claude.",
   "takes.claudeModel": "Erlaubt ist ein Modell der Liste.",
+  "takes.chatAgent": "Erlaubt ist Claude oder ChatGPT.",
+  "takes.codexModel": "Erlaubt ist ein Modell von Codex.",
+  "takes.pictureModel": "Erlaubt ist ChatGPT oder keines.",
+  "settings.chatAgent": "Chatmodell",
+  "settings.codexModel": "Modell von ChatGPT",
+  "settings.pictureModel": "Bildmodell",
+  "chat.model": "Chatmodell",
+  "chat.pictureModel": "Bildmodell",
+  "chat.claude": "Claude",
+  "chat.chatgpt": "ChatGPT",
+  "chat.claudeDefault": "Claude · Standard",
+  "chat.chatgptDefault": "ChatGPT · Standard",
+  "chat.noCodex": "ChatGPT · braucht die Codex-App",
+  "chat.pictureChatgpt": "ChatGPT · gpt-image-2",
+  "chat.pictureOff": "Keine Bilder",
+  "chat.thinkingCodex": "Codex arbeitet …",
+  "chat.noCodexApp":
+    "ChatGPT im Chat braucht die Codex-App von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
+  "pictures.off":
+    "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
   "takes.checkForUpdates": "Erlaubt sind an oder aus.",
   "failure.canvas":

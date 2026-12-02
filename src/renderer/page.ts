@@ -106,6 +106,10 @@ export interface AppApi {
   onMenuCommand(listener: (command: MenuCommand) => void): void;
   /** The settings of the app. */
   settings(): Promise<Settings>;
+  /** The models of Codex that the chat offers; null where Codex isn't installed. */
+  chatModels(): Promise<{
+    codex: readonly { slug: string; name: string }[] | null;
+  }>;
   /** Changes settings; the settings after, and a message for each value refused. */
   setSettings(
     changes: Partial<Record<keyof Settings, unknown>>,

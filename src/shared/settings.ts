@@ -5,6 +5,7 @@
  * and checks every value, from the file as from the page, with `checkSettings`.
  */
 
+import { CHAT_AGENTS, type ChatAgent } from "./chat-log.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -40,6 +41,12 @@ export interface Settings {
   readonly claudeCommand: string;
   /** The model of Claude Code for the chat, as its option --model names it; "" for its own default. */
   readonly claudeModel: ClaudeModel;
+  /** The agent of the chat: Claude Code, or Codex with the user's ChatGPT. */
+  readonly chatAgent: ChatAgent;
+  /** The model of Codex for the chat, a slug of its catalog; "" for its own default. */
+  readonly codexModel: string;
+  /** What makes the pictures of the chat: ChatGPT through Codex, or nothing. */
+  readonly pictureModel: PictureModel;
   /** The port of the MCP server on this computer, which a restart takes up. */
   readonly mcpPort: number;
   /** Whether an installed app looks for a newer release by itself. */
@@ -64,6 +71,9 @@ export const DEFAULT_SETTINGS: Settings = {
   copyOffset: 5,
   claudeCommand: "claude",
   claudeModel: "",
+  chatAgent: "claude",
+  codexModel: "",
+  pictureModel: "chatgpt",
   mcpPort: 47321,
   checkForUpdates: true,
   sidebarWidth: 320,
@@ -76,6 +86,18 @@ export const DEFAULT_SETTINGS: Settings = {
 /** The models that the chat offers, by the names of Claude Code; "" is its own default. */
 export const CLAUDE_MODELS = ["", "opus", "sonnet", "haiku"] as const;
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number];
+
+/** The settings that the chat chooses under its field, which the sheet of the settings leaves out. */
+export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
+  "chatAgent",
+  "claudeModel",
+  "codexModel",
+  "pictureModel",
+];
+
+/** What can make the pictures of the chat: the model of ChatGPT through Codex, or nothing. */
+export const PICTURE_MODELS = ["chatgpt", "off"] as const;
+export type PictureModel = (typeof PICTURE_MODELS)[number];
 
 /** The narrowest and the widest that the sidebar can be dragged, in pixels. */
 export const SIDEBAR_LIMITS = [260, 1600] as const;
@@ -153,6 +175,18 @@ const CHECKS: {
       : null;
   },
   checkForUpdates: flag,
+  chatAgent: (value) =>
+    CHAT_AGENTS.includes(value as ChatAgent) ? (value as ChatAgent) : null,
+  // A slug as the catalog of Codex names its models, or its own default.
+  codexModel: (value) =>
+    typeof value === "string" &&
+    (value === "" || /^[a-z0-9][a-z0-9.-]{0,63}$/.test(value))
+      ? value
+      : null,
+  pictureModel: (value) =>
+    PICTURE_MODELS.includes(value as PictureModel)
+      ? (value as PictureModel)
+      : null,
   hourlyRate: (value) => amount(value, 10_000),
   setupCost: (value) => amount(value, 10_000),
   materialPrice: (value) => amount(value, 10_000),
