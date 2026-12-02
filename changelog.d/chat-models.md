@@ -1,3 +1,0 @@
-### Features
-
-- **Chat and picture model under the chat:** two dropdowns under the message field choose who chats, Claude (Standard, Opus, Sonnet, Haiku) or ChatGPT through the Codex app in any model of its catalog, and what makes the pictures, ChatGPT's gpt-image-2 or none. Both can change at any time in a chat. Each agent keeps its own session, and the one that takes over is told the turns it missed, so the conversation goes on. Codex in the chat has only the tools of Promptline: no shell, no web search, no apps or browser. The token of Promptline's server reaches it in the environment, not on the command line. The choice of Claude's model moved from the settings to the chat.
