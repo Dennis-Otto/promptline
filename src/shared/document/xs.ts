@@ -227,11 +227,18 @@ export function documentXs(
   id: () => string,
 ): { bytes: Uint8Array; skipped: string[] } {
   const canvasId = id();
-  const machine = XS_MACHINES.find(
-    (each) =>
-      each.width === document.artboard.width &&
-      each.height === document.artboard.height,
-  );
+  // The machine whose working area the artboard is; on an artboard of another size, the
+  // X1 where a layer has the values of a laser, as xTool Studio takes the values of the
+  // objects only with a machine.
+  const machine =
+    XS_MACHINES.find(
+      (each) =>
+        each.width === document.artboard.width &&
+        each.height === document.artboard.height,
+    ) ??
+    (document.layers.some((layer) => layer.visible && layer.laser)
+      ? XS_MACHINES[0]
+      : undefined);
   const displays: Record<string, unknown>[] = [];
   // What the laser does on the layer of each object, by the id of its display.
   const lasers = new Map<string, Laser>();

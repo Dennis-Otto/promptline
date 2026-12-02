@@ -107,6 +107,39 @@ describe("the materials of the laser", () => {
     );
   });
 
+  it("go to xTool Studio on an artboard of no machine too, with the X1", () => {
+    // A material test on the artboard of 300 × 200 mm, which is no machine's.
+    const document = applyAll(
+      welcomeDocument(),
+      materialEdit(welcomeDocument(), materialOf("plywood-3") as never)
+        .operations,
+    ).document;
+    assert.notEqual(document.artboard.width, 615);
+    let counter = 0;
+    const files = unzipSync(
+      documentXs(document, "Test", 1, () => {
+        counter += 1;
+        return `id-${counter}`;
+      }).bytes,
+    );
+    const project = JSON.parse(
+      strFromU8(files["project.json"] as Uint8Array),
+    ) as { activeDeviceId: string };
+    assert.equal(project.activeDeviceId, "JS001-1");
+    const device = JSON.parse(
+      strFromU8(files["devices/device-JS001-1.json"] as Uint8Array),
+    ) as {
+      processing: Record<
+        string,
+        { modes: { LASER_PLANE: { bindings: { displayIds: string[] }[] } } }
+      >;
+    };
+    const bindings = Object.values(device.processing)[0]?.modes.LASER_PLANE
+      .bindings;
+    assert.ok(bindings && bindings.length > 0);
+    assert.ok(bindings.every((binding) => binding.displayIds.length > 0));
+  });
+
   it("are set by the agent, and on a layer by its fields", () => {
     const space: Workspace = {
       history: new History(welcomeDocument()),
