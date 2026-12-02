@@ -113,6 +113,11 @@ import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import { priceOf } from "../shared/document/price.ts";
+import {
+  DEFAULT_REGISTRATION,
+  registrationEdit,
+  stickerEdit,
+} from "../shared/document/print-cut.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
@@ -3220,6 +3225,16 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "registration":
+      selection = [];
+      void commit(
+        registrationEdit(
+          current,
+          DEFAULT_REGISTRATION,
+          text("registration.layer"),
+        ),
+      );
+      return;
     case "test-grid": {
       // A test grid of engraving, the values that a new material starts with.
       const made = testGridEdit(
@@ -4173,6 +4188,26 @@ inspector.addEventListener("click", (event) => {
       void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
+    } else if (what === "sticker") {
+      // Printed, and cut along its contour at the distance typed.
+      const typed = parseMm(contourDistance);
+      const ids = stillThere(current, selection);
+      if (typed === null || typed <= 0) {
+        inspector
+          .querySelector('input[name="offset"]')
+          ?.setAttribute("aria-invalid", "true");
+        return;
+      }
+      void commit(
+        stickerEdit(
+          current,
+          ids,
+          offsetEdit(current, ids, typed, tracing, (name) =>
+            text("inspector.contourOf", { name }),
+          ),
+          text("sticker.layer"),
+        ),
+      );
     } else if (what.startsWith("contour:")) {
       const typed = parseMm(contourDistance);
       if (typed === null || typed <= 0) {

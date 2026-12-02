@@ -33,6 +33,7 @@ export const MENU_COMMANDS = [
   "join",
   "finger-box",
   "test-grid",
+  "registration",
   "qr-code",
   "import",
   "shortcuts",
@@ -364,6 +365,7 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "finger-box", label: text("menu.fingerBox") },
     { id: "qr-code", label: text("menu.qrCode") },
     { id: "test-grid", label: text("menu.testGrid") },
+    { id: "registration", label: text("menu.registration") },
     SEPARATOR,
     { id: "import", label: text("menu.importPicture") },
   ];
