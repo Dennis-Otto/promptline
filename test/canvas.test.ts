@@ -1343,6 +1343,21 @@ describe("the chat", () => {
     );
     assert.equal(markdownHtml("- a\nb"), "<p>- a<br>b</p>");
   });
+
+  it("shows tables and headings of the agent", () => {
+    assert.equal(
+      markdownHtml(
+        "### Price\nFor 10 pieces:\n| Item | Amount | Note |\n|---|---:|:---:|\n| **Material** | 0,21 € | a \\| b |\n| Laser | 1,01 € |\n\n| only a row |\n\n| A |\n|---|",
+      ),
+      '<p class="heading"><strong>Price</strong></p>' +
+        "<p>For 10 pieces:</p>" +
+        '<div class="table"><table><thead><tr><th>Item</th><th class="right">Amount</th><th class="center">Note</th></tr></thead>' +
+        '<tbody><tr><td><strong>Material</strong></td><td class="right">0,21 €</td><td class="center">a | b</td></tr>' +
+        '<tr><td>Laser</td><td class="right">1,01 €</td></tr></tbody></table></div>' +
+        "<p>| only a row |</p>" +
+        '<div class="table"><table><thead><tr><th>A</th></tr></thead><tbody></tbody></table></div>',
+    );
+  });
 });
 
 describe("the material preview", () => {

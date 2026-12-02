@@ -158,7 +158,14 @@ function fakeElectron(
     net: {
       fetch: (url: string) => {
         fetched.push(url);
-        return Promise.resolve(new Response("file"));
+        // A picture where the address ends as one, as a link of the chat gives it.
+        return Promise.resolve(
+          url.endsWith(".png")
+            ? new Response(new Uint8Array([137, 80]), {
+                headers: { "content-type": "image/png" },
+              })
+            : new Response("file"),
+        );
       },
     },
     protocol: {
@@ -940,6 +947,32 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("loads the addresses of a message for the agent: a picture as a file, a page as its text", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs, saved } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => {} } };
+    await chat?.(
+      ...([
+        event,
+        "Like https://x.test/star.png on https://x.test/plan.",
+        [{ name: "sketch.png", data: new Uint8Array([1]) }],
+      ] as never[]),
+    );
+    assert.ok(fake.fetched.includes("https://x.test/star.png"));
+    assert.deepEqual(saved, [["sketch.png", "star.png"]]);
+    assert.equal(
+      runs[0]?.prompt,
+      "Like https://x.test/star.png on https://x.test/plan.\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png" +
+        "\n\nPromptline loaded the addresses of the user's message for you, as you have no web of your own:\n" +
+        "- https://x.test/star.png: the file /agent/attachments/1/star.png, which goes with this message\n" +
+        "- https://x.test/plan, its text:\n<<<\nfile\n>>>" +
+        languageNote("en"),
+    );
+  });
+
   it("saves the files that go with a message, gives their paths with it, and lets the agent read them", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, saved } = host(recording);
@@ -1508,7 +1541,7 @@ describe("the project of the app", () => {
     await call("open-recent", gone);
     for (
       let wait = 0;
-      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait < 1000 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
       wait += 1
     ) {
       await new Promise((done) => setTimeout(done, 10));
@@ -1577,7 +1610,7 @@ describe("the project of the app", () => {
     // Opening tries the file first, which takes a moment under load.
     for (
       let wait = 0;
-      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait < 1000 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
       wait += 1
     ) {
       await new Promise((done) => setTimeout(done, 10));
@@ -1631,10 +1664,13 @@ describe("the project of the app", () => {
       fake.handlers.get("tabs")?.(...([{}] as never[])) as {
         tabs: { name: string; dirty: boolean }[];
       };
-    // The sample is read from its file, which takes a moment.
-    for (let wait = 0; wait < 100 && list().tabs.length < 2; wait += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    // The sample is read from its file, which takes a moment, longer on a busy runner.
+    const until = async (done: () => boolean) => {
+      for (let wait = 0; wait < 1000 && !done(); wait += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    await until(() => list().tabs.length >= 2);
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
       ["Sample Project", "Untitled"],
@@ -1644,7 +1680,7 @@ describe("the project of the app", () => {
       "did-finish-load",
     ) as () => void;
     loaded();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => list().tabs.length >= 3);
     assert.deepEqual(
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
       ["Sample Project false", "Untitled true", "Untitled true"],

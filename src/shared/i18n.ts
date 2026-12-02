@@ -230,6 +230,9 @@ const EN = {
   "dimension.hint":
     "Its width above and its height to the left as dimension lines, helpers that no export takes",
   "dimension.layer": "Dimensions",
+  "dimension.remove": "Remove Dimensions",
+  "dimension.removeHint":
+    "Takes the dimension lines of the selection away again",
   "inspector.cutOrder": "Order the Cuts",
   "inspector.cutOrderHint":
     "Cuts the holes of a part before the part, and goes from each to the nearest next",
@@ -373,6 +376,10 @@ const EN = {
   "grid.passes": "Passes",
   "grid.cell": "Size of a square",
   "grid.gap": "Space between",
+  "grid.label": "Title (optional)",
+  "grid.labelHint": "e.g. Birch plywood 3 mm",
+  "grid.axisPower": "Power (%)",
+  "grid.axisSpeed": "Speed (mm/s)",
   "grid.make": "Add the test",
   "grid.summary": "{count} squares, about {width} × {height} mm",
   "grid.refusedPower": "The power is 1 to 100 %.",
@@ -555,8 +562,9 @@ const EN = {
   "hint.traceColors": "Turn each colour of the picture into its own drawing",
   "hint.crop": "Cut the picture to a part: drag over it to frame it",
   "hint.nest":
-    "Pack the selected parts tightly on the artboard to save material",
-  "hint.nestTurn": "Allow the parts to be turned while nesting",
+    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
+  "hint.nestTurn":
+    "Let the parts turn in steps of 15°; without it they turn only half round, which keeps the grain of wood",
   "hint.outlineStroke":
     "Turn the line into a shape of its width, so that the laser cuts its outline",
   "hint.boxLid": "Add a lid as a seventh panel",
@@ -1202,6 +1210,8 @@ const DE: Record<MessageKey, string> = {
   "dimension.hint":
     "Breite oben und Höhe links als Maßlinien, Hilfslinien, die kein Export mitnimmt",
   "dimension.layer": "Bemaßung",
+  "dimension.remove": "Bemaßung entfernen",
+  "dimension.removeHint": "Entfernt die Maßlinien der Auswahl wieder",
   "inspector.cutOrder": "Schnittreihenfolge optimieren",
   "inspector.cutOrderHint":
     "Schneidet die Löcher eines Teils vor dem Teil und fährt von jedem zum nächstgelegenen",
@@ -1347,6 +1357,10 @@ const DE: Record<MessageKey, string> = {
   "grid.passes": "Durchgänge",
   "grid.cell": "Größe eines Felds",
   "grid.gap": "Abstand dazwischen",
+  "grid.label": "Titel (optional)",
+  "grid.labelHint": "z. B. Birke Sperrholz 3 mm",
+  "grid.axisPower": "Leistung (%)",
+  "grid.axisSpeed": "Geschwindigkeit (mm/s)",
   "grid.make": "Test hinzufügen",
   "grid.summary": "{count} Felder, etwa {width} × {height} mm",
   "grid.refusedPower": "Die Leistung ist 1 bis 100 %.",
@@ -1535,8 +1549,9 @@ const DE: Record<MessageKey, string> = {
   "hint.crop":
     "Das Bild auf einen Ausschnitt zuschneiden: zum Rahmen darüberziehen",
   "hint.nest":
-    "Die gewählten Teile eng auf der Zeichenfläche anordnen, um Material zu sparen",
-  "hint.nestTurn": "Beim Anordnen dürfen die Teile gedreht werden",
+    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
+  "hint.nestTurn":
+    "Die Teile dürfen sich in 15°-Schritten drehen; ohne nur um 180°, was die Maserung des Holzes erhält",
   "hint.outlineStroke":
     "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",

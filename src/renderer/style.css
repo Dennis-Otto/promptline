@@ -520,9 +520,12 @@ body.sidebar-hidden #sidebar {
   font-size: 12px;
 }
 
+/* The field grows with its lines by itself, up to its most: no script resizes it, so
+   nothing above it moves while a letter is typed. */
 .composer textarea {
   flex: 1;
   min-width: 0;
+  field-sizing: content;
   max-height: 160px;
   padding: 4px 0;
   border: 0;
@@ -749,6 +752,18 @@ body.sidebar-hidden #sidebar {
   display: none;
 }
 
+/* In the chat only the messages scroll; the field and the models stay at the bottom. */
+#panel-chat {
+  overflow: hidden;
+}
+
+#panel-chat .messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .message {
   max-width: 90%;
   padding: 7px 11px;
@@ -775,8 +790,41 @@ body.sidebar-hidden #sidebar {
   margin: 0;
 }
 
-.message.agent :is(p, ul, ol) + :is(p, ul, ol) {
+.message.agent :is(p, ul, ol, .table) + :is(p, ul, ol, .table) {
   margin-top: 8px;
+}
+
+/* A table of an agent: its columns side by side, scrolled across where it is wider. */
+.message.agent .table {
+  overflow-x: auto;
+}
+
+.message.agent table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.message.agent :is(th, td) {
+  padding: 4px 10px 4px 0;
+  border-bottom: 0.5px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.message.agent th {
+  font-weight: 600;
+}
+
+.message.agent :is(th, td).right {
+  text-align: right;
+}
+
+.message.agent :is(th, td).center {
+  text-align: center;
+}
+
+.message.agent tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .message.agent :is(ul, ol) {
@@ -3725,6 +3773,10 @@ body.thinking .quick-actions {
 #grid-sheet .setting input.short {
   width: 64px;
   text-align: right;
+}
+
+#grid-sheet .setting input.title {
+  width: 190px;
 }
 
 #grid-sheet .grid-summary {

@@ -444,11 +444,20 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box } = operation.group;
+      const { id, name, box, measures } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
+      if (
+        measures !== undefined &&
+        !(
+          Array.isArray(measures) &&
+          measures.every((each) => typeof each === "string")
+        )
+      ) {
+        throw new DocumentError(`The group ${id} measures no list of objects.`);
+      }
       if (document.groups?.[id] || document.objects[id]) {
         throw new DocumentError(
           `The document has a group or object ${id} already.`,
@@ -459,7 +468,12 @@ export function apply(document: Document, operation: Operation): Applied {
           ...document,
           groups: {
             ...document.groups,
-            [id]: box === undefined ? { id, name } : { id, name, box },
+            [id]: {
+              id,
+              name,
+              ...(box === undefined ? {} : { box }),
+              ...(measures === undefined ? {} : { measures }),
+            },
           },
         },
         inverse: { type: "remove-group", id },

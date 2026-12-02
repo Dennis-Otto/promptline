@@ -163,6 +163,8 @@ export interface Group {
   readonly name: string;
   /** The numbers of a box with finger joints whose panels the group holds. */
   readonly box?: BoxSize;
+  /** The objects whose size the dimension lines of the group show. */
+  readonly measures?: readonly Id[];
 }
 
 export interface Rect extends Common {

@@ -78,7 +78,11 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
-import { dimensionEdit } from "../shared/document/dimension.ts";
+import {
+  dimensionEdit,
+  dimensionsOf,
+  undimensionEdit,
+} from "../shared/document/dimension.ts";
 import {
   engravingRaster,
   type Raster,
@@ -110,7 +114,7 @@ import {
   newId,
   topOpenLayer,
 } from "../shared/document/model.ts";
-import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
+import { NEST_GAP } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
@@ -128,6 +132,7 @@ import {
   seriesEdit,
   seriesRows,
 } from "../shared/document/series.ts";
+import { shapeNestEdit } from "../shared/document/shape-nest.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
@@ -528,6 +533,8 @@ function showPickHint(hint: string | null) {
   (bar.lastElementChild as HTMLElement).textContent = text("pick.cancel");
 }
 let view: View | undefined;
+/** The view as it was fitted by itself, which follows the window until the user moves it. */
+let autoView: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
 canvas.addEventListener("webglcontextlost", () => {
@@ -842,7 +849,10 @@ function draw(shown: Document) {
     Math.round(canvas.clientHeight * ratio),
   );
   canvas.dataset.renderer = drawing.renderer;
-  view ??= fit(shown.artboard, canvas.width, canvas.height, insets());
+  if (!view) {
+    view = fit(shown.artboard, canvas.width, canvas.height, insets());
+    autoView = view;
+  }
   // The grid follows the zoom in pixels of the screen, not of the canvas.
   const spacing = gridSpacing(gridSetting, view.scale / ratio);
   const drawn = drawDocument(
@@ -2441,7 +2451,21 @@ spacingSelect.addEventListener("change", () => {
     spacingSelect.value === "auto" ? "auto" : Number(spacingSelect.value);
   repaint();
 });
-new ResizeObserver(() => repaint()).observe(canvas);
+// While the artboard is fitted as it came, it fits again as the window, the sidebar or
+// the start page change what is free of the canvas, so that nothing lies behind them.
+const refit = new ResizeObserver(() => {
+  if (view && view === autoView) {
+    view = undefined;
+  }
+  repaint();
+});
+refit.observe(canvas);
+for (const selector of ["#sidebar", "#tools"]) {
+  const element = document.querySelector(selector);
+  if (element) {
+    refit.observe(element);
+  }
+}
 
 // The chat: a message goes to the agent, and each of its events shows as it comes.
 const messages = document.querySelector("#messages") as HTMLOListElement;
@@ -2449,12 +2473,6 @@ const composer = document.querySelector(".composer") as HTMLFormElement;
 const input = composer.querySelector(
   'textarea[name="prompt"]',
 ) as HTMLTextAreaElement;
-/** The field of the message grows with its lines, up to the most that its style allows. */
-function fitInput() {
-  input.style.height = "auto";
-  input.style.height = `${input.scrollHeight}px`;
-}
-input.addEventListener("input", fitInput);
 // Enter sends, Shift+Enter starts a new line; Enter that finishes a composed character
 // of an input method only finishes it.
 input.addEventListener("keydown", (event) => {
@@ -2604,6 +2622,18 @@ function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
+// The newest message stays in view where the list was at its end, as the field grows
+// by a line or the window gets smaller; read further up, it stays where it is.
+let pinned = true;
+messages.addEventListener("scroll", () => {
+  pinned =
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
+});
+new ResizeObserver(() => {
+  if (pinned) {
+    messages.scrollTop = messages.scrollHeight;
+  }
+}).observe(messages);
 // The slideshow of new pictures: the arrows and the thumbnails show another, and a
 // button keeps the one shown in the chat, or puts it onto the drawing too.
 messages.addEventListener("click", (event) => {
@@ -2774,7 +2804,6 @@ composer.addEventListener("submit", (event) => {
   pending = [];
   showPending();
   input.value = "";
-  fitInput();
   void send(prompt, items);
 });
 /** Sends a message with its files and the objects that are still there, by their names now. */
@@ -3024,7 +3053,6 @@ startPage.addEventListener("click", (event) => {
     // A sticker needs its photo first: the message waits in the field for it.
     if (idea === "sticker") {
       input.value = prompt;
-      fitInput();
       fileInput.click();
       return;
     }
@@ -4316,6 +4344,12 @@ inspector.addEventListener("click", (event) => {
       }
       void commit(edit);
     } else if (what === "dimension") {
+      // A second click takes the dimension lines of the selection away again.
+      const shown = dimensionsOf(current, stillThere(current, selection));
+      if (shown.length > 0) {
+        void commit(undimensionEdit(current, shown));
+        return;
+      }
       const made = dimensionEdit(
         current,
         stillThere(current, selection),
@@ -4332,11 +4366,11 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "series") {
       openSeriesSheet(placeholders(current, stillThere(current, selection)));
     } else if (what === "nest") {
-      // Parts turned a quarter where that leaves less over, as the box beside it says.
+      // By their shapes, interlocked; turned in steps of 15° where the box beside it says.
       const turn =
         inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
           ?.checked === true;
-      const made = nestEdit(
+      const made = shapeNestEdit(
         current,
         stillThere(current, selection),
         (object) => boundsOf(object, measure),

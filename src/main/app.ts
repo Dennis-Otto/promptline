@@ -72,6 +72,7 @@ import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { languageNote, messageLanguage } from "./language.ts";
+import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { TOOLS } from "./mcp/tools.ts";
 import {
@@ -856,16 +857,31 @@ export function startApp(
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
         }
-        const paths = files.length > 0 ? agents.attachments(files) : [];
+        const stopping = new AbortController();
+        turn = stopping;
+        // The addresses that the user wrote, loaded for the agent, which has no web.
+        const links = await loadLinks(
+          linksOf(prompt),
+          (url, init) => net.fetch(url, init),
+          stopping.signal,
+        );
+        const linked = links.flatMap((link) => ("file" in link ? [link] : []));
+        const all = [...files, ...linked.map((link) => link.file)];
+        const paths = all.length > 0 ? agents.attachments(all) : [];
         for (const saved of paths) {
           attached.add(saved);
         }
+        const own = paths.slice(0, files.length);
+        const linkPaths = new Map(
+          linked.map((link, at) => [
+            link.url,
+            paths[files.length + at] as string,
+          ]),
+        );
         const resumed = sessionOf(chatLog, agent);
         const before = history.steps.length;
         const drawn = history.document;
         let done = false;
-        const stopping = new AbortController();
-        turn = stopping;
         // The pictures of the message go with its first turn only.
         let images = paths.filter((file) =>
           /\.(png|jpe?g|gif|webp)$/i.test(file),
@@ -902,7 +918,11 @@ export function startApp(
         const language = languageNote(messageLanguage(prompt, locale));
         let message =
           missed +
-          withAttachments(withReferences(prompt.trim(), references), paths) +
+          withLinks(
+            withAttachments(withReferences(prompt.trim(), references), own),
+            links,
+            linkPaths,
+          ) +
           language;
         // The turn, and once more where Promptline's check finds new problems in it,
         // which the agent fixes or explains, as the settings allow.

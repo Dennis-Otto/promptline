@@ -47,9 +47,9 @@ describe("the test grid of a material", () => {
       ],
     );
     const objects = Object.values(grid.objects);
-    // 6 squares, filled for an engraving, and 1 + 3 + 2 labels, all in the group.
+    // 6 squares, filled for an engraving, and 2 words at the axes and 3 + 2 numbers.
     assert.equal(objects.filter((each) => each.kind === "rect").length, 6);
-    assert.equal(objects.filter((each) => each.kind === "path").length, 6);
+    assert.equal(objects.filter((each) => each.kind === "path").length, 7);
     assert.ok(objects.every((each) => each.group === made.group));
     assert.equal(grid.groups?.[made.group]?.name, "Test grid");
     const square = objects.find((each) => each.kind === "rect");
@@ -57,6 +57,64 @@ describe("the test grid of a material", () => {
     assert.equal(
       stepLabel(made.label, "de"),
       "Materialtest mit 6 Feldern hinzufügen",
+    );
+  });
+
+  it("writes its words at the axes, the powers turned upright, under a title", () => {
+    const document = startDocument();
+    const made = testGridEdit(
+      document,
+      {
+        process: "cut",
+        powers: [10, 20],
+        speeds: [100],
+        x: 10,
+        y: 10,
+        title: " Birch ",
+        powerLabel: "Leistung (%)",
+        speedLabel: "Tempo",
+      },
+      words,
+    );
+    const grid = applyAll(document, made.operations).document;
+    const at = (name: string) =>
+      Object.values(grid.objects).find((each) => each.name === name)?.transform;
+    assert.equal(grid.groups?.[made.group]?.name, "Birch");
+    // The title at the top left, the word of the speeds centred over the columns.
+    assert.deepEqual(at("Birch"), [1, 0, 0, 1, 10, 10]);
+    assert.deepEqual(at("Tempo"), [1, 0, 0, 1, 23, 19]);
+    // Each speed centred over its column, each power right of the turned word.
+    assert.deepEqual(at("100"), [1, 0, 0, 1, 27, 25.5]);
+    assert.deepEqual(at("Leistung (%)"), [0, -1, 1, 0, 10, 68]);
+    assert.deepEqual(at("10"), [1, 0, 0, 1, 17, 35]);
+    assert.deepEqual(at("20"), [1, 0, 0, 1, 17, 49]);
+    assert.deepEqual(at("10 % · 100 mm/s"), [1, 0, 0, 1, 28, 32]);
+    // Without a font, no words, and the squares from the corner.
+    const bare = applyAll(
+      document,
+      testGridEdit(
+        document,
+        { process: "cut", powers: [10], speeds: [100], title: "Birch" },
+        () => null,
+      ).operations,
+    ).document;
+    assert.deepEqual(
+      Object.values(bare.objects).map((each) => [each.kind, each.transform]),
+      [["rect", [1, 0, 0, 1, 10, 10]]],
+    );
+    // A font without points measures nothing, so nothing is written.
+    const empty = applyAll(
+      document,
+      testGridEdit(
+        document,
+        { process: "cut", powers: [10], speeds: [100] },
+        () => "",
+      ).operations,
+    ).document;
+    assert.equal(
+      Object.values(empty.objects).filter((each) => each.kind === "path")
+        .length,
+      0,
     );
   });
 

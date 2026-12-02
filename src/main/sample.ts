@@ -11,6 +11,7 @@
  */
 import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
+import { applyAll } from "../shared/document/operations.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { mainLayout } from "./font.ts";
 import { TOOLS, type Workspace } from "./mcp/tools.ts";
@@ -338,7 +339,12 @@ export function grain(
 
 /** The sample project, made step by step as an agent would make it. */
 export async function sampleDocument(): Promise<Document> {
-  const history = new History(startDocument("de"));
+  // On its artboard of 300 × 200 mm, which its drawing fills, not the X1's of a new one.
+  const history = new History(
+    applyAll(startDocument("de"), [
+      { type: "set-artboard", artboard: { width: 300, height: 200 } },
+    ]).document,
+  );
   history.layout = mainLayout;
   const workspace: Workspace = {
     history,
