@@ -122,6 +122,7 @@ export function dimensionEdit(
     group: {
       id: group,
       name: `${layerName} ${figure(width)} × ${figure(height)}`,
+      measures: [...ids],
     },
   });
   const place = (
@@ -217,5 +218,90 @@ export function dimensionEdit(
     label: `Add the dimensions ${figure(width)} × ${figure(height)}`,
     operations,
     group,
+  };
+}
+
+/**
+ * The groups of dimension lines that show the size of these objects: those that say
+ * they measure them, and of older ones, which don't, those whose width begins at the
+ * corner of the objects where they lie now.
+ */
+export function dimensionsOf(document: Document, ids: readonly Id[]): Id[] {
+  const box = boxAround(document, ids);
+  if (!box) {
+    return [];
+  }
+  const onLayer = new Set(
+    document.layers
+      .filter((layer) =>
+        (DIMENSION_LAYERS as readonly string[]).includes(layer.name),
+      )
+      .flatMap((layer) => layer.objects),
+  );
+  const members = new Map<Id, DrawObject[]>();
+  for (const object of Object.values(document.objects)) {
+    if (object.group) {
+      members.set(object.group, [...(members.get(object.group) ?? []), object]);
+    }
+  }
+  const wanted = new Set(ids);
+  const start = `M${n(box.x)} ${n(box.y - 1)} L${n(box.x)} `;
+  const end = `M${n(box.x + box.width)} ${n(box.y - 1)} L`;
+  return Object.values(document.groups ?? {}).flatMap((group) => {
+    const inside = members.get(group.id) ?? [];
+    if (
+      inside.length === 0 ||
+      !inside.every((object) => onLayer.has(object.id))
+    ) {
+      return [];
+    }
+    const measured = group.measures
+      ? group.measures.length === wanted.size &&
+        group.measures.every((id) => wanted.has(id))
+      : inside.some(
+          (object) =>
+            object.kind === "path" &&
+            object.d.startsWith(start) &&
+            object.d.includes(end),
+        );
+    return measured ? [group.id] : [];
+  });
+}
+
+/**
+ * The step that takes dimension lines away: the groups and what they hold, and the
+ * layer of the dimensions where nothing is left on it.
+ */
+export function undimensionEdit(
+  document: Document,
+  groups: readonly Id[],
+): { label: string; operations: Operation[] } {
+  const gone = new Set(groups);
+  const objects = Object.values(document.objects).filter((object) =>
+    Boolean(object.group && gone.has(object.group)),
+  );
+  const removed = new Set(objects.map((object) => object.id));
+  const emptied = document.layers.filter(
+    (layer) =>
+      (DIMENSION_LAYERS as readonly string[]).includes(layer.name) &&
+      layer.objects.length > 0 &&
+      layer.objects.every((id) => removed.has(id)),
+  );
+  return {
+    label: "Remove the dimensions",
+    operations: [
+      ...objects.map((object) => ({
+        type: "remove-object" as const,
+        id: object.id,
+      })),
+      ...groups.map((id) => ({ type: "remove-group" as const, id })),
+      // A document keeps one layer at least.
+      ...(emptied.length < document.layers.length
+        ? emptied.map((layer) => ({
+            type: "remove-layer" as const,
+            id: layer.id,
+          }))
+        : []),
+    ],
   };
 }

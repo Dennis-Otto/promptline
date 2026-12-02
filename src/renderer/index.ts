@@ -78,7 +78,11 @@ import {
   type Solver,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
-import { dimensionEdit } from "../shared/document/dimension.ts";
+import {
+  dimensionEdit,
+  dimensionsOf,
+  undimensionEdit,
+} from "../shared/document/dimension.ts";
 import {
   engravingRaster,
   type Raster,
@@ -4316,6 +4320,12 @@ inspector.addEventListener("click", (event) => {
       }
       void commit(edit);
     } else if (what === "dimension") {
+      // A second click takes the dimension lines of the selection away again.
+      const shown = dimensionsOf(current, stillThere(current, selection));
+      if (shown.length > 0) {
+        void commit(undimensionEdit(current, shown));
+        return;
+      }
       const made = dimensionEdit(
         current,
         stillThere(current, selection),

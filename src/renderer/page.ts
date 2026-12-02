@@ -298,11 +298,60 @@ function inlineHtml(escaped: string): string {
 
 const BULLET = /^\s*[-*]\s+/;
 const NUMBERED = /^\s*\d+[.)]\s+/;
+const HEADING = /^\s*#{1,6}\s+/;
+/** A row of a table: between pipes. */
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+/** The rule under the head of a table, whose colons say how each column aligns. */
+const TABLE_RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/;
+
+/** The cells of a row of a table; a pipe after a backslash stays in its cell. */
+function cellsOf(row: string): string[] {
+  return row
+    .trim()
+    .slice(1, -1)
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+/** A table of Markdown as HTML: its head, and how each column aligns by its rule. */
+function tableHtml(
+  head: string,
+  rule: string,
+  rows: readonly string[],
+): string {
+  const aligns = cellsOf(rule).map((cell) =>
+    cell.endsWith(":") ? (cell.startsWith(":") ? "center" : "right") : "",
+  );
+  const row = (line: string, tag: "th" | "td") =>
+    `<tr>${cellsOf(line)
+      .map(
+        (cell, at) =>
+          `<${tag}${aligns[at] ? ` class="${aligns[at]}"` : ""}>${inlineHtml(cell)}</${tag}>`,
+      )
+      .join("")}</tr>`;
+  return `<div class="table"><table><thead>${row(head, "th")}</thead><tbody>${rows.map((line) => row(line, "td")).join("")}</tbody></table></div>`;
+}
+
+/** Lines that are neither a table nor a heading: a list, or a paragraph. */
+function linesHtml(lines: readonly string[]): string {
+  for (const [pattern, tag] of [
+    [BULLET, "ul"],
+    [NUMBERED, "ol"],
+  ] as const) {
+    if (lines.every((line) => pattern.test(line))) {
+      const items = lines.map(
+        (line) => `<li>${inlineHtml(line.replace(pattern, ""))}</li>`,
+      );
+      return `<${tag}>${items.join("")}</${tag}>`;
+    }
+  }
+  return `<p>${lines.map(inlineHtml).join("<br>")}</p>`;
+}
 
 /**
  * The text of an agent as HTML, with the little Markdown that the agents write:
- * paragraphs, lists, bold and code. It escapes the text first, so that no markup of
- * the agent reaches the page.
+ * paragraphs, lists, headings, tables, bold and code. It escapes the text first, so
+ * that no markup of the agent reaches the page.
  */
 export function markdownHtml(text: string): string {
   return text
@@ -310,18 +359,35 @@ export function markdownHtml(text: string): string {
     .split(/\n\s*\n/)
     .map((block) => {
       const lines = block.split("\n").map((line) => escapeHtml(line));
-      for (const [pattern, tag] of [
-        [BULLET, "ul"],
-        [NUMBERED, "ol"],
-      ] as const) {
-        if (lines.every((line) => pattern.test(line))) {
-          const items = lines.map(
-            (line) => `<li>${inlineHtml(line.replace(pattern, ""))}</li>`,
-          );
-          return `<${tag}>${items.join("")}</${tag}>`;
+      // A block in parts: its tables and headings, and the lines between them.
+      let html = "";
+      let plain: string[] = [];
+      const flush = () => {
+        html += plain.length > 0 ? linesHtml(plain) : "";
+        plain = [];
+      };
+      for (let at = 0; at < lines.length; at += 1) {
+        const line = lines[at] as string;
+        const rule = lines[at + 1] ?? "";
+        if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
+          flush();
+          const rows: string[] = [];
+          at += 2;
+          while (at < lines.length && TABLE_ROW.test(lines[at] as string)) {
+            rows.push(lines[at] as string);
+            at += 1;
+          }
+          at -= 1;
+          html += tableHtml(line, rule, rows);
+        } else if (HEADING.test(line)) {
+          flush();
+          html += `<p class="heading"><strong>${inlineHtml(line.replace(HEADING, ""))}</strong></p>`;
+        } else {
+          plain.push(line);
         }
       }
-      return `<p>${lines.map(inlineHtml).join("<br>")}</p>`;
+      flush();
+      return html;
     })
     .join("");
 }

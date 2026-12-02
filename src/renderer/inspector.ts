@@ -39,7 +39,7 @@ import {
   selectedBox,
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
-import { boxAround } from "../shared/document/dimension.ts";
+import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import { RASTER_MODES } from "../shared/document/dither.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
@@ -292,6 +292,8 @@ export interface Inspection {
   readonly cutOrder?: boolean;
   /** Whether the selection has a size, which dimension lines can show. */
   readonly dimension?: boolean;
+  /** Whether dimension lines show its size already, which the button takes away. */
+  readonly dimensioned?: boolean;
   /** The price of the job, with nothing selected, as the window reckons it from the settings. */
   readonly price?: Price;
   /** What the one object follows, as the inspector says it, or null for none yet. */
@@ -622,7 +624,11 @@ export function inspect(
       : inspection;
   const sized =
     ids.length > 0 && boxAround(document, ids)
-      ? { ...ordered, dimension: true }
+      ? {
+          ...ordered,
+          dimension: true,
+          dimensioned: dimensionsOf(document, ids).length > 0,
+        }
       : ordered;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
@@ -1190,7 +1196,7 @@ export function inspectorHtml(
       : "") +
     // Dimension lines of the selection, as helpers that no export takes.
     (inspection.dimension
-      ? `<div class="actions dimension"><button type="button" data-act="dimension" title="${escapeHtml(text("dimension.hint"))}">${escapeHtml(text("dimension.add"))}</button></div>`
+      ? `<div class="actions dimension"><button type="button" data-act="dimension" aria-pressed="${Boolean(inspection.dimensioned)}" title="${escapeHtml(text(inspection.dimensioned ? "dimension.removeHint" : "dimension.hint"))}">${escapeHtml(text(inspection.dimensioned ? "dimension.remove" : "dimension.add"))}</button></div>`
       : "");
   const align = inspection.align
     ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align

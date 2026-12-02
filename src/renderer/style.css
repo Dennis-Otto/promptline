@@ -775,8 +775,41 @@ body.sidebar-hidden #sidebar {
   margin: 0;
 }
 
-.message.agent :is(p, ul, ol) + :is(p, ul, ol) {
+.message.agent :is(p, ul, ol, .table) + :is(p, ul, ol, .table) {
   margin-top: 8px;
+}
+
+/* A table of an agent: its columns side by side, scrolled across where it is wider. */
+.message.agent .table {
+  overflow-x: auto;
+}
+
+.message.agent table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.message.agent :is(th, td) {
+  padding: 4px 10px 4px 0;
+  border-bottom: 0.5px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.message.agent th {
+  font-weight: 600;
+}
+
+.message.agent :is(th, td).right {
+  text-align: right;
+}
+
+.message.agent :is(th, td).center {
+  text-align: center;
+}
+
+.message.agent tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .message.agent :is(ul, ol) {

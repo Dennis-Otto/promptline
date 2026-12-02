@@ -6,7 +6,12 @@ import { distanceText } from "../src/renderer/size-tag.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { evenSnap, spacings } from "../src/renderer/tools/guides.ts";
 import { boxOf } from "../src/shared/document/check.ts";
-import { boxAround, dimensionEdit } from "../src/shared/document/dimension.ts";
+import {
+  boxAround,
+  dimensionEdit,
+  dimensionsOf,
+  undimensionEdit,
+} from "../src/shared/document/dimension.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -130,9 +135,92 @@ describe("dimension lines", () => {
     const welcome = welcomeDocument();
     assert.match(
       inspectorHtml(inspect(welcome, ["frame"], bounds, "de"), "de"),
-      /data-act="dimension" title="Breite oben[^"]*">Bemaßen<\/button>/,
+      /data-act="dimension" aria-pressed="false" title="Breite oben[^"]*">Bemaßen<\/button>/,
     );
     assert.equal(inspect(welcome, [], bounds).dimension, undefined);
+    // Where they show its size already, the button takes them away.
+    const made = dimensionEdit(welcome, ["frame"], outline, figure);
+    const done = applyAll(welcome, made.operations).document;
+    assert.match(
+      inspectorHtml(inspect(done, ["frame"], bounds, "de"), "de"),
+      /data-act="dimension" aria-pressed="true" title="Entfernt die Maßlinien der Auswahl wieder">Bemaßung entfernen<\/button>/,
+    );
+  });
+
+  it("are taken away again by a second click, older ones too", () => {
+    const welcome = welcomeDocument();
+    assert.deepEqual(dimensionsOf(welcome, []), []);
+    const made = dimensionEdit(welcome, ["frame"], outline, figure);
+    const done = applyAll(welcome, made.operations).document;
+    assert.deepEqual(done.groups?.[made.group]?.measures, ["frame"]);
+    assert.deepEqual(dimensionsOf(done, ["frame"]), [made.group]);
+    assert.deepEqual(dimensionsOf(done, ["frame", "star"]), []);
+    assert.deepEqual(dimensionsOf(done, ["star"]), []);
+    // Dimensions of before say nothing of what they measure: where they begin tells.
+    const { measures: _measures, ...older } = done.groups?.[made.group] ?? {
+      id: "",
+      name: "",
+    };
+    const before = { ...done, groups: { ...done.groups, [made.group]: older } };
+    assert.deepEqual(dimensionsOf(before, ["frame"]), [made.group]);
+    assert.deepEqual(dimensionsOf(before, ["star"]), []);
+    // A second set of the same, as a click twice made before: both go at once.
+    const again = dimensionEdit(before, ["frame"], outline, figure);
+    const twice = applyAll(before, again.operations).document;
+    const both = dimensionsOf(twice, ["frame"]);
+    assert.deepEqual(both, [made.group, again.group]);
+    const removed = undimensionEdit(twice, both);
+    assert.equal(removed.label, "Remove the dimensions");
+    const clean = applyAll(twice, removed.operations).document;
+    assert.deepEqual(
+      clean.layers.map((layer) => layer.name),
+      welcome.layers.map((layer) => layer.name),
+    );
+    assert.deepEqual(Object.keys(clean.objects), Object.keys(welcome.objects));
+    assert.deepEqual(clean.groups ?? {}, welcome.groups ?? {});
+    // The dimensions of another keep their layer.
+    const star = dimensionEdit(done, ["star"], outline, figure);
+    const two = applyAll(done, star.operations).document;
+    const kept = applyAll(
+      two,
+      undimensionEdit(two, [made.group]).operations,
+    ).document;
+    assert.equal(kept.layers.at(-1)?.name, "Dimensions");
+    assert.deepEqual(dimensionsOf(kept, ["star"]), [star.group]);
+    // A document keeps its last layer.
+    const alone = {
+      ...done,
+      layers: done.layers.filter((layer) => layer.name === "Dimensions"),
+    };
+    assert.ok(
+      undimensionEdit(alone, [made.group]).operations.every(
+        (operation) => operation.type !== "remove-layer",
+      ),
+    );
+    // A group without objects, or with some off the layer, measures nothing.
+    const grouped = applyAll(done, [
+      { type: "add-group", group: { id: "loose", name: "Loose" } },
+      {
+        type: "add-group",
+        group: { id: "mixed", name: "Mixed", measures: ["frame"] },
+      },
+      {
+        type: "update-object",
+        id: "star",
+        patch: { group: "mixed" },
+      },
+    ]).document;
+    assert.deepEqual(dimensionsOf(grouped, ["frame"]), [made.group]);
+    assert.throws(
+      () =>
+        applyAll(welcome, [
+          {
+            type: "add-group",
+            group: { id: "bad", name: "Bad", measures: "frame" as never },
+          },
+        ]),
+      /The group bad measures no list of objects/,
+    );
   });
 
   it("come from the chat", async () => {
