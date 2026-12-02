@@ -520,9 +520,12 @@ body.sidebar-hidden #sidebar {
   font-size: 12px;
 }
 
+/* The field grows with its lines by itself, up to its most: no script resizes it, so
+   nothing above it moves while a letter is typed. */
 .composer textarea {
   flex: 1;
   min-width: 0;
+  field-sizing: content;
   max-height: 160px;
   padding: 4px 0;
   border: 0;
@@ -747,6 +750,18 @@ body.sidebar-hidden #sidebar {
 
 #panel-chat:has(.messages:not(:empty)) .empty {
   display: none;
+}
+
+/* In the chat only the messages scroll; the field and the models stay at the bottom. */
+#panel-chat {
+  overflow: hidden;
+}
+
+#panel-chat .messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .message {

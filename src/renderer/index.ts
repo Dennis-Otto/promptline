@@ -2453,12 +2453,6 @@ const composer = document.querySelector(".composer") as HTMLFormElement;
 const input = composer.querySelector(
   'textarea[name="prompt"]',
 ) as HTMLTextAreaElement;
-/** The field of the message grows with its lines, up to the most that its style allows. */
-function fitInput() {
-  input.style.height = "auto";
-  input.style.height = `${input.scrollHeight}px`;
-}
-input.addEventListener("input", fitInput);
 // Enter sends, Shift+Enter starts a new line; Enter that finishes a composed character
 // of an input method only finishes it.
 input.addEventListener("keydown", (event) => {
@@ -2608,6 +2602,18 @@ function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
 }
+// The newest message stays in view where the list was at its end, as the field grows
+// by a line or the window gets smaller; read further up, it stays where it is.
+let pinned = true;
+messages.addEventListener("scroll", () => {
+  pinned =
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
+});
+new ResizeObserver(() => {
+  if (pinned) {
+    messages.scrollTop = messages.scrollHeight;
+  }
+}).observe(messages);
 // The slideshow of new pictures: the arrows and the thumbnails show another, and a
 // button keeps the one shown in the chat, or puts it onto the drawing too.
 messages.addEventListener("click", (event) => {
@@ -2778,7 +2784,6 @@ composer.addEventListener("submit", (event) => {
   pending = [];
   showPending();
   input.value = "";
-  fitInput();
   void send(prompt, items);
 });
 /** Sends a message with its files and the objects that are still there, by their names now. */
@@ -3028,7 +3033,6 @@ startPage.addEventListener("click", (event) => {
     // A sticker needs its photo first: the message waits in the field for it.
     if (idea === "sticker") {
       input.value = prompt;
-      fitInput();
       fileInput.click();
       return;
     }
