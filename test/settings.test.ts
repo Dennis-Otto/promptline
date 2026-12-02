@@ -35,6 +35,9 @@ describe("the checks of the settings", () => {
       setupCost: "7,5",
       materialPrice: 30,
       margin: 25,
+      chatAgent: "codex",
+      codexModel: "gpt-6.2-sol",
+      pictureModel: "off",
     });
     assert.deepEqual(refused, []);
     assert.deepEqual(settings, {
@@ -55,6 +58,9 @@ describe("the checks of the settings", () => {
       setupCost: 7.5,
       materialPrice: 30,
       margin: 25,
+      chatAgent: "codex",
+      codexModel: "gpt-6.2-sol",
+      pictureModel: "off",
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));

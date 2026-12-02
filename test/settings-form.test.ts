@@ -5,14 +5,24 @@ import {
   SETTINGS_GROUPS,
   settingsHtml,
 } from "../src/renderer/settings-form.ts";
-import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+import {
+  CHAT_SETTINGS,
+  DEFAULT_SETTINGS,
+  type Settings,
+} from "../src/shared/settings.ts";
 
 describe("the sheet of the settings", () => {
   it("has a control for every setting, in its group", () => {
     const keys = SETTINGS_GROUPS.flatMap((group) =>
       group.rows.map((row) => row.key),
     );
-    assert.deepEqual([...keys].sort(), Object.keys(DEFAULT_SETTINGS).sort());
+    // All but those that the chat chooses under its field.
+    assert.deepEqual(
+      [...keys].sort(),
+      Object.keys(DEFAULT_SETTINGS)
+        .filter((key) => !CHAT_SETTINGS.includes(key as keyof Settings))
+        .sort(),
+    );
     assert.deepEqual(
       SETTINGS_GROUPS.map((group) => group.title),
       [
@@ -62,7 +72,7 @@ describe("the sheet of the settings", () => {
       html,
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 17);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 16);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

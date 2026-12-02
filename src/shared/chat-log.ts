@@ -1,8 +1,8 @@
 /**
  * The chat of a project, which its file keeps beside the document, as the concept
  * decides: the messages of the user with the files and the objects that went with
- * them, what the agent wrote, the tools it called and how they ended, and the session
- * of Claude Code to go on with. What a file says is taken leniently: an entry that is
+ * them, what the agent wrote, the tools it called and how they ended, and the sessions
+ * of Claude Code and of Codex to go on with. What a file says is taken leniently: an entry that is
  * no entry goes, and the oldest go past the most that a chat keeps.
  */
 import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
@@ -27,12 +27,18 @@ export function thumbOf(value: unknown): string | null {
     : null;
 }
 
+/** The agents of the chat: Claude Code, or Codex with the user's ChatGPT. */
+export const CHAT_AGENTS = ["claude", "codex"] as const;
+export type ChatAgent = (typeof CHAT_AGENTS)[number];
+
 /** An entry of the chat: a message of the user, or an event of the agent. */
 export type ChatEntry =
   | {
       readonly type: "user";
       readonly prompt: string;
       readonly chips: readonly LoggedChip[];
+      /** The agent that the message went to; Claude Code in a chat of before. */
+      readonly agent?: ChatAgent;
     }
   | { readonly type: "text"; readonly text: string }
   | {
@@ -52,12 +58,75 @@ export const MAX_PICTURE_URL = 28 * 1024 * 1024;
 
 /** The chat of a project: its entries, the oldest first, and the session of the agent. */
 export interface ChatLog {
+  /** The session of Claude Code, and that of Codex, to go on with. */
   readonly session: string | null;
+  readonly codexSession?: string | null;
   readonly entries: readonly ChatEntry[];
 }
 
 /** The chat of a new project. */
 export const EMPTY_CHAT: ChatLog = { session: null, entries: [] };
+
+/** The session of an agent in a chat, or null for none yet. */
+export function sessionOf(log: ChatLog, agent: ChatAgent): string | null {
+  return agent === "claude" ? log.session : (log.codexSession ?? null);
+}
+
+/** The chat with the session of an agent set, or taken away with null. */
+export function withSession(
+  log: ChatLog,
+  agent: ChatAgent,
+  session: string | null,
+): ChatLog {
+  return agent === "claude"
+    ? { ...log, session }
+    : { ...log, codexSession: session };
+}
+
+/** The most characters of the chat that an agent is told of when it takes over. */
+export const MAX_HANDOFF = 12_000;
+
+/**
+ * What an agent missed of the chat while another answered, for it to go on: the
+ * messages of the user and the replies since its own last turn, or all of the chat
+ * where it has no session yet, the newest kept where they are too long; empty where
+ * it missed nothing.
+ */
+export function missedTurns(log: ChatLog, agent: ChatAgent): string {
+  const users = log.entries.flatMap((entry, at) =>
+    entry.type === "user" ? [{ at, agent: entry.agent ?? "claude" }] : [],
+  );
+  // Where it has a session, from the first message after its own last one.
+  const lastOwn = sessionOf(log, agent)
+    ? (users.filter((user) => user.agent === agent).at(-1)?.at ?? -1)
+    : -1;
+  const start = users.find((user) => user.at > lastOwn)?.at;
+  if (start === undefined) {
+    return "";
+  }
+  // Each message of the user, and the last that the other assistant said to it.
+  const lines: string[] = [];
+  let reply: string | null = null;
+  for (const entry of log.entries.slice(start)) {
+    if (entry.type === "user") {
+      if (reply !== null) {
+        lines.push(`Assistant: ${reply}`);
+      }
+      reply = null;
+      lines.push(`User: ${entry.prompt}`);
+    } else if (entry.type === "text") {
+      reply = entry.text;
+    }
+  }
+  if (reply !== null) {
+    lines.push(`Assistant: ${reply}`);
+  }
+  let said = lines.join("\n");
+  if (said.length > MAX_HANDOFF) {
+    said = `…${said.slice(-MAX_HANDOFF)}`;
+  }
+  return `The chat so far, with another assistant of Promptline, for you to go on:\n${said}\n\nThe message now:\n`;
+}
 
 /** The most entries a chat keeps; the oldest go first. */
 export const MAX_CHAT_ENTRIES = 2000;
@@ -96,6 +165,9 @@ export function entryFrom(raw: unknown): ChatEntry | null {
             chips: Array.isArray(entry.chips)
               ? entry.chips.flatMap(chipFrom)
               : [],
+            ...(CHAT_AGENTS.includes(entry.agent as ChatAgent)
+              ? { agent: entry.agent as ChatAgent }
+              : {}),
           };
     }
     case "text": {
@@ -144,8 +216,10 @@ export function chatLogFrom(raw: unknown): ChatLog {
         return entry ? [entry] : [];
       })
     : [];
+  const codex = text(log.codexSession);
   return {
     session: text(log.session),
+    ...(codex ? { codexSession: codex } : {}),
     entries: entries.slice(-MAX_CHAT_ENTRIES),
   };
 }
@@ -155,7 +229,7 @@ export function logged(log: ChatLog, raw: unknown): ChatLog {
   const entry = entryFrom(raw);
   return entry
     ? {
-        session: log.session,
+        ...log,
         entries: [...log.entries, entry].slice(-MAX_CHAT_ENTRIES),
       }
     : log;

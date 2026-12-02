@@ -198,6 +198,13 @@ import {
   type View,
   zoom,
 } from "./canvas/view.ts";
+import {
+  chatModelChanges,
+  chatModelOptions,
+  type ListedModel,
+  pictureModelOptions,
+  workingText,
+} from "./chat-models.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import {
   dropIndex,
@@ -4383,8 +4390,40 @@ function applySettings(next: Settings) {
   snapButton.setAttribute("aria-pressed", String(snapping));
   spacingSelect.value = next.gridSpacing;
   showSidebarWidth(next.sidebarWidth);
+  showChatModels();
   repaint();
 }
+// The models of the chat: which agent chats, in which model, and what makes pictures.
+const chatModelSelect = document.querySelector(
+  "#chat-model",
+) as HTMLSelectElement;
+const pictureModelSelect = document.querySelector(
+  "#picture-model",
+) as HTMLSelectElement;
+let codexModels: readonly ListedModel[] | null = null;
+function showChatModels() {
+  chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
+  pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
+  const working = document.querySelector(
+    ".working [data-i18n='chat.thinking']",
+  ) as HTMLElement | null;
+  if (working) {
+    working.textContent = workingText(settings, locale);
+  }
+}
+chatModelSelect.addEventListener("change", () => {
+  const changes = chatModelChanges(chatModelSelect.value);
+  if (changes) {
+    void window.app.setSettings(changes);
+  }
+});
+pictureModelSelect.addEventListener("change", () => {
+  void window.app.setSettings({ pictureModel: pictureModelSelect.value });
+});
+void window.app.chatModels().then((listed) => {
+  codexModels = listed.codex;
+  showChatModels();
+});
 function openSettings() {
   settingsForm.innerHTML = settingsHtml(settings, locale);
   if (!settingsSheet.open) {

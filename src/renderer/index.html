@@ -114,6 +114,11 @@
           <!-- While the agent works, in place of Send: it ends the turn. -->
           <button type="button" class="stop" title="Stop" aria-label="Stop" data-i18n-title="chat.stop" data-i18n-label="chat.stop"><i data-lucide="square"></i></button>
         </form>
+        <!-- The model that chats and the one that makes pictures, under the field, which change at any time. -->
+        <div class="chat-models">
+          <select id="chat-model" aria-label="Chat model" title="Chat model" data-i18n-label="chat.model" data-i18n-title="chat.model"></select>
+          <select id="picture-model" aria-label="Picture model" title="Picture model" data-i18n-label="chat.pictureModel" data-i18n-title="chat.pictureModel"></select>
+        </div>
       </section>
       <section class="panel" id="panel-layers" role="tabpanel" aria-label="Layers" data-i18n-label="panels.layers" hidden>
         <div class="layers-bar">
