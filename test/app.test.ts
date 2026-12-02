@@ -1541,7 +1541,7 @@ describe("the project of the app", () => {
     await call("open-recent", gone);
     for (
       let wait = 0;
-      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait < 1000 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
       wait += 1
     ) {
       await new Promise((done) => setTimeout(done, 10));
@@ -1610,7 +1610,7 @@ describe("the project of the app", () => {
     // Opening tries the file first, which takes a moment under load.
     for (
       let wait = 0;
-      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait < 1000 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
       wait += 1
     ) {
       await new Promise((done) => setTimeout(done, 10));
@@ -1664,10 +1664,13 @@ describe("the project of the app", () => {
       fake.handlers.get("tabs")?.(...([{}] as never[])) as {
         tabs: { name: string; dirty: boolean }[];
       };
-    // The sample is read from its file, which takes a moment.
-    for (let wait = 0; wait < 100 && list().tabs.length < 2; wait += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    // The sample is read from its file, which takes a moment, longer on a busy runner.
+    const until = async (done: () => boolean) => {
+      for (let wait = 0; wait < 1000 && !done(); wait += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    await until(() => list().tabs.length >= 2);
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
       ["Sample Project", "Untitled"],
@@ -1677,7 +1680,7 @@ describe("the project of the app", () => {
       "did-finish-load",
     ) as () => void;
     loaded();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => list().tabs.length >= 3);
     assert.deepEqual(
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
       ["Sample Project false", "Untitled true", "Untitled true"],

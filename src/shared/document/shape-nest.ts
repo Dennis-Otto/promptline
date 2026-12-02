@@ -264,7 +264,7 @@ export function shapeNestEdit(
     { orders: 4, widths: 4 },
   );
   if (!(turn && kept)) {
-    return kept && kept.edit;
+    return kept ? kept.edit : null;
   }
   // Every 15°, on a little coarser cells as it tries 24 ways; where that leaves more
   // over than the finer way of the grain, that one.

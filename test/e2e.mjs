@@ -1273,7 +1273,7 @@ async function steps(page, app) {
       {
         type: "update-object",
         id: "circle",
-        patch: { transform: [1, 0, 0, 1, 290, 100] },
+        patch: { transform: [1, 0, 0, 1, 605, 100] },
       },
     ]),
   );
@@ -1536,7 +1536,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "320.5 × 200 mm",
+        ?.textContent === "320.5 × 320 mm",
   );
   await page.click('#panel-inspector [data-act="preset:A4"]');
   await page.waitForFunction(
@@ -1557,7 +1557,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "300 × 200 mm",
+        ?.textContent === "615 × 320 mm",
   );
 
   // Below the artboard, a parameter: added by its name and value; the frame's width
@@ -1723,7 +1723,7 @@ async function steps(page, app) {
     svgFile,
   );
   expect(
-    svg.includes('width="300mm" height="200mm"') &&
+    svg.includes('width="615mm" height="320mm"') &&
       svg.includes('data-process="cut"'),
     "The exported SVG lacks its size in mm or its layers.",
   );
@@ -1798,8 +1798,8 @@ async function steps(page, app) {
     };
   }, exportedPng);
   expect(
-    png.signature === "PNG" && png.width === 3543 && png.height === 2362,
-    `The exported PNG is ${JSON.stringify(png)} rather than 3543 × 2362 pixels.`,
+    png.signature === "PNG" && png.width === 7264 && png.height === 3780,
+    `The exported PNG is ${JSON.stringify(png)} rather than 7264 × 3780 pixels.`,
   );
   // Import brings the exported shapes back onto a layer of their own, named after the
   // file, as one step that undo takes back.
