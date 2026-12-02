@@ -1,6 +1,6 @@
 {
   "name": "promptline",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.",
   "homepage": "https://github.com/Dennis-Otto/promptline#readme",
