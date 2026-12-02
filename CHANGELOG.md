@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.2.2](https://github.com/Dennis-Otto/promptline/compare/v0.2.1...v0.2.2) (2026-12-02)
+
+
+### Bug fixes
+
+* the chat answers in the language of the user's message, its notes between the tools too ([#194](https://github.com/Dennis-Otto/promptline/issues/194)) ([522309c](https://github.com/Dennis-Otto/promptline/commit/522309ca0e177acc3b1e111cf16a6ec8683f64a8))
+
 ## [0.2.1](https://github.com/Dennis-Otto/promptline/compare/v0.2.0...v0.2.1) (2026-12-02)
 
 ### Features
