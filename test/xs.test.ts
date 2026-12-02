@@ -21,7 +21,11 @@ function unpack(bytes: Uint8Array): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(unzipSync(bytes)).map(([name, data]) => [
       name,
-      name === ".format" ? strFromU8(data) : JSON.parse(strFromU8(data)),
+      name === ".format"
+        ? strFromU8(data)
+        : name.endsWith(".json")
+          ? JSON.parse(strFromU8(data))
+          : data,
     ]),
   );
 }
@@ -69,7 +73,117 @@ function onX1() {
   ] as never).document;
 }
 
+/** A picture of one pixel, as PNG and as JPEG. */
+const PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const JPEG = `data:image/jpeg;base64,${Buffer.from([
+  0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x04, 0x03, 0x01,
+  0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9,
+]).toString("base64")}`;
+
 describe("a project of xTool Studio", () => {
+  it("engraves an outline as a line, and has its pictures, engraved as Promptline engraves them", () => {
+    const picture = (id: string, layer: string, extra: object) => ({
+      type: "add-object",
+      layer,
+      index: 0,
+      object: {
+        id,
+        kind: "image",
+        name: id,
+        transform: [1, 0, 0, 1, 20, 30],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 40,
+        height: 40,
+        src: PNG,
+        ...extra,
+      },
+    });
+    const document = applyAll(
+      { ...welcomeDocument(), artboard: { width: 615, height: 320 } },
+      [
+        {
+          type: "update-object",
+          id: "star",
+          patch: { style: { ...DEFAULT_STYLE, fill: null } },
+        },
+        picture("Tree", "engrave", {}),
+        picture("Dotted", "engrave", {
+          raster: { mode: "floyd-steinberg" },
+          original: PNG,
+        }),
+        picture("Grey", "engrave", { raster: { mode: "grey" }, original: PNG }),
+        picture("Turned", "engrave", {
+          transform: [0, 1, -1, 0, 100, 10],
+          src: JPEG,
+          process: "none",
+        }),
+        {
+          type: "update-layer",
+          id: "engrave",
+          patch: { laser: { power: 30, speed: 200, passes: 1 } },
+        },
+      ] as never,
+    ).document;
+    const { bytes, skipped } = documentXs(document, "Card", 1, ids);
+    assert.deepEqual(skipped, []);
+    const files = unpack(bytes);
+    const project = files["project.json"] as { activeCanvasId: string };
+    const { displays } = files[
+      `canvases/${project.activeCanvasId}/displays-0.json`
+    ] as {
+      displays: {
+        id: string;
+        name: string;
+        type: string;
+        angle: number;
+        transform: number[];
+        width: number;
+        height: number;
+        resourcePath?: string;
+        originWidth?: number;
+        customData: { processingType?: string };
+      }[];
+    };
+    const named = (name: string) =>
+      displays.find((each) => each.name === name) as (typeof displays)[0];
+    // The star without its fill is engraved as a line, not filled.
+    assert.equal(named("Star").customData.processingType, "VECTOR_ENGRAVING");
+    // The pictures, each a bitmap with its file among the resources.
+    const tree = named("Tree");
+    assert.equal(tree.type, "BITMAP");
+    assert.equal(tree.customData.processingType, "BITMAP_ENGRAVING");
+    assert.deepEqual(tree.transform, [40, 0, 0, 40, 20, 30]);
+    assert.deepEqual([tree.width, tree.height, tree.originWidth], [40, 40, 1]);
+    assert.ok(files[tree.resourcePath as string] instanceof Uint8Array);
+    assert.deepEqual(
+      (files[`${tree.resourcePath}.meta.json`] as { ref: string }).ref,
+      tree.resourcePath,
+    );
+    const turned = named("Turned");
+    assert.equal(turned.angle, 90);
+    assert.match(turned.resourcePath as string, /\.jpg$/);
+    assert.deepEqual(turned.customData, {});
+    // Each way a picture is engraved has a profile of its own: as it came in xTool
+    // Studio's dots, dot by dot as Promptline engraved it, or in greys.
+    const profiles = Object.values(
+      (
+        files["profiles.json"] as {
+          profiles: Record<
+            string,
+            { processingType: string; values: Record<string, unknown> }
+          >;
+        }
+      ).profiles,
+    ).filter((profile) => profile.processingType === "BITMAP_ENGRAVING");
+    assert.deepEqual(
+      profiles.map((profile) => profile.values.bitmapMode).sort(),
+      ["Jarvis", "grayscale", "passthrough"],
+    );
+    assert.ok(profiles.every((profile) => profile.values.power === 30));
+  });
+
   it("has the canvas of the outlines in mm, the X1 as its machine, and says what it left out", () => {
     const tabbed = applyAll(onX1(), [
       {

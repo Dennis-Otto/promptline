@@ -7,8 +7,15 @@
  */
 import { strToU8, zipSync } from "fflate";
 import { polylines } from "./dxf.ts";
+import { pictureSize } from "./image.ts";
 import type { Laser } from "./materials.ts";
-import type { Document, DrawObject, Matrix, Process } from "./model.ts";
+import type {
+  Document,
+  DrawObject,
+  Matrix,
+  Picture,
+  Process,
+} from "./model.ts";
 import type { Point } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
 
@@ -17,6 +24,20 @@ export const XS_PROCESSING: Partial<Record<Process, string>> = {
   cut: "VECTOR_CUTTING",
   score: "VECTOR_ENGRAVING",
   "engrave-vector": "FILL_VECTOR_ENGRAVING",
+  "engrave-raster": "BITMAP_ENGRAVING",
+};
+
+/** How the processing type of an engraving of the laser is where it has no fill: a line. */
+const OUTLINED: Readonly<Record<string, string>> = {
+  FILL_VECTOR_ENGRAVING: "VECTOR_ENGRAVING",
+};
+
+/** How xTool Studio processes a picture where a machine processes it by what Promptline engraves. */
+const PICTURE_PROCESSING: Readonly<Record<string, string>> = {
+  FILL_VECTOR_ENGRAVING: "BITMAP_ENGRAVING",
+  BITMAP_ENGRAVING: "BITMAP_ENGRAVING",
+  VECTOR_PRINT: "BITMAP_PRINT",
+  INK_PRINT: "INK_PRINT",
 };
 
 /**
@@ -42,6 +63,9 @@ export const XS_VALUES: Readonly<Record<string, Record<string, unknown>>> = {
   VECTOR_CUTTING: LASER_START,
   VECTOR_ENGRAVING: LASER_START,
   FILL_VECTOR_ENGRAVING: LASER_START,
+  // A picture as xTool Studio engraves one: in its own dots, Jarvis's, unless the
+  // picture says otherwise.
+  BITMAP_ENGRAVING: { ...LASER_START, bitmapMode: "Jarvis" },
   INK_PRINT: {
     dpi: 1200,
     speed: 300,
@@ -76,6 +100,7 @@ export const XS_MACHINES: readonly {
     processing: {
       score: "VECTOR_PRINT",
       "engrave-vector": "VECTOR_PRINT",
+      "engrave-raster": "BITMAP_PRINT",
       "print-and-cut": "VECTOR_PRINT",
     },
   },
@@ -89,6 +114,7 @@ export const XS_MACHINES: readonly {
       cut: "DQ_FINE_CUT",
       score: "DQ_PRESS_LINE",
       "engrave-vector": "INK_PRINT",
+      "engrave-raster": "INK_PRINT",
       "print-and-cut": "INK_PRINT",
     },
   },
@@ -101,6 +127,125 @@ const toInt = (color: string) => Number.parseInt(color.slice(1), 16);
 function apply(matrix: Matrix, [x, y]: Point): Point {
   const [a, b, c, d, e, f] = matrix;
   return [a * x + c * y + e, b * x + d * y + f];
+}
+
+/** The bytes of a data URL of base64, and the ending of its type. */
+function bytesOf(url: string): { bytes: Uint8Array; ending: string } {
+  const ending = url.startsWith("data:image/jpeg") ? "jpg" : "png";
+  const base64 = url.slice(url.indexOf(",") + 1);
+  return {
+    bytes: Uint8Array.from(atob(base64), (character) =>
+      character.charCodeAt(0),
+    ),
+    ending,
+  };
+}
+
+/**
+ * A picture as a bitmap of xTool Studio, its file in the resources of the project:
+ * where Promptline engraves it, its engraving dot by dot, which xTool Studio passes
+ * through as it is, or in greys, which it engraves in greys; as it came otherwise,
+ * which xTool Studio engraves in its own dots. Null for a picture it can't read.
+ */
+function pictureDisplay(
+  object: Picture,
+  process: Process,
+  zOrder: number,
+  id: string,
+  processing: Partial<Record<Process, string>>,
+): {
+  display: Record<string, unknown>;
+  file: string;
+  bytes: Uint8Array;
+  bitmapMode: string | undefined;
+} | null {
+  const { bytes, ending } = bytesOf(object.src);
+  const size = pictureSize(bytes);
+  if (!size) {
+    return null;
+  }
+  const [a, b, c, d, e, f] = object.transform;
+  // From the pixels of the picture to mm on the artboard.
+  const [sx, sy] = [object.width / size.width, object.height / size.height];
+  const scale = {
+    x: tidy(Math.hypot(a, b) * sx),
+    y: tidy(Math.hypot(c, d) * sy),
+  };
+  const typed = process === "none" ? undefined : processing[process];
+  const processingType = typed ? PICTURE_PROCESSING[typed] : undefined;
+  const bitmapMode = object.raster
+    ? object.raster.mode === "grey"
+      ? "grayscale"
+      : "passthrough"
+    : undefined;
+  const file = `${id}.${ending}`;
+  const [x, y] = [tidy(e), tidy(f)];
+  return {
+    file,
+    bytes,
+    bitmapMode,
+    display: {
+      id,
+      name: object.name,
+      type: "BITMAP",
+      x,
+      y,
+      angle: tidy((Math.atan2(b, a) * 180) / Math.PI),
+      scale,
+      skew: { x: 0, y: 0 },
+      pivot: { x: 0, y: 0 },
+      localSkew: { x: 0, y: 0 },
+      offsetX: x,
+      offsetY: y,
+      lockRatio: true,
+      isClosePath: false,
+      zOrder,
+      groupTags: [],
+      groupTag: "",
+      layerTag: "#000000",
+      layerColor: "#000000",
+      visible: true,
+      originColor: "#000000",
+      enableTransform: true,
+      visibleState: true,
+      lockState: false,
+      resourceOrigin: "",
+      customData: processingType ? { processingType } : {},
+      rootComponentId: "",
+      minCanvasVersion: "0.0.0",
+      alpha: 1,
+      fill: { paintType: "color", visible: false, color: 0, alpha: 1 },
+      stroke: {
+        paintType: "color",
+        visible: false,
+        color: 0,
+        alpha: 1,
+        width: 1,
+        cap: "butt",
+        join: "miter",
+        miterLimit: 4,
+        alignment: 0.5,
+      },
+      effects: [],
+      transform: [tidy(a * sx), tidy(b * sx), tidy(c * sy), tidy(d * sy), x, y],
+      width: tidy(object.width * Math.hypot(a, b)),
+      height: tidy(object.height * Math.hypot(c, d)),
+      isFill: true,
+      filterList: [],
+      grayValue: [0, 255],
+      sharpness: 50,
+      brightness: 0,
+      contrast: 0,
+      colorInverted: false,
+      originWidth: size.width,
+      originHeight: size.height,
+      dpi: { dpiX: tidy(25.4 / scale.x), dpiY: tidy(25.4 / scale.y) },
+      isGray: false,
+      format: ending,
+      resourcePath: `resources/${file}`,
+      opacity: 1,
+    },
+  };
 }
 
 /** One object of the canvas of xTool Studio: a path in mm, from the top left corner of its box. */
@@ -150,7 +295,12 @@ function display(
     object.style.fill ??
     "#000000";
   const [x, y] = [tidy(left), tidy(top)];
-  const processingType = processing[process];
+  // An engraving without a fill is a line, as xTool Studio engraves its outline.
+  const typed = processing[process];
+  const processingType =
+    typed && !filled && process === "engrave-vector"
+      ? (OUTLINED[typed] ?? typed)
+      : typed;
   return {
     id,
     name: object.name,
@@ -240,19 +390,49 @@ export function documentXs(
       ? XS_MACHINES[0]
       : undefined);
   const displays: Record<string, unknown>[] = [];
-  // What the laser does on the layer of each object, by the id of its display.
+  // What the laser does on the layer of each object, by the id of its display, and how
+  // it engraves each picture.
   const lasers = new Map<string, Laser>();
+  const modes = new Map<string, string>();
+  const resources: Record<string, Uint8Array> = {};
   const skipped: string[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
     for (const objectId of layer.objects) {
       const object = document.objects[objectId] as DrawObject;
-      const made = display(
-        object,
-        object.process ?? layer.process,
-        displays.length + 1,
-        id(),
-        machine?.processing ?? XS_PROCESSING,
-      );
+      const process = object.process ?? layer.process;
+      const processing = machine?.processing ?? XS_PROCESSING;
+      const picture =
+        object.kind === "image"
+          ? pictureDisplay(
+              object,
+              process,
+              displays.length + 1,
+              id(),
+              processing,
+            )
+          : null;
+      if (picture) {
+        resources[`resources/${picture.file}`] = picture.bytes;
+        resources[`resources/${picture.file}.meta.json`] = strToU8(
+          JSON.stringify(
+            {
+              ref: `resources/${picture.file}`,
+              metadata: {
+                kind: "image",
+                source: { type: "workspace", value: picture.file },
+              },
+            },
+            null,
+            2,
+          ),
+        );
+        if (picture.bitmapMode) {
+          modes.set(picture.display.id as string, picture.bitmapMode);
+        }
+      }
+      const made =
+        picture?.display ??
+        display(object, process, displays.length + 1, id(), processing);
       if (made) {
         displays.push(made);
         if (layer.laser) {
@@ -272,24 +452,31 @@ export function documentXs(
   // objects to it, which the overview of the settings of xTool Studio lists.
   const byType = new Map<
     string,
-    { type: string; laser: Laser | undefined; ids: string[] }
+    {
+      type: string;
+      laser: Laser | undefined;
+      mode: string | undefined;
+      ids: string[];
+    }
   >();
   for (const each of displays) {
     const type = (each.customData as { processingType?: string })
       .processingType;
     if (type) {
       const laser = lasers.get(each.id as string);
-      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""}`;
-      const known = byType.get(key) ?? { type, laser, ids: [] };
+      const mode = modes.get(each.id as string);
+      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${mode ?? ""}`;
+      const known = byType.get(key) ?? { type, laser, mode, ids: [] };
       known.ids.push(each.id as string);
       byType.set(key, known);
     }
   }
-  const profiles = [...byType.values()].map(({ type, laser, ids }) => ({
+  const profiles = [...byType.values()].map(({ type, laser, mode, ids }) => ({
     id: `profile:${id()}`,
     binding: `binding:${id()}`,
     type,
     laser,
+    mode,
     ids,
   }));
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
@@ -339,6 +526,8 @@ export function documentXs(
                     repeat: profile.laser.passes,
                   }
                 : {}),
+              // How a picture is engraved, where Promptline engraves it already.
+              ...(profile.mode ? { bitmapMode: profile.mode } : {}),
             },
           },
         ]),
@@ -406,5 +595,5 @@ export function documentXs(
       },
     });
   }
-  return { bytes: zipSync(files), skipped };
+  return { bytes: zipSync({ ...files, ...resources }), skipped };
 }
