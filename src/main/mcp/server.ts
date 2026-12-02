@@ -61,7 +61,7 @@ export const INSTRUCTIONS = [
   "After your changes, look at them with render_preview, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures.",
-  "Answer in the language of the user, short, and say what you made.",
+  "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
 
 /** A server of MCP with the tools of Promptline, for one client. */
