@@ -71,6 +71,7 @@ import {
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
+import { languageNote, messageLanguage } from "./language.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { TOOLS } from "./mcp/tools.ts";
 import {
@@ -897,9 +898,12 @@ export function startApp(
                 stopping.signal,
                 settings.claudeModel,
               );
+        // Every message of the turn in the language that the user writes in.
+        const language = languageNote(messageLanguage(prompt, locale));
         let message =
           missed +
-          withAttachments(withReferences(prompt.trim(), references), paths);
+          withAttachments(withReferences(prompt.trim(), references), paths) +
+          language;
         // The turn, and once more where Promptline's check finds new problems in it,
         // which the agent fixes or explains, as the settings allow.
         for (let round = 0; ; round += 1) {
@@ -925,7 +929,7 @@ export function startApp(
             type: "review",
             count: problems.length,
           });
-          message = reviewPrompt(problems, history.document);
+          message = reviewPrompt(problems, history.document) + language;
           images = [];
         }
         turn = null;
