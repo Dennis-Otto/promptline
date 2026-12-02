@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [0.2.2](https://github.com/Dennis-Otto/promptline/compare/v0.2.1...v0.2.2) (2026-12-02)
 
-
 ### Bug fixes
 
-* the chat answers in the language of the user's message, its notes between the tools too ([#194](https://github.com/Dennis-Otto/promptline/issues/194)) ([522309c](https://github.com/Dennis-Otto/promptline/commit/522309ca0e177acc3b1e111cf16a6ec8683f64a8))
+- **The chat stays in your language:** the assistant writes every message of a turn in the language of your message, its short notes between the steps too. It no longer drifts into English because the tools of Promptline answer in English. The review after a turn keeps that language as well. Where a message doesn't show its language, as in "Coaster 90 mm", the language of the app counts.
 
 ## [0.2.1](https://github.com/Dennis-Otto/promptline/compare/v0.2.0...v0.2.1) (2026-12-02)
 
