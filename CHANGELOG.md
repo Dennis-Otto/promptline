@@ -9,10 +9,10 @@ requests when there is none.
 
 ## [0.3.1](https://github.com/Dennis-Otto/promptline/compare/v0.3.0...v0.3.1) (2026-12-02)
 
-
 ### Bug fixes
 
-* pictures reach xTool Studio, and an unfilled engraving is a line ([#205](https://github.com/Dennis-Otto/promptline/issues/205)) ([72cbfae](https://github.com/Dennis-Otto/promptline/commit/72cbfaede29cd75087a9aa8f8c3a269e72ff58ec))
+- **Pictures reach xTool Studio:** "In xTool Studio öffnen" took no pictures along, so a photo or a drawn picture was missing there. Now each picture goes along as a bitmap to engrave. One that Promptline engraves already goes dot by dot as you see it, and xTool Studio passes it through as it is; in greys, it engraves the greys. A picture as it came is left to xTool Studio's own dots.
+- **An outline on an engraving layer is a line:** a shape without a fill on a layer that engraves, such as a frame, went to xTool Studio as a filled engraving. It goes as a line engraving now.
 
 ## [0.3.0](https://github.com/Dennis-Otto/promptline/compare/v0.2.3...v0.3.0) (2026-12-02)
 
