@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.2.1](https://github.com/Dennis-Otto/promptline/compare/v0.2.0...v0.2.1) (2026-12-02)
+
+
+### Features
+
+* app icon, configurable material test, explained + menu and tooltips, clean photo engraving, dark mode fixes ([#189](https://github.com/Dennis-Otto/promptline/issues/189)) ([ca3628a](https://github.com/Dennis-Otto/promptline/commit/ca3628ac27771b9c0ba303aade1fdd5bf69b4b0f))
+
+
+### Bug fixes
+
+* **deps:** node-tar 8.0.5 for electron-builder, closing 34 security findings ([#191](https://github.com/Dennis-Otto/promptline/issues/191)) ([01f4fc1](https://github.com/Dennis-Otto/promptline/commit/01f4fc192119ed57ffeec03f199d98067871049b))
+
 ## [0.2.0](https://github.com/Dennis-Otto/promptline/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 ### Features
