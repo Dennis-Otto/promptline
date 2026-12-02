@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.3.1](https://github.com/Dennis-Otto/promptline/compare/v0.3.0...v0.3.1) (2026-12-02)
+
+
+### Bug fixes
+
+* pictures reach xTool Studio, and an unfilled engraving is a line ([#205](https://github.com/Dennis-Otto/promptline/issues/205)) ([72cbfae](https://github.com/Dennis-Otto/promptline/commit/72cbfaede29cd75087a9aa8f8c3a269e72ff58ec))
+
 ## [0.3.0](https://github.com/Dennis-Otto/promptline/compare/v0.2.3...v0.3.0) (2026-12-02)
 
 ### Features
