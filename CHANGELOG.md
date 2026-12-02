@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.3.0](https://github.com/Dennis-Otto/promptline/compare/v0.2.3...v0.3.0) (2026-12-02)
+
+
+### Features
+
+* nesting by shape, links and tables in the chat, a labelled material test, and fixes ([#201](https://github.com/Dennis-Otto/promptline/issues/201)) ([289bba2](https://github.com/Dennis-Otto/promptline/commit/289bba27a52326590d7a856c2cd91bcc00f9806e))
+
 ## [0.2.3](https://github.com/Dennis-Otto/promptline/compare/v0.2.2...v0.2.3) (2026-12-02)
 
 ### Bug fixes
