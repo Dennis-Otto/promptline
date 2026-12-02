@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.2.0](https://github.com/Dennis-Otto/promptline/compare/v0.1.0...v0.2.0) (2026-12-02)
+
+
+### Features
+
+* choose the chat model and the picture model under the chat ([#183](https://github.com/Dennis-Otto/promptline/issues/183)) ([17208d8](https://github.com/Dennis-Otto/promptline/commit/17208d8ee7e40373eacd9a241dba7401080bf9fb))
+* dimension lines, workshop parts and a price calculator ([#181](https://github.com/Dennis-Otto/promptline/issues/181)) ([3ca8e30](https://github.com/Dennis-Otto/promptline/commit/3ca8e306977e6ae93fb5ca29b9a1600f42daa48b))
+* material preview, and print and cut with stickers ([#182](https://github.com/Dennis-Otto/promptline/issues/182)) ([48736a5](https://github.com/Dennis-Otto/promptline/commit/48736a5d6d0cef333f112ff2f507e066ac8216d4))
+* pictures from Codex, engraving optimisation, materials and a test grid ([#179](https://github.com/Dennis-Otto/promptline/issues/179)) ([b647040](https://github.com/Dennis-Otto/promptline/commit/b6470402d4f4fc884ae601b9bdb2e9c50b3a9411))
+* series from names or orders, job time and cut order ([#180](https://github.com/Dennis-Otto/promptline/issues/180)) ([c78091f](https://github.com/Dennis-Otto/promptline/commit/c78091fc0bf4c59e2b63853c7ec84fd864f86500))
+* start page, command palette, quick actions, recipes, self-check and one-step stickers ([#185](https://github.com/Dennis-Otto/promptline/issues/185)) ([c469e22](https://github.com/Dennis-Otto/promptline/commit/c469e22e69eacd74966564391454bbc896f68731))
+* the agent places pictures from the chat, and xTool Studio lists each object's settings ([#176](https://github.com/Dennis-Otto/promptline/issues/176)) ([5e08a49](https://github.com/Dennis-Otto/promptline/commit/5e08a4985d2445e5948912b0856fd2401da4bb01))
+* updates in the window, with the changelog, a progress bar and the restart ([#186](https://github.com/Dennis-Otto/promptline/issues/186)) ([f15e151](https://github.com/Dennis-Otto/promptline/commit/f15e1518070f8e8e643aabe4ab74f784b5bc40ec))
+
 ## 0.1.0 (2026-12-01)
 
 ### Features
