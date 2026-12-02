@@ -1142,7 +1142,7 @@ export function inspectorHtml(
     return (
       `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
       // A field that takes a formula offers the parameters as "=" begins one.
-      `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.kind === "text" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
+      `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.key === "text" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
       // The chain in the width keeps the proportions of the size.
       (each.key === "width" &&
       inspection.fields.some((other) => other.key === "height")

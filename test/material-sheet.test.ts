@@ -36,8 +36,8 @@ describe("the sheet of a material test", () => {
     assert.deepEqual(
       gridSize({ process: "cut", powers: [1, 2], speeds: [3] }),
       {
-        width: 24,
-        height: 32,
+        width: 26,
+        height: 36,
       },
     );
   });
@@ -61,19 +61,30 @@ describe("the sheet of a material test", () => {
       ...START,
       process: "score",
       passes: "2",
+      title: "  Birch 3 mm ",
       speedFrom: "2,5",
       speedTo: "5",
       speedSteps: "2",
     });
     assert.deepEqual(grid, {
       process: "score",
+      title: "Birch 3 mm",
+      powerLabel: "Power (%)",
+      speedLabel: "Speed (mm/s)",
       powers: [10, 20, 30, 40, 50],
       speeds: [2.5, 5],
       passes: 2,
       cell: 10,
       gap: 4,
     });
-    assert.equal(testGridSummary(grid, "de"), "10 Felder, etwa 38 × 74 mm");
+    assert.equal(testGridSummary(grid, "de"), "10 Felder, etwa 40 × 86 mm");
+    // Without a title, the words at the axes in the language of the window.
+    const german = readTestGridSheet({ ...START, title: " " }, "de");
+    assert.ok(typeof german !== "string" && german.title === undefined);
+    assert.equal(
+      typeof german !== "string" && german.powerLabel,
+      "Leistung (%)",
+    );
     // A process that it doesn't try engraves.
     const odd = readTestGridSheet({ ...START, process: "fill" });
     assert.equal(typeof odd === "string" ? odd : odd.process, "engrave-vector");
@@ -116,7 +127,18 @@ describe("the sheet of a material test", () => {
       powers: [50],
       speeds: [10],
       passes: 3,
+      title: "Birke",
+      powerLabel: "Leistung (%)",
+      speedLabel: "Geschwindigkeit (mm/s)",
     } as never);
+    const names = Object.values(space.history.document.objects).map(
+      (object) => object.name,
+    );
+    assert.ok(
+      ["Birke", "Leistung (%)", "Geschwindigkeit (mm/s)"].every((name) =>
+        names.includes(name),
+      ),
+    );
     const lasers = Object.values(space.history.document.layers).flatMap(
       (layer) => (layer.laser ? [layer.laser] : []),
     );

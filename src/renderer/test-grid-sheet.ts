@@ -28,13 +28,13 @@ export function spread(from: number, to: number, count: number): number[] {
   });
 }
 
-/** How large a test grid is on the artboard, in mm, with its labels. */
+/** About how large a test grid is on the artboard, in mm, with its labels and its title. */
 export function gridSize(grid: TestGrid): { width: number; height: number } {
   const cell = grid.cell ?? 10;
   const gap = grid.gap ?? 4;
   return {
-    width: 14 + grid.speeds.length * (cell + gap) - gap,
-    height: 8 + grid.powers.length * (cell + gap) - gap,
+    width: 16 + grid.speeds.length * (cell + gap) - gap,
+    height: (grid.title ? 8 : 0) + 12 + grid.powers.length * (cell + gap) - gap,
   };
 }
 
@@ -61,6 +61,7 @@ export function testGridSheetHtml(
   return (
     `<p class="hint">${escapeHtml(text("grid.hint"))}</p>` +
     `<div class="settings-group">` +
+    `<label class="setting"><span>${escapeHtml(text("grid.label"))}</span><input name="title" class="title" maxlength="60" autocomplete="off" placeholder="${escapeHtml(text("grid.labelHint"))}"></label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.process"))}</span><select name="process">${processes}</select></label>` +
     `<label class="setting"><span title="${escapeHtml(text("grid.powerHint"))}">${escapeHtml(text("grid.power"))}</span>${range("power", start.powers, "%")}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.powerSteps"))}</span>${field("powerSteps", start.powers.length, "short")}</label>` +
@@ -121,8 +122,12 @@ export function readTestGridSheet(
   if (!(within(cell, 2, 100) && within(gap, 0, 50))) {
     return text("grid.refusedCell");
   }
+  const title = (values.title ?? "").trim().slice(0, 60);
   return {
     process,
+    ...(title ? { title } : {}),
+    powerLabel: text("grid.axisPower"),
+    speedLabel: text("grid.axisSpeed"),
     powers: spread(
       powerFrom as number,
       powerTo as number,

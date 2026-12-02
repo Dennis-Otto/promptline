@@ -3760,6 +3760,10 @@ body.thinking .quick-actions {
   text-align: right;
 }
 
+#grid-sheet .setting input.title {
+  width: 190px;
+}
+
 #grid-sheet .grid-summary {
   margin: 10px 0 0;
   color: var(--text-secondary);

@@ -1249,9 +1249,43 @@ export const TOOLS: readonly Tool[] = [
         .max(50)
         .optional()
         .describe("How often the laser runs over each square, 1 unless given"),
+      title: z
+        .string()
+        .max(60)
+        .optional()
+        .describe(
+          "A title over the grid, such as the material, to tell several apart",
+        ),
+      powerLabel: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          'The words beside the powers in the language of the user, "Power (%)" unless given',
+        ),
+      speedLabel: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          'The words over the speeds in the language of the user, "Speed (mm/s)" unless given',
+        ),
     },
     readOnly: false,
-    run: (workspace, { process: chosen, powers, speeds, x, y, passes }) =>
+    run: (
+      workspace,
+      {
+        process: chosen,
+        powers,
+        speeds,
+        x,
+        y,
+        passes,
+        title,
+        powerLabel,
+        speedLabel,
+      },
+    ) =>
       then(
         fontFor(workspace, workspace.history.document, FONT_FAMILY),
         (font) => {
@@ -1265,6 +1299,9 @@ export const TOOLS: readonly Tool[] = [
               ...(x === undefined ? {} : { x }),
               ...(y === undefined ? {} : { y }),
               ...(passes === undefined ? {} : { passes }),
+              ...(title === undefined ? {} : { title }),
+              ...(powerLabel === undefined ? {} : { powerLabel }),
+              ...(speedLabel === undefined ? {} : { speedLabel }),
             },
             (words, size) => outlineOf(font, words, size, {}),
           );
