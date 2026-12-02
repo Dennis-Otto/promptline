@@ -75,11 +75,22 @@ export interface KitImage {
     y: number,
     info: ImageInfo,
   ): Uint8Array | Float32Array | null;
+  /** A copy with mipmaps, for drawing it smaller smoothly. */
+  makeCopyWithDefaultMipmaps?(): KitImage;
   delete(): void;
 }
 
 export interface Canvas {
   drawImageRect(image: KitImage, from: Value, to: Value, paint: Paint): void;
+  /** Draws a part of a picture with a filter and mipmaps. */
+  drawImageRectOptions?(
+    image: KitImage,
+    from: Value,
+    to: Value,
+    filter: Value,
+    mipmap: Value,
+    paint: Paint,
+  ): void;
   clear(color: Value): void;
   save(): number;
   restore(): void;
@@ -95,6 +106,8 @@ export interface Kit {
   Paint: new () => Paint;
   PaintStyle: { Fill: Value; Stroke: Value };
   BlendMode: { Multiply: Value };
+  FilterMode?: { Linear: Value };
+  MipmapMode?: { Linear: Value };
   parseColorString(color: string): Value;
   Color4f(red: number, green: number, blue: number, alpha: number): Value;
   XYWHRect(x: number, y: number, width: number, height: number): Value;

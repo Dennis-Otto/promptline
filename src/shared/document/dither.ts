@@ -45,7 +45,9 @@ export interface Raster {
  */
 export function engravingRaster(material: "light" | "dark" = "light"): Raster {
   return {
-    mode: "atkinson",
+    // Floyd and Steinberg keep every tone of a photo; Atkinson loses the deepest and
+    // the lightest, which makes it harsh.
+    mode: "floyd-steinberg",
     levels: true,
     sharpen: 1,
     contrast: 15,
@@ -229,7 +231,7 @@ const DIFFUSION: Record<
   ],
 };
 
-/** The pixels engraved as the raster says: grey, or black and white, all opaque. */
+/** The pixels engraved as the raster says: black as deep as the laser burns, clear where it leaves the material. */
 export function engrave(
   rgba: Uint8Array,
   width: number,
@@ -277,10 +279,12 @@ export function engrave(
           }
         }
       }
-      out[at * 4] = level;
-      out[at * 4 + 1] = level;
-      out[at * 4 + 2] = level;
-      out[at * 4 + 3] = 255;
+      // Black where the laser burns, as deep as the grey says; what it leaves is clear,
+      // so that the picture shows no white sheet over the artboard or the material.
+      out[at * 4] = 0;
+      out[at * 4 + 1] = 0;
+      out[at * 4 + 2] = 0;
+      out[at * 4 + 3] = 255 - level;
     }
   }
   return out;

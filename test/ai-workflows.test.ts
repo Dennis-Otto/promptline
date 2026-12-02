@@ -256,7 +256,10 @@ describe("the start page", () => {
       html,
       /data-recent="\/p\/&lt;Shop&gt;.promptline"[^>]*>&lt;Shop&gt;</,
     );
-    assert.match(html, /data-start="sample">Beispielprojekt öffnen/);
+    assert.match(
+      html,
+      /data-start="sample" title="Ein fertiges Projekt zum Umsehen">Beispielprojekt öffnen/,
+    );
     // Without recipes or projects, only the ideas.
     const plain = startPageHtml([], [], "en");
     assert.ok(!plain.includes('class="start-list"'));

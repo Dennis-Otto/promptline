@@ -27,6 +27,7 @@ import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
 import type { Canvas, Kit, KitImage, Paint, Path } from "./kit.ts";
+import { drawSmooth, withMipmaps } from "./smooth.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
 /** The colours of the canvas around the document, which the appearance chooses. */
@@ -160,9 +161,11 @@ function drawPicture(
   let image = pictures.get(picture.src);
   if (image === undefined) {
     const base64 = picture.src.slice(picture.src.indexOf(",") + 1);
-    image = kit.MakeImageFromEncoded(
+    const decoded = kit.MakeImageFromEncoded(
       Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
     );
+    // With mipmaps, the dots of an engraving average to greys at every zoom.
+    image = decoded ? withMipmaps(decoded) : null;
     pictures.set(picture.src, image);
     if (pictures.size > PICTURES) {
       const [oldest, decoded] = pictures.entries().next().value as [
@@ -182,7 +185,9 @@ function drawPicture(
   if (burnt) {
     smooth.setBlendMode(kit.BlendMode.Multiply);
   }
-  canvas.drawImageRect(
+  drawSmooth(
+    kit,
+    canvas,
     image,
     kit.XYWHRect(0, 0, image.width(), image.height()),
     kit.XYWHRect(0, 0, picture.width, picture.height),

@@ -183,7 +183,7 @@ describe("the menu of the + of the tools", () => {
       "Untersetzer",
       "Box mit Fingerzinken …",
       "QR-Code …",
-      "Materialtest",
+      "Materialtest …",
       "Passermarken",
       "—",
       "Bild importieren …",

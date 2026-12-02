@@ -100,6 +100,7 @@ import {
 import type {
   Document,
   DrawObject,
+  Process,
   RulerGuide,
 } from "../shared/document/model.ts";
 import {
@@ -130,7 +131,7 @@ import {
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
-import { defaultTestGrid, testGridEdit } from "../shared/document/test-grid.ts";
+import { testGridEdit } from "../shared/document/test-grid.ts";
 import {
   FONT_FAMILY,
   type OutlineFont,
@@ -157,6 +158,7 @@ import {
 } from "../shared/recipes.ts";
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
+import { addMenuHtml } from "./add-menu.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
@@ -314,6 +316,11 @@ import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { distanceText, offsetText, sizeText } from "./size-tag.ts";
 import { startPageHtml } from "./start-page.ts";
+import {
+  readTestGridSheet,
+  testGridSheetHtml,
+  testGridSummary,
+} from "./test-grid-sheet.ts";
 import {
   type BooleanOp,
   booleanEdit,
@@ -1444,10 +1451,63 @@ function zoomToSelection() {
   glide(fitBox(box, canvas.width, canvas.height, insets()));
 }
 
-// The "+" of the tools: the shapes that are made, a QR code and a picture, as a menu.
+// The "+" of the tools: what it adds, in groups, each with a line of what it is for,
+// beside the button; a click on an entry adds it, Escape or a click elsewhere closes.
+const addPanel = document.querySelector("#add-menu") as HTMLElement;
+function closeAddMenu() {
+  addPanel.hidden = true;
+  document
+    .querySelector('[data-command="add"]')
+    ?.setAttribute("aria-expanded", "false");
+}
+function openAddMenu(button: HTMLElement) {
+  addPanel.innerHTML = addMenuHtml(locale);
+  const box = button.getBoundingClientRect();
+  addPanel.style.left = `${box.right + 10}px`;
+  addPanel.hidden = false;
+  // Beside the button, as high as it fits into the window above its bottom.
+  addPanel.style.top = `${Math.max(8, Math.min(box.top - 8, innerHeight - addPanel.offsetHeight - 16))}px`;
+  button.setAttribute("aria-expanded", "true");
+  addPanel.querySelector<HTMLElement>("[data-add]")?.focus();
+}
 document.querySelector("#tools")?.addEventListener("click", (event) => {
-  if ((event.target as Element).closest('[data-command="add"]')) {
-    void window.app.contextMenu(addMenu(locale));
+  const button = (event.target as Element).closest<HTMLElement>(
+    '[data-command="add"]',
+  );
+  if (button) {
+    if (addPanel.hidden) {
+      openAddMenu(button);
+    } else {
+      closeAddMenu();
+    }
+  }
+});
+addPanel.addEventListener("click", (event) => {
+  const chosen = (event.target as Element).closest<HTMLElement>("[data-add]");
+  if (chosen) {
+    closeAddMenu();
+    void run(chosen.dataset.add as MenuCommand);
+  }
+});
+addPanel.addEventListener("keydown", (event) => {
+  const entries = [...addPanel.querySelectorAll<HTMLElement>("[data-add]")];
+  const at = entries.indexOf(document.activeElement as HTMLElement);
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    entries[(at + step + entries.length) % entries.length]?.focus();
+  } else if (event.key === "Escape") {
+    event.stopPropagation();
+    closeAddMenu();
+  }
+});
+document.addEventListener("pointerdown", (event) => {
+  if (
+    !addPanel.hidden &&
+    !addPanel.contains(event.target as Node) &&
+    !(event.target as Element).closest('[data-command="add"]')
+  ) {
+    closeAddMenu();
   }
 });
 document.querySelector("#titlebar")?.addEventListener("click", (event) => {
@@ -3612,17 +3672,10 @@ async function run(command: MenuCommand) {
         ),
       );
       return;
-    case "test-grid": {
-      // A test grid of engraving, the values that a new material starts with.
-      const made = testGridEdit(
-        current,
-        defaultTestGrid("engrave-vector"),
-        (words, size) => outline(words, size),
-      );
-      selection = [];
-      void commit(made);
+    case "test-grid":
+      // A sheet asks what the test tries: the process, its powers and its speeds.
+      openGridSheet();
       return;
-    }
     case "polygon":
     case "star":
     case "hinge":
@@ -6673,6 +6726,61 @@ function changeParameter(what: string, from: HTMLElement) {
   }
 }
 
+// The sheet of a material test: what the laser does, the powers and the speeds from
+// one value to another in so many steps, and the squares; how large it will be, as typed.
+const gridSheet = document.querySelector("#grid-sheet") as HTMLDialogElement;
+const gridForm = document.querySelector("#grid-form") as HTMLFormElement;
+function gridValues(): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of gridForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  return values;
+}
+function showGridSummary() {
+  (gridForm.querySelector(".grid-summary") as HTMLElement).textContent =
+    testGridSummary(readTestGridSheet(gridValues(), locale), locale);
+}
+function openGridSheet(process: Process = "engrave-vector") {
+  gridForm.innerHTML = testGridSheetHtml(process, locale);
+  showGridSummary();
+  if (!gridSheet.open) {
+    gridSheet.showModal();
+  }
+}
+gridForm.addEventListener("input", showGridSummary);
+// Another process starts with the values that fit it.
+gridForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLSelectElement;
+  if (field.name === "process") {
+    openGridSheet(field.value as Process);
+  }
+});
+gridForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-grid="cancel"]')) {
+    gridSheet.close();
+  }
+});
+gridForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const read = readTestGridSheet(gridValues(), locale);
+  if (typeof read === "string") {
+    const refusal = gridForm.querySelector(".refusal") as HTMLElement;
+    refusal.textContent = read;
+    refusal.hidden = false;
+    return;
+  }
+  gridSheet.close();
+  selection = [];
+  void commit(
+    testGridEdit(current, read, (words, size) => outline(words, size)),
+  );
+});
 // The sheet of a QR code: the code comes where the context menu opened, as a filled
 // path on the top open layer, in one step.
 const qrSheet = document.querySelector("#qr-sheet") as HTMLDialogElement;

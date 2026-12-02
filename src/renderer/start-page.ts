@@ -29,7 +29,7 @@ export function startPageHtml(
   const text = textOf(locale);
   const ideas = START_IDEAS.map(
     (idea) =>
-      `<button type="button" class="idea" data-idea="${idea}"><strong>${escapeHtml(text(`start.idea.${idea}` as MessageKey))}</strong><span>${escapeHtml(text(`start.idea.${idea}.hint` as MessageKey))}</span></button>`,
+      `<button type="button" class="idea" data-idea="${idea}" title="${escapeHtml(text(`start.idea.${idea}.prompt` as MessageKey))}"><strong>${escapeHtml(text(`start.idea.${idea}` as MessageKey))}</strong><span>${escapeHtml(text(`start.idea.${idea}.hint` as MessageKey))}</span></button>`,
   ).join("");
   const list = (
     title: MessageKey,
@@ -80,7 +80,7 @@ export function startPageHtml(
       })),
     ) +
     `</div>` +
-    `<div class="start-actions"><button type="button" class="start-action" data-start="sample">${escapeHtml(text("start.sample"))}</button>` +
-    `<button type="button" class="start-action" data-start="blank">${escapeHtml(text("start.blank"))}</button></div>`
+    `<div class="start-actions"><button type="button" class="start-action" data-start="sample" title="${escapeHtml(text("start.sampleHint"))}">${escapeHtml(text("start.sample"))}</button>` +
+    `<button type="button" class="start-action" data-start="blank" title="${escapeHtml(text("start.blankHint"))}">${escapeHtml(text("start.blank"))}</button></div>`
   );
 }

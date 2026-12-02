@@ -24,6 +24,8 @@ export interface TestGrid {
   readonly cell?: number;
   /** The space between the squares in mm. */
   readonly gap?: number;
+  /** How often the laser runs over each square, 1 unless said. */
+  readonly passes?: number;
   /** Where its top left corner lies, in mm. */
   readonly x?: number;
   readonly y?: number;
@@ -156,7 +158,7 @@ export function testGridEdit(
   powers.forEach((power, row) => {
     text(`${power} %`, grid.x ?? 10, top + row * (cell + gap) + cell / 2 - 2);
     speeds.forEach((speed, column) => {
-      const laser: Laser = { power, speed, passes: 1 };
+      const laser: Laser = { power, speed, passes: grid.passes ?? 1 };
       const layer = newId(working, "layer");
       add({
         type: "add-layer",

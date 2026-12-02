@@ -168,7 +168,7 @@ export function layerRows(
         `<button type="button" data-act="visible" aria-pressed="${layer.visible}" aria-label="${escapeHtml(text(layer.visible ? "layers.hide" : "layers.show", { name: layer.name }))}" title="${escapeHtml(text(layer.visible ? "layers.hide" : "layers.show", { name: layer.name }))}">${iconSvg(layer.visible ? Eye : EyeOff)}</button>` +
         `<button type="button" data-act="locked" aria-pressed="${layer.locked}" aria-label="${escapeHtml(text(layer.locked ? "layers.unlock" : "layers.lock", { name: layer.name }))}" title="${escapeHtml(text(layer.locked ? "layers.unlock" : "layers.lock", { name: layer.name }))}">${iconSvg(layer.locked ? Lock : LockOpen)}</button>` +
         `<span class="name" title="${escapeHtml(text("layers.rename"))}">${name}</span>` +
-        `<select class="process process-${layer.process}" data-act="process" aria-label="${escapeHtml(text("layers.process", { name: layer.name }))}">` +
+        `<select class="process process-${layer.process}" data-act="process" aria-label="${escapeHtml(text("layers.process", { name: layer.name }))}" title="${escapeHtml(text("layers.processHint"))}">` +
         PROCESSES.map((process) =>
           processOption(process, layer.process, text),
         ).join("") +
