@@ -62,6 +62,14 @@ describe("the notes of a release", () => {
       "**0.2.0**\n\nTwo\n\nOne",
     );
     assert.equal(releaseNotes(null), "");
+    // No part of a tag stays, however it is nested, and a tag that never closes takes the rest.
+    assert.equal(
+      releaseNotes("<<script>script>alert(1)</script>"),
+      "script>alert(1)",
+    );
+    assert.equal(releaseNotes("a <!-- note --> b<p>c<b"), "a  bc");
+    assert.equal(releaseNotes("<b>New</b> &amp; more"), "**New** & more");
+    assert.equal(releaseNotes("<li>One</li><li>Two</li></ul>"), "- One\n- Two");
   });
 });
 

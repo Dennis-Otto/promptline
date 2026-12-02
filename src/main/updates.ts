@@ -95,25 +95,61 @@ export function releaseNotes(notes: unknown): string {
   if (typeof notes !== "string") {
     return "";
   }
-  return (
-    notes
-      // A heading as a line of its own in bold, as the chat's Markdown has no headings.
-      .replace(/<h[1-6][^>]*>/gi, "\n\n**")
-      .replace(/<\/h[1-6]>/gi, "**\n\n")
-      .replace(/<li[^>]*>/gi, "\n- ")
-      .replace(/<\/?(strong|b)>/gi, "**")
-      .replace(/<\/?code>/gi, "`")
-      .replace(/<br\s*\/?>|<\/p>|<\/ul>|<\/ol>/gi, "\n")
-      .replace(/<[^>]*>/g, "")
-      .replace(/&(#\d+|\w+);/g, (whole, name: string) =>
-        name.startsWith("#") && name !== "#39"
-          ? String.fromCodePoint(Number(name.slice(1)))
-          : (ENTITIES[name] ?? whole),
-      )
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim()
+  // The text between the tags, its entities read, and of each tag its Markdown or
+  // nothing: read tag by tag, so that no part of a tag stays in the text.
+  let said = "";
+  let at = 0;
+  while (at < notes.length) {
+    const open = notes.indexOf("<", at);
+    if (open === -1) {
+      said += decoded(notes.slice(at));
+      break;
+    }
+    said += decoded(notes.slice(at, open));
+    const close = notes.indexOf(">", open);
+    // A tag that never closes takes the rest with it.
+    if (close === -1) {
+      break;
+    }
+    said += markdownOf(notes.slice(open + 1, close));
+    at = close + 1;
+  }
+  return said
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** A text of HTML with its entities read. */
+function decoded(text: string): string {
+  return text.replace(/&(#\d+|\w+);/g, (whole, name: string) =>
+    name.startsWith("#") && name !== "#39"
+      ? String.fromCodePoint(Number(name.slice(1)))
+      : (ENTITIES[name] ?? whole),
   );
+}
+
+/** What a tag of HTML, without its brackets, is in Markdown; nothing for one it doesn't know. */
+function markdownOf(tag: string): string {
+  const closing = tag.startsWith("/");
+  const name = (/^\/?\s*([a-z0-9]+)/i.exec(tag)?.[1] ?? "").toLowerCase();
+  // A heading as a line of its own in bold, as the chat's Markdown has no headings.
+  if (/^h[1-6]$/.test(name)) {
+    return closing ? "**\n\n" : "\n\n**";
+  }
+  if (name === "li") {
+    return closing ? "" : "\n- ";
+  }
+  if (name === "strong" || name === "b") {
+    return "**";
+  }
+  if (name === "code") {
+    return "`";
+  }
+  if (name === "br" || (closing && ["p", "ul", "ol"].includes(name))) {
+    return "\n";
+  }
+  return "";
 }
 
 /**
