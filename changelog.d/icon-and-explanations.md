@@ -5,7 +5,7 @@
 - **The "+" menu explains itself:** it opens as a menu of Promptline in groups, Formen, Teile zum Schneiden, Werkstatt and Bilder. Each entry has a line that says what it makes, such as what registration marks are for.
 - **Explanations on hover:** the buttons and groups of the inspector, the dithering modes of a picture, the process of a layer, the material, and the ideas of the start page now say what they do when the pointer rests on them.
 
-### Bug Fixes
+### Bug fixes
 
 - **Pictures engrave cleanly:** a picture with a transparent background no longer turns white where nothing is: what the laser leaves stays clear. A picture is drawn smoothly at every zoom, without the coarse dots of a picture made smaller. "Für Gravur optimieren" now uses Floyd and Steinberg's finer dots instead of Atkinson's, which lost the darkest and lightest tones of a photo.
 - **Dark mode:** the text of the start page, placeholders, the lists of the layers and the material, the fields of the lasers, the sheets and the QR code's buttons are readable in dark mode, on surfaces that no longer let the drawing shine through.
