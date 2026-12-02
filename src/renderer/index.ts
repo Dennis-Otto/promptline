@@ -40,6 +40,7 @@ import {
   ZoomOut,
 } from "lucide";
 import opentype from "opentype.js";
+import type { UpdateState } from "../main/updates.ts";
 import {
   attachable,
   MAX_ATTACHMENT_BYTES,
@@ -413,6 +414,7 @@ import {
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
+import { updateBadge, updateSheetHtml } from "./update-view.ts";
 
 declare global {
   interface Window {
@@ -4759,6 +4761,55 @@ function applySettings(next: Settings) {
   showChatModels();
   repaint();
 }
+// The updates of an installed app: a button in the title bar while there is one, and
+// the sheet with what is new, the progress of the download and the restart.
+const updateButton = document.querySelector(
+  "#update-button",
+) as HTMLButtonElement;
+const updateSheet = document.querySelector(
+  "#update-sheet",
+) as HTMLDialogElement;
+const updateBody = updateSheet.querySelector(".update-body") as HTMLElement;
+let update: UpdateState = { state: "off" };
+function showUpdate(next: UpdateState) {
+  const was = update.state;
+  update = next;
+  const badge = updateBadge(update, locale);
+  updateButton.hidden = badge === null;
+  updateButton.textContent = badge ?? "";
+  updateButton.dataset.state = update.state;
+  updateButton.title = badge ?? "";
+  if (updateSheet.open) {
+    updateBody.innerHTML = updateSheetHtml(update, locale);
+  }
+  // Downloaded, it offers the restart, even where its sheet was put aside meanwhile.
+  if (update.state === "ready" && was === "downloading" && !updateSheet.open) {
+    openUpdate();
+  }
+}
+function openUpdate() {
+  updateBody.innerHTML = updateSheetHtml(update, locale);
+  if (!updateSheet.open) {
+    updateSheet.showModal();
+  }
+}
+updateButton.addEventListener("click", openUpdate);
+updateBody.addEventListener("click", (event) => {
+  const action = (event.target as Element).closest<HTMLElement>("[data-update]")
+    ?.dataset.update;
+  if (action === "download") {
+    void window.app.downloadUpdate();
+  } else if (action === "install") {
+    void window.app.installUpdate();
+  } else if (action === "page") {
+    void window.app.openUpdatePage();
+  } else if (action === "later" || action === "close") {
+    updateSheet.close();
+  }
+});
+window.app.onUpdate(showUpdate);
+window.app.onUpdateOpen(openUpdate);
+void window.app.updateState().then(showUpdate);
 // The models of the chat: which agent chats, in which model, and what makes pictures.
 const chatModelSelect = document.querySelector(
   "#chat-model",

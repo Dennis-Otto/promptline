@@ -3542,3 +3542,131 @@ body.thinking .quick-actions {
     }
   }
 }
+
+/* The button of an update in the title bar: the accent, as it asks for a click. */
+#titlebar .update-button {
+  width: auto;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#titlebar .update-button[hidden] {
+  display: none;
+}
+
+/* The sheets of a series, a recipe, its values and an update, laid out as the sheet
+   of a box: a title, the fields, and the buttons at the bottom right. */
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet) {
+  width: min(440px, calc(100vw - 48px));
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#series-sheet::backdrop,
+#recipe-sheet::backdrop,
+#recipe-values::backdrop,
+#update-sheet::backdrop,
+#palette::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet) header {
+  padding: 16px 0 6px;
+}
+
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet) h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#series-sheet.sheet textarea {
+  width: 100%;
+  margin-top: 8px;
+}
+
+:is(#recipe-sheet, #recipe-values).sheet .field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+:is(#recipe-sheet, #recipe-values).sheet .field input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--fill);
+}
+
+#recipe-sheet .check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet).sheet
+  .sheet-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet).sheet
+  .sheet-buttons
+  button {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 13px;
+}
+
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet).sheet
+  .sheet-buttons
+  button.primary {
+  background: var(--accent);
+  color: white;
+  font-weight: 500;
+}
+
+/* The sheet of an update: what it found, the bar of its download, what is new. */
+#update-sheet {
+  width: min(520px, calc(100vw - 32px));
+}
+
+#update-sheet .update-status {
+  margin: 0 0 10px;
+}
+
+#update-sheet progress {
+  width: 100%;
+  height: 8px;
+  margin-bottom: 10px;
+  accent-color: var(--accent);
+}
+
+#update-sheet .update-heading {
+  margin: 6px 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#update-sheet .update-notes {
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 13px;
+}

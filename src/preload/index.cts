@@ -87,6 +87,19 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("recipe-save", recipe),
     deleteRecipe: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("recipe-delete", id),
+    // The updates of an installed app: what is known, looked for, downloaded, installed.
+    updateState: (): Promise<unknown> => ipcRenderer.invoke("update-state"),
+    checkUpdates: (): Promise<unknown> => ipcRenderer.invoke("update-check"),
+    downloadUpdate: (): Promise<unknown> =>
+        ipcRenderer.invoke("update-download"),
+    installUpdate: (): Promise<unknown> => ipcRenderer.invoke("update-install"),
+    openUpdatePage: (): Promise<unknown> => ipcRenderer.invoke("update-page"),
+    onUpdate: (listener: (state: unknown) => void): void => {
+        ipcRenderer.on("update-changed", (_event, state) => listener(state));
+    },
+    onUpdateOpen: (listener: () => void): void => {
+        ipcRenderer.on("update-open", () => listener());
+    },
     // The models of Codex that the chat offers, or null without Codex.
     chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
     setSettings: (changes: unknown): Promise<unknown> =>

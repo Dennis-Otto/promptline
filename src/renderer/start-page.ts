@@ -1,6 +1,6 @@
 /**
  * The start page of a new, empty tab: first the question of the chat, "What do you
- * want to laser?", as Promptline is made around it, then ideas that start a chat, the
+ * want to make?", as Promptline is made around it, then ideas that start a chat, the
  * recipes of the user, the projects opened last, and the sample. A plain function, so
  * that the tests run it without a page.
  */

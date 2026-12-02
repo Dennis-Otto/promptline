@@ -41,6 +41,7 @@ function fakeElectron(
   const appListeners = new Map<string, Listener>();
   const contentsListeners = new Map<string, Listener>();
   const handlers = new Map<string, Listener>();
+  const updaterListeners = new Map<string, Listener>();
   const fetched: string[] = [];
   const sent: unknown[][] = [];
   const windows: BrowserWindow[] = [];
@@ -210,10 +211,22 @@ function fakeElectron(
       }
     },
     autoUpdater: {
-      checkForUpdatesAndNotify: () => {
+      autoDownload: true,
+      autoInstallOnAppQuit: false,
+      on: (event: string, listener: Listener) =>
+        updaterListeners.set(event, listener),
+      checkForUpdates: () => {
         calls.push("update");
         return update;
       },
+      downloadUpdate: () => {
+        calls.push("download");
+        return Promise.resolve([]);
+      },
+      quitAndInstall: () => calls.push("install"),
+    },
+    shell: {
+      openExternal: async (url: string) => calls.push(`open ${url}`),
     },
   } as unknown as ElectronApi;
 
@@ -248,6 +261,7 @@ function fakeElectron(
     windows,
     fetched,
     handlers,
+    updaterListeners,
     ipcListeners,
     appListeners,
     contentsListeners,
@@ -378,13 +392,79 @@ describe("startApp", () => {
     assert.equal(fake.calls.includes("update"), true);
   });
 
-  it("only warns when it finds no update, as offline", async (t) => {
-    const warned = t.mock.method(console, "warn", () => {});
+  it("says what it found, downloads when asked, and restarts into the update", async () => {
+    const fake = fakeElectron(true);
+    const timers: (() => void)[] = [];
+    startApp(
+      fake.electron,
+      paths,
+      "win32",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      (run) => timers.push(run),
+    );
+    await fake.becomeReady();
+    const call = (channel: string) =>
+      fake.handlers.get(channel)?.(...([{}] as never[]));
+    const emit = (event: string, ...args: unknown[]) =>
+      fake.updaterListeners.get(event)?.(...(args as never[]));
+    const updates = () =>
+      fake.sent.filter(([channel]) => channel === "update-changed");
+    // It looked at the start, and looks again every few hours.
+    assert.equal(fake.calls.filter((each) => each === "update").length, 1);
+    for (const run of timers) {
+      run();
+    }
+    assert.ok(fake.calls.filter((each) => each === "update").length >= 2);
+    emit("update-available", {
+      version: "0.2.0",
+      releaseNotes: "<h3>Features</h3><ul><li>New</li></ul>",
+    });
+    assert.deepEqual(call("update-state"), {
+      state: "available",
+      version: "0.2.0",
+      notes: "**Features**\n\n- New",
+    });
+    // Asked while one is found, it looks again; then it downloads.
+    await call("update-check");
+    await call("update-download");
+    assert.ok(fake.calls.includes("download"));
+    emit("download-progress", { percent: 50, transferred: 5, total: 10 });
+    emit("update-downloaded", {});
+    const last = updates().at(-1) as [string, { state: string }];
+    assert.equal(last[1].state, "ready");
+    await call("update-install");
+    assert.ok(fake.calls.includes("install"));
+    await call("update-page");
+    assert.ok(
+      fake.calls.includes(
+        "open https://github.com/Dennis-Otto/promptline/releases/latest",
+      ),
+    );
+    // The menu opens the sheet and looks at once.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Check for Updates…")?.click?.();
+    assert.deepEqual(
+      fake.sent.find(([channel]) => channel === "update-open"),
+      ["update-open"],
+    );
+  });
+
+  it("tells the window why an update failed, such as offline", async () => {
     const fake = fakeElectron(true, Promise.reject(new Error("offline")));
     startApp(fake.electron, paths, process.platform, undefined, fake.mcp);
     await fake.becomeReady();
-    assert.equal(warned.mock.callCount(), 1);
-    assert.match(String(warned.mock.calls[0]?.arguments[1]), /offline/);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      fake.handlers.get("update-state")?.(...([{}] as never[])),
+      { state: "error", message: "offline" },
+    );
   });
 
   it("gives the page the accent colour of the system and its name", async () => {
@@ -1377,6 +1457,7 @@ describe("the project of the app", () => {
         undefined,
         "Settings…",
         "Keyboard Shortcuts",
+        "Check for Updates…",
         undefined,
         "Quit",
       ],
@@ -1384,10 +1465,11 @@ describe("the project of the app", () => {
     for (const item of items) {
       item.click?.();
     }
-    // Settings and the shortcuts open in the window of the button.
-    assert.deepEqual(linux.sent.slice(-2), [
+    // Settings and the shortcuts open in the window of the button; the updates in every window.
+    assert.deepEqual(linux.sent.slice(-3), [
       ["open-settings"],
       ["menu-command", "shortcuts"],
+      ["update-open"],
     ]);
     // Without its window, the menu pops up where the pointer is.
     linux.windows.length = 0;

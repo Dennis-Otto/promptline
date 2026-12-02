@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
+import type { UpdateState } from "../main/updates.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
   Attachment,
@@ -114,6 +115,18 @@ export interface AppApi {
   onMenuCommand(listener: (command: MenuCommand) => void): void;
   /** The settings of the app. */
   settings(): Promise<Settings>;
+  /** What the app knows of its updates. */
+  updateState(): Promise<UpdateState>;
+  /** Looks for a newer release, downloads the one found, or restarts into it. */
+  checkUpdates(): Promise<UpdateState>;
+  downloadUpdate(): Promise<UpdateState>;
+  installUpdate(): Promise<void>;
+  /** Opens the page of the release, for an update that the app can't install. */
+  openUpdatePage(): Promise<void>;
+  /** Calls the listener with each change of the updates. */
+  onUpdate(listener: (state: UpdateState) => void): void;
+  /** Calls the listener when the menu asks for the sheet of the update. */
+  onUpdateOpen(listener: () => void): void;
   /** The projects opened last, the newest first, for the start page. */
   recentFiles(): Promise<{ file: string; name: string }[]>;
   /** Opens one of the projects opened last. */

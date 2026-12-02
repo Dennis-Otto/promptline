@@ -243,7 +243,7 @@ describe("the start page", () => {
     );
     assert.match(
       html,
-      /^<h2>Was möchtest du lasern\?<\/h2><form class="start-ask">/,
+      /^<h2>Was möchtest du machen\?<\/h2><form class="start-ask">/,
     );
     for (const idea of START_IDEAS) {
       assert.ok(html.includes(`data-idea="${idea}"`));

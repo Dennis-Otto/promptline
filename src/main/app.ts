@@ -98,6 +98,12 @@ import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
 import { newProblems, reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import {
+  appUpdates,
+  RELEASES,
+  UPDATE_INTERVAL,
+  type Updater,
+} from "./updates.ts";
+import {
   MIN_HEIGHT,
   MIN_WIDTH,
   type Placement,
@@ -122,8 +128,9 @@ export type ElectronApi = Pick<
   | "screen"
   | "clipboard"
   | "ClipboardItem"
+  | "shell"
 > & {
-  autoUpdater: { checkForUpdatesAndNotify(): Promise<unknown> };
+  autoUpdater: Updater;
 };
 
 export interface AppPaths {
@@ -302,7 +309,8 @@ export function appMenu(
   openSettings: () => void,
   showShortcuts: () => void,
   text: Text = textOf("en"),
-  recent?: RecentMenu,
+  recent: RecentMenu | undefined,
+  checkUpdates: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     ...fileMenu(run, text, recent),
@@ -313,6 +321,7 @@ export function appMenu(
       click: openSettings,
     },
     { label: text("file.shortcuts"), accelerator: "F1", click: showShortcuts },
+    { label: text("file.updates"), click: checkUpdates },
     { type: "separator" },
     { label: text("file.quit"), role: "quit" },
   ];
@@ -327,12 +336,16 @@ export function menuBar(
   openSettings: () => void,
   text: Text = textOf("en"),
   recent?: RecentMenu,
+  checkUpdates?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
       role: "appMenu",
       submenu: [
         { role: "about" },
+        ...(checkUpdates
+          ? [{ label: text("file.updates"), click: checkUpdates }]
+          : []),
         { type: "separator" },
         {
           label: text("file.settings"),
@@ -647,6 +660,28 @@ export function startApp(
       if (project?.file && project.file !== recent[0]) {
         remember(withRecent(recent, project.file, platform));
       }
+    };
+    // The updates of an installed app, which the window shows and the user starts.
+    const updates = appUpdates(
+      electron.autoUpdater,
+      app.isPackaged,
+      (state) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("update-changed", state);
+        }
+      },
+    );
+    ipcMain.handle("update-state", () => updates.state());
+    ipcMain.handle("update-check", () => updates.check());
+    ipcMain.handle("update-download", () => updates.download());
+    ipcMain.handle("update-install", () => updates.install());
+    ipcMain.handle("update-page", () => electron.shell.openExternal(RELEASES));
+    // The menu looks at once, and opens the sheet of the update to say what it found.
+    const checkUpdates = () => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("update-open");
+      }
+      void updates.check();
     };
     // The chat's agent gets a token of its own, which no other client knows.
     const clients = mcpClients(environment);
@@ -1131,6 +1166,7 @@ export function startApp(
           () => window?.webContents.send("menu-command", "shortcuts"),
           text,
           recentMenu,
+          checkUpdates,
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -1158,6 +1194,7 @@ export function startApp(
                   ),
                 text,
                 recentMenu,
+                checkUpdates,
               ),
             )
           : null,
@@ -1262,13 +1299,14 @@ export function startApp(
       }
     });
     // An installed app looks for a newer release on GitHub, by the latest*.yml that
-    // every release attaches; macOS installs it only into a signed app.
-    if (app.isPackaged && settings.checkForUpdates) {
-      electron.autoUpdater
-        .checkForUpdatesAndNotify()
-        .catch((error: unknown) =>
-          console.warn("No update was found this time:", error),
-        );
-    }
+    // every release attaches, at its start and every few hours, as the settings allow;
+    // the window says what it found, and the user downloads it.
+    const look = () => {
+      if (settings.checkForUpdates) {
+        void updates.check();
+      }
+    };
+    look();
+    every(look, UPDATE_INTERVAL);
   });
 }
