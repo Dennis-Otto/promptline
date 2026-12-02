@@ -678,6 +678,76 @@ describe("the chat of the app", () => {
     });
   });
 
+  it("gives the agent the new problems of its turn back once, as the settings allow", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const spawn = agents.spawn;
+    // The first turn puts a part beyond the artboard, as an agent may.
+    const placing: AgentHost = {
+      ...agents,
+      spawn: (args, command) => {
+        if (runs.length === 0) {
+          fake.served[0]?.history.commit({
+            label: "Add a part",
+            author: { kind: "agent", client: "Claude Code" },
+            operations: [
+              {
+                type: "add-object",
+                layer: "layer-1",
+                index: 0,
+                object: {
+                  id: "far",
+                  kind: "rect",
+                  name: "Far",
+                  transform: [1, 0, 0, 1, 900, 10],
+                  style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+                  process: null,
+                  width: 20,
+                  height: 10,
+                  cornerRadius: 0,
+                },
+              },
+            ],
+          });
+        }
+        return spawn(args, command);
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, placing);
+    await fake.becomeReady();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    await fake.handlers.get("chat")?.(...([event, "Add a part"] as never[]));
+    assert.equal(runs.length, 2);
+    assert.match(
+      runs[1]?.prompt ?? "",
+      /^Promptline checked the drawing for the machine after your changes and found new problems:\n- Far \(far\) lies beyond the artboard/,
+    );
+    assert.ok(runs[1]?.args.includes("--resume"));
+    assert.ok(
+      sent.some(
+        ([channel, chat]) =>
+          channel === "chat-event" &&
+          (chat as { type: string }).type === "review",
+      ),
+    );
+    // A turn without new problems isn't checked again; nor any where the settings say so.
+    await fake.handlers.get("chat")?.(...([event, "Thanks"] as never[]));
+    assert.equal(runs.length, 3);
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { selfCheck: false }] as never[]),
+    );
+    fake.served[0]?.history.commit({
+      label: "Move",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-object", id: "far", patch: { name: "Far 2" } },
+      ],
+    });
+    await fake.handlers.get("chat")?.(...([event, "Again"] as never[]));
+    assert.equal(runs.length, 4);
+  });
+
   it("says that ChatGPT needs Codex where it isn't installed", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);
@@ -1323,6 +1393,66 @@ describe("the project of the app", () => {
     linux.windows.length = 0;
     linux.handlers.get("file-menu")?.(...([{}, "left", 3] as never[]));
     assert.deepEqual(linux.menus.at(-1)?.popups, [{ x: 0, y: 3 }]);
+  });
+
+  it("offers the projects opened last and the recipes to the page, each in its own file", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-start-"));
+    const recentFile = path.join(folder, "recent.json");
+    const recipeFile = path.join(folder, "recipes.json");
+    const gone = path.join(folder, "Shop.promptline");
+    writeFileSync(recentFile, JSON.stringify([gone]));
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, recent: recentFile, recipes: recipeFile },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{}, ...args] as never[]));
+    assert.deepEqual(await call("recent-files"), [
+      { file: gone, name: "Shop" },
+    ]);
+    // Only a project of the list opens; one that is gone leaves it.
+    await call("open-recent", "/elsewhere.promptline");
+    await call("open-recent", 3);
+    await call("open-recent", gone);
+    for (
+      let wait = 0;
+      wait < 100 && JSON.parse(readFileSync(recentFile, "utf8")).length > 0;
+      wait += 1
+    ) {
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    assert.deepEqual(await call("recent-files"), []);
+    // A recipe is saved with an id of its own, the newest first, and deleted.
+    assert.deepEqual(await call("recipes"), []);
+    const saved = (await call("recipe-save", {
+      id: "chosen-by-the-page",
+      name: "Plate",
+      prompts: ["Draw a plate for {Name}"],
+    })) as { id: string; name: string }[];
+    assert.equal(saved.length, 1);
+    assert.notEqual(saved[0]?.id, "chosen-by-the-page");
+    assert.deepEqual(
+      await call("recipe-save", { name: "", prompts: [] }),
+      saved,
+    );
+    assert.deepEqual(await call("recipe-save", null), saved);
+    assert.deepEqual(JSON.parse(readFileSync(recipeFile, "utf8")), saved);
+    assert.deepEqual(await call("recipe-delete", saved[0]?.id), []);
+    assert.deepEqual(JSON.parse(readFileSync(recipeFile, "utf8")), []);
+    // Without its file, the recipes stay in memory.
+    const memory = fakeElectron(false);
+    startApp(memory.electron, paths, "linux", undefined, memory.mcp, {});
+    await memory.becomeReady();
+    const kept = (await memory.handlers.get("recipe-save")?.(
+      ...([{}, { name: "Box", prompts: ["Make a box"] }] as never[]),
+    )) as unknown[];
+    assert.equal(kept.length, 1);
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {

@@ -47,6 +47,8 @@ export interface Settings {
   readonly codexModel: string;
   /** What makes the pictures of the chat: ChatGPT through Codex, or nothing. */
   readonly pictureModel: PictureModel;
+  /** Whether the agent gets the new problems of its turn back once, to fix them. */
+  readonly selfCheck: boolean;
   /** The port of the MCP server on this computer, which a restart takes up. */
   readonly mcpPort: number;
   /** Whether an installed app looks for a newer release by itself. */
@@ -74,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatAgent: "claude",
   codexModel: "",
   pictureModel: "chatgpt",
+  selfCheck: true,
   mcpPort: 47321,
   checkForUpdates: true,
   sidebarWidth: 320,
@@ -175,6 +178,7 @@ const CHECKS: {
       : null;
   },
   checkForUpdates: flag,
+  selfCheck: flag,
   chatAgent: (value) =>
     CHAT_AGENTS.includes(value as ChatAgent) ? (value as ChatAgent) : null,
   // A slug as the catalog of Codex names its models, or its own default.

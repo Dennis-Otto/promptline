@@ -109,6 +109,11 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         hint: "settings.claudeCommand.hint",
         control: { kind: "text" },
       },
+      {
+        key: "selfCheck",
+        hint: "settings.selfCheck.hint",
+        control: { kind: "switch" },
+      },
     ],
   },
   {

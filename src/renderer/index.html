@@ -12,6 +12,8 @@
   <body>
     <!-- The content: the canvas fills the window, beneath everything else. -->
     <canvas id="canvas" aria-label="Canvas" data-i18n-label="window.canvas" data-active-tool="select"></canvas>
+    <!-- The start page of an empty tab: the question of the chat first, then ideas, recipes and projects. -->
+    <section id="start-page" class="glass" aria-label="Start" hidden></section>
     <!-- The marks of the constraints of the path whose points are edited, above the canvas. -->
     <div id="marks" aria-hidden="true"></div>
 
@@ -104,6 +106,8 @@
         <ol id="messages" class="messages" aria-live="polite"></ol>
         <!-- While the agent works: three dots that pulse, below the last message. -->
         <p class="working" role="status"><span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span><span data-i18n="chat.thinking">Claude Code is working…</span></p>
+        <!-- The quick actions that fit the selection, each a message to the chat. -->
+        <div class="quick-actions" role="toolbar" aria-label="Quick actions" data-i18n-label="chat.quick"></div>
         <!-- Files go with a message by the paperclip, by a drop on the chat, or pasted. -->
         <form class="composer" aria-label="Message" data-i18n-label="chat.message">
           <ul class="pending-files" aria-label="Attach files" data-i18n-label="chat.attach"></ul>
@@ -143,6 +147,39 @@
         <h2 id="qr-title" data-i18n="qr.title">QR code</h2>
       </header>
       <form id="qr-form" method="dialog"></form>
+    </dialog>
+    <!-- The palette: Ctrl+K asks the chat, or finds a command, a recipe or a panel. -->
+    <dialog id="palette" class="glass" aria-label="Commands and chat" data-i18n-label="palette.title">
+      <input id="palette-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Ask the chat, or find a command…" data-i18n-placeholder="palette.placeholder">
+      <div id="palette-list" role="listbox" aria-label="Commands and chat" data-i18n-label="palette.title"></div>
+    </dialog>
+    <!-- A recipe saved from the chat: its name, and whether the messages after go with it. -->
+    <dialog id="recipe-sheet" class="glass" aria-labelledby="recipe-title">
+      <header>
+        <h2 id="recipe-title" data-i18n="recipe.title">Save a recipe</h2>
+      </header>
+      <form id="recipe-form" method="dialog">
+        <label class="field"><span class="label" data-i18n="recipe.name">Name</span><input name="name" maxlength="80" autocomplete="off" spellcheck="false"></label>
+        <label class="check"><input type="checkbox" name="following"><span data-i18n="recipe.following">With the messages after it</span></label>
+        <p class="hint" data-i18n="recipe.hint">Words in braces, such as {Name}, are asked for each time the recipe runs.</p>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="recipe.cancel">Cancel</button>
+          <button type="submit" value="save" class="primary" data-i18n="recipe.saveButton">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <!-- The words in braces of a recipe, asked for as it runs. -->
+    <dialog id="recipe-values" class="glass" aria-labelledby="recipe-values-title">
+      <header>
+        <h2 id="recipe-values-title" data-i18n="recipe.values">Values of the recipe</h2>
+      </header>
+      <form id="recipe-values-form" method="dialog">
+        <div class="fields"></div>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="recipe.cancel">Cancel</button>
+          <button type="submit" value="run" class="primary" data-i18n="recipe.run">Run the recipe</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="series-sheet" class="glass" aria-labelledby="series-title">
       <header>

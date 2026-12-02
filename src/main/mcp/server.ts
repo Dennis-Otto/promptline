@@ -51,9 +51,25 @@ export interface RunningMcp {
   close(): Promise<void>;
 }
 
+/**
+ * What every agent of the chat reads first: how a turn in Promptline goes well. The
+ * check of the app follows up with what a turn left wrong for the machine.
+ */
+export const INSTRUCTIONS = [
+  "Promptline is a vector editor for laser cutters, UV printers and cutters of xTool; you draw for the user with its tools, in mm, on an artboard whose top left corner is 0, 0.",
+  "Before you change something, read the drawing with get_document; name objects by their ids.",
+  "After your changes, look at them with render_preview, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
+  "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
+  "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures.",
+  "Answer in the language of the user, short, and say what you made.",
+].join("\n");
+
 /** A server of MCP with the tools of Promptline, for one client. */
 export function mcpServer(workspace: Workspace): McpServer {
-  const server = new McpServer({ name: "promptline", version: "0.1.0" });
+  const server = new McpServer(
+    { name: "promptline", version: "0.1.0" },
+    { instructions: INSTRUCTIONS },
+  );
   for (const tool of TOOLS) {
     server.registerTool(
       tool.name,

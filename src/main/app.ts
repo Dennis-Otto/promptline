@@ -41,6 +41,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import {
   checkSettings,
   DEFAULT_SETTINGS,
@@ -92,7 +93,9 @@ import {
   withRecent,
   writeRecent,
 } from "./recent.ts";
+import { readRecipes, writeRecipes } from "./recipe-file.ts";
 import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
+import { newProblems, reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import {
   MIN_HEIGHT,
@@ -134,6 +137,8 @@ export interface AppPaths {
   window?: string;
   /** The file of the projects opened last; without it, they stay in memory. */
   recent?: string;
+  /** The file of the recipes of the chat; without it, they stay in memory. */
+  recipes?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
@@ -821,13 +826,16 @@ export function startApp(
         }
         const resumed = sessionOf(chatLog, agent);
         const before = history.steps.length;
+        const drawn = history.document;
         let done = false;
         const stopping = new AbortController();
         turn = stopping;
-        const message =
-          missed +
-          withAttachments(withReferences(prompt.trim(), references), paths);
-        const events =
+        // The pictures of the message go with its first turn only.
+        let images = paths.filter((file) =>
+          /\.(png|jpe?g|gif|webp)$/i.test(file),
+        );
+        // A turn of the agent of this message, in its session as it is now.
+        const ask = (message: string) =>
           agent === "codex"
             ? askCodex(
                 (args) =>
@@ -837,11 +845,9 @@ export function startApp(
                 message,
                 {
                   url: running.url,
-                  session: resumed,
+                  session: sessionOf(chatLog, agent),
                   model: settings.codexModel,
-                  images: paths.filter((file) =>
-                    /\.(png|jpe?g|gif|webp)$/i.test(file),
-                  ),
+                  images,
                 },
                 text,
                 stopping.signal,
@@ -850,18 +856,42 @@ export function startApp(
                 (args) => agents.spawn(args, settings.claudeCommand),
                 message,
                 agents.configFile(mcpConfig(running.url, chatToken)),
-                resumed,
+                sessionOf(chatLog, agent),
                 text,
                 paths.length > 0,
                 stopping.signal,
                 settings.claudeModel,
               );
-        for await (const chat of events) {
-          if (chat.type === "session") {
-            chatLog = withSession(chatLog, agent, chat.id);
+        let message =
+          missed +
+          withAttachments(withReferences(prompt.trim(), references), paths);
+        // The turn, and once more where Promptline's check finds new problems in it,
+        // which the agent fixes or explains, as the settings allow.
+        for (let round = 0; ; round += 1) {
+          done = false;
+          for await (const chat of ask(message)) {
+            if (chat.type === "session") {
+              chatLog = withSession(chatLog, agent, chat.id);
+            }
+            done ||= chat.type === "done";
+            emit(chat);
           }
-          done ||= chat.type === "done";
-          emit(chat);
+          const problems =
+            round === 0 &&
+            done &&
+            settings.selfCheck &&
+            !stopping.signal.aborted
+              ? newProblems(drawn, history.document)
+              : [];
+          if (problems.length === 0) {
+            break;
+          }
+          event.sender.send("chat-event", {
+            type: "review",
+            count: problems.length,
+          });
+          message = reviewPrompt(problems, history.document);
+          images = [];
         }
         turn = null;
         // The steps of the agent in this turn, which the chat keeps or takes back.
@@ -1015,6 +1045,38 @@ export function startApp(
           }),
       clear: () => remember([]),
     };
+    // The projects opened last, which the start page offers; only one of them opens.
+    ipcMain.handle("recent-files", () =>
+      recent.map((file) => ({
+        file,
+        name: path.basename(file).replace(/\.promptline$/i, ""),
+      })),
+    );
+    ipcMain.handle("open-recent", (_event, file: unknown) => {
+      if (typeof file === "string" && recent.includes(file)) {
+        recentMenu.open(file);
+      }
+    });
+    // The recipes of the chat, which hold for every project.
+    let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
+    const keepRecipes = (next: Recipe[]) => {
+      recipes = next;
+      if (paths.recipes) {
+        writeRecipes(paths.recipes, recipes);
+      }
+      return recipes;
+    };
+    ipcMain.handle("recipes", () => recipes);
+    ipcMain.handle("recipe-save", (_event, raw: unknown) => {
+      const recipe = recipeFrom({
+        ...((raw ?? {}) as object),
+        id: randomUUID(),
+      });
+      return recipe ? keepRecipes(withRecipe(recipes, recipe)) : recipes;
+    });
+    ipcMain.handle("recipe-delete", (_event, id: unknown) =>
+      keepRecipes(recipes.filter((recipe) => recipe.id !== id)),
+    );
     // The page asks for the title, runs a command of the menu File, or opens the menu
     // under its button.
     ipcMain.handle("project", async (_event, command: unknown) => {

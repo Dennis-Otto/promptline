@@ -77,6 +77,16 @@ contextBridge.exposeInMainWorld("app", {
     },
     // The settings of the app: read, changed, and opened from the menu of macOS.
     settings: (): Promise<unknown> => ipcRenderer.invoke("settings"),
+    // The projects opened last, for the start page, and one of them opened.
+    recentFiles: (): Promise<unknown> => ipcRenderer.invoke("recent-files"),
+    openRecent: (file: string): Promise<void> =>
+        ipcRenderer.invoke("open-recent", file),
+    // The recipes of the chat: listed, saved and deleted.
+    recipes: (): Promise<unknown> => ipcRenderer.invoke("recipes"),
+    saveRecipe: (recipe: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("recipe-save", recipe),
+    deleteRecipe: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("recipe-delete", id),
     // The models of Codex that the chat offers, or null without Codex.
     chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
     setSettings: (changes: unknown): Promise<unknown> =>
