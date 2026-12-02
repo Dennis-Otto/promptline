@@ -562,8 +562,9 @@ const EN = {
   "hint.traceColors": "Turn each colour of the picture into its own drawing",
   "hint.crop": "Cut the picture to a part: drag over it to frame it",
   "hint.nest":
-    "Pack the selected parts tightly on the artboard to save material",
-  "hint.nestTurn": "Allow the parts to be turned while nesting",
+    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
+  "hint.nestTurn":
+    "Let the parts turn in steps of 15°; without it they turn only half round, which keeps the grain of wood",
   "hint.outlineStroke":
     "Turn the line into a shape of its width, so that the laser cuts its outline",
   "hint.boxLid": "Add a lid as a seventh panel",
@@ -1548,8 +1549,9 @@ const DE: Record<MessageKey, string> = {
   "hint.crop":
     "Das Bild auf einen Ausschnitt zuschneiden: zum Rahmen darüberziehen",
   "hint.nest":
-    "Die gewählten Teile eng auf der Zeichenfläche anordnen, um Material zu sparen",
-  "hint.nestTurn": "Beim Anordnen dürfen die Teile gedreht werden",
+    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
+  "hint.nestTurn":
+    "Die Teile dürfen sich in 15°-Schritten drehen; ohne nur um 180°, was die Maserung des Holzes erhält",
   "hint.outlineStroke":
     "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",

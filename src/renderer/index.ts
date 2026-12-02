@@ -114,7 +114,7 @@ import {
   newId,
   topOpenLayer,
 } from "../shared/document/model.ts";
-import { NEST_GAP, nestEdit } from "../shared/document/nest.ts";
+import { NEST_GAP } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
@@ -132,6 +132,7 @@ import {
   seriesEdit,
   seriesRows,
 } from "../shared/document/series.ts";
+import { shapeNestEdit } from "../shared/document/shape-nest.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
@@ -4346,11 +4347,11 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "series") {
       openSeriesSheet(placeholders(current, stillThere(current, selection)));
     } else if (what === "nest") {
-      // Parts turned a quarter where that leaves less over, as the box beside it says.
+      // By their shapes, interlocked; turned in steps of 15° where the box beside it says.
       const turn =
         inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
           ?.checked === true;
-      const made = nestEdit(
+      const made = shapeNestEdit(
         current,
         stillThere(current, selection),
         (object) => boundsOf(object, measure),
