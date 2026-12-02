@@ -23,6 +23,8 @@ export interface Paint {
   setColor(color: Value): void;
   setStyle(style: Value): void;
   setStrokeWidth(width: number): void;
+  /** How the paint mixes with what is under it. */
+  setBlendMode(mode: Value): void;
   delete(): void;
 }
 
@@ -92,6 +94,7 @@ export interface Canvas {
 export interface Kit {
   Paint: new () => Paint;
   PaintStyle: { Fill: Value; Stroke: Value };
+  BlendMode: { Multiply: Value };
   parseColorString(color: string): Value;
   Color4f(red: number, green: number, blue: number, alpha: number): Value;
   XYWHRect(x: number, y: number, width: number, height: number): Value;

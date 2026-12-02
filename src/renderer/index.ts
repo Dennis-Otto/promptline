@@ -17,6 +17,7 @@ import {
   Menu,
   MessageSquare,
   MousePointer2,
+  Palette,
   PanelRight,
   Paperclip,
   PenTool,
@@ -88,6 +89,7 @@ import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import { documentMaterial, lookOf } from "../shared/document/look.ts";
 import {
   laserProblem,
   MATERIALS,
@@ -399,6 +401,7 @@ createIcons({
     Menu,
     Grid3x3,
     SquareDashed,
+    Palette,
     Settings: SettingsIcon,
     X,
     Hand,
@@ -595,6 +598,8 @@ let styleCopied: CopiedStyle | null = null;
 let gridShown = true;
 /** Whether the canvas shows only the outlines, as hairlines. */
 let outlineView = false;
+/** Whether the canvas shows the design made of its material, for a customer to see. */
+let materialView = false;
 let snapping = true;
 /** The line that the tool Measure measures, from where it went down to where it is. */
 let measuring: {
@@ -800,11 +805,15 @@ function draw(shown: Document) {
     shown,
     view,
     canvasColors(dark.matches),
-    gridShown
+    gridShown && !materialView
       ? { spacing, strength: minorStrength(spacing, view.scale / ratio) }
       : null,
     outlineView,
+    materialView ? lookOf(documentMaterial(shown)) : null,
   );
+  canvas.dataset.look = materialView
+    ? lookOf(documentMaterial(shown)).material
+    : "";
   canvas.dataset.outline = String(outlineView);
   drawRulers(view);
   // The guides of the rulers, with the one being dragged where it is.
@@ -2287,6 +2296,36 @@ outlineButton.addEventListener("click", () => {
   outlineButton.setAttribute("aria-pressed", String(outlineView));
   repaint();
 });
+// The material preview: the design made of the material of its layers, without grid.
+const lookButton = document.querySelector("#toggle-look") as HTMLButtonElement;
+lookButton.addEventListener("click", () => {
+  materialView = !materialView;
+  lookButton.setAttribute("aria-pressed", String(materialView));
+  repaint();
+});
+/** Saves the design made of its material as a PNG of 200 dpi, as a customer sees it. */
+function savePreview() {
+  if (!current) {
+    return;
+  }
+  const bytes = rasterize(kit, current, 200, lookOf(documentMaterial(current)));
+  if (typeof bytes === "string") {
+    show(chatEventHtml({ type: "error", message: bytes }, text) as string);
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/png" }),
+  );
+  // Named after the project, without the mark of unsaved changes.
+  const name =
+    (document.querySelector("#title") as HTMLElement).textContent
+      ?.replace(/[•*●]/g, "")
+      .trim() || "Promptline";
+  link.download = `${text("look.file", { name })}.png`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
 gridButton.addEventListener("click", () => {
   gridShown = !gridShown;
   gridButton.setAttribute("aria-pressed", String(gridShown));
@@ -3277,6 +3316,12 @@ async function run(command: MenuCommand) {
     case "outline-view":
       outlineButton.click();
       return;
+    case "material-view":
+      lookButton.click();
+      return;
+    case "save-preview":
+      savePreview();
+      return;
   }
 }
 window.app.onMenuCommand((command) => void run(command));
@@ -3555,6 +3600,7 @@ canvas.addEventListener("contextmenu", (event) => {
         snapping,
         guides: (shown.guides ?? []).length > 0,
         outlineView,
+        materialView,
         grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
         breakable: breakable(shown, selection),
         joinable: joinable(shown, selection),
