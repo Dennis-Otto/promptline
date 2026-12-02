@@ -3247,3 +3247,298 @@ body.resizing-sidebar {
   font-size: 11px;
   text-align: right;
 }
+
+/* The start page of an empty tab: the question of the chat, large, in the middle of
+   the canvas, the ideas under it as cards, and the recipes and the projects beside. */
+section#start-page {
+  position: fixed;
+  top: 50%;
+  left: calc((100vw - var(--sidebar-width, 320px)) / 2);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(620px, calc(100vw - var(--sidebar-width, 320px) - 140px));
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 22px;
+  translate: -50% -50%;
+}
+
+#start-page h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* Put aside, it is gone, though its own display says flex. */
+#start-page[hidden] {
+  display: none;
+}
+
+#start-page .start-ask {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+#start-page .start-ask textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+
+#start-page .start-send {
+  padding: 6px 14px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+#start-page .ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+#start-page .idea {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  text-align: start;
+}
+
+#start-page .idea span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#start-page .start-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+#start-page .start-lists:empty {
+  display: none;
+}
+
+#start-page .start-list h3 {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#start-page .start-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#start-page .start-list li {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+/* The × that deletes a recipe, shown on the hover of its row. */
+#start-page .start-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  opacity: 0;
+}
+
+#start-page .start-list li:hover .start-remove,
+#start-page .start-remove:focus-visible {
+  opacity: 1;
+}
+
+#start-page .start-item {
+  overflow: hidden;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#start-page .start-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+#start-page .start-action,
+#start-page .start-item:hover,
+#start-page .idea:hover {
+  background: var(--fill);
+}
+
+#start-page .start-action {
+  padding: 5px 12px;
+  border-radius: var(--radius-control);
+}
+
+/* The palette: one field at the top of the window, its list under it, as Spotlight. */
+#palette {
+  top: 14vh;
+  width: min(560px, calc(100vw - 32px));
+  margin: 0 auto;
+  padding: 8px;
+}
+
+#palette-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill);
+  color: inherit;
+  font-size: 15px;
+}
+
+#palette-list {
+  max-height: 50vh;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#palette-list .entry {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: default;
+}
+
+#palette-list .entry[aria-selected="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+#palette-list .entry .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#palette-list .entry .kind,
+#palette-list .entry kbd,
+#palette-list .none {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#palette-list .entry[aria-selected="true"] .kind,
+#palette-list .entry[aria-selected="true"] kbd {
+  color: rgb(255 255 255 / 80%);
+}
+
+#palette-list .entry.ask .label {
+  font-weight: 600;
+}
+
+#palette-list .none {
+  padding: 8px 10px;
+}
+
+/* The quick actions over the field of the chat, chips that wrap onto a second line. */
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.quick-actions:empty,
+body.thinking .quick-actions {
+  display: none;
+}
+
+.quick-actions .quick {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.quick-actions .quick:hover {
+  color: var(--text);
+}
+
+/* The bookmark that keeps a message as a recipe, shown on hover as the copy of a reply. */
+.message.user {
+  position: relative;
+}
+
+.message .save-recipe {
+  position: absolute;
+  top: 2px;
+  left: -26px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-secondary);
+  opacity: 0;
+}
+
+.message.user:hover .save-recipe,
+.message .save-recipe:focus-visible {
+  opacity: 1;
+}
+
+.message .save-recipe .lucide {
+  width: 13px;
+  height: 13px;
+}
+
+/* A short note of the app in the chat, such as a recipe saved or a check that found something. */
+.message.note {
+  align-self: center;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #start-page:not([hidden]) {
+    animation: start-in 0.25s ease-out;
+  }
+
+  @keyframes start-in {
+    from {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
+}

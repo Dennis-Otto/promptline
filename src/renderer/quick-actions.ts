@@ -1,0 +1,70 @@
+/**
+ * The quick actions over the field of the chat: a few messages that fit what is
+ * selected, such as "Remove the background" for a picture, one click each. They go to
+ * the chat like a message typed, with the selection, as Promptline is made around the
+ * chat. Plain functions, so that the tests run them without a page.
+ */
+import type { Document, Id } from "../shared/document/model.ts";
+import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import { escapeHtml } from "./html.ts";
+
+/** A quick action: its name, the message it sends, and whether the selection goes with it. */
+export interface QuickAction {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt: string;
+  readonly withSelection: boolean;
+}
+
+/** The quick actions of each kind of selection, by their names in the dictionary. */
+const ACTIONS = {
+  picture: ["background", "engrave", "cartoon", "sticker"],
+  text: ["arc", "series", "font"],
+  shapes: ["round", "contour", "dimensions"],
+  several: ["distribute", "union", "nest"],
+  drawing: ["check", "nestAll", "price"],
+} as const;
+
+/** The quick actions that fit the selection; those of the whole drawing without one, none on an empty artboard. */
+export function quickActions(
+  document: Document,
+  selection: readonly Id[],
+  locale: Locale = "en",
+): QuickAction[] {
+  const text = textOf(locale);
+  const objects = selection.flatMap((id) => {
+    const object = document.objects[id];
+    return object ? [object] : [];
+  });
+  const kind =
+    objects.length === 0
+      ? Object.keys(document.objects).length > 0
+        ? "drawing"
+        : null
+      : objects.every((object) => object.kind === "image")
+        ? "picture"
+        : objects.every((object) => object.kind === "text")
+          ? "text"
+          : objects.length > 1
+            ? "several"
+            : "shapes";
+  if (kind === null) {
+    return [];
+  }
+  return ACTIONS[kind].map((id) => ({
+    id,
+    label: text(`quick.${id}` as MessageKey),
+    prompt: text(`quick.${id}.prompt` as MessageKey),
+    withSelection: kind !== "drawing",
+  }));
+}
+
+/** The quick actions as chips. */
+export function quickActionsHtml(actions: readonly QuickAction[]): string {
+  return actions
+    .map(
+      (action) =>
+        `<button type="button" class="quick" data-quick="${escapeHtml(action.id)}" title="${escapeHtml(action.prompt)}">${escapeHtml(action.label)}</button>`,
+    )
+    .join("");
+}

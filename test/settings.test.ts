@@ -38,6 +38,7 @@ describe("the checks of the settings", () => {
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
+      selfCheck: false,
     });
     assert.deepEqual(refused, []);
     assert.deepEqual(settings, {
@@ -61,6 +62,7 @@ describe("the checks of the settings", () => {
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
+      selfCheck: false,
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));

@@ -4,7 +4,14 @@
  * What decides is here, as plain functions; index.ts wires them to the DOM.
  */
 
-import { ChevronLeft, ChevronRight, Copy, Paperclip, X } from "lucide";
+import {
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Paperclip,
+  X,
+} from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
@@ -27,6 +34,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import type { Recipe } from "../shared/recipes.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
@@ -106,6 +114,16 @@ export interface AppApi {
   onMenuCommand(listener: (command: MenuCommand) => void): void;
   /** The settings of the app. */
   settings(): Promise<Settings>;
+  /** The projects opened last, the newest first, for the start page. */
+  recentFiles(): Promise<{ file: string; name: string }[]>;
+  /** Opens one of the projects opened last. */
+  openRecent(file: string): Promise<void>;
+  /** The recipes of the chat, the newest first. */
+  recipes(): Promise<Recipe[]>;
+  /** Saves a recipe by its name and messages; the recipes after. */
+  saveRecipe(recipe: { name: string; prompts: string[] }): Promise<Recipe[]>;
+  /** Deletes a recipe; the recipes after. */
+  deleteRecipe(id: string): Promise<Recipe[]>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;
@@ -165,6 +183,8 @@ export type ChatEvent =
   | { readonly type: "session"; readonly id: string }
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "thinking" }
+  /** Promptline's check found new problems of the turn, which the agent now fixes. */
+  | { readonly type: "review"; readonly count: number }
   | {
       readonly type: "tool";
       readonly id: string;
@@ -228,11 +248,19 @@ function chipClass(base: string, chip: ChatChip): string {
 export function userMessageHtml(
   prompt: string,
   chips: readonly ChatChip[] = [],
+  text?: Text,
 ): string {
   const list = chips.length
     ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
     : "";
-  return `<li class="message user">${escapeHtml(prompt)}${list}</li>`;
+  // With the texts of the window, a message keeps itself as a recipe on a click.
+  const keep =
+    text && prompt.trim()
+      ? `<button type="button" class="save-recipe" title="${escapeHtml(text("recipe.save"))}" aria-label="${escapeHtml(text("recipe.save"))}">${iconSvg(Bookmark)}</button>`
+      : "";
+  return text
+    ? `<li class="message user" data-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}${list}${keep}</li>`
+    : `<li class="message user">${escapeHtml(prompt)}${list}</li>`;
 }
 
 /** The files and the objects waiting to go with the next message, each with a button that takes it off. */
@@ -308,6 +336,8 @@ export function chatEventHtml(
       return event.ok
         ? null
         : `<li class="message failure">${escapeHtml(event.text || text("chat.stopped"))}</li>`;
+    case "review":
+      return `<li class="message note">${escapeHtml(text("chat.review", { count: event.count }))}</li>`;
     case "pictures":
       return slideshowHtml(event.pictures, text);
     case "picture":

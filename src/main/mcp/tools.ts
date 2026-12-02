@@ -94,6 +94,7 @@ import {
 } from "../../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
+  REGISTRATION_LAYERS,
   registrationEdit,
   stickerEdit,
 } from "../../shared/document/print-cut.ts";
@@ -2354,6 +2355,76 @@ export const TOOLS: readonly Tool[] = [
         },
       ]);
       return { id: picture.id, width: picture.width, height };
+    },
+  }),
+  tool({
+    name: "sticker_from_picture",
+    title: "Make a sticker of a picture",
+    description:
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut, and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
+    input: {
+      id: z.string().describe("The id or the name of the picture"),
+      style: z
+        .enum(["photo", "cartoon"])
+        .optional()
+        .describe("The subject as it is, or as a cartoon with clear outlines"),
+      distance: mm("How far outside the cut runs, 2 unless given")
+        .positive()
+        .optional(),
+      marks: z
+        .boolean()
+        .optional()
+        .describe("Whether registration marks are added, true unless given"),
+    },
+    readOnly: false,
+    run: async (workspace, { id, style, distance, marks }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; a sticker is made of a picture.`,
+        );
+      }
+      const toolOf = (name: string) =>
+        TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number];
+      // The subject on plain white, which the contour then follows.
+      let freed: boolean | string = false;
+      if (workspace.generate) {
+        const made = await workspace.generate(
+          style === "cartoon"
+            ? "Turn the main subject of this picture into a clean cartoon with clear dark outlines and flat colours, on a plain pure white background, nothing else around it, no shadow."
+            : "Cut out the main subject of this picture and put it on a plain pure white background, nothing else around it, no shadow, its look unchanged.",
+          1,
+          [picture.src],
+        );
+        if ("files" in made && made.files[0]) {
+          await toolOf("replace_picture").run(workspace, {
+            id: picture.id,
+            file: made.files[0],
+          } as never);
+          freed = true;
+        } else if ("why" in made) {
+          freed = made.why;
+        }
+      }
+      const cut = (await toolOf("make_sticker").run(workspace, {
+        ids: [picture.id],
+        ...(distance === undefined ? {} : { distance }),
+      } as never)) as { contours: string[] };
+      // Registration marks, where there are none yet.
+      const marked = workspace.history.document.layers.some(
+        (layer) =>
+          REGISTRATION_LAYERS.includes(layer.name) && layer.objects.length > 0,
+      );
+      if (marks !== false && !marked) {
+        toolOf("add_registration_marks").run(workspace, {} as never);
+      }
+      return {
+        background: freed === true ? "removed" : "kept",
+        ...(typeof freed === "string" ? { why: freed } : {}),
+        contours: cut.contours,
+        marks: marks !== false,
+      };
     },
   }),
   tool({

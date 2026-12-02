@@ -143,10 +143,17 @@ import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
   type Locale,
+  type MessageKey,
   resolveLocale,
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import {
+  type Recipe,
+  recipeFields,
+  recipeName,
+  recipePrompts,
+} from "../shared/recipes.ts";
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { alertHtml } from "./alert.ts";
@@ -273,6 +280,7 @@ import {
   contextMenu,
   layerMenu,
   type MenuCommand,
+  type MenuState,
 } from "./menu.ts";
 import {
   type AppApi,
@@ -293,10 +301,18 @@ import {
   userMessageHtml,
   zoomForKey,
 } from "./page.ts";
+import {
+  type PaletteEntry,
+  paletteEntries,
+  paletteHtml,
+  searchPalette,
+} from "./palette.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
+import { quickActions, quickActionsHtml } from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { distanceText, offsetText, sizeText } from "./size-tag.ts";
+import { startPageHtml } from "./start-page.ts";
 import {
   type BooleanOp,
   booleanEdit,
@@ -612,6 +628,15 @@ let gridShown = true;
 let outlineView = false;
 /** Whether the canvas shows the design made of its material, for a customer to see. */
 let materialView = false;
+/** The quick actions over the field of the chat, as they were last shown. */
+const quickBox = document.querySelector(".quick-actions") as HTMLElement;
+let quickShown = "";
+/** The start page of an empty tab, and the tabs where it was put aside. */
+const startPage = document.querySelector("#start-page") as HTMLElement;
+const startDismissed = new Set<number>();
+let startShown = false;
+/** The recipes of the chat, the newest first. */
+let recipes: Recipe[] = [];
 let snapping = true;
 /** The line that the tool Measure measures, from where it went down to where it is. */
 let measuring: {
@@ -920,6 +945,8 @@ function draw(shown: Document) {
   // The inspector stays while a marker of a gradient or the slider of a bend moves.
   if (!(draggedStop || bending)) {
     showInspector(shown, selected);
+    showQuickActions(shown, selected);
+    showStartPage(shown);
   }
   surface.flush();
   canvas.dataset.objects = String(drawn.objects);
@@ -2565,7 +2592,7 @@ messages.addEventListener("click", (event) => {
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "user") {
-    show(userMessageHtml(entry.prompt, entry.chips));
+    show(userMessageHtml(entry.prompt, entry.chips, text));
     return;
   }
   if (entry.type === "tool-result") {
@@ -2703,7 +2730,7 @@ async function send(prompt: string, waiting: readonly Pending[]) {
       ? [{ ...item.object, name: (chips[at] as ChatChip).name }]
       : [],
   );
-  show(userMessageHtml(prompt, chips));
+  show(userMessageHtml(prompt, chips, text));
   document.body.classList.add("thinking");
   try {
     const sent = await Promise.all(
@@ -2724,6 +2751,347 @@ async function send(prompt: string, waiting: readonly Pending[]) {
     document.body.classList.remove("thinking");
   }
 }
+
+// The quick actions over the field of the chat: messages that fit the selection, sent
+// with it on a click, which the chat answers as if they were typed.
+function selectionItems(): Pending[] {
+  return current
+    ? stillThere(current, selection).flatMap((id) => {
+        const reference = referenceOf(id);
+        return reference ? [{ object: reference }] : [];
+      })
+    : [];
+}
+function showQuickActions(shown: Document, selected: readonly string[]) {
+  const html = quickActionsHtml(quickActions(shown, selected, locale));
+  if (html !== quickShown) {
+    quickShown = html;
+    quickBox.innerHTML = html;
+  }
+}
+quickBox.addEventListener("click", (event) => {
+  const chosen = (event.target as Element).closest<HTMLElement>("[data-quick]");
+  if (!(chosen && current)) {
+    return;
+  }
+  const action = quickActions(
+    current,
+    stillThere(current, selection),
+    locale,
+  ).find((each) => each.id === chosen.dataset.quick);
+  if (action) {
+    void send(action.prompt, action.withSelection ? selectionItems() : []);
+  }
+});
+
+// The recipes: messages that once made something good, sent again with one click, the
+// words in braces asked for first.
+const recipeSheet = document.querySelector(
+  "#recipe-sheet",
+) as HTMLDialogElement;
+const recipeForm = document.querySelector("#recipe-form") as HTMLFormElement;
+const valuesSheet = document.querySelector(
+  "#recipe-values",
+) as HTMLDialogElement;
+const valuesForm = document.querySelector(
+  "#recipe-values-form",
+) as HTMLFormElement;
+/** The messages that the sheet of a new recipe saves: the one chosen, and those after it. */
+let recipeDraft: { first: string; following: string[] } | null = null;
+void window.app.recipes().then((listed) => {
+  recipes = listed;
+  startShown = false;
+  repaint();
+});
+messages.addEventListener("click", (event) => {
+  const keep = (event.target as Element).closest(".save-recipe");
+  const message = keep?.closest<HTMLElement>(".message.user");
+  if (!message) {
+    return;
+  }
+  const users = [
+    ...messages.querySelectorAll<HTMLElement>(".message.user[data-prompt]"),
+  ];
+  const following = users
+    .slice(users.indexOf(message) + 1)
+    .map((each) => each.dataset.prompt as string);
+  recipeDraft = { first: message.dataset.prompt as string, following };
+  (recipeForm.elements.namedItem("name") as HTMLInputElement).value =
+    recipeName(recipeDraft.first);
+  const more = recipeForm.elements.namedItem("following") as HTMLInputElement;
+  more.checked = false;
+  (more.closest("label") as HTMLElement).hidden = following.length === 0;
+  recipeSheet.showModal();
+});
+recipeForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => recipeSheet.close());
+recipeForm.addEventListener("submit", () => {
+  const draft = recipeDraft;
+  const name = (
+    recipeForm.elements.namedItem("name") as HTMLInputElement
+  ).value.trim();
+  if (!(draft && name)) {
+    return;
+  }
+  const more = (recipeForm.elements.namedItem("following") as HTMLInputElement)
+    .checked;
+  void window.app
+    .saveRecipe({
+      name,
+      prompts: [draft.first, ...(more ? draft.following : [])],
+    })
+    .then((saved) => {
+      recipes = saved;
+      startShown = false;
+      show(
+        `<li class="message note">${escapeHtml(text("recipe.saved", { name }))}</li>`,
+      );
+    });
+});
+/** The recipe whose words in braces the sheet asks for. */
+let runningRecipe: Recipe | null = null;
+/** Sends the messages one after another, each after the turn of the one before. */
+async function sendAll(prompts: readonly string[]) {
+  showPanel("chat");
+  for (const prompt of prompts) {
+    await send(prompt, []);
+  }
+}
+function runRecipe(id: string) {
+  const recipe = recipes.find((each) => each.id === id);
+  if (!recipe) {
+    return;
+  }
+  const fields = recipeFields(recipe);
+  if (fields.length === 0) {
+    void sendAll(recipePrompts(recipe));
+    return;
+  }
+  runningRecipe = recipe;
+  (valuesForm.querySelector(".fields") as HTMLElement).innerHTML = fields
+    .map(
+      (field) =>
+        `<label class="field"><span class="label">${escapeHtml(field)}</span><input name="${escapeHtml(field)}" autocomplete="off"></label>`,
+    )
+    .join("");
+  valuesSheet.showModal();
+}
+valuesForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => valuesSheet.close());
+valuesForm.addEventListener("submit", () => {
+  const recipe = runningRecipe;
+  if (!recipe) {
+    return;
+  }
+  const values = Object.fromEntries(
+    recipeFields(recipe).map((field) => [
+      field,
+      (valuesForm.elements.namedItem(field) as HTMLInputElement).value,
+    ]),
+  );
+  void sendAll(recipePrompts(recipe, values));
+});
+
+// The start page of an empty tab: the question of the chat first, ideas that start a
+// chat, the recipes, the projects opened last and the sample; the first object drawn
+// or "Start empty" puts it aside.
+function showStartPage(shown: Document) {
+  const wanted =
+    Object.keys(shown.objects).length === 0 &&
+    shownTab !== null &&
+    !startDismissed.has(shownTab);
+  startPage.hidden = !wanted;
+  if (wanted && !startShown) {
+    startShown = true;
+    void window.app.recentFiles().then((recent) => {
+      startPage.innerHTML = startPageHtml(recent, recipes, locale);
+    });
+  }
+}
+function leaveStart() {
+  if (shownTab !== null) {
+    startDismissed.add(shownTab);
+  }
+  startPage.hidden = true;
+}
+startPage.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const field = startPage.querySelector(
+    'textarea[name="start-prompt"]',
+  ) as HTMLTextAreaElement;
+  const prompt = field.value.trim();
+  if (prompt) {
+    leaveStart();
+    showPanel("chat");
+    void send(prompt, []);
+  }
+});
+startPage.addEventListener("keydown", (event) => {
+  // Enter sends the question, Shift+Enter starts a new line, as in the chat.
+  if (
+    event.key === "Enter" &&
+    !event.shiftKey &&
+    (event.target as Element).matches("textarea")
+  ) {
+    event.preventDefault();
+    startPage.querySelector("form")?.requestSubmit();
+  }
+});
+startPage.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const idea = target.closest<HTMLElement>("[data-idea]")?.dataset.idea;
+  const recipe = target.closest<HTMLElement>("[data-recipe]")?.dataset.recipe;
+  const recent = target.closest<HTMLElement>("[data-recent]")?.dataset.recent;
+  const start = target.closest<HTMLElement>("[data-start]")?.dataset.start;
+  const gone = target.closest<HTMLElement>("[data-delete-recipe]")?.dataset
+    .deleteRecipe;
+  if (gone) {
+    void window.app.deleteRecipe(gone).then((left) => {
+      recipes = left;
+      startShown = false;
+      repaint();
+    });
+    return;
+  }
+  if (idea) {
+    leaveStart();
+    showPanel("chat");
+    const prompt = text(`start.idea.${idea}.prompt` as MessageKey);
+    // A sticker needs its photo first: the message waits in the field for it.
+    if (idea === "sticker") {
+      input.value = prompt;
+      fitInput();
+      fileInput.click();
+      return;
+    }
+    void send(prompt, []);
+  } else if (recipe) {
+    leaveStart();
+    runRecipe(recipe);
+  } else if (recent) {
+    void window.app.openRecent(recent);
+  } else if (start === "sample") {
+    void window.app.project("sample");
+  } else if (start === "blank") {
+    leaveStart();
+  }
+});
+
+// The palette, which Ctrl+K or ⌘K opens anywhere: what is typed goes to the chat, or
+// to a command, a recipe or a panel that it names.
+const palette = document.querySelector("#palette") as HTMLDialogElement;
+const paletteInput = document.querySelector(
+  "#palette-input",
+) as HTMLInputElement;
+const paletteList = document.querySelector("#palette-list") as HTMLElement;
+let paletteShown: PaletteEntry[] = [];
+let paletteActive = 0;
+function paletteEntriesNow(): PaletteEntry[] {
+  return paletteEntries(
+    current
+      ? [addMenu(locale), contextMenu(canvasMenuState(current), locale)]
+      : [addMenu(locale)],
+    recipes,
+    locale,
+  );
+}
+function showPalette() {
+  paletteShown = searchPalette(paletteEntriesNow(), paletteInput.value, locale);
+  paletteActive = Math.min(paletteActive, Math.max(0, paletteShown.length - 1));
+  paletteList.innerHTML = paletteHtml(
+    paletteShown,
+    paletteActive,
+    locale,
+    appearance.platform === "darwin",
+  );
+  paletteInput.setAttribute(
+    "aria-activedescendant",
+    paletteShown.length > 0 ? `palette-${paletteActive}` : "",
+  );
+  paletteList
+    .querySelector('[aria-selected="true"]')
+    ?.scrollIntoView({ block: "nearest" });
+}
+function openPalette() {
+  paletteInput.value = "";
+  paletteActive = 0;
+  showPalette();
+  palette.showModal();
+  paletteInput.focus();
+}
+function choosePalette(entry: PaletteEntry | undefined) {
+  if (!entry) {
+    return;
+  }
+  palette.close();
+  switch (entry.kind) {
+    case "ask":
+      showPanel("chat");
+      void send(entry.prompt, selectionItems());
+      return;
+    case "command":
+      void run(entry.command);
+      return;
+    case "recipe":
+      runRecipe(entry.id);
+      return;
+    case "panel":
+      showPanel(entry.panel);
+      return;
+  }
+}
+paletteInput.addEventListener("input", () => {
+  paletteActive = 0;
+  showPalette();
+});
+paletteInput.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    paletteActive =
+      (paletteActive + step + paletteShown.length) %
+      Math.max(1, paletteShown.length);
+    showPalette();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    choosePalette(paletteShown[paletteActive]);
+  }
+});
+paletteList.addEventListener("click", (event) => {
+  const at = (event.target as Element).closest<HTMLElement>("[data-at]")
+    ?.dataset.at;
+  if (at !== undefined) {
+    choosePalette(paletteShown[Number(at)]);
+  }
+});
+// A click beside the palette closes it.
+palette.addEventListener("click", (event) => {
+  if (event.target === palette) {
+    palette.close();
+  }
+});
+addEventListener(
+  "keydown",
+  (event) => {
+    if (
+      event.key.toLowerCase() === "k" &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (palette.open) {
+        palette.close();
+      } else {
+        openPalette();
+      }
+    }
+  },
+  true,
+);
 
 // A value typed into the inspector: Enter or leaving the field commits it as a step,
 // and a value that the field doesn't take says why.
@@ -3611,31 +3979,29 @@ canvas.addEventListener("contextmenu", (event) => {
     selection = hit === null ? [] : withGroups(current, [hit]);
     repaint();
   }
-  const shown = current;
-  void window.app.contextMenu(
-    contextMenu(
-      {
-        selected: selection.length,
-        canPaste: copied.length > 0,
-        canPasteStyle: styleCopied !== null,
-        gridShown,
-        snapping,
-        guides: (shown.guides ?? []).length > 0,
-        outlineView,
-        materialView,
-        grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
-        breakable: breakable(shown, selection),
-        joinable: joinable(shown, selection),
-        editable:
-          selection.length === 1 &&
-          ["rect", "ellipse", "path"].includes(
-            shown.objects[selection[0] as string]?.kind ?? "",
-          ),
-      },
-      locale,
-    ),
-  );
+  void window.app.contextMenu(contextMenu(canvasMenuState(current), locale));
 });
+/** What the context menu of the canvas depends on, which the palette lists too. */
+function canvasMenuState(shown: Document): MenuState {
+  return {
+    selected: selection.length,
+    canPaste: copied.length > 0,
+    canPasteStyle: styleCopied !== null,
+    gridShown,
+    snapping,
+    guides: (shown.guides ?? []).length > 0,
+    outlineView,
+    materialView,
+    grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
+    breakable: breakable(shown, selection),
+    joinable: joinable(shown, selection),
+    editable:
+      selection.length === 1 &&
+      ["rect", "ellipse", "path"].includes(
+        shown.objects[selection[0] as string]?.kind ?? "",
+      ),
+  };
+}
 
 // On macOS, copy, cut and paste come from the menu Edit of the menu bar, as events of
 // the clipboard; outside a field of text, they act on the canvas.

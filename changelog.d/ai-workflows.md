@@ -1,0 +1,8 @@
+### Features
+
+- **Start page:** a new, empty tab asks "Was möchtest du lasern?" first and sends the answer to the chat. Under it are ideas that start a chat (name plate, coasters, box, sticker from a photo, key rings, Christmas ornament), your recipes, the projects opened last, and the sample project.
+- **Command palette:** Ctrl+K (⌘K on macOS) opens one field. What you type goes to the chat first, with the selection; below it are every command of the menus, your recipes and the panels.
+- **Quick actions:** chips over the chat field fit what is selected, such as "Hintergrund entfernen" and "Sticker daraus" for a picture, "Text biegen" for a text, or "Für den Laser prüfen" for the whole drawing. Each sends its message to the chat with the selection.
+- **Recipes:** the bookmark on a message of yours keeps it as a recipe, with the messages after it if you want. A recipe runs again from the start page or the palette; words in braces such as {Name} are asked for each time.
+- **The assistant checks its work:** after a turn that changed the drawing, Promptline checks it for the machine. New problems, such as parts beyond the artboard, open lines to cut, lines on each other or parts too small, go back to the assistant once, to fix or explain. It can be turned off in the settings. Both agents now also read how a turn in Promptline goes well.
+- **Sticker from a photo in one step:** the agent's new sticker_from_picture tool has ChatGPT free the subject onto white, as a photo or a cartoon. The result takes the place of the picture, is printed, and gets its cut contour and registration marks.
