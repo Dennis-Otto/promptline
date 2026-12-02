@@ -17,12 +17,14 @@ import {
   protocol,
   screen,
   session,
+  shell,
   systemPreferences,
 } from "electron";
 import updater from "electron-updater";
 import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { startApp } from "./app.ts";
+import type { Updater } from "./updates.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -129,7 +131,8 @@ startApp(
     systemPreferences,
     clipboard,
     ClipboardItem,
-    autoUpdater: updater.autoUpdater,
+    shell,
+    autoUpdater: updater.autoUpdater as unknown as Updater,
   },
   {
     renderer: path.join(here, "..", "renderer"),

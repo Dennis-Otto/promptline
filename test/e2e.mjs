@@ -226,7 +226,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,closeTab,contextMenu,copyText,deleteRecipe,document,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,openRecent,pickPicture,project,readClipboard,recentFiles,recipes,redo,saveRecipe,selectTab,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,readClipboard,recentFiles,recipes,redo,saveRecipe,selectTab,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
 

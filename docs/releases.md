@@ -18,10 +18,16 @@ A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as 
 
 ## How an installed app updates
 
-`src/main/app.ts` calls `autoUpdater.checkForUpdatesAndNotify()` of [electron-updater](https://www.electron.build/docs/features/auto-update/) once the app is ready, in an installed app only. It reads `latest*.yml` of the latest release on GitHub, downloads the installer of its system, checks it against the sha512 there and installs it when the app quits.
+An installed app looks for a newer release with [electron-updater](https://www.electron.build/docs/features/auto-update/) once it is ready and every six hours, as long as the setting *Check for updates* is on. `src/main/updates.ts` holds the logic; the menu also has *Check for Updates…*.
+
+1. It reads `latest*.yml` of the latest release on GitHub. If there is a newer version, the title bar shows an **Update** button.
+2. The button opens a sheet with the notes of the release, which come from its changelog. Nothing downloads until the user clicks *Download and install*.
+3. The download shows its progress. The installer is checked against the sha512 in `latest*.yml`.
+4. Once it is downloaded, the sheet offers *Restart now*. With *Later*, the update installs when the app quits.
+5. If the update fails, the sheet says why and offers the download page of the release.
 
 - **Windows and Linux** update without a signature.
-- **macOS** installs an update only into an app signed with a certificate of Apple, which needs the Apple Developer Program. Until the secrets of a signature are set, a user of a Mac installs a new release by hand from its `.dmg`.
+- **macOS** installs an update only into an app signed with a certificate of Apple, which needs the Apple Developer Program. Until the secrets of a signature are set, the app still finds the update and shows its notes. The install fails with an error about the signature, and the sheet offers the download page, where the user gets the new `.dmg`.
 
 ## Try the installers once
 

@@ -70,6 +70,7 @@
         <button type="button" data-command="zoom-out" aria-label="Zoom out" title="Zoom out" data-i18n-label="window.zoomOut" data-i18n-title="window.zoomOut"><i data-lucide="zoom-out"></i></button>
         <button type="button" data-command="zoom-fit" aria-label="Fit the artboard" title="Fit the artboard" data-i18n-label="window.zoomFit" data-i18n-title="window.zoomFit"><i data-lucide="scan"></i></button>
         <button type="button" data-command="zoom-in" aria-label="Zoom in" title="Zoom in" data-i18n-label="window.zoomIn" data-i18n-title="window.zoomIn"><i data-lucide="zoom-in"></i></button>
+        <button type="button" id="update-button" class="update-button" hidden></button>
         <button type="button" data-command="settings" aria-label="Settings" title="Settings" data-i18n-label="window.settings" data-i18n-title="window.settings"><i data-lucide="settings"></i></button>
         <button type="button" data-command="sidebar" aria-label="Show or hide the sidebar" aria-pressed="true" title="Sidebar" data-i18n-label="window.toggleSidebar" data-i18n-title="window.sidebar"><i data-lucide="panel-right"></i></button>
       </div>
@@ -148,13 +149,20 @@
       </header>
       <form id="qr-form" method="dialog"></form>
     </dialog>
+    <!-- The update: what is new, the progress of the download, and the restart. -->
+    <dialog id="update-sheet" class="glass sheet" aria-labelledby="update-title">
+      <header>
+        <h2 id="update-title" data-i18n="update.title">Update</h2>
+      </header>
+      <div class="update-body"></div>
+    </dialog>
     <!-- The palette: Ctrl+K asks the chat, or finds a command, a recipe or a panel. -->
     <dialog id="palette" class="glass" aria-label="Commands and chat" data-i18n-label="palette.title">
       <input id="palette-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Ask the chat, or find a command…" data-i18n-placeholder="palette.placeholder">
       <div id="palette-list" role="listbox" aria-label="Commands and chat" data-i18n-label="palette.title"></div>
     </dialog>
     <!-- A recipe saved from the chat: its name, and whether the messages after go with it. -->
-    <dialog id="recipe-sheet" class="glass" aria-labelledby="recipe-title">
+    <dialog id="recipe-sheet" class="glass sheet" aria-labelledby="recipe-title">
       <header>
         <h2 id="recipe-title" data-i18n="recipe.title">Save a recipe</h2>
       </header>
@@ -169,7 +177,7 @@
       </form>
     </dialog>
     <!-- The words in braces of a recipe, asked for as it runs. -->
-    <dialog id="recipe-values" class="glass" aria-labelledby="recipe-values-title">
+    <dialog id="recipe-values" class="glass sheet" aria-labelledby="recipe-values-title">
       <header>
         <h2 id="recipe-values-title" data-i18n="recipe.values">Values of the recipe</h2>
       </header>
@@ -181,7 +189,7 @@
         </div>
       </form>
     </dialog>
-    <dialog id="series-sheet" class="glass" aria-labelledby="series-title">
+    <dialog id="series-sheet" class="glass sheet" aria-labelledby="series-title">
       <header>
         <h2 id="series-title" data-i18n="series.title">Series</h2>
       </header>
