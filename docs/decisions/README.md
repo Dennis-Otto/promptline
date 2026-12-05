@@ -23,3 +23,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0028](0028-the-window-follows-apples-human-interface-guidelines.md) | The window follows Apple's Human Interface Guidelines, with the same icons on every system | accepted |
 | [0031](0031-promptline-complements-xtool-studio.md) | Promptline complements xTool Studio instead of replacing it | accepted |
 | [0040](0040-everything-is-parametric.md) | Everything in Promptline is parametric | accepted |
+| [0217](0217-promptline-links-to-the-x1-for-its-camera-only.md) | Promptline links to the X1 for its camera, never for its jobs | accepted |
