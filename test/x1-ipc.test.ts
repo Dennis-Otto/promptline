@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { FoundLaser } from "../src/main/x1/discovery.ts";
+import {
+  addressesOf,
+  answered,
+  cameraIn,
+  chosenOf,
+  type LaserIpc,
+  laserHandlers,
+  MAX_ADDRESSES,
+  thicknessIn,
+} from "../src/main/x1/ipc.ts";
+import type { Laser, LaserStatus } from "../src/main/x1/laser.ts";
+import { LaserError } from "../src/main/x1/link.ts";
+import { History } from "../src/shared/document/history.ts";
+import { createDocument, type Document } from "../src/shared/document/model.ts";
+
+const STATUS: LaserStatus = {
+  paired: true,
+  ip: "192.168.1.20",
+  name: "X1",
+  serial: "SERIAL",
+  busy: false,
+};
+
+/** ipcMain as a map of its handlers, each called with an event whose sender records. */
+function fakeIpc() {
+  const handlers = new Map<
+    string,
+    (event: unknown, ...args: unknown[]) => unknown
+  >();
+  const sent: string[] = [];
+  const ipc: LaserIpc = {
+    handle: (channel, run) => {
+      handlers.set(channel, run as never);
+    },
+  };
+  const invoke = (channel: string, ...args: unknown[]) => {
+    const run = handlers.get(channel);
+    assert.ok(run, channel);
+    return Promise.resolve(
+      run({ sender: { send: (name: string) => sent.push(name) } }, ...args),
+    );
+  };
+  return { ipc, invoke, sent, handlers };
+}
+
+function fakeLaser() {
+  const calls: unknown[][] = [];
+  const laser: Pick<
+    Laser,
+    "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
+  > = {
+    status: () => STATUS,
+    discover: async (addresses = []) => {
+      calls.push(["discover", addresses]);
+      return [
+        {
+          ip: "192.168.1.20",
+          name: "X1",
+          serial: "SERIAL",
+          firmware: "40",
+          code: "JS001",
+        },
+      ];
+    },
+    pair: async (laser, button) => {
+      calls.push(["pair", laser]);
+      button();
+      return STATUS;
+    },
+    forget: () => {
+      calls.push(["forget"]);
+    },
+    capture: async (camera, thickness) => {
+      calls.push(["capture", camera, thickness]);
+      if (thickness === 9) {
+        throw new LaserError("transfer", "short");
+      }
+      return {
+        photo: {
+          src: "data:image/jpeg;base64,AAAA",
+          x: 0,
+          y: 0,
+          width: 615,
+          height: 320,
+          taken: "2026-12-05T10:00:00.000Z",
+          camera,
+          thickness,
+        },
+        zone: [
+          [
+            [0, 0],
+            [10, 0],
+            [10, 10],
+            [0, 10],
+          ],
+        ],
+        pieces: [
+          {
+            box: { x: 0, y: 0, width: 10, height: 10 },
+            area: 100,
+            grey: 200,
+            holes: 0,
+          },
+        ],
+      };
+    },
+    alignCamera: async (thickness) => {
+      calls.push(["align", thickness]);
+      return { found: 3, of: 5, alignment: [67, 33], bedZ: -11 };
+    },
+  };
+  return { laser, calls };
+}
+
+describe("the calls of the window to the X1", () => {
+  it("answer a value, or the problem that stopped the call", async () => {
+    assert.deepEqual(await answered(() => 4), { ok: true, value: 4 });
+    assert.deepEqual(
+      await answered(async () => {
+        throw new LaserError("timeout", "late");
+      }),
+      { ok: false, problem: "timeout", message: "late" },
+    );
+    assert.deepEqual(
+      await answered(() => {
+        throw new Error("odd");
+      }),
+      { ok: false, problem: "refused", message: "odd" },
+    );
+    assert.deepEqual(await answered(() => thicknessIn(-1)), {
+      ok: false,
+      problem: "input",
+      message: "The thickness is from 0 to 60 mm.",
+    });
+  });
+
+  it("take only what the window may give", () => {
+    assert.deepEqual(addressesOf(undefined), []);
+    assert.deepEqual(addressesOf(["192.168.1.20"]), ["192.168.1.20"]);
+    for (const wrong of [
+      "192.168.1.20",
+      ["example.com"],
+      ["::1"],
+      [4],
+      Array.from({ length: MAX_ADDRESSES + 1 }, () => "10.0.0.1"),
+    ]) {
+      assert.throws(() => addressesOf(wrong), /IPv4 address/);
+    }
+    assert.deepEqual(chosenOf({ ip: "10.0.0.2", name: "Shop", serial: "S" }), {
+      ip: "10.0.0.2",
+      name: "Shop",
+      serial: "S",
+    });
+    assert.deepEqual(chosenOf({ ip: "10.0.0.2", name: "x".repeat(200) }), {
+      ip: "10.0.0.2",
+      name: "x".repeat(120),
+      serial: "",
+    });
+    assert.deepEqual(chosenOf({ ip: "10.0.0.2", name: "" }).name, "xTool X1");
+    assert.throws(() => chosenOf(null), /IPv4 address/);
+    assert.throws(() => chosenOf({ ip: "laser.local" }), /IPv4 address/);
+    assert.equal(thicknessIn(3), 3);
+    for (const wrong of ["3", Number.NaN, 61, -0.1]) {
+      assert.throws(() => thicknessIn(wrong), /from 0 to 60/);
+    }
+    assert.equal(cameraIn("near"), "near");
+    assert.throws(() => cameraIn("side"), /far or near/);
+  });
+
+  it("find, pair and forget the X1", async () => {
+    const { ipc, invoke, sent } = fakeIpc();
+    const { laser, calls } = fakeLaser();
+    laserHandlers(ipc, laser, new History(createDocument()), () => {});
+    assert.deepEqual(await invoke("laser-status"), STATUS);
+    const found = (await invoke("laser-discover", ["10.0.0.9"])) as {
+      ok: true;
+      value: FoundLaser[];
+    };
+    assert.equal(found.value[0]?.code, "JS001");
+    assert.deepEqual(await invoke("laser-discover", "10.0.0.9"), {
+      ok: false,
+      problem: "input",
+      message: "Name the laser by its IPv4 address, such as 192.168.1.20.",
+    });
+    assert.deepEqual(await invoke("laser-pair", { ip: "10.0.0.9" }), {
+      ok: true,
+      value: STATUS,
+    });
+    // The window hears that the X1 waits for its button.
+    assert.deepEqual(sent, ["laser-button"]);
+    assert.deepEqual(await invoke("laser-forget"), STATUS);
+    assert.deepEqual(calls, [
+      ["discover", ["10.0.0.9"]],
+      ["pair", { ip: "10.0.0.9", name: "xTool X1", serial: "" }],
+      ["forget"],
+    ]);
+  });
+
+  it("take a photo as one step of the user, and align the camera", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser, calls } = fakeLaser();
+    const history = new History(createDocument());
+    const changes: Document[] = [];
+    laserHandlers(ipc, laser, history, (document) => changes.push(document));
+    assert.deepEqual(await invoke("laser-capture", "near", 3), {
+      ok: true,
+      value: {
+        pieces: [
+          {
+            box: { x: 0, y: 0, width: 10, height: 10 },
+            area: 100,
+            grey: 200,
+            holes: 0,
+          },
+        ],
+        loops: 1,
+        area: 100,
+      },
+    });
+    assert.equal(changes.length, 1);
+    assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
+    assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
+    assert.equal(history.document.bed?.photo?.camera, "near");
+    assert.equal(history.document.bed?.shown, true);
+    assert.deepEqual(await invoke("laser-capture", "far", 9), {
+      ok: false,
+      problem: "transfer",
+      message: "short",
+    });
+    assert.equal(
+      ((await invoke("laser-capture", "top", 3)) as { ok: boolean }).ok,
+      false,
+    );
+    assert.equal(changes.length, 1);
+    assert.deepEqual(await invoke("laser-align", 1.5), {
+      ok: true,
+      value: { found: 3, of: 5, alignment: [67, 33], bedZ: -11 },
+    });
+    assert.deepEqual(calls, [
+      ["capture", "near", 3],
+      ["capture", "far", 9],
+      ["align", 1.5],
+    ]);
+  });
+});

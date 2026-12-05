@@ -5,6 +5,7 @@
  * operations.ts makes a new one.
  */
 
+import type { Bed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
@@ -319,6 +320,8 @@ export interface Document {
   readonly fonts?: Readonly<Record<string, DocumentFont>>;
   /** The guides that the user dragged out of the rulers; a document of an older Promptline has none. */
   readonly guides?: readonly RulerGuide[];
+  /** The bed of the laser as its camera saw it, and where material lies; none until a photo. */
+  readonly bed?: Bed;
 }
 
 /** A guide across the artboard: "x" for a vertical line at x = at, "y" for a horizontal one, in mm. */

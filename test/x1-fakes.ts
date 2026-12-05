@@ -1,0 +1,306 @@
+/**
+ * A fake X1 for the tests of the link and the laser: it answers the requests of the
+ * protocol V2 as the laser does, pairs by a button that the test presses, keeps fill
+ * lights, and sends files in windows on a socket of its own; and a clock whose short
+ * waits pass at once and whose long ones wait for the test.
+ */
+import { createHash } from "node:crypto";
+import { FrameReader, frameOf, PAYLOAD } from "../src/main/x1/frame.ts";
+import type { Channel, Clock } from "../src/main/x1/link.ts";
+import type { Listener, WebSocketLink } from "../src/main/x1/websocket.ts";
+
+export type Json = Record<string, unknown>;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/** A clock whose waits up to a second pass at once, and longer ones when the test fires them. */
+export class FakeClock implements Clock {
+  time = 1_000_000;
+  long: { ms: number; resolve: () => void }[] = [];
+  beats: (() => void)[] = [];
+  stopped = 0;
+
+  now(): number {
+    return this.time;
+  }
+
+  wait(ms: number): Promise<void> {
+    if (ms <= 1000) {
+      this.time += ms;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => this.long.push({ ms, resolve }));
+  }
+
+  every(run: () => void): () => void {
+    this.beats.push(run);
+    return () => {
+      this.stopped += 1;
+      this.beats = this.beats.filter((beat) => beat !== run);
+    };
+  }
+
+  /** Lets the long waits of a length pass. */
+  fire(ms: number): void {
+    for (const wait of this.long.filter((each) => each.ms === ms)) {
+      wait.resolve();
+    }
+    this.long = this.long.filter((each) => each.ms !== ms);
+  }
+}
+
+/** Lets the promises that wait on each other settle. */
+export const settle = async (rounds = 20) => {
+  for (let round = 0; round < rounds; round += 1) {
+    await Promise.resolve();
+  }
+};
+
+class FakeSocket implements WebSocketLink {
+  closed = false;
+  listener: Listener | null = null;
+  readonly sent: Uint8Array[] = [];
+  readonly #reader = new FrameReader();
+  readonly #answer: (
+    socket: FakeSocket,
+    type: number,
+    payload: Uint8Array,
+  ) => void;
+
+  constructor(
+    answer: (socket: FakeSocket, type: number, payload: Uint8Array) => void,
+  ) {
+    this.#answer = answer;
+  }
+
+  listen(listener: Listener): void {
+    this.listener = listener;
+  }
+
+  send(data: Uint8Array): void {
+    this.sent.push(data);
+    for (const { type, payload } of this.#reader.push(data)) {
+      this.#answer(this, type, payload);
+    }
+  }
+
+  /** A message from the laser. */
+  receive(bytes: Uint8Array): void {
+    queueMicrotask(() => this.listener?.message(bytes));
+  }
+
+  close(): void {
+    if (!this.closed) {
+      this.closed = true;
+      this.listener?.close("closed");
+    }
+  }
+
+  /** The laser drops the connection. */
+  drop(why: string): void {
+    this.closed = true;
+    this.listener?.close(why);
+  }
+}
+
+/** The X1, as far as Promptline speaks to it. */
+export class FakeX1 {
+  token = "token-1";
+  /** Whether the laser waits for its button for a client without the token. */
+  pairing = true;
+  /** How often auth-status says to wait before the button counts as pressed. */
+  waits = 1;
+  /** What auth-status says once it no longer waits. */
+  confirmed: Json = {
+    code: 0,
+    data: { token: "token-1", sessionToken: "session-1" },
+  };
+  files = new Map<string, Uint8Array>();
+  lights = new Map<string, unknown>([
+    ["left", 10],
+    ["right", 20],
+    ["near", 0],
+  ]);
+  puts: [string, unknown][] = [];
+  coordinate: Json = { x: 100, y: 50 };
+  /** Answers of URLs that replace the laser's own; null: no answer at all. */
+  answers = new Map<string, Json | null | ((request: Json) => Json | null)>();
+  requests: Json[] = [];
+  opened: Channel[] = [];
+  sockets: FakeSocket[] = [];
+  unreachable = false;
+  /** How many bytes each packet of a file holds. */
+  packet = 700;
+  /** A digest that the laser gives instead of the file's. */
+  digest: string | null = null;
+  #channels = new Map<number, Uint8Array>();
+
+  readonly open = async (channel: Channel): Promise<WebSocketLink> => {
+    this.opened.push(channel);
+    if (this.unreachable) {
+      throw new Error("No route to the laser.");
+    }
+    const socket = new FakeSocket((self, type, payload) =>
+      channel === "instruction"
+        ? this.#instruction(self, type, payload)
+        : this.#stream(self, type, payload),
+    );
+    this.sockets.push(socket);
+    return socket;
+  };
+
+  #reply(socket: FakeSocket, id: unknown, answer: Json): void {
+    const nested = answer.nested === true;
+    const { nested: _nested, ...rest } = answer;
+    const event = nested
+      ? {
+          type: "response",
+          ...rest,
+          data: { ...((rest.data as Json) ?? {}), transactionId: id },
+        }
+      : { type: "response", transactionId: id, ...rest };
+    socket.receive(
+      frameOf(encoder.encode(JSON.stringify(event)), PAYLOAD.json),
+    );
+  }
+
+  #instruction(socket: FakeSocket, type: number, payload: Uint8Array): void {
+    if (type !== PAYLOAD.json) {
+      return;
+    }
+    const request = JSON.parse(decoder.decode(payload)) as Json;
+    this.requests.push(request);
+    const url = request.url as string;
+    const given = this.answers.get(url);
+    const answer =
+      given === undefined
+        ? this.#answer(request)
+        : typeof given === "function"
+          ? given(request)
+          : given;
+    if (answer) {
+      this.#reply(socket, request.transactionId, answer);
+    }
+  }
+
+  #answer(request: Json): Json {
+    const data = (request.data ?? {}) as Json;
+    const params = (request.params ?? {}) as Json;
+    const ok = (body: Json = {}) => ({ code: 0, data: body });
+    switch (request.url) {
+      case "/v1/user/ping":
+        return ok();
+      case "/v1/user/parity":
+        if (data.token && data.token === this.token) {
+          return ok({ token: this.token, sessionToken: "session-1" });
+        }
+        return this.pairing
+          ? { code: 406, msg: "need button" }
+          : ok({ authState: "DENIED" });
+      case "/v1/user/auth-status":
+        if (this.waits > 0) {
+          this.waits -= 1;
+          return this.waits % 2 === 0
+            ? { code: 406 }
+            : ok({ authState: "WAITING_BUTTON_CONFIRM" });
+        }
+        return this.confirmed;
+      case "/v1/project/peripheral/fill-light":
+        if (request.method === "PUT") {
+          this.puts.push([params.name as string, data.brightness]);
+          this.lights.set(params.name as string, data.brightness);
+          return ok();
+        }
+        return ok({ brightness: this.lights.get(params.name as string) });
+      case "/v1/platform/camera/snap":
+        return ok({ filename: `${params.name as string}.jpg` });
+      case "/v1/filetransfer/download": {
+        const file = this.files.get(data.filename as string);
+        if (!file) {
+          return { code: 1, msg: "no such file" };
+        }
+        this.#channels.set(data.channel as number, file);
+        return ok({
+          filesize: file.length,
+          digestdata:
+            this.digest ??
+            createHash("md5").update(file).digest("hex").toUpperCase(),
+          packetsize: 2000,
+        });
+      }
+      case "/v1/filetransfer/finish":
+        return ok();
+      case "/v1/project/device/coordinate":
+        return ok(this.coordinate);
+      default:
+        return { code: 404, message: "unknown" };
+    }
+  }
+
+  #stream(socket: FakeSocket, type: number, payload: Uint8Array): void {
+    if (type !== PAYLOAD.file || payload[0] !== 1) {
+      return;
+    }
+    const channel = payload[1] as number;
+    const offset = Number(
+      payload.subarray(2, 7).reduce((sum, byte) => sum * 256 + byte, 0),
+    );
+    const size =
+      ((payload[7] as number) << 16) |
+      ((payload[8] as number) << 8) |
+      (payload[9] as number);
+    const file = this.#channels.get(channel) as Uint8Array;
+    // A pong, a packet of another channel, one of another kind and one past the end,
+    // which the client passes over.
+    socket.receive(frameOf(new Uint8Array([0x82]), PAYLOAD.file, false));
+    socket.receive(
+      frameOf(
+        new Uint8Array([129, channel + 1, 0, 0, 0, 0, 0, 9]),
+        PAYLOAD.file,
+        false,
+      ),
+    );
+    socket.receive(
+      frameOf(
+        new Uint8Array([7, channel, 0, 0, 0, 0, 0, 9]),
+        PAYLOAD.file,
+        false,
+      ),
+    );
+    socket.receive(
+      frameOf(new Uint8Array([129, channel, 0, 0, 0, 0, 0]), PAYLOAD.json),
+    );
+    const end = file.length;
+    socket.receive(
+      frameOf(
+        new Uint8Array([
+          129,
+          channel,
+          0,
+          0,
+          0,
+          (end >>> 8) & 0xff,
+          end & 0xff,
+          1,
+        ]),
+        PAYLOAD.file,
+        false,
+      ),
+    );
+    for (let at = offset; at < offset + size; at += this.packet) {
+      const content = file.subarray(
+        at,
+        Math.min(offset + size, at + this.packet),
+      );
+      const packet = new Uint8Array(7 + content.length);
+      packet[0] = 129;
+      packet[1] = channel;
+      for (let byte = 0; byte < 5; byte += 1) {
+        packet[2 + byte] = Math.floor(at / 2 ** (8 * (4 - byte))) & 0xff;
+      }
+      packet.set(content, 7);
+      socket.receive(frameOf(packet, PAYLOAD.file, false));
+    }
+  }
+}

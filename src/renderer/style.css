@@ -3650,7 +3650,8 @@ body.thinking .quick-actions {
   #recipe-sheet,
   #recipe-values,
   #update-sheet,
-  #vector-sheet
+  #vector-sheet,
+  #laser-sheet
 ) {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
@@ -3662,16 +3663,31 @@ body.thinking .quick-actions {
 #recipe-values::backdrop,
 #update-sheet::backdrop,
 #vector-sheet::backdrop,
+#laser-sheet::backdrop,
 #palette::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet, #vector-sheet)
+:is(
+    #series-sheet,
+    #recipe-sheet,
+    #recipe-values,
+    #update-sheet,
+    #vector-sheet,
+    #laser-sheet
+  )
   header {
   padding: 16px 0 6px;
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet, #vector-sheet)
+:is(
+    #series-sheet,
+    #recipe-sheet,
+    #recipe-values,
+    #update-sheet,
+    #vector-sheet,
+    #laser-sheet
+  )
   h2 {
   margin: 0;
   font-size: 15px;
@@ -3711,7 +3727,8 @@ body.thinking .quick-actions {
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
-    #vector-sheet
+    #vector-sheet,
+    #laser-sheet
   ).sheet
   .sheet-buttons {
   display: flex;
@@ -3725,7 +3742,8 @@ body.thinking .quick-actions {
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
-    #vector-sheet
+    #vector-sheet,
+    #laser-sheet
   ).sheet
   .sheet-buttons
   button {
@@ -3742,7 +3760,8 @@ body.thinking .quick-actions {
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
-    #vector-sheet
+    #vector-sheet,
+    #laser-sheet
   ).sheet
   .sheet-buttons
   button.primary {
@@ -3751,13 +3770,48 @@ body.thinking .quick-actions {
   font-weight: 500;
 }
 
-#vector-sheet .settings-group {
+:is(#vector-sheet, #laser-sheet) .settings-group {
   margin-top: 10px;
 }
 
-#vector-sheet .setting input.short {
+:is(#vector-sheet, #laser-sheet) .setting input.short {
   width: 64px;
   text-align: right;
+}
+
+/* The sheet of the X1: the lasers found, each with its button to pair. */
+#laser-sheet .laser-found {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#laser-sheet .laser-found li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#laser-sheet .laser-pair {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: white;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#laser-sheet .laser-forget {
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 12px;
 }
 
 /* The sheet of an update: what it found, the bar of its download, what is new. */

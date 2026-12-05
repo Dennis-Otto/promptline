@@ -1,0 +1,574 @@
+import assert from "node:assert/strict";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { describe, it } from "node:test";
+import type { Udp } from "../src/main/x1/discovery.ts";
+import {
+  ALIGNMENT,
+  BED_Z,
+  Laser,
+  type LaserRecord,
+  NEAR_OFFSET,
+  WORK,
+} from "../src/main/x1/laser.ts";
+import { type LaserError, X1Link } from "../src/main/x1/link.ts";
+import {
+  CROSSES,
+  crossNear,
+  crossPath,
+  fitted,
+} from "../src/shared/camera/cross.ts";
+import {
+  type Camera,
+  cameraCentre,
+  cameraOf,
+  type Rgba,
+  scaledCamera,
+} from "../src/shared/camera/lens.ts";
+import type { Point } from "../src/shared/document/bed.ts";
+import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
+
+/** A camera a metre above its frame, looking straight down, a pixel to a mm at a metre. */
+const LENS = JSON.stringify({
+  fx: 1000,
+  fy: 1000,
+  cx: 0,
+  cy: 0,
+  k1: 0,
+  k2: 0,
+  k3: 0,
+  k4: 0,
+  k5: 0,
+  k6: 0,
+  p1: 0,
+  p2: 0,
+});
+const CALIBRATION = JSON.stringify({
+  once_calib: {
+    camera_rvec: [0, 0, 0],
+    camera_tvec: [0, 0, 1000],
+    object_points: [0, 0, 0, 10, 0, 0, 0, 10, 0],
+    img_points: [0, 0, 10, 0, 0, 10],
+    img_w: 800,
+    img_h: 400,
+    work_w: 782,
+    work_h: 360,
+    z: 0,
+  },
+});
+const encoder = new TextEncoder();
+
+/** A photo of one grey, of a size. */
+const plain = (width: number, height: number, grey = 150): Rgba => ({
+  width,
+  height,
+  data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) =>
+    at % 4 === 3 ? 255 : grey,
+  ),
+});
+
+/**
+ * A photo of the test cross scored where the laser's origin lies at a place in the
+ * frame, on a surface at a depth: dark lines on light card.
+ */
+function crossPhoto(
+  origin: Point,
+  z: number,
+  crosses: readonly Point[] = CROSSES,
+): Rgba {
+  const [width, height] = [800, 400];
+  const data = new Uint8ClampedArray(width * height * 4);
+  const scale = (1000 + z) / 1000;
+  for (let v = 0; v < height; v += 1) {
+    for (let u = 0; u < width; u += 1) {
+      const [x, y] = [u * scale - origin[0], v * scale - origin[1]];
+      const dark = crosses.some(
+        ([cx, cy]) =>
+          (Math.abs(y - cy) < 0.7 && Math.abs(x - cx) <= 8) ||
+          (Math.abs(x - cx) < 0.7 && Math.abs(y - cy) <= 8),
+      );
+      data.fill(dark ? 40 : 200, (v * width + u) * 4, (v * width + u) * 4 + 3);
+      data[(v * width + u) * 4 + 3] = 255;
+    }
+  }
+  return { data, width, height };
+}
+
+/** A laser service on a fake X1, its record kept in memory. */
+function service(record: LaserRecord | null = null) {
+  const x1 = new FakeX1();
+  x1.files.set("global_cam.json", encoder.encode(LENS));
+  x1.files.set("global_calib.json", encoder.encode(CALIBRATION));
+  x1.files.set("local_cam.json", encoder.encode(LENS));
+  x1.files.set("local_calib.json", encoder.encode(CALIBRATION));
+  x1.files.set("far.jpg", new Uint8Array([1]));
+  x1.files.set("near.jpg", new Uint8Array([1]));
+  const clock = new FakeClock();
+  const photos = new Map<number, Rgba>([[1, plain(400, 200)]]);
+  const studio = new Map<string, string>();
+  const links: [string, string | null][] = [];
+  let kept = record;
+  const writes: (LaserRecord | null)[] = [];
+  let udp: Udp = {
+    send: () => undefined,
+    listen: () => undefined,
+    close: () => undefined,
+  };
+  const laser = new Laser({
+    link: (ip, pinned) => {
+      links.push([ip, pinned]);
+      return {
+        link: new X1Link((channel) => x1.open(channel), clock, "UTC"),
+        fingerprint: () => "AA:BB",
+      };
+    },
+    udp: () => udp,
+    clock,
+    store: {
+      read: () => kept,
+      write: (next) => {
+        kept = next;
+        writes.push(next);
+      },
+    },
+    codec: {
+      decode: (bytes) => photos.get(bytes[0] as number) ?? null,
+      jpeg: () => new Uint8Array([0xff, 0xd8, 0xff]),
+    },
+    studioFile: (_serial, name) => studio.get(name) ?? null,
+    now: () => new Date("2026-12-05T12:00:00.000Z"),
+  });
+  return {
+    x1,
+    clock,
+    laser,
+    photos,
+    studio,
+    links,
+    writes,
+    kept: () => kept,
+    setUdp: (next: Udp) => {
+      udp = next;
+    },
+  };
+}
+
+const PAIRED: LaserRecord = {
+  ip: "192.0.2.10",
+  name: "X1",
+  serial: "SERIAL",
+  token: "token-1",
+  fingerprint: "AA:BB",
+  alignment: ALIGNMENT,
+  bedZ: BED_Z,
+  near: NEAR_OFFSET,
+};
+
+const problem = (kind: string) => (error: unknown) =>
+  (error as LaserError).problem === kind;
+
+describe("the X1 of the user", () => {
+  it("pairs by its button, keeps it, and forgets it", async () => {
+    const { laser, kept, links } = service();
+    assert.deepEqual(laser.status(), {
+      paired: false,
+      ip: null,
+      name: null,
+      serial: null,
+      busy: false,
+    });
+    let pressed = 0;
+    const status = await laser.pair(
+      { ip: "192.0.2.10", name: "X1", serial: "SERIAL" },
+      () => (pressed += 1),
+    );
+    assert.equal(pressed, 1);
+    assert.deepEqual(status, {
+      paired: true,
+      ip: "192.0.2.10",
+      name: "X1",
+      serial: "SERIAL",
+      busy: false,
+    });
+    assert.deepEqual(kept(), PAIRED);
+    assert.deepEqual(links, [["192.0.2.10", null]]);
+    // Paired again, it keeps the alignment that the test cross found.
+    const again = service({
+      ...PAIRED,
+      alignment: [70, 30],
+      bedZ: -12,
+      near: [1, 2],
+    });
+    await again.laser.pair(
+      { ip: "192.0.2.11", name: "X1", serial: "SERIAL" },
+      () => undefined,
+    );
+    assert.deepEqual(again.kept()?.alignment, [70, 30]);
+    assert.equal(again.kept()?.bedZ, -12);
+    assert.deepEqual(again.kept()?.near, [1, 2]);
+    laser.forget();
+    assert.equal(laser.status().paired, false);
+  });
+
+  it("finds X1s, and passes over other lasers", async () => {
+    const { laser, setUdp, clock } = service();
+    let listener: ((bytes: Uint8Array, from: string) => void) | null = null;
+    setUdp({
+      send: (bytes) => {
+        const decipher = createDecipheriv(
+          "aes-256-cbc",
+          Buffer.from("makeblockmakeblockmakeblock-2025"),
+          bytes.subarray(0, 16),
+        );
+        const id = JSON.parse(
+          Buffer.concat([
+            decipher.update(bytes.subarray(16)),
+            decipher.final(),
+          ]).toString(),
+        ).data.requestId;
+        for (const code of ["JS001", "GS003", ""]) {
+          const iv = randomBytes(16);
+          const cipher = createCipheriv(
+            "aes-256-cbc",
+            Buffer.from("makeblocsdbfjssjkkejqbcsdjfbqlla"),
+            iv,
+          );
+          const answer = {
+            type: "deviceFind",
+            method: "response",
+            data: { requestId: id, deviceSn: code || "none", deviceCode: code },
+          };
+          listener?.(
+            Buffer.concat([
+              iv,
+              cipher.update(JSON.stringify(answer)),
+              cipher.final(),
+            ]),
+            "192.0.2.9",
+          );
+        }
+      },
+      listen: (message) => {
+        listener = message;
+      },
+      close: () => undefined,
+    });
+    const finding = laser.discover(["192.0.2.9"]);
+    await settle();
+    clock.fire(2500);
+    const found = await finding;
+    assert.deepEqual(
+      found.map((each) => each.serial),
+      ["JS001", "none"],
+    );
+  });
+
+  it("takes a photo of the bed in the light it wants, made straight, with the material on it", async () => {
+    const { laser, x1 } = service(PAIRED);
+    const capture = await laser.capture("far", 3);
+    // The camera's whole frame, as xTool Studio shows it, the bed beyond the laser's reach too.
+    assert.deepEqual(capture.photo, {
+      src: "data:image/jpeg;base64,/9j/",
+      x: -ALIGNMENT[0],
+      y: -ALIGNMENT[1],
+      width: 782,
+      height: 360,
+      taken: "2026-12-05T12:00:00.000Z",
+      camera: "far",
+      thickness: 3,
+    });
+    // A bed of one grey is one sheet, which goes on beyond the photo: the zone is all of it.
+    assert.equal(capture.pieces.length, 1);
+    assert.equal(capture.pieces[0]?.holes, 0);
+    assert.equal(capture.zone.length, 1);
+    const xs = capture.zone[0]?.map(([x]) => x) as number[];
+    console.log(
+      "ZONE",
+      Math.min(...xs),
+      Math.max(...xs),
+      JSON.stringify(capture.pieces),
+    );
+    assert.deepEqual([Math.min(...xs), Math.max(...xs)], [0, WORK.width]);
+    // The light on for the photo, then as it was.
+    assert.deepEqual(x1.puts, [
+      ["left", 100],
+      ["right", 100],
+      ["left", 10],
+      ["right", 20],
+    ]);
+    assert.ok(
+      x1.requests.some((request) => request.url === "/v1/platform/camera/snap"),
+    );
+    assert.equal(laser.status().busy, false);
+    // The calibration is downloaded once.
+    await laser.capture("far", 3);
+    const calibrations = x1.requests.filter(
+      (request) =>
+        request.url === "/v1/filetransfer/download" &&
+        /calib|cam\.json/.test((request.data as { filename: string }).filename),
+    );
+    assert.equal(calibrations.length, 2);
+  });
+
+  it("places the close camera's photo beside the laser head", async () => {
+    const { laser, x1, studio } = service(PAIRED);
+    // The laser lacks the close camera's calibration; xTool Studio keeps it.
+    x1.files.delete("local_cam.json");
+    x1.files.delete("local_calib.json");
+    studio.set("local_cam.json", LENS);
+    studio.set("local_calib.json", CALIBRATION);
+    const capture = await laser.capture("near", 3);
+    assert.deepEqual(
+      [
+        capture.photo.x,
+        capture.photo.y,
+        capture.photo.width,
+        capture.photo.height,
+      ],
+      [5, -30, 150, 130],
+    );
+    // Turned across the bed; nothing of it behind the laser's reach is material.
+    assert.ok(
+      capture.zone.every((loop) => loop.every(([, y]) => y >= 0)),
+      JSON.stringify(capture.zone),
+    );
+    assert.deepEqual(x1.puts, [
+      ["near", 200],
+      ["near", 0],
+    ]);
+    x1.coordinate = { x: "here" };
+    await assert.rejects(laser.capture("near", 3), /where its head is/);
+  });
+
+  it("asks the overview camera again once its live video ends", async () => {
+    const { laser, x1 } = service(PAIRED);
+    let snaps = 0;
+    x1.answers.set("/v1/platform/camera/snap", () => {
+      snaps += 1;
+      return snaps === 1
+        ? { code: -1, msg: "snap failed" }
+        : { code: 0, data: { filename: "far.jpg" } };
+    });
+    x1.answers.set("/v1/platform/camera/live", { code: 0, data: {} });
+    assert.equal((await laser.capture("far", 3)).photo.camera, "far");
+    assert.deepEqual(
+      x1.requests
+        .filter((request) => request.url === "/v1/platform/camera/live")
+        .map((request) => request.params),
+      [{ name: "far", action: "stop" }],
+    );
+    // The first photo after the video is too dark: the third one counts.
+    assert.equal(snaps, 3);
+    // Another refusal is no video's, and fails at once.
+    const other = service(PAIRED);
+    other.x1.answers.set("/v1/platform/camera/snap", { code: 500 });
+    await assert.rejects(
+      other.laser.capture("far", 3),
+      (error: unknown) => (error as LaserError).code === 500,
+    );
+    assert.equal(
+      other.x1.requests.some(
+        (request) => request.url === "/v1/platform/camera/live",
+      ),
+      false,
+    );
+  });
+
+  it("never dims a light for a photo, and reads the lights in a list", async () => {
+    const bright = service(PAIRED);
+    bright.x1.lights.set("left", 300);
+    await bright.laser.capture("far", 3);
+    assert.deepEqual(bright.x1.puts, [
+      ["left", 300],
+      ["right", 100],
+      ["left", 300],
+      ["right", 20],
+    ]);
+    // The laser lists all its lights, as the X1 does.
+    const listed = service(PAIRED);
+    const puts: unknown[] = [];
+    listed.x1.answers.set("/v1/project/peripheral/fill-light", (request) => {
+      if (request.method === "PUT") {
+        puts.push([
+          (request.params as { name: string }).name,
+          (request.data as { brightness: number }).brightness,
+        ]);
+        return { code: 0, data: {} };
+      }
+      return {
+        code: 0,
+        data: {
+          count: 3,
+          fillLights: [
+            { name: "near", brightness: 0 },
+            { name: "left", brightness: 30 },
+            null,
+            { name: "right", brightness: 300 },
+          ],
+        },
+      };
+    });
+    await listed.laser.capture("far", 3);
+    assert.deepEqual(puts, [
+      ["left", 100],
+      ["right", 300],
+      ["left", 30],
+      ["right", 300],
+    ]);
+    // A list without the light leaves the lights as they are.
+    const missing = service(PAIRED);
+    missing.x1.answers.set("/v1/project/peripheral/fill-light", {
+      code: 0,
+      data: { fillLights: [{ name: "top", brightness: 0 }] },
+    });
+    await missing.laser.capture("far", 3);
+    assert.deepEqual(missing.x1.puts, []);
+  });
+
+  it("says what is missing or wrong", async () => {
+    const unpaired = service();
+    await assert.rejects(unpaired.laser.capture("far", 3), problem("pairing"));
+    // No calibration anywhere, or a wrong one.
+    const lacking = service(PAIRED);
+    lacking.x1.files.delete("global_calib.json");
+    await assert.rejects(
+      lacking.laser.capture("far", 3),
+      /Neither the laser nor xTool Studio/,
+    );
+    const wrong = service(PAIRED);
+    wrong.x1.files.set("global_calib.json", encoder.encode("{}"));
+    await assert.rejects(
+      wrong.laser.capture("far", 3),
+      /calibration of the camera is wrong/,
+    );
+    // No photo, or one that isn't a picture; the light comes back all the same.
+    const blind = service(PAIRED);
+    blind.x1.answers.set("/v1/platform/camera/snap", { code: 0, data: {} });
+    await assert.rejects(blind.laser.capture("far", 3), /took no photo/);
+    assert.deepEqual(blind.x1.puts.slice(-2), [
+      ["left", 10],
+      ["right", 20],
+    ]);
+    const unreadable = service(PAIRED);
+    unreadable.x1.files.set("far.jpg", new Uint8Array([9]));
+    await assert.rejects(unreadable.laser.capture("far", 3), /no picture/);
+    // Lights that don't say how bright they are stay as they are.
+    for (const answer of [
+      { code: 1 },
+      { code: 0, data: { brightness: "bright" } },
+    ]) {
+      const dim = service(PAIRED);
+      dim.x1.answers.set("/v1/project/peripheral/fill-light", answer);
+      await dim.laser.capture("far", 3);
+      assert.deepEqual(dim.x1.puts, []);
+    }
+    // A light that refuses to go back fails nothing.
+    const stuck = service(PAIRED);
+    let puts = 0;
+    stuck.x1.answers.set("/v1/project/peripheral/fill-light", (request) => {
+      if (request.method !== "PUT") {
+        return { code: 0, data: { brightness: 5 } };
+      }
+      puts += 1;
+      return puts > 2 ? { code: 1 } : { code: 0 };
+    });
+    assert.equal((await stuck.laser.capture("far", 3)).photo.camera, "far");
+    // One request at a time.
+    const busy = service(PAIRED);
+    const first = busy.laser.capture("far", 3);
+    await assert.rejects(busy.laser.capture("far", 3), /still busy/);
+    assert.equal(busy.laser.status().busy, true);
+    await first;
+  });
+
+  it("keeps a token that the laser renews", async () => {
+    const { laser, x1, kept } = service(PAIRED);
+    x1.answers.set("/v1/user/parity", {
+      code: 0,
+      data: { token: "token-2", sessionToken: "s" },
+    });
+    await laser.capture("far", 3);
+    assert.equal(kept()?.token, "token-2");
+  });
+
+  it("aligns the camera by the test cross", async () => {
+    // The laser's origin lies 2 mm right of and 1.5 mm above where the camera thought.
+    const { laser, photos, kept } = service(PAIRED);
+    photos.set(1, crossPhoto([69, 31.5], BED_Z - 3));
+    const aligned = await laser.alignCamera(3);
+    assert.equal(aligned.found, CROSSES.length);
+    assert.ok(
+      Math.abs(aligned.alignment[0] - 69) < 0.4,
+      `${aligned.alignment}`,
+    );
+    assert.ok(
+      Math.abs(aligned.alignment[1] - 31.5) < 0.4,
+      `${aligned.alignment}`,
+    );
+    assert.ok(Math.abs(aligned.bedZ - BED_Z) < 1, `${aligned.bedZ}`);
+    assert.deepEqual(kept()?.alignment, aligned.alignment);
+    // A surface 6 mm nearer than thought: the crosses spread, and the bed rises.
+    const higher = service(PAIRED);
+    higher.photos.set(1, crossPhoto([67, 33], BED_Z - 3 - 6));
+    const raised = await higher.laser.alignCamera(3);
+    assert.ok(Math.abs(raised.bedZ - (BED_Z - 6)) < 1.5, `${raised.bedZ}`);
+    assert.ok(
+      Math.abs(raised.alignment[0] - 67) < 0.6 &&
+        Math.abs(raised.alignment[1] - 33) < 0.6,
+      `${raised.alignment}`,
+    );
+    // One cross alone says the offset, not the height.
+    const one = service(PAIRED);
+    one.photos.set(1, crossPhoto([68, 33], BED_Z - 3, [CROSSES[2] as Point]));
+    const single = await one.laser.alignCamera(3);
+    assert.equal(single.found, 1);
+    assert.equal(single.bedZ, BED_Z);
+    assert.ok(Math.abs(single.alignment[0] - 68) < 0.4, `${single.alignment}`);
+    // No cross on the photo: nothing changes.
+    const blank = service(PAIRED);
+    await assert.rejects(blank.laser.alignCamera(3), /No cross/);
+    assert.deepEqual(blank.kept(), PAIRED);
+  });
+});
+
+describe("the test cross", () => {
+  it("is drawn as lines across and down", () => {
+    assert.equal(crossPath([[10, 20]], 5), "M5 20 L15 20 M10 15 L10 25");
+    assert.equal(crossPath().split("M").length - 1, CROSSES.length * 2);
+  });
+
+  it("is found only where it stands out, and fitted by its offset and spread", () => {
+    const photo = plain(100, 100, 200);
+    assert.equal(crossNear(photo, 1, [0, 0], [50, 50]), null);
+    assert.equal(crossNear(photo, 1, [0, 0], [500, 500]), null);
+    assert.deepEqual(fitted([], [], [0, 0]), { scale: 1, shift: [0, 0] });
+    assert.deepEqual(fitted([[10, 10]], [[12, 9]], [0, 0]), {
+      scale: 1,
+      shift: [2, -1],
+    });
+    assert.deepEqual(
+      fitted(
+        [
+          [10, 0],
+          [20, 0],
+        ],
+        [
+          [22, 0],
+          [42, 0],
+        ],
+        [0, 0],
+      ),
+      { scale: 2, shift: [2, 0] },
+    );
+  });
+
+  it("knows where the camera is, and scales it for smaller photos", () => {
+    const camera = cameraOf(LENS, CALIBRATION) as Camera;
+    assert.deepEqual(
+      cameraCentre(camera).map((value) => value + 0),
+      [0, 0, -1000],
+    );
+    const half = scaledCamera(camera, 400, 200);
+    assert.equal(half.lens.fx, 500);
+    assert.deepEqual(half.photo, { width: 400, height: 200 });
+  });
+});

@@ -226,8 +226,27 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,readClipboard,recentFiles,recipes,redo,saveRecipe,selectTab,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,readClipboard,recentFiles,recipes,redo,saveRecipe,selectTab,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
+  );
+  const laserCalls = await page.evaluate(() =>
+    Object.keys(globalThis.app.laser).sort().join(),
+  );
+  expect(
+    laserCalls === "align,capture,discover,forget,pair,status",
+    `The page reaches more of the X1 than its calls: ${laserCalls}`,
+  );
+
+  // The sheet of the X1 opens from the title bar, unpaired, and searches the network.
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  expect(
+    !(await page.evaluate(() => document.querySelector("#laser-sheet").open)),
+    "The sheet of the X1 didn't close.",
   );
 
   // The layers, from the top, and the icons of Lucide in place of their placeholders.

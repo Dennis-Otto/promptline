@@ -1,0 +1,186 @@
+/**
+ * The calls of the window to the user's X1: its status, the lasers in the network,
+ * the pairing by its button, a photo of the bed that becomes one step of the history,
+ * and the test cross that aligns the camera. Each call that can fail answers why, as a
+ * problem that the window words in its language.
+ */
+import { isIP } from "node:net";
+import {
+  BED_CAMERAS,
+  type BedCamera,
+  photographedBed,
+  zoneArea,
+} from "../../shared/document/bed.ts";
+import type { History } from "../../shared/document/history.ts";
+import type { Document } from "../../shared/document/model.ts";
+import type { FoundLaser } from "./discovery.ts";
+import type { Alignment, FoundPiece, Laser, LaserStatus } from "./laser.ts";
+import { LaserError, type LaserProblem } from "./link.ts";
+
+/** What a call answers: its value, or the problem that stopped it and its message. */
+export type LaserAnswer<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly problem: LaserProblem | "input";
+      readonly message: string;
+    };
+
+/** What a photo of the bed found, as the window shows it. */
+export interface Shot {
+  readonly pieces: readonly FoundPiece[];
+  /** The outlines of the zone, and its area in mm². */
+  readonly loops: number;
+  readonly area: number;
+}
+
+/** The window's calls of the X1, as the preload gives them the page. */
+export interface LaserCalls {
+  status(): Promise<LaserStatus>;
+  discover(addresses: readonly string[]): Promise<LaserAnswer<FoundLaser[]>>;
+  pair(laser: FoundLaser): Promise<LaserAnswer<LaserStatus>>;
+  forget(): Promise<LaserStatus>;
+  capture(camera: BedCamera, thickness: number): Promise<LaserAnswer<Shot>>;
+  align(thickness: number): Promise<LaserAnswer<Alignment>>;
+}
+
+/** The part of ipcMain that the calls take, which the tests give as a fake. */
+export interface LaserIpc {
+  handle(
+    channel: string,
+    run: (
+      event: { readonly sender: { send(channel: string): void } },
+      ...args: unknown[]
+    ) => unknown,
+  ): void;
+}
+
+/** The most addresses that one search asks besides the multicast. */
+export const MAX_ADDRESSES = 8;
+
+class InputError extends Error {}
+
+/** The value of a call, or the problem that stopped it. */
+export async function answered<T>(
+  run: () => Promise<T> | T,
+): Promise<LaserAnswer<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    const { message } = error as Error;
+    if (error instanceof LaserError) {
+      return { ok: false, problem: error.problem, message };
+    }
+    return {
+      ok: false,
+      problem: error instanceof InputError ? "input" : "refused",
+      message,
+    };
+  }
+}
+
+/** The addresses that the window names, each an IPv4 address. */
+export function addressesOf(raw: unknown): string[] {
+  if (raw === undefined) {
+    return [];
+  }
+  if (
+    !Array.isArray(raw) ||
+    raw.length > MAX_ADDRESSES ||
+    !raw.every((address) => typeof address === "string" && isIP(address) === 4)
+  ) {
+    throw new InputError(
+      "Name the laser by its IPv4 address, such as 192.168.1.20.",
+    );
+  }
+  return raw as string[];
+}
+
+/** The laser that the window chose to pair, by its address, name and serial number. */
+export function chosenOf(
+  raw: unknown,
+): Pick<FoundLaser, "ip" | "name" | "serial"> {
+  const { ip, name, serial } = (raw ?? {}) as Record<string, unknown>;
+  if (typeof ip !== "string" || isIP(ip) !== 4) {
+    throw new InputError(
+      "Name the laser by its IPv4 address, such as 192.168.1.20.",
+    );
+  }
+  const text = (value: unknown) =>
+    typeof value === "string" ? value.slice(0, 120) : "";
+  return { ip, name: text(name) || "xTool X1", serial: text(serial) };
+}
+
+/** A thickness of material in mm that the window gives. */
+export function thicknessIn(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0 || raw > 60) {
+    throw new InputError("The thickness is from 0 to 60 mm.");
+  }
+  return raw;
+}
+
+/** A camera of the X1 that the window names. */
+export function cameraIn(raw: unknown): BedCamera {
+  if (!BED_CAMERAS.includes(raw as BedCamera)) {
+    throw new InputError("The camera is far or near.");
+  }
+  return raw as BedCamera;
+}
+
+/** The calls of the window to the X1, each on its channel of ipcMain. */
+export function laserHandlers(
+  ipcMain: LaserIpc,
+  laser: Pick<
+    Laser,
+    "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
+  >,
+  history: History,
+  changed: (document: Document) => void,
+): void {
+  ipcMain.handle("laser-status", () => laser.status());
+  ipcMain.handle("laser-discover", (_event, addresses) =>
+    answered(() => laser.discover(addressesOf(addresses))),
+  );
+  // The laser waits for its button; the window says so while it does.
+  ipcMain.handle("laser-pair", (event, chosen) =>
+    answered(() =>
+      laser.pair(chosenOf(chosen), () => event.sender.send("laser-button")),
+    ),
+  );
+  ipcMain.handle("laser-forget", () => {
+    laser.forget();
+    return laser.status();
+  });
+  ipcMain.handle("laser-capture", (_event, camera, thickness) =>
+    answered(async (): Promise<Shot> => {
+      const capture = await laser.capture(
+        cameraIn(camera),
+        thicknessIn(thickness),
+      );
+      changed(
+        history.commit({
+          label: "Photograph the bed",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "set-bed",
+              bed: photographedBed(
+                history.document.bed,
+                capture.photo,
+                capture.zone,
+              ),
+            },
+          ],
+        }),
+      );
+      return {
+        pieces: capture.pieces,
+        loops: capture.zone.length,
+        area: Math.round(zoneArea(capture.zone)),
+      };
+    }),
+  );
+  ipcMain.handle("laser-align", (_event, thickness) =>
+    answered(() => laser.alignCamera(thicknessIn(thickness))),
+  );
+}

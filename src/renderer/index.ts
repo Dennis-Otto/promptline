@@ -5,6 +5,7 @@
 import CanvasKitInit from "canvaskit";
 import {
   ArrowUp,
+  Camera,
   Circle,
   createIcons,
   FolderOpen,
@@ -41,12 +42,15 @@ import {
 } from "lucide";
 import opentype from "opentype.js";
 import type { UpdateState } from "../main/updates.ts";
+import type { FoundLaser } from "../main/x1/discovery.ts";
+import type { LaserAnswer } from "../main/x1/ipc.ts";
 import {
   attachable,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   type ObjectReference,
 } from "../shared/attachments.ts";
+import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import {
@@ -57,6 +61,7 @@ import {
   straightLayout,
   takenArc,
 } from "../shared/document/along.ts";
+import { shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
@@ -211,7 +216,6 @@ import type { Path as CanvasPath, PathBuilder } from "./canvas/kit.ts";
 import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
-  fit,
   fitBox,
   type Insets,
   pan,
@@ -271,6 +275,18 @@ import {
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
+import {
+  alignedText,
+  bedToggled,
+  type LaserSheetState,
+  laserProblemText,
+  laserSheetHtml,
+  laserSheetState,
+  presetThickness,
+  readThickness,
+  sheetFields,
+  shotText,
+} from "./laser-sheet.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
@@ -448,6 +464,7 @@ declare global {
 createIcons({
   icons: {
     Send,
+    Camera,
     ArrowUp,
     Circle,
     FolderOpen,
@@ -861,7 +878,12 @@ function draw(shown: Document) {
   );
   canvas.dataset.renderer = drawing.renderer;
   if (!view) {
-    view = fit(shown.artboard, canvas.width, canvas.height, insets());
+    view = fitBox(
+      shownArea(shown.artboard, shown.bed),
+      canvas.width,
+      canvas.height,
+      insets(),
+    );
     autoView = view;
   }
   // The grid follows the zoom in pixels of the screen, not of the canvas.
@@ -877,6 +899,7 @@ function draw(shown: Document) {
       : null,
     outlineView,
     materialView ? lookOf(documentMaterial(shown)) : null,
+    true,
   );
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
@@ -1447,9 +1470,17 @@ document.querySelector(".segmented")?.addEventListener("click", (event) => {
     showPanel(tab.dataset.panel as Panel);
   }
 });
+/** Fits the artboard into the view, and the photo of the bed where the canvas shows it. */
 function fitArtboard() {
   if (current) {
-    glide(fit(current.artboard, canvas.width, canvas.height, insets()));
+    glide(
+      fitBox(
+        shownArea(current.artboard, current.bed),
+        canvas.width,
+        canvas.height,
+        insets(),
+      ),
+    );
   }
 }
 
@@ -1549,6 +1580,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
       return void window.app.redo();
     case "open-in-xtool":
       return void window.app.project("open-in-xtool");
+    case "laser":
+      return void openLaserSheet();
     case "zoom-in":
       return view && glide(zoom(view, 1.25, ...middle));
     case "zoom-out":
@@ -6924,6 +6957,176 @@ gridForm.addEventListener("submit", (event) => {
   void commit(
     testGridEdit(current, read, (words, size) => outline(words, size)),
   );
+});
+// The sheet of the user's X1: found and paired by its button, then its photo of the
+// bed under the drawing as one step, and the test cross that aligns its camera.
+const laserSheet = document.querySelector("#laser-sheet") as HTMLDialogElement;
+const laserForm = document.querySelector("#laser-form") as HTMLFormElement;
+let laserState: LaserSheetState | null = null;
+function showLaser(changes: Partial<LaserSheetState> = {}) {
+  if (!laserState) {
+    return;
+  }
+  laserState = { ...laserState, ...changes };
+  laserForm.innerHTML = laserSheetHtml(laserState, current?.bed, locale);
+}
+async function openLaserSheet() {
+  const status = await window.app.laser.status();
+  laserState = laserSheetState(
+    status,
+    current ? documentMaterial(current) : null,
+  );
+  showLaser();
+  if (!laserSheet.open) {
+    laserSheet.showModal();
+  }
+  if (!status.paired) {
+    void searchLasers();
+  }
+}
+/** What the fields of the sheet say now, kept when it draws again. */
+function laserFields(): Partial<LaserSheetState> {
+  const values: Record<string, string> = {};
+  for (const field of laserForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input:not([type=checkbox]), select")) {
+    values[field.name] = field.value;
+  }
+  return sheetFields(values);
+}
+/** Runs a call of the X1 while the sheet says what it does, and shows its answer. */
+async function laserCall<T>(
+  doing: MessageKey,
+  call: () => Promise<LaserAnswer<T>>,
+  done: (value: T) => string,
+): Promise<T | null> {
+  if (!laserState) {
+    return null;
+  }
+  showLaser({
+    ...laserFields(),
+    status: { ...laserState.status, busy: true },
+    message: text(doing),
+    failed: false,
+  });
+  const answer = await call();
+  const status = await window.app.laser.status();
+  showLaser(
+    answer.ok
+      ? { status, message: done(answer.value), failed: false }
+      : { status, message: laserProblemText(answer, locale), failed: true },
+  );
+  return answer.ok ? answer.value : null;
+}
+async function searchLasers() {
+  const address = laserFields().address?.trim();
+  const found = await laserCall(
+    "laser.searching",
+    () => window.app.laser.discover(address ? [address] : []),
+    (lasers) => (lasers.length === 0 ? text("laser.noneFound") : ""),
+  );
+  if (found) {
+    showLaser({ found });
+  }
+}
+async function pairLaser(laser: FoundLaser) {
+  await laserCall(
+    "laser.pressButton",
+    () => window.app.laser.pair(laser),
+    () => "",
+  );
+}
+window.app.onLaserButton(() =>
+  showLaser({ message: text("laser.pressButton") }),
+);
+laserForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLInputElement | HTMLSelectElement;
+  if (field.name === "material") {
+    const thickness = presetThickness(field.value);
+    const input =
+      laserForm.querySelector<HTMLInputElement>('[name="thickness"]');
+    if (thickness !== null && input) {
+      input.value = thickness;
+    }
+    return;
+  }
+  const bed = bedToggled(
+    current?.bed,
+    field.name,
+    (field as HTMLInputElement).checked,
+  );
+  if (bed) {
+    void commit({
+      label: "Change the bed photo",
+      operations: [{ type: "set-bed", bed }],
+    });
+  }
+});
+laserForm.addEventListener("click", (event) => {
+  const action = (event.target as HTMLElement).closest<HTMLElement>(
+    "[data-laser]",
+  )?.dataset.laser;
+  if (!(action && laserState)) {
+    return;
+  }
+  if (action === "close") {
+    laserSheet.close();
+  } else if (action === "search") {
+    void searchLasers();
+  } else if (action.startsWith("pair:")) {
+    const laser = laserState.found[Number(action.slice(5))];
+    if (laser) {
+      void pairLaser(laser);
+    }
+  } else if (action === "pair-address") {
+    const ip = laserFields().address?.trim() ?? "";
+    void pairLaser({
+      ip,
+      name: "xTool X1",
+      serial: "",
+      firmware: "",
+      code: "",
+    });
+  } else if (action === "forget") {
+    void window.app.laser
+      .forget()
+      .then((status) => showLaser({ status, found: [], message: "" }));
+  } else if (action === "cross") {
+    if (current) {
+      const made = testCrossEdit(current);
+      selection = [made.id];
+      void commit(made);
+    }
+  } else {
+    const thickness = readThickness(laserFields().thickness ?? "", locale);
+    if (typeof thickness === "string") {
+      showLaser({ ...laserFields(), message: thickness, failed: true });
+    } else if (action === "capture") {
+      // A photo taken: the view shows all of the bed.
+      void laserCall(
+        "laser.capturing",
+        () =>
+          window.app.laser.capture(laserFields().camera ?? "far", thickness),
+        (shot) => shotText(shot, locale),
+      ).then((shot) => {
+        if (shot) {
+          fitArtboard();
+        }
+      });
+    } else if (action === "align") {
+      void laserCall(
+        "laser.aligning",
+        () => window.app.laser.align(thickness),
+        (aligned) => alignedText(aligned, locale),
+      );
+    }
+  }
+});
+// The sheet follows the document: a photo taken shows its boxes.
+window.app.onDocumentChanged(() => {
+  if (laserSheet.open) {
+    queueMicrotask(() => showLaser(laserFields()));
+  }
 });
 // The sheet of a QR code: the code comes where the context menu opened, as a filled
 // path on the top open layer, in one step.

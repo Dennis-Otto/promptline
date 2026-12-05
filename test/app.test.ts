@@ -375,6 +375,48 @@ describe("startApp", () => {
     assert.equal(document.layers.length, 2);
   });
 
+  it("links the window and the chat to the X1 that it is given", async () => {
+    const fake = fakeElectron(false);
+    const status = {
+      paired: false,
+      ip: null,
+      name: null,
+      serial: null,
+      busy: false,
+    };
+    const laser = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      capture: async () => {
+        throw new Error("unused");
+      },
+      alignCamera: async () => {
+        throw new Error("unused");
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      laser,
+    );
+    await fake.becomeReady();
+    assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
+    assert.equal(fake.served[0]?.laser, laser);
+    // Without an X1, the window has no calls of it.
+    const bare = fakeElectron(false);
+    startApp(bare.electron, paths, "linux", undefined, bare.mcp);
+    await bare.becomeReady();
+    assert.equal(bare.handlers.get("laser-status"), undefined);
+  });
+
   it("quits with its last window except on macOS, and reopens one there", async () => {
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp);

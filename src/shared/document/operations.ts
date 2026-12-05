@@ -3,6 +3,7 @@
  * docs/decisions/0006-every-change-is-an-operation.md decides: each one is a value,
  * and applying it gives the new document and the operation that undoes it.
  */
+import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import {
@@ -73,6 +74,11 @@ export type Operation =
       /** The guides of the rulers, all of them at once. */
       readonly type: "set-guides";
       readonly guides: readonly RulerGuide[];
+    }
+  | {
+      /** The bed as the camera of the laser saw it, all of it at once, or none. */
+      readonly type: "set-bed";
+      readonly bed: Bed | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -386,6 +392,18 @@ export function apply(document: Document, operation: Operation): Applied {
       return {
         document: { ...document, guides: operation.guides },
         inverse: { type: "set-guides", guides: document.guides ?? [] },
+      };
+    }
+    case "set-bed": {
+      const problem = operation.bed === null ? null : bedProblem(operation.bed);
+      if (problem) {
+        throw new DocumentError(`The bed is wrong: ${problem}.`);
+      }
+      const { bed: _bed, ...rest } = document;
+      return {
+        document:
+          operation.bed === null ? rest : { ...rest, bed: operation.bed },
+        inverse: { type: "set-bed", bed: document.bed ?? null },
       };
     }
     case "set-font": {

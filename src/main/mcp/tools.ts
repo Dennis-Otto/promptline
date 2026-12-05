@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { testCrossEdit } from "../../shared/camera/cross.ts";
 import {
   ALIGNMENTS,
   alignEdit,
@@ -16,6 +17,14 @@ import {
   straightLayout,
   takenArc,
 } from "../../shared/document/along.ts";
+import {
+  BED_CAMERAS,
+  type Bed,
+  type BedCamera,
+  type Point as BedPoint,
+  photographedBed,
+  zoneArea,
+} from "../../shared/document/bed.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, checkDocument } from "../../shared/document/check.ts";
@@ -160,6 +169,7 @@ const textLayout = {
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
+import type { Alignment, Capture, LaserStatus } from "../x1/laser.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 let solver: Promise<Solver> | null = null;
@@ -219,6 +229,72 @@ export interface Workspace {
         from: readonly string[],
       ) => Promise<{ files: string[] } | { why: string }>)
     | undefined;
+  /** The user's X1, for photos of its bed; without it, the client takes none. */
+  readonly laser?: BedLaser | undefined;
+}
+
+/** The X1 of the workspace, paired; a DocumentError says what is missing. */
+function pairedLaser(workspace: Workspace): BedLaser {
+  if (!workspace.laser) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which links to the X1.",
+    );
+  }
+  if (!workspace.laser.status().paired) {
+    throw new DocumentError(
+      "No X1 is paired yet: the user pairs it in the window, by the button X1 of the toolbar.",
+    );
+  }
+  return workspace.laser;
+}
+
+/** The thickness given, or that of a material preset; a DocumentError without either. */
+function thicknessOf(
+  thickness: number | undefined,
+  material: string | undefined,
+): number {
+  const made =
+    thickness ?? (material ? materialOf(material)?.thickness : undefined);
+  if (made === undefined) {
+    throw new DocumentError(
+      "Give the thickness of the material in mm, or a material preset that has one.",
+    );
+  }
+  return made;
+}
+
+/** The bytes of a picture's data URL. */
+const dataBytes = (src: string) =>
+  Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+
+const tenth = (value: number) => Math.round(value * 10) / 10;
+
+/** The bed of a document as a short view: its photo, whether shown and kept, and its zone. */
+function bedSummary(bed: Bed | undefined) {
+  const photo = bed?.photo;
+  return {
+    photo: photo
+      ? {
+          camera: photo.camera,
+          taken: photo.taken,
+          thickness: photo.thickness,
+          x: photo.x,
+          y: photo.y,
+          width: photo.width,
+          height: photo.height,
+        }
+      : null,
+    shown: bed?.shown ?? false,
+    kept: bed?.kept ?? false,
+    zone: bed?.zone
+      ? {
+          area: Math.round(zoneArea(bed.zone)),
+          outlines: bed.zone.map((loop) =>
+            loop.map(([x, y]) => [tenth(x), tenth(y)]),
+          ),
+        }
+      : null,
+  };
 }
 
 /** A picture of the chat as a data URL, read by the attachments of the workspace. */
@@ -259,6 +335,15 @@ export const MAX_PICTURE = 20 * 1024 * 1024;
 export interface ToolImage {
   readonly image: Uint8Array;
   readonly text: string;
+  /** Its type, a PNG unless it says. */
+  readonly type?: "image/png" | "image/jpeg";
+}
+
+/** The user's X1, as the tools use it: its photos of the bed, and the test cross. */
+export interface BedLaser {
+  status(): LaserStatus;
+  capture(camera: BedCamera, thickness: number): Promise<Capture>;
+  alignCamera(thickness: number): Promise<Alignment>;
 }
 
 /** Whether a result of a tool is a picture. */
@@ -1487,7 +1572,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects on the artboard",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. Parts that don't fit stay where they are. Returns the ids that moved, how many parts didn't fit and how many turned.",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. Parts that don't fit stay where they are. Where the bed has a material zone, from capture_bed or set_material_zone, the parts go only inside it, on the material, clear of its edges, holes and burns. Returns the ids that moved, how many parts didn't fit and how many turned.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       gap: mm("The space between the parts").nonnegative().optional(),
@@ -1516,6 +1601,225 @@ export const TOOLS: readonly Tool[] = [
         turned: made.turned,
       };
     },
+  }),
+  tool({
+    name: "capture_bed",
+    title: "Photograph the bed of the X1",
+    description:
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+    input: {
+      camera: z
+        .enum(BED_CAMERAS)
+        .optional()
+        .describe("far, the overview camera in the lid, unless near"),
+      thickness: z
+        .number()
+        .min(0)
+        .max(60)
+        .optional()
+        .describe("The thickness of the material on the bed, in mm"),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "A material preset, as list_materials names it, whose thickness counts where none is given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { camera, thickness, material }) => {
+      const laser = pairedLaser(workspace);
+      const capture = await laser.capture(
+        camera ?? "far",
+        thicknessOf(thickness, material),
+      );
+      step(workspace, "Photograph the bed", [
+        {
+          type: "set-bed",
+          bed: photographedBed(
+            workspace.history.document.bed,
+            capture.photo,
+            capture.zone,
+          ),
+        },
+      ]);
+      const { photo } = capture;
+      return {
+        image: dataBytes(photo.src),
+        type: "image/jpeg",
+        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${
+          capture.pieces.length === 0
+            ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
+            : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
+        }`,
+      } satisfies ToolImage;
+    },
+  }),
+  tool({
+    name: "read_bed",
+    title: "Read the bed",
+    description:
+      "What the document knows of the bed of the X1: its photo (camera, time, thickness, place), whether the canvas shows it and the project keeps it, and the zone where objects belong, its outlines in mm; with photo, the photo itself too. Also whether an X1 is paired.",
+    input: {
+      photo: z.boolean().optional().describe("Also the photo, to look at"),
+    },
+    readOnly: true,
+    run: (workspace, { photo }) => {
+      const bed = workspace.history.document.bed;
+      const summary = {
+        ...bedSummary(bed),
+        paired: workspace.laser?.status().paired ?? false,
+      };
+      if (photo && bed?.photo) {
+        const { src } = bed.photo;
+        return {
+          image: dataBytes(src),
+          type: src.startsWith("data:image/png") ? "image/png" : "image/jpeg",
+          text: JSON.stringify(summary),
+        } satisfies ToolImage;
+      }
+      return summary;
+    },
+  }),
+  tool({
+    name: "set_material_zone",
+    title: "Set where the material lies",
+    description:
+      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. nest_objects then places parts inside it.",
+    input: {
+      rectangles: z
+        .array(
+          z.object({
+            x: mm("Its left edge"),
+            y: mm("Its top edge"),
+            width: mm("Its width").positive(),
+            height: mm("Its height").positive(),
+          }),
+        )
+        .max(50)
+        .optional()
+        .describe("Sheets of material, each less the margin"),
+      outlines: z
+        .array(
+          z
+            .array(z.tuple([z.number(), z.number()]))
+            .min(3)
+            .max(5000),
+        )
+        .max(100)
+        .optional()
+        .describe(
+          "Closed outlines of points [x, y] in mm that are the zone, holes inside those that hold them",
+        ),
+      margin: z
+        .number()
+        .min(0)
+        .max(50)
+        .optional()
+        .describe(
+          "The margin kept from each rectangle's edges in mm, 3 unless given",
+        ),
+      clear: z.boolean().optional().describe("Takes the zone away"),
+    },
+    readOnly: false,
+    run: (workspace, { rectangles, outlines, margin, clear }) => {
+      const { zone: _zone, ...rest } = workspace.history.document.bed ?? {
+        shown: true,
+        kept: false,
+      };
+      if (clear) {
+        step(workspace, "Clear the material zone", [
+          { type: "set-bed", bed: rest },
+        ]);
+        return bedSummary(workspace.history.document.bed);
+      }
+      const by = margin ?? 3;
+      const zone: BedPoint[][] = [
+        ...(rectangles ?? [])
+          .filter(({ width, height }) => width > 2 * by && height > 2 * by)
+          .map(({ x, y, width, height }): BedPoint[] => [
+            [x + by, y + by],
+            [x + width - by, y + by],
+            [x + width - by, y + height - by],
+            [x + by, y + height - by],
+          ]),
+        ...(outlines ?? []),
+      ];
+      if (zone.length === 0) {
+        throw new DocumentError(
+          "Give rectangles wider and taller than twice the margin, or outlines, or clear.",
+        );
+      }
+      step(workspace, "Set the material zone", [
+        { type: "set-bed", bed: { ...rest, zone } },
+      ]);
+      return bedSummary(workspace.history.document.bed);
+    },
+  }),
+  tool({
+    name: "set_bed_photo",
+    title: "Show, keep or remove the bed photo",
+    description:
+      "Whether the canvas shows the photo of the bed under the drawing, whether the project keeps it when it is saved, or takes the photo away while the zone stays; as one step.",
+    input: {
+      shown: z.boolean().optional(),
+      kept: z.boolean().optional(),
+      remove: z.boolean().optional().describe("Takes the photo away"),
+    },
+    readOnly: false,
+    run: (workspace, { shown, kept, remove }) => {
+      const bed = workspace.history.document.bed;
+      if (!bed) {
+        throw new DocumentError("The document has no photo of the bed yet.");
+      }
+      const { photo: _photo, ...rest } = bed;
+      step(workspace, "Change the bed photo", [
+        {
+          type: "set-bed",
+          bed: {
+            ...(remove ? rest : bed),
+            shown: shown ?? bed.shown,
+            kept: kept ?? bed.kept,
+          },
+        },
+      ]);
+      return bedSummary(workspace.history.document.bed);
+    },
+  }),
+  tool({
+    name: "add_test_cross",
+    title: "Add the test cross",
+    description:
+      "Adds the test cross that aligns the X1's camera with its laser: five crosses on a layer of their own, which scores them lightly. The user scores it in xTool Studio on card or wood that lies under all five, without moving the design; then align_camera finds the crosses on a photo. Returns the id of the crosses.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      const made = testCrossEdit(workspace.history.document);
+      step(workspace, made.label, made.operations);
+      return { id: made.id };
+    },
+  }),
+  tool({
+    name: "align_camera",
+    title: "Align the camera with the laser",
+    description:
+      "Finds the test cross, once scored, on a photo by the X1's overview camera, and aligns the camera with the laser by it: its offset, and with two crosses or more the height of the bed. The thickness is that of the card or wood the cross was scored on. Returns how many crosses it found of how many, and the new alignment.",
+    input: {
+      thickness: z
+        .number()
+        .min(0)
+        .max(60)
+        .optional()
+        .describe("The thickness of the card or wood with the cross, in mm"),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "A material preset whose thickness counts where none is given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { thickness, material }) =>
+      pairedLaser(workspace).alignCamera(thicknessOf(thickness, material)),
   }),
   tool({
     name: "move_objects",

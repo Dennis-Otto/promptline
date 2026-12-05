@@ -7,9 +7,12 @@
  * before. A part keeps its grain: it may lie as it is or turned half round, which
  * leaves the grain of wood as it runs; with turning asked for, in steps of 15°. A
  * group moves as one, unless it is all there is, whose parts are nested then, as the
- * panels of a box. A plain function, so that the window and the chat nest the same.
+ * panels of a box. Where the camera of the laser found material, the parts keep to
+ * its zone: their cells, not those of the gap, to the cells wholly in it. A plain
+ * function, so that the window and the chat nest the same.
  */
 import type { BoxOf } from "./align.ts";
+import { type Bed, zoneCells } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import type { Document, DrawObject, Id, Matrix } from "./model.ts";
 import { NEST_GAP } from "./nest.ts";
@@ -234,12 +237,15 @@ interface Way {
   readonly part: Raster;
   readonly halo: Raster;
   readonly bits: { words: number; shifts: Uint32Array[] };
+  /** The silhouette's own bits, which keep to the zone of the material where there is one. */
+  readonly solid: { words: number; shifts: Uint32Array[] } | null;
 }
 
 /**
  * The step that nests the objects on the artboard by their shapes, with a gap between
  * them, and how many parts didn't fit, which stay where they are, and how many turned;
- * null without parts.
+ * null without parts. The parts keep to the zone of the material, that of the bed
+ * unless another or none (null) is given.
  */
 export function shapeNestEdit(
   document: Document,
@@ -247,6 +253,7 @@ export function shapeNestEdit(
   boxOf: BoxOf,
   gap: number = NEST_GAP,
   turn = false,
+  zone: Bed["zone"] | null = document.bed?.zone,
 ): {
   label: string;
   operations: Operation[];
@@ -262,6 +269,7 @@ export function shapeNestEdit(
     KEPT_TURNS,
     Math.max(0.5, side / 1200),
     { orders: 4, widths: 4 },
+    zone,
   );
   if (!(turn && kept)) {
     return kept ? kept.edit : null;
@@ -276,6 +284,7 @@ export function shapeNestEdit(
     ALL_TURNS,
     Math.max(0.75, side / 800),
     { orders: 1, widths: 2 },
+    zone,
   ) as Nested;
   return (
     all.edit.left < kept.edit.left ||
@@ -305,6 +314,7 @@ function nested(
   turns: readonly number[],
   cell: number,
   tries: { orders: number; widths: number },
+  zone: Bed["zone"] | null,
 ): Nested | null {
   const groups = new Map<Id, Id[]>();
   for (const id of ids) {
@@ -333,7 +343,13 @@ function nested(
       const shape = turned(lines, degrees);
       const part = rasterOf(shape, cell);
       const halo = grown(part, shape, gap, by, cell);
-      return { degrees, part, halo, bits: packed(halo) };
+      return {
+        degrees,
+        part,
+        halo,
+        bits: packed(halo),
+        solid: zone ? packed(part) : null,
+      };
     });
     const area = (ways[0] as Way).part.cells.reduce((sum, on) => sum + on, 0);
     return [{ members, ways, area }];
@@ -345,6 +361,32 @@ function nested(
   const columns = Math.floor(document.artboard.width / cell) + 2 * by;
   const rows = Math.floor(document.artboard.height / cell) + 2 * by;
   const stride = (columns >> 5) + 3;
+  // Where material lies, the cells wholly in its zone, and the others blocked; the
+  // search begins at the corner of the zone and the strips span it.
+  let blocked: Uint32Array | null = null;
+  let [startX, startY, reachX] = [0, 0, columns];
+  if (zone) {
+    // The sheet's cell `by + 1` begins at 0 mm, as the parts land.
+    const origin = (-by - 1) * cell;
+    const inside = zoneCells(zone, columns, rows, cell, origin, origin);
+    blocked = new Uint32Array(stride * rows);
+    let [left, top, right] = [columns, rows, 0];
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        if (inside[row * columns + column]) {
+          left = Math.min(left, column);
+          top = Math.min(top, row);
+          right = Math.max(right, column + 1);
+        } else {
+          const at = row * stride + (column >> 5);
+          blocked[at] = (blocked[at] as number) | (1 << (column & 31));
+        }
+      }
+    }
+    startX = Math.max(0, left - by);
+    startY = Math.max(0, top - by);
+    reachX = Math.min(columns, right + by);
+  }
   type Unit = (typeof units)[number];
   /** The parts laid in an order, each where it leaves the box of all of them smallest. */
   const lay = (order: readonly Unit[], width: number): Nested => {
@@ -365,15 +407,36 @@ function nested(
       }
       return true;
     };
+    // Whether the part's own cells lie wholly in the zone, where there is one.
+    const kept = (way: Way, x: number, y: number) => {
+      if (!(blocked && way.solid)) {
+        return true;
+      }
+      const { words, shifts } = way.solid;
+      const bits = shifts[(x + by) & 31] as Uint32Array;
+      const base = (x + by) >> 5;
+      for (let row = 0; row < way.part.height; row += 1) {
+        const at = (y + by + row) * stride + base;
+        for (let word = 0; word < words; word += 1) {
+          if (
+            (blocked[at + word] as number) &
+            (bits[row * words + word] as number)
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
     const operations: Operation[] = [];
     let left = 0;
     let turnedCount = 0;
     // The box that the parts laid take, in cells: as small as can be is what is left over.
-    let usedRight = 0;
-    let usedBottom = 0;
+    let usedRight = startX;
+    let usedBottom = startY;
     const score = (way: Way, x: number, y: number) =>
-      Math.max(usedRight, x + by + way.part.width) *
-      Math.max(usedBottom, y + by + way.part.height);
+      (Math.max(usedRight, x + by + way.part.width) - startX) *
+      (Math.max(usedBottom, y + by + way.part.height) - startY);
     for (const unit of order) {
       let best: { way: Way; x: number; y: number; score: number } | null = null;
       for (const way of unit.ways) {
@@ -382,12 +445,12 @@ function nested(
         // Where it first fits, from the top and then from the left; of the ways the
         // one that leaves the box of all the parts smallest, then the highest.
         let found = false;
-        for (let y = 0; y <= lastY && !found; y += 1) {
-          if (best && score(way, 0, y) > best.score) {
+        for (let y = startY; y <= lastY && !found; y += 1) {
+          if (best && score(way, startX, y) > best.score) {
             break;
           }
-          for (let x = 0; x <= lastX; x += 1) {
-            if (fits(way, x, y)) {
+          for (let x = startX; x <= lastX; x += 1) {
+            if (fits(way, x, y) && kept(way, x, y)) {
               const scored = score(way, x, y);
               if (
                 !best ||
@@ -447,7 +510,7 @@ function nested(
         left,
         turned: turnedCount,
       },
-      area: usedRight * usedBottom * cell * cell,
+      area: (usedRight - startX) * (usedBottom - startY) * cell * cell,
     };
   };
   // Several orders, as which part comes first decides where the others fit: the
@@ -480,7 +543,7 @@ function nested(
   // where they would spread along its top.
   const widths = [1, 0.8, 0.65, 0.5]
     .slice(0, tries.widths)
-    .map((share) => Math.floor(columns * share));
+    .map((share) => startX + Math.floor((reachX - startX) * share));
   return distinct
     .flatMap((order) => widths.map((width) => lay(order, width)))
     .reduce((best, each) =>
