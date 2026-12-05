@@ -16,6 +16,11 @@ import {
   traceDrawing,
   traceOutline,
 } from "../../shared/document/trace.ts";
+import {
+  type Smoothness,
+  type VectorizeMode,
+  vectorized,
+} from "../../shared/document/vectorize.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Kit } from "./kit.ts";
 import { drawSmooth, withMipmaps } from "./smooth.ts";
@@ -264,6 +269,39 @@ export function pictureDrawing(
         picture.height,
         picture.transform,
         threshold,
+      )
+    : null;
+}
+
+/**
+ * A picture made into a drawing for the laser, as vectorize.ts makes it, at the
+ * density of a drawing and at most 4 million pixels: path data in mm on the
+ * artboard, or null where nothing is dark or CanvasKit can't read it.
+ */
+export function pictureVectorized(
+  kit: Kit,
+  picture: Picture,
+  options: {
+    readonly mode: VectorizeMode;
+    readonly threshold: number;
+    readonly smoothness: Smoothness;
+  },
+): string | null {
+  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
+  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
+  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
+  width = Math.max(1, Math.floor(width * shrink));
+  height = Math.max(1, Math.floor(height * shrink));
+  const pixels = picturePixels(kit, picture, width, height, true);
+  return pixels
+    ? vectorized(
+        pixels,
+        width,
+        height,
+        picture.width,
+        picture.height,
+        picture.transform,
+        options,
       )
     : null;
 }

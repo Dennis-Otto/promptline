@@ -146,6 +146,11 @@ import {
   textWidth,
 } from "../shared/document/text.ts";
 import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
+import {
+  type Smoothness,
+  type VectorizeMode,
+  vectorizedEdit,
+} from "../shared/document/vectorize.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -188,6 +193,7 @@ import {
   pictureColors,
   pictureDrawing,
   pictureOutline,
+  pictureVectorized,
   rasterEdit,
 } from "./canvas/engrave.ts";
 import {
@@ -427,6 +433,11 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import {
+  readVectorizeSheet,
+  vectorizeAsk,
+  vectorizeSheetHtml,
+} from "./vectorize-sheet.ts";
 
 declare global {
   interface Window {
@@ -4584,6 +4595,12 @@ inspector.addEventListener("click", (event) => {
       }
       selection = made.ids;
       void commit(made);
+    } else if (what === "vectorize") {
+      const id = stillThere(current, selection)[0] as string;
+      const picture = current.objects[id];
+      if (picture?.kind === "image") {
+        openVectorSheet(id, picture.raster?.threshold ?? 128);
+      }
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;
@@ -6272,6 +6289,37 @@ function selectedPointHtml(shown: Document): string {
   });
 }
 
+/**
+ * The step that makes a picture into a drawing for the laser, on a layer that lasers
+ * it as it is, named in the language of the window; null where nothing is dark.
+ */
+function vectorizeStep(
+  asked: Document,
+  id: string,
+  options: {
+    readonly mode: VectorizeMode;
+    readonly threshold: number;
+    readonly smoothness: Smoothness;
+    readonly keepPicture: boolean;
+  },
+) {
+  const picture = asked.objects[id];
+  const d =
+    picture?.kind === "image" ? pictureVectorized(kit, picture, options) : null;
+  return d && picture
+    ? vectorizedEdit(asked, id, d, {
+        mode: options.mode,
+        keepPicture: options.keepPicture,
+        name: text("vectorize.of", { name: picture.name }),
+        layerName: text(
+          options.mode === "outline"
+            ? "vectorize.layerEngrave"
+            : "vectorize.layerScore",
+        ),
+      })
+    : null;
+}
+
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
@@ -6304,6 +6352,8 @@ function answerOf(asked: Document, request: GeometryRequest) {
             text("inspector.tracedOf", { name: picture.name }),
           )
         : null;
+  } else if (request.kind === "vectorize") {
+    edit = vectorizeStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -6777,6 +6827,66 @@ function showGridSummary() {
   (gridForm.querySelector(".grid-summary") as HTMLElement).textContent =
     testGridSummary(readTestGridSheet(gridValues(), locale), locale);
 }
+// The sheet that makes a picture into a drawing for the laser: here at once, or by
+// the assistant of the chat where the AI prepares the picture first.
+const vectorSheet = document.querySelector(
+  "#vector-sheet",
+) as HTMLDialogElement;
+const vectorForm = document.querySelector("#vector-form") as HTMLFormElement;
+let vectorPicture = "";
+function openVectorSheet(id: string, threshold: number) {
+  vectorPicture = id;
+  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
+  vectorSheet.showModal();
+}
+vectorForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[value="cancel"]')) {
+    vectorSheet.close();
+  }
+});
+vectorForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const picture = current?.objects[vectorPicture];
+  if (!current || picture?.kind !== "image") {
+    vectorSheet.close();
+    return;
+  }
+  const values: Record<string, string | boolean> = {};
+  for (const field of vectorForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] =
+      field instanceof HTMLInputElement && field.type === "checkbox"
+        ? field.checked
+        : field.value;
+  }
+  const choice = readVectorizeSheet(values, locale);
+  const refusal = vectorForm.querySelector(".refusal") as HTMLElement;
+  if (typeof choice === "string") {
+    refusal.textContent = choice;
+    refusal.hidden = false;
+    return;
+  }
+  if (choice.prepare !== "none") {
+    // The picture model is the chat's: the assistant prepares and vectorizes it.
+    vectorSheet.close();
+    showPanel("chat");
+    void send(vectorizeAsk(picture.name, choice, locale), []);
+    return;
+  }
+  const made = vectorizeStep(current, vectorPicture, choice);
+  if (!made) {
+    refusal.textContent = text("vectorize.nothing");
+    refusal.hidden = false;
+    return;
+  }
+  vectorSheet.close();
+  selection = [made.id];
+  void commit(made).then(() =>
+    choice.svg ? window.app.exportSelection([made.id]) : undefined,
+  );
+});
+
 function openGridSheet(process: Process = "engrave-vector") {
   gridForm.innerHTML = testGridSheetHtml(process, locale);
   showGridSummary();

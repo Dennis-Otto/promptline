@@ -765,6 +765,8 @@ describe("the chat of the app", () => {
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
       why: "Pictures are off in the chat; choose a picture model under the chat.",
     });
+    // The drawing of a picture is saved where the user chooses, here nowhere.
+    assert.equal(await fake.served[0]?.saveSvg?.(["frame"]), false);
   });
 
   it("gives the agent the new problems of its turn back once, as the settings allow", async () => {

@@ -130,6 +130,7 @@ import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
+import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -184,6 +185,11 @@ function timeOf(document: Document) {
 
 export interface Workspace {
   readonly history: History;
+  /**
+   * Saves objects as an SVG file where the user chooses, as the menu File exports the
+   * selection; whether it was saved. Without it, the client saves no file.
+   */
+  readonly saveSvg?: ((ids: readonly string[]) => Promise<boolean>) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
@@ -2368,6 +2374,107 @@ export const TOOLS: readonly Tool[] = [
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
       return { files: made.files };
+    },
+  }),
+  tool({
+    name: "vectorize_picture",
+    title: "Vectorize a picture for the laser",
+    description:
+      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing.",
+    input: {
+      id: z.string().describe("The id or the name of the picture"),
+      mode: z
+        .enum(VECTORIZE_MODES)
+        .optional()
+        .describe("outline (the default) or centerline"),
+      prepare: z
+        .enum(["none", "line-art", "silhouette"])
+        .optional()
+        .describe(
+          "How the picture model prepares the picture first, none unless given",
+        ),
+      threshold: z
+        .number()
+        .int()
+        .min(1)
+        .max(254)
+        .optional()
+        .describe(
+          "The grey from 0 (black) to 255 (white) under which a pixel is dark, 128 unless given",
+        ),
+      smoothness: z
+        .enum(["fine", "medium", "strong"])
+        .optional()
+        .describe(
+          "How smooth the curves are; finer keeps more detail, medium unless given",
+        ),
+      keepPicture: z
+        .boolean()
+        .optional()
+        .describe("Whether the picture stays, false unless given"),
+      saveSvg: z
+        .boolean()
+        .optional()
+        .describe("Whether the user saves the drawing as an SVG file too"),
+    },
+    readOnly: false,
+    run: async (
+      workspace,
+      { id, mode, prepare, threshold, smoothness, keepPicture, saveSvg },
+    ) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is vectorized.`,
+        );
+      }
+      if (prepare && prepare !== "none") {
+        if (!workspace.generate) {
+          throw new DocumentError(
+            "This client prepares no pictures: only the chat of Promptline does, through Codex.",
+          );
+        }
+        const made = await workspace.generate(
+          prepare === "silhouette"
+            ? "Turn the main subject of this picture into one solid pure black silhouette on a plain pure white background: no inner detail, no grey, no shadow, nothing else around it."
+            : "Turn this picture into clean black line art on a plain pure white background, as for a laser: bold even strokes, closed outlines, no shading, no grey, no hatching, no background, its subject and proportions unchanged.",
+          1,
+          [picture.src],
+        );
+        if ("why" in made || !made.files[0]) {
+          throw new DocumentError(
+            `Codex prepared no picture: ${"why" in made ? made.why : "none came"}`,
+          );
+        }
+        await (
+          TOOLS.find(
+            (each) => each.name === "replace_picture",
+          ) as (typeof TOOLS)[number]
+        ).run(workspace, { id: picture.id, file: made.files[0] } as never);
+      }
+      const { added } = await geometryStep(
+        workspace,
+        {
+          kind: "vectorize",
+          ids: [picture.id],
+          mode: mode ?? "outline",
+          threshold: threshold ?? 128,
+          smoothness: smoothness ?? "medium",
+          keepPicture: keepPicture ?? false,
+        },
+        `Nothing in ${picture.name} is dark enough to vectorize; try a higher threshold.`,
+      );
+      const drawing = added[0] as string;
+      const saved =
+        saveSvg && workspace.saveSvg
+          ? await workspace.saveSvg([drawing])
+          : undefined;
+      return {
+        id: drawing,
+        ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
+        ...(saved === undefined ? {} : { svgSaved: saved }),
+      };
     },
   }),
   tool({

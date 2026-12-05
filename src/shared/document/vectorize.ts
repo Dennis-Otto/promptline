@@ -1,0 +1,716 @@
+/**
+ * Pictures made into drawings for the laser: the dark shapes of a picture as smooth
+ * curves, or the middle lines of its strokes as single lines to score. The outlines
+ * along the edges of the pixels lose their steps at the middles of the edges, break
+ * where they turn sharply, and each run between two corners becomes the fewest
+ * cubic curves within a tolerance, by Philip J. Schneider's fitting of digitized
+ * curves (Graphics Gems, 1990), or a straight line where it is one. The middle lines
+ * come from thinning the dark shapes to lines of one pixel (Zhang and Suen, 1984).
+ * Plain functions on pixels in RGBA, so that the tests run them without a page.
+ */
+
+import { type Document, type Id, type Matrix, newId } from "./model.ts";
+import type { Operation } from "./operations.ts";
+import { darkMask, loopsOf, MIN_TRACE_PIXELS, turning } from "./trace.ts";
+
+type Point = readonly [number, number];
+
+/** A piece of a drawn line: straight to a point, or a cubic curve with its two handles. */
+export type Segment =
+  | { readonly to: Point }
+  | { readonly c1: Point; readonly c2: Point; readonly to: Point };
+
+/** How a picture becomes a drawing: the outlines of its dark shapes, or the middles of its strokes. */
+export const VECTORIZE_MODES = ["outline", "centerline"] as const;
+export type VectorizeMode = (typeof VECTORIZE_MODES)[number];
+
+/** How closely the curves follow the pixels, in pixels: finer keeps more detail. */
+export const SMOOTHNESS = { fine: 0.6, medium: 1.1, strong: 2 } as const;
+export type Smoothness = keyof typeof SMOOTHNESS;
+
+/** The turn in degrees over a few pixels from which an outline has a corner. */
+const CORNER_TURN = 60;
+
+/** The pixels over which the turn at a point is measured. */
+const CORNER_SPAN = 2;
+
+/** The points over which the direction of a line at a point is measured. */
+const TANGENT_SPAN = 3;
+
+/**
+ * A line with the noise of its pixels smoothed away, each point twice moved towards
+ * the middle of its neighbours; its corners stay where they are, and the ends of an
+ * open one.
+ */
+function smoothed(
+  points: readonly Point[],
+  corners: readonly number[],
+  closed = true,
+): Point[] {
+  const kept = new Set(closed ? corners : [0, points.length - 1]);
+  let line = [...points];
+  for (let pass = 0; pass < 2; pass += 1) {
+    const count = line.length;
+    line = line.map((point, index) =>
+      kept.has(index)
+        ? point
+        : scale(
+            add(
+              add(line[(index - 1 + count) % count] as Point, scale(point, 2)),
+              line[(index + 1) % count] as Point,
+            ),
+            1 / 4,
+          ),
+    );
+  }
+  return line;
+}
+
+const add = (a: Point, b: Point): Point => [a[0] + b[0], a[1] + b[1]];
+const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
+const scale = (a: Point, s: number): Point => [a[0] * s, a[1] * s];
+const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1];
+const length = (a: Point) => Math.hypot(a[0], a[1]);
+const unit = (a: Point): Point => {
+  const size = length(a);
+  return size === 0 ? [0, 0] : [a[0] / size, a[1] / size];
+};
+
+/** The point at t of a cubic curve. */
+function bezier(curve: readonly Point[], t: number): Point {
+  const [p0, p1, p2, p3] = curve as [Point, Point, Point, Point];
+  const s = 1 - t;
+  return [
+    s * s * s * p0[0] +
+      3 * s * s * t * p1[0] +
+      3 * s * t * t * p2[0] +
+      t * t * t * p3[0],
+    s * s * s * p0[1] +
+      3 * s * s * t * p1[1] +
+      3 * s * t * t * p2[1] +
+      t * t * t * p3[1],
+  ];
+}
+
+/** The parameters of points by the length along them, from 0 to 1. */
+function chordParameters(points: readonly Point[]): number[] {
+  const u = [0];
+  for (let at = 1; at < points.length; at += 1) {
+    u.push(
+      (u[at - 1] as number) +
+        length(sub(points[at] as Point, points[at - 1] as Point)),
+    );
+  }
+  const total = u.at(-1) as number;
+  return u.map((value) => (total === 0 ? 0 : value / total));
+}
+
+/** The cubic curve through the ends with handles along the tangents, nearest the points by least squares. */
+function fittedCurve(
+  points: readonly Point[],
+  u: readonly number[],
+  start: Point,
+  end: Point,
+): Point[] {
+  const first = points[0] as Point;
+  const last = points.at(-1) as Point;
+  const c = [
+    [0, 0],
+    [0, 0],
+  ];
+  const x = [0, 0];
+  points.forEach((point, at) => {
+    const t = u[at] as number;
+    const s = 1 - t;
+    const b0 = s * s * s;
+    const b1 = 3 * s * s * t;
+    const b2 = 3 * s * t * t;
+    const b3 = t * t * t;
+    const a1 = scale(start, b1);
+    const a2 = scale(end, b2);
+    (c[0] as number[])[0] = ((c[0] as number[])[0] as number) + dot(a1, a1);
+    (c[0] as number[])[1] = ((c[0] as number[])[1] as number) + dot(a1, a2);
+    (c[1] as number[])[1] = ((c[1] as number[])[1] as number) + dot(a2, a2);
+    const rest = sub(
+      point,
+      add(add(scale(first, b0 + b1), scale(last, b2)), scale(last, b3)),
+    );
+    x[0] = (x[0] as number) + dot(a1, rest);
+    x[1] = (x[1] as number) + dot(a2, rest);
+  });
+  (c[1] as number[])[0] = (c[0] as number[])[1] as number;
+  const c00 = (c[0] as number[])[0] as number;
+  const c01 = (c[0] as number[])[1] as number;
+  const c11 = (c[1] as number[])[1] as number;
+  const determinant = c00 * c11 - c01 * c01;
+  const chord = length(sub(last, first));
+  let alpha1 =
+    determinant === 0
+      ? 0
+      : ((x[0] as number) * c11 - (x[1] as number) * c01) / determinant;
+  let alpha2 =
+    determinant === 0
+      ? 0
+      : (c00 * (x[1] as number) - c01 * (x[0] as number)) / determinant;
+  // Handles that would point backwards or vanish: a third of the chord, as a guess.
+  const least = chord * 1e-6;
+  if (alpha1 < least || alpha2 < least) {
+    alpha1 = chord / 3;
+    alpha2 = chord / 3;
+  }
+  return [
+    first,
+    add(first, scale(start, alpha1)),
+    add(last, scale(end, alpha2)),
+    last,
+  ];
+}
+
+/** The farthest any point lies from the curve at its parameter, and where. */
+function farthest(
+  points: readonly Point[],
+  curve: readonly Point[],
+  u: readonly number[],
+): { distance: number; index: number } {
+  let distance = 0;
+  let index = Math.floor(points.length / 2);
+  for (let at = 1; at < points.length - 1; at += 1) {
+    const away = length(
+      sub(bezier(curve, u[at] as number), points[at] as Point),
+    );
+    if (away > distance) {
+      distance = away;
+      index = at;
+    }
+  }
+  return { distance, index };
+}
+
+/** Better parameters of the points on the curve, by a step of Newton and Raphson each. */
+function reparameterized(
+  points: readonly Point[],
+  curve: readonly Point[],
+  u: readonly number[],
+): number[] {
+  const [p0, p1, p2, p3] = curve as [Point, Point, Point, Point];
+  const first = [sub(p1, p0), sub(p2, p1), sub(p3, p2)].map((each) =>
+    scale(each, 3),
+  ) as [Point, Point, Point];
+  const second = [sub(first[1], first[0]), sub(first[2], first[1])].map(
+    (each) => scale(each, 2),
+  ) as [Point, Point];
+  return points.map((point, at) => {
+    const t = u[at] as number;
+    const s = 1 - t;
+    const q = sub(bezier(curve, t), point);
+    const q1 = add(
+      add(scale(first[0], s * s), scale(first[1], 2 * s * t)),
+      scale(first[2], t * t),
+    );
+    const q2 = add(scale(second[0], s), scale(second[1], t));
+    // Where the curve has no direction, q1 is nothing: the step is nothing too, and
+    // the least number above it keeps it from dividing by nothing.
+    const denominator = dot(q1, q1) + dot(q, q2) + Number.MIN_VALUE;
+    return Math.max(0, Math.min(1, t - dot(q, q1) / denominator));
+  });
+}
+
+/** The straightest a run of points is: the farthest any lies from the line between its ends. */
+function offLine(points: readonly Point[]): number {
+  const first = points[0] as Point;
+  const last = points.at(-1) as Point;
+  const along = sub(last, first);
+  const size = length(along);
+  return points.reduce((most, point) => {
+    const away =
+      size === 0
+        ? length(sub(point, first))
+        : Math.abs(
+            (point[0] - first[0]) * along[1] - (point[1] - first[1]) * along[0],
+          ) / size;
+    return Math.max(most, away);
+  }, 0);
+}
+
+/**
+ * The fewest segments within a tolerance through a run of points, from its first to
+ * its last, leaving and arriving along tangents: a line where a run between corners
+ * is straight, else cubic curves, split where they stray most, which stay smooth
+ * through the splits.
+ */
+export function fitRun(
+  points: readonly Point[],
+  tolerance: number,
+  start: Point = unit(
+    sub(
+      points[Math.min(TANGENT_SPAN, points.length - 1)] as Point,
+      points[0] as Point,
+    ),
+  ),
+  end: Point = unit(
+    sub(
+      points.at(-1 - Math.min(TANGENT_SPAN, points.length - 1)) as Point,
+      points.at(-1) as Point,
+    ),
+  ),
+  straight = true,
+): Segment[] {
+  const last = points.at(-1) as Point;
+  if (points.length < 3 || (straight && offLine(points) <= tolerance / 2)) {
+    return [{ to: last }];
+  }
+  let u = chordParameters(points);
+  let curve = fittedCurve(points, u, start, end);
+  let worst = farthest(points, curve, u);
+  // Close enough to mend by better parameters.
+  for (
+    let tries = 0;
+    tries < 4 && worst.distance > tolerance && worst.distance < tolerance * 4;
+    tries += 1
+  ) {
+    u = reparameterized(points, curve, u);
+    curve = fittedCurve(points, u, start, end);
+    worst = farthest(points, curve, u);
+  }
+  if (worst.distance <= tolerance) {
+    return [
+      { c1: curve[1] as Point, c2: curve[2] as Point, to: curve[3] as Point },
+    ];
+  }
+  // Split where the curve strays most, smooth through the point of the split.
+  const split = Math.max(1, Math.min(points.length - 2, worst.index));
+  const reach = Math.min(TANGENT_SPAN, split, points.length - 1 - split);
+  const middle = unit(
+    sub(points[split - reach] as Point, points[split + reach] as Point),
+  );
+  return [
+    ...fitRun(points.slice(0, split + 1), tolerance, start, middle, false),
+    ...fitRun(points.slice(split), tolerance, scale(middle, -1), end, false),
+  ];
+}
+
+/** The turn in degrees at each point of a closed line, measured over a few points either side. */
+function turns(points: readonly Point[], span: number): number[] {
+  const count = points.length;
+  const at = (index: number) =>
+    points[((index % count) + count) % count] as Point;
+  return points.map((point, index) => {
+    const into = unit(sub(point, at(index - span)));
+    const out = unit(sub(at(index + span), point));
+    return (
+      (Math.acos(Math.max(-1, Math.min(1, dot(into, out)))) * 180) / Math.PI
+    );
+  });
+}
+
+/**
+ * The corners of a closed line: where it turns by CORNER_TURN or more over a few
+ * points, and still by most of that over twice as many, so that a nub of a pixel
+ * is none; the sharpest of each bend.
+ */
+export function cornersOf(points: readonly Point[]): number[] {
+  const count = points.length;
+  if (count < 4 * CORNER_SPAN + 2) {
+    return [];
+  }
+  const turned = turns(points, CORNER_SPAN);
+  const wide = turns(points, 2 * CORNER_SPAN);
+  const corners: number[] = [];
+  turned.forEach((turn, index) => {
+    if (turn < CORNER_TURN || (wide[index] as number) < (CORNER_TURN * 3) / 4) {
+      return;
+    }
+    // The sharpest within the span, the first of equals.
+    for (let step = 1; step <= CORNER_SPAN; step += 1) {
+      const before = turned[(index - step + count) % count] as number;
+      const after = turned[(index + step) % count] as number;
+      if (before >= turn || after > turn) {
+        return;
+      }
+    }
+    corners.push(index);
+  });
+  return corners;
+}
+
+/** The middles of the edges of a loop of pixel corners, which lose its steps. */
+function middles(loop: readonly Point[]): Point[] {
+  return loop.map((point, index) => {
+    const next = loop[(index + 1) % loop.length] as Point;
+    return [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
+  });
+}
+
+/**
+ * A closed line as segments within a tolerance, from its first point: broken at its
+ * corners, smooth through every other point.
+ */
+export function fitLoop(
+  line: readonly Point[],
+  tolerance: number,
+): {
+  start: Point;
+  segments: Segment[];
+} {
+  const corners = cornersOf(line);
+  const points = smoothed(line, corners);
+  const count = points.length;
+  if (corners.length === 0) {
+    // Smooth all round: the seam leaves and arrives along the same tangent.
+    const seam = unit(
+      sub(
+        points[TANGENT_SPAN % count] as Point,
+        points[(count - TANGENT_SPAN) % count] as Point,
+      ),
+    );
+    return {
+      start: points[0] as Point,
+      segments: fitRun(
+        [...points, points[0] as Point],
+        tolerance,
+        seam,
+        scale(seam, -1),
+        false,
+      ),
+    };
+  }
+  const segments: Segment[] = [];
+  corners.forEach((corner, at) => {
+    const next = corners[(at + 1) % corners.length] as number;
+    // To the next corner, and all round where it is the only one.
+    const steps = (next - corner + count) % count || count;
+    const run = Array.from(
+      { length: steps + 1 },
+      (_, step) => points[(corner + step) % count] as Point,
+    );
+    segments.push(...fitRun(run, tolerance));
+  });
+  return { start: points[corners[0] as number] as Point, segments };
+}
+
+/** Where a point of the pixels lies on the artboard, in mm. */
+type Place = (point: Point) => Point;
+
+/** Path data of segments, each point placed, closed or open. */
+function pathOf(
+  start: Point,
+  segments: readonly Segment[],
+  place: Place,
+  closed: boolean,
+): string {
+  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  const pair = (point: Point) => {
+    const [x, y] = place(point);
+    return `${tidy(x)} ${tidy(y)}`;
+  };
+  const parts = segments.map((segment) =>
+    "c1" in segment
+      ? `C${pair(segment.c1)} ${pair(segment.c2)} ${pair(segment.to)}`
+      : `L${pair(segment.to)}`,
+  );
+  return `M${pair(start)} ${parts.join(" ")}${closed ? " Z" : ""}`;
+}
+
+/**
+ * The thin lines of a mask, one pixel wide, by thinning it in two passes until
+ * nothing changes, keeping each line connected and its ends (Zhang and Suen).
+ */
+export function thinned(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const lines = Uint8Array.from(mask);
+  const on = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < width && y < height
+      ? (lines[y * width + x] as number)
+      : 0;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const pass of [0, 1]) {
+      const gone: number[] = [];
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          if (!on(x, y)) {
+            continue;
+          }
+          // The neighbours clockwise from above.
+          const n = [
+            on(x, y - 1),
+            on(x + 1, y - 1),
+            on(x + 1, y),
+            on(x + 1, y + 1),
+            on(x, y + 1),
+            on(x - 1, y + 1),
+            on(x - 1, y),
+            on(x - 1, y - 1),
+          ];
+          const count = n.reduce((sum, each) => sum + each, 0);
+          let changes = 0;
+          for (let at = 0; at < 8; at += 1) {
+            if (n[at] === 0 && n[(at + 1) % 8] === 1) {
+              changes += 1;
+            }
+          }
+          const [p2, , p4, , p6, , p8] = n as number[];
+          const first =
+            pass === 0
+              ? (p2 as number) * (p4 as number) * (p6 as number)
+              : (p2 as number) * (p4 as number) * (p8 as number);
+          const second =
+            pass === 0
+              ? (p4 as number) * (p6 as number) * (p8 as number)
+              : (p2 as number) * (p6 as number) * (p8 as number);
+          if (
+            count >= 2 &&
+            count <= 6 &&
+            changes === 1 &&
+            first === 0 &&
+            second === 0
+          ) {
+            gone.push(y * width + x);
+          }
+        }
+      }
+      for (const at of gone) {
+        lines[at] = 0;
+      }
+      changed ||= gone.length > 0;
+    }
+  }
+  return lines;
+}
+
+/**
+ * The lines of a thin mask as runs of pixel centres: from each end or crossing to the
+ * next, and each ring once; spurs shorter than a few pixels from a crossing go.
+ */
+export function strokesOf(
+  lines: Uint8Array,
+  width: number,
+  height: number,
+  spur = 4,
+): { points: Point[]; closed: boolean }[] {
+  const index = (x: number, y: number) => y * width + x;
+  const on = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < width && y < height && lines[index(x, y)] === 1;
+  // The pixels beside one, and those at a corner of it that no pixel beside it joins
+  // to it, so that a step of a line is no crossing.
+  const neighbours = (at: number): number[] => {
+    const x = at % width;
+    const y = Math.floor(at / width);
+    const found: number[] = [];
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const diagonal = dx !== 0 && dy !== 0;
+        if (
+          (dx || dy) &&
+          on(x + dx, y + dy) &&
+          !(diagonal && (on(x + dx, y) || on(x, y + dy)))
+        ) {
+          found.push(index(x + dx, y + dy));
+        }
+      }
+    }
+    return found;
+  };
+  const centre = (at: number): Point => [
+    (at % width) + 0.5,
+    Math.floor(at / width) + 0.5,
+  ];
+  const degree = new Map<number, number>();
+  for (let at = 0; at < lines.length; at += 1) {
+    if (lines[at]) {
+      degree.set(at, neighbours(at).length);
+    }
+  }
+  const walked = new Set<string>();
+  const edge = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  const runs: { points: Point[]; closed: boolean; ends: number[] }[] = [];
+  const walk = (from: number, first: number) => {
+    const path = [from, first];
+    walked.add(edge(from, first));
+    let at = first;
+    // A pixel in the middle of a line has one way on that isn't walked yet: a walk
+    // ends only at an end, a crossing, or back where it started.
+    while ((degree.get(at) as number) === 2) {
+      const onward = neighbours(at).find(
+        (each) => !walked.has(edge(at, each)),
+      ) as number;
+      walked.add(edge(at, onward));
+      path.push(onward);
+      at = onward;
+      if (at === from) {
+        break;
+      }
+    }
+    return path;
+  };
+  // From every end and crossing first, then the rings that have neither.
+  for (const [at, count] of degree) {
+    if (count === 2) {
+      continue;
+    }
+    for (const next of neighbours(at)) {
+      if (!walked.has(edge(at, next))) {
+        const path = walk(at, next);
+        runs.push({
+          points: path.map(centre),
+          closed: false,
+          ends: [at, path.at(-1) as number],
+        });
+      }
+    }
+  }
+  for (const [at, count] of degree) {
+    if (count !== 2) {
+      continue;
+    }
+    const next = neighbours(at).find((each) => !walked.has(edge(at, each)));
+    if (next !== undefined) {
+      const path = walk(at, next);
+      runs.push({
+        points: path.map(centre),
+        closed: path.at(-1) === at,
+        ends: [],
+      });
+    }
+  }
+  // A short piece with a loose end is a crumb of the thinning or a speck; a piece
+  // between two crossings stays, however short, so that the lines meet.
+  return runs
+    .filter(
+      ({ points, ends }) =>
+        !(
+          points.length < spur &&
+          ends.some((end) => (degree.get(end) as number) === 1)
+        ),
+    )
+    .map(({ points, closed }) => ({
+      points: closed ? points.slice(0, -1) : points,
+      closed,
+    }));
+}
+
+/**
+ * A picture of pixels made into a drawing, as path data in mm on the artboard: the
+ * outlines of its dark shapes with their holes, as smooth curves, or the middle lines
+ * of its dark strokes. Specks of fewer than four pixels go. Null where nothing is dark.
+ */
+export function vectorized(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  widthMm: number,
+  heightMm: number,
+  transform: Matrix,
+  options: {
+    readonly mode: VectorizeMode;
+    readonly threshold?: number;
+    readonly smoothness?: Smoothness;
+  },
+): string | null {
+  const mask = darkMask(rgba, width, height, options.threshold ?? 128);
+  const tolerance = SMOOTHNESS[options.smoothness ?? "medium"];
+  const [a, b, c, d, e, f] = transform;
+  const sx = widthMm / width;
+  const sy = heightMm / height;
+  const place: Place = ([px, py]) => {
+    const [x, y] = [px * sx, py * sy];
+    return [a * x + c * y + e, b * x + d * y + f];
+  };
+  const paths =
+    options.mode === "outline"
+      ? loopsOf(mask, width, height)
+          .filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS)
+          .map((loop) => {
+            const { start, segments } = fitLoop(middles(loop), tolerance);
+            return pathOf(start, segments, place, true);
+          })
+      : strokesOf(thinned(mask, width, height), width, height).map(
+          ({ points, closed }) =>
+            closed
+              ? (() => {
+                  const { start, segments } = fitLoop(points, tolerance);
+                  return pathOf(start, segments, place, true);
+                })()
+              : pathOf(
+                  points[0] as Point,
+                  fitRun(smoothed(points, [], false), tolerance),
+                  place,
+                  false,
+                ),
+        );
+  return paths.length === 0 ? null : paths.join(" ");
+}
+
+/**
+ * The step that puts the drawing of a picture on a layer that lasers it as it is: an
+ * outline filled on the first layer that engraves vectors, a middle line stroked on
+ * the first that scores, a new one of the names given where there is none; and that
+ * takes the picture away unless it is kept. Null where the picture is gone.
+ */
+export function vectorizedEdit(
+  document: Document,
+  pictureId: Id,
+  d: string,
+  options: {
+    readonly mode: VectorizeMode;
+    readonly name: string;
+    readonly keepPicture: boolean;
+    /** The name of a new layer of the process, in the language of the window. */
+    readonly layerName: string;
+  },
+): { label: string; operations: Operation[]; id: Id } | null {
+  const picture = document.objects[pictureId];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const process = options.mode === "outline" ? "engrave-vector" : "score";
+  const operations: Operation[] = [];
+  let layer = document.layers.find(
+    (each) => each.process === process && each.visible && !each.locked,
+  );
+  if (!layer) {
+    layer = {
+      id: newId(document, "layer"),
+      name: options.layerName,
+      visible: true,
+      locked: false,
+      process,
+      objects: [],
+    };
+    operations.push({
+      type: "add-layer",
+      layer,
+      index: document.layers.length,
+    });
+  }
+  const id = newId(document, "path");
+  operations.push({
+    type: "add-object",
+    layer: layer.id,
+    index: layer.objects.length,
+    object: {
+      id,
+      kind: "path",
+      name: options.name,
+      transform: [1, 0, 0, 1, 0, 0],
+      style:
+        options.mode === "outline"
+          ? { fill: "#000000", stroke: null, strokeWidth: 0 }
+          : { fill: null, stroke: "#000000", strokeWidth: 0.2 },
+      process: null,
+      d,
+    },
+  });
+  if (!options.keepPicture) {
+    operations.push({ type: "remove-object", id: pictureId });
+  }
+  return {
+    label: `Vectorize ${picture.name} (${options.mode})`,
+    operations,
+    id,
+  };
+}

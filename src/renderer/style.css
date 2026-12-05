@@ -3645,7 +3645,13 @@ body.thinking .quick-actions {
 
 /* The sheets of a series, a recipe, its values and an update, laid out as the sheet
    of a box: a title, the fields, and the buttons at the bottom right. */
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet) {
+:is(
+  #series-sheet,
+  #recipe-sheet,
+  #recipe-values,
+  #update-sheet,
+  #vector-sheet
+) {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
   color: inherit;
@@ -3655,15 +3661,18 @@ body.thinking .quick-actions {
 #recipe-sheet::backdrop,
 #recipe-values::backdrop,
 #update-sheet::backdrop,
+#vector-sheet::backdrop,
 #palette::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet) header {
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet, #vector-sheet)
+  header {
   padding: 16px 0 6px;
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet) h2 {
+:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet, #vector-sheet)
+  h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -3697,7 +3706,13 @@ body.thinking .quick-actions {
   margin-top: 10px;
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet).sheet
+:is(
+    #series-sheet,
+    #recipe-sheet,
+    #recipe-values,
+    #update-sheet,
+    #vector-sheet
+  ).sheet
   .sheet-buttons {
   display: flex;
   gap: 8px;
@@ -3705,7 +3720,13 @@ body.thinking .quick-actions {
   margin-top: 18px;
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet).sheet
+:is(
+    #series-sheet,
+    #recipe-sheet,
+    #recipe-values,
+    #update-sheet,
+    #vector-sheet
+  ).sheet
   .sheet-buttons
   button {
   min-width: 88px;
@@ -3716,12 +3737,27 @@ body.thinking .quick-actions {
   font-size: 13px;
 }
 
-:is(#series-sheet, #recipe-sheet, #recipe-values, #update-sheet).sheet
+:is(
+    #series-sheet,
+    #recipe-sheet,
+    #recipe-values,
+    #update-sheet,
+    #vector-sheet
+  ).sheet
   .sheet-buttons
   button.primary {
   background: var(--accent);
   color: white;
   font-weight: 500;
+}
+
+#vector-sheet .settings-group {
+  margin-top: 10px;
+}
+
+#vector-sheet .setting input.short {
+  width: 64px;
+  text-align: right;
 }
 
 /* The sheet of an update: what it found, the bar of its download, what is new. */

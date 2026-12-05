@@ -7,6 +7,7 @@
 import type { Raster } from "./document/dither.ts";
 import type { Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
+import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
 
 export type GeometryRequest =
   | {
@@ -35,6 +36,17 @@ export type GeometryRequest =
       readonly threshold: number;
       /** In place of the dark shapes: the picture in at most this many colours, each a drawing. */
       readonly colors?: number;
+    }
+  | {
+      /** The one picture, made into a drawing for the laser on a layer that lasers it as it is. */
+      readonly kind: "vectorize";
+      readonly ids: readonly string[];
+      readonly mode: VectorizeMode;
+      /** The grey from 0 to 255 under which a pixel is dark. */
+      readonly threshold: number;
+      readonly smoothness: Smoothness;
+      /** Whether the picture stays; else the drawing takes its place. */
+      readonly keepPicture: boolean;
     }
   | {
       /** The one picture, cut to a part of it in its own mm. */

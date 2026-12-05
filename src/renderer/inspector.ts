@@ -218,6 +218,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "raster:levels": "hint.rasterLevels",
   "raster:optimize": "hint.rasterOptimize",
   trace: "hint.trace",
+  vectorize: "hint.vectorize",
   "trace:colors": "hint.traceColors",
   crop: "hint.crop",
 };
@@ -1046,6 +1047,8 @@ function inspectPlain(
         { act: "trace", label: text("inspector.trace") },
         // Traced in colours, one drawing of each, for a color cutter.
         { act: "trace:colors", label: text("inspector.traceColors") },
+        // Smooth curves or middle lines for the laser, with the AI first if asked.
+        { act: "vectorize", label: text("inspector.vectorize") },
         // Cut to a part, which a drag over the picture frames.
         { act: "crop", label: text("inspector.crop") },
       ],
