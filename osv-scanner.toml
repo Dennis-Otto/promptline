@@ -1,0 +1,26 @@
+# The versions whose advisories OSV-Scanner accepts in package-lock.json beside this
+# file: OSV-Scanner reads the osv-scanner.toml in the folder of each lock file.
+#
+# An entry of [[PackageOverrides]] accepts every advisory of one version of a package
+# that another package pins, until effectiveUntil, after which OSV-Scanner reports
+# them again and a person looks again; every other version still fails the scan.
+# .github/renovate-accepted.json5 keeps Renovate from a fix that the lock file can't
+# take: python3 .github/blueprint.py advisories --fix writes it from this file. Delete
+# the entry with the update that moves the version.
+
+[[PackageOverrides]]
+# GHSA-c6wh-w8c3-cv3g: glob skips an absolute ignore pattern when the path of its root
+# or cwd holds braces.
+name = "glob"
+version = "7.2.3"
+ecosystem = "npm"
+vulnerability.ignore = true
+effectiveUntil = 2027-01-06
+reason = """No version of glob 7 fixes the advisory: it names every version up to
+14.0.5. glob 7.2.3 comes here with the tools of the installers alone: app-builder-lib
+26.18.0, the newest of electron-builder, pins @electron/asar 3.4.1, which calls glob
+by its callback, as glob 14 no longer can, and electron-winstaller brings it with temp
+and rimraf 2.6. Only the jobs that build the installers run it, on Promptline's own
+files in the folder of the runner, whose path holds no braces, with no pattern from
+outside. The update of electron-builder that moves @electron/asar to a newer glob
+ends it."""
