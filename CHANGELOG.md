@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.5.0](https://github.com/Dennis-Otto/promptline/compare/v0.4.0...v0.5.0) (2026-12-05)
+
+
+### Features
+
+* the X1's camera: the bed under the drawing, the material found, and parts placed on it ([#217](https://github.com/Dennis-Otto/promptline/issues/217)) ([091f02d](https://github.com/Dennis-Otto/promptline/commit/091f02dff03c91b609acd8d062e694f726ebd1ab))
+
 ## [0.4.0](https://github.com/Dennis-Otto/promptline/compare/v0.3.1...v0.4.0) (2026-12-05)
 
 ### Features
