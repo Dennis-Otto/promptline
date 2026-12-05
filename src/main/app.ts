@@ -738,6 +738,8 @@ export function startApp(
           : chatPictures(pictureHost, prompt, count, from),
       fonts,
       rates: () => settings,
+      // The drawing of a picture saved where the user chooses, as the selection is.
+      saveSvg: (ids) => opened.export(ids),
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);

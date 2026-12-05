@@ -209,6 +209,11 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Crop (.+)$/, (a) => `${a} zuschneiden`],
   [/^Restore (.+)$/, (a) => `${a} wiederherstellen`],
   [/^Engrave (.+) \((.+)\)$/, (a, b) => `${a} gravieren (${b})`],
+  [/^Vectorize (.+) \(outline\)$/, (a) => `${a} als Umrisse vektorisieren`],
+  [
+    /^Vectorize (.+) \(centerline\)$/,
+    (a) => `${a} als Mittellinien vektorisieren`,
+  ],
   [/^Trace (.+) in colours$/, (a) => `${a} farbig nachzeichnen`],
   [/^Trace (.+)$/, (a) => `${a} nachzeichnen`],
   [/^Convert (.+) to a path$/, (a) => `${a} in einen Pfad umwandeln`],

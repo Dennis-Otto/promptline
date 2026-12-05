@@ -41,6 +41,8 @@ export interface McpOptions {
   readonly generate?: Workspace["generate"];
   /** The rates of the settings, for estimate_price. */
   readonly rates?: Workspace["rates"];
+  /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
+  readonly saveSvg?: Workspace["saveSvg"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -168,6 +170,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       generate: options.generate,
       rates: options.rates,
+      saveSvg: options.saveSvg,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

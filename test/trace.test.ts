@@ -4,6 +4,7 @@ import {
   pictureColors,
   pictureDrawing,
   pictureOutline,
+  pictureVectorized,
 } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import { inspect } from "../src/renderer/inspector.ts";
@@ -191,6 +192,29 @@ describe("the sticker contour of a picture", () => {
     // A large one is traced at fewer dots.
     const large = fakeKit();
     pictureOutline(large.kit, { ...picture, width: 1000, height: 1000 });
+    assert.deepEqual(large.calls[0], "surface 2000 2000");
+  });
+
+  it("vectorizes a picture at 10 dots per mm, on white, at most 4 million pixels", () => {
+    const options = {
+      mode: "outline",
+      threshold: 128,
+      smoothness: "medium",
+    } as const;
+    const white = fakeKit();
+    assert.equal(pictureVectorized(white.kit, picture, options), null);
+    assert.deepEqual(white.calls, ["surface 20 10", "clear #ffffff"]);
+    assert.match(
+      pictureVectorized(fakeKit(true, 0).kit, picture, options) as string,
+      /^M.* Z$/,
+    );
+    assert.equal(pictureVectorized(fakeKit(false).kit, picture, options), null);
+    const large = fakeKit();
+    pictureVectorized(
+      large.kit,
+      { ...picture, width: 1000, height: 1000 },
+      options,
+    );
     assert.deepEqual(large.calls[0], "surface 2000 2000");
   });
 

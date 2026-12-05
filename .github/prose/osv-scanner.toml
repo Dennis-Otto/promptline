@@ -13,9 +13,9 @@
 [[IgnoredVulns]]
 # CVE-2026-112366: picomatch, a denial of service by a crafted extglob such as +(*).
 id = "GHSA-fc5q-39xc-vjpf"
-ignoreUntil = 2026-12-17
+ignoreUntil = 2027-01-04
 reason = """No version of picomatch fixes the advisory: it names every version up to
-4.0.7, the newest, on 2026-11-17. picomatch comes here with cspell (cspell-glob and
+4.0.7, the newest, on 2026-12-05. picomatch comes here with cspell (cspell-glob and
 tinyglobby), the spelling hint of the Lint workflow, which runs only in the job of a
 pull request, with read rights, for at most five minutes, and never fails. Its globs
 are those of .github/prose/cspell.json and the names of the documents that the pull
