@@ -6,5 +6,20 @@
 // osv-scanner.toml, and scripts/check.sh fails when they disagree; change those, not
 // this file. https://github.com/Dennis-Otto/repo-blueprint
 {
-  "packageRules": []
+  "packageRules": [
+    {
+      "description": "osv-scanner.toml accepts every advisory of glob 7.2.3 until 2027-01-06: No version of glob 7 fixes the advisory: it names every version up to 14.0.5. glob 7.2.3 comes here with the tools of the installers alone: app-builder-lib 26.18.0, the newest of electron-builder, pins @electron/asar 3.4.1, which calls glob by its callback, as glob 14 no longer can, and electron-winstaller brings it with temp and rimraf 2.6. Only the jobs that build the installers run it, on Promptline's own files in the folder of the runner, whose path holds no braces, with no pattern from outside. The update of electron-builder that moves @electron/asar to a newer glob ends it.",
+      "matchFileNames": [
+        "/^[^/]+$/"
+      ],
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "glob"
+      ],
+      "matchCurrentVersion": "/^7\\.2\\.3$/",
+      "enabled": false
+    }
+  ]
 }
