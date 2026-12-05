@@ -203,6 +203,7 @@ button:where(:disabled) {
   font-size: 12px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 :where(.font-menu) button {
   display: grid;
   gap: 2px;
@@ -282,6 +283,7 @@ svg.lucide {
   justify-self: end;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 :where(#titlebar) button {
   width: 32px;
   height: 28px;
@@ -395,6 +397,7 @@ svg.lucide {
   padding: 6px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 :where(#tools) button {
   width: 36px;
   height: 36px;
@@ -1844,6 +1847,7 @@ body[data-guide-drag="x"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #panel-inspector .parameters button {
   height: 26px;
   padding: 0 8px;
@@ -1886,18 +1890,16 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
-#box-sheet .alert-buttons button,
-#qr-sheet .alert-buttons button,
-#grid-sheet .alert-buttons button {
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
+:is(#box-sheet, #qr-sheet, #grid-sheet) .alert-buttons button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
   background: var(--fill);
 }
 
-#box-sheet .alert-buttons button.default,
-#qr-sheet .alert-buttons button.default,
-#grid-sheet .alert-buttons button.default {
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
+:is(#box-sheet, #qr-sheet, #grid-sheet) .alert-buttons button.default {
   background: var(--accent);
   color: white;
 }
@@ -1910,6 +1912,7 @@ body[data-guide-drag="x"] {
   margin-top: 10px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #panel-inspector .align button {
   display: grid;
   place-items: center;
@@ -1945,6 +1948,7 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #panel-inspector .repeat button {
   height: 26px;
   padding: 0 10px;
@@ -2053,6 +2057,7 @@ body.resizing-sidebar {
   white-space: nowrap;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #panel-inspector .font-choice button {
   display: flex;
   width: 100%;
@@ -2131,6 +2136,7 @@ body.resizing-sidebar {
   font-size: 12px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #panel-inspector .price .field {
   margin-bottom: 6px;
 }
@@ -2228,6 +2234,7 @@ body.resizing-sidebar {
 }
 
 /* The list of the history: the newest step at the top, those undone paler above it. */
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #history .step button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -2335,6 +2342,7 @@ body.resizing-sidebar {
   font-size: 12px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #shortcuts .shortcut-list dd {
   margin: 0;
   text-align: end;
@@ -2487,8 +2495,8 @@ body.resizing-sidebar {
   opacity: 0;
 }
 
-.message.agent:hover .copy,
-.message .copy:focus-visible {
+.message .copy:focus-visible,
+.message.agent:hover .copy {
   opacity: 1;
 }
 
@@ -2856,6 +2864,7 @@ body.resizing-sidebar {
 
 /* A group of the inspector that folds away, as a disclosure of macOS: its title with a
    chevron that turns, and a dot where it holds something set while it is closed. */
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 #panel-inspector .group {
   margin-top: 12px;
   border-top: 0.5px solid var(--separator);
@@ -3445,8 +3454,8 @@ section#start-page {
   opacity: 0;
 }
 
-#start-page .start-list li:hover .start-remove,
-#start-page .start-remove:focus-visible {
+#start-page .start-remove:focus-visible,
+#start-page .start-list li:hover .start-remove {
   opacity: 1;
 }
 
@@ -3595,8 +3604,8 @@ body.thinking .quick-actions {
   opacity: 0;
 }
 
-.message.user:hover .save-recipe,
-.message .save-recipe:focus-visible {
+.message .save-recipe:focus-visible,
+.message.user:hover .save-recipe {
   opacity: 1;
 }
 
@@ -3674,6 +3683,7 @@ body.thinking .quick-actions {
   margin-top: 8px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: these are other elements than those of the more specific rule above, which it never overrides */
 :is(#recipe-sheet, #recipe-values).sheet .field {
   display: flex;
   gap: 8px;
