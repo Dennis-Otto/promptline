@@ -43,6 +43,8 @@ export interface McpOptions {
   readonly rates?: Workspace["rates"];
   /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
   readonly saveSvg?: Workspace["saveSvg"];
+  /** The user's X1, for capture_bed and align_camera. */
+  readonly laser?: Workspace["laser"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -63,6 +65,7 @@ export const INSTRUCTIONS = [
   "After your changes, look at them with render_preview, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures.",
+  "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
 
@@ -91,7 +94,7 @@ export function mcpServer(workspace: Workspace): McpServer {
                 {
                   type: "image" as const,
                   data: Buffer.from(result.image).toString("base64"),
-                  mimeType: "image/png",
+                  mimeType: result.type ?? "image/png",
                 },
                 { type: "text" as const, text: result.text },
               ],
@@ -171,6 +174,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       generate: options.generate,
       rates: options.rates,
       saveSvg: options.saveSvg,
+      laser: options.laser,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

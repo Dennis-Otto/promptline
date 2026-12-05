@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { LaserStatus } from "../src/main/x1/laser.ts";
+import {
+  alignedText,
+  bedToggled,
+  laserProblemText,
+  laserSheetHtml,
+  laserSheetState,
+  presetThickness,
+  readThickness,
+  sheetFields,
+  shotText,
+} from "../src/renderer/laser-sheet.ts";
+import type { Bed } from "../src/shared/document/bed.ts";
+
+const UNPAIRED: LaserStatus = {
+  paired: false,
+  ip: null,
+  name: null,
+  serial: null,
+  busy: false,
+};
+const PAIRED: LaserStatus = {
+  paired: true,
+  ip: "192.168.1.20",
+  name: "Shop X1",
+  serial: "S",
+  busy: false,
+};
+const BED: Bed = {
+  shown: true,
+  kept: false,
+  photo: {
+    src: "data:image/jpeg;base64,AAAA",
+    x: 0,
+    y: 0,
+    width: 615,
+    height: 320,
+    taken: "2026-12-05T10:00:00.000Z",
+    camera: "far",
+    thickness: 3,
+  },
+};
+
+describe("the sheet of the X1", () => {
+  it("opens for the material of the document, by the overview camera", () => {
+    assert.deepEqual(laserSheetState(PAIRED, "plywood-6"), {
+      status: PAIRED,
+      found: [],
+      address: "192.168.1.20",
+      camera: "far",
+      material: "plywood-6",
+      thickness: "6",
+      message: "",
+      failed: false,
+    });
+    const other = laserSheetState(UNPAIRED, null);
+    assert.equal(other.material, "");
+    assert.equal(other.thickness, "3");
+    assert.equal(other.address, "");
+  });
+
+  it("finds and pairs an X1 that isn't paired yet", () => {
+    const state = laserSheetState(UNPAIRED, null);
+    const empty = laserSheetHtml(state, undefined);
+    assert.match(empty, /Pair your X1/);
+    assert.doesNotMatch(empty, /laser-found/);
+    assert.match(empty, /data-laser="search" class="primary"/);
+    assert.match(empty, /data-laser="pair-address">Pair by IP/);
+    const found = laserSheetHtml(
+      {
+        ...state,
+        found: [
+          {
+            ip: "10.0.0.9",
+            name: "<X1>",
+            serial: "S",
+            firmware: "40",
+            code: "JS001",
+          },
+        ],
+        message: "Searching the network …",
+        status: { ...UNPAIRED, busy: true },
+      },
+      undefined,
+      "de",
+    );
+    assert.match(found, /&lt;X1&gt; · 10\.0\.0\.9/);
+    assert.match(found, /data-laser="pair:0" class="laser-pair" disabled/);
+    assert.match(found, /<p class="hint" role="status">Searching/);
+    assert.match(found, /Kopple deinen X1/);
+  });
+
+  it("photographs the bed of a paired X1, and shows the boxes of its photo", () => {
+    const state = {
+      ...laserSheetState(PAIRED, "plywood-3"),
+      message: "The X1 doesn't answer.",
+      failed: true,
+    };
+    const html = laserSheetHtml(state, BED);
+    assert.match(html, /Paired with Shop X1 at 192\.168\.1\.20/);
+    assert.match(html, /class="laser-forget"/);
+    assert.match(html, /<option value="far" selected>Overview \(lid\)/);
+    assert.match(html, /<option value="plywood-3" selected>/);
+    assert.match(html, /<option value="">Other/);
+    assert.match(html, /name="shown" checked/);
+    assert.match(html, /name="kept">/);
+    assert.match(
+      html,
+      /<p class="refusal" role="status">The X1 doesn&#39;t answer/,
+    );
+    const plain = laserSheetHtml(
+      {
+        ...laserSheetState({ ...PAIRED, name: null, ip: null }, null),
+        camera: "near",
+      },
+      { shown: true, kept: false },
+      "de",
+    );
+    assert.match(plain, /Gekoppelt mit X1 unter \./);
+    assert.match(plain, /<option value="" selected>Anderes/);
+    assert.match(plain, /<option value="near" selected>/);
+    assert.doesNotMatch(plain, /name="shown"/);
+  });
+
+  it("words the answers of the X1", () => {
+    assert.equal(
+      laserProblemText({ ok: false, problem: "input", message: "Odd." }),
+      "Odd.",
+    );
+    assert.equal(
+      laserProblemText({ ok: false, problem: "refused", message: "busy" }),
+      "The X1 refused: busy",
+    );
+    assert.match(
+      laserProblemText(
+        { ok: false, problem: "pairing-timeout", message: "" },
+        "de",
+      ),
+      /Taste am X1/,
+    );
+    assert.equal(
+      shotText({ pieces: [], loops: 0, area: 0 }),
+      "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies.",
+    );
+    const piece = {
+      box: { x: 0, y: 0, width: 1, height: 1 },
+      area: 1,
+      grey: 1,
+      holes: 0,
+    };
+    assert.equal(
+      shotText({ pieces: [piece, piece], loops: 1, area: 12_345 }, "de"),
+      "2 Materialstück(e) gefunden: 123,5 cm² zum Platzieren.",
+    );
+    assert.equal(
+      alignedText({ found: 4, of: 5, alignment: [0, 0], bedZ: 0 }),
+      "Found 4 of 5 crosses; the camera is aligned.",
+    );
+    assert.match(
+      alignedText({ found: 0, of: 5, alignment: [0, 0], bedZ: 0 }),
+      /No cross found/,
+    );
+  });
+
+  it("reads the thickness, the preset, the boxes and the fields", () => {
+    assert.equal(readThickness("2,5"), 2.5);
+    assert.equal(readThickness(" 0 "), 0);
+    for (const wrong of ["", "abc", "-1", "61"]) {
+      assert.equal(
+        readThickness(wrong),
+        "The thickness is a number from 0 to 60 mm.",
+      );
+    }
+    assert.equal(presetThickness("plywood-6"), "6");
+    assert.equal(presetThickness(""), null);
+    assert.deepEqual(bedToggled(BED, "kept", true), { ...BED, kept: true });
+    assert.equal(bedToggled(BED, "shown", true), null);
+    assert.equal(bedToggled(BED, "thickness", true), null);
+    assert.equal(bedToggled(undefined, "shown", false), null);
+    assert.deepEqual(
+      sheetFields({
+        address: "10.0.0.9",
+        camera: "near",
+        material: "",
+        thickness: "4",
+      }),
+      { address: "10.0.0.9", camera: "near", material: "", thickness: "4" },
+    );
+    assert.deepEqual(sheetFields({ camera: "far" }), { camera: "far" });
+    assert.deepEqual(sheetFields({ camera: "side" }), {});
+  });
+});

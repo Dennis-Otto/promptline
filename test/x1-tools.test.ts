@@ -1,0 +1,384 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { INSTRUCTIONS, startMcp } from "../src/main/mcp/server.ts";
+import {
+  type BedLaser,
+  isToolImage,
+  TOOLS,
+  type ToolImage,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
+import type { Capture } from "../src/main/x1/laser.ts";
+import { CROSSES } from "../src/shared/camera/cross.ts";
+import type { BedPhoto } from "../src/shared/document/bed.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+
+const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
+const PHOTO: BedPhoto = {
+  src: JPEG,
+  x: 0,
+  y: 0,
+  width: 615,
+  height: 320,
+  taken: "2026-12-05T10:00:00.000Z",
+  camera: "far",
+  thickness: 3,
+};
+const ZONE: [number, number][][] = [
+  [
+    [50, 0],
+    [100, 0],
+    [100, 60],
+    [50, 60],
+  ],
+];
+
+/** A fake X1, paired or not, whose photo finds the pieces and zone given. */
+function fakeLaser(paired = true, capture: Partial<Capture> = {}) {
+  const calls: unknown[][] = [];
+  const laser: BedLaser = {
+    status: () => ({
+      paired,
+      ip: paired ? "192.168.1.20" : null,
+      name: paired ? "X1" : null,
+      serial: null,
+      busy: false,
+    }),
+    capture: async (camera, thickness) => {
+      calls.push(["capture", camera, thickness]);
+      return {
+        photo: { ...PHOTO, camera, thickness },
+        zone: ZONE,
+        pieces: [
+          {
+            box: { x: 47, y: 0, width: 56, height: 60 },
+            area: 3000,
+            grey: 180,
+            holes: 0,
+          },
+        ],
+        ...capture,
+      };
+    },
+    alignCamera: async (thickness) => {
+      calls.push(["align", thickness]);
+      return { found: 5, of: 5, alignment: [67, 33], bedZ: -11 };
+    },
+  };
+  return { laser, calls };
+}
+
+/** A rectangle of 10 × 10 mm far off an artboard of 100 × 60. */
+function partDocument(): Document {
+  return applyAll(createDocument({ width: 100, height: 60 }), [
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "p",
+        kind: "rect",
+        name: "p",
+        transform: [1, 0, 0, 1, 500, 500],
+        style: DEFAULT_STYLE,
+        process: null,
+        width: 10,
+        height: 10,
+        cornerRadius: 0,
+      },
+    },
+  ]).document;
+}
+
+function workspace(
+  laser?: BedLaser,
+  document: Document = createDocument({ width: 615, height: 320 }),
+) {
+  const changes: Document[] = [];
+  const space: Workspace = {
+    history: new History(document),
+    client: "Test agent",
+    changed: (changed) => changes.push(changed),
+    laser,
+  };
+  // A tool that throws at once rejects as one that throws later.
+  const call = async (
+    name: string,
+    args: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown>> => {
+    const tool = TOOLS.find((each) => each.name === name);
+    assert.ok(tool, name);
+    return (await tool.run(space, args as never)) as Record<string, unknown>;
+  };
+  return { space, changes, call };
+}
+
+describe("the tools of the X1's bed", () => {
+  it("photograph the bed as one step, and give the agent the photo", async () => {
+    const { laser, calls } = fakeLaser();
+    const { space, changes, call } = workspace(laser);
+    const result = (await call("capture_bed", {
+      thickness: 4,
+    })) as unknown as ToolImage;
+    assert.ok(isToolImage(result));
+    assert.equal(result.type, "image/jpeg");
+    assert.deepEqual([...result.image], [...Buffer.from("/9j/4AAQ", "base64")]);
+    assert.match(result.text, /^The bed by the far camera, 615 × 320 mm/);
+    assert.match(result.text, /Material found: \[\{"box"/);
+    assert.match(result.text, /3000 mm² in 1 outline/);
+    assert.deepEqual(calls, [["capture", "far", 4]]);
+    assert.equal(changes.length, 1);
+    const bed = space.history.document.bed;
+    assert.equal(bed?.shown, true);
+    assert.equal(bed?.kept, false);
+    assert.equal(bed?.photo?.thickness, 4);
+    assert.deepEqual(bed?.zone, ZONE);
+    assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
+  });
+
+  it("take the thickness of a material preset, and keep a kept photo kept", async () => {
+    const { laser, calls } = fakeLaser(true, { zone: [], pieces: [] });
+    const { space, call } = workspace(laser);
+    await call("set_material_zone", {
+      rectangles: [{ x: 0, y: 0, width: 50, height: 50 }],
+    });
+    await call("set_bed_photo", { kept: true });
+    const result = (await call("capture_bed", {
+      camera: "near",
+      material: "plywood-6",
+    })) as unknown as ToolImage;
+    assert.deepEqual(calls, [["capture", "near", 6]]);
+    assert.match(result.text, /No material found/);
+    // A photo that finds no material leaves no zone of the older one.
+    assert.equal(space.history.document.bed?.zone, undefined);
+    assert.equal(space.history.document.bed?.kept, true);
+  });
+
+  it("say what the X1 lacks: the window, the pairing, the thickness", async () => {
+    await assert.rejects(
+      workspace().call("capture_bed", { thickness: 3 }),
+      /takes the window of Promptline/,
+    );
+    await assert.rejects(
+      workspace(fakeLaser(false).laser).call("capture_bed", { thickness: 3 }),
+      /No X1 is paired yet/,
+    );
+    await assert.rejects(
+      workspace(fakeLaser().laser).call("capture_bed", {}),
+      /Give the thickness/,
+    );
+    await assert.rejects(
+      workspace(fakeLaser().laser).call("align_camera", { material: "steel" }),
+      /Give the thickness/,
+    );
+  });
+
+  it("read the bed: nothing yet, then the photo and the zone", async () => {
+    const bare = workspace();
+    assert.deepEqual(await bare.call("read_bed", { photo: true }), {
+      photo: null,
+      shown: false,
+      kept: false,
+      zone: null,
+      paired: false,
+    });
+    const { call } = workspace(fakeLaser().laser);
+    await call("capture_bed", { thickness: 3 });
+    const read = await call("read_bed");
+    assert.equal(read.paired, true);
+    assert.deepEqual(read.photo, {
+      camera: "far",
+      taken: PHOTO.taken,
+      thickness: 3,
+      x: 0,
+      y: 0,
+      width: 615,
+      height: 320,
+    });
+    assert.deepEqual(read.zone, {
+      area: 3000,
+      outlines: [
+        [
+          [50, 0],
+          [100, 0],
+          [100, 60],
+          [50, 60],
+        ],
+      ],
+    });
+    const image = (await call("read_bed", {
+      photo: true,
+    })) as unknown as ToolImage;
+    assert.equal(image.type, "image/jpeg");
+    assert.match(image.text, /"paired":true/);
+  });
+
+  it("read a photo of PNG as a PNG", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const document: Document = {
+      ...createDocument(),
+      bed: { shown: false, kept: true, photo: { ...PHOTO, src: png } },
+    };
+    const image = (await workspace(undefined, document).call("read_bed", {
+      photo: true,
+    })) as unknown as ToolImage;
+    assert.equal(image.type, "image/png");
+  });
+
+  it("set the zone from sheets less their margin and from outlines, and clear it", async () => {
+    const { space, call } = workspace();
+    const set = await call("set_material_zone", {
+      rectangles: [
+        { x: 10, y: 20, width: 100, height: 50 },
+        // Too small for twice the margin: left out.
+        { x: 0, y: 0, width: 5, height: 50 },
+      ],
+      outlines: [
+        [
+          [200, 0],
+          [300, 0],
+          [250, 80],
+        ],
+      ],
+    });
+    assert.deepEqual(space.history.document.bed?.zone, [
+      [
+        [13, 23],
+        [107, 23],
+        [107, 67],
+        [13, 67],
+      ],
+      [
+        [200, 0],
+        [300, 0],
+        [250, 80],
+      ],
+    ]);
+    assert.equal(set.photo, null);
+    assert.equal(space.history.document.bed?.shown, true);
+    await call("set_material_zone", {
+      rectangles: [{ x: 0, y: 0, width: 20, height: 20 }],
+      margin: 0,
+    });
+    assert.deepEqual(space.history.document.bed?.zone, [
+      [
+        [0, 0],
+        [20, 0],
+        [20, 20],
+        [0, 20],
+      ],
+    ]);
+    const cleared = await call("set_material_zone", { clear: true });
+    assert.equal(cleared.zone, null);
+    assert.equal(space.history.steps.at(-1)?.label, "Clear the material zone");
+    await assert.rejects(
+      call("set_material_zone", {
+        rectangles: [{ x: 0, y: 0, width: 4, height: 4 }],
+      }),
+      /larger than twice the margin|wider and taller/,
+    );
+    // Cleared where there was no bed, the bed is there, without a zone.
+    const fresh = workspace();
+    await fresh.call("set_material_zone", { clear: true });
+    assert.deepEqual(fresh.space.history.document.bed, {
+      shown: true,
+      kept: false,
+    });
+  });
+
+  it("show, keep and remove the photo, the zone staying", async () => {
+    await assert.rejects(
+      workspace().call("set_bed_photo", { shown: false }),
+      /no photo of the bed yet/,
+    );
+    const { space, call } = workspace(fakeLaser().laser);
+    await call("capture_bed", { thickness: 3 });
+    await call("set_bed_photo", { shown: false, kept: true });
+    assert.equal(space.history.document.bed?.shown, false);
+    assert.equal(space.history.document.bed?.kept, true);
+    await call("set_bed_photo", {});
+    assert.equal(space.history.document.bed?.shown, false);
+    const removed = await call("set_bed_photo", { remove: true });
+    assert.equal(removed.photo, null);
+    assert.equal(space.history.document.bed?.photo, undefined);
+    assert.deepEqual(space.history.document.bed?.zone, ZONE);
+  });
+
+  it("add the test cross on a layer that scores it", async () => {
+    const { space, call } = workspace();
+    const { id } = (await call("add_test_cross")) as { id: string };
+    const document = space.history.document;
+    const cross = document.objects[id] as DrawObject & { d: string };
+    assert.equal(cross.kind, "path");
+    assert.equal(cross.d.match(/M/g)?.length, CROSSES.length * 2);
+    const layer = document.layers.find((each) => each.objects.includes(id));
+    assert.equal(layer?.process, "score");
+    assert.deepEqual(layer?.laser, { power: 15, speed: 200, passes: 1 });
+    assert.equal(layer?.name, "Test cross");
+  });
+
+  it("align the camera by the thickness of the card", async () => {
+    const { laser, calls } = fakeLaser();
+    const { call } = workspace(laser);
+    assert.deepEqual(await call("align_camera", { thickness: 1.5 }), {
+      found: 5,
+      of: 5,
+      alignment: [67, 33],
+      bedZ: -11,
+    });
+    await call("align_camera", { material: "plywood-3" });
+    assert.deepEqual(calls, [
+      ["align", 1.5],
+      ["align", 3],
+    ]);
+  });
+
+  it("nest parts only inside the zone of the material", async () => {
+    const { space, call } = workspace(undefined, partDocument());
+    await call("set_material_zone", { outlines: ZONE });
+    const result = await call("nest_objects", { ids: ["p"], gap: 0 });
+    assert.equal(result.left, 0);
+    const [x, y] = (
+      space.history.document.objects.p as DrawObject
+    ).transform.slice(4) as [number, number];
+    assert.ok(x >= 49.5 && x <= 90.5, `x ${x}`);
+    assert.ok(y >= -0.5 && y <= 50.5, `y ${y}`);
+  });
+
+  it("tell the agent how the X1 goes", () => {
+    assert.match(INSTRUCTIONS, /capture_bed/);
+  });
+
+  it("give the photo to the agent as a JPEG through the server", async () => {
+    const running = await startMcp({
+      history: new History(createDocument()),
+      clients: new Map([["secret", "Claude Code"]]),
+      changed: () => {},
+      laser: fakeLaser().laser,
+    });
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(running.url), {
+        requestInit: { headers: { authorization: "Bearer secret" } },
+      }),
+    );
+    const result = await client.callTool({
+      name: "capture_bed",
+      arguments: { thickness: 3 },
+    });
+    const [image] = result.content as { type: string; mimeType?: string }[];
+    assert.equal(image?.type, "image");
+    assert.equal(image?.mimeType, "image/jpeg");
+    await client.close();
+    await running.close();
+  });
+});

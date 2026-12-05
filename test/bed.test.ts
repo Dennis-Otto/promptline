@@ -1,0 +1,433 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  type Bed,
+  bedProblem,
+  inZone,
+  MAX_ZONE_LOOPS,
+  MAX_ZONE_POINTS,
+  type Point,
+  shownArea,
+  zoneArea,
+  zoneCells,
+  zoneProblem,
+} from "../src/shared/document/bed.ts";
+import { boxOf, checkDocument, offZone } from "../src/shared/document/check.ts";
+import {
+  documentFrom,
+  packProject,
+  unpackProject,
+} from "../src/shared/document/file.ts";
+import {
+  createDocument,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Matrix,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import { shapeNestEdit } from "../src/shared/document/shape-nest.ts";
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+
+/** A square from a corner, its side, turning one way or the other. */
+const square = (x: number, y: number, side: number, back = false): Point[] => {
+  const loop: Point[] = [
+    [x, y],
+    [x + side, y],
+    [x + side, y + side],
+    [x, y + side],
+  ];
+  return back ? loop.reverse() : loop;
+};
+
+/** A sheet of 100 mm with a hole of 20 mm in its middle. */
+const RING = [square(0, 0, 100), square(40, 40, 20)];
+
+const photo = {
+  src: PNG,
+  x: 0,
+  y: 0,
+  width: 615,
+  height: 320,
+  taken: "2026-12-05T10:00:00.000Z",
+  camera: "far",
+  thickness: 3,
+} as const;
+
+/** A document of a cutting layer with the objects on it, and a bed. */
+function plate(
+  objects: readonly Partial<DrawObject>[],
+  bed?: Bed,
+  artboard = { width: 200, height: 150 },
+): Document {
+  const operations: Operation[] = [
+    { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+    ...objects.map(
+      (object, index): Operation => ({
+        type: "add-object",
+        layer: "layer-1",
+        index,
+        object: {
+          id: `p${index}`,
+          name: `Part ${index}`,
+          transform: [1, 0, 0, 1, 1000, 1000] as Matrix,
+          style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+          process: null,
+          kind: "path",
+          d: "M0 0 L10 0 L10 10 L0 10 Z",
+          ...object,
+        } as DrawObject,
+      }),
+    ),
+    ...(bed ? [{ type: "set-bed", bed } as Operation] : []),
+  ];
+  return applyAll(createDocument(artboard), operations).document;
+}
+
+describe("the bed of the laser", () => {
+  it("says what is wrong with a zone", () => {
+    assert.match(zoneProblem("no") as string, /list of at most/);
+    assert.match(
+      zoneProblem(
+        Array.from({ length: MAX_ZONE_LOOPS + 1 }, () => square(0, 0, 1)),
+      ) as string,
+      /list of at most/,
+    );
+    assert.match(zoneProblem([[[0, 0]]]) as string, /3 points or more/);
+    assert.match(zoneProblem(["abc"]) as string, /3 points or more/);
+    assert.match(
+      zoneProblem([
+        [
+          [0, 0],
+          [1, 0],
+          [1, Number.NaN],
+        ],
+      ]) as string,
+      /\[x, y\] in mm/,
+    );
+    assert.match(
+      zoneProblem([[[0, 0], [1, 0], [1]]]) as string,
+      /\[x, y\] in mm/,
+    );
+    assert.match(
+      zoneProblem([[[0, 0], [1, 0], "1,1"]]) as string,
+      /\[x, y\] in mm/,
+    );
+    const many = Array.from({ length: 2 }, () =>
+      Array.from(
+        { length: MAX_ZONE_POINTS / 2 + 1 },
+        (_, at): Point => [at, at % 2],
+      ),
+    );
+    assert.match(zoneProblem(many) as string, /at most 50000 points/);
+    assert.equal(zoneProblem(RING), null);
+  });
+
+  it("says what is wrong with a bed", () => {
+    assert.match(bedProblem(null) as string, /is an object/);
+    assert.match(bedProblem("bed") as string, /is an object/);
+    assert.match(bedProblem({ shown: true }) as string, /whether the canvas/);
+    const bed = { shown: true, kept: false };
+    assert.equal(bedProblem(bed), null);
+    assert.match(bedProblem({ ...bed, photo: null }) as string, /data URL/);
+    assert.match(
+      bedProblem({
+        ...bed,
+        photo: { ...photo, src: "https://example.com/bed.jpg" },
+      }) as string,
+      /data URL/,
+    );
+    assert.match(
+      bedProblem({ ...bed, photo: { ...photo, thickness: "3" } }) as string,
+      /its place, its size/,
+    );
+    assert.match(
+      bedProblem({ ...bed, photo: { ...photo, width: 0 } }) as string,
+      /its place, its size/,
+    );
+    assert.match(
+      bedProblem({ ...bed, photo: { ...photo, height: -1 } }) as string,
+      /its place, its size/,
+    );
+    assert.match(
+      bedProblem({ ...bed, photo: { ...photo, camera: "side" } }) as string,
+      /far or near/,
+    );
+    assert.match(
+      bedProblem({ ...bed, photo: { ...photo, taken: 5 } }) as string,
+      /far or near/,
+    );
+    assert.equal(
+      bedProblem({ ...bed, photo: { ...photo, camera: "near" } }),
+      null,
+    );
+    assert.match(bedProblem({ ...bed, zone: [[]] }) as string, /3 points/);
+    assert.equal(bedProblem({ ...bed, photo, zone: RING }), null);
+  });
+
+  it("knows what lies in a zone and how large it is", () => {
+    assert.equal(inZone(RING, [10, 10]), true);
+    assert.equal(inZone(RING, [50, 50]), false);
+    assert.equal(inZone(RING, [150, 50]), false);
+    assert.equal(zoneArea(RING), 100 * 100 - 20 * 20);
+    // Whichever way the loops turn.
+    assert.equal(
+      zoneArea([square(0, 0, 100, true), square(40, 40, 20, true)]),
+      9600,
+    );
+    assert.equal(zoneArea([]), 0);
+  });
+
+  it("fits the view to the artboard and the photo that the canvas shows", () => {
+    const artboard = { width: 615, height: 320 };
+    const photo = {
+      src: "data:image/jpeg;base64,AAAA",
+      x: -67,
+      y: -33,
+      width: 782,
+      height: 360,
+      taken: "2026-12-06T00:00:00.000Z",
+      camera: "far" as const,
+      thickness: 3,
+    };
+    assert.deepEqual(shownArea(artboard, undefined), {
+      x: 0,
+      y: 0,
+      width: 615,
+      height: 320,
+    });
+    assert.deepEqual(
+      shownArea(artboard, { shown: false, kept: false, photo }),
+      { x: 0, y: 0, width: 615, height: 320 },
+    );
+    assert.deepEqual(shownArea(artboard, { shown: true, kept: false }), {
+      x: 0,
+      y: 0,
+      width: 615,
+      height: 320,
+    });
+    assert.deepEqual(shownArea(artboard, { shown: true, kept: false, photo }), {
+      x: -67,
+      y: -33,
+      width: 782,
+      height: 360,
+    });
+    // A small photo within the artboard leaves it as it is.
+    assert.deepEqual(
+      shownArea(artboard, {
+        shown: true,
+        kept: false,
+        photo: { ...photo, x: 10, y: 10, width: 150, height: 130 },
+      }),
+      { x: 0, y: 0, width: 615, height: 320 },
+    );
+  });
+
+  it("finds the cells of a grid wholly in a zone", () => {
+    // A grid of 10 mm from -10 mm: the sheet's cells from 0 to 100 are in it, less
+    // those at its edges and round its hole.
+    const cells = zoneCells(RING, 14, 14, 10, -10, -10);
+    const at = (x: number, y: number) => cells[(y / 10 + 1) * 14 + x / 10 + 1];
+    assert.equal(at(-10, -10), 0);
+    assert.equal(at(0, 0), 0);
+    assert.equal(at(10, 10), 1);
+    assert.equal(at(80, 80), 1);
+    assert.equal(at(90, 90), 0);
+    assert.equal(at(30, 50), 0);
+    assert.equal(at(20, 50), 1);
+    assert.equal(at(50, 50), 0);
+    // A sliver thinner than a cell holds none; a zone beyond the grid fills it to its edges.
+    const sliver = zoneCells(
+      [
+        [
+          [0, 0],
+          [2, 0],
+          [2, 50],
+          [0, 50],
+        ],
+      ],
+      10,
+      10,
+      10,
+      -3,
+      0,
+    );
+    assert.equal(
+      sliver.reduce((sum, on) => sum + on, 0),
+      0,
+    );
+    // One between the middles of two cells reaches neither.
+    const between = zoneCells(
+      [
+        [
+          [12, 0],
+          [14, 0],
+          [14, 50],
+          [12, 50],
+        ],
+      ],
+      10,
+      10,
+      10,
+      0,
+      0,
+    );
+    assert.equal(
+      between.reduce((sum, on) => sum + on, 0),
+      0,
+    );
+    const all = zoneCells([square(-50, -50, 500)], 5, 5, 10, 0, 0);
+    assert.equal(
+      all.reduce((sum, on) => sum + on, 0),
+      9,
+    );
+  });
+});
+
+describe("the bed in the document", () => {
+  it("is set as one step, which a step undoes, and refused where it is wrong", () => {
+    const empty = createDocument();
+    const bed: Bed = { shown: true, kept: true, photo, zone: RING };
+    const set = applyAll(empty, [{ type: "set-bed", bed }]);
+    assert.deepEqual(set.document.bed, bed);
+    const undone = applyAll(set.document, set.inverses);
+    assert.equal("bed" in undone.document, false);
+    const cleared = applyAll(set.document, [{ type: "set-bed", bed: null }]);
+    assert.equal("bed" in cleared.document, false);
+    assert.deepEqual(
+      applyAll(cleared.document, cleared.inverses).document.bed,
+      bed,
+    );
+    assert.throws(
+      () => applyAll(empty, [{ type: "set-bed", bed: { shown: true } as Bed }]),
+      (error: unknown) =>
+        error instanceof DocumentError &&
+        /The bed is wrong: the bed says/.test(error.message),
+    );
+  });
+
+  it("keeps the photo in the project only where the user keeps it", () => {
+    const kept = plate([], { shown: true, kept: true, photo, zone: RING });
+    assert.deepEqual(unpackProject(packProject(kept, "test")).bed, kept.bed);
+    const dropped = plate([], { shown: false, kept: false, photo, zone: RING });
+    assert.deepEqual(unpackProject(packProject(dropped, "test")).bed, {
+      shown: false,
+      kept: false,
+      zone: RING,
+    });
+    const bare = plate([], { shown: true, kept: false });
+    assert.deepEqual(unpackProject(packProject(bare, "test")).bed, bare.bed);
+    assert.equal("bed" in unpackProject(packProject(plate([]), "test")), false);
+    const raw = JSON.parse(JSON.stringify(kept));
+    assert.throws(
+      () => documentFrom({ ...raw, bed: { ...raw.bed, zone: "everywhere" } }),
+      /The bed is wrong/,
+    );
+  });
+
+  it("warns of objects beyond the material, and keeps quiet without a zone", () => {
+    const objects: Partial<DrawObject>[] = [
+      { transform: [1, 0, 0, 1, 10, 10] },
+      // Over the hole in the middle.
+      { transform: [1, 0, 0, 1, 45, 45] },
+      // Across the right edge of the material.
+      { transform: [1, 0, 0, 1, 95, 10] },
+      {
+        kind: "image",
+        width: 10,
+        height: 10,
+        src: PNG,
+        transform: [1, 0, 0, 1, 20, 70],
+        d: undefined,
+      } as never,
+      {
+        kind: "image",
+        width: 10,
+        height: 10,
+        src: PNG,
+        transform: [1, 0, 0, 1, 120, 70],
+        d: undefined,
+      } as never,
+      // An open line that ends beyond the material.
+      { d: "M0 0 L120 0", transform: [1, 0, 0, 1, 5, 30] },
+      { d: "M0 0 L20 0", transform: [1, 0, 0, 1, 5, 35] },
+    ];
+    const on = plate(objects, { shown: true, kept: false, zone: RING });
+    const finding = checkDocument(on).find(
+      ({ kind }) => kind === "off-material",
+    );
+    assert.deepEqual(finding?.ids, ["p1", "p2", "p4", "p5"]);
+    assert.equal(finding?.severity, "warning");
+    const without = plate(objects, { shown: true, kept: false });
+    assert.equal(
+      checkDocument(without).some(({ kind }) => kind === "off-material"),
+      false,
+    );
+    assert.equal(offZone(on.objects.p0 as DrawObject, RING), false);
+    assert.equal(
+      offZone({ ...(on.objects.p0 as DrawObject), d: "M" } as DrawObject, RING),
+      false,
+    );
+  });
+});
+
+describe("nesting onto the material", () => {
+  it("keeps the parts on the zone, round its holes, from its corner", () => {
+    const zone = [square(50, 30, 100), square(90, 70, 20)];
+    const parts = plate(
+      Array.from({ length: 6 }, () => ({ d: "M0 0 L25 0 L25 25 L0 25 Z" })),
+      { shown: true, kept: false, zone },
+    );
+    const made = shapeNestEdit(parts, Object.keys(parts.objects), boxOf, 2);
+    assert.equal(made?.left, 0);
+    const nested = applyAll(parts, made?.operations ?? []).document;
+    for (const object of Object.values(nested.objects)) {
+      assert.equal(offZone(object, zone), false, object.id);
+    }
+    assert.equal(
+      checkDocument(nested).some(({ kind }) => kind === "off-material"),
+      false,
+    );
+    // Without the zone, given as none, they nest from the corner of the artboard.
+    const free = shapeNestEdit(
+      parts,
+      Object.keys(parts.objects),
+      boxOf,
+      2,
+      false,
+      null,
+    );
+    const first = applyAll(parts, free?.operations ?? []).document;
+    const corner = Object.values(first.objects).map(
+      (object) => boxOf(object) as { x: number; y: number },
+    );
+    assert.ok(corner.some(({ x, y }) => x < 5 && y < 5));
+  });
+
+  it("leaves over what the material can't hold, turned or not", () => {
+    const zone = [square(10, 10, 40)];
+    const parts = plate(
+      [
+        { d: "M0 0 L30 0 L30 30 L0 30 Z" },
+        { d: "M0 0 L30 0 L30 30 L0 30 Z" },
+        { d: "M0 0 L60 0 L60 5 L0 5 Z" },
+      ],
+      { shown: true, kept: false, zone },
+    );
+    const made = shapeNestEdit(
+      parts,
+      Object.keys(parts.objects),
+      boxOf,
+      2,
+      true,
+    );
+    assert.equal(made?.left, 2);
+    const nowhere = plate([{}], {
+      shown: true,
+      kept: false,
+      zone: [square(500, 500, 30)],
+    });
+    assert.equal(shapeNestEdit(nowhere, ["p0"], boxOf)?.left, 1);
+  });
+});

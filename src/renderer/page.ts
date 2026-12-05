@@ -14,6 +14,7 @@ import {
 } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
 import type { UpdateState } from "../main/updates.ts";
+import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
   Attachment,
@@ -173,6 +174,10 @@ export interface AppApi {
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
   answerPicture(id: number, answer: Uint8Array | string): void;
+  /** The user's X1: found, paired by its button, and its photos of the bed. */
+  readonly laser: LaserCalls;
+  /** Calls the listener when the X1 waits for its button to be pressed. */
+  onLaserButton(listener: () => void): void;
 }
 
 export type FileCommand =

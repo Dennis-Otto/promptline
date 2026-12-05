@@ -1,0 +1,463 @@
+/**
+ * The link to an xTool X1 as xTool Studio speaks to it (its WebSocket protocol V2):
+ * requests in JSON frames on the socket of instructions, each answered by its number;
+ * the parity that opens a session with the token that pairing gave, and pairing
+ * itself, which waits for the button on the laser; a ping every three seconds; and
+ * files, which the laser sends in windows on a second socket of the same client.
+ * Jobs stay in xTool Studio: this link takes photos and switches lights, no more.
+ */
+import { createHash } from "node:crypto";
+import { FrameReader, frameOf, PAYLOAD } from "./frame.ts";
+import type { WebSocketLink } from "./websocket.ts";
+
+/** The sockets of one client: instructions, and files. */
+export type Channel = "instruction" | "file_stream";
+
+/** Opens a socket of the client to the laser. */
+export type OpenSocket = (channel: Channel) => Promise<WebSocketLink>;
+
+/** Time, which the tests give as they like. */
+export interface Clock {
+  now(): number;
+  /** Resolves after a time in ms. */
+  wait(ms: number): Promise<void>;
+  /** Runs every so many ms until the function returned stops it. */
+  every(run: () => void, ms: number): () => void;
+}
+
+/** What went wrong with the laser, which the window says in the user's language. */
+export type LaserProblem =
+  | "unreachable"
+  | "pairing"
+  | "pairing-timeout"
+  | "pairing-blocked"
+  | "timeout"
+  | "closed"
+  | "refused"
+  | "transfer";
+
+export class LaserError extends Error {
+  readonly problem: LaserProblem;
+  readonly code: number | null;
+
+  constructor(
+    problem: LaserProblem,
+    detail: string,
+    code: number | null = null,
+  ) {
+    super(detail);
+    this.name = "LaserError";
+    this.problem = problem;
+    this.code = code;
+  }
+}
+
+/** What a client says it is in the parity: a guest of xTool's, as Studio is without an account. */
+const USER = "mk-guest";
+/** The guest's key, no secret: the name of the maker in base64, as Studio sends it. */
+const USER_KEY = Buffer.from("makeblock-xtool").toString("base64");
+/** The number of the ping, apart from those of the requests, which wrap below it. */
+export const PING_ID = 65_510;
+const WRAP = 65_500;
+export const REQUEST_TIMEOUT = 10_000;
+export const HEARTBEAT = 3000;
+export const HEARTBEAT_TIMEOUT = 11_000;
+/** How long pairing waits for the button, longer than the laser's own 15 s. */
+export const PAIRING_TIME = 30_000;
+/** The packets and the window of a download, as Studio asks for them. */
+const PACKET = 1024 * 1024;
+const WINDOW = 5 * 1024 * 1024;
+/** The largest file downloaded. */
+export const MAX_FILE = 48 * 1024 * 1024;
+export const DOWNLOAD_TIMEOUT = 60_000;
+/** The kinds of files the laser sends: its configuration, as the calibration of a camera, and photos. */
+export const FILE_TYPE = { config: 3, photo: 5 } as const;
+
+type Json = Record<string, unknown>;
+const isJson = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/** A request to the laser: its parameters in the URL and its data. */
+export interface RequestOptions {
+  readonly params?: Json;
+  readonly data?: Json;
+  readonly timeout?: number;
+}
+
+export class X1Link {
+  #socket: WebSocketLink | null = null;
+  #reader = new FrameReader();
+  #pending = new Map<number, (response: Json) => void>();
+  #fail = new Map<number, (error: LaserError) => void>();
+  #counter = 0;
+  #channel = 0;
+  #session = "";
+  #pong = 0;
+  #stop: (() => void) | null = null;
+
+  private readonly open: OpenSocket;
+  private readonly clock: Clock;
+  private readonly timezone: string;
+
+  constructor(open: OpenSocket, clock: Clock, timezone: string) {
+    this.open = open;
+    this.clock = clock;
+    this.timezone = timezone;
+  }
+
+  get connected(): boolean {
+    return this.#socket !== null;
+  }
+
+  /**
+   * Opens a session with the token of an earlier pairing; with `button`, pairs where
+   * the laser asks for its button, calls `button` then and waits for the press. The
+   * token that the laser issued, which the next session gives again.
+   */
+  async connect(token: string, button?: () => void): Promise<string> {
+    let socket: WebSocketLink;
+    try {
+      socket = await this.open("instruction");
+    } catch (error) {
+      throw new LaserError("unreachable", (error as Error).message);
+    }
+    this.#socket = socket;
+    this.#reader = new FrameReader();
+    socket.listen({
+      message: (bytes) => this.#receive(bytes),
+      close: (why) => this.#closed(why),
+    });
+    try {
+      let result = await this.#parity(token);
+      if (result.authState === "WAITING_BUTTON_CONFIRM") {
+        if (!button) {
+          throw new LaserError("pairing", "The laser asks to be paired.");
+        }
+        button();
+        result = await this.#confirmed();
+      }
+      if (result.authState === "DENIED") {
+        throw new LaserError("pairing", "The laser denied the pairing.");
+      }
+      this.#session =
+        typeof result.sessionToken === "string" ? result.sessionToken : "";
+      this.#pong = this.clock.now();
+      this.#stop = this.clock.every(() => this.#beat(), HEARTBEAT);
+      return typeof result.token === "string" && result.token
+        ? result.token
+        : token;
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  /** The parity of a token, or that the laser waits for its button. */
+  async #parity(token: string): Promise<Json> {
+    try {
+      return await this.request("GET", "/v1/user/parity", {
+        data: {
+          userID: USER,
+          userKey: USER_KEY,
+          timezone: this.timezone,
+          token,
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof LaserError && error.code === 406)) {
+        throw error;
+      }
+      return { authState: "WAITING_BUTTON_CONFIRM" };
+    }
+  }
+
+  /**
+   * Asks whether the button was pressed, once a second, until the laser says. Where the
+   * laser answers that it pairs no client now, 409 or 503, as it did on an X1 when the
+   * press came between two questions, it asks for the parity again, which the press
+   * grants; that answer's code says why, when the time is up.
+   */
+  async #confirmed(): Promise<Json> {
+    const until = this.clock.now() + PAIRING_TIME;
+    let blocked: number | null = null;
+    while (this.clock.now() < until) {
+      await this.clock.wait(1000);
+      try {
+        const result = await this.request("GET", "/v1/user/auth-status", {
+          timeout: PAIRING_TIME,
+        });
+        if (result.authState !== "WAITING_BUTTON_CONFIRM") {
+          return result;
+        }
+      } catch (error) {
+        const code = (error as LaserError).code;
+        if (code === 410 || (error as LaserError).problem === "timeout") {
+          throw new LaserError(
+            "pairing-timeout",
+            "Nobody pressed the button of the laser in time.",
+          );
+        }
+        if (code === 409 || code === 503) {
+          blocked = code;
+          const again = await this.#parity("").catch(() => null);
+          if (again && again.authState !== "WAITING_BUTTON_CONFIRM") {
+            return again;
+          }
+          continue;
+        }
+        if (code === null) {
+          throw error;
+        }
+      }
+    }
+    throw blocked === null
+      ? new LaserError(
+          "pairing-timeout",
+          "Nobody pressed the button of the laser in time.",
+        )
+      : new LaserError(
+          "pairing-blocked",
+          `The laser pairs no client now (${blocked}).`,
+          blocked,
+        );
+  }
+
+  /** The message of a request, with its number and the session. */
+  #message(
+    method: string,
+    url: string,
+    id: number,
+    options: RequestOptions,
+  ): Uint8Array {
+    const message = {
+      type: "request",
+      method,
+      url,
+      params: options.params ?? {},
+      data: options.data ?? {},
+      timestamp: this.clock.now(),
+      transactionId: id,
+      ...(this.#session ? { sessionToken: this.#session } : {}),
+    };
+    return frameOf(encoder.encode(JSON.stringify(message)), PAYLOAD.json);
+  }
+
+  /** Sends a request and gives the data of its answer; a LaserError where the laser refuses. */
+  async request(
+    method: string,
+    url: string,
+    options: RequestOptions = {},
+  ): Promise<Json> {
+    const socket = this.#socket;
+    if (!socket) {
+      throw new LaserError("closed", "The link to the laser is closed.");
+    }
+    this.#counter = this.#counter >= WRAP ? 1 : this.#counter + 1;
+    const id = this.#counter;
+    const response = await new Promise<Json>((resolve, reject) => {
+      this.#pending.set(id, resolve);
+      this.#fail.set(id, reject);
+      void this.clock.wait(options.timeout ?? REQUEST_TIMEOUT).then(() => {
+        if (this.#pending.delete(id)) {
+          this.#fail.delete(id);
+          reject(
+            new LaserError(
+              "timeout",
+              `The laser didn't answer ${method} ${url}.`,
+            ),
+          );
+        }
+      });
+      socket.send(this.#message(method, url, id, options));
+    });
+    const code = Number(response.code ?? 0);
+    if (code !== 0) {
+      const said = String(response.msg ?? response.message ?? "");
+      const why = `The laser refused ${method} ${url}: ${code} ${said}`.trim();
+      throw new LaserError(
+        code === 401 ||
+          code === 403 ||
+          (code === -2 && /need user auth/i.test(said))
+          ? "pairing"
+          : "refused",
+        why,
+        code,
+      );
+    }
+    return isJson(response.data) ? response.data : {};
+  }
+
+  #receive(bytes: Uint8Array): void {
+    for (const frame of this.#reader.push(bytes)) {
+      if (frame.type !== PAYLOAD.json) {
+        continue;
+      }
+      let event: unknown;
+      try {
+        event = JSON.parse(decoder.decode(frame.payload));
+      } catch {
+        continue;
+      }
+      if (!isJson(event) || event.type !== "response") {
+        continue;
+      }
+      const id = Number(
+        event.transactionId ??
+          (isJson(event.data) ? event.data.transactionId : undefined),
+      );
+      if (id === PING_ID) {
+        this.#pong = this.clock.now();
+        continue;
+      }
+      const resolve = this.#pending.get(id);
+      if (resolve) {
+        this.#pending.delete(id);
+        this.#fail.delete(id);
+        resolve(event);
+      }
+    }
+  }
+
+  /** A ping, unless the laser hasn't answered for too long, which ends the link. */
+  #beat(): void {
+    if (this.clock.now() - this.#pong > HEARTBEAT_TIMEOUT) {
+      this.close("The laser stopped answering.");
+      return;
+    }
+    this.#socket?.send(this.#message("GET", "/v1/user/ping", PING_ID, {}));
+  }
+
+  #closed(why: string): void {
+    this.#stop?.();
+    this.#stop = null;
+    this.#socket = null;
+    this.#session = "";
+    for (const [id, reject] of this.#fail) {
+      this.#pending.delete(id);
+      reject(new LaserError("closed", why));
+    }
+    this.#fail.clear();
+  }
+
+  /** Closes the link, and says why to what still waits for an answer. */
+  close(why = "The link to the laser was closed."): void {
+    const socket = this.#socket;
+    this.#closed(why);
+    socket?.close();
+  }
+
+  /** A file of the laser, of a type, by its name, as its digest proves. */
+  async download(type: number, name: string): Promise<Uint8Array> {
+    this.#channel = (this.#channel % 255) + 1;
+    const channel = this.#channel;
+    const handshake = await this.request("PUT", "/v1/filetransfer/download", {
+      data: {
+        filetype: type,
+        filename: name,
+        digesttype: 1,
+        channel,
+        packetsize: PACKET,
+      },
+    });
+    const size = Number(handshake.filesize);
+    if (!(Number.isInteger(size) && size > 0 && size <= MAX_FILE)) {
+      throw new LaserError(
+        "transfer",
+        `The laser sends no file ${name} that Promptline reads.`,
+      );
+    }
+    const packets = Number(handshake.packetsize);
+    const window = Math.min(WINDOW, packets > 0 ? packets : WINDOW);
+    let stream: WebSocketLink;
+    try {
+      stream = await this.open("file_stream");
+    } catch (error) {
+      throw new LaserError("unreachable", (error as Error).message);
+    }
+    const bytes = new Uint8Array(size);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const reader = new FrameReader();
+        let received = 0;
+        let inWindow = 0;
+        let asked = 0;
+        const ask = () => {
+          asked = Math.min(window, size - received);
+          inWindow = 0;
+          const packet = new Uint8Array(10);
+          packet[0] = 1;
+          packet[1] = channel;
+          for (let byte = 0; byte < 5; byte += 1) {
+            packet[2 + byte] =
+              Math.floor(received / 2 ** (8 * (4 - byte))) & 0xff;
+          }
+          packet.set(
+            [(asked >>> 16) & 0xff, (asked >>> 8) & 0xff, asked & 0xff],
+            7,
+          );
+          stream.send(frameOf(packet, PAYLOAD.file, false));
+        };
+        void this.clock
+          .wait(DOWNLOAD_TIMEOUT)
+          .then(() =>
+            reject(
+              new LaserError(
+                "timeout",
+                `The laser didn't send ${name} in time.`,
+              ),
+            ),
+          );
+        stream.listen({
+          message: (chunk) => {
+            for (const { type: kind, payload } of reader.push(chunk)) {
+              const offset =
+                payload.length >= 7
+                  ? Number(
+                      payload
+                        .subarray(2, 7)
+                        .reduce((sum, byte) => sum * 256 + byte, 0),
+                    )
+                  : 0;
+              if (
+                kind !== PAYLOAD.file ||
+                payload.length < 7 ||
+                payload[0] !== 129 ||
+                payload[1] !== channel ||
+                offset >= size
+              ) {
+                continue;
+              }
+              const content = payload.subarray(7, 7 + size - offset);
+              bytes.set(content, offset);
+              received += content.length;
+              inWindow += content.length;
+            }
+            if (received >= size) {
+              resolve();
+            } else if (inWindow >= asked) {
+              ask();
+            }
+          },
+          close: (why) => reject(new LaserError("closed", why)),
+        });
+        ask();
+      });
+    } finally {
+      stream.close();
+    }
+    const digest =
+      typeof handshake.digestdata === "string"
+        ? handshake.digestdata.toLowerCase()
+        : "";
+    if (digest && createHash("md5").update(bytes).digest("hex") !== digest) {
+      throw new LaserError("transfer", `The file ${name} arrived damaged.`);
+    }
+    await this.request("PUT", "/v1/filetransfer/finish", {
+      data: { code: 0, message: "file transfer finish", channel },
+    }).catch(() => undefined);
+    return bytes;
+  }
+}
