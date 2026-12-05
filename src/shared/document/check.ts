@@ -6,6 +6,8 @@
  * process checks for the chat as the window does for the user.
  */
 
+import { inZone, type Point } from "./bed.ts";
+import { polylines } from "./dxf.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import { withoutHelpers } from "./model.ts";
 
@@ -13,6 +15,7 @@ export type Severity = "error" | "warning" | "info";
 
 export const FINDINGS = [
   "outside",
+  "off-material",
   "open-cut",
   "duplicate",
   "tiny",
@@ -33,6 +36,7 @@ export interface Finding {
 
 const SEVERITY: Record<FindingKind, Severity> = {
   outside: "error",
+  "off-material": "warning",
   "open-cut": "warning",
   duplicate: "warning",
   tiny: "warning",
@@ -198,6 +202,63 @@ export function boxOf(
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** How far apart the points are, in mm, at which a line is tested against the zone of the material. */
+const ZONE_STEP = 1;
+
+/**
+ * Whether an object reaches beyond the zone where material lies: a point of its outline,
+ * every mm along it, outside the zone; the corners of a picture.
+ */
+export function offZone(
+  object: DrawObject,
+  zone: readonly (readonly Point[])[],
+): boolean {
+  const [a, b, c, d, e, f] = object.transform;
+  const apply = ([x, y]: Point): Point => [
+    a * x + c * y + e,
+    b * x + d * y + f,
+  ];
+  const outlines =
+    object.kind === "image"
+      ? [
+          {
+            points: [
+              [0, 0],
+              [object.width, 0],
+              [object.width, object.height],
+              [0, object.height],
+            ] as Point[],
+            closed: true,
+          },
+        ]
+      : (polylines(object) ?? []);
+  return outlines.some(({ points: own, closed }) => {
+    const points = own.map(apply);
+    return points.some((from, at) => {
+      const to = points[(at + 1) % points.length] as Point;
+      const last = at === points.length - 1 && !closed;
+      const steps = last
+        ? 1
+        : Math.max(
+            1,
+            Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / ZONE_STEP),
+          );
+      for (let step = 0; step < steps; step += 1) {
+        const share = step / steps;
+        if (
+          !inZone(zone, [
+            from[0] + (to[0] - from[0]) * share,
+            from[1] + (to[1] - from[1]) * share,
+          ])
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+  });
+}
+
 /** What makes two objects the same shape in the same place, whatever their names. */
 function geometryKey(object: DrawObject): string {
   const {
@@ -227,6 +288,8 @@ export function checkDocument(drawn: Document): Finding[] {
   };
   const { width, height } = document.artboard;
   const outside: Id[] = [];
+  const offMaterial: Id[] = [];
+  const zone = document.bed?.zone;
   const open: Id[] = [];
   const tiny: Id[] = [];
   const texts: Id[] = [];
@@ -270,6 +333,9 @@ export function checkDocument(drawn: Document): Finding[] {
       ) {
         outside.push(object.id);
       }
+      if (zone && offZone(object, zone)) {
+        offMaterial.push(object.id);
+      }
       if (CUTTING.includes(process)) {
         // A living hinge is open lines by its nature.
         if (
@@ -296,6 +362,7 @@ export function checkDocument(drawn: Document): Finding[] {
     }
   }
   add("outside", outside);
+  add("off-material", offMaterial);
   add("open-cut", open);
   add("duplicate", [...duplicates]);
   add("tiny", tiny);

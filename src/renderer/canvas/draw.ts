@@ -4,6 +4,7 @@
  * its transform, filled and stroked as its style says.
  */
 
+import type { Bed } from "../../shared/document/bed.ts";
 import { polylines } from "../../shared/document/dxf.ts";
 import {
   type Gradient,
@@ -155,7 +156,7 @@ export const PICTURES = 16;
 function drawPicture(
   kit: Kit,
   canvas: Canvas,
-  picture: Picture,
+  picture: Pick<Picture, "src" | "width" | "height">,
   burnt = false,
 ): boolean {
   let image = pictures.get(picture.src);
@@ -195,6 +196,59 @@ function drawPicture(
   );
   smooth.delete();
   return true;
+}
+
+/** The colour of the outline of the zone where objects belong on the material. */
+export const ZONE_COLOR = "#34c759";
+
+/** The path data of the outlines of a zone, each closed. */
+export function zonePath(
+  zone: readonly (readonly (readonly [number, number])[])[],
+): string {
+  return zone
+    .map((loop) => `M${loop.map(([x, y]) => `${x} ${y}`).join(" L")} Z`)
+    .join(" ");
+}
+
+/** How much the veil hides of the bed beyond the artboard, the laser's reach. */
+export const BED_VEIL = 0.35;
+
+/**
+ * The bed under the drawing: the photo of the X1's camera in its place, all of it as
+ * xTool Studio shows it, beyond the artboard under a veil of the canvas's colour; over
+ * it the outline of the zone where objects belong.
+ */
+function drawBed(
+  kit: Kit,
+  canvas: Canvas,
+  bed: Bed,
+  board: ReturnType<Kit["XYWHRect"]>,
+  scale: number,
+  veil: string,
+): void {
+  const { photo } = bed;
+  if (photo) {
+    canvas.save();
+    canvas.concat(rows([1, 0, 0, 1, photo.x, photo.y]));
+    drawPicture(kit, canvas, photo);
+    canvas.restore();
+    canvas.save();
+    canvas.clipRect(board, kit.ClipOp.Difference, true);
+    const fade = paint(kit, veil, "fill");
+    fade.setAlphaf(BED_VEIL);
+    canvas.drawRect(
+      kit.XYWHRect(photo.x, photo.y, photo.width, photo.height),
+      fade,
+    );
+    fade.delete();
+    canvas.restore();
+  }
+  const outline = bed.zone ? keptPath(kit, zonePath(bed.zone)) : null;
+  if (outline) {
+    const line = paint(kit, ZONE_COLOR, "stroke", 1.5 / scale);
+    canvas.drawPath(outline, line);
+    line.delete();
+  }
 }
 
 /** A paint of a colour as red, green, blue and alpha, for the lines of the grid. */
@@ -327,6 +381,7 @@ export function drawDocument(
   grid: Grid | null = null,
   outline = false,
   look: Look | null = null,
+  bed = false,
 ): Drawn {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
@@ -353,6 +408,11 @@ export function drawDocument(
     lines.setAlphaf(0.55);
     canvas.drawPath(grain, lines);
     lines.delete();
+  }
+  // The window shows the bed of the laser under the drawing, as the user chose; the
+  // pictures of the artboard and its look as made of its material never.
+  if (bed && !look && document.bed?.shown) {
+    drawBed(kit, canvas, document.bed, board, view.scale, colors.background);
   }
   canvas.restore();
   if (grid) {

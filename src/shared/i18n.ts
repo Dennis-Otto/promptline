@@ -147,6 +147,12 @@ const EN = {
   "chat.tool.add_contour": "Add a contour",
   "chat.tool.trace_picture": "Trace a picture",
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
+  "chat.tool.capture_bed": "Photograph the bed of the X1",
+  "chat.tool.read_bed": "Read the bed",
+  "chat.tool.set_material_zone": "Set where the material lies",
+  "chat.tool.set_bed_photo": "Show, keep or remove the bed photo",
+  "chat.tool.add_test_cross": "Add the test cross",
+  "chat.tool.align_camera": "Align the camera with the laser",
   "chat.tool.crop_picture": "Crop a picture",
   "chat.tool.sticker_from_picture": "Make a sticker of a picture",
   "chat.tool.engrave_picture": "Prepare a picture for engraving",
@@ -298,6 +304,8 @@ const EN = {
   "check.title": "Check for the machine",
   "check.ok": "Ready for xTool Studio: nothing to fix.",
   "check.outside": "{count} object(s) reach beyond the artboard.",
+  "check.off-material":
+    "{count} object(s) reach beyond the material on the bed.",
   "check.open-cut":
     "{count} open path(s) to cut: the laser can't cut them out.",
   "check.duplicate":
@@ -793,6 +801,54 @@ const EN = {
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
+  "laser.open": "X1 camera",
+  "laser.title": "xTool X1",
+  "laser.unpaired":
+    "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
+  "laser.search": "Search",
+  "laser.searching": "Searching the network …",
+  "laser.address": "IP address",
+  "laser.addressHint":
+    "Where the search finds nothing, the address that the X1 shows in its settings",
+  "laser.noneFound":
+    "No X1 found. Is it on, in the same network? Or enter its IP address.",
+  "laser.pair": "Pair",
+  "laser.pairAddress": "Pair by IP",
+  "laser.pressButton": "Press the button on the X1 now to allow Promptline.",
+  "laser.paired": "Paired with {name} at {ip}.",
+  "laser.forget": "Forget",
+  "laser.camera": "Camera",
+  "laser.cameraFar": "Overview (lid)",
+  "laser.cameraNear": "Close-up (head)",
+  "laser.material": "Material",
+  "laser.materialOther": "Other",
+  "laser.thickness": "Thickness (mm)",
+  "laser.capture": "Take photo",
+  "laser.capturing": "Taking the photo …",
+  "laser.shot":
+    "Found {count} piece(s) of material: {area} cm² to place parts on.",
+  "laser.shotNone":
+    "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies.",
+  "laser.showPhoto": "Show the photo",
+  "laser.keepPhoto": "Save the photo with the project",
+  "laser.align": "Align the camera",
+  "laser.alignHint":
+    "Add the test cross, score it in xTool Studio on card under all five crosses without moving it, then align.",
+  "laser.addCross": "Add test cross",
+  "laser.aligning": "Looking for the crosses …",
+  "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
+  "laser.alignedNone":
+    "No cross found. Is the scored card under the camera, the lid closed?",
+  "laser.refusedThickness": "The thickness is a number from 0 to 60 mm.",
+  "laser.problemUnreachable":
+    "The X1 doesn't answer. Is it on and in the same network?",
+  "laser.problemPairing": "The X1 wants to be paired again.",
+  "laser.problemPairingTimeout": "Nobody pressed the button on the X1 in time.",
+  "laser.problemPairingBlocked": "The X1 refused the pairing.",
+  "laser.problemTimeout": "The X1 took too long to answer.",
+  "laser.problemClosed": "The connection to the X1 closed.",
+  "laser.problemRefused": "The X1 refused: {message}",
+  "laser.problemTransfer": "The photo didn't arrive whole. Try again.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
   "xtool.leftWhy":
@@ -1162,6 +1218,12 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.add_contour": "Kontur hinzufügen",
   "chat.tool.trace_picture": "Bild nachzeichnen",
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
+  "chat.tool.capture_bed": "Bett des X1 fotografieren",
+  "chat.tool.read_bed": "Bett lesen",
+  "chat.tool.set_material_zone": "Materialbereich setzen",
+  "chat.tool.set_bed_photo": "Bettfoto zeigen, behalten oder entfernen",
+  "chat.tool.add_test_cross": "Testkreuz hinzufügen",
+  "chat.tool.align_camera": "Kamera am Laser ausrichten",
   "chat.tool.crop_picture": "Bild zuschneiden",
   "chat.tool.sticker_from_picture": "Sticker aus Bild erstellen",
   "chat.tool.engrave_picture": "Bild für Gravur vorbereiten",
@@ -1311,6 +1373,8 @@ const DE: Record<MessageKey, string> = {
   "check.title": "Für die Maschine prüfen",
   "check.ok": "Bereit für xTool Studio: nichts zu beheben.",
   "check.outside": "{count} Objekt(e) ragen über die Arbeitsfläche hinaus.",
+  "check.off-material":
+    "{count} Objekt(e) ragen über das Material im Laser hinaus.",
   "check.open-cut":
     "{count} offene(r) Pfad(e) zum Schneiden: Der Laser schneidet sie nicht aus.",
   "check.duplicate":
@@ -1816,6 +1880,57 @@ const DE: Record<MessageKey, string> = {
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
+  "laser.open": "X1-Kamera",
+  "laser.title": "xTool X1",
+  "laser.unpaired":
+    "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
+  "laser.search": "Suchen",
+  "laser.searching": "Durchsuche das Netzwerk …",
+  "laser.address": "IP-Adresse",
+  "laser.addressHint":
+    "Wo die Suche nichts findet: die Adresse, die der X1 in seinen Einstellungen zeigt",
+  "laser.noneFound":
+    "Kein X1 gefunden. Ist er an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
+  "laser.pair": "Koppeln",
+  "laser.pairAddress": "Per IP koppeln",
+  "laser.pressButton":
+    "Drücke jetzt die Taste am X1, um Promptline zu erlauben.",
+  "laser.paired": "Gekoppelt mit {name} unter {ip}.",
+  "laser.forget": "Vergessen",
+  "laser.camera": "Kamera",
+  "laser.cameraFar": "Übersicht (Deckel)",
+  "laser.cameraNear": "Nah (Laserkopf)",
+  "laser.material": "Material",
+  "laser.materialOther": "Anderes",
+  "laser.thickness": "Dicke (mm)",
+  "laser.capture": "Foto aufnehmen",
+  "laser.capturing": "Nehme das Foto auf …",
+  "laser.shot": "{count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
+  "laser.shotNone":
+    "Kein Material gefunden. Klares Acryl zeigt die Wabe: Sag dem Chat, wo es liegt.",
+  "laser.showPhoto": "Foto anzeigen",
+  "laser.keepPhoto": "Foto im Projekt speichern",
+  "laser.align": "Kamera ausrichten",
+  "laser.alignHint":
+    "Füge das Testkreuz hinzu, ritze es in xTool Studio auf Karton unter allen fünf Kreuzen, ohne es zu verschieben, dann richte aus.",
+  "laser.addCross": "Testkreuz hinzufügen",
+  "laser.aligning": "Suche die Kreuze …",
+  "laser.aligned":
+    "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
+  "laser.alignedNone":
+    "Kein Kreuz gefunden. Liegt der geritzte Karton unter der Kamera, ist der Deckel zu?",
+  "laser.refusedThickness": "Die Dicke ist eine Zahl von 0 bis 60 mm.",
+  "laser.problemUnreachable":
+    "Der X1 antwortet nicht. Ist er an und im selben Netzwerk?",
+  "laser.problemPairing": "Der X1 möchte neu gekoppelt werden.",
+  "laser.problemPairingTimeout":
+    "Niemand hat rechtzeitig die Taste am X1 gedrückt.",
+  "laser.problemPairingBlocked": "Der X1 hat die Kopplung abgelehnt.",
+  "laser.problemTimeout": "Der X1 hat zu lange nicht geantwortet.",
+  "laser.problemClosed": "Die Verbindung zum X1 wurde getrennt.",
+  "laser.problemRefused": "Der X1 hat abgelehnt: {message}",
+  "laser.problemTransfer":
+    "Das Foto kam nicht vollständig an. Versuch es noch einmal.",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.left": "xTool Studio hat alles bis auf {count} Objekt(e) bekommen.",

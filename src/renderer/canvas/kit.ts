@@ -100,12 +100,15 @@ export interface Canvas {
   drawOval(oval: Value, paint: Paint): void;
   drawPath(path: Path, paint: Paint): void;
   drawLine(x0: number, y0: number, x1: number, y1: number, paint: Paint): void;
+  /** Draws only inside a rectangle until the next restore. */
+  clipRect(rect: Value, op: Value, antialias: boolean): void;
 }
 
 export interface Kit {
   Paint: new () => Paint;
   PaintStyle: { Fill: Value; Stroke: Value };
   BlendMode: { Multiply: Value };
+  ClipOp: { Intersect: Value; Difference: Value };
   FilterMode?: { Linear: Value };
   MipmapMode?: { Linear: Value };
   parseColorString(color: string): Value;

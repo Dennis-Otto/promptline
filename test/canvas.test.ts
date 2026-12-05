@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import fc from "fast-check";
 import {
   ANCHOR,
+  BED_VEIL,
   DARK,
   drawDocument,
   drawGuides,
@@ -19,6 +20,8 @@ import {
   PICTURES,
   pathBounds,
   ROTATE_GAP,
+  ZONE_COLOR,
+  zonePath,
 } from "../src/renderer/canvas/draw.ts";
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
@@ -169,6 +172,7 @@ function fakeKit(pathParses = true) {
     Paint,
     PaintStyle: { Fill: "fill", Stroke: "stroke" },
     BlendMode: { Multiply: "multiply" },
+    ClipOp: { Intersect: "intersect", Difference: "difference" },
     parseColorString: (color: string) => color,
     Color4f: (r: number, g: number, b: number, a: number) =>
       `rgba(${[r, g, b].map((part) => Math.round(part * 255)).join(",")},${Math.round(a * 1000) / 1000})`,
@@ -237,6 +241,7 @@ function fakeKit(pathParses = true) {
     drawOval: record("oval"),
     drawPath: record("path"),
     drawLine: record("line"),
+    clipRect: record("clip"),
     drawImageRect: (_image: unknown, from: number[], to: number[]) =>
       calls.push(`image ${JSON.stringify(from)} ${JSON.stringify(to)}`),
   } as unknown as Canvas;
@@ -394,6 +399,126 @@ describe("the tool Measure", () => {
 
 describe("drawDocument", () => {
   const view = { scale: 2, offsetX: 10, offsetY: 5 };
+
+  it("shows the bed of the laser under the drawing, in the window alone", () => {
+    const zone = [
+      [
+        [10, 0],
+        [20, 0],
+        [20, 10],
+      ],
+    ] as const;
+    const bed = {
+      shown: true,
+      kept: false,
+      photo: {
+        src: "data:image/jpeg;base64,AAAAAA==",
+        x: -5,
+        y: 2,
+        width: 615,
+        height: 320,
+        taken: "2026-12-05T10:00:00.000Z",
+        camera: "far" as const,
+        thickness: 3,
+      },
+      zone,
+    };
+    const document = { ...createDocument({ width: 20, height: 10 }), bed };
+    assert.equal(zonePath(zone), "M10 0 L20 0 L20 10 Z");
+    const window = fakeKit();
+    drawDocument(
+      window.kit,
+      window.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+    );
+    // All of the photo, as xTool Studio shows it; beyond the artboard under a veil.
+    const image = window.calls.indexOf("image [0,0,2,1] [0,0,615,320]");
+    assert.ok(image > 0);
+    assert.equal(window.calls[image - 1], "concat [1,0,-5,0,1,2,0,0,1]");
+    const clip = window.calls.indexOf('clip [0,0,20,10] "difference" true');
+    assert.ok(clip > image);
+    assert.equal(
+      window.calls[clip + 1],
+      `rect [-5,2,615,320] fill:${LIGHT.background}@${BED_VEIL}:0`,
+    );
+    assert.ok(!window.calls.some((call) => call.includes('"intersect"')));
+    assert.ok(
+      window.calls.some(
+        (call) =>
+          call.startsWith('path {"d":"M10 0 L20 0 L20 10 Z"') &&
+          call.endsWith(`stroke:${ZONE_COLOR}:0.75`),
+      ),
+    );
+    // Not in a picture of the artboard, nor in the look of the material, nor hidden;
+    // a zone without a photo, and one that CanvasKit can't read, as they are.
+    for (const [shown, look, flag] of [
+      [true, null, false],
+      [true, Object.values(LOOKS)[0], true],
+      [false, null, true],
+    ] as const) {
+      const other = fakeKit();
+      drawDocument(
+        other.kit,
+        other.canvas,
+        { ...document, bed: { ...bed, shown } },
+        view,
+        LIGHT,
+        null,
+        false,
+        look ?? null,
+        flag,
+      );
+      assert.ok(!other.calls.some((call) => call.startsWith("clip")));
+    }
+    const bare = fakeKit();
+    drawDocument(
+      bare.kit,
+      bare.canvas,
+      { ...document, bed: { shown: true, kept: false, zone } },
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+    );
+    assert.ok(!bare.calls.some((call) => call.startsWith("image")));
+    assert.ok(bare.calls.some((call) => call.includes(ZONE_COLOR)));
+    const unread = fakeKit(false);
+    drawDocument(
+      unread.kit,
+      unread.canvas,
+      { ...document, bed: { shown: true, kept: false, zone } },
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+    );
+    assert.ok(!unread.calls.some((call) => call.includes(ZONE_COLOR)));
+    const { zone: _zone, ...photoOnly } = bed;
+    const plain = fakeKit();
+    drawDocument(
+      plain.kit,
+      plain.canvas,
+      { ...document, bed: photoOnly },
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+    );
+    assert.ok(plain.calls.some((call) => call.startsWith("image")));
+    assert.ok(!plain.calls.some((call) => call.includes(ZONE_COLOR)));
+  });
 
   it("outlines the object that a click would take, a picture by its frame", () => {
     const fake = fakeKit();
@@ -1069,6 +1194,39 @@ describe("mount", () => {
     answerGeometry: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    laser: {
+      status: async () => ({
+        paired: false,
+        ip: null,
+        name: null,
+        serial: null,
+        busy: false,
+      }),
+      discover: async () => ({ ok: true as const, value: [] }),
+      pair: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      forget: async () => ({
+        paired: false,
+        ip: null,
+        name: null,
+        serial: null,
+        busy: false,
+      }),
+      capture: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      align: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+    },
+    onLaserButton: () => {},
     readClipboard: async () => ({ svg: null, picture: null }),
     writeClipboard: async () => true,
     fonts: async () => [],

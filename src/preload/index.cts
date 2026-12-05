@@ -141,4 +141,20 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerPicture: (id: number, answer: unknown): void =>
         ipcRenderer.send("picture-answer", id, answer),
+    // The user's X1: found, paired by its button, and its photos of the bed.
+    laser: {
+        status: (): Promise<unknown> => ipcRenderer.invoke("laser-status"),
+        discover: (addresses: readonly string[]): Promise<unknown> =>
+            ipcRenderer.invoke("laser-discover", addresses),
+        pair: (laser: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("laser-pair", laser),
+        forget: (): Promise<unknown> => ipcRenderer.invoke("laser-forget"),
+        capture: (camera: string, thickness: number): Promise<unknown> =>
+            ipcRenderer.invoke("laser-capture", camera, thickness),
+        align: (thickness: number): Promise<unknown> =>
+            ipcRenderer.invoke("laser-align", thickness),
+    },
+    onLaserButton: (listener: () => void): void => {
+        ipcRenderer.on("laser-button", () => listener());
+    },
 });

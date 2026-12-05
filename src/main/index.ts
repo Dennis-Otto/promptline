@@ -25,6 +25,7 @@ import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { startApp } from "./app.ts";
 import type { Updater } from "./updates.ts";
+import { x1Laser } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -149,4 +150,6 @@ startApp(
   undefined,
   undefined,
   { spawn: spawnClaude, configFile, attachments },
+  undefined,
+  x1Laser(app.getPath("userData")),
 );

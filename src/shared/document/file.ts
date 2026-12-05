@@ -7,6 +7,7 @@
 
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
+import type { Bed } from "./bed.ts";
 import { namesOf } from "./formula.ts";
 import {
   checkArtboard,
@@ -78,6 +79,10 @@ export function documentFrom(data: unknown): Document {
       type: "set-guides",
       guides: raw.guides as RulerGuide[],
     });
+  }
+  // The bed as the camera of the laser saw it.
+  if (raw.bed !== undefined) {
+    operations.push({ type: "set-bed", bed: raw.bed as Bed });
   }
   // The groups first, which the objects name.
   const groups = (raw.groups ?? {}) as Record<string, Group>;
@@ -177,9 +182,15 @@ export function packProject(
     version: FORMAT_VERSION,
     app,
   };
+  // The photo of the bed only where the user keeps it with the project.
+  const { bed } = document;
+  const saved =
+    bed?.photo && !bed.kept
+      ? { ...document, bed: { ...bed, photo: undefined } }
+      : document;
   return zipSync({
     "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
-    "document.json": strToU8(`${JSON.stringify(document, null, 2)}\n`),
+    "document.json": strToU8(`${JSON.stringify(saved, null, 2)}\n`),
     ...(chat.entries.length > 0 || chat.session
       ? { "chat.json": strToU8(`${JSON.stringify(chat)}\n`) }
       : {}),

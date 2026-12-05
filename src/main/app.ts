@@ -74,7 +74,7 @@ import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import { TOOLS } from "./mcp/tools.ts";
+import { type BedLaser, TOOLS } from "./mcp/tools.ts";
 import {
   chatPictures,
   type PictureHost,
@@ -112,6 +112,8 @@ import {
   readPlacement,
   writePlacement,
 } from "./window-state.ts";
+import { laserHandlers } from "./x1/ipc.ts";
+import type { Laser } from "./x1/laser.ts";
 import { launchDetached, openInXtool } from "./xtool.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
@@ -476,6 +478,11 @@ export function startApp(
   every: (run: () => void, ms: number) => void = (run, ms) => {
     setInterval(run, ms).unref();
   },
+  laser?: BedLaser &
+    Pick<
+      Laser,
+      "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
+    >,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -740,6 +747,7 @@ export function startApp(
       rates: () => settings,
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
+      laser,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
@@ -978,6 +986,10 @@ export function startApp(
         }
       },
     );
+    // The user's X1: found, paired by its button, and its photos of the bed.
+    if (laser) {
+      laserHandlers(ipcMain, laser, history, changed);
+    }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
       const { label, operations } = (request ?? {}) as Record<string, unknown>;
