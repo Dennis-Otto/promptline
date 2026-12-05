@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.4.0](https://github.com/Dennis-Otto/promptline/compare/v0.3.1...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* vectorize pictures for the laser: smooth curves, middle lines, prepared by the AI, saved as SVG ([#211](https://github.com/Dennis-Otto/promptline/issues/211)) ([47c5a53](https://github.com/Dennis-Otto/promptline/commit/47c5a53cb9ca8269e9c6dea789d14e7d563fd463))
+
 ## [0.3.1](https://github.com/Dennis-Otto/promptline/compare/v0.3.0...v0.3.1) (2026-12-02)
 
 ### Bug fixes
