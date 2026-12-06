@@ -12,6 +12,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { nestEdit } from "../src/shared/document/nest.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import type { NestLook } from "../src/shared/nest-look.ts";
 
 /** Rectangles of the sizes, far off the artboard, on an artboard of 100 × 60. */
 function parts(sizes: readonly [number, number][]): Document {
@@ -215,6 +216,24 @@ describe("nesting", () => {
       left: number;
     };
     assert.deepEqual(result, { moved: ["p2"], left: 0, turned: 0 });
+    // The window sees each way that it tries, counted, and that it ended.
+    const looks: (NestLook | null)[] = [];
+    const watched: Workspace = {
+      history: new History(grouped),
+      client: "Test agent",
+      changed: () => {},
+      progress: (look) => looks.push(look),
+    };
+    tool.run(watched, { ids: ["p0", "p1", "p2"] } as never);
+    assert.equal(looks.at(-1), null);
+    const tries = looks.flatMap((look) =>
+      look?.kind === "nesting" ? [look.tries] : [],
+    );
+    assert.deepEqual(
+      tries,
+      tries.map((_, at) => at + 1),
+    );
+    assert.ok(tries.length > 1);
     assert.deepEqual(
       (space.history.document.objects.p2 as DrawObject).transform.slice(4),
       [0, 0],
@@ -246,5 +265,15 @@ describe("nesting", () => {
       () => tool.run(space, { ids: ["t"] } as never),
       /size to nest/,
     );
+    // Also where it fails, the window learns that the nesting ended.
+    looks.length = 0;
+    assert.throws(
+      () =>
+        tool.run({ ...watched, history: space.history }, {
+          ids: ["t"],
+        } as never),
+      /size to nest/,
+    );
+    assert.deepEqual(looks, [null]);
   });
 });

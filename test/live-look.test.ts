@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  chatEventHtml,
+  nestLookText,
+  thoughtHtml,
+  writingHtml,
+} from "../src/renderer/page.ts";
+import { createDocument } from "../src/shared/document/model.ts";
+import { textOf } from "../src/shared/i18n.ts";
+
+const board = createDocument({ width: 100, height: 100 });
+
+describe("what a nesting tries, in words", () => {
+  it("says the size that it tries and whether it fits, in the language of the user", () => {
+    assert.deepEqual(
+      nestLookText(
+        { kind: "size", document: board, size: 126.5, fits: true },
+        "de",
+      ),
+      { title: "Sucht die größte Größe", detail: "126,5 mm passt" },
+    );
+    assert.deepEqual(
+      nestLookText(
+        { kind: "size", document: board, size: 130, fits: false },
+        "en",
+      ),
+      { title: "Finding the largest size", detail: "130 mm doesn't fit" },
+    );
+    assert.deepEqual(
+      nestLookText({ kind: "placing", document: board, size: 126.5 }, "en"),
+      { title: "Finding the largest size", detail: "Nesting at 126.5 mm" },
+    );
+  });
+
+  it("counts the ways that a nesting tried, none before the first", () => {
+    assert.deepEqual(
+      nestLookText({ kind: "nesting", document: board, tries: 3 }, "de"),
+      { title: "Verschachtelt", detail: "Versuch 3" },
+    );
+    assert.deepEqual(
+      nestLookText({ kind: "nesting", document: board, tries: 0 }, "en"),
+      { title: "Nesting", detail: "" },
+    );
+  });
+});
+
+describe("the thoughts and words of the agent as they come", () => {
+  const de = textOf("de");
+
+  it("shows a thought open while it grows, and closed under its heading once thought", () => {
+    const growing = thoughtHtml(
+      "**Checking the sizes**\n\nThe <bed> is",
+      true,
+      de,
+    );
+    assert.match(growing, /^<li class="thought" data-live="true"/);
+    assert.match(growing, /<details open><summary>Denkt nach<\/summary>/);
+    assert.match(growing, /<strong>Checking the sizes<\/strong>/);
+    assert.match(growing, /&lt;bed&gt;/);
+    const thought = thoughtHtml(
+      "**Checking the sizes**\n\nThe bed is free.",
+      false,
+      de,
+    );
+    assert.doesNotMatch(thought, /data-live/);
+    assert.match(thought, /<details><summary>Checking the sizes<\/summary>/);
+    // Without a heading, its first sentence, cut where it is long.
+    assert.match(
+      thoughtHtml("I'm sizing up the 92.7 mm star. Then the rest.", false),
+      /<summary>I&#39;m sizing up the 92\.7 mm star\.<\/summary>/,
+    );
+    assert.match(
+      thoughtHtml(`${"Long ".repeat(20)}words.\nMore.`, false),
+      /<summary>(Long ){11}Long…<\/summary>/,
+    );
+    // Without a word, a thought.
+    assert.match(thoughtHtml(" ", false), /<summary>Thought<\/summary>/);
+    assert.match(thoughtHtml("", false, de), /<summary>Gedanken<\/summary>/);
+  });
+
+  it("shows the words of the answer as they come, and a tool as its call starts", () => {
+    assert.equal(
+      writingHtml("No, 391 **is** <not>"),
+      '<li class="message agent" data-live="true" data-text="No, 391 **is** &lt;not&gt;"><p>No, 391 <strong>is</strong> &lt;not&gt;</p></li>',
+    );
+    const calling = chatEventHtml({
+      type: "calling",
+      id: "t-1",
+      name: "nest_objects",
+    });
+    assert.equal(
+      calling,
+      chatEventHtml({
+        type: "tool",
+        id: "t-1",
+        name: "nest_objects",
+        input: {},
+      }),
+    );
+    assert.match(calling ?? "", /data-call="t-1"/);
+    // Neither the words nor the thought have a row of their own here.
+    assert.equal(
+      chatEventHtml({ type: "delta", kind: "text", text: "No" }),
+      null,
+    );
+    assert.equal(chatEventHtml({ type: "thinking", text: "Hm." }), null);
+  });
+});

@@ -1,0 +1,4 @@
+### Features
+
+- **Watch the nesting live:** while the window or an agent nests parts, the canvas shows each way it tries, one after the other, and a capsule above the canvas says what it does, such as "Try 7". While `import_svg` looks for the largest size, the canvas shows every size it tries and whether it fits ("126.5 mm fits"), and the row of the tool in the chat says the same. Nesting in the window no longer freezes it while it searches.
+- **Watch the agent think:** the chat shows what Claude Code thinks as a summary that grows while it thinks and then folds away under its heading, and its answer appears word by word as it writes. The row of a tool shows as soon as the agent starts to call it. Codex shows its thoughts once it has thought them. A Claude Code that doesn't know the summaries goes on without them.

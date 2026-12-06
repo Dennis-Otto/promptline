@@ -14,7 +14,9 @@ import type { Point } from "../src/shared/document/path-data.ts";
 import {
   ALL_TURNS,
   KEPT_TURNS,
+  type NestEdit,
   shapeNestEdit,
+  shapeNestSteps,
 } from "../src/shared/document/shape-nest.ts";
 
 /** A five-pointed star of a size, its box from 0, 0. */
@@ -173,6 +175,43 @@ describe("nesting by shape", () => {
     const squares = sheet(100, 100, [{}, {}]);
     const kept = shapeNestEdit(squares, ["p0", "p1"], boxOf, 2, true);
     assert.equal(kept?.left, 0);
+  });
+
+  it("gives each way that it tries as it lays it, and the best last", () => {
+    const squares = sheet(100, 100, [{}, {}, {}]);
+    const ids = ["p0", "p1", "p2"];
+    const tried: NestEdit[] = [];
+    const made = shapeNestEdit(
+      squares,
+      ids,
+      boxOf,
+      2,
+      true,
+      undefined,
+      3,
+      false,
+      (edit) => tried.push(edit),
+    );
+    // Four orders by four widths at most, then the turns of 15° by two widths.
+    assert.ok(tried.length > 2 && tried.length <= 18, `${tried.length} ways`);
+    assert.ok(made && tried.includes(made));
+    // Step by step, the same ways and the same best.
+    const steps = shapeNestSteps(squares, ids, boxOf, 2, true, undefined, 3);
+    const each: NestEdit[] = [];
+    for (;;) {
+      const next = steps.next();
+      if (next.done) {
+        assert.deepEqual(next.value, made);
+        break;
+      }
+      each.push(next.value);
+    }
+    assert.deepEqual(each, tried);
+    // Without parts, none.
+    assert.deepEqual(shapeNestSteps(squares, ["gone"], boxOf).next(), {
+      done: true,
+      value: null,
+    });
   });
 
   it("moves a group as one, nests the parts of the only group, and leaves out what has no size", () => {

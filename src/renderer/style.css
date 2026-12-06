@@ -896,6 +896,82 @@ body.sidebar-hidden #sidebar {
   background: #ff3b30;
 }
 
+/* What a nesting that the tool runs tries now. */
+.tool .tool-detail {
+  font-variant-numeric: tabular-nums;
+}
+
+.tool .tool-detail::before {
+  content: "· ";
+}
+
+/* A thought of the agent: a summary that opens, in the grey of what is said aside. */
+.thought {
+  align-self: stretch;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.thought summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+  width: fit-content;
+}
+
+.thought summary::-webkit-details-marker {
+  display: none;
+}
+
+.thought summary::before {
+  content: "›";
+  display: inline-block;
+  width: 8px;
+  transition: transform 0.15s ease;
+}
+
+.thought details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.thought .thought-text {
+  margin: 4px 0 0 12px;
+  padding-left: 8px;
+  border-left: 2px solid var(--fill-hover);
+  white-space: normal;
+}
+
+.thought .thought-text :is(p, ul, ol) {
+  margin: 0 0 4px;
+}
+
+/* While the agent thinks, its label shimmers. */
+.thought[data-live] summary {
+  background:
+    linear-gradient(
+      90deg,
+      var(--text-secondary) 40%,
+      var(--text) 50%,
+      var(--text-secondary) 60%
+    )
+    0 0 / 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: shimmer 1.6s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 body.thinking .composer [type="submit"] {
   opacity: 0.5;
 }
@@ -981,7 +1057,9 @@ body.thinking .working {
 
 @media (prefers-reduced-motion: reduce) {
   .working .dot,
-  .tool:not([data-ok]) .state {
+  .tool:not([data-ok]) .state,
+  #nest-look .ring,
+  .thought[data-live] summary {
     animation: none;
   }
 
@@ -2576,7 +2654,13 @@ body.resizing-sidebar {
   opacity: 0;
 }
 
-.message.agent:hover .copy,
+/* On a message of the user, in the white of its words. */
+.message.user .copy {
+  background: rgb(255 255 255 / 25%);
+  color: white;
+}
+
+.message:hover .copy,
 .message .copy:focus-visible {
   opacity: 1;
 }
@@ -2937,6 +3021,46 @@ body.resizing-sidebar {
 
 #pick-hint[hidden] {
   display: none;
+}
+
+/* What a nesting of an agent tries now: a capsule above the canvas with a ring that
+   turns, as the canvas shows each try. */
+#nest-look {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#nest-look[hidden] {
+  display: none;
+}
+
+#nest-look .ring {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgb(255 255 255 / 0.35);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+#nest-look .try {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 #pick-hint .pick-cancel {

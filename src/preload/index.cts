@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld("app", {
             listener(document),
         );
     },
+    // What a nesting of an agent tries while it searches, then null, which the page shows.
+    onNestProgress: (listener: (look: unknown) => void): void => {
+        ipcRenderer.on("nest-progress", (_event, look) => listener(look));
+    },
     // A message to the agent of the chat, whose events come back one by one.
     chat: (
         prompt: string,

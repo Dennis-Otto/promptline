@@ -91,6 +91,7 @@ import {
 } from "../../shared/document/model.ts";
 import {
   apply,
+  applyAll,
   type ObjectPatch,
   type Operation,
 } from "../../shared/document/operations.ts";
@@ -163,6 +164,7 @@ import {
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 
 /** The layout of a text, which add_text and update_object take. */
@@ -263,6 +265,11 @@ export interface Workspace {
    * at once; without them, it waits for its pictures.
    */
   readonly pictureJobs?: PictureJobs | undefined;
+  /**
+   * Shows the window what a nesting tries while it searches, the drawing as each try
+   * lays it; null when it ends. Without it, the search shows nothing.
+   */
+  readonly progress?: ((look: NestLook | null) => void) | undefined;
 }
 
 /** The X1 of the workspace, paired; a DocumentError says what is missing. */
@@ -1819,19 +1826,36 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { ids, gap, margin, turn }) => {
       const document = workspace.history.document;
       const found = ids.map((ref) => objectId(document, ref));
-      const made = shapeNestEdit(
-        document,
-        found,
-        boxOf,
-        gap,
-        turn,
-        undefined,
-        margin,
-      );
-      if (!made) {
-        throw new DocumentError("None of the objects has a size to nest.");
+      const show = workspace.progress;
+      let tries = 0;
+      let made: ReturnType<typeof shapeNestEdit>;
+      try {
+        made = shapeNestEdit(
+          document,
+          found,
+          boxOf,
+          gap,
+          turn,
+          undefined,
+          margin,
+          false,
+          show &&
+            ((edit) => {
+              tries += 1;
+              show({
+                kind: "nesting",
+                document: applyAll(document, edit.operations).document,
+                tries,
+              });
+            }),
+        );
+        if (!made) {
+          throw new DocumentError("None of the objects has a size to nest.");
+        }
+        step(workspace, made.label, made.operations);
+      } finally {
+        show?.(null);
       }
-      step(workspace, made.label, made.operations);
       return {
         // Each of its operations moves one object.
         moved: made.operations.map(
@@ -3371,31 +3395,43 @@ export const TOOLS: readonly Tool[] = [
         margin: args.margin,
         turn: args.turn,
       };
+      if (!fill) {
+        const size = args.size as number;
+        const made = svgFilesEdit(workspace.history.document, files, size, {
+          layer: args.layer,
+          x: args.x,
+          y: args.y,
+          gap: args.gap,
+        });
+        step(workspace, made.label, [...made.operations]);
+        return { groups: made.groups, size, turned: 0, skipped: made.skipped };
+      }
+      const show = workspace.progress;
       let made: Filled;
-      if (fill) {
-        // The search pauses between its tries; the drawings go into the drawing as it
-        // is then, which the user may have changed meanwhile.
+      try {
+        // The search pauses after each try, which the window shows; the drawings go
+        // into the drawing as it is then, which the user may have changed meanwhile.
         const size = await largestSize(
           workspace.history.document,
           files,
           options,
-          breathe,
+          async (look) => {
+            show?.(look);
+            await breathe();
+          },
         );
-        made = fillEdit(workspace.history.document, files, size, options);
-      } else {
-        const size = args.size as number;
-        made = {
-          ...svgFilesEdit(workspace.history.document, files, size, {
-            layer: args.layer,
-            x: args.x,
-            y: args.y,
-            gap: args.gap,
-          }),
+        made = fillEdit(
+          workspace.history.document,
+          files,
           size,
-          turned: 0,
-        };
+          options,
+          show && ((document) => show({ kind: "placing", document, size })),
+        );
+        step(workspace, made.label, [...made.operations]);
+      } finally {
+        // After the step, so that the window goes from the last try to the drawing.
+        show?.(null);
       }
-      step(workspace, made.label, [...made.operations]);
       return {
         groups: made.groups,
         size: made.size,

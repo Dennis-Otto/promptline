@@ -33,12 +33,15 @@ import type {
   GeometryAnswer,
 } from "../shared/geometry-request.ts";
 import {
+  formatNumber,
+  type Locale,
   MESSAGES,
   type MessageKey,
   type Text,
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { NestLook } from "../shared/nest-look.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
@@ -61,6 +64,8 @@ export interface AppApi {
   appearance(): Promise<Appearance>;
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
+  /** Calls the listener with what a nesting of an agent tries, then with null. */
+  onNestProgress(listener: (look: NestLook | null) => void): void;
   /** Sends a message to the agent of the chat, with the files that go with it. */
   chat(
     prompt: string,
@@ -224,7 +229,16 @@ export type ChatEvent =
   | { readonly type: "changes"; readonly count: number }
   | { readonly type: "session"; readonly id: string }
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "thinking" }
+  /** A thought of the agent, as a summary; empty where the agent shows none. */
+  | { readonly type: "thinking"; readonly text?: string }
+  /** What the agent thinks or writes, a few words at a time; the whole follows. */
+  | {
+      readonly type: "delta";
+      readonly kind: "thinking" | "text";
+      readonly text: string;
+    }
+  /** A tool that the agent starts to call, whose row the whole call keeps. */
+  | { readonly type: "calling"; readonly id: string; readonly name: string }
   /** Promptline's check found new problems of the turn, which the agent now fixes. */
   | { readonly type: "review"; readonly count: number }
   | {
@@ -304,10 +318,11 @@ export function userMessageHtml(
   const list = chips.length
     ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
     : "";
-  // With the texts of the window, a message keeps itself as a recipe on a click.
+  // With the texts of the window, a message keeps itself as a recipe on a click, and
+  // copies itself, as a reply of the agent does.
   const keep =
     text && prompt.trim()
-      ? `<button type="button" class="save-recipe" title="${escapeHtml(text("recipe.save"))}" aria-label="${escapeHtml(text("recipe.save"))}">${iconSvg(Bookmark)}</button>`
+      ? `<button type="button" class="save-recipe" title="${escapeHtml(text("recipe.save"))}" aria-label="${escapeHtml(text("recipe.save"))}">${iconSvg(Bookmark)}</button><button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button>`
       : "";
   return text
     ? `<li class="message user" data-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}${list}${keep}</li>`
@@ -443,6 +458,7 @@ export function chatEventHtml(
       // With a button that copies what the agent wrote, as it wrote it.
       return `<li class="message agent" data-text="${escapeHtml(event.text)}">${markdownHtml(event.text)}<button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button></li>`;
     case "tool":
+    case "calling":
       return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
     case "error":
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
@@ -467,6 +483,38 @@ export function chatEventHtml(
 }
 
 /**
+ * What a thought is about, in a line: its heading, such as "Checking the sizes", or
+ * its first sentence, cut at 60 characters.
+ */
+function thoughtTitle(thought: string): string {
+  const heading = /^\s*\*\*([^*\n]+)\*\*/.exec(thought)?.[1]?.trim();
+  const first =
+    heading ?? (thought.trim().split(/(?<=[.!?])\s|\n/)[0] as string);
+  return first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first;
+}
+
+/**
+ * A thought of the agent in the chat, which opens: while it thinks, open, its words as
+ * they come under a label that shimmers; once thought, closed under what it is about,
+ * or under "Thought" where it says nothing.
+ */
+export function thoughtHtml(
+  thought: string,
+  live: boolean,
+  text: Text = ENGLISH,
+): string {
+  const label = live
+    ? text("chat.thinkingNow")
+    : thoughtTitle(thought) || text("chat.thought");
+  return `<li class="thought"${live ? ' data-live="true"' : ""} data-text="${escapeHtml(thought)}"><details${live ? " open" : ""}><summary>${escapeHtml(label)}</summary><div class="thought-text">${markdownHtml(thought)}</div></details></li>`;
+}
+
+/** What the agent writes, while it writes it, which its whole message then takes the place of. */
+export function writingHtml(written: string): string {
+  return `<li class="message agent" data-live="true" data-text="${escapeHtml(written)}">${markdownHtml(written)}</li>`;
+}
+
+/**
  * A job of pictures in the chat: a ring that turns with the time that it runs, while
  * the chat goes on; why it made none where it failed, and nothing once it is done, as
  * the slideshow of its pictures follows. Each event of a job takes the place of the
@@ -482,6 +530,32 @@ function pictureJobHtml(
   return job.state === "failed"
     ? `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why: job.why ?? "" }))}</li>`
     : null;
+}
+
+/**
+ * What a nesting of an agent tries now, in words: what it does, such as finding the
+ * largest size, and this try, such as 126,5 mm passt.
+ */
+export function nestLookText(
+  look: NestLook,
+  locale: Locale,
+  text: Text = textOf(locale),
+): { readonly title: string; readonly detail: string } {
+  if (look.kind === "nesting") {
+    return {
+      title: text("nest.look.nesting"),
+      detail:
+        look.tries > 0 ? text("nest.look.try", { tries: look.tries }) : "",
+    };
+  }
+  const size = formatNumber(locale, look.size);
+  return {
+    title: text("nest.look.searching"),
+    detail:
+      look.kind === "placing"
+        ? text("nest.look.placing", { size })
+        : text(look.fits ? "nest.look.fits" : "nest.look.misses", { size }),
+  };
 }
 
 /** The time that a job runs, as minutes and seconds, such as 1:05. */

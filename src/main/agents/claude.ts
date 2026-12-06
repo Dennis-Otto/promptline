@@ -13,7 +13,16 @@ import { type Text, textOf } from "../../shared/i18n.ts";
 export type ChatEvent =
   | { readonly type: "session"; readonly id: string }
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "thinking" }
+  /** A thought of the agent, as a summary; empty where the agent shows none. */
+  | { readonly type: "thinking"; readonly text: string }
+  /** What the agent thinks or writes, a few words at a time; the whole follows. */
+  | {
+      readonly type: "delta";
+      readonly kind: "thinking" | "text";
+      readonly text: string;
+    }
+  /** A tool of Promptline that the agent starts to call, before it wrote what for. */
+  | { readonly type: "calling"; readonly id: string; readonly name: string }
   | {
       readonly type: "tool";
       readonly id: string;
@@ -83,6 +92,9 @@ export function parseClaudeLine(line: string): ChatEvent[] {
       },
     ];
   }
+  if (event.type === "stream_event") {
+    return streamEvents(event.event as Record<string, unknown> | undefined);
+  }
   const message = event.message as { content?: unknown } | undefined;
   if (
     (event.type !== "assistant" && event.type !== "user") ||
@@ -95,7 +107,10 @@ export function parseClaudeLine(line: string): ChatEvent[] {
     if (block.type === "text" && typeof block.text === "string") {
       events.push({ type: "text", text: block.text });
     } else if (block.type === "thinking") {
-      events.push({ type: "thinking" });
+      events.push({
+        type: "thinking",
+        text: typeof block.thinking === "string" ? block.thinking : "",
+      });
     } else if (
       block.type === "tool_use" &&
       toolName(String(block.name)) !== String(block.name)
@@ -118,6 +133,42 @@ export function parseClaudeLine(line: string): ChatEvent[] {
   }
   return events;
 }
+
+/**
+ * The events of a part of a message as Claude Code streams it: the words of a thought
+ * or of the answer as they come, and a tool of Promptline as its call starts.
+ */
+function streamEvents(event: Record<string, unknown> | undefined): ChatEvent[] {
+  const delta = (event?.delta ?? {}) as Record<string, unknown>;
+  const block = (event?.content_block ?? {}) as Record<string, unknown>;
+  if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
+    return [{ type: "delta", kind: "thinking", text: delta.thinking }];
+  }
+  if (delta.type === "text_delta" && typeof delta.text === "string") {
+    return [{ type: "delta", kind: "text", text: delta.text }];
+  }
+  if (
+    event?.type === "content_block_start" &&
+    block.type === "tool_use" &&
+    toolName(String(block.name)) !== String(block.name)
+  ) {
+    return [
+      {
+        type: "calling",
+        id: String(block.id),
+        name: toolName(String(block.name)),
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * The option that shows the thoughts of Claude Code as summaries, which its help
+ * doesn't list: a Claude Code that doesn't know it says so and ends, and the chat
+ * goes on without it.
+ */
+export const THOUGHTS = "--thinking-display";
 
 /** The configuration of MCP that gives Claude Code the server of Promptline and nothing else. */
 export function mcpConfig(url: string, token: string): string {
@@ -147,7 +198,9 @@ export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
  * with, if any. Its own tools and skills stay out, as the chat has no use for them and
  * they would make every request ten times as long; the effort sets how long the model
  * thinks. The prompt is not among them; with `lasting`, the messages come as lines
- * of JSON on stdin, one after the other, to the same process.
+ * of JSON on stdin, one after the other, to the same process. Every message comes as
+ * it is written, and with `thoughts`, the thoughts as summaries, which the chat shows
+ * live.
  */
 export function claudeArgs(
   configFile: string,
@@ -156,6 +209,7 @@ export function claudeArgs(
   model = "",
   effort = "",
   lasting = false,
+  thoughts = true,
 ): string[] {
   return [
     "-p",
@@ -163,6 +217,8 @@ export function claudeArgs(
     "--output-format",
     "stream-json",
     "--verbose",
+    "--include-partial-messages",
+    ...(thoughts ? [THOUGHTS, "summarized"] : []),
     "--mcp-config",
     configFile,
     "--strict-mcp-config",
@@ -345,6 +401,8 @@ export class ClaudeChat {
   readonly #wait: number;
   #live: Live | null = null;
   #requests = 0;
+  /** Whether Claude Code doesn't know the option of the thoughts, as it said once. */
+  #plain = false;
   /** The turn before, which the next one waits for, so that only one process starts. */
   #queue: Promise<void> = Promise.resolve();
 
@@ -462,7 +520,16 @@ export class ClaudeChat {
         live = this.#start(turn, asked.key);
         continue;
       }
-      yield ended(await asked.exit, asked.errors, text, signal);
+      const code = await asked.exit;
+      if (
+        !(said || this.#plain) &&
+        asked.errors.some((error) => error.includes(THOUGHTS))
+      ) {
+        this.#plain = true;
+        live = this.#start(turn, asked.key);
+        continue;
+      }
+      yield ended(code, asked.errors, text, signal);
       return;
     }
   }
@@ -540,6 +607,7 @@ export class ClaudeChat {
         turn.model,
         turn.effort,
         true,
+        !this.#plain,
       ),
       turn.command,
     );

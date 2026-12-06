@@ -138,7 +138,12 @@ function itemEvents(
       : [];
   }
   if (item.type === "reasoning" && completed) {
-    return [{ type: "thinking" }];
+    return [
+      {
+        type: "thinking",
+        text: typeof item.text === "string" ? item.text : "",
+      },
+    ];
   }
   if (item.type !== "mcp_tool_call" || item.server !== SERVER) {
     return [];

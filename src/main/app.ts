@@ -483,6 +483,53 @@ export function nativeItems(
     });
 }
 
+/** What a right click on text of the window finds, as Electron's event context-menu gives it. */
+export interface TextClick {
+  readonly isEditable: boolean;
+  readonly selectionText: string;
+  readonly editFlags: {
+    readonly canCut: boolean;
+    readonly canCopy: boolean;
+    readonly canPaste: boolean;
+    readonly canSelectAll: boolean;
+  };
+}
+
+/**
+ * The context menu of text in the window, as the roles of the system do it: cut, copy,
+ * paste and select all in a field, copy where text is marked, such as a message of the
+ * chat; none elsewhere. The canvas, the layers and the tabs show their own menus.
+ */
+export function textMenu(
+  click: TextClick,
+  text: Text,
+): Electron.MenuItemConstructorOptions[] {
+  if (click.isEditable) {
+    return [
+      { role: "cut", label: text("menu.cut"), enabled: click.editFlags.canCut },
+      {
+        role: "copy",
+        label: text("menu.copy"),
+        enabled: click.editFlags.canCopy,
+      },
+      {
+        role: "paste",
+        label: text("menu.paste"),
+        enabled: click.editFlags.canPaste,
+      },
+      { type: "separator" },
+      {
+        role: "selectAll",
+        label: text("menu.selectAll"),
+        enabled: click.editFlags.canSelectAll,
+      },
+    ];
+  }
+  return click.selectionText.trim()
+    ? [{ role: "copy", label: text("menu.copy") }]
+    : [];
+}
+
 /** How the app starts an agent: its process, and the file of its configuration of MCP. */
 export interface AgentHost {
   /** Starts the agent by its command, as the settings name it, with the arguments, and more of the environment. */
@@ -564,6 +611,8 @@ export function startApp(
     },
   ]);
 
+  // The texts of the window in the language of the moment, once the settings are read.
+  let windowText: Text = textOf("en");
   const openWindow = (): void => {
     // Maximized the first time, and afterwards as the user left the window.
     const placed: Placement = paths.window
@@ -594,6 +643,13 @@ export function startApp(
         window.maximize();
       }
       window.show();
+    });
+    // A right click on text: copy, cut and paste, where the page shows no menu of its own.
+    window.webContents.on("context-menu", (_event, click) => {
+      const items = textMenu(click, windowText);
+      if (items.length > 0) {
+        Menu.buildFromTemplate(items).popup({ window });
+      }
     });
     // F11 switches full screen on and off, on Windows and Linux as on macOS its menu.
     window.webContents.on("before-input-event", (event, input) => {
@@ -673,6 +729,7 @@ export function startApp(
       history.reset(startDocument(locale));
     }
     const text: Text = (key, values) => textOf(locale)(key, values);
+    windowText = text;
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) => {
       const checked = checkSettings(settings, changes);
@@ -795,6 +852,12 @@ export function startApp(
       picture: askPicture,
       attachment: attached.read,
       origin: attached.origin,
+      // Each window shows what a nesting tries, until its step comes.
+      progress: (look) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("nest-progress", look);
+        }
+      },
       // No pictures where the chat says so.
       generate: async (prompt, count, from) =>
         settings.pictureModel === "off"

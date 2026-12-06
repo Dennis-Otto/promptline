@@ -342,7 +342,7 @@ describe("the recipes", () => {
     );
     assert.match(
       userMessageHtml("Box <b>", [], text),
-      /^<li class="message user" data-prompt="Box &lt;b&gt;">Box &lt;b&gt;<button type="button" class="save-recipe" title="Als Rezept speichern"/,
+      /^<li class="message user" data-prompt="Box &lt;b&gt;">Box &lt;b&gt;<button type="button" class="save-recipe" title="Als Rezept speichern".*<button type="button" class="copy" title="Kopieren"/,
     );
     assert.equal(
       userMessageHtml(" ", [], text),
