@@ -317,6 +317,7 @@ import {
   scannedText,
   sheetFields,
   shotText,
+  unpaired,
 } from "./laser-sheet.ts";
 import {
   addLayerEdit,
@@ -7637,16 +7638,28 @@ async function laserCall<T>(
 async function searchDevices() {
   const address = laserFields().address?.trim();
   const addresses = address ? [address] : [];
+  // The devices paired already don't show again among those to pair.
+  let pairedOnly = false;
   const found = await laserCall(
     "laser.searching",
-    async () =>
-      foundDevices(
+    async () => {
+      const answer = foundDevices(
         await Promise.all([
           window.app.laser.discover(addresses),
           window.app.cutter.discover(addresses),
         ]),
-      ),
-    (devices) => (devices.length === 0 ? text("laser.noneFoundAny") : ""),
+      );
+      if (!(answer.ok && laserState)) {
+        return answer;
+      }
+      const fresh = unpaired(answer.value, laserState.statuses);
+      pairedOnly = fresh.length === 0 && answer.value.length > 0;
+      return { ok: true as const, value: fresh };
+    },
+    (devices) =>
+      devices.length > 0
+        ? ""
+        : text(pairedOnly ? "laser.allPaired" : "laser.noneFoundAny"),
   );
   if (found) {
     showLaser({ found });
