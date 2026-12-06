@@ -19,8 +19,15 @@ const file = (name: string, size = 3) => ({
 });
 
 describe("files that go with a message of the chat", () => {
-  it("are pictures, PDFs and text, by their ending in any case", () => {
-    for (const name of ["a.PNG", "b.jpeg", "plan.pdf", "parts.csv", "x.dxf"]) {
+  it("are pictures, PDFs, text and projects of xTool Studio, by their ending in any case", () => {
+    for (const name of [
+      "a.PNG",
+      "b.jpeg",
+      "plan.pdf",
+      "parts.csv",
+      "x.dxf",
+      "Probe.xs",
+    ]) {
       assert.ok(attachable(name), name);
     }
     for (const name of ["setup.exe", "README", "photo.heic"]) {
@@ -101,6 +108,11 @@ describe("files that go with a message of the chat", () => {
     assert.equal(
       withAttachments("Place these", ["/a/Star.SVG", "/a/s.png"]),
       "Place these\n\nThe user attached these files for reference; read each with the Read tool:\n- /a/Star.SVG\n- /a/s.png\nPlace the SVG files with import_svg, which reads them; don't read them yourself.",
+    );
+    // A project of xTool Studio is a zip, which import_xs reads.
+    assert.match(
+      withAttachments("Open it", ["/a/Probe.xs"]),
+      /- \/a\/Probe\.xs\nImport the projects of xTool Studio \(\.xs\) with import_xs/,
     );
   });
 

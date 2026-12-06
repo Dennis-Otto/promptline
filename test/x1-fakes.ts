@@ -14,19 +14,26 @@ export type Json = Record<string, unknown>;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** A clock whose waits up to a second pass at once, and longer ones when the test fires them. */
+/**
+ * A clock whose waits up to a second pass at once, and longer ones when the test fires
+ * them, or at once too where the test says so. It keeps the length of every wait.
+ */
 export class FakeClock implements Clock {
   time = 1_000_000;
   long: { ms: number; resolve: () => void }[] = [];
   beats: (() => void)[] = [];
   stopped = 0;
+  /** The long waits that pass at once all the same. */
+  quick = new Set<number>();
+  waits: number[] = [];
 
   now(): number {
     return this.time;
   }
 
   wait(ms: number): Promise<void> {
-    if (ms <= 1000) {
+    this.waits.push(ms);
+    if (ms <= 1000 || this.quick.has(ms)) {
       this.time += ms;
       return Promise.resolve();
     }

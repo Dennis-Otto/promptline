@@ -420,11 +420,13 @@ export function checkDocument(
         offMaterial.push(object.id);
       }
       if (CUTTING.includes(process)) {
-        // A living hinge is open lines by its nature, as the lines that weed vinyl are,
-        // and a kiss cut, such as the line across the base of a peel tab.
+        // A living hinge and the lines inside a puzzle are open by their nature, as
+        // the lines that weed vinyl are, and a kiss cut, such as the line across the
+        // base of a peel tab.
         if (
           object.kind === "path" &&
           object.generator?.type !== "hinge" &&
+          object.generator?.type !== "puzzle" &&
           !(object.group && document.groups?.[object.group]?.weeding) &&
           layer.cutMode !== "kiss" &&
           outlineOf(object.d)?.closed === false

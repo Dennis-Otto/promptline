@@ -37,6 +37,7 @@ import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
+import { templateOf, templateView } from "../shared/document/templates.ts";
 import {
   type Locale,
   resolveLocale,
@@ -82,6 +83,7 @@ import {
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
+import { iconLibrary } from "./icons.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
@@ -114,6 +116,7 @@ import { readRecipes, writeRecipes } from "./recipe-file.ts";
 import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
 import { newProblems, reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
+import { TemplateLibrary } from "./templates.ts";
 import {
   appUpdates,
   RELEASES,
@@ -165,6 +168,8 @@ export interface AppPaths {
   recent?: string;
   /** The file of the recipes of the chat; without it, they stay in memory. */
   recipes?: string;
+  /** The folder of the user's templates; without it, they stay in memory. */
+  templates?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
   /** The file of the MCP clients that the user allows; without it, they stay in memory. */
@@ -564,6 +569,7 @@ export function startApp(
       | "pair"
       | "forget"
       | "capture"
+      | "cancelMosaic"
       | "alignCamera"
       | "measureThickness"
     >,
@@ -661,8 +667,10 @@ export function startApp(
         window.setFullScreen(!window.isFullScreen());
       }
     });
-    // A window with changes that aren't saved asks first, and closes once they are safe.
-    let leaving = false;
+    // A window with changes that aren't saved asks first, and closes once they are safe;
+    // a run by a test or a script that says PROMPTLINE_DISCARD_ON_CLOSE=1 closes at once,
+    // so that no question waits for an answer that never comes.
+    let leaving = environment.PROMPTLINE_DISCARD_ON_CLOSE === "1";
     window.on("close", (event) => {
       // Its place, for the next start: full screen counts as maximized.
       if (paths.window) {
@@ -845,6 +853,8 @@ export function startApp(
         window.webContents.send("chat-event", event);
       }
     });
+    // The user's templates, for the sheet of the library and the agents alike.
+    const templates = new TemplateLibrary(paths.templates ?? null);
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -855,6 +865,8 @@ export function startApp(
       picture: askPicture,
       attachment: attached.read,
       origin: attached.origin,
+      icons: iconLibrary(path.join(paths.renderer, "icons.json")),
+      templates,
       // Each window shows what a nesting tries, until its step comes.
       progress: (look) => {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -882,6 +894,8 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       laser,
+      // The agent's photo with its thickness asks the user as the window's does.
+      confirmMove: (move) => dialogs.measure(move),
       cutter,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -1196,7 +1210,9 @@ export function startApp(
     );
     // The user's X1: found, paired by its button, and its photos of the bed.
     if (laser) {
-      laserHandlers(ipcMain, laser, history, changed, () => dialogs.measure());
+      laserHandlers(ipcMain, laser, history, changed, (move) =>
+        dialogs.measure(move),
+      );
     }
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
@@ -1342,6 +1358,17 @@ export function startApp(
         recentMenu.open(file);
       }
     });
+    // A file dropped onto the window: a project opens in a tab, as Open does, and a
+    // drawing or a picture comes into the document, as Import does.
+    ipcMain.handle("drop-file", (_event, file: unknown) => {
+      if (typeof file !== "string" || !path.isAbsolute(file)) {
+        return false;
+      }
+      if (/\.(promptline|xs)$/i.test(file)) {
+        return tabbed.open(() => opened.open(file));
+      }
+      return /\.(svg|dxf|png|jpe?g)$/i.test(file) && opened.import(file);
+    });
     // The recipes of the chat, which hold for every project.
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
     const keepRecipes = (next: Recipe[]) => {
@@ -1361,6 +1388,40 @@ export function startApp(
     });
     ipcMain.handle("recipe-delete", (_event, id: unknown) =>
       keepRecipes(recipes.filter((recipe) => recipe.id !== id)),
+    );
+    // The user's templates, which hold for every project: listed with their fields and
+    // pictures, the selection or the drawing kept as one, renamed and deleted. A
+    // change answers with the templates after it, or why it didn't happen.
+    const listed = () => templates.list().map(templateView);
+    const changing = (change: () => void) => {
+      try {
+        change();
+        return listed();
+      } catch (error) {
+        return { refused: (error as Error).message };
+      }
+    };
+    ipcMain.handle("templates", listed);
+    ipcMain.handle("template-save", (_event, name: unknown, ids: unknown) =>
+      changing(() => {
+        templates.save(
+          String(name),
+          templateOf(
+            history.document,
+            Array.isArray(ids) ? ids.map(String) : [],
+          ),
+        );
+      }),
+    );
+    ipcMain.handle("template-rename", (_event, id: unknown, name: unknown) =>
+      changing(() => {
+        templates.rename(String(id), String(name));
+      }),
+    );
+    ipcMain.handle("template-delete", (_event, id: unknown) =>
+      changing(() => {
+        templates.remove(String(id));
+      }),
     );
     // The page asks for the title, runs a command of the menu File, or opens the menu
     // under its button.

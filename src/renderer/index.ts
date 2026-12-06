@@ -103,9 +103,22 @@ import { type FoldingKind, foldingEdit } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
+import {
+  type Icon,
+  type IconGeometry,
+  iconEdit,
+  iconsFrom,
+  searchIcons,
+} from "../shared/document/icons.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import {
+  LAYERED_DEFAULTS,
+  type LayeredOptions,
+  layeredEdit,
+  stackedPreviewSvg,
+} from "../shared/document/layered.ts";
 import { documentMaterial, lookOf } from "../shared/document/look.ts";
 import { type Machine, machineOf } from "../shared/document/machines.ts";
 import {
@@ -144,10 +157,12 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
+import { PUZZLE_DEFAULTS, puzzleEdit } from "../shared/document/puzzle.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import {
+  filled,
   placeholders,
   seriesEdit,
   seriesRows,
@@ -165,6 +180,10 @@ import {
   stickerSheetEdit,
 } from "../shared/document/sticker-sheet.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
+import {
+  insertTemplateEdit,
+  type TemplateView,
+} from "../shared/document/templates.ts";
 import { testGridEdit } from "../shared/document/test-grid.ts";
 import {
   capShare,
@@ -177,6 +196,12 @@ import {
   textWidth,
 } from "../shared/document/text.ts";
 import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
+import {
+  pickVariantEdit,
+  type VariantName,
+  variantShift,
+  variantsOf,
+} from "../shared/document/variants.ts";
 import {
   type Smoothness,
   type VectorizeMode,
@@ -228,6 +253,7 @@ import {
   engravePictureBy,
   pictureColors,
   pictureDrawing,
+  pictureLayers,
   pictureOutline,
   pictureVectorized,
   rasterEdit,
@@ -285,6 +311,7 @@ import {
 } from "./gradient-editor.ts";
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
+import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -328,6 +355,11 @@ import {
   laserSheetHtml,
   laserSheetState,
   measuredChanges,
+  measuredShotChanges,
+  measuredShotText,
+  mosaicChanges,
+  mosaicRequest,
+  mosaicText,
   openingDevice,
   presetThickness,
   readThickness,
@@ -335,7 +367,10 @@ import {
   scannedText,
   sheetFields,
   shotText,
+  takenSuggestion,
+  unpaired,
 } from "./laser-sheet.ts";
+import { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
@@ -407,6 +442,12 @@ import {
   stickerSheetHtml,
   stickerSheetShown,
 } from "./sticker-sheet.ts";
+import {
+  templateFieldsHtml,
+  templateGridHtml,
+  templateSheetHtml,
+  templateValues,
+} from "./template-sheet.ts";
 import {
   readTestGridSheet,
   testGridSheetHtml,
@@ -513,6 +554,7 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
   vectorizeAsk,
@@ -788,6 +830,66 @@ let guides: Guide[] = [];
 /** The distances of the selection being moved to its nearest neighbours, with their lengths. */
 let distances: Spacing[] = [];
 const distanceTags = document.querySelector("#distance-tags") as HTMLElement;
+// The variants of a design side by side: a button above the place of each keeps it,
+// its objects onto the artboard, and removes the others, in one step. When one more
+// comes, the view glides to show them all, and back to the artboard when none is left.
+const variantPicks = document.querySelector("#variant-picks") as HTMLElement;
+/** How many variants the drawing of the tab had; null for a tab chosen again, which keeps its view. */
+let variantsSeen: number | null = 0;
+function showVariantPicks(at: View, shown: Document) {
+  const names = variantsOf(shown).map((each) => each.name);
+  variantPicks.hidden = names.length === 0;
+  if (variantPicks.dataset.shown !== `${locale}:${names.join()}`) {
+    variantPicks.innerHTML = variantPicksHtml(names, locale);
+    variantPicks.dataset.shown = `${locale}:${names.join()}`;
+  }
+  const box = canvas.getBoundingClientRect();
+  const across = box.width / canvas.width;
+  const down = box.height / canvas.height;
+  for (const button of variantPicks.querySelectorAll<HTMLElement>(
+    "[data-variant]",
+  )) {
+    const [x, y] = variantPickAt(shown, button.dataset.variant as VariantName);
+    button.style.left = `${box.left + (x * at.scale + at.offsetX) * across}px`;
+    button.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
+  }
+}
+function seeVariants(shown: Document) {
+  const variants = variantsOf(shown);
+  const last = variants.at(-1);
+  const seen = variantsSeen ?? variants.length;
+  const [more, gone] = [
+    variants.length > seen,
+    variants.length === 0 && seen > 0,
+  ];
+  variantsSeen = variants.length;
+  if (gone) {
+    fitArtboard();
+  } else if (more && last && last.name !== "A") {
+    glide(
+      fitBox(
+        {
+          x: 0,
+          y: 0,
+          width: variantShift(shown, last.name) + shown.artboard.width,
+          height: shown.artboard.height,
+        },
+        canvas.width,
+        canvas.height,
+        insets(),
+      ),
+    );
+  }
+}
+variantPicks.addEventListener("click", (event) => {
+  const name = (event.target as Element).closest<HTMLElement>("[data-variant]")
+    ?.dataset.variant;
+  const made = current && name && pickVariantEdit(current, name as VariantName);
+  if (made && typeof made !== "string") {
+    selection = made.ids;
+    void commit(made);
+  }
+});
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
   shown: Document,
@@ -1030,6 +1132,7 @@ function draw(shown: Document) {
     );
   }
   showDistanceTags(view);
+  showVariantPicks(view, shown);
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
@@ -1091,6 +1194,7 @@ function draw(shown: Document) {
 
 function paint(shown: Document) {
   current = shown;
+  seeVariants(shown);
   showDeviceButton();
   if (pendingText && shown.objects[pendingText]) {
     selection = [pendingText];
@@ -1312,6 +1416,8 @@ function showTabs(list: TabList) {
   }
   const kept = tabViews.get(list.active);
   selection = kept?.selection ?? [];
+  // A tab with a view of its own keeps it; a new one shows all its variants.
+  variantsSeen = kept?.view ? null : 0;
   if (kept?.view) {
     glide(kept.view);
   } else if (!first) {
@@ -2887,13 +2993,39 @@ chatPanel.addEventListener("drop", (event) => {
     addFiles(event.dataTransfer.files);
   }
 });
-function show(html: string) {
-  messages.insertAdjacentHTML("beforeend", html);
-  messages.lastElementChild?.scrollIntoView({ block: "end" });
-}
+// Files dropped anywhere else in the window, which Electron would show in place of the
+// page: a project, of Promptline or of xTool Studio, opens; a drawing or a picture
+// comes into the document, one after the other.
+window.addEventListener("dragover", (event) => {
+  if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+});
+window.addEventListener("drop", (event) => {
+  const files = [...(event.dataTransfer?.files ?? [])];
+  if (event.defaultPrevented || files.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  void (async () => {
+    for (const file of files) {
+      await window.app.dropFile(file);
+    }
+  })();
+});
 // The newest message stays in view where the list was at its end, as the field grows
 // by a line or the window gets smaller; read further up, it stays where it is.
 let pinned = true;
+/**
+ * Adds a message at the end of the chat and scrolls to the very end, the space below
+ * the message too, so that it doesn't touch the dots of the agent at work.
+ */
+function show(html: string) {
+  messages.insertAdjacentHTML("beforeend", html);
+  messages.scrollTop = messages.scrollHeight;
+  pinned = true;
+}
 messages.addEventListener("scroll", () => {
   pinned =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
@@ -4058,6 +4190,12 @@ async function run(command: MenuCommand) {
     case "qr-code":
       openQrSheet();
       return;
+    case "icon":
+      void openIconSheet();
+      return;
+    case "template":
+      void openTemplateSheet();
+      return;
     case "tab-close":
       void window.app.closeTab(menuTab ?? shownTab ?? 0);
       return;
@@ -4105,6 +4243,25 @@ async function run(command: MenuCommand) {
       // A sheet asks what the test tries: the process, its powers and its speeds.
       openGridSheet();
       return;
+    case "puzzle": {
+      // Over the picture selected, else over an area where the pointer is.
+      const only = stillThere(current, selection);
+      const picture =
+        only.length === 1 &&
+        current.objects[only[0] as string]?.kind === "image"
+          ? (only[0] as string)
+          : null;
+      const [x, y] = pointer ?? [50, 50];
+      const made = puzzleEdit(
+        current,
+        picture ? { picture } : { x, y, width: 100, height: 75 },
+        PUZZLE_DEFAULTS,
+        text("process.cut"),
+      );
+      selection = [made.id];
+      await commit(made);
+      return;
+    }
     case "polygon":
     case "star":
     case "hinge":
@@ -5023,6 +5180,11 @@ inspector.addEventListener("click", (event) => {
       }
       selection = made.ids;
       void commit(made);
+    } else if (what === "layered") {
+      const id = stillThere(current, selection)[0] as string;
+      if (current.objects[id]?.kind === "image") {
+        openLayeredSheet(id);
+      }
     } else if (what === "vectorize") {
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
@@ -6172,13 +6334,14 @@ const geometry: Geometry = {
     path.delete();
     return dataOf(grown);
   },
-  stroke(d, width) {
+  stroke(d, width, round = false) {
     const path = kit.Path.MakeFromSVGString(d);
-    // As the canvas draws a stroke: sharp corners and flat ends, its overlaps united.
+    // As the canvas draws a stroke: sharp corners and flat ends, or round ones as an
+    // icon has them; its overlaps united.
     const stroked = path?.makeStroked({
       width,
-      join: kit.StrokeJoin.Miter,
-      cap: kit.StrokeCap.Butt,
+      join: round ? kit.StrokeJoin.Round : kit.StrokeJoin.Miter,
+      cap: round ? kit.StrokeCap.Round : kit.StrokeCap.Butt,
     });
     const area = stroked
       ? kit.Path.MakeFromOp(stroked, stroked, kit.PathOp.Union)
@@ -6187,6 +6350,12 @@ const geometry: Geometry = {
     path?.delete();
     return dataOf(area);
   },
+};
+
+/** The geometry of an icon: its lines with round ends and corners, its filled parts united with them. */
+const iconGeometry: IconGeometry = {
+  stroke: (d, width) => geometry.stroke(d, width, true),
+  unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
 /** The geometry in which a picture's outline is what it shows, traced from its pixels. */
@@ -6954,6 +7123,23 @@ function vectorizeStep(
     : null;
 }
 
+/**
+ * The step that makes a picture into sheets of plywood to stack, side by side below
+ * it, named in the language of the window; null where the picture has one tone only.
+ */
+function layeredStep(asked: Document, id: string, options: LayeredOptions) {
+  const picture = asked.objects[id];
+  const outlines =
+    picture?.kind === "image" ? pictureLayers(kit, picture, options) : null;
+  return outlines
+    ? layeredEdit(asked, id, outlines, options.frame, {
+        sheet: (number) => text("layered.sheet", { number }),
+        cut: text("process.cut"),
+        engrave: text("process.engrave-vector"),
+      })
+    : null;
+}
+
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
@@ -6974,6 +7160,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
     edit = kerfEdit(asked, geometry);
+  } else if (request.kind === "icon") {
+    edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace" && request.colors) {
@@ -6990,6 +7178,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
         : null;
   } else if (request.kind === "vectorize") {
     edit = vectorizeStep(asked, request.ids[0] as string, request);
+  } else if (request.kind === "layered") {
+    edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -7551,6 +7741,76 @@ vectorForm.addEventListener("submit", (event) => {
   );
 });
 
+// The sheet that makes a picture into sheets of plywood to stack, with a picture of
+// the stack that follows each change, drawn at a lower density than the sheets.
+const layeredSheet = document.querySelector(
+  "#layered-sheet",
+) as HTMLDialogElement;
+const layeredForm = document.querySelector("#layered-form") as HTMLFormElement;
+let layeredPicture = "";
+/** The density in pixels per mm of the picture of the stack, which is quick to draw. */
+const PREVIEW_PER_MM = 3;
+function layeredChoice(): LayeredOptions | string {
+  const values: Record<string, string> = {};
+  for (const field of layeredForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  return readLayeredSheet(values, locale);
+}
+function showLayeredPreview() {
+  const picture = current?.objects[layeredPicture];
+  const choice = layeredChoice();
+  const refusal = layeredForm.querySelector(".refusal") as HTMLElement;
+  const preview = layeredForm.querySelector(".layered-preview") as HTMLElement;
+  const outlines =
+    picture?.kind === "image" && typeof choice !== "string"
+      ? pictureLayers(kit, picture, choice, PREVIEW_PER_MM)
+      : null;
+  refusal.hidden = outlines !== null;
+  refusal.textContent =
+    typeof choice === "string" ? choice : text("layered.oneTone");
+  preview.innerHTML =
+    outlines && picture?.kind === "image" && typeof choice !== "string"
+      ? stackedPreviewSvg(
+          outlines,
+          picture.width + 2 * choice.frame,
+          picture.height + 2 * choice.frame,
+          lookOf(current ? documentMaterial(current) : null),
+        )
+      : "";
+}
+function openLayeredSheet(id: string) {
+  layeredPicture = id;
+  layeredForm.innerHTML = layeredSheetHtml(LAYERED_DEFAULTS, locale);
+  layeredSheet.showModal();
+  showLayeredPreview();
+}
+layeredForm.addEventListener("change", showLayeredPreview);
+layeredForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[value="cancel"]')) {
+    layeredSheet.close();
+  }
+});
+layeredForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const choice = layeredChoice();
+  const made =
+    current && typeof choice !== "string"
+      ? layeredStep(current, layeredPicture, choice)
+      : null;
+  if (!made) {
+    showLayeredPreview();
+    return;
+  }
+  layeredSheet.close();
+  selection = made.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+  void commit(made);
+});
+
 function openGridSheet(process: Process = "engrave-vector") {
   gridForm.innerHTML = testGridSheetHtml(process, locale);
   showGridSummary();
@@ -7698,16 +7958,28 @@ async function laserCall<T>(
 async function searchDevices() {
   const address = laserFields().address?.trim();
   const addresses = address ? [address] : [];
+  // The devices paired already don't show again among those to pair.
+  let pairedOnly = false;
   const found = await laserCall(
     "laser.searching",
-    async () =>
-      foundDevices(
+    async () => {
+      const answer = foundDevices(
         await Promise.all([
           window.app.laser.discover(addresses),
           window.app.cutter.discover(addresses),
         ]),
-      ),
-    (devices) => (devices.length === 0 ? text("laser.noneFoundAny") : ""),
+      );
+      if (!(answer.ok && laserState)) {
+        return answer;
+      }
+      const fresh = unpaired(answer.value, laserState.statuses);
+      pairedOnly = fresh.length === 0 && answer.value.length > 0;
+      return { ok: true as const, value: fresh };
+    },
+    (devices) =>
+      devices.length > 0
+        ? ""
+        : text(pairedOnly ? "laser.allPaired" : "laser.noneFoundAny"),
   );
   if (found) {
     showLaser({ found });
@@ -7747,6 +8019,15 @@ window.app.onLaserButton(() =>
 window.app.onCutterButton(() =>
   showLaser({ message: text("laser.pressButton", { device: "C1" }) }),
 );
+// The detail photo says how far it is after each photo, while it runs.
+window.app.onMosaicProgress((done, of) => {
+  if (laserState?.busy) {
+    showLaser({
+      mosaic: { done, of },
+      message: text("laser.mosaicProgress", { done, of }),
+    });
+  }
+});
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
@@ -7779,6 +8060,10 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "cancel-mosaic") {
+    // The photo of the moment ends first, then the head goes home.
+    void window.app.laser.cancelMosaic();
+    showLaser({ message: text("laser.mosaicCancelling") });
   } else if (action.startsWith("use:")) {
     useDevice(action.slice(4) as SheetDevice);
   } else if (action.startsWith("forget:")) {
@@ -7866,6 +8151,19 @@ laserForm.addEventListener("click", (event) => {
     measurePicking = true;
     canvas.dataset.measuring = "true";
     showPickHint(text("laser.measurePick"));
+  } else if (action === "take") {
+    // The material that the photo suggests, taken as one step for the layers.
+    if (current) {
+      const taken = takenSuggestion(
+        { ...laserState, ...laserFields() },
+        current,
+        locale,
+      );
+      showLaser(taken.changes);
+      if (taken.edit) {
+        void commit(taken.edit);
+      }
+    }
   } else if (action === "cross") {
     if (current) {
       const made = testCrossEdit(current);
@@ -7885,10 +8183,48 @@ laserForm.addEventListener("click", (event) => {
         (shot) => shotText(shot, locale),
       ).then((shot) => {
         if (shot) {
-          // The photo is the work now, which the start page would hide.
+          // The photo is the work now, which the start page would hide; its largest
+          // piece suggests its material.
+          leaveStart();
+          fitArtboard();
+          showLaser({ suggestion: shot.material ?? null });
+        }
+      });
+    } else if (action === "capture-measured") {
+      // The photo and the thickness in one go: the main process asks before the head
+      // moves; the photo stays, straight for the field's thickness, where nothing is
+      // measured.
+      void laserCall(
+        "laser.capturingMeasured",
+        () => window.app.laser.captureMeasured(thickness),
+        (shot) => measuredShotText(shot, locale),
+      ).then((shot) => {
+        if (shot) {
+          leaveStart();
+          fitArtboard();
+          showLaser(measuredShotChanges(shot, locale));
+        }
+      });
+    } else if (action === "capture-mosaic") {
+      // The detail photo of the selection, else of the largest piece, else of the whole
+      // bed: the main process asks before the head moves, and it says how far it is.
+      const area = current
+        ? mosaicRequest(frameIn(current), current.bed?.zone, locale)
+        : null;
+      if (typeof area === "string") {
+        showLaser({ ...laserFields(), message: area, failed: true });
+        return;
+      }
+      void laserCall(
+        "laser.mosaicStarting",
+        () => window.app.laser.captureMosaic(thickness, area),
+        (shot) => mosaicText(shot, locale),
+      ).then((shot) => {
+        if (shot?.result === "taken") {
           leaveStart();
           fitArtboard();
         }
+        showLaser(shot ? mosaicChanges(shot) : { mosaic: null });
       });
     } else if (action === "align") {
       void laserCall(
@@ -8304,6 +8640,352 @@ foldingForm.addEventListener("submit", (event) => {
   foldingSheet.close();
   selection = made.ids;
   void commit(made);
+});
+
+// The sheet of the icons: a search of the icons of Lucide, which the page reads once
+// it first opens, and a click that puts one into the drawing, centred where the
+// pointer was or on the artboard, on the layer chosen, in one step.
+const iconSheet = document.querySelector("#icon-sheet") as HTMLDialogElement;
+const iconForm = document.querySelector("#icon-form") as HTMLFormElement;
+let iconLibrary: Promise<Icon[]> | null = null;
+/** The icons, read once from icons.json beside the page; none where they didn't load. */
+function loadIcons(): Promise<Icon[]> {
+  iconLibrary ??= fetch("icons.json")
+    .then((response) => response.json())
+    .then(iconsFrom)
+    .catch((error: Error) => {
+      console.warn("The icons didn't load:", error);
+      iconLibrary = null;
+      return [];
+    });
+  return iconLibrary;
+}
+/** The icons that the sheet shows now, the best first. */
+let iconsShown: Icon[] = [];
+let iconAt: [number, number] | null = null;
+async function openIconSheet() {
+  if (!current) {
+    return;
+  }
+  iconAt = pointer;
+  const open = current.layers.filter((layer) => !layer.locked);
+  iconForm.innerHTML = iconSheetHtml(locale, open, topOpenLayer(current)?.id);
+  iconSheet.showModal();
+  iconForm.querySelector<HTMLInputElement>('input[name="query"]')?.focus();
+  await showIcons();
+}
+async function showIcons() {
+  const icons = await loadIcons();
+  const query =
+    iconForm.querySelector<HTMLInputElement>('input[name="query"]')?.value ??
+    "";
+  const grid = iconForm.querySelector<HTMLElement>(".icon-grid");
+  if (!grid) {
+    return;
+  }
+  iconsShown = searchIcons(icons, query);
+  grid.innerHTML =
+    icons.length === 0
+      ? `<p class="icon-note">${escapeHtml(text("icons.failed"))}</p>`
+      : iconGridHtml(iconsShown, query, locale);
+}
+/** Puts the icon into the drawing at the size and on the layer of the sheet, and closes it. */
+function insertIcon(name: string) {
+  const icon = iconsShown.find((each) => each.name === name);
+  const refusal = iconForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  if (!(current && icon)) {
+    return;
+  }
+  const values = new FormData(iconForm);
+  const size = readIconSize(String(values.get("size") ?? ""), locale);
+  const layer = String(values.get("layer") ?? "") || undefined;
+  if (typeof size === "string" || !layer) {
+    refusal.textContent =
+      typeof size === "string" ? size : text("icons.locked");
+    refusal.hidden = false;
+    return;
+  }
+  const [x, y] = iconAt ?? [
+    current.artboard.width / 2,
+    current.artboard.height / 2,
+  ];
+  const edit = iconEdit(
+    current,
+    icon,
+    { x: x - size / 2, y: y - size / 2, size, layer },
+    iconGeometry,
+  );
+  iconSheet.close();
+  if (edit) {
+    selection = [edit.id];
+    void commit(edit);
+  }
+}
+iconForm.addEventListener("input", (event) => {
+  if ((event.target as HTMLInputElement).name === "query") {
+    void showIcons();
+  }
+});
+iconForm.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('[data-icon-sheet="cancel"]')) {
+    iconSheet.close();
+  }
+  const chosen = target.closest<HTMLElement>("[data-icon]");
+  if (chosen) {
+    insertIcon(chosen.dataset.icon as string);
+  }
+});
+// Enter in the search puts the best icon in; the form itself never submits.
+iconForm.addEventListener("submit", (event) => event.preventDefault());
+iconForm.addEventListener("keydown", (event) => {
+  const best = iconsShown[0];
+  if (
+    event.key === "Enter" &&
+    (event.target as HTMLInputElement).name === "query" &&
+    best
+  ) {
+    event.preventDefault();
+    insertIcon(best.name);
+  }
+});
+
+// The sheet of the user's templates: the selection, or the drawing, kept by a name; a
+// click on one puts it in, or shows its fields first where it has any, at the pointer
+// or where it was, in one step. Pencil and bin rename and delete one.
+const templateSheet = document.querySelector(
+  "#template-sheet",
+) as HTMLDialogElement;
+const templateForm = document.querySelector(
+  "#template-form",
+) as HTMLFormElement;
+let templatesShown: TemplateView[] = [];
+let templateChosen: string | null = null;
+let templateRenaming: string | null = null;
+let templateAt: [number, number] | null = null;
+async function openTemplateSheet() {
+  if (!current) {
+    return;
+  }
+  templateAt = pointer;
+  templateChosen = null;
+  templateRenaming = null;
+  templateForm.innerHTML = templateSheetHtml(
+    locale,
+    stillThere(current, selection).length,
+  );
+  templateSheet.showModal();
+  templateForm
+    .querySelector<HTMLInputElement>('input[name="template-name"]')
+    ?.focus();
+  showTemplates(await window.app.templates());
+}
+/** Says why not below the templates; nothing clears it. */
+function refuseTemplate(why: string) {
+  const refusal = templateForm.querySelector(".refusal") as HTMLElement;
+  refusal.textContent = why;
+  refusal.hidden = why === "";
+}
+/** Shows the templates of the library, or why it refused the change. */
+function showTemplates(listed: TemplateView[] | { refused: string }) {
+  if (!Array.isArray(listed)) {
+    refuseTemplate(listed.refused);
+    return;
+  }
+  refuseTemplate("");
+  templatesShown = listed;
+  const chosen = listed.find((each) => each.id === templateChosen);
+  templateChosen = chosen?.id ?? null;
+  (templateForm.querySelector(".template-grid") as HTMLElement).innerHTML =
+    templateGridHtml(listed, locale, templateChosen, templateRenaming);
+  (templateForm.querySelector(".template-fields") as HTMLElement).innerHTML =
+    chosen ? templateFieldsHtml(chosen, locale) : "";
+  (
+    templateForm.querySelector(
+      '[data-template-act="insert"]',
+    ) as HTMLButtonElement
+  ).disabled = !chosen;
+  templateForm
+    .querySelector<HTMLInputElement>('input[name="template-rename"]')
+    ?.select();
+}
+async function saveTemplate() {
+  const field = templateForm.querySelector(
+    'input[name="template-name"]',
+  ) as HTMLInputElement;
+  const name = field.value.trim();
+  if (!(current && name)) {
+    refuseTemplate(text("templates.nameFirst"));
+    field.focus();
+    return;
+  }
+  const saved = await window.app.saveTemplate(
+    name,
+    stillThere(current, selection),
+  );
+  if (Array.isArray(saved)) {
+    field.value = "";
+  }
+  showTemplates(saved);
+}
+/** Gives the template being renamed the name of its field; an empty one or its own, none. */
+async function finishRename() {
+  const id = templateRenaming;
+  const field = templateForm.querySelector<HTMLInputElement>(
+    'input[name="template-rename"]',
+  );
+  templateRenaming = null;
+  const template = templatesShown.find((each) => each.id === id);
+  const name = field?.value.trim() ?? "";
+  if (!(template && name) || name === template.name) {
+    showTemplates(templatesShown);
+    return;
+  }
+  const other = templatesShown.find(
+    (each) =>
+      each.id !== template.id && each.name.toLowerCase() === name.toLowerCase(),
+  );
+  if (other) {
+    showTemplates(templatesShown);
+    refuseTemplate(text("templates.taken", { name: other.name }));
+    return;
+  }
+  showTemplates(await window.app.renameTemplate(template.id, name));
+}
+/** Reads the fonts of the texts of a template that say other words, where the page hasn't yet. */
+async function readTemplateFonts(
+  template: TemplateView,
+  values: Readonly<Record<string, string>>,
+) {
+  for (const object of Object.values(template.document.objects)) {
+    const family =
+      object.kind === "text" && filled(object.text, values) !== object.text
+        ? object.fontFamily
+        : null;
+    const own = family ? template.document.fonts?.[family] : undefined;
+    if (!family || fonts.has(family)) {
+      continue;
+    }
+    if (own && !current?.fonts?.[family]) {
+      try {
+        fonts.set(family, opentype.parse(bytesOfUrl(own.src)));
+      } catch {
+        // Its texts keep the outlines they were saved with.
+      }
+    } else {
+      await fontFor(family);
+    }
+  }
+}
+/** Puts the chosen template in with the values of its fields, and closes the sheet. */
+async function insertTemplate() {
+  const template = templatesShown.find((each) => each.id === templateChosen);
+  if (!(current && template)) {
+    return;
+  }
+  const values = templateValues(new FormData(templateForm));
+  await readTemplateFonts(template, values);
+  if (!current) {
+    return;
+  }
+  const made = insertTemplateEdit(
+    current,
+    template,
+    values,
+    (object, words) =>
+      outline(
+        words,
+        object.fontSize,
+        straightLayout(object),
+        object.fontFamily,
+      ),
+    templateAt ? { x: templateAt[0], y: templateAt[1] } : {},
+  );
+  if (typeof made === "string") {
+    // A value that isn't one: its field is marked, and the sheet says why.
+    const name = made.slice(0, made.indexOf(":"));
+    for (const input of templateForm.querySelectorAll<HTMLInputElement>(
+      ".template-field input",
+    )) {
+      input.setAttribute(
+        "aria-invalid",
+        String(input.name === `field:${name}`),
+      );
+    }
+    refuseTemplate(made);
+    return;
+  }
+  templateSheet.close();
+  selection = made.ids;
+  void commit({ label: made.label, operations: made.operations });
+}
+templateForm.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const act = target.closest<HTMLElement>("[data-template-act]")?.dataset
+    .templateAct;
+  const tile = target.closest<HTMLElement>("[data-template]")?.dataset.template;
+  const renamed = target.closest<HTMLElement>("[data-template-rename]")?.dataset
+    .templateRename;
+  const deleted = target.closest<HTMLElement>("[data-template-delete]")?.dataset
+    .templateDelete;
+  if (act === "cancel") {
+    templateSheet.close();
+  } else if (act === "save") {
+    void saveTemplate();
+  } else if (act === "insert") {
+    void insertTemplate();
+  } else if (tile) {
+    templateChosen = tile;
+    const chosen = templatesShown.find((each) => each.id === tile);
+    const { texts, parameters } = (chosen as TemplateView).fields;
+    // One without fields comes in at once; one with fields shows them first.
+    if (texts.length + parameters.length === 0) {
+      void insertTemplate();
+      return;
+    }
+    showTemplates(templatesShown);
+    templateForm
+      .querySelector<HTMLInputElement>(".template-field input")
+      ?.focus();
+  } else if (renamed) {
+    templateRenaming = renamed;
+    showTemplates(templatesShown);
+  } else if (deleted) {
+    void window.app.deleteTemplate(deleted).then(showTemplates);
+  }
+});
+// Enter saves in the name, renames in a name being changed, and puts the template in
+// from its fields; Escape gives up the new name and leaves the sheet open.
+templateForm.addEventListener("submit", (event) => event.preventDefault());
+templateForm.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.name === "template-rename" && event.key === "Escape") {
+    event.preventDefault();
+    templateRenaming = null;
+    showTemplates(templatesShown);
+    return;
+  }
+  if (event.key !== "Enter" || event.isComposing) {
+    return;
+  }
+  if (input.name === "template-name") {
+    event.preventDefault();
+    void saveTemplate();
+  } else if (input.name === "template-rename") {
+    event.preventDefault();
+    void finishRename();
+  } else if (input.name?.startsWith("field:")) {
+    event.preventDefault();
+    void insertTemplate();
+  }
+});
+templateForm.addEventListener("focusout", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.name === "template-rename" && templateRenaming) {
+    void finishRename();
+  }
 });
 
 // The sheet of a box with finger joints: its panels come where the context menu

@@ -192,12 +192,12 @@ function transformedObject(
       }
       // A parametric shape scaled the same both ways keeps its shape with larger
       // radii; scaled otherwise, it is a plain path from then on. A hinge fills its
-      // new area with slits of the lengths it had.
+      // new area with slits of the lengths it had, a puzzle with as many pieces.
       const generator = object.generator;
       if (!generator) {
         return { transform, d };
       }
-      if (generator.type === "hinge") {
+      if (generator.type === "hinge" || generator.type === "puzzle") {
         const area = {
           ...generator,
           width: tidy(generator.width * scaleX),

@@ -20,6 +20,12 @@ The + menu adds shapes and parts that keep the numbers they are drawn from: a po
 
 Agents use `add_part`, with the type and its numbers, and with `id` to change one.
 
+A **jigsaw puzzle** from the + menu fills an area, or covers the picture selected, with pieces to cut.
+
+- **Its numbers.** The columns and rows of pieces, the size of the knobs in % of a piece, a seed, and a frame in mm around the pieces, 0 for none. Each line between two pieces has a knob into the one or the other, as the seed decides: another seed, other knobs. The inspector changes each number, and a resize fills the new area with as many pieces.
+- **Over a picture.** The pieces cover the picture, turned with it, and the frame lies around it. The lines go onto the top layer that cuts, or onto a new one; the picture stays on its own layer to engrave.
+- **The chat.** Agents use `add_puzzle`, with a picture or an area, and with `id` to change one.
+
 ## Constraints of a path
 
 The points of a path can be kept true by constraints, which the solver PlaneGCS keeps after each change:
@@ -73,6 +79,12 @@ Agents use `text_radius_from` with `from`, `offset` and `down`, and without `fro
 The panel *Aufbau* shows how a design is built, as a program of CAD does: the parameters, each with how many objects read it, and then every object that something parametric makes or keeps. Each comes after the objects it depends on, indented by how deep it lies, with what it comes from in a line below its name: its shape or part, the parameters its formulas read, its constraints, the side it follows, the centre it keeps, the curve or circle of a text, the object it is pinned on, or the box it is a panel of. A plain drawing isn't in it. A click on an object selects it.
 
 Agents read the same tree with `get_feature_tree` before they change a design that others depend on.
+
+## Templates
+
+A template of the library keeps the parameters that its formulas need. Those that are numbers are its fields: putting it in, you give each a value or keep its own, and every field that names it is computed from that. Where the drawing has a parameter of the name already, the template brings its own as `width_2`, and its formulas name that one. A template moved to another place lets go of its formulas of x and y, which would put it back.
+
+Agents use `list_templates`, `insert_template` and `save_template`.
 
 ## Helpers
 

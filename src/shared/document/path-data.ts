@@ -119,12 +119,45 @@ export function arcCurves(
 }
 
 /**
+ * The letters and numbers of path data. The two flags of an arc are one digit each,
+ * and the next number may follow a flag without a space, as in a2 2 0 00-2-2, which
+ * Lucide writes; they stand apart here.
+ */
+function tokensOf(d: string): string[] {
+  const tokens: string[] = [];
+  let arc = false;
+  let count = 0;
+  for (const each of d.match(
+    /[a-zA-Z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi,
+  ) ?? []) {
+    if (/^[a-zA-Z]$/.test(each)) {
+      arc = each === "a" || each === "A";
+      count = 0;
+      tokens.push(each);
+      continue;
+    }
+    let token = each;
+    while (
+      arc &&
+      (count % 7 === 3 || count % 7 === 4) &&
+      /^[01]./.test(token)
+    ) {
+      tokens.push(token.charAt(0));
+      token = token.slice(1);
+      count += 1;
+    }
+    tokens.push(token);
+    count += 1;
+  }
+  return tokens;
+}
+
+/**
  * The parts of path data as points with handles, absolute in the path's coordinates;
  * quadratic curves and arcs become cubic ones. Null for data that isn't a path.
  */
 export function parsePath(d: string): Draft[] | null {
-  const tokens =
-    d.match(/[a-zA-Z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) ?? [];
+  const tokens = tokensOf(d);
   const parts: { anchors: Anchor[]; closed: boolean }[] = [];
   let part: { anchors: Anchor[]; closed: boolean } | null = null;
   let command = "";
@@ -320,6 +353,42 @@ function tidy(point: Point): Point {
     Math.round(point[0] * 10_000) / 10_000 + 0,
     Math.round(point[1] * 10_000) / 10_000 + 0,
   ];
+}
+
+/**
+ * Path data with each point and handle moved by an affine transform, [a, b, c, d, e,
+ * f] as SVG takes it, such as an icon scaled to its size in mm and put in its place;
+ * null for data that isn't a path.
+ */
+export function transformedPath(
+  d: string,
+  [a, b, c, dd, e, f]: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ],
+): string | null {
+  const parts = parsePath(d);
+  if (!parts) {
+    return null;
+  }
+  const move = ([x, y]: Point): Point => [
+    a * x + c * y + e,
+    b * x + dd * y + f,
+  ];
+  return toPathData(
+    parts.map((part) => ({
+      closed: part.closed,
+      anchors: part.anchors.map((anchor) => ({
+        at: move(anchor.at),
+        ...(anchor.in ? { in: move(anchor.in) } : {}),
+        ...(anchor.out ? { out: move(anchor.out) } : {}),
+      })),
+    })),
+  );
 }
 
 /** The parts as path data again. */

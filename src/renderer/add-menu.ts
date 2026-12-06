@@ -18,6 +18,7 @@ export const ADD_GROUPS: readonly {
     commands: [
       "finger-box",
       "hinge",
+      "puzzle",
       "gear",
       "dovetail",
       "tslot",
@@ -31,6 +32,7 @@ export const ADD_GROUPS: readonly {
     title: "add.workshop",
     commands: ["test-grid", "comb", "registration"],
   },
+  { title: "add.library", commands: ["icon", "template"] },
   { title: "add.pictures", commands: ["import"] },
 ];
 

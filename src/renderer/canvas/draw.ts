@@ -24,6 +24,7 @@ import type {
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
+import { variantShift, variantsOf } from "../../shared/document/variants.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
@@ -399,6 +400,20 @@ export function drawDocument(
   // Made of its material, the sheet in its colour, and the grain across it of wood.
   const boardFill = paint(kit, look ? look.sheet : colors.artboard, "fill");
   canvas.drawRect(board, boardFill);
+  // The places of the variants beside the artboard, each a sheet like it.
+  const places = variantsOf(document)
+    .filter((each) => each.name !== "A")
+    .map((each) =>
+      kit.XYWHRect(
+        variantShift(document, each.name),
+        0,
+        document.artboard.width,
+        document.artboard.height,
+      ),
+    );
+  for (const place of places) {
+    canvas.drawRect(place, boardFill);
+  }
   boardFill.delete();
   const grain = look?.grain
     ? keptPath(
@@ -424,7 +439,9 @@ export function drawDocument(
   canvas.save();
   canvas.concat(rows(toScreen));
   const boardEdge = paint(kit, colors.edge, "stroke", 1 / view.scale);
-  canvas.drawRect(board, boardEdge);
+  for (const place of [board, ...places]) {
+    canvas.drawRect(place, boardEdge);
+  }
   boardEdge.delete();
   canvas.restore();
 

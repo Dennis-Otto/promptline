@@ -19,6 +19,14 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, or as high as its capitals are to be (`capHeight`), which goes out as its outline; in a single-line font as strokes on a layer that scores |
 | `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
+| `search_icons` | the icons of the library, the free icons of Lucide, that fit words in English or German, such as `heart` or `Herz`, the best first; the popular ones without words |
+| `add_icon` | an icon by its name or a word, as the area that its lines cover: a filled path to cut or engrave, 30 mm unless given, on a layer |
+| `list_templates` | the user's own templates of the library, each with its fields: the placeholders of its texts, such as `{Name}`, and its parameters that are numbers, with their values |
+| `insert_template` | a template by its name, as one step: its texts with the words given for their placeholders, its parameters with the numbers given, onto the open layers of its processes as a group named after it, where it was or at `x`, `y` |
+| `save_template` | objects, or the whole drawing, kept as a template of the library under a name, in place of one of the same name; for every project |
+| `start_variants` | two or three variants of a design side by side, as one step: the objects named, or all, are A on the artboard, and a copy of them each of B and C to its right, named with its letter, such as `Frame B`; the user picks one with a click |
+| `put_in_variant` | objects moved into the place of a variant, from the artboard or another variant |
+| `pick_variant` | keeps the variant that the user chose, such as "take B", on the artboard, and removes the others, as one step |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |
@@ -26,9 +34,11 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
 | `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group; the window shows each way that it tries |
 | `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
+| `import_xs` | a project of xTool Studio (`.xs`) sent with a message of the chat, its objects where xTool Studio draws them, on a layer for each process with the power, speed and passes of the project; into an empty document with the working area of its machine, else as layers on top; names what it left out |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
+| `add_puzzle` | a jigsaw puzzle to cut over an area or a picture: pieces across and down, knob size, seed and frame; with `id`, changes one |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `add_folding` | a folding box with a tuck at each end, a greeting card folded once, or an envelope for a card: its outline to cut, its folds to score |
 | `update_folding` | changes the numbers of such a box, card or envelope, whose outline and folds it draws again where they are |
@@ -49,7 +59,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
-| `capture_bed`, `fetch_c1_scan`, `read_bed` | a photo of the bed of the X1, or the last scan of the mat of the C1, under the drawing in mm, with the material found on it; what the document knows of it |
+| `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
+| `capture_detail_photo` | a sharp photo of an area of the X1's bed, joined from photos of the close camera as the head moves, once the user allows it |
+| `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and its red-dot thickness; the bed the document holds |
 | `set_material_zone` | where the material lies, which nesting fills: rectangles less a margin, outlines, or, with scan, what of a sheet on the scan of the C1 is still free |
 | `cut_scan` | cuts out print on paper: the last scan of the C1, or the one under the drawing, with a cut line around each printed shape at a margin |
 | `add_sticker_sheet` | a sheet full of copies of a sticker at a gap, cut out one by one with a peel tab, a peel border or none, or kiss cut on it |
@@ -60,15 +72,15 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 
 ### The check
 
-`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1, O1 or C1 or one of the user's own, as `list_machines` lists them.
+`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1 or C1 or one of the user's own, as `list_machines` lists them.
 
-- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as cutting on the O1.
+- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1.
 - **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
 - **Notes:** layers without a process, and hidden layers.
 

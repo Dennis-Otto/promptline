@@ -11,7 +11,7 @@ import {
   type ToolImage,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
-import type { Capture } from "../src/main/x1/laser.ts";
+import type { Capture, Measured } from "../src/main/x1/laser.ts";
 import { CROSSES } from "../src/shared/camera/cross.ts";
 import type { BedPhoto } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -43,8 +43,15 @@ const ZONE: [number, number][][] = [
   ],
 ];
 
-/** A fake X1, paired or not, whose photo finds the pieces and zone given. */
-function fakeLaser(paired = true, capture: Partial<Capture> = {}) {
+/**
+ * A fake X1, paired or not, whose photo finds the pieces and zone given, and whose
+ * photo with its thickness measures as given once the user lets it.
+ */
+function fakeLaser(
+  paired = true,
+  capture: Partial<Capture> = {},
+  measured: Measured = { result: "no-piece" },
+) {
   const calls: unknown[][] = [];
   const laser: BedLaser = {
     status: () => ({
@@ -68,6 +75,49 @@ function fakeLaser(paired = true, capture: Partial<Capture> = {}) {
           },
         ],
         ...capture,
+      };
+    },
+    captureMeasured: async (thickness, ask) => {
+      const allowed = await ask();
+      calls.push(["captureMeasured", thickness, allowed]);
+      const shot = await laser.capture(
+        "far",
+        allowed && measured.result === "measured"
+          ? measured.thickness
+          : thickness,
+      );
+      return {
+        ...shot,
+        measured: allowed ? measured : { result: "declined", at: [75, 30] },
+      };
+    },
+    // Three photos where the user lets the head move; cancelled after one for 9 mm.
+    captureMosaic: async (area, thickness, ask) => {
+      const allowed = await ask({
+        area: area ?? { x: 0, y: 0, width: 615, height: 320 },
+        stops: [
+          [100, 100],
+          [200, 100],
+          [300, 100],
+        ],
+        scale: 8,
+        seconds: 21,
+      });
+      calls.push(["captureMosaic", area, thickness, allowed]);
+      if (!allowed) {
+        return { result: "declined" };
+      }
+      if (thickness === 9) {
+        return { result: "cancelled", done: 1, of: 3 };
+      }
+      const shot = await laser.capture("near", thickness);
+      return {
+        result: "taken",
+        capture: {
+          ...shot,
+          photo: { ...shot.photo, x: 100, y: 50, width: 200, height: 100 },
+        },
+        stops: 3,
       };
     },
     alignCamera: async (thickness) => {
@@ -138,6 +188,8 @@ describe("the tools of the X1's bed", () => {
     assert.match(result.text, /^The bed by the far camera, 615 × 320 mm/);
     assert.match(result.text, /Material found: \[\{"box"/);
     assert.match(result.text, /3000 mm² in 1 outline/);
+    // Without a guess at its material, the agent hears that none suits.
+    assert.match(result.text, /looks like none that Promptline tells apart/);
     assert.deepEqual(calls, [["capture", "far", 4]]);
     assert.equal(changes.length, 1);
     const bed = space.history.document.bed;
@@ -149,7 +201,16 @@ describe("the tools of the X1's bed", () => {
   });
 
   it("take the thickness of a material preset, and keep a kept photo kept", async () => {
-    const { laser, calls } = fakeLaser(true, { zone: [], pieces: [] });
+    const { laser, calls } = fakeLaser(true, {
+      zone: [],
+      pieces: [],
+      material: {
+        kind: "poplar",
+        material: "poplar-6",
+        certainty: 0.72,
+        surface: { hue: 41.5, chroma: 0.21, lightness: 0.7, texture: 3.9 },
+      },
+    });
     const { space, call } = workspace(laser);
     await call("set_material_zone", {
       rectangles: [{ x: 0, y: 0, width: 50, height: 50 }],
@@ -161,9 +222,153 @@ describe("the tools of the X1's bed", () => {
     })) as unknown as ToolImage;
     assert.deepEqual(calls, [["capture", "near", 6]]);
     assert.match(result.text, /No material found/);
+    // The material that the photo suggests, a guess that the user confirms.
+    assert.match(
+      result.text,
+      /looks like poplar \(preset poplar-6, certainty 0.72; hue 41.5°, chroma 0.21, lightness 0.7, texture 3.9\): a guess/,
+    );
     // A photo that finds no material leaves no zone of the older one.
     assert.equal(space.history.document.bed?.zone, undefined);
     assert.equal(space.history.document.bed?.kept, true);
+  });
+
+  it("measure the thickness with the photo, once the user lets the head move", async () => {
+    const measured: Measured = {
+      result: "measured",
+      at: [75, 30],
+      thickness: 3.9,
+    };
+    const { laser, calls } = fakeLaser(true, {}, measured);
+    const { space, call } = workspace(laser);
+    // Without a message box to ask in, the head never moves.
+    const declined = (await call("capture_bed", {
+      thickness: 4,
+      measure: true,
+    })) as unknown as ToolImage;
+    assert.match(
+      declined.text,
+      /Nothing was measured: the user didn't let the head move\.$/,
+    );
+    assert.equal(space.history.document.bed?.photo?.thickness, 4);
+    const moves: unknown[] = [];
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove = async (
+      move,
+    ) => {
+      moves.push(move);
+      return true;
+    };
+    const result = (await call("capture_bed", {
+      material: "poplar-6",
+      measure: true,
+    })) as unknown as ToolImage;
+    assert.match(
+      result.text,
+      /The red dot measured 3.9 mm at 75, 30 mm on the largest piece, and the photo is straight for it\.$/,
+    );
+    assert.equal(space.history.document.bed?.photo?.thickness, 3.9);
+    assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
+    // Neither a thickness nor a material: 3 mm, where nothing is measured.
+    await call("capture_bed", { measure: true });
+    assert.deepEqual(moves, [{ kind: "measure" }, { kind: "measure" }]);
+    assert.deepEqual(calls, [
+      ["captureMeasured", 4, false],
+      ["capture", "far", 4],
+      ["captureMeasured", 6, true],
+      ["capture", "far", 3.9],
+      ["captureMeasured", 3, true],
+      ["capture", "far", 3.9],
+    ]);
+    // The close-up camera measures nothing.
+    await assert.rejects(
+      call("capture_bed", { camera: "near", thickness: 3, measure: true }),
+      /overview camera, far, only/,
+    );
+  });
+
+  it("take a detail photo of an area, of the largest piece, or of the whole bed, once the user lets the head move", async () => {
+    const { laser, calls } = fakeLaser();
+    const { space, call } = workspace(laser);
+    // Without a message box to ask in, the head never moves.
+    assert.deepEqual(await call("capture_detail_photo", { thickness: 3 }), {
+      taken: false,
+      why: "The user didn't let the head move: no detail photo.",
+    });
+    const moves: unknown[] = [];
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove = async (
+      move,
+    ) => {
+      moves.push(move);
+      return true;
+    };
+    const result = (await call("capture_detail_photo", {
+      x: 100,
+      y: 50,
+      width: 200,
+      height: 100,
+      material: "poplar-6",
+    })) as unknown as ToolImage;
+    assert.ok(isToolImage(result));
+    assert.match(
+      result.text,
+      /^A detail photo by the close camera from 3 photos, 200 × 100 mm from 100, 50, made straight for material of 6 mm\. Material found:/,
+    );
+    assert.equal(space.history.document.bed?.photo?.camera, "near");
+    assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
+    // Without an area, the largest piece of the zone that the photo found.
+    await call("capture_detail_photo", { thickness: 3 });
+    assert.deepEqual(await call("capture_detail_photo", { thickness: 9 }), {
+      taken: false,
+      why: "The user cancelled it after 1 of 3 photos; the head went home, and the bed photo stays as it was.",
+    });
+    assert.deepEqual(moves, [
+      { kind: "mosaic", stops: 3, seconds: 21 },
+      { kind: "mosaic", stops: 3, seconds: 21 },
+      { kind: "mosaic", stops: 3, seconds: 21 },
+    ]);
+    assert.deepEqual(
+      calls.filter(([what]) => what === "captureMosaic"),
+      [
+        ["captureMosaic", null, 3, false],
+        ["captureMosaic", { x: 100, y: 50, width: 200, height: 100 }, 6, true],
+        ["captureMosaic", { x: 50, y: 0, width: 50, height: 60 }, 3, true],
+        ["captureMosaic", { x: 50, y: 0, width: 50, height: 60 }, 9, true],
+      ],
+    );
+    await assert.rejects(
+      call("capture_detail_photo", { x: 1, thickness: 3 }),
+      /x, y, width and height together/,
+    );
+    await assert.rejects(
+      workspace().call("capture_detail_photo", { thickness: 3 }),
+      /takes the window of Promptline/,
+    );
+  });
+
+  it("say why nothing was measured with the photo", async () => {
+    const said = async (measured: Measured) => {
+      const { space, call } = workspace(fakeLaser(true, {}, measured).laser);
+      (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+        async () => true;
+      return (
+        (await call("capture_bed", {
+          thickness: 3,
+          measure: true,
+        })) as unknown as ToolImage
+      ).text;
+    };
+    assert.match(
+      await said({ result: "no-piece" }),
+      /Nothing was measured: no piece of material lies where the red dot reaches\.$/,
+    );
+    assert.match(
+      await said({
+        result: "failed",
+        at: [75, 30],
+        problem: "lid-open",
+        message: "The lid is open.",
+      }),
+      /Nothing was measured: The lid is open\.$/,
+    );
   });
 
   it("say what the X1 lacks: the window, the pairing, the thickness", async () => {

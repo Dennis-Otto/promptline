@@ -175,6 +175,7 @@ describe("the menu of the + of the tools", () => {
       "Vieleck",
       "Stern",
       "Biegescharnier",
+      "Puzzle",
       "Zahnrad",
       "Fugen-Testkamm",
       "Schwalbenschwanz-Verbindung",
@@ -189,6 +190,8 @@ describe("the menu of the + of the tools", () => {
       "QR-Code …",
       "Materialtest …",
       "Passermarken",
+      "Icon …",
+      "Meine Vorlagen …",
       "—",
       "Bild importieren …",
     ]);

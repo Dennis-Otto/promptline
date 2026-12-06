@@ -37,16 +37,14 @@ const OUTLINED: Readonly<Record<string, string>> = {
 const PICTURE_PROCESSING: Readonly<Record<string, string>> = {
   FILL_VECTOR_ENGRAVING: "BITMAP_ENGRAVING",
   BITMAP_ENGRAVING: "BITMAP_ENGRAVING",
-  VECTOR_PRINT: "BITMAP_PRINT",
   INK_PRINT: "INK_PRINT",
 };
 
 /**
  * The machines of xTool whose working area the artboard presets have, as xTool Studio
- * names them: the laser X1, the printer O1 on its standard baseplate and the cutter C1
- * on its mat, each with the mode of its canvas and how it processes each process of
- * Promptline. The O1 prints and doesn't cut; the C1 cuts with its knife, presses a
- * line where Promptline scores, and prints with ink what Promptline engraves.
+ * names them: the laser X1 and the cutter C1 on its mat, each with the mode of its
+ * canvas and how it processes each process of Promptline. The C1 cuts with its knife,
+ * presses a line where Promptline scores, and prints with ink what Promptline engraves.
  */
 /**
  * The values that a profile of xTool Studio starts with, by its processing type: for
@@ -94,20 +92,6 @@ export const XS_MACHINES: readonly {
     extId: "X1",
     mode: "LASER_PLANE",
     processing: XS_PROCESSING,
-  },
-  {
-    machine: "o1",
-    width: 330,
-    height: 420,
-    code: "DT002",
-    extId: "DT002",
-    mode: "UV_PRINT",
-    processing: {
-      score: "VECTOR_PRINT",
-      "engrave-vector": "VECTOR_PRINT",
-      "engrave-raster": "BITMAP_PRINT",
-      "print-and-cut": "VECTOR_PRINT",
-    },
   },
   {
     machine: "c1",

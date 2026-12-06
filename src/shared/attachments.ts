@@ -9,7 +9,10 @@
 import type { DrawObject } from "./document/model.ts";
 import type { Text } from "./i18n.ts";
 
-/** The endings of the files that go with a message: what the Read tool of Claude Code reads. */
+/**
+ * The endings of the files that go with a message: what the Read tool of Claude Code
+ * reads, and the projects of xTool Studio, which import_xs reads.
+ */
 export const ATTACHMENT_TYPES = [
   "png",
   "jpg",
@@ -23,6 +26,7 @@ export const ATTACHMENT_TYPES = [
   "svg",
   "json",
   "dxf",
+  "xs",
 ] as const;
 
 /** The most files that go with one message. */
@@ -105,7 +109,8 @@ export function safeName(name: string, taken: Set<string>): string {
 /**
  * The prompt with the paths of the files that go with it, for the agent to read; as it
  * is without. SVG files the agent places with import_svg rather than reading them, as
- * writing their paths out again takes long.
+ * writing their paths out again takes long, and the projects of xTool Studio, which
+ * are zips, it imports with import_xs.
  */
 export function withAttachments(
   prompt: string,
@@ -118,7 +123,10 @@ export function withAttachments(
   const svg = paths.some((path) => /\.svg$/i.test(path))
     ? "\nPlace the SVG files with import_svg, which reads them; don't read them yourself."
     : "";
-  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${svg}`.trimStart();
+  const xs = paths.some((path) => /\.xs$/i.test(path))
+    ? "\nImport the projects of xTool Studio (.xs) with import_xs, which reads them; don't read them yourself."
+    : "";
+  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${svg}${xs}`.trimStart();
 }
 
 /** The kind of what a message points to: an object of the document, or a group of them. */
