@@ -192,6 +192,7 @@ const textLayout = {
     ),
 };
 
+import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
@@ -285,6 +286,15 @@ function pairedLaser(workspace: Workspace): BedLaser {
     );
   }
   return workspace.laser;
+}
+
+/** What the photo suggests of the material of its largest piece, in a sentence for the agent. */
+function suggestionText(guess: MaterialGuess | null | undefined): string {
+  if (!guess) {
+    return "Its material looks like none that Promptline tells apart by colour.";
+  }
+  const { hue, chroma, lightness, texture } = guess.surface;
+  return `The largest piece looks like ${guess.kind} (preset ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
 }
 
 /** The thickness given, or that of a material preset; a DocumentError without either. */
@@ -1870,7 +1880,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes), the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -1916,7 +1926,7 @@ export const TOOLS: readonly Tool[] = [
           capture.pieces.length === 0
             ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
             : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
-        }`,
+        } ${suggestionText(capture.material)}`,
       } satisfies ToolImage;
     },
   }),

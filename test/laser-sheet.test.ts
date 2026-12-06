@@ -19,9 +19,12 @@ import {
   scannedText,
   sheetFields,
   shotText,
+  suggestionText,
+  takenSuggestion,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
 import { createDocument } from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const UNPAIRED: LaserStatus = {
   paired: false,
@@ -86,6 +89,7 @@ describe("the list of the xTool devices", () => {
       thickness: "6",
       message: "",
       failed: false,
+      suggestion: null,
     });
     const other = laserSheetState(NONE, null);
     assert.equal(other.adding, true);
@@ -359,6 +363,82 @@ describe("the sheet of the X1", () => {
     );
     assert.match(html, /Not yet tested on an X1/);
     assert.match(plain, />Dicke messen</);
+  });
+
+  it("suggests the material that the photo looks like, and takes it as one step", () => {
+    const guess = {
+      kind: "poplar" as const,
+      material: "poplar-3",
+      certainty: 0.72,
+      surface: { hue: 42, chroma: 0.2, lightness: 0.72, texture: 4 },
+    };
+    const state = {
+      ...laserSheetState(X1_ONLY, "plywood-3"),
+      suggestion: guess,
+    };
+    const html = laserSheetHtml(state, BED, "de");
+    assert.match(
+      html,
+      /<div class="laser-suggestion" role="note" title="Eine Vermutung aus Farbe und Maserung des größten Stücks, zu 72 % sicher\. Prüfe sie vor dem Schneiden\."><span>Sieht aus wie Pappelsperrholz<\/span><button type="button" data-laser="take" class="laser-step-button">Übernehmen<\/button><\/div>/,
+    );
+    // Less sure, it says perhaps; while a call runs, its button waits.
+    assert.equal(
+      suggestionText({ ...guess, kind: "acrylic-white", certainty: 0.4 }),
+      "Perhaps white acrylic",
+    );
+    assert.match(
+      laserSheetHtml({ ...state, busy: true }, BED),
+      /Looks like poplar plywood<\/span><button type="button" data-laser="take" class="laser-step-button" disabled>Use</,
+    );
+    // Once the preset is chosen, or without a suggestion, there is nothing to take.
+    assert.doesNotMatch(
+      laserSheetHtml({ ...state, material: "poplar-3" }, BED),
+      /laser-suggestion/,
+    );
+    assert.doesNotMatch(
+      laserSheetHtml(laserSheetState(X1_ONLY, null), BED),
+      /laser-suggestion/,
+    );
+    // Taken, the sheet chooses the preset and the layers get its values in one step;
+    // the thickness stays, as the photo was made straight for it.
+    const document = welcomeDocument();
+    const taken = takenSuggestion(state, document, "de");
+    assert.deepEqual(taken.changes, {
+      material: "poplar-3",
+      suggestion: null,
+      message: "Die Ebenen haben jetzt die Werte für Pappelsperrholz 3 mm.",
+      failed: false,
+    });
+    assert.equal(taken.edit?.label, "Set the material Poplar plywood 3 mm");
+    assert.ok((taken.edit?.operations.length ?? 0) > 0);
+    // Without a layer that the material has values for, only the sheet chooses it.
+    const scored = takenSuggestion(
+      { ...state, suggestion: { ...guess, material: "slate", kind: "slate" } },
+      {
+        ...document,
+        layers: document.layers.map((layer) => ({
+          ...layer,
+          process: "cut" as const,
+        })),
+      },
+    );
+    assert.equal(scored.edit, null);
+    assert.equal(
+      scored.changes.message,
+      "Slate is chosen; no layer has a process that it has values for.",
+    );
+    // A suggestion of no preset there is takes nothing.
+    assert.deepEqual(
+      takenSuggestion(
+        { ...state, suggestion: { ...guess, material: "gold" } },
+        document,
+      ),
+      { changes: { suggestion: null }, edit: null },
+    );
+    assert.deepEqual(
+      takenSuggestion(laserSheetState(X1_ONLY, null), document),
+      { changes: { suggestion: null }, edit: null },
+    );
   });
 
   it("takes the thickness that the red dot measured into the field", () => {

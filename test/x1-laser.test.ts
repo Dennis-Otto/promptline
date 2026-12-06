@@ -321,6 +321,8 @@ describe("the X1 of the user", () => {
       JSON.stringify(capture.pieces),
     );
     assert.deepEqual([Math.min(...xs), Math.max(...xs)], [0, WORK.width]);
+    // A plain grey sheet looks like no material that the colour tells apart.
+    assert.equal(capture.material, null);
     // The light on for the photo, then as it was.
     assert.deepEqual(x1.puts, [
       ["left", 100],
@@ -340,6 +342,24 @@ describe("the X1 of the user", () => {
         /calib|cam\.json/.test((request.data as { filename: string }).filename),
     );
     assert.equal(calibrations.length, 2);
+  });
+
+  it("suggests the material of the largest piece by its colour", async () => {
+    const { laser, photos } = service(PAIRED);
+    // A bed of the smooth middle brown of MDF.
+    const mdf = plain(400, 200);
+    for (let at = 0; at < mdf.data.length; at += 4) {
+      mdf.data.set([166, 126, 89], at);
+    }
+    photos.set(1, mdf);
+    const capture = await laser.capture("far", 3);
+    assert.equal(capture.material?.kind, "mdf");
+    assert.equal(capture.material?.material, "mdf-3");
+    assert.ok((capture.material?.certainty ?? 0) >= 0.3);
+    // A bed in the dark shows no material, and suggests none.
+    photos.set(1, plain(400, 200, 5));
+    const dark = await laser.capture("far", 3);
+    assert.deepEqual([dark.pieces.length, dark.material], [0, null]);
   });
 
   it("places the close camera's photo beside the laser head", async () => {

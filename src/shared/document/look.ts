@@ -61,6 +61,14 @@ export const LOOKS: Readonly<Record<string, Look>> = {
     cut: "#34210f",
     score: "#937146",
   },
+  "walnut-3": {
+    material: "walnut-3",
+    sheet: "#7a563a",
+    grain: "#5c3e27",
+    engrave: "#2b1a0e",
+    cut: "#1d1109",
+    score: "#4a3020",
+  },
   "mdf-3": {
     material: "mdf-3",
     sheet: "#b98b5c",

@@ -5,6 +5,7 @@
  * problem that the window words in its language.
  */
 import { isIP } from "node:net";
+import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import {
   BED_CAMERAS,
   type BedCamera,
@@ -33,6 +34,8 @@ export interface Shot {
   /** The outlines of the zone, and its area in mm². */
   readonly loops: number;
   readonly area: number;
+  /** What the largest piece looks like it is made of, as a suggestion; null for nothing. */
+  readonly material?: MaterialGuess | null;
 }
 
 /** The window's calls of the X1, as the preload gives them the page. */
@@ -205,6 +208,7 @@ export function laserHandlers(
         pieces: capture.pieces,
         loops: capture.zone.length,
         area: Math.round(zoneArea(capture.zone)),
+        material: capture.material ?? null,
       };
     }),
   );

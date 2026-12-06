@@ -272,6 +272,7 @@ describe("the calls of the window to the X1", () => {
         ],
         loops: 1,
         area: 100,
+        material: null,
       },
     });
     assert.equal(changes.length, 1);

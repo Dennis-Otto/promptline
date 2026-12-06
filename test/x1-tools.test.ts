@@ -138,6 +138,8 @@ describe("the tools of the X1's bed", () => {
     assert.match(result.text, /^The bed by the far camera, 615 × 320 mm/);
     assert.match(result.text, /Material found: \[\{"box"/);
     assert.match(result.text, /3000 mm² in 1 outline/);
+    // Without a guess at its material, the agent hears that none suits.
+    assert.match(result.text, /looks like none that Promptline tells apart/);
     assert.deepEqual(calls, [["capture", "far", 4]]);
     assert.equal(changes.length, 1);
     const bed = space.history.document.bed;
@@ -149,7 +151,16 @@ describe("the tools of the X1's bed", () => {
   });
 
   it("take the thickness of a material preset, and keep a kept photo kept", async () => {
-    const { laser, calls } = fakeLaser(true, { zone: [], pieces: [] });
+    const { laser, calls } = fakeLaser(true, {
+      zone: [],
+      pieces: [],
+      material: {
+        kind: "poplar",
+        material: "poplar-6",
+        certainty: 0.72,
+        surface: { hue: 41.5, chroma: 0.21, lightness: 0.7, texture: 3.9 },
+      },
+    });
     const { space, call } = workspace(laser);
     await call("set_material_zone", {
       rectangles: [{ x: 0, y: 0, width: 50, height: 50 }],
@@ -161,6 +172,11 @@ describe("the tools of the X1's bed", () => {
     })) as unknown as ToolImage;
     assert.deepEqual(calls, [["capture", "near", 6]]);
     assert.match(result.text, /No material found/);
+    // The material that the photo suggests, a guess that the user confirms.
+    assert.match(
+      result.text,
+      /looks like poplar \(preset poplar-6, certainty 0.72; hue 41.5°, chroma 0.21, lightness 0.7, texture 3.9\): a guess/,
+    );
     // A photo that finds no material leaves no zone of the older one.
     assert.equal(space.history.document.bed?.zone, undefined);
     assert.equal(space.history.document.bed?.kept, true);

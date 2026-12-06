@@ -28,6 +28,10 @@ import {
   zoneOf,
 } from "../../shared/camera/material.ts";
 import {
+  type MaterialGuess,
+  pieceMaterial,
+} from "../../shared/camera/recognise.ts";
+import {
   type BedCamera,
   type BedPhoto,
   type Point,
@@ -282,11 +286,16 @@ export interface FoundPiece {
   readonly holes: number;
 }
 
-/** A photo of the bed, straight, with the material found on it and the zone where objects belong. */
+/**
+ * A photo of the bed, straight, with the material found on it, the zone where objects
+ * belong, and what the largest piece looks like it is made of, as a suggestion: null
+ * where it looks like nothing known, none from a scanner, whose light is another.
+ */
 export interface Capture {
   readonly photo: BedPhoto;
   readonly zone: Point[][];
   readonly pieces: readonly FoundPiece[];
+  readonly material?: MaterialGuess | null;
 }
 
 /** What the test cross found: how many crosses, and the alignment it changed to. */
@@ -664,6 +673,8 @@ export class Laser {
             ([x, y]): Point => [round(x + corner[0]), round(y + corner[1])],
           ),
         );
+        // The largest piece suggests its material by its colour and texture.
+        const largest = found.pieces[0];
         const jpeg = this.deps.codec.jpeg(image);
         return {
           photo: {
@@ -678,6 +689,9 @@ export class Laser {
           },
           zone,
           pieces: summary(found.pieces, corner),
+          material: largest
+            ? pieceMaterial(image, SCALES[camera], largest, thickness)
+            : null,
         };
       }),
     );

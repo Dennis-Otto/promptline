@@ -317,6 +317,7 @@ import {
   scannedText,
   sheetFields,
   shotText,
+  takenSuggestion,
 } from "./laser-sheet.ts";
 import {
   addLayerEdit,
@@ -7787,6 +7788,19 @@ laserForm.addEventListener("click", (event) => {
     measurePicking = true;
     canvas.dataset.measuring = "true";
     showPickHint(text("laser.measurePick"));
+  } else if (action === "take") {
+    // The material that the photo suggests, taken as one step for the layers.
+    if (current) {
+      const taken = takenSuggestion(
+        { ...laserState, ...laserFields() },
+        current,
+        locale,
+      );
+      showLaser(taken.changes);
+      if (taken.edit) {
+        void commit(taken.edit);
+      }
+    }
   } else if (action === "cross") {
     if (current) {
       const made = testCrossEdit(current);
@@ -7806,9 +7820,11 @@ laserForm.addEventListener("click", (event) => {
         (shot) => shotText(shot, locale),
       ).then((shot) => {
         if (shot) {
-          // The photo is the work now, which the start page would hide.
+          // The photo is the work now, which the start page would hide; its largest
+          // piece suggests its material.
           leaveStart();
           fitArtboard();
+          showLaser({ suggestion: shot.material ?? null });
         }
       });
     } else if (action === "align") {

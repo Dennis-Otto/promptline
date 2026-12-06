@@ -14,13 +14,18 @@ import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, Shot } from "../main/x1/ipc.ts";
 import type { Alignment, LaserStatus } from "../main/x1/laser.ts";
 import type { LaserProblem } from "../main/x1/link.ts";
+import type { MaterialGuess } from "../shared/camera/recognise.ts";
 import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
 } from "../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../shared/document/machines.ts";
-import { MATERIALS } from "../shared/document/materials.ts";
+import {
+  MATERIALS,
+  materialEdit,
+  materialOf,
+} from "../shared/document/materials.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import {
@@ -74,6 +79,8 @@ export interface LaserSheetState {
   /** What the last call said, and whether it went wrong. */
   readonly message: string;
   readonly failed: boolean;
+  /** The material that the last photo suggests, until the user takes it or another photo comes. */
+  readonly suggestion: MaterialGuess | null;
 }
 
 /**
@@ -98,6 +105,7 @@ export function laserSheetState(
     thickness: preset ? String(preset.thickness) : "3",
     message: "",
     failed: false,
+    suggestion: null,
   };
 }
 
@@ -370,6 +378,7 @@ export function laserSheetHtml(
     `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +
     `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
+    suggestionHtml(state, locale) +
     step(
       "laser.measureHint",
       button("measure", say("laser.measure"), "laser-step-button"),
@@ -383,6 +392,74 @@ export function laserSheetHtml(
     message +
     `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture", say("laser.capture"), "primary")}</div>`
   );
+}
+
+/** What the photo suggests of the material, in a line: surely or perhaps, by its certainty. */
+export function suggestionText(
+  guess: MaterialGuess,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return text(guess.certainty >= SURE ? "laser.looksLike" : "laser.mayBe", {
+    material: text(`laser.kind.${guess.kind}` as MessageKey),
+  });
+}
+
+/** From this certainty on, the sheet says that the material looks like the kind, else perhaps. */
+const SURE = 0.6;
+
+/**
+ * The suggestion of the material under the fields, with its button that takes it; none
+ * where there is none, or where the preset chosen is the one suggested already.
+ */
+function suggestionHtml(state: LaserSheetState, locale: Locale): string {
+  const guess = state.suggestion;
+  if (!guess || guess.material === state.material) {
+    return "";
+  }
+  const text = textOf(locale);
+  const why = text("laser.suggestionWhy", {
+    percent: Math.round(guess.certainty * 100),
+  });
+  return (
+    `<div class="laser-suggestion" role="note" title="${escapeHtml(why)}">` +
+    `<span>${escapeHtml(suggestionText(guess, locale))}</span>` +
+    `<button type="button" data-laser="take" class="laser-step-button"${state.busy ? " disabled" : ""}>${escapeHtml(text("laser.take"))}</button></div>`
+  );
+}
+
+/**
+ * What taking the suggested material changes: the preset chosen in the sheet, and the
+ * step that sets the laser of each layer for it, as set_material does; no step where no
+ * layer has a process that the material has values for. The thickness stays, as the
+ * photo was made straight for it.
+ */
+export function takenSuggestion(
+  state: LaserSheetState,
+  document: Document,
+  locale: Locale = "en",
+): { changes: Partial<LaserSheetState>; edit: Edit | null } {
+  const preset = state.suggestion && materialOf(state.suggestion.material);
+  if (!preset) {
+    return { changes: { suggestion: null }, edit: null };
+  }
+  let edit: Edit | null = null;
+  try {
+    edit = materialEdit(document, preset, locale);
+  } catch {
+    edit = null;
+  }
+  return {
+    changes: {
+      material: preset.id,
+      suggestion: null,
+      message: textOf(locale)(edit ? "laser.taken" : "laser.takenNoLayer", {
+        material: preset.name[locale],
+      }),
+      failed: false,
+    },
+    edit,
+  };
 }
 
 /** The thickness in mm that the sheet says, or why it can't be. */

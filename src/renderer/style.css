@@ -4440,6 +4440,24 @@ body.thinking .quick-actions {
   white-space: nowrap;
 }
 
+/* The material that the photo suggests, in the tint of the accent, with its button
+   beside it that takes it. */
+#laser-sheet .laser-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 12px;
+}
+
+#laser-sheet .laser-suggestion .laser-step-button {
+  flex: none;
+}
+
 /* The pace of the chat takes only the width of its word, beside the two models. */
 .chat-models #chat-effort {
   flex: 0 0 auto;

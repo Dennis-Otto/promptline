@@ -587,6 +587,66 @@ async function steps(page, app) {
       points[0].every(Number.isFinite),
     `Measuring at a point says ${told} for ${JSON.stringify(points)}`,
   );
+  // A photo suggests the material that its largest piece looks like, and one click
+  // takes it for the layers, as one step. The main process stands in for the X1.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("laser-capture");
+    ipcMain.handle("laser-capture", () => ({
+      ok: true,
+      value: {
+        pieces: [
+          {
+            box: { x: 10, y: 10, width: 200, height: 150 },
+            area: 30_000,
+            grey: 180,
+            holes: 0,
+          },
+        ],
+        loops: 1,
+        area: 28_000,
+        material: {
+          kind: "poplar",
+          material: "poplar-3",
+          certainty: 0.8,
+          surface: { hue: 42, chroma: 0.2, lightness: 0.72, texture: 4 },
+        },
+      },
+    }));
+  });
+  await page.click('#laser-sheet [data-laser="capture"]:not([disabled])');
+  await page.waitForSelector(
+    '#laser-sheet .laser-suggestion [data-laser="take"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const suggested = await page.evaluate(() => {
+    const row = document.querySelector("#laser-sheet .laser-suggestion");
+    const take = row.querySelector("button");
+    return {
+      text: row.querySelector("span").textContent,
+      wraps: take.scrollHeight > take.clientHeight + 1,
+    };
+  });
+  expect(
+    suggested.text === "Sieht aus wie Pappelsperrholz" && !suggested.wraps,
+    `The photo suggests ${JSON.stringify(suggested)}`,
+  );
+  await page.click('#laser-sheet [data-laser="take"]');
+  await page.waitForFunction(
+    () =>
+      !document.querySelector("#laser-sheet .laser-suggestion") &&
+      document.querySelector('#laser-sheet select[name="material"]')?.value ===
+        "poplar-3",
+    null,
+    { timeout: 15_000 },
+  );
+  const takenLayers = await page.evaluate(async () =>
+    (await window.app.document()).layers.map((layer) => layer.laser),
+  );
+  expect(
+    takenLayers.some((laser) => laser?.power === 55 && laser?.speed === 15),
+    `Taking poplar left the layers at ${JSON.stringify(takenLayers)}`,
+  );
+  await page.evaluate(() => window.app.undo());
   await page.click('#laser-sheet [data-laser="close"]');
   await laserStatus(unpaired);
   await page.evaluate(() => window.app.setSettings({ language: "en" }));
