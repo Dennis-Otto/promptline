@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.13.0](https://github.com/Dennis-Otto/promptline/compare/v0.12.0...v0.13.0) (2026-12-06)
+
+
+### Features
+
+* measure the thickness with a click, and find the device sheet by its name ([#253](https://github.com/Dennis-Otto/promptline/issues/253)) ([841a648](https://github.com/Dennis-Otto/promptline/commit/841a64892c28c2ddbe9a24f1178fad96ebba3af3))
+
 ## [0.12.0](https://github.com/Dennis-Otto/promptline/compare/v0.11.0...v0.12.0) (2026-12-06)
 
 ### Features
