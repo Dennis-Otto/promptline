@@ -21,9 +21,12 @@ import {
   columnGains,
   MAT_CORNER,
   MAT_FROM_SQUARE,
+  MAT_GRID,
+  matColour,
   matLength,
   matOrigin,
   matScan,
+  withoutMat,
 } from "../src/shared/camera/scan.ts";
 
 type Answer = UcpAnswer | ((body: unknown) => UcpAnswer);
@@ -618,7 +621,45 @@ describe("a scan of the C1 on the mat", () => {
     assert.equal(gains[15], 1);
   });
 
-  it("draws the raw scan straight onto the mat in mm, mirrored back, white beyond it", () => {
+  it("tells the bare mat by its colour beside its grid, and leaves it out", () => {
+    // A mat of 100 × 60 mm at 2 pixels per mm: lavender with a white line each inch,
+    // and a card over its left 40 mm, which hides the lines there.
+    const scale = 2;
+    const line = (t: number) =>
+      t > 1 && Math.abs(t - Math.round(t / MAT_GRID) * MAT_GRID) < 0.3;
+    const mat = rawScan(200, 120, (x, y) => {
+      const [mx, my] = [(x + 0.5) / scale, (y + 0.5) / scale];
+      return mx < 40
+        ? [220, 215, 195]
+        : line(mx) || line(my)
+          ? [200, 200, 215]
+          : [140, 140, 170];
+    });
+    const colour = matColour(mat, scale);
+    assert.deepEqual(colour, [140, 140, 170]);
+    const bare = withoutMat(mat, colour as [number, number, number]);
+    const alpha = (x: number, y: number) => bare.data[(y * 200 + x) * 4 + 3];
+    assert.equal(alpha(150, 10), 0);
+    assert.equal(alpha(20, 10), 255);
+    // The lines of the grid aren't the mat, but too thin to be material.
+    assert.equal(alpha(101, 10), 255);
+    assert.equal(mat.data[(10 * 200 + 150) * 4 + 3], 255);
+    // A sheet over all of the mat hides its grid: no colour of the mat.
+    assert.equal(
+      matColour(
+        rawScan(200, 120, () => [220, 215, 195]),
+        scale,
+      ),
+      null,
+    );
+    // Lines at the far edges have no mat beyond them to tell it by.
+    const edge = rawScan(52, 52, (x, y) =>
+      x === 51 || y === 51 ? [200, 200, 215] : [140, 140, 170],
+    );
+    assert.equal(matColour(edge, scale), null);
+  });
+
+  it("draws the raw scan straight onto the mat in mm, mirrored back, clear beyond it", () => {
     // A raw scan at 300 dpi whose left half is dark: mirrored, that is the mat's right.
     const raw = rawScan(3888, 3993, (x) =>
       x < 1944 ? [20, 20, 20] : [200, 200, 200],
@@ -636,7 +677,7 @@ describe("a scan of the C1 on the mat", () => {
     const at = (x: number, y: number) => image.data[(y * image.width + x) * 4];
     assert.equal(at(10, 150), 200);
     assert.equal(at(290, 150), 20);
-    // A corner beyond the raw scan stays white.
+    // A corner beyond the raw scan stays clear, as no photo shows it.
     const off = matScan(
       raw,
       AFFINE,
@@ -645,7 +686,8 @@ describe("a scan of the C1 on the mat", () => {
       { width: 2, height: 2 },
       1,
     );
-    assert.deepEqual([...off.data.slice(0, 4)], [255, 255, 255, 255]);
+    assert.deepEqual([...off.data.slice(0, 4)], [0, 0, 0, 0]);
+    assert.equal(image.data[3], 255);
     // A raw scan of one pixel is that pixel, at its last row and column.
     const tiny = rawScan(1, 1, () => [90, 90, 90]);
     const edge = matScan(

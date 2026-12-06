@@ -899,7 +899,9 @@ const EN = {
   "laser.scan": "Fetch last scan",
   "laser.scanning": "Fetching the scan …",
   "laser.scanned":
-    "The scan of the mat lies under the drawing, {width} × {height} mm.",
+    "The scan of the mat lies under the drawing, {width} × {height} mm. Found {count} piece(s) of material: {area} cm² to place parts on.",
+  "laser.scannedNone":
+    "The scan of the mat lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
   "laser.problemNoScan":
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.unpaired":
@@ -2136,7 +2138,9 @@ const DE: Record<MessageKey, string> = {
   "laser.scan": "Letzten Scan holen",
   "laser.scanning": "Hole den Scan …",
   "laser.scanned":
-    "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm.",
+    "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. {count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
+  "laser.scannedNone":
+    "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
   "laser.problemNoScan":
     "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
   "laser.unpaired":

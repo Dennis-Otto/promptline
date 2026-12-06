@@ -325,12 +325,15 @@ describe("the sheet of the C1", () => {
       /The C1 has no scan yet/,
     );
     assert.equal(
-      scannedText({ width: 304.8, height: 609.6 }),
-      "The scan of the mat lies under the drawing, 304.8 × 609.6 mm.",
+      scannedText({ width: 304.8, height: 609.6, pieces: [], area: 0 }),
+      "The scan of the mat lies under the drawing, 304.8 × 609.6 mm. No material found: tell the chat where it lies.",
     );
     assert.equal(
-      scannedText({ width: 304.8, height: 304.8 }, "de"),
-      "Der Scan der Matte liegt unter der Zeichnung, 304,8 × 304,8 mm.",
+      scannedText(
+        { width: 304.8, height: 304.8, pieces: [{}], area: 28_708 },
+        "de",
+      ),
+      "Der Scan der Matte liegt unter der Zeichnung, 304,8 × 304,8 mm. 1 Materialstück(e) gefunden: 287,1 cm² zum Platzieren.",
     );
   });
 });

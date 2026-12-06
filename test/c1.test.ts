@@ -328,6 +328,45 @@ const RAW: Rgba = {
   height: 3993,
 };
 
+/** The colours of the bare mat, the lines of its grid, and a card on it. */
+const MAT = [140, 140, 170];
+const GRID = [200, 200, 215];
+const CARD = [220, 215, 195];
+
+/**
+ * A raw scan at 300 dpi of the mat with its grid, as the calibration above sees it,
+ * and a card on it from 20 to 120 mm: each raw pixel takes the colour of where the
+ * inverse of the matrix puts it on the mat.
+ */
+function matRaw(): Rgba {
+  const [[a, b, c], [d, e, f]] = CALIBRATED["600"]
+    .affine_matrix as number[][] as [
+    [number, number, number],
+    [number, number, number],
+  ];
+  const det = a * e - b * d;
+  const [x0, y0] = [64.57 + 1.03, 79.08 + 2.52];
+  const line = (t: number) =>
+    t > 1 && Math.abs(t - Math.round(t / 25.4) * 25.4) < 0.3;
+  const { width, height } = RAW;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let v = 0; v < height; v += 1) {
+    for (let u = 0; u < width; u += 1) {
+      const [p, q] = [(u + 0.5) * 2 - c, (v + 0.5) * 2 - f];
+      const x = (e * p - b * q) / det - x0;
+      const y = (a * q - d * p) / det - y0;
+      const colour =
+        x >= 20 && x <= 120 && y >= 20 && y <= 120
+          ? CARD
+          : line(x) || line(y)
+            ? GRID
+            : MAT;
+      data.set([...colour, 255], (v * width + u) * 4);
+    }
+  }
+  return { data, width, height };
+}
+
 function cutterWith(
   answers: Record<string, (body: Record<string, unknown>) => UcpAnswer>,
   record: CutterRecord | null = RECORD,
@@ -513,7 +552,16 @@ describe("the user's C1", () => {
         return ok(AUTHORIZED);
       },
     });
-    const { photo } = await cutter.lastScan();
+    const { photo, zone, pieces } = await cutter.lastScan();
+    // An even scan without the grid of the mat: a sheet covers all of it.
+    assert.equal(pieces.length, 1);
+    assert.deepEqual(pieces[0]?.box, {
+      x: 0,
+      y: 0,
+      width: 304.5,
+      height: 304.5,
+    });
+    assert.equal(zone.length, 1);
     assert.deepEqual(photo, {
       src: "data:image/jpeg;base64,AQID",
       x: 0,
@@ -560,6 +608,25 @@ describe("the user's C1", () => {
     assert.equal(store.record?.token, "token-0");
     assert.equal((await cutter.lastScan()).photo.height, 304.8);
     assert.deepEqual(dpis, []);
+  });
+
+  it("finds the material on the mat, the bare mat left out by its colour", async () => {
+    const { cutter } = cutterWith(PAIRED, RECORD, { raw: matRaw() });
+    const { zone, pieces } = await cutter.lastScan();
+    assert.equal(pieces.length, 1);
+    const box = pieces[0]?.box as Record<string, number>;
+    for (const [key, value] of Object.entries({
+      x: 20,
+      y: 20,
+      width: 100,
+      height: 100,
+    })) {
+      assert.ok(
+        Math.abs((box[key] as number) - value) < 1,
+        `${key} ${box[key]}`,
+      );
+    }
+    assert.equal(zone.length, 1);
   });
 
   it("says why there is no scan to fetch", async () => {
@@ -665,8 +732,19 @@ describe("the calls of the window to the C1", () => {
         width: 304.8,
         height: 304.8,
         taken: "2026-12-06T08:00:00.000Z",
+        pieces: [
+          {
+            box: { x: 0, y: 0, width: 304.5, height: 304.5 },
+            area: 92720,
+            grey: 128,
+            holes: 0,
+          },
+        ],
+        loops: 1,
+        area: 92720,
       },
     });
+    assert.equal(history.document.bed?.zone?.length, 1);
     assert.equal(changes.length, 1);
     assert.equal(history.document.bed?.photo?.camera, "scan");
     assert.equal(history.steps.at(-1)?.label, "Fetch the scan of the C1");

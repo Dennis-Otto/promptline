@@ -103,15 +103,25 @@ export function laserProblemText(
       });
 }
 
-/** What the last scan of the C1 put under the drawing, in a line. */
+/** What the last scan of the C1 put under the drawing, and the material found on it. */
 export function scannedText(
-  scanned: { readonly width: number; readonly height: number },
+  scanned: {
+    readonly width: number;
+    readonly height: number;
+    readonly pieces: readonly unknown[];
+    readonly area: number;
+  },
   locale: Locale = "en",
 ): string {
-  return textOf(locale)("laser.scanned", {
-    width: formatNumber(locale, scanned.width),
-    height: formatNumber(locale, scanned.height),
-  });
+  return textOf(locale)(
+    scanned.pieces.length === 0 ? "laser.scannedNone" : "laser.scanned",
+    {
+      width: formatNumber(locale, scanned.width),
+      height: formatNumber(locale, scanned.height),
+      count: scanned.pieces.length,
+      area: formatNumber(locale, Math.round(scanned.area / 10) / 10),
+    },
+  );
 }
 
 /** What a photo found, in a line. */

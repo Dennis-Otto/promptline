@@ -1868,7 +1868,7 @@ export const TOOLS: readonly Tool[] = [
     name: "fetch_c1_scan",
     title: "Fetch the scan of the C1",
     description:
-      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Returns the scan to look at. Where material lies, ask the user or look, and set it with set_material_zone for nest_objects. The user pairs the C1 in the window first.",
+      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the C1 in the window first.",
     input: {},
     readOnly: false,
     run: async (workspace) => {
@@ -1882,17 +1882,21 @@ export const TOOLS: readonly Tool[] = [
           "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
         );
       }
-      const { photo } = await workspace.cutter.lastScan();
+      const { photo, zone, pieces } = await workspace.cutter.lastScan();
       step(workspace, "Fetch the scan of the C1", [
         {
           type: "set-bed",
-          bed: photographedBed(workspace.history.document.bed, photo, []),
+          bed: photographedBed(workspace.history.document.bed, photo, zone),
         },
       ]);
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The mat of the C1, ${photo.width} × ${photo.height} mm from 0, 0, scanned before ${photo.taken}.`,
+        text: `The mat of the C1, ${photo.width} × ${photo.height} mm from 0, 0, scanned before ${photo.taken}. ${
+          pieces.length === 0
+            ? "No material found: the mat is bare, or the material has its colour; ask the user where it lies."
+            : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
+        }`,
       } satisfies ToolImage;
     },
   }),

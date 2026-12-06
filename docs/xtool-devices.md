@@ -31,11 +31,12 @@ The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the 
 - **The last scan.** The fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. Promptline asks the scanner only for its last result, a JPEG at 300 dpi, and downloads it.
 - **The calibration.** The C1 keeps a matrix from its frame in mm to the pixels of a raw scan at 600 dpi, mirrored, and where it found a square at the top right of the mat. Promptline reads it from the store of the configuration, as xTool Studio does, since the store of calibrations answers "no plan registered".
 - **The mat.** Its corner lies 1.03 mm right of and 2.52 mm below that square. Each pixel of the mat, 8 per mm, is read where the matrix puts it, and each column of the sensor is evened out against its neighbours, which takes out the fine stripes of the scan. On a C1, this lay within 0.3 mm of the picture that xTool Studio made from the same scan.
-- **On the artboard.** The scan covers the 12-inch mat, 304.8 × 304.8 mm, or 609.6 mm where the raw scan is that long. It lies under the drawing as the photo of the X1 does, without a zone of the material: the chat sets one with `set_material_zone`.
+- **On the artboard.** The scan covers the 12-inch mat, 304.8 × 304.8 mm, or 609.6 mm where the raw scan is that long. It lies under the drawing as the photo of the X1 does.
+- **The material.** It is found as on a photo of the X1, once the bare mat is left out by its colour: the colour beside the white lines of its grid, which show only where nothing covers them. Material of the mat's own colour isn't found; the chat then sets its zone with `set_material_zone`.
 
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and how far its distance lies from the thickness.
-- Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, and none of a mat of 24 inches.
+- Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
 - How the O1 answers, which hasn't been tested yet.

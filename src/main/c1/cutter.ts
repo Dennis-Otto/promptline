@@ -3,23 +3,31 @@
  * paired once by its button, then asked for its last scan, which comes back made
  * straight onto the mat in mm by the calibration that the C1 keeps. Promptline starts
  * no scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool
- * Studio. Its certificate is of Let's Encrypt for the name of the C1 itself, which the
+ * Studio. The material on the scan is found as on a photo of the X1, once the bare mat
+ * is left out by its colour beside its grid. Its certificate is of Let's Encrypt for the name of the C1 itself, which the
  * pairing pins. The token of the pairing is kept sealed where the store keeps it. Jobs
  * stay in xTool Studio.
  */
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
+  MATERIAL_MARGIN,
+  materialOf,
+  zoneOf,
+} from "../../shared/camera/material.ts";
+import {
   C1_MAT,
   CALIBRATED_DPI,
   c1Affine,
   MAT_SCALE,
+  matColour,
   matLength,
   matOrigin,
   matScan,
+  withoutMat,
 } from "../../shared/camera/scan.ts";
-import type { BedPhoto } from "../../shared/document/bed.ts";
+import type { Point } from "../../shared/document/bed.ts";
 import type { FoundLaser, Udp } from "../x1/discovery.ts";
-import type { LaserStatus } from "../x1/laser.ts";
+import { type Capture, type LaserStatus, summary } from "../x1/laser.ts";
 import { type Clock, LaserError } from "../x1/link.ts";
 import { C1_CODE, findC1s } from "./mdns.ts";
 import { UcpClient, type UcpSession, type UcpTransport } from "./ucp.ts";
@@ -82,10 +90,8 @@ export interface CutterDeps {
   now(): Date;
 }
 
-/** The last scan of the C1 on the mat, and what it covers. */
-export interface MatScan {
-  readonly photo: BedPhoto;
-}
+/** The last scan of the C1 on the mat, with the material found on it and its zone. */
+export type MatScan = Capture;
 
 export class Cutter {
   #busy = false;
@@ -265,6 +271,20 @@ export class Cutter {
           size,
           MAT_SCALE,
         );
+        // The bare mat is no material; where the grid shows nowhere, a sheet covers it.
+        const colour = matColour(image, MAT_SCALE);
+        const found = materialOf(
+          colour ? withoutMat(image, colour) : image,
+          MAT_SCALE,
+        );
+        const zone = zoneOf(found.mask, MATERIAL_MARGIN).map((loop) =>
+          loop.map(
+            ([x, y]): Point => [
+              Math.round(x * 100) / 100,
+              Math.round(y * 100) / 100,
+            ],
+          ),
+        );
         const jpeg = this.deps.codec.jpeg(image);
         return {
           photo: {
@@ -277,6 +297,8 @@ export class Cutter {
             camera: "scan",
             thickness: 0,
           },
+          zone,
+          pieces: summary(found.pieces, [0, 0]),
         };
       }),
     );
