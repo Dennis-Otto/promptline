@@ -8,6 +8,7 @@ import {
   CONFIG,
   COORDINATE,
   DOT_ZERO_Z,
+  EXPOSURE_WAIT,
   FORCE_FILE,
   Laser,
   type LaserRecord,
@@ -20,6 +21,8 @@ import {
   MOVE_EVENT,
   MOVE_TIMEOUT,
   NEAR_OFFSET,
+  RETAKE_WAIT,
+  RETAKES,
   STATE_EVENT,
   WORK,
 } from "../src/main/x1/laser.ts";
@@ -44,6 +47,7 @@ import {
   type Rgba,
   scaledCamera,
 } from "../src/shared/camera/lens.ts";
+import { exposure } from "../src/shared/camera/light.ts";
 import type { Point } from "../src/shared/document/bed.ts";
 import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
 
@@ -123,7 +127,10 @@ function service(record: LaserRecord | null = null) {
   x1.files.set("far.jpg", new Uint8Array([1]));
   x1.files.set("near.jpg", new Uint8Array([1]));
   const clock = new FakeClock();
+  // The camera measures the light for as long as xTool Studio lets it.
+  clock.quick.add(EXPOSURE_WAIT.dark).add(EXPOSURE_WAIT.changed);
   const photos = new Map<number, Rgba>([[1, plain(400, 200)]]);
+  const encoded: Rgba[] = [];
   const studio = new Map<string, string>();
   const links: [string, string | null][] = [];
   let kept = record;
@@ -152,7 +159,10 @@ function service(record: LaserRecord | null = null) {
     },
     codec: {
       decode: (bytes) => photos.get(bytes[0] as number) ?? null,
-      jpeg: () => new Uint8Array([0xff, 0xd8, 0xff]),
+      jpeg: (image) => {
+        encoded.push(image);
+        return new Uint8Array([0xff, 0xd8, 0xff]);
+      },
     },
     studioFile: (_serial, name) => studio.get(name) ?? null,
     now: () => new Date("2026-12-05T12:00:00.000Z"),
@@ -162,6 +172,7 @@ function service(record: LaserRecord | null = null) {
     clock,
     laser,
     photos,
+    encoded,
     studio,
     links,
     writes,
@@ -404,6 +415,79 @@ describe("the X1 of the user", () => {
       ),
       false,
     );
+  });
+
+  it("lets the camera measure the light first, and takes a photo blown to white again", async () => {
+    // The light goes up: the camera measures it as long as xTool Studio lets it.
+    const changed = service(PAIRED);
+    await changed.laser.capture("far", 3);
+    assert.ok(changed.clock.waits.includes(EXPOSURE_WAIT.changed));
+    // In the dark, longer.
+    const dark = service(PAIRED);
+    dark.x1.lights.set("left", 0);
+    dark.x1.lights.set("right", 0);
+    await dark.laser.capture("far", 3);
+    assert.ok(dark.clock.waits.includes(EXPOSURE_WAIT.dark));
+    // A light that stays as it was needs no measuring.
+    const lit = service(PAIRED);
+    lit.x1.lights.set("left", 100);
+    lit.x1.lights.set("right", 100);
+    await lit.laser.capture("far", 3);
+    assert.equal(
+      lit.clock.waits.some(
+        (ms) => ms === EXPOSURE_WAIT.dark || ms === EXPOSURE_WAIT.changed,
+      ),
+      false,
+    );
+    assert.deepEqual(lit.x1.puts, [
+      ["left", 100],
+      ["right", 100],
+      ["left", 100],
+      ["right", 100],
+    ]);
+    // A photo blown to white is taken again a second later, until one shows the bed.
+    const blown = service(PAIRED);
+    blown.x1.files.set("white.jpg", new Uint8Array([2]));
+    blown.photos.set(2, plain(400, 200, 255));
+    let snaps = 0;
+    blown.x1.answers.set("/v1/platform/camera/snap", () => {
+      snaps += 1;
+      return {
+        code: 0,
+        data: { filename: snaps < 3 ? "white.jpg" : "far.jpg" },
+      };
+    });
+    await blown.laser.capture("far", 3);
+    assert.equal(snaps, 3);
+    assert.equal(
+      blown.clock.waits.filter((ms) => ms === RETAKE_WAIT).length,
+      2,
+    );
+    assert.equal(exposure(blown.encoded[0] as Rgba).blown, 0);
+    // A few times at most; then the least bright of them, and the light back as it was.
+    const bright = service(PAIRED);
+    bright.x1.files.set("white.jpg", new Uint8Array([2]));
+    bright.x1.files.set("half.jpg", new Uint8Array([3]));
+    bright.photos.set(2, plain(400, 200, 255));
+    const half = plain(400, 200, 255);
+    half.data.fill(120, 0, half.data.length / 2);
+    bright.photos.set(3, half);
+    let tries = 0;
+    bright.x1.answers.set("/v1/platform/camera/snap", () => {
+      tries += 1;
+      return {
+        code: 0,
+        data: { filename: tries === 2 ? "half.jpg" : "white.jpg" },
+      };
+    });
+    await bright.laser.capture("far", 3);
+    assert.equal(tries, 1 + RETAKES);
+    const kept = exposure(bright.encoded[0] as Rgba);
+    assert.ok(kept.blown > 0 && kept.blown < 1, JSON.stringify(kept));
+    assert.deepEqual(bright.x1.puts.slice(-2), [
+      ["left", 10],
+      ["right", 20],
+    ]);
   });
 
   it("never dims a light for a photo, and reads the lights in a list", async () => {
