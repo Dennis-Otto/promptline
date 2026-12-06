@@ -368,6 +368,15 @@ async function steps(page, app) {
         },
       }),
     );
+    // Inside the frame, nothing more fits beside the star.
+    const counted = await nester.callTool({
+      name: "count_fits",
+      arguments: { ids: ["star"] },
+    });
+    expect(
+      !counted.isError && JSON.parse(counted.content[0].text).count === 0,
+      `count_fits answered ${JSON.stringify(counted)}`,
+    );
     const nested = await nester.callTool({
       name: "nest_objects",
       arguments: { ids: shapes },
@@ -1689,6 +1698,66 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+
+  // How many more fit: one part selected, the inspector counts the copies that fit
+  // beside what lies on the artboard, the frame and its inside taken, and Place puts
+  // them there as one step, after which no more fit.
+  await page.evaluate(() =>
+    window.app.edit("Add a square", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 1,
+        object: {
+          id: "fit-square",
+          kind: "rect",
+          name: "Fit square",
+          transform: [1, 0, 0, 1, 5, 5],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 10,
+          height: 10,
+          cornerRadius: 0,
+        },
+      },
+    ]),
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="fit-square"]');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="fits:place"]:not([disabled])',
+    { timeout: 20_000 },
+  );
+  const fitWords = await page.textContent("#panel-inspector .fits-count");
+  const fitCount = Number(/^(\d+)× more fit$/.exec(fitWords)?.[1]);
+  expect(fitCount > 10, `The inspector says "${fitWords}".`);
+  const beforeFits = Number(
+    await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    ),
+  );
+  await page.click('#panel-inspector [data-act="fits:place"]');
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    beforeFits + fitCount,
+    { timeout: 5_000 },
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .fits-count")?.textContent ===
+      "No more fit",
+    null,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    beforeFits - 1,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
 
   // The chat's geometry: the main process sends the page a request with the document,
   // and the page answers with the step that CanvasKit computed.

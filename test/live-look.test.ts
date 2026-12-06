@@ -43,6 +43,17 @@ describe("what a nesting tries, in words", () => {
       { title: "Nesting", detail: "" },
     );
   });
+
+  it("counts the copies that fit so far, in the language of the user", () => {
+    assert.deepEqual(
+      nestLookText({ kind: "fitting", document: board, count: 7 }, "de"),
+      { title: "Zählt, wie viele noch passen", detail: "7×" },
+    );
+    assert.deepEqual(
+      nestLookText({ kind: "fitting", document: board, count: 2 }, "en"),
+      { title: "Counting how many more fit", detail: "2×" },
+    );
+  });
 });
 
 describe("the thoughts and words of the agent as they come", () => {

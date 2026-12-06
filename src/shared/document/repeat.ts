@@ -148,6 +148,30 @@ export function repeatEdit(
     width: Math.max(...boxes.map((each) => each.x + each.width)) - x,
     height: Math.max(...boxes.map((each) => each.y + each.height)) - y,
   };
+  const made = copiesAt(document, ids, placements(repeat, box));
+  return {
+    label: `Repeat ${originals.length === 1 ? (originals[0] as { object: DrawObject }).object.name : `${originals.length} objects`}`,
+    ...made,
+  };
+}
+
+/**
+ * The copies of objects, each set of them moved by a matrix on the artboard, on the
+ * layers of the objects, each copy of a group a group of its own; each set numbered,
+ * from 2 unless given, as the names of the copies say.
+ */
+export function copiesAt(
+  document: Document,
+  ids: readonly Id[],
+  matrices: readonly Matrix[],
+  first = 2,
+): { operations: Operation[]; ids: Id[] } {
+  const chosen = new Set(ids);
+  const originals = document.layers.flatMap((layer) =>
+    layer.objects
+      .filter((id) => chosen.has(id))
+      .map((id) => ({ object: document.objects[id] as DrawObject, layer })),
+  );
   let running = document;
   const operations: Operation[] = [];
   const run = (operation: Operation) => {
@@ -155,8 +179,8 @@ export function repeatEdit(
     operations.push(operation);
   };
   const copies: Id[] = [];
-  placements(repeat, box).forEach((matrix, at) => {
-    const number = at + 2;
+  matrices.forEach((matrix, at) => {
+    const number = at + first;
     // Each group of the originals has a copy of its own in each place.
     const groups = new Map<Id, Id>();
     for (const { object, layer } of originals) {
@@ -197,9 +221,5 @@ export function repeatEdit(
       copies.push(id);
     }
   });
-  return {
-    label: `Repeat ${originals.length === 1 ? (originals[0] as { object: DrawObject }).object.name : `${originals.length} objects`}`,
-    operations,
-    ids: copies,
-  };
+  return { operations, ids: copies };
 }

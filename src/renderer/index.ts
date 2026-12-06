@@ -99,6 +99,7 @@ import {
   rasterProblem,
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
+import { type Fits, fitSteps } from "../shared/document/fits.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -258,6 +259,7 @@ import {
 } from "./doc-tabs.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
+import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import {
   barColors,
   gradientEdit,
@@ -1127,10 +1129,16 @@ function showInspector(shown: Document, selected: readonly string[]) {
     selected.length === 0 && inspection
       ? priceOf(shown, settings, quantity)
       : null;
+  // One part selected: how many more of it fit, as counted so far.
+  const fits = fitsState(shown, selected);
   inspector.innerHTML =
     selectedPointHtml(shown) +
     inspectorHtml(
-      price && inspection ? { ...inspection, price } : inspection,
+      price && inspection
+        ? { ...inspection, price }
+        : fits && inspection
+          ? { ...inspection, fits }
+          : inspection,
       locale,
       selectedStop,
       keepRatio,
@@ -1161,6 +1169,79 @@ function showInspector(shown: Document, selected: readonly string[]) {
     words?.focus();
     words?.select();
   }
+}
+
+/**
+ * The count of how many more of the selected part fit: the document and the part it
+ * counts on, its count so far, and the step that places the copies once it ends.
+ */
+let fitting: {
+  readonly document: Document;
+  readonly key: string;
+  count: number;
+  done: boolean;
+  capped: boolean;
+  made: Fits | null;
+} | null = null;
+/**
+ * How many more of the selected part fit, as counted so far; a count of a new part
+ * or a changed document starts, a few copies a frame, so that the window stays
+ * responsive. Null where the selection is no part, or the canvas shows a search.
+ */
+function fitsState(
+  shown: Document,
+  selected: readonly string[],
+): FitsState | null {
+  const part = shown === current && !nesting ? fitsPart(shown, selected) : null;
+  if (!part) {
+    fitting = null;
+    return null;
+  }
+  const key = part.join(" ");
+  if (!(fitting && fitting.document === shown && fitting.key === key)) {
+    startFitting(shown, part, key);
+  }
+  const job = fitting as NonNullable<typeof fitting>;
+  return { count: job.count, done: job.done, capped: job.capped };
+}
+function startFitting(start: Document, part: string[], key: string) {
+  const job: NonNullable<typeof fitting> = {
+    document: start,
+    key,
+    count: 0,
+    done: false,
+    capped: false,
+    made: null,
+  };
+  fitting = job;
+  const steps = fitSteps(start, part, (object) => boundsOf(object, measure));
+  void (async () => {
+    while (!job.done) {
+      await painted();
+      if (fitting !== job) {
+        return;
+      }
+      // Copies for about a frame, then the row says how many so far.
+      const until = performance.now() + 12;
+      let next = steps.next();
+      while (!next.done && performance.now() < until) {
+        job.count = next.value.count;
+        next = steps.next();
+      }
+      if (next.done) {
+        job.made = next.value;
+        job.count = next.value?.count ?? 0;
+        job.capped = next.value?.capped ?? false;
+        job.done = true;
+      } else {
+        job.count = next.value.count;
+      }
+      const row = inspector.querySelector("[data-fits]");
+      if (row) {
+        row.outerHTML = fitsHtml(job, locale);
+      }
+    }
+  })();
 }
 
 /** Commits a step by hand; a step that the document refuses leaves it as it was. */
@@ -4739,6 +4820,11 @@ inspector.addEventListener("click", (event) => {
       }
     } else if (what === "series") {
       openSeriesSheet(placeholders(current, stillThere(current, selection)));
+    } else if (what === "fits:place") {
+      // The copies that the count laid, as one step, while the drawing is as it counted.
+      if (fitting?.done && fitting.document === current && fitting.made) {
+        void commit(fitting.made);
+      }
     } else if (what === "nest") {
       // By their shapes, interlocked; turned in steps of 15° where the box beside it says.
       const turn =

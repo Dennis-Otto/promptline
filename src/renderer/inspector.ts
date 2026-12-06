@@ -99,6 +99,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
+import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
@@ -304,6 +305,8 @@ export interface Inspection {
   readonly alignTitle?: string;
   /** The placeholders of the texts of the selection, such as Name, which a series fills. */
   readonly series?: readonly string[];
+  /** How many more of the selected part fit onto the free material, as counted so far. */
+  readonly fits?: FitsState;
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
   /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
@@ -1419,6 +1422,7 @@ export function inspectorHtml(
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
     `${series}${align}${spacing}${actions}` +
+    (inspection.fits ? fitsHtml(inspection.fits, locale) : "") +
     // What is used less folds away, each group as it was left.
     groupHtml(
       "bend",

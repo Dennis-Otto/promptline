@@ -1,0 +1,396 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { fitsHtml, fitsPart } from "../src/renderer/fits-view.ts";
+import { inspectorHtml } from "../src/renderer/inspector.ts";
+import { inZone } from "../src/shared/document/bed.ts";
+import { boxOf } from "../src/shared/document/check.ts";
+import {
+  countFits,
+  type Fits,
+  fitSteps,
+  MAX_FITS,
+} from "../src/shared/document/fits.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import type { NestLook } from "../src/shared/nest-look.ts";
+
+const STYLE = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
+
+/** A square of a size in mm at x, y, to cut. */
+function square(id: string, size: number, x: number, y: number): DrawObject {
+  return {
+    id,
+    name: id === "sq" ? "Square" : id,
+    kind: "rect",
+    width: size,
+    height: size,
+    cornerRadius: 0,
+    transform: [1, 0, 0, 1, x, y],
+    style: STYLE,
+    process: null,
+  };
+}
+
+/** An artboard of 300 × 200 mm with objects on its one layer. */
+function board(
+  objects: readonly DrawObject[],
+  more: readonly Operation[] = [],
+  groups: readonly string[] = [],
+): Document {
+  const document = {
+    ...createDocument(),
+    artboard: { width: 300, height: 200 },
+  };
+  const layer = document.layers[0]?.id as string;
+  return applyAll(document, [
+    ...groups.map(
+      (id): Operation => ({
+        type: "add-group",
+        group: { id, name: id === "g" ? "Sign" : id },
+      }),
+    ),
+    ...objects.map(
+      (object, index): Operation => ({
+        type: "add-object",
+        layer,
+        index,
+        object,
+      }),
+    ),
+    ...more,
+  ]).document;
+}
+
+/** The boxes of the objects that a count adds, on the artboard. */
+function boxesOf(document: Document, fits: Fits) {
+  const after = applyAll(document, fits.operations).document;
+  return fits.ids.map(
+    (id) =>
+      boxOf(after.objects[id] as DrawObject) as NonNullable<
+        ReturnType<typeof boxOf>
+      >,
+  );
+}
+
+describe("how many more fit", () => {
+  it("counts the copies that fit onto the artboard less its margin, beside the part", () => {
+    const document = board([square("sq", 50, 3, 3)]);
+    const fits = countFits(document, ["sq"], boxOf);
+    assert.ok(fits);
+    // Five across and three down, less the part itself.
+    assert.equal(fits.count, 14);
+    assert.equal(fits.capped, false);
+    assert.equal(fits.label, "Place 14 more of Square");
+    const boxes = boxesOf(document, fits);
+    const all = [{ x: 3, y: 3, width: 50, height: 50 }, ...boxes];
+    for (const one of all) {
+      assert.ok(one.x >= 3 - 1e-9 && one.y >= 3 - 1e-9);
+      assert.ok(one.x + one.width <= 297 + 1e-9);
+      assert.ok(one.y + one.height <= 197 + 1e-9);
+      // Each keeps the gap of the nesting from every other.
+      for (const other of all) {
+        if (other !== one) {
+          const apart = Math.max(
+            other.x - (one.x + one.width),
+            one.x - (other.x + other.width),
+            other.y - (one.y + one.height),
+            one.y - (other.y + other.height),
+          );
+          assert.ok(apart >= 2 - 1e-6, `${apart} mm apart`);
+        }
+      }
+    }
+    // The copies are numbered after the part, each named on its own.
+    const after = applyAll(document, fits.operations).document;
+    assert.deepEqual(
+      fits.ids.map((id) => after.objects[id]?.name),
+      Array.from({ length: 14 }, (_, at) => `Square ${at + 2}`),
+    );
+    // Placed, no more fit.
+    assert.equal(countFits(after, ["sq"], boxOf)?.count, 0);
+  });
+
+  it("leaves the room of what lies on the artboard, but not of helpers or hidden layers", () => {
+    const blocked = board([
+      square("sq", 50, 3, 3),
+      square("big", 100, 100, 50),
+    ]);
+    const fewer = countFits(blocked, ["sq"], boxOf)?.count ?? 0;
+    assert.ok(fewer < 14 && fewer > 0, `${fewer} fit`);
+    const helped = board([
+      square("sq", 50, 3, 3),
+      { ...square("big", 100, 100, 50), helper: true },
+    ]);
+    assert.equal(countFits(helped, ["sq"], boxOf)?.count, 14);
+    const hidden = applyAll(board([square("sq", 50, 3, 3)]), [
+      {
+        type: "add-layer",
+        index: 0,
+        layer: {
+          id: "off",
+          name: "Off",
+          visible: false,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+      },
+      {
+        type: "add-object",
+        layer: "off",
+        index: 0,
+        object: square("big", 100, 100, 50),
+      },
+    ]).document;
+    assert.equal(countFits(hidden, ["sq"], boxOf)?.count, 14);
+  });
+
+  it("keeps the copies in the zone of the material that the camera found", () => {
+    const zone = [
+      [
+        [10, 10],
+        [130, 10],
+        [130, 70],
+        [10, 70],
+      ],
+    ] as [number, number][][];
+    const document = board(
+      [square("sq", 20, 200, 150)],
+      [{ type: "set-bed", bed: { shown: false, kept: false, zone } }],
+    );
+    const fits = countFits(document, ["sq"], boxOf);
+    assert.ok(fits);
+    // Five across and two down in 120 × 60 mm.
+    assert.equal(fits.count, 10);
+    for (const box of boxesOf(document, fits)) {
+      for (const corner of [
+        [box.x, box.y],
+        [box.x + box.width, box.y + box.height],
+      ] as [number, number][]) {
+        assert.ok(inZone(zone, corner), `${corner} lies outside the zone`);
+      }
+    }
+    // Without the zone, the whole artboard.
+    assert.ok(
+      (countFits(document, ["sq"], boxOf, { zone: null, margin: 0 })?.count ??
+        0) > 10,
+    );
+  });
+
+  it("turns the copies where asked, and stops at its most", () => {
+    const document = board([square("sq", 50, 3, 3)]);
+    assert.equal(countFits(document, ["sq"], boxOf, { turn: true })?.count, 14);
+    const tiny = board([square("sq", 2, 3, 3)]);
+    const capped = countFits(tiny, ["sq"], boxOf, { limit: 5 });
+    assert.deepEqual([capped?.count, capped?.capped], [5, true]);
+    assert.equal(MAX_FITS, 200);
+  });
+
+  it("comes copy by copy, so that the window can show the count as it grows", () => {
+    const document = board([square("sq", 90, 3, 3)]);
+    const steps = fitSteps(document, ["sq"], boxOf);
+    const counts: number[] = [];
+    let next = steps.next();
+    while (!next.done) {
+      counts.push(next.value.count);
+      next = steps.next();
+    }
+    assert.deepEqual(counts, [1, 2, 3, 4, 5]);
+    assert.equal(next.value?.count, 5);
+  });
+
+  it("copies a group as a group of its own, numbered after the copies there are", () => {
+    const grouped = board(
+      [
+        { ...square("a", 30, 3, 3), name: "Tag", group: "g" },
+        { ...square("b", 10, 13, 13), name: "Hole", group: "g" },
+        { ...square("c", 5, 280, 180), name: "Tag 7" },
+      ],
+      [],
+      ["g"],
+    );
+    const fits = countFits(grouped, ["a", "b"], boxOf, { limit: 2 });
+    assert.ok(fits);
+    const after = applyAll(grouped, fits.operations).document;
+    const copies = fits.ids.map((id) => after.objects[id] as DrawObject);
+    assert.deepEqual(
+      copies.map((copy) => copy.name),
+      ["Tag 8", "Hole 8", "Tag 9", "Hole 9"],
+    );
+    const groups = new Set(copies.map((copy) => copy.group));
+    assert.equal(groups.size, 2);
+    assert.ok(!groups.has("g"));
+    assert.deepEqual(
+      [...groups].map((group) => after.groups?.[group as string]?.name),
+      ["Sign 8", "Sign 9"],
+    );
+  });
+
+  it("counts nothing for a part without a size", () => {
+    const document = board([
+      {
+        id: "t",
+        name: "Words",
+        kind: "text",
+        text: "Probe",
+        fontFamily: "Inter",
+        fontSize: 10,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: STYLE,
+        process: null,
+      },
+    ]);
+    assert.equal(countFits(document, ["t", "gone"], boxOf), null);
+  });
+});
+
+describe("the count in the inspector", () => {
+  const document = board(
+    [
+      square("sq", 50, 3, 3),
+      { ...square("a", 30, 100, 3), group: "g" },
+      { ...square("b", 10, 110, 13), group: "g" },
+      { ...square("h", 10, 200, 100), helper: true },
+    ],
+    [],
+    ["g"],
+  );
+
+  it("counts one object, or one group as a whole, not a selection of more", () => {
+    assert.deepEqual(fitsPart(document, ["sq"]), ["sq"]);
+    assert.deepEqual(fitsPart(document, ["a", "b"]), ["a", "b"]);
+    assert.deepEqual(fitsPart(document, ["a"]), ["a"]);
+    assert.equal(fitsPart(document, ["sq", "a", "b"]), null);
+    assert.equal(fitsPart(document, ["sq", "h"]), null);
+    assert.equal(fitsPart(document, ["h"]), null);
+    assert.equal(fitsPart(document, []), null);
+    assert.equal(fitsPart(document, ["gone"]), null);
+    const hidden = applyAll(document, [
+      {
+        type: "update-layer",
+        id: document.layers[0]?.id as string,
+        patch: { visible: false },
+      },
+    ]).document;
+    assert.equal(fitsPart(hidden, ["sq"]), null);
+  });
+
+  it("says the count as it grows, and offers to place them once it ends", () => {
+    const counting = fitsHtml({ count: 0, done: false, capped: false }, "de");
+    assert.match(counting, /Zählt, wie viele noch passen …/);
+    assert.match(counting, /data-act="fits:place" disabled/);
+    assert.match(
+      fitsHtml({ count: 3, done: false, capped: false }, "de"),
+      /Passt noch 3× …/,
+    );
+    const done = fitsHtml({ count: 7, done: true, capped: false }, "de");
+    assert.match(done, />Passt noch 7×</);
+    assert.match(done, /data-act="fits:place">Platzieren</);
+    assert.match(
+      fitsHtml({ count: 200, done: true, capped: true }),
+      />200× or more fit</,
+    );
+    const none = fitsHtml({ count: 0, done: true, capped: false });
+    assert.match(none, />No more fit</);
+    assert.match(none, /disabled/);
+  });
+
+  it("shows the row below the actions of the selection", () => {
+    const html = inspectorHtml(
+      {
+        title: "Square",
+        detail: "Rectangle",
+        fields: [],
+        fits: { count: 7, done: true, capped: false },
+      },
+      "en",
+    );
+    assert.match(html, /<div class="fits" data-fits/);
+    assert.match(html, />7× more fit</);
+  });
+});
+
+describe("the chat tool count_fits", () => {
+  const tool = TOOLS.find((each) => each.name === "count_fits");
+
+  it("counts, shows each copy to the window, and places them where asked", () => {
+    assert.ok(tool);
+    const document = applyAll(board([square("sq", 50, 3, 3)]), [
+      { type: "add-group", group: { id: "g", name: "Pair" } },
+      {
+        type: "update-object",
+        id: "sq",
+        patch: { group: "g" },
+      },
+    ]).document;
+    const looks: (NestLook | null)[] = [];
+    const space: Workspace = {
+      history: new History(document),
+      client: "Test agent",
+      changed: () => {},
+      progress: (look) => looks.push(look),
+    };
+    assert.deepEqual(tool.run(space, { ids: ["Square"] } as never), {
+      count: 14,
+      capped: false,
+    });
+    assert.equal(space.history.document, document);
+    assert.equal(looks.at(-1), null);
+    assert.deepEqual(
+      looks.flatMap((look) => (look?.kind === "fitting" ? [look.count] : [])),
+      Array.from({ length: 14 }, (_, at) => at + 1),
+    );
+    // A group by its name, placed as one step.
+    const placed = tool.run(space, { ids: ["Pair"], place: true } as never) as {
+      count: number;
+      copies: string[];
+    };
+    assert.equal(placed.count, 14);
+    assert.equal(placed.copies.length, 14);
+    assert.equal(Object.keys(space.history.document.objects).length, 15);
+    // Nothing more fits, and nothing is placed then.
+    const quiet: Workspace = {
+      history: space.history,
+      client: "Test agent",
+      changed: () => {},
+    };
+    assert.deepEqual(tool.run(quiet, { ids: ["g"], place: true } as never), {
+      count: 0,
+      capped: false,
+      copies: [],
+    });
+  });
+
+  it("refuses a part without a size", () => {
+    assert.ok(tool);
+    // A document of an older Promptline, without groups.
+    const { groups: _groups, ...older } = board([
+      {
+        id: "t",
+        name: "Words",
+        kind: "text",
+        text: "Probe",
+        fontFamily: "Inter",
+        fontSize: 10,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: STYLE,
+        process: null,
+      },
+    ]);
+    const space: Workspace = {
+      history: new History(older),
+      client: "Test agent",
+      changed: () => {},
+    };
+    assert.throws(
+      () => tool.run(space, { ids: ["Words"] } as never),
+      /None of the objects has a size to count/,
+    );
+  });
+});

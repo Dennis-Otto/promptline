@@ -43,6 +43,7 @@ import {
 } from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { featureTree } from "../../shared/document/features.ts";
+import { type Fits, fitSteps } from "../../shared/document/fits.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
   type Generator,
@@ -539,6 +540,28 @@ export function objectId(document: Document, ref: string): string {
       ? `The document has no object with the id or the name ${ref}.`
       : `${named.length} objects have the name ${ref}: ${named.map((object) => object.id).join(", ")}; name one by its id.`,
   );
+}
+
+/** The objects of a part, named by their ids or names, or by the id or the name of their group. */
+function partIds(document: Document, refs: readonly string[]): string[] {
+  return [
+    ...new Set(
+      refs.flatMap((ref) => {
+        const group =
+          document.objects[ref] === undefined
+            ? (document.groups?.[ref] ??
+              Object.values(document.groups ?? {}).find(
+                (each) => each.name === ref,
+              ))
+            : undefined;
+        return group
+          ? Object.values(document.objects)
+              .filter((object) => object.group === group.id)
+              .map((object) => object.id)
+          : [objectId(document, ref)];
+      }),
+    ),
+  ];
 }
 
 /** Refuses a name that another object or group has, as names are aliases. */
@@ -1863,6 +1886,71 @@ export const TOOLS: readonly Tool[] = [
         ),
         left: made.left,
         turned: made.turned,
+      };
+    },
+  }),
+  tool({
+    name: "count_fits",
+    title: "Count how many more fit",
+    description:
+      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: the material zone of the bed where capture_bed or set_material_zone found one, else the artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows each copy as it is laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects of the part, or of its group"),
+      gap: mm("The space between the copies and what lies there")
+        .nonnegative()
+        .optional(),
+      margin: mm("The space from the edges of the artboard, 3 mm unless given")
+        .nonnegative()
+        .optional(),
+      turn: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether a copy may turn in steps of 15° rather than only half round, false unless given",
+        ),
+      place: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to place the copies that fit, as one step; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, gap, margin, turn, place }) => {
+      const document = workspace.history.document;
+      const found = partIds(document, ids);
+      const show = workspace.progress;
+      let made: Fits | null;
+      try {
+        const steps = fitSteps(document, found, boxOf, { gap, margin, turn });
+        for (;;) {
+          const next = steps.next();
+          if (next.done) {
+            made = next.value;
+            break;
+          }
+          show?.({
+            kind: "fitting",
+            document: applyAll(document, next.value.operations).document,
+            count: next.value.count,
+          });
+        }
+        if (!made) {
+          throw new DocumentError("None of the objects has a size to count.");
+        }
+        if (place && made.count > 0) {
+          step(workspace, made.label, made.operations);
+        }
+      } finally {
+        show?.(null);
+      }
+      return {
+        count: made.count,
+        capped: made.capped,
+        ...(place ? { copies: made.ids } : {}),
       };
     },
   }),

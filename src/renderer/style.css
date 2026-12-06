@@ -1596,6 +1596,28 @@ body[data-guide-drag="x"] {
   color: white;
 }
 
+/* How many more of the selection fit, as counted so far, and the button that places them. */
+#panel-inspector .fits {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+#panel-inspector .fits .fits-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#panel-inspector .fits button {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
 /* The contour at a distance: its title, its field, and a button for each side. */
 #panel-inspector .contour {
   display: grid;

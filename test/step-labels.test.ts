@@ -51,6 +51,7 @@ describe("the names of the steps in German", () => {
       ["Trace Photo", "Photo nachzeichnen"],
       ["Convert Star to a path", "Star in einen Pfad umwandeln"],
       ["Unite 2 objects", "2 Objekte vereinen"],
+      ["Place 7 more of Coaster", "7× Coaster platzieren"],
       ["Subtract 2 objects", "2 Objekte subtrahieren"],
       ["Intersect 2 objects", "Schnittmenge aus 2 Objekte"],
       ["Exclude 2 objects", "Überlappung von 2 Objekte ausschließen"],

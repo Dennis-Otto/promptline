@@ -548,6 +548,12 @@ export function nestLookText(
         look.tries > 0 ? text("nest.look.try", { tries: look.tries }) : "",
     };
   }
+  if (look.kind === "fitting") {
+    return {
+      title: text("nest.look.fitting"),
+      detail: text("nest.look.count", { count: look.count }),
+    };
+  }
   const size = formatNumber(locale, look.size);
   return {
     title: text("nest.look.searching"),
