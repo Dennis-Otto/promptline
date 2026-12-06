@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
 import { electronDialogs, pageAlerts } from "../src/main/dialogs.ts";
+import { textOf } from "../src/shared/i18n.ts";
 
 /** A fake of Electron's dialog, which answers as the test says and records the calls. */
 function fakeDialog(answers: {
@@ -226,6 +227,44 @@ describe("the dialogs of the project", () => {
         inPage,
       ).measure(),
       false,
+    );
+    // A detail photo says how many stops and about how long, in whole minutes.
+    const mosaic = fakeDialog({ response: 0 });
+    const dialogs = electronDialogs(
+      mosaic.dialog,
+      () => window,
+      textOf("de"),
+      inPage,
+    );
+    assert.equal(
+      await dialogs.measure({ kind: "mosaic", stops: 15, seconds: 93 }),
+      true,
+    );
+    await dialogs.measure({ kind: "mosaic", stops: 2, seconds: 15 });
+    assert.deepEqual(
+      mosaic.calls.map(([, options]) => options),
+      [
+        {
+          type: "warning",
+          message: "Detailfoto mit der Nahkamera aufnehmen?",
+          detail:
+            "Der X1 fährt seinen Laserkopf über 15 Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa 2 Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
+          buttons: ["Fotos aufnehmen", "Abbrechen"],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        },
+        {
+          type: "warning",
+          message: "Detailfoto mit der Nahkamera aufnehmen?",
+          detail:
+            "Der X1 fährt seinen Laserkopf über 2 Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa 1 Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
+          buttons: ["Fotos aufnehmen", "Abbrechen"],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        },
+      ],
     );
     assert.deepEqual(asked, []);
   });

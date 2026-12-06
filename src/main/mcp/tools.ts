@@ -68,6 +68,11 @@ import {
 } from "../../shared/document/image.ts";
 import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
+import {
+  LAYERED_DEFAULTS,
+  LAYERED_LIMITS,
+  LAYERED_MODES,
+} from "../../shared/document/layered.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
   MAX_PIECES,
@@ -133,6 +138,11 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../../shared/document/print-cut.ts";
+import {
+  PUZZLE_DEFAULTS,
+  PUZZLE_LIMITS,
+  puzzleEdit,
+} from "../../shared/document/puzzle.ts";
 import {
   MAX_QR_TEXT,
   QR_LEVELS,
@@ -211,11 +221,24 @@ const textLayout = {
     ),
 };
 
+import {
+  type Area,
+  type MosaicPlan,
+  mosaicArea,
+} from "../../shared/camera/mosaic.ts";
+import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
-import type { Alignment, Capture, LaserStatus } from "../x1/laser.ts";
+import type {
+  Alignment,
+  Capture,
+  HeadMove,
+  LaserStatus,
+  MeasuredCapture,
+  MosaicResult,
+} from "../x1/laser.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -277,6 +300,11 @@ export interface Workspace {
     | undefined;
   /** The user's X1, for photos of its bed; without it, the client takes none. */
   readonly laser?: BedLaser | undefined;
+  /**
+   * Asks the user in a message box of the system whether the X1 may move its head, as
+   * the window asks before a measurement (0231); without it, the head never moves.
+   */
+  readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
   /** The user's C1, for the scans of its mat; without it, the client fetches none. */
   readonly cutter?: BedCutter | undefined;
   /**
@@ -304,6 +332,38 @@ function pairedLaser(workspace: Workspace): BedLaser {
     );
   }
   return workspace.laser;
+}
+
+/** What a photo of the bed found, in sentences for the agent: the material, its zone, its look. */
+function foundText(capture: Capture): string {
+  return `${
+    capture.pieces.length === 0
+      ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
+      : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
+  } ${suggestionText(capture.material)}`;
+}
+
+/** What the photo suggests of the material of its largest piece, in a sentence for the agent. */
+function suggestionText(guess: MaterialGuess | null | undefined): string {
+  if (!guess) {
+    return "Its material looks like none that Promptline tells apart by colour.";
+  }
+  const { hue, chroma, lightness, texture } = guess.surface;
+  return `The largest piece looks like ${guess.kind} (preset ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
+}
+
+/** What became of the measurement of a photo with its thickness, in a sentence for the agent. */
+function measuredText(measured: MeasuredCapture["measured"]): string {
+  switch (measured.result) {
+    case "measured":
+      return `The red dot measured ${measured.thickness} mm at ${measured.at[0]}, ${measured.at[1]} mm on the largest piece, and the photo is straight for it.`;
+    case "no-piece":
+      return "Nothing was measured: no piece of material lies where the red dot reaches.";
+    case "declined":
+      return "Nothing was measured: the user didn't let the head move.";
+    case "failed":
+      return `Nothing was measured: ${measured.message}`;
+  }
 }
 
 /** The thickness given, or that of a material preset; a DocumentError without either. */
@@ -424,6 +484,17 @@ export interface ToolImage {
 export interface BedLaser {
   status(): LaserStatus;
   capture(camera: BedCamera, thickness: number): Promise<Capture>;
+  /** A photo with the thickness of its material, measured once `ask` lets the head move. */
+  captureMeasured(
+    thickness: number,
+    ask: () => Promise<boolean>,
+  ): Promise<MeasuredCapture>;
+  /** A detail photo of an area by the close camera, once `ask` lets the head move. */
+  captureMosaic(
+    area: Area | null,
+    thickness: number,
+    ask: (plan: MosaicPlan) => Promise<boolean>,
+  ): Promise<MosaicResult>;
   alignCamera(thickness: number): Promise<Alignment>;
 }
 
@@ -1604,6 +1675,118 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "add_puzzle",
+    title: "Add or change a jigsaw puzzle",
+    description:
+      "Adds a jigsaw puzzle to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. Over a picture, its pieces cover the picture, turned with it, and a frame lies around it; else it fills the area x, y, width, height, its frame inside. Each line between two pieces has a knob into the one or the other, as the seed decides: another seed, other knobs. Its lines go onto the top layer that cuts, or a new one named Cut; a picture stays on its layer to engrave. Returns its id and the number of pieces.",
+    input: {
+      id: z
+        .string()
+        .optional()
+        .describe("The id or name of a puzzle whose numbers change"),
+      picture: z
+        .string()
+        .optional()
+        .describe("The id or name of a picture that the pieces cover"),
+      x: mm("Where the area starts across").optional(),
+      y: mm("Where the area starts down").optional(),
+      width: mm("How wide the area is, the frame inside it")
+        .positive()
+        .optional(),
+      height: mm("How high the area is, the frame inside it")
+        .positive()
+        .optional(),
+      columns: z
+        .number()
+        .int()
+        .min(PUZZLE_LIMITS.pieces[0])
+        .max(PUZZLE_LIMITS.pieces[1])
+        .optional()
+        .describe(`The pieces across, ${PUZZLE_DEFAULTS.columns} unless given`),
+      rows: z
+        .number()
+        .int()
+        .min(PUZZLE_LIMITS.pieces[0])
+        .max(PUZZLE_LIMITS.pieces[1])
+        .optional()
+        .describe(`The pieces down, ${PUZZLE_DEFAULTS.rows} unless given`),
+      knob: z
+        .number()
+        .min(PUZZLE_LIMITS.knob[0])
+        .max(PUZZLE_LIMITS.knob[1])
+        .optional()
+        .describe(
+          `The size of the knobs (the tabs of the pieces): how far one reaches into the next piece, in % of the shorter side of a piece, ${PUZZLE_DEFAULTS.knob} unless given`,
+        ),
+      seed: z
+        .number()
+        .int()
+        .min(PUZZLE_LIMITS.seed[0])
+        .max(PUZZLE_LIMITS.seed[1])
+        .optional()
+        .describe("The number that the knobs are drawn by, 1 unless given"),
+      frame: mm("How wide the frame around the pieces is, 0 for none")
+        .min(0)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, picture, x, y, width, height, ...numbers }) => {
+      const document = workspace.history.document;
+      const given = Object.fromEntries(
+        Object.entries(numbers).filter(([, value]) => value !== undefined),
+      );
+      if (id) {
+        const before = document.objects[objectId(document, id)];
+        if (before?.kind !== "path" || before.generator?.type !== "puzzle") {
+          throw new DocumentError(`${id} is no jigsaw puzzle.`);
+        }
+        const generator = {
+          ...before.generator,
+          ...given,
+          ...(width === undefined ? {} : { width }),
+          ...(height === undefined ? {} : { height }),
+        } as Generator;
+        const problem = generatorProblem(generator);
+        if (problem) {
+          throw new DocumentError(`The puzzle is wrong: ${problem}.`);
+        }
+        step(workspace, "Change the jigsaw puzzle", [
+          {
+            type: "update-object",
+            id: before.id,
+            patch: { generator, d: generatorPath(generator) },
+          },
+        ]);
+        const { columns, rows } = generator as {
+          columns: number;
+          rows: number;
+        };
+        return { id: before.id, pieces: columns * rows };
+      }
+      if (!picture && (width === undefined || height === undefined)) {
+        throw new DocumentError(
+          "Give the picture that the puzzle covers, or the width and the height of its area.",
+        );
+      }
+      const chosen = { ...PUZZLE_DEFAULTS, ...given };
+      const made = puzzleEdit(
+        document,
+        picture
+          ? { picture: objectId(document, picture) }
+          : {
+              x: x ?? 0,
+              y: y ?? 0,
+              width: width as number,
+              height: height as number,
+            },
+        chosen,
+        "Cut",
+      );
+      step(workspace, made.label, made.operations);
+      return { id: made.id, pieces: chosen.columns * chosen.rows };
+    },
+  }),
+  tool({
     name: "add_dimensions",
     title: "Add dimension lines",
     description:
@@ -2183,7 +2366,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes), the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -2203,14 +2386,39 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "A material preset, as list_materials names it, whose thickness counts where none is given",
         ),
+      measure: z
+        .boolean()
+        .optional()
+        .describe(
+          "With the overview camera: also measures the thickness with the red dot at the point deepest inside the largest piece, once the user lets the head move in a message box, and makes the same photo straight for it, without a second shot. The thickness given, else 3 mm, counts where nothing is measured",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { camera, thickness, material }) => {
+    run: async (workspace, { camera, thickness, material, measure }) => {
       const laser = pairedLaser(workspace);
-      const capture = await laser.capture(
-        camera ?? "far",
-        thicknessOf(thickness, material),
-      );
+      if (measure && camera === "near") {
+        throw new DocumentError(
+          "The thickness is measured with a photo of the overview camera, far, only.",
+        );
+      }
+      // With the thickness measured, the one given, else 3 mm, counts only where
+      // nothing is measured.
+      const measured = measure
+        ? await laser.captureMeasured(
+            thickness ??
+              (material ? materialOf(material)?.thickness : undefined) ??
+              3,
+            () =>
+              workspace.confirmMove?.({ kind: "measure" }) ??
+              Promise.resolve(false),
+          )
+        : null;
+      const capture =
+        measured ??
+        (await laser.capture(
+          camera ?? "far",
+          thicknessOf(thickness, material),
+        ));
       step(workspace, "Photograph the bed", [
         {
           type: "set-bed",
@@ -2225,11 +2433,87 @@ export const TOOLS: readonly Tool[] = [
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${
-          capture.pieces.length === 0
-            ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
-            : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
+        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${foundText(capture)}${
+          measured ? ` ${measuredText(measured.measured)}` : ""
         }`,
+      } satisfies ToolImage;
+    },
+  }),
+  tool({
+    name: "capture_detail_photo",
+    title: "Take a detail photo with the close camera",
+    description:
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the artboard; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm. A message box of the system asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+    input: {
+      x: mm("The left edge of the area").optional(),
+      y: mm("The top edge of the area").optional(),
+      width: mm("The width of the area").positive().optional(),
+      height: mm("The height of the area").positive().optional(),
+      thickness: z
+        .number()
+        .min(0)
+        .max(60)
+        .optional()
+        .describe(
+          "The thickness of the material on the honeycomb, in mm, as for capture_bed",
+        ),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "A material preset, as list_materials names it, whose thickness counts where none is given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { x, y, width, height, thickness, material }) => {
+      const laser = pairedLaser(workspace);
+      const given = [x, y, width, height];
+      if (given.some((value) => value !== undefined)) {
+        if (!given.every((value) => value !== undefined)) {
+          throw new DocumentError(
+            "Give the area by x, y, width and height together, or none of them.",
+          );
+        }
+      }
+      const area =
+        x === undefined
+          ? mosaicArea(null, workspace.history.document.bed?.zone)
+          : ({ x, y, width, height } as Area);
+      const made = await laser.captureMosaic(
+        area,
+        thicknessOf(thickness, material),
+        (plan) =>
+          workspace.confirmMove?.({
+            kind: "mosaic",
+            stops: plan.stops.length,
+            seconds: plan.seconds,
+          } satisfies HeadMove) ?? Promise.resolve(false),
+      );
+      if (made.result !== "taken") {
+        return {
+          taken: false,
+          why:
+            made.result === "declined"
+              ? "The user didn't let the head move: no detail photo."
+              : `The user cancelled it after ${made.done} of ${made.of} photos; the head went home, and the bed photo stays as it was.`,
+        };
+      }
+      const { capture } = made;
+      step(workspace, "Photograph the bed", [
+        {
+          type: "set-bed",
+          bed: photographedBed(
+            workspace.history.document.bed,
+            capture.photo,
+            capture.zone,
+          ),
+        },
+      ]);
+      const { photo } = capture;
+      return {
+        image: dataBytes(photo.src),
+        type: "image/jpeg",
+        text: `A detail photo by the close camera from ${made.stops} photos, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${foundText(capture)}`,
       } satisfies ToolImage;
     },
   }),
@@ -3245,6 +3529,62 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "make_layered_picture",
+    title: "Make a layered picture",
+    description:
+      "Makes a picture, named by its id or name, into a layered picture (Schichtbild): sheets of plywood to cut and stack, the lowest a full plate, each higher one cutting away more of what is dark, so that the dark parts lie deep and the light ones stand high. Each sheet is one outline to cut in a common frame, grouped with its number, engraved small in a corner of the frame; the sheets lie side by side below the picture, in rows across the artboard, and the picture stays. The layers come from even steps of brightness (levels) or from the picture's own tones (tones), as trace_picture finds colours. Needs the window. Returns the ids of the sheets' groups, from the bottom up.",
+    input: {
+      id: z.string(),
+      layers: z
+        .number()
+        .int()
+        .min(LAYERED_LIMITS.count[0])
+        .max(LAYERED_LIMITS.count[1])
+        .optional()
+        .describe(`How many sheets, ${LAYERED_DEFAULTS.count} unless given`),
+      mode: z
+        .enum(LAYERED_MODES)
+        .optional()
+        .describe(
+          "levels: even steps of brightness, unless given; tones: the picture's own tones",
+        ),
+      frame: mm("How wide the frame around the picture is on each sheet")
+        .min(LAYERED_LIMITS.frame[0])
+        .max(LAYERED_LIMITS.frame[1])
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { id, layers, mode, frame }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture makes layers.`,
+        );
+      }
+      const { added } = await geometryStep(
+        workspace,
+        {
+          kind: "layered",
+          ids: [picture.id],
+          count: layers ?? LAYERED_DEFAULTS.count,
+          mode: mode ?? LAYERED_DEFAULTS.mode,
+          frame: frame ?? LAYERED_DEFAULTS.frame,
+        },
+        `${picture.name} has one tone only, which makes no layers.`,
+      );
+      // Each sheet is a group of its outline and its number.
+      const after = workspace.history.document;
+      return {
+        ids: [
+          ...new Set(
+            added.map((each) => (after.objects[each] as DrawObject).group),
+          ),
+        ],
+      };
+    },
+  }),
+  tool({
     name: "crop_picture",
     title: "Crop a picture",
     description:
@@ -4084,7 +4424,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_artboard",
     title: "Set the artboard",
     description:
-      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), o1 (the O1, 330 × 420 mm on its standard baseplate), c1 (the C1, its mat of 304.8 × 304.8 mm), or one of the user's own that list_machines names. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
+      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), c1 (the C1, its mat of 304.8 × 304.8 mm), or one of the user's own that list_machines names. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
     input: {
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),

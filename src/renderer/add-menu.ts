@@ -18,6 +18,7 @@ export const ADD_GROUPS: readonly {
     commands: [
       "finger-box",
       "hinge",
+      "puzzle",
       "gear",
       "dovetail",
       "tslot",

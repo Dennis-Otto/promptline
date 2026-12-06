@@ -36,7 +36,7 @@
 
 xTool Studio drives the machine. Promptline is where the design comes from: you say what you want to make, Claude Code or Codex draws it on the canvas with the tools of Promptline, and you keep working by hand. What it hands to xTool Studio is ready to cut.
 
-- **Made for xTool.** The artboard is the working area of your X1, O1 or C1, and each layer says what the machine does: cut, score, engrave as lines, engrave in greys, or print and cut. A material sets the power, the speed, the passes and the kerf of each layer, as the X1 starts on it. *Open in xTool Studio* hands the design over as a project of xTool Studio, with a profile for each process.
+- **Made for xTool.** The artboard is the working area of your X1 or C1, and each layer says what the machine does: cut, score, engrave as lines, engrave in greys, or print and cut. A material sets the power, the speed, the passes and the kerf of each layer, as the X1 starts on it. *Open in xTool Studio* hands the design over as a project of xTool Studio, with a profile for each process.
 - **The chat draws, you decide.** Claude Code or Codex runs with your own plan and only with the tools of Promptline; Promptline stores no key of an AI service. Every step of the agent is one step of the history, and after a turn you keep all its steps or take them back at once.
 - **Parametric, like a CAD program.** Parameters such as `thickness = 4 mm`, formulas in every field, constraints between shapes, a feature tree, and parametric parts: boxes with finger joints, involute gears, living hinges, dovetails, T-slots, slots and kerf test combs. *Make it for 6 mm poplar* changes one parameter, and every finger follows.
 - **Checked before it burns.** The check of the machine finds open outlines to cut, lines that two objects share and the laser would follow twice, parts whose outlines cross, details finer than the machine makes, and anything beyond its working area. After each turn, the agent gets what it broke back, to fix it.
@@ -138,7 +138,7 @@ The [website](https://dennis-otto.github.io/promptline/) has every guide:
 
 - [Concept](docs/concept.md): what Promptline is for and how it is built
 - [Parametric design](docs/parametric.md): parameters, formulas, parts and constraints
-- [xTool devices](docs/xtool-devices.md): the X1, the O1 and the C1 in your network
+- [xTool devices](docs/xtool-devices.md): the X1 and the C1 in your network
 - [Agents over MCP](docs/mcp.md): Claude Code, Claude Desktop and Cursor with the tools of Promptline
 - [Releases and installers](docs/releases.md) and the [security design](docs/security.md)
 
@@ -162,4 +162,4 @@ Questions and problems: see [SUPPORT.md](SUPPORT.md). Report vulnerabilities pri
 
 ## License
 
-AGPL-3.0-or-later; see [LICENSE](LICENSE). Every file names its license in the machine-readable form of [REUSE](https://reuse.software). xTool, xTool Studio, X1, O1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.
+AGPL-3.0-or-later; see [LICENSE](LICENSE). Every file names its license in the machine-readable form of [REUSE](https://reuse.software). xTool, xTool Studio, X1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.

@@ -57,6 +57,8 @@ export interface McpOptions {
   readonly saveSvg?: Workspace["saveSvg"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
+  /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
+  readonly confirmMove?: Workspace["confirmMove"];
   readonly cutter?: Workspace["cutter"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
@@ -198,6 +200,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       machines: options.machines,
       saveSvg: options.saveSvg,
       laser: options.laser,
+      confirmMove: options.confirmMove,
       cutter: options.cutter,
       progress: options.progress,
     });

@@ -34,6 +34,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
+| `add_puzzle` | a jigsaw puzzle to cut over an area or a picture: pieces across and down, knob size, seed and frame; with `id`, changes one |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `add_cake_topper` | a cake topper to cut: a name in a font, its capitals as high as given (30 mm unless given), welded into one piece on one stake or two, with their length, width and point, and a bar under the letters unless not; a group that keeps its numbers, with one path |
 | `update_cake_topper` | changes the numbers of such a topper, the name and the font included, whose path it draws again |
@@ -53,22 +54,24 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
-| `capture_bed`, `fetch_c1_scan`, `read_bed` | a photo of the bed of the X1, or the last scan of the mat of the C1, under the drawing in mm, with the material found on it; what the document knows of it |
+| `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
+| `capture_detail_photo` | a sharp photo of an area of the X1's bed, joined from photos of the close camera as the head moves, once the user allows it |
+| `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and its red-dot thickness; the bed the document holds |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 
 ### The check
 
-`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1, O1 or C1 or one of the user's own, as `list_machines` lists them.
+`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1 or C1 or one of the user's own, as `list_machines` lists them.
 
-- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as cutting on the O1.
+- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1.
 - **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
 - **Notes:** layers without a process, and hidden layers.
 

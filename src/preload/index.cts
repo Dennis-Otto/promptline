@@ -167,6 +167,14 @@ contextBridge.exposeInMainWorld("app", {
         forget: (): Promise<unknown> => ipcRenderer.invoke("laser-forget"),
         capture: (camera: string, thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-capture", camera, thickness),
+        // The main process asks the user first, as the head moves to measure.
+        captureMeasured: (thickness: number): Promise<unknown> =>
+            ipcRenderer.invoke("laser-capture-measured", thickness),
+        // The main process asks the user first, as the head moves over the bed.
+        captureMosaic: (thickness: number, area: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("laser-capture-mosaic", thickness, area),
+        cancelMosaic: (): Promise<unknown> =>
+            ipcRenderer.invoke("laser-cancel-mosaic"),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
         // The main process asks the user first, as the head may move.
@@ -175,6 +183,11 @@ contextBridge.exposeInMainWorld("app", {
     },
     onLaserButton: (listener: () => void): void => {
         ipcRenderer.on("laser-button", () => listener());
+    },
+    onMosaicProgress: (listener: (done: number, of: number) => void): void => {
+        ipcRenderer.on("laser-mosaic-progress", (_event, done, of) =>
+            listener(done, of),
+        );
     },
     // The user's C1: found, paired by its button, and its last scan of the mat.
     cutter: {

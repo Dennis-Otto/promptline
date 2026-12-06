@@ -119,6 +119,19 @@ export const MATERIALS: readonly Material[] = [
       "engrave-raster": at(25, 380),
     },
   },
+  // Walnut plywood is harder than birch and darkens sooner, so it engraves with less.
+  {
+    id: "walnut-3",
+    name: { en: "Walnut plywood 3 mm", de: "Nussbaumsperrholz 3 mm" },
+    thickness: 3,
+    kerf: 0.15,
+    laser: {
+      cut: at(65, 10),
+      score: at(14, 150),
+      "engrave-vector": at(17, 300),
+      "engrave-raster": at(21, 350),
+    },
+  },
   {
     id: "mdf-3",
     name: { en: "MDF 3 mm", de: "MDF 3 mm" },

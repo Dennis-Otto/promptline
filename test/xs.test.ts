@@ -249,7 +249,7 @@ describe("a project of xTool Studio", () => {
     ]);
   });
 
-  it("has the cutter C1 and the printer O1 on their artboards, each processing as it can", () => {
+  it("has the cutter C1 on its artboard, processing as it can", () => {
     const on = (width: number, height: number, machine?: string) => {
       const files = unpack(
         documentXs(
@@ -357,18 +357,8 @@ describe("a project of xTool Studio", () => {
         Title: "INK_PRINT",
       },
     });
-    assert.deepEqual(on(330, 420), {
-      extId: "DT002",
-      mode: "UV_PRINT",
-      types: {
-        Frame: "none",
-        Star: "VECTOR_PRINT",
-        Circle: "VECTOR_PRINT",
-        Title: "VECTOR_PRINT",
-      },
-    });
     // A turned artboard that names its machine.
-    assert.equal(on(420, 330, "o1").extId, "DT002");
+    assert.equal(on(320, 615, "x1").extId, "X1");
   });
 
   it("places what lies on the X1's bed where xTool Studio shows the same spot of its photo", () => {

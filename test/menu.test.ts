@@ -175,6 +175,7 @@ describe("the menu of the + of the tools", () => {
       "Vieleck",
       "Stern",
       "Biegescharnier",
+      "Puzzle",
       "Zahnrad",
       "Fugen-Testkamm",
       "Schwalbenschwanz-Verbindung",

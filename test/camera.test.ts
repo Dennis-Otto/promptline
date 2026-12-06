@@ -11,6 +11,7 @@ import {
   turnedLeft,
 } from "../src/shared/camera/lens.ts";
 import {
+  innermostPoint,
   MATERIAL_MARGIN,
   materialOf,
   zoneOf,
@@ -400,5 +401,37 @@ describe("the material on the bed", () => {
       false,
     );
     assert.deepEqual(zoneOf(found.mask, 1), []);
+  });
+
+  it("finds the point deepest inside a piece, away from its holes, where it may lie", () => {
+    // A plate of 100 × 40 mm with a hole of 20 mm square at its left.
+    const piece = {
+      loops: [
+        [
+          [10, 10],
+          [110, 10],
+          [110, 50],
+          [10, 50],
+        ],
+        [
+          [20, 20],
+          [40, 20],
+          [40, 40],
+          [20, 40],
+        ],
+      ] as [number, number][][],
+      box: { x: 10, y: 10, width: 100, height: 40 },
+    };
+    const [x, y] = innermostPoint(piece) as [number, number];
+    // 20 mm from the long edges, the first of the two middle rows, and beyond the hole.
+    assert.equal(y, 29.5);
+    assert.ok(x >= 59 && x <= 90, `${x}`);
+    // Only where the point may lie: to the right of 95 mm, nearer the edge.
+    const [right] = innermostPoint(piece, ([x]) => x > 95) as [number, number];
+    assert.equal(right, 95.5);
+    assert.equal(
+      innermostPoint(piece, () => false),
+      null,
+    );
   });
 });

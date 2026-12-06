@@ -108,6 +108,12 @@ import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import {
+  LAYERED_DEFAULTS,
+  type LayeredOptions,
+  layeredEdit,
+  stackedPreviewSvg,
+} from "../shared/document/layered.ts";
+import {
   selectedTopper,
   type Topper,
   topperText,
@@ -145,6 +151,7 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
+import { PUZZLE_DEFAULTS, puzzleEdit } from "../shared/document/puzzle.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
@@ -223,6 +230,7 @@ import {
   engravePictureBy,
   pictureColors,
   pictureDrawing,
+  pictureLayers,
   pictureOutline,
   pictureVectorized,
   rasterEdit,
@@ -321,6 +329,11 @@ import {
   laserSheetHtml,
   laserSheetState,
   measuredChanges,
+  measuredShotChanges,
+  measuredShotText,
+  mosaicChanges,
+  mosaicRequest,
+  mosaicText,
   openingDevice,
   presetThickness,
   readThickness,
@@ -328,7 +341,10 @@ import {
   scannedText,
   sheetFields,
   shotText,
+  takenSuggestion,
+  unpaired,
 } from "./laser-sheet.ts";
+import { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
@@ -2961,13 +2977,18 @@ chatPanel.addEventListener("drop", (event) => {
     addFiles(event.dataTransfer.files);
   }
 });
-function show(html: string) {
-  messages.insertAdjacentHTML("beforeend", html);
-  messages.lastElementChild?.scrollIntoView({ block: "end" });
-}
 // The newest message stays in view where the list was at its end, as the field grows
 // by a line or the window gets smaller; read further up, it stays where it is.
 let pinned = true;
+/**
+ * Adds a message at the end of the chat and scrolls to the very end, the space below
+ * the message too, so that it doesn't touch the dots of the agent at work.
+ */
+function show(html: string) {
+  messages.insertAdjacentHTML("beforeend", html);
+  messages.scrollTop = messages.scrollHeight;
+  pinned = true;
+}
 messages.addEventListener("scroll", () => {
   pinned =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
@@ -4193,6 +4214,25 @@ async function run(command: MenuCommand) {
       // A sheet asks what the test tries: the process, its powers and its speeds.
       openGridSheet();
       return;
+    case "puzzle": {
+      // Over the picture selected, else over an area where the pointer is.
+      const only = stillThere(current, selection);
+      const picture =
+        only.length === 1 &&
+        current.objects[only[0] as string]?.kind === "image"
+          ? (only[0] as string)
+          : null;
+      const [x, y] = pointer ?? [50, 50];
+      const made = puzzleEdit(
+        current,
+        picture ? { picture } : { x, y, width: 100, height: 75 },
+        PUZZLE_DEFAULTS,
+        text("process.cut"),
+      );
+      selection = [made.id];
+      await commit(made);
+      return;
+    }
     case "polygon":
     case "star":
     case "hinge":
@@ -5169,6 +5209,11 @@ inspector.addEventListener("click", (event) => {
       }
       selection = made.ids;
       void commit(made);
+    } else if (what === "layered") {
+      const id = stillThere(current, selection)[0] as string;
+      if (current.objects[id]?.kind === "image") {
+        openLayeredSheet(id);
+      }
     } else if (what === "vectorize") {
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
@@ -7115,6 +7160,23 @@ function vectorizeStep(
     : null;
 }
 
+/**
+ * The step that makes a picture into sheets of plywood to stack, side by side below
+ * it, named in the language of the window; null where the picture has one tone only.
+ */
+function layeredStep(asked: Document, id: string, options: LayeredOptions) {
+  const picture = asked.objects[id];
+  const outlines =
+    picture?.kind === "image" ? pictureLayers(kit, picture, options) : null;
+  return outlines
+    ? layeredEdit(asked, id, outlines, options.frame, {
+        sheet: (number) => text("layered.sheet", { number }),
+        cut: text("process.cut"),
+        engrave: text("process.engrave-vector"),
+      })
+    : null;
+}
+
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
@@ -7157,6 +7219,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
         : null;
   } else if (request.kind === "vectorize") {
     edit = vectorizeStep(asked, request.ids[0] as string, request);
+  } else if (request.kind === "layered") {
+    edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -7752,6 +7816,76 @@ vectorForm.addEventListener("submit", (event) => {
   );
 });
 
+// The sheet that makes a picture into sheets of plywood to stack, with a picture of
+// the stack that follows each change, drawn at a lower density than the sheets.
+const layeredSheet = document.querySelector(
+  "#layered-sheet",
+) as HTMLDialogElement;
+const layeredForm = document.querySelector("#layered-form") as HTMLFormElement;
+let layeredPicture = "";
+/** The density in pixels per mm of the picture of the stack, which is quick to draw. */
+const PREVIEW_PER_MM = 3;
+function layeredChoice(): LayeredOptions | string {
+  const values: Record<string, string> = {};
+  for (const field of layeredForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  return readLayeredSheet(values, locale);
+}
+function showLayeredPreview() {
+  const picture = current?.objects[layeredPicture];
+  const choice = layeredChoice();
+  const refusal = layeredForm.querySelector(".refusal") as HTMLElement;
+  const preview = layeredForm.querySelector(".layered-preview") as HTMLElement;
+  const outlines =
+    picture?.kind === "image" && typeof choice !== "string"
+      ? pictureLayers(kit, picture, choice, PREVIEW_PER_MM)
+      : null;
+  refusal.hidden = outlines !== null;
+  refusal.textContent =
+    typeof choice === "string" ? choice : text("layered.oneTone");
+  preview.innerHTML =
+    outlines && picture?.kind === "image" && typeof choice !== "string"
+      ? stackedPreviewSvg(
+          outlines,
+          picture.width + 2 * choice.frame,
+          picture.height + 2 * choice.frame,
+          lookOf(current ? documentMaterial(current) : null),
+        )
+      : "";
+}
+function openLayeredSheet(id: string) {
+  layeredPicture = id;
+  layeredForm.innerHTML = layeredSheetHtml(LAYERED_DEFAULTS, locale);
+  layeredSheet.showModal();
+  showLayeredPreview();
+}
+layeredForm.addEventListener("change", showLayeredPreview);
+layeredForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[value="cancel"]')) {
+    layeredSheet.close();
+  }
+});
+layeredForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const choice = layeredChoice();
+  const made =
+    current && typeof choice !== "string"
+      ? layeredStep(current, layeredPicture, choice)
+      : null;
+  if (!made) {
+    showLayeredPreview();
+    return;
+  }
+  layeredSheet.close();
+  selection = made.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+  void commit(made);
+});
+
 function openGridSheet(process: Process = "engrave-vector") {
   gridForm.innerHTML = testGridSheetHtml(process, locale);
   showGridSummary();
@@ -7899,16 +8033,28 @@ async function laserCall<T>(
 async function searchDevices() {
   const address = laserFields().address?.trim();
   const addresses = address ? [address] : [];
+  // The devices paired already don't show again among those to pair.
+  let pairedOnly = false;
   const found = await laserCall(
     "laser.searching",
-    async () =>
-      foundDevices(
+    async () => {
+      const answer = foundDevices(
         await Promise.all([
           window.app.laser.discover(addresses),
           window.app.cutter.discover(addresses),
         ]),
-      ),
-    (devices) => (devices.length === 0 ? text("laser.noneFoundAny") : ""),
+      );
+      if (!(answer.ok && laserState)) {
+        return answer;
+      }
+      const fresh = unpaired(answer.value, laserState.statuses);
+      pairedOnly = fresh.length === 0 && answer.value.length > 0;
+      return { ok: true as const, value: fresh };
+    },
+    (devices) =>
+      devices.length > 0
+        ? ""
+        : text(pairedOnly ? "laser.allPaired" : "laser.noneFoundAny"),
   );
   if (found) {
     showLaser({ found });
@@ -7948,6 +8094,15 @@ window.app.onLaserButton(() =>
 window.app.onCutterButton(() =>
   showLaser({ message: text("laser.pressButton", { device: "C1" }) }),
 );
+// The detail photo says how far it is after each photo, while it runs.
+window.app.onMosaicProgress((done, of) => {
+  if (laserState?.busy) {
+    showLaser({
+      mosaic: { done, of },
+      message: text("laser.mosaicProgress", { done, of }),
+    });
+  }
+});
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
@@ -7980,6 +8135,10 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "cancel-mosaic") {
+    // The photo of the moment ends first, then the head goes home.
+    void window.app.laser.cancelMosaic();
+    showLaser({ message: text("laser.mosaicCancelling") });
   } else if (action.startsWith("use:")) {
     useDevice(action.slice(4) as SheetDevice);
   } else if (action.startsWith("forget:")) {
@@ -8049,6 +8208,19 @@ laserForm.addEventListener("click", (event) => {
     measurePicking = true;
     canvas.dataset.measuring = "true";
     showPickHint(text("laser.measurePick"));
+  } else if (action === "take") {
+    // The material that the photo suggests, taken as one step for the layers.
+    if (current) {
+      const taken = takenSuggestion(
+        { ...laserState, ...laserFields() },
+        current,
+        locale,
+      );
+      showLaser(taken.changes);
+      if (taken.edit) {
+        void commit(taken.edit);
+      }
+    }
   } else if (action === "cross") {
     if (current) {
       const made = testCrossEdit(current);
@@ -8068,10 +8240,48 @@ laserForm.addEventListener("click", (event) => {
         (shot) => shotText(shot, locale),
       ).then((shot) => {
         if (shot) {
-          // The photo is the work now, which the start page would hide.
+          // The photo is the work now, which the start page would hide; its largest
+          // piece suggests its material.
+          leaveStart();
+          fitArtboard();
+          showLaser({ suggestion: shot.material ?? null });
+        }
+      });
+    } else if (action === "capture-measured") {
+      // The photo and the thickness in one go: the main process asks before the head
+      // moves; the photo stays, straight for the field's thickness, where nothing is
+      // measured.
+      void laserCall(
+        "laser.capturingMeasured",
+        () => window.app.laser.captureMeasured(thickness),
+        (shot) => measuredShotText(shot, locale),
+      ).then((shot) => {
+        if (shot) {
+          leaveStart();
+          fitArtboard();
+          showLaser(measuredShotChanges(shot, locale));
+        }
+      });
+    } else if (action === "capture-mosaic") {
+      // The detail photo of the selection, else of the largest piece, else of the whole
+      // bed: the main process asks before the head moves, and it says how far it is.
+      const area = current
+        ? mosaicRequest(frameIn(current), current.bed?.zone, locale)
+        : null;
+      if (typeof area === "string") {
+        showLaser({ ...laserFields(), message: area, failed: true });
+        return;
+      }
+      void laserCall(
+        "laser.mosaicStarting",
+        () => window.app.laser.captureMosaic(thickness, area),
+        (shot) => mosaicText(shot, locale),
+      ).then((shot) => {
+        if (shot?.result === "taken") {
           leaveStart();
           fitArtboard();
         }
+        showLaser(shot ? mosaicChanges(shot) : { mosaic: null });
       });
     } else if (action === "align") {
       void laserCall(

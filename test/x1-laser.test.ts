@@ -8,6 +8,7 @@ import {
   CONFIG,
   COORDINATE,
   DOT_ZERO_Z,
+  EXPOSURE_WAIT,
   FORCE_FILE,
   Laser,
   type LaserRecord,
@@ -16,10 +17,13 @@ import {
   MEASURE_EVENT,
   MEASURE_MODE,
   MEASURE_TIMEOUT,
+  MOSAIC_LIGHT_WAIT,
   MOVE,
   MOVE_EVENT,
   MOVE_TIMEOUT,
   NEAR_OFFSET,
+  RETAKE_WAIT,
+  RETAKES,
   STATE_EVENT,
   WORK,
 } from "../src/main/x1/laser.ts";
@@ -44,6 +48,7 @@ import {
   type Rgba,
   scaledCamera,
 } from "../src/shared/camera/lens.ts";
+import { exposure } from "../src/shared/camera/light.ts";
 import type { Point } from "../src/shared/document/bed.ts";
 import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
 
@@ -123,7 +128,10 @@ function service(record: LaserRecord | null = null) {
   x1.files.set("far.jpg", new Uint8Array([1]));
   x1.files.set("near.jpg", new Uint8Array([1]));
   const clock = new FakeClock();
+  // The camera measures the light for as long as xTool Studio lets it.
+  clock.quick.add(EXPOSURE_WAIT.dark).add(EXPOSURE_WAIT.changed);
   const photos = new Map<number, Rgba>([[1, plain(400, 200)]]);
+  const encoded: Rgba[] = [];
   const studio = new Map<string, string>();
   const links: [string, string | null][] = [];
   let kept = record;
@@ -152,7 +160,10 @@ function service(record: LaserRecord | null = null) {
     },
     codec: {
       decode: (bytes) => photos.get(bytes[0] as number) ?? null,
-      jpeg: () => new Uint8Array([0xff, 0xd8, 0xff]),
+      jpeg: (image) => {
+        encoded.push(image);
+        return new Uint8Array([0xff, 0xd8, 0xff]);
+      },
     },
     studioFile: (_serial, name) => studio.get(name) ?? null,
     now: () => new Date("2026-12-05T12:00:00.000Z"),
@@ -162,6 +173,7 @@ function service(record: LaserRecord | null = null) {
     clock,
     laser,
     photos,
+    encoded,
     studio,
     links,
     writes,
@@ -321,6 +333,8 @@ describe("the X1 of the user", () => {
       JSON.stringify(capture.pieces),
     );
     assert.deepEqual([Math.min(...xs), Math.max(...xs)], [0, WORK.width]);
+    // A plain grey sheet looks like no material that the colour tells apart.
+    assert.equal(capture.material, null);
     // The light on for the photo, then as it was.
     assert.deepEqual(x1.puts, [
       ["left", 100],
@@ -340,6 +354,24 @@ describe("the X1 of the user", () => {
         /calib|cam\.json/.test((request.data as { filename: string }).filename),
     );
     assert.equal(calibrations.length, 2);
+  });
+
+  it("suggests the material of the largest piece by its colour", async () => {
+    const { laser, photos } = service(PAIRED);
+    // A bed of the smooth middle brown of MDF.
+    const mdf = plain(400, 200);
+    for (let at = 0; at < mdf.data.length; at += 4) {
+      mdf.data.set([166, 126, 89], at);
+    }
+    photos.set(1, mdf);
+    const capture = await laser.capture("far", 3);
+    assert.equal(capture.material?.kind, "mdf");
+    assert.equal(capture.material?.material, "mdf-3");
+    assert.ok((capture.material?.certainty ?? 0) >= 0.3);
+    // A bed in the dark shows no material, and suggests none.
+    photos.set(1, plain(400, 200, 5));
+    const dark = await laser.capture("far", 3);
+    assert.deepEqual([dark.pieces.length, dark.material], [0, null]);
   });
 
   it("places the close camera's photo beside the laser head", async () => {
@@ -404,6 +436,79 @@ describe("the X1 of the user", () => {
       ),
       false,
     );
+  });
+
+  it("lets the camera measure the light first, and takes a photo blown to white again", async () => {
+    // The light goes up: the camera measures it as long as xTool Studio lets it.
+    const changed = service(PAIRED);
+    await changed.laser.capture("far", 3);
+    assert.ok(changed.clock.waits.includes(EXPOSURE_WAIT.changed));
+    // In the dark, longer.
+    const dark = service(PAIRED);
+    dark.x1.lights.set("left", 0);
+    dark.x1.lights.set("right", 0);
+    await dark.laser.capture("far", 3);
+    assert.ok(dark.clock.waits.includes(EXPOSURE_WAIT.dark));
+    // A light that stays as it was needs no measuring.
+    const lit = service(PAIRED);
+    lit.x1.lights.set("left", 100);
+    lit.x1.lights.set("right", 100);
+    await lit.laser.capture("far", 3);
+    assert.equal(
+      lit.clock.waits.some(
+        (ms) => ms === EXPOSURE_WAIT.dark || ms === EXPOSURE_WAIT.changed,
+      ),
+      false,
+    );
+    assert.deepEqual(lit.x1.puts, [
+      ["left", 100],
+      ["right", 100],
+      ["left", 100],
+      ["right", 100],
+    ]);
+    // A photo blown to white is taken again a second later, until one shows the bed.
+    const blown = service(PAIRED);
+    blown.x1.files.set("white.jpg", new Uint8Array([2]));
+    blown.photos.set(2, plain(400, 200, 255));
+    let snaps = 0;
+    blown.x1.answers.set("/v1/platform/camera/snap", () => {
+      snaps += 1;
+      return {
+        code: 0,
+        data: { filename: snaps < 3 ? "white.jpg" : "far.jpg" },
+      };
+    });
+    await blown.laser.capture("far", 3);
+    assert.equal(snaps, 3);
+    assert.equal(
+      blown.clock.waits.filter((ms) => ms === RETAKE_WAIT).length,
+      2,
+    );
+    assert.equal(exposure(blown.encoded[0] as Rgba).blown, 0);
+    // A few times at most; then the least bright of them, and the light back as it was.
+    const bright = service(PAIRED);
+    bright.x1.files.set("white.jpg", new Uint8Array([2]));
+    bright.x1.files.set("half.jpg", new Uint8Array([3]));
+    bright.photos.set(2, plain(400, 200, 255));
+    const half = plain(400, 200, 255);
+    half.data.fill(120, 0, half.data.length / 2);
+    bright.photos.set(3, half);
+    let tries = 0;
+    bright.x1.answers.set("/v1/platform/camera/snap", () => {
+      tries += 1;
+      return {
+        code: 0,
+        data: { filename: tries === 2 ? "half.jpg" : "white.jpg" },
+      };
+    });
+    await bright.laser.capture("far", 3);
+    assert.equal(tries, 1 + RETAKES);
+    const kept = exposure(bright.encoded[0] as Rgba);
+    assert.ok(kept.blown > 0 && kept.blown < 1, JSON.stringify(kept));
+    assert.deepEqual(bright.x1.puts.slice(-2), [
+      ["left", 10],
+      ["right", 20],
+    ]);
   });
 
   it("never dims a light for a photo, and reads the lights in a list", async () => {
@@ -879,6 +984,83 @@ describe("a measurement of the thickness by the red dot", () => {
     );
   });
 
+  it("takes the photo and measures the largest piece on it in one go, once the user lets it", async () => {
+    // Material of 3 mm wherever the dot points, which the photo shows as one sheet.
+    const { x1, laser, moves, state } = bench({ on: () => true });
+    const asked: number[] = [];
+    const capture = await laser.captureMeasured(5, async () => {
+      asked.push(moves.length);
+      return true;
+    });
+    // The user is asked before the head moves, at the point deepest inside the piece.
+    assert.deepEqual(asked, [0]);
+    assert.deepEqual(capture.measured, {
+      result: "measured",
+      at: [159.5, 159.5],
+      thickness: 3,
+    });
+    // The same photo, made straight again for the thickness measured: one shot.
+    assert.equal(capture.photo.thickness, 3);
+    assert.equal(capture.photo.camera, "far");
+    assert.equal(capture.pieces.length, 1);
+    assert.equal(
+      x1.requests.filter(
+        (request) => request.url === "/v1/platform/camera/snap",
+      ).length,
+      1,
+    );
+    // The head home and the bed down at the end, as after any measurement.
+    assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
+    assert.equal(laser.status().busy, false);
+    // Declined: the photo stays, straight for the thickness given, and nothing moves.
+    const no = bench({ on: () => true });
+    const declined = await no.laser.captureMeasured(5, async () => false);
+    assert.deepEqual(declined.measured, {
+      result: "declined",
+      at: [159.5, 159.5],
+    });
+    assert.deepEqual([declined.photo.thickness, no.moves.length], [5, 0]);
+    // No piece on the photo: nobody is asked, nothing moves.
+    const dark = bench();
+    dark.photos.set(1, plain(400, 200, 5));
+    let darkAsked = false;
+    const none = await dark.laser.captureMeasured(5, async () => {
+      darkAsked = true;
+      return true;
+    });
+    assert.deepEqual(
+      [none.measured, none.photo.thickness, darkAsked, dark.moves.length],
+      [{ result: "no-piece" }, 5, false, 0],
+    );
+    // The dot fails: the photo stays, the answer says why, and the head goes home.
+    const lid = bench();
+    lid.x1.answers.set(MEASURE, () => {
+      lid.x1.push({
+        data: [{ name: MEASURE_EVENT, info: { code: 1, message: "lid open" } }],
+      });
+      return { code: 0 };
+    });
+    const failed = await lid.laser.captureMeasured(5, async () => true);
+    assert.deepEqual(failed.measured, {
+      result: "failed",
+      at: [159.5, 159.5],
+      problem: "refused",
+      message: "The laser couldn't measure: lid open.",
+    });
+    assert.equal(failed.photo.thickness, 5);
+    assert.deepEqual([lid.state.x, lid.state.y], [0, 0]);
+    // What isn't the X1's own problem is no answer, but an error.
+    const odd = bench();
+    odd.x1.answers.set(MEASURE, () => {
+      throw new Error("odd");
+    });
+    await assert.rejects(
+      odd.laser.captureMeasured(5, async () => true),
+      /^Error: odd$/,
+    );
+    assert.equal(odd.laser.status().busy, false);
+  });
+
   it("waits for the X1 only so long", async () => {
     const { x1, clock, laser, moves } = bench();
     // The X1 takes the change of mode, but never says that its mode changed.
@@ -898,5 +1080,174 @@ describe("a measurement of the thickness by the red dot", () => {
     clock.fire(MOVE_TIMEOUT);
     await assert.rejects(measured, /no result in time/);
     assert.deepEqual(moves.at(-1), { x: 0, y: 0 });
+  });
+
+  /** Lets the long wait of a length pass once the laser waits it. */
+  async function passing<T>(
+    clock: FakeClock,
+    ms: number,
+    running: Promise<T>,
+  ): Promise<T> {
+    for (
+      let tries = 0;
+      tries < 500 && !clock.long.some((wait) => wait.ms === ms);
+      tries += 1
+    ) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    clock.fire(ms);
+    return running;
+  }
+
+  /** An area of 200 × 100 mm, which the close camera covers in two photos side by side. */
+  const AREA = { x: 100, y: 50, width: 200, height: 100 };
+
+  it("takes a detail photo once the user lets the head move: a grid of photos of the close camera, the light on for all, and home", async () => {
+    const { x1, clock, laser, moves } = bench();
+    const plans: unknown[] = [];
+    const steps: [number, number][] = [];
+    const made = await passing(
+      clock,
+      MOSAIC_LIGHT_WAIT,
+      laser.captureMosaic(
+        AREA,
+        3,
+        async (plan) => {
+          plans.push(plan);
+          return true;
+        },
+        (done, of) => steps.push([done, of]),
+      ),
+    );
+    assert.deepEqual(plans, [
+      {
+        area: AREA,
+        stops: [
+          [195, 115],
+          [245, 115],
+        ],
+        scale: 8,
+        seconds: 15,
+      },
+    ]);
+    assert.deepEqual(moves, [
+      { x: 195, y: 115 },
+      { x: 245, y: 115 },
+      { x: 0, y: 0 },
+    ]);
+    assert.deepEqual(steps, [
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+    assert.equal(made.result, "taken");
+    const { capture, stops } = made as Extract<
+      typeof made,
+      { result: "taken" }
+    >;
+    assert.equal(stops, 2);
+    assert.deepEqual(
+      [
+        capture.photo.camera,
+        capture.photo.x,
+        capture.photo.y,
+        capture.photo.width,
+        capture.photo.height,
+        capture.photo.thickness,
+      ],
+      ["near", 100, 50, 200, 100, 3],
+    );
+    assert.match(capture.photo.src, /^data:image\/jpeg;base64,/);
+    // The fill light of the close camera on before the first photo, and back after the last.
+    assert.deepEqual(x1.puts[0], ["near", 200]);
+    assert.deepEqual(x1.puts.at(-1), ["near", 0]);
+    assert.equal(laser.status().busy, false);
+  });
+
+  it("moves nothing where the user declines, the area lies beyond the bed, or the lid is open", async () => {
+    const { x1, laser, moves } = bench();
+    assert.deepEqual(
+      await laser.captureMosaic(null, 3, async (plan) => {
+        // The whole bed, at a scale that keeps the photo within its pixels.
+        assert.deepEqual(
+          [plan.stops.length, plan.scale, plan.seconds],
+          [15, 6.37, 93],
+        );
+        return false;
+      }),
+      { result: "declined" },
+    );
+    await assert.rejects(
+      laser.captureMosaic(
+        { x: 700, y: 0, width: 10, height: 10 },
+        3,
+        async () => true,
+      ),
+      problem("out-of-reach"),
+    );
+    x1.answers.set(LID, { code: 0, data: { lidStatus: 1 } });
+    await assert.rejects(
+      laser.captureMosaic(AREA, 3, async () => true),
+      problem("lid-open"),
+    );
+    assert.deepEqual(moves, []);
+    await assert.rejects(
+      service().laser.captureMosaic(AREA, 3, async () => true),
+      problem("pairing"),
+    );
+  });
+
+  it("ends after the photo of the moment when cancelled, and the head goes home also when a photo fails", async () => {
+    const cancelled = bench();
+    const made = await passing(
+      cancelled.clock,
+      MOSAIC_LIGHT_WAIT,
+      cancelled.laser.captureMosaic(
+        AREA,
+        3,
+        async () => true,
+        (done) => {
+          if (done === 1) {
+            cancelled.laser.cancelMosaic();
+          }
+        },
+      ),
+    );
+    assert.deepEqual(made, { result: "cancelled", done: 1, of: 2 });
+    assert.deepEqual(cancelled.moves, [
+      { x: 195, y: 115 },
+      { x: 0, y: 0 },
+    ]);
+    assert.deepEqual(cancelled.x1.puts.at(-1), ["near", 0]);
+    // The next one starts afresh.
+    const again = await passing(
+      cancelled.clock,
+      MOSAIC_LIGHT_WAIT,
+      cancelled.laser.captureMosaic(AREA, 3, async () => true),
+    );
+    assert.equal(again.result, "taken");
+    // The camera fails at the second photo; the light of the laser can't be read.
+    const failing = bench();
+    let snaps = 0;
+    failing.x1.answers.set("/v1/platform/camera/snap", () => {
+      snaps += 1;
+      return snaps === 2
+        ? { code: 5, message: "camera busy" }
+        : { code: 0, data: { filename: "near.jpg" } };
+    });
+    failing.x1.answers.set("/v1/project/peripheral/fill-light", {
+      code: 0,
+      data: {},
+    });
+    await assert.rejects(
+      failing.laser.captureMosaic(AREA, 3, async () => true),
+      /camera busy/,
+    );
+    assert.deepEqual(failing.moves, [
+      { x: 195, y: 115 },
+      { x: 245, y: 115 },
+      { x: 0, y: 0 },
+    ]);
+    assert.equal(failing.laser.status().busy, false);
   });
 });
