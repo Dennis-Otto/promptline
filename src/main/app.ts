@@ -50,9 +50,10 @@ import {
   DEFAULT_SETTINGS,
   type Settings,
 } from "../shared/settings.ts";
+import { autoModel } from "./agents/auto-model.ts";
 import {
-  askClaude,
   CLAUDE_ENVIRONMENT,
+  ClaudeChat,
   mcpConfig,
   type Spawn,
 } from "./agents/claude.ts";
@@ -84,6 +85,7 @@ import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { PictureJobs } from "./picture-jobs.ts";
 import {
   chatPictures,
   keyPictures,
@@ -539,6 +541,9 @@ export function startApp(
   let tabs: Tabs | undefined;
   // The chat of the project, which the app keeps once it is ready.
   let chatHolder: ChatHolder | undefined;
+  // Claude Code in one process that waits for the next message of the chat, once the
+  // app is ready: it ends with the chat of its tab, with the window and with the app.
+  let claude: ClaudeChat | null = null;
 
   app.enableSandbox();
   protocol.registerSchemesAsPrivileged([
@@ -624,6 +629,7 @@ export function startApp(
 
   // On macOS an app stays open without a window, as its users expect.
   app.on("window-all-closed", () => {
+    claude?.close();
     if (platform !== "darwin") {
       app.quit();
     }
@@ -762,6 +768,12 @@ export function startApp(
         }
       },
     };
+    // The pictures that are made in the background, which each window shows as they run.
+    const pictureJobs = new PictureJobs((event) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+    });
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -786,6 +798,7 @@ export function startApp(
                 from,
               )
             : chatPictures(pictureHost, prompt, count, from),
+      pictureJobs,
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
@@ -845,6 +858,8 @@ export function startApp(
     chatHolder = {
       get: () => chatLog,
       set: (log: ChatLog) => {
+        // The chat of the tab goes, and the process of Claude Code with it.
+        claude?.close();
         chatLog = log;
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-replaced", log);
@@ -901,6 +916,19 @@ export function startApp(
     });
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
+    claude = agents
+      ? new ClaudeChat((args, command) =>
+          agents.spawn(args, command, CLAUDE_ENVIRONMENT),
+        )
+      : null;
+    const chatting = claude;
+    // The app goes once the process of the chat ended, or a few seconds after.
+    app.on("will-quit", (event: { preventDefault(): void }) => {
+      if (chatting?.running) {
+        event.preventDefault();
+        void chatting.end().then(() => app.quit());
+      }
+    });
     ipcMain.handle("chat-stop", () => {
       turn?.abort();
     });
@@ -979,6 +1007,15 @@ export function startApp(
         const before = history.steps.length;
         const drawn = history.document;
         let done = false;
+        // The model of the message, where the chat leaves it to the message.
+        const model =
+          settings.claudeModel === "auto"
+            ? autoModel({
+                prompt,
+                followUp: resumed !== null,
+                files: all.length,
+              })
+            : settings.claudeModel;
         // The pictures of the message go with its first turn only.
         let images = paths.filter((file) =>
           /\.(png|jpe?g|gif|webp)$/i.test(file),
@@ -1002,21 +1039,20 @@ export function startApp(
                 text,
                 stopping.signal,
               )
-            : askClaude(
-                (args) =>
-                  agents.spawn(
-                    args,
-                    settings.claudeCommand,
-                    CLAUDE_ENVIRONMENT,
-                  ),
+            : (claude as ClaudeChat).turn(
                 message,
-                agents.configFile(mcpConfig(running.url, chatToken)),
-                sessionOf(chatLog, agent),
+                {
+                  command: settings.claudeCommand,
+                  configFile: agents.configFile(
+                    mcpConfig(running.url, chatToken),
+                  ),
+                  session: sessionOf(chatLog, agent),
+                  read: paths.length > 0,
+                  model,
+                  effort: settings.chatEffort,
+                },
                 text,
-                paths.length > 0,
                 stopping.signal,
-                settings.claudeModel,
-                settings.chatEffort,
               );
         // Every message of the turn in the language that the user writes in.
         const language = languageNote(messageLanguage(prompt, locale));

@@ -38,6 +38,7 @@ const EXACT: Record<string, string> = {
   "Take the tabs away": "Haltestege entfernen",
   "Make up for the kerf": "Fuge ausgleichen",
   "Pin a point": "Punkt festhalten",
+  "Hold the place of a picture": "Platz für ein Bild freihalten",
   "Free a side": "Seite freigeben",
   "Keep a side as long as another": "Seite so lang wie eine andere halten",
   "Keep a side horizontal": "Seite waagerecht halten",

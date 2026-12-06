@@ -1,9 +1,10 @@
 /**
  * The bridge to Claude Code, as docs/decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md
- * decides: the `claude` that the user installed and signed in to, started as a process
- * of its own for each message, with the MCP server of Promptline as its only tools.
- * The prompt goes in on stdin, never on the command line, and its stream of JSON
- * comes back as the events of the chat.
+ * decides: the `claude` that the user installed and signed in to, with the MCP server
+ * of Promptline as its only tools. One process stays for the messages of the chat and
+ * reads each as a line of JSON on stdin, never on the command line, so that a message
+ * doesn't wait for a new process; its stream of JSON comes back as the events of the
+ * chat.
  */
 
 import { type Text, textOf } from "../../shared/i18n.ts";
@@ -145,7 +146,8 @@ export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
  * Promptline, and Read where files go with the message, and the session to go on
  * with, if any. Its own tools and skills stay out, as the chat has no use for them and
  * they would make every request ten times as long; the effort sets how long the model
- * thinks. The prompt is not among them.
+ * thinks. The prompt is not among them; with `lasting`, the messages come as lines
+ * of JSON on stdin, one after the other, to the same process.
  */
 export function claudeArgs(
   configFile: string,
@@ -153,9 +155,11 @@ export function claudeArgs(
   read = false,
   model = "",
   effort = "",
+  lasting = false,
 ): string[] {
   return [
     "-p",
+    ...(lasting ? ["--input-format", "stream-json"] : []),
     "--output-format",
     "stream-json",
     "--verbose",
@@ -175,7 +179,7 @@ export function claudeArgs(
 
 /** A process as node:child_process gives it, so that the tests can give a fake. */
 export interface AgentProcess {
-  readonly stdin: { end(text: string): void };
+  readonly stdin: { write(text: string): unknown; end(text?: string): void };
   readonly stdout: AsyncIterable<string | Buffer>;
   readonly stderr: AsyncIterable<string | Buffer>;
   on(event: "close", listener: (code: number | null) => void): unknown;
@@ -199,31 +203,6 @@ export async function* lines(
   if (rest.trim()) {
     yield rest;
   }
-}
-
-/**
- * Sends one message to Claude Code and yields what it does, until it is done. A
- * process that fails to start or ends without a result yields an error that says why;
- * one that the signal stopped ends as a turn that wasn't done, and says no more.
- */
-export async function* askClaude(
-  spawn: Spawn,
-  prompt: string,
-  configFile: string,
-  session: string | null,
-  text: Text = textOf("en"),
-  read = false,
-  signal?: AbortSignal,
-  model = "",
-  effort = "",
-): AsyncGenerator<ChatEvent> {
-  yield* agentTurn(
-    spawn(claudeArgs(configFile, session, read, model, effort)),
-    prompt,
-    parseClaudeLine,
-    text,
-    signal,
-  );
 }
 
 /**
@@ -262,20 +241,330 @@ export async function* agentTurn(
   await stderr;
   const code = await exit;
   signal?.removeEventListener("abort", stop);
-  if (!done && signal?.aborted) {
-    yield { type: "done", ok: false, text: "" };
-  } else if (!done) {
-    yield {
-      type: "error",
-      message:
-        typeof code === "string"
-          ? text("chat.notStarted", { reason: code })
-          : errors.length
-            ? text("chat.endedWith", {
-                code,
-                detail: errors.slice(-3).join(" "),
-              })
-            : text("chat.ended", { code }),
-    };
+  if (!done) {
+    yield ended(code, errors, text, signal);
   }
+}
+
+/**
+ * How a turn ends whose process ended before its result: as a turn that wasn't done
+ * where the stop button ended it, else with an error that says why.
+ */
+function ended(
+  code: number | string,
+  errors: readonly string[],
+  text: Text,
+  signal?: AbortSignal,
+): ChatEvent {
+  if (signal?.aborted) {
+    return { type: "done", ok: false, text: "" };
+  }
+  return {
+    type: "error",
+    message:
+      typeof code === "string"
+        ? text("chat.notStarted", { reason: code })
+        : errors.length
+          ? text("chat.endedWith", {
+              code,
+              detail: errors.slice(-3).join(" "),
+            })
+          : text("chat.ended", { code }),
+  };
+}
+
+/** A message of the chat as a line of the input of Claude Code. */
+export function userLine(prompt: string): string {
+  return `${JSON.stringify({
+    type: "user",
+    message: { role: "user", content: [{ type: "text", text: prompt }] },
+    parent_tool_use_id: null,
+    session_id: "",
+  })}\n`;
+}
+
+/** What a message of the chat asks of Claude Code: its process, session, model and pace. */
+export interface ClaudeTurn {
+  /** The command that starts Claude Code, as the settings name it. */
+  readonly command: string;
+  readonly configFile: string;
+  /** The session of the chat to go on with, if any. */
+  readonly session: string | null;
+  /** Whether files go with the message, which the tool Read opens. */
+  readonly read: boolean;
+  /** An alias of a model, such as opus, or "" for the default of Claude Code. */
+  readonly model: string;
+  readonly effort: string;
+}
+
+/** The process of Claude Code that waits for the next message of the chat. */
+interface Live {
+  readonly child: AgentProcess;
+  /** What it was started with that only a new process changes. */
+  readonly key: string;
+  model: string;
+  session: string | null;
+  readonly lines: AsyncIterator<string>;
+  readonly errors: string[];
+  readonly exit: Promise<number | string>;
+  closed: boolean;
+  /** How many messages it was given. */
+  turns: number;
+}
+
+/**
+ * The chat with Claude Code through one process that stays: each message is a line of
+ * its input, so that only the first waits for Claude Code to start and to load its
+ * session. A new process takes over, going on with the session, where the chat changes
+ * what only a start sets (the command, the configuration of MCP, the tool Read, the
+ * pace) or its session, where the stop button ends the turn, and where the process
+ * ended. Another model comes by a request of the protocol, without a new process.
+ */
+export class ClaudeChat {
+  readonly #spawn: (args: readonly string[], command: string) => AgentProcess;
+  readonly #wait: number;
+  #live: Live | null = null;
+  #requests = 0;
+  /** The turn before, which the next one waits for, so that only one process starts. */
+  #queue: Promise<void> = Promise.resolve();
+
+  /** `wait` is how long a request for another model may take, in ms. */
+  constructor(
+    spawn: (args: readonly string[], command: string) => AgentProcess,
+    wait = 10_000,
+  ) {
+    this.#spawn = spawn;
+    this.#wait = wait;
+  }
+
+  /** Whether a process of the chat runs. */
+  get running(): boolean {
+    return this.#live !== null && !this.#live.closed;
+  }
+
+  /**
+   * Ends the process of the chat, with all that it started, as the chat of a tab goes
+   * or a new one starts.
+   */
+  close(): void {
+    if (this.#live && !this.#live.closed) {
+      this.#live.child.kill();
+    }
+    this.#live = null;
+  }
+
+  /** Ends the process of the chat and waits until it ended, at most `wait` ms, as the app quits. */
+  async end(wait = 3000): Promise<void> {
+    const live = this.#live;
+    this.close();
+    if (live) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        live.exit,
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, wait);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Sends one message and yields what Claude Code does, until it is done. A process
+   * that fails to start or ends without a result yields an error that says why; one
+   * that the signal stopped ends as a turn that wasn't done, and says no more. A
+   * process that waited and ended before it said a word of the message, as one may
+   * just when the message comes, hands it to a new one.
+   */
+  async *turn(
+    prompt: string,
+    turn: ClaudeTurn,
+    text: Text = textOf("en"),
+    signal?: AbortSignal,
+  ): AsyncGenerator<ChatEvent> {
+    if (signal?.aborted) {
+      yield { type: "done", ok: false, text: "" };
+      return;
+    }
+    // One message at a time, so that a second one can't start a second process.
+    const before = this.#queue;
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    this.#queue = promise;
+    await before;
+    try {
+      yield* this.#turn(prompt, turn, text, signal);
+    } finally {
+      release();
+    }
+  }
+
+  async *#turn(
+    prompt: string,
+    turn: ClaudeTurn,
+    text: Text,
+    signal: AbortSignal | undefined,
+  ): AsyncGenerator<ChatEvent> {
+    let live = await this.#ready(turn);
+    for (;;) {
+      const asked = live;
+      const waited = asked.turns > 0;
+      asked.turns += 1;
+      const stop = () => asked.child.kill();
+      signal?.addEventListener("abort", stop, { once: true });
+      asked.child.stdin.write(userLine(prompt));
+      let done = false;
+      let said = false;
+      try {
+        while (!done) {
+          const next = await asked.lines.next();
+          if (next.done) {
+            break;
+          }
+          for (const event of parseClaudeLine(next.value)) {
+            if (event.type === "session") {
+              asked.session = event.id;
+            }
+            said = true;
+            done ||= event.type === "done";
+            yield event;
+          }
+        }
+      } finally {
+        signal?.removeEventListener("abort", stop);
+      }
+      if (done) {
+        return;
+      }
+      // The process ended before its result: the next message starts a new one.
+      asked.closed = true;
+      this.#live = null;
+      if (waited && !said && !signal?.aborted) {
+        live = this.#start(turn, asked.key);
+        continue;
+      }
+      yield ended(await asked.exit, asked.errors, text, signal);
+      return;
+    }
+  }
+
+  /** The process for a message: the one that waits, where it fits, or a new one. */
+  async #ready(turn: ClaudeTurn): Promise<Live> {
+    const key = JSON.stringify([
+      turn.command,
+      turn.configFile,
+      turn.read,
+      turn.effort,
+    ]);
+    let live = this.#live;
+    if (
+      live &&
+      (live.closed ||
+        live.key !== key ||
+        live.session !== turn.session ||
+        // The default of Claude Code has no alias to ask for.
+        (live.model === "") !== (turn.model === ""))
+    ) {
+      this.close();
+      live = null;
+    }
+    if (live && live.model !== turn.model) {
+      if (await this.#model(live, turn.model)) {
+        live.model = turn.model;
+      } else {
+        this.close();
+        live = null;
+      }
+    }
+    return live ?? this.#start(turn, key);
+  }
+
+  /** Asks the process for another model; whether it answered that it took it. */
+  async #model(live: Live, model: string): Promise<boolean> {
+    this.#requests += 1;
+    const id = `model-${this.#requests}`;
+    live.child.stdin.write(
+      `${JSON.stringify({
+        type: "control_request",
+        request_id: id,
+        request: { subtype: "set_model", model },
+      })}\n`,
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), this.#wait);
+    });
+    const answered = (async () => {
+      for (;;) {
+        const next = await live.lines.next();
+        if (next.done) {
+          return false;
+        }
+        const answer = controlAnswer(next.value, id);
+        if (answer !== null) {
+          return answer;
+        }
+      }
+    })();
+    const taken = await Promise.race([answered, late]);
+    clearTimeout(timer);
+    return taken;
+  }
+
+  /** Starts Claude Code for the chat, going on with its session, if any. */
+  #start(turn: ClaudeTurn, key: string): Live {
+    const child = this.#spawn(
+      claudeArgs(
+        turn.configFile,
+        turn.session,
+        turn.read,
+        turn.model,
+        turn.effort,
+        true,
+      ),
+      turn.command,
+    );
+    const errors: string[] = [];
+    const live: Live = {
+      child,
+      key,
+      model: turn.model,
+      session: turn.session,
+      lines: lines(child.stdout)[Symbol.asyncIterator](),
+      errors,
+      exit: new Promise<number | string>((resolve) => {
+        child.on("close", (code) => {
+          live.closed = true;
+          resolve(code ?? -1);
+        });
+        child.on("error", (error) => {
+          live.closed = true;
+          resolve(error.message);
+        });
+      }),
+      closed: false,
+      turns: 0,
+    };
+    void (async () => {
+      for await (const line of lines(child.stderr)) {
+        errors.push(line);
+      }
+    })();
+    this.#live = live;
+    return live;
+  }
+}
+
+/** Whether a line answers the request of the id, and how; null for any other line. */
+export function controlAnswer(line: string, id: string): boolean | null {
+  let event: Record<string, unknown>;
+  try {
+    event = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const response = event.response as Record<string, unknown> | undefined;
+  if (event.type !== "control_response" || response?.request_id !== id) {
+    return null;
+  }
+  return response.subtype === "success";
 }

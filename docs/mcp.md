@@ -12,7 +12,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | --- | --- |
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
-| `render_preview` | a picture of the artboard as the window draws it, at most 1024 pixels on its longer side, or of some objects alone, as an image for the agent |
+| `render_preview` | a picture of the artboard as the window draws it, at most 768 pixels on its longer side, or of some objects alone, as an image for the agent |
 | `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
@@ -107,16 +107,37 @@ claude mcp add --transport http promptline http://127.0.0.1:47321/mcp --header "
 
 ## The chat in the window
 
-The chat on the right sends each message to the `claude` that you installed and signed in to, with your own subscription, as [decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md) decides. Promptline starts it as a process of its own for each message:
+The chat on the right sends each message to the `claude` that you installed and signed in to, with your own subscription, as [decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md) decides. Promptline starts it once for the chat and gives it each message as a line of its input, so that only the first message waits for Claude Code to start ([one process for the chat](#one-process-for-the-chat)):
 
 - in print mode with a stream of JSON, whose steps the chat shows as they come: each call of a tool, and then the answer;
 - with the MCP server of Promptline as its only tools (`--strict-mcp-config`), under a token that the app makes at each start and that no other client knows;
 - in a folder of its own under the data of the app, so that it reads no `CLAUDE.md` of a project;
 - with the message on stdin, never on the command line;
-- with `--resume` from the second message on, so that one chat is one session of Claude Code;
+- with `--resume` where a new process takes over the chat, so that one chat is one session of Claude Code;
 - without the tools and skills of Claude Code itself (`--tools`, `--disable-slash-commands`), only Read where files go with the message, which makes each request about a tenth as long;
 - with the tools of Promptline at once (`ENABLE_TOOL_SEARCH=false`), not behind a search for them that would cost a round of the model at every message;
 - at the pace that the list under the chat chooses: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
+
+### One process for the chat
+
+Claude Code runs as `claude -p --input-format stream-json --output-format stream-json` and waits for the next message after each answer. A new process takes over, with `--resume` and the session of the chat, where a message needs what only a start sets: another pace, the tool Read for files that go with it, another command or another session, such as the chat of another tab. Another model needs no new process: Promptline asks for it with a `set_model` request of the protocol of Claude Code, and starts a new process only where that isn't answered within ten seconds. The stop button ends the process with all that it started; the next message starts a new one. A process that ended between two messages hands the message on to a new one.
+
+The process ends cleanly:
+
+- with the chat of its tab, when the tab closes or another tab, a new document or another project brings its own chat;
+- with the last window;
+- before the app quits, which waits for it a few seconds at most. On Windows `taskkill /T` ends it with all that it started, which `kill` alone leaves behind.
+
+If the app crashes, the input of the process ends, and Claude Code ends with it. For a process that stays anyway, the app keeps the number of each one it starts in `claude-processes.json` in its data, with the number of the app and the path of the configuration of MCP of the profile. The next start ends each one whose app no longer runs and whose command line still holds that path, with all that it started. A number that another program got since is left alone.
+
+### The model Automatic
+
+The list of models has **Automatic**, which chooses a model for each message by a plain rule:
+
+- **Opus**, the strongest, for the first message of a chat, a message with files or links, a message longer than 160 characters, and a message that starts something new. These words count as starting something new, in English and German: draw, create, design, generate, build, new, picture, photo, box, series; zeichne, erstelle, entwirf, gestalte, generiere, baue, neu, Bild, Foto, Box, Schachtel, Serie, with their endings.
+- **Haiku**, the fastest, for any other message: a short change in a chat that goes on, such as "Make it 10 mm wider" or "Round its corners with 3 mm".
+
+The process of the chat switches between them by `set_model` without a restart. The rule lives in `src/main/agents/auto-model.ts`. Measured on six follow-ups in one process (three small changes, twice), the median answer took 4.0 s with Haiku, 4.6 s with Opus and 5.6 s with Sonnet, which is why Sonnet is not the fast one.
 
 The instructions of the server ask the agent to work in few rounds: the calls that don't depend on each other in one message, the document read once, and one preview at the end. Each round of the model is a wait for the user.
 
@@ -131,5 +152,7 @@ The list under the chat chooses who makes new pictures:
 - **No pictures**.
 
 The key goes into the keychain of the system through Electron's safeStorage: the Keychain on macOS, DPAPI on Windows, the secret service on Linux. The file `provider-keys.json` in the data of the app holds only what the keychain sealed, and the page never gets the key back. Where the system has no keychain, the settings keep no key.
+
+`generate_pictures` makes the pictures in the background: it answers at once with a job, so that the turn ends and the chat goes on while the pictures take their minute or two. The chat shows a row with a turning ring and the time that the job runs, then the pictures as a slideshow, or why there are none. The agent waits for a job with `wait_for_pictures` where it needs the pictures in the same turn, at most five minutes. Given `place`, a light grey placeholder holds the place on the drawing until the first picture takes it, as wide as the placeholder and in its own proportions; where the job makes none, the placeholder goes again. A placeholder that the user deleted or replaced meanwhile is left as it is. [Decision 0239](decisions/0239-pictures-are-made-in-the-background.md) says why.
 
 Each picture placed from the chat keeps its prompt, its provider and its model in the document. The inspector shows them when the picture is selected, and the project file keeps them.
