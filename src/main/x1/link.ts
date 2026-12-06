@@ -92,6 +92,12 @@ export class X1Link {
   #reader = new FrameReader();
   #pending = new Map<number, (response: Json) => void>();
   #fail = new Map<number, (error: LaserError) => void>();
+  /** Who waits for an event of the laser, such as the result of a measurement. */
+  #waiting = new Set<{
+    matches(event: Json): boolean;
+    resolve(event: Json): void;
+    reject(error: LaserError): void;
+  }>();
   #counter = 0;
   #channel = 0;
   #session = "";
@@ -245,6 +251,21 @@ export class X1Link {
     return frameOf(encoder.encode(JSON.stringify(message)), PAYLOAD.json);
   }
 
+  /** The next event that the laser sends of itself and that matches; a LaserError after the time. */
+  nextEvent(matches: (event: Json) => boolean, timeout: number): Promise<Json> {
+    return new Promise((resolve, reject) => {
+      const waiting = { matches, resolve, reject };
+      this.#waiting.add(waiting);
+      void this.clock.wait(timeout).then(() => {
+        if (this.#waiting.delete(waiting)) {
+          reject(
+            new LaserError("timeout", "The laser sent no result in time."),
+          );
+        }
+      });
+    });
+  }
+
   /** Sends a request and gives the data of its answer; a LaserError where the laser refuses. */
   async request(
     method: string,
@@ -301,7 +322,17 @@ export class X1Link {
       } catch {
         continue;
       }
-      if (!isJson(event) || event.type !== "response") {
+      if (!isJson(event)) {
+        continue;
+      }
+      if (event.type !== "response") {
+        // An event that the laser sends of itself, for those who wait for it.
+        for (const waiting of this.#waiting) {
+          if (waiting.matches(event)) {
+            this.#waiting.delete(waiting);
+            waiting.resolve(event);
+          }
+        }
         continue;
       }
       const id = Number(
@@ -340,6 +371,10 @@ export class X1Link {
       reject(new LaserError("closed", why));
     }
     this.#fail.clear();
+    for (const waiting of this.#waiting) {
+      waiting.reject(new LaserError("closed", why));
+    }
+    this.#waiting.clear();
   }
 
   /** Closes the link, and says why to what still waits for an answer. */

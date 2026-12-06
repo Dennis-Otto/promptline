@@ -24,5 +24,5 @@ The photo becomes a part of the document: true to scale under the drawing, made 
 - The agent and the user place parts on the material that lies on the bed, with a margin from its edges, holes and burns, and undo it as any step.
 - The X1 checked on 5 December 2026 (firmware 40.140.003) refused photos of the overview camera until its live video was stopped, and its close camera's sensor lies on its side, so that its photo turns a quarter onto the bed.
 - The protocol of the X1 is not published and can change with its firmware: the link checks each answer and says what failed, in the language of the window, and the tests run against a fake of the laser.
-- Measuring the thickness by the laser moves its head: Promptline doesn't, and the thickness comes from the preset of the material or the field of the sheet.
+- Measuring the thickness by the laser can move its head: Promptline measures only after the user confirms each measurement, as [0218](0218-promptline-measures-the-thickness-after-the-user-confirms.md) decides; otherwise the thickness comes from the preset of the material or the field of the sheet.
 - The O1 and the C1 come later, each with its own cameras.

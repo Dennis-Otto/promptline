@@ -295,6 +295,7 @@ import {
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
+  measuredChanges,
   presetThickness,
   readThickness,
   sheetFields,
@@ -7288,10 +7289,11 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
 }
 async function openLaserSheet() {
   const status = await window.app.laser.status();
-  laserState = laserSheetState(
-    status,
-    current ? documentMaterial(current) : null,
-  );
+  laserState = {
+    ...laserSheetState(status, current ? documentMaterial(current) : null),
+    // The bed measured before stays its reference while the app runs.
+    bedDistance: laserState?.bedDistance ?? null,
+  };
   showLaser();
   if (!laserSheet.open) {
     laserSheet.showModal();
@@ -7407,6 +7409,32 @@ laserForm.addEventListener("click", (event) => {
     void window.app.laser
       .forget()
       .then((status) => showLaser({ status, found: [], message: "" }));
+  } else if (action === "measure-bed" || action === "measure-material") {
+    const what = action === "measure-bed" ? "bed" : "material";
+    if (what === "material" && laserState.bedDistance === null) {
+      // Without the bed as its reference, the material isn't measured at all.
+      showLaser({
+        ...laserFields(),
+        ...measuredChanges(null, what, 0, locale),
+      });
+      return;
+    }
+    // The main process asks before the red dot measures; null is a measurement declined.
+    let distance: number | null | undefined;
+    void laserCall(
+      "laser.measuring",
+      () => window.app.laser.measure(),
+      (value) => {
+        distance = value;
+        return "";
+      },
+    ).then(() => {
+      if (distance !== undefined && laserState) {
+        showLaser(
+          measuredChanges(laserState.bedDistance, what, distance, locale),
+        );
+      }
+    });
   } else if (action === "cross") {
     if (current) {
       const made = testCrossEdit(current);

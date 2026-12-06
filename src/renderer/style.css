@@ -4148,4 +4148,22 @@ body.thinking .quick-actions {
 #settings #provider-keys .key-form .lucide {
   width: 14px;
   height: 14px;
+
+/* The measurement by the red dot of the X1: its hint, then its two buttons. */
+#laser-sheet .laser-measures {
+  margin-top: 10px;
+}
+
+#laser-sheet .laser-measure-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+#laser-sheet .laser-measure {
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 12px;
 }

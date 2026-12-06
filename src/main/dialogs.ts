@@ -79,7 +79,10 @@ export function electronDialogs(
   owner: () => Electron.BrowserWindow | null,
   text: Text = textOf("en"),
   alert?: Alert,
-): Dialogs {
+): Dialogs & {
+  /** Asks whether the X1 may measure with its red dot, which may move its head. */
+  measure(): Promise<boolean>;
+} {
   // The kind of file in the language of the moment, as the settings may change it.
   const filters = () => [{ name: text("file.kind"), extensions: [EXTENSION] }];
   const show = <R>(call: Show<R>, options: object): Promise<R> => {
@@ -87,13 +90,8 @@ export function electronDialogs(
     return window ? call(window, options) : call(options);
   };
   const message = dialog.showMessageBox as Show<Electron.MessageBoxReturnValue>;
-  // In the page where it can, else as a message box of the system.
-  const ask = async (request: AlertRequest): Promise<number> => {
-    const window = owner();
-    const answered = window && alert ? await alert(window, request) : null;
-    if (answered !== null) {
-      return answered;
-    }
+  // As a message box of the system, which the page can't answer.
+  const system = async (request: AlertRequest): Promise<number> => {
     const { kind, ...rest } = request;
     const { response } = await show(message, {
       type: kind,
@@ -102,7 +100,23 @@ export function electronDialogs(
     });
     return response;
   };
+  // In the page where it can, else as a message box of the system.
+  const ask = async (request: AlertRequest): Promise<number> => {
+    const window = owner();
+    const answered = window && alert ? await alert(window, request) : null;
+    return answered ?? system(request);
+  };
   return {
+    // The system asks, never the page, since a page that wants to measure could answer.
+    measure: async () =>
+      (await system({
+        kind: "warning",
+        message: text("laser.measureAsk"),
+        detail: text("laser.measureDetail"),
+        buttons: [text("laser.measureGo"), text("file.cancel")],
+        defaultId: 0,
+        cancelId: 1,
+      })) === 0,
     save: async (suggested) => {
       const result = await show(
         dialog.showSaveDialog as Show<Electron.SaveDialogReturnValue>,

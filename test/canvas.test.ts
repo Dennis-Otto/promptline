@@ -1231,6 +1231,7 @@ describe("mount", () => {
         problem: "pairing" as const,
         message: "",
       }),
+      measure: async () => ({ ok: true as const, value: null }),
     },
     onLaserButton: () => {},
     readClipboard: async () => ({ svg: null, picture: null }),

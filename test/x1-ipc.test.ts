@@ -50,7 +50,13 @@ function fakeLaser() {
   const calls: unknown[][] = [];
   const laser: Pick<
     Laser,
-    "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
+    | "status"
+    | "discover"
+    | "pair"
+    | "forget"
+    | "capture"
+    | "alignCamera"
+    | "measureDistance"
   > = {
     status: () => STATUS,
     discover: async (addresses = []) => {
@@ -111,9 +117,42 @@ function fakeLaser() {
       calls.push(["align", thickness]);
       return { found: 3, of: 5, alignment: [67, 33], bedZ: -11 };
     },
+    measureDistance: async () => {
+      calls.push(["measure"]);
+      return 301.5;
+    },
   };
   return { laser, calls };
 }
+
+describe("a measurement by the red dot of the X1", () => {
+  it("runs only after the user confirms it, which no answer skips", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser, calls } = fakeLaser();
+    laserHandlers(ipc, laser, new History(createDocument()), () => {});
+    // Without an alert to ask, it never measures.
+    assert.deepEqual(await invoke("laser-measure"), { ok: true, value: null });
+    const asked = fakeIpc();
+    let answer = false;
+    laserHandlers(
+      asked.ipc,
+      laser,
+      new History(createDocument()),
+      () => {},
+      async () => answer,
+    );
+    assert.deepEqual(await asked.invoke("laser-measure"), {
+      ok: true,
+      value: null,
+    });
+    answer = true;
+    assert.deepEqual(await asked.invoke("laser-measure"), {
+      ok: true,
+      value: 301.5,
+    });
+    assert.deepEqual(calls, [["measure"]]);
+  });
+});
 
 describe("the calls of the window to the X1", () => {
   it("answer a value, or the problem that stopped the call", async () => {

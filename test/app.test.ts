@@ -397,6 +397,7 @@ describe("startApp", () => {
       alignCamera: async () => {
         throw new Error("unused");
       },
+      measureDistance: async () => 300,
     };
     startApp(
       fake.electron,
@@ -412,6 +413,17 @@ describe("startApp", () => {
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
     assert.equal(fake.served[0]?.laser, laser);
+    // The red dot measures only on the button of the system's message box.
+    fake.answer(0);
+    assert.deepEqual(await fake.handlers.get("laser-measure")?.(), {
+      ok: true,
+      value: 300,
+    });
+    fake.answer(1);
+    assert.deepEqual(await fake.handlers.get("laser-measure")?.(), {
+      ok: true,
+      value: null,
+    });
     // Without an X1, the window has no calls of it.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);

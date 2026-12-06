@@ -367,7 +367,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.laser).sort().join(),
   );
   expect(
-    laserCalls === "align,capture,discover,forget,pair,status",
+    laserCalls === "align,capture,discover,forget,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 

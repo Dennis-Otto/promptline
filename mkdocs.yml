@@ -44,6 +44,7 @@ nav:
   - Home: index.md
   - Concept: concept.md
   - Parametric design: parametric.md
+  - xTool devices: xtool-devices.md
   - Agents over MCP: mcp.md
   - Releases and installers: releases.md
   - Security design: security.md

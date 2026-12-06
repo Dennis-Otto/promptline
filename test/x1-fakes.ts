@@ -150,6 +150,14 @@ export class FakeX1 {
     return socket;
   };
 
+  /** Sends an event of the laser itself on its last link of instructions. */
+  push(event: unknown): void {
+    const socket = this.sockets[this.opened.lastIndexOf("instruction")];
+    socket?.receive(
+      frameOf(encoder.encode(JSON.stringify(event)), PAYLOAD.json),
+    );
+  }
+
   #reply(socket: FakeSocket, id: unknown, answer: Json): void {
     const nested = answer.nested === true;
     const { nested: _nested, ...rest } = answer;
@@ -233,6 +241,8 @@ export class FakeX1 {
         return ok();
       case "/v1/project/device/coordinate":
         return ok(this.coordinate);
+      case "/v1/project/control/request-measure":
+        return ok();
       default:
         return { code: 404, message: "unknown" };
     }

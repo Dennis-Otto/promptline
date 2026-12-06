@@ -53,6 +53,24 @@ export const SCALES: Record<BedCamera, number> = { far: 4, near: 8 };
 export const NEAR_FRAME = { width: 150, height: 130 } as const;
 /** How long the camera waits for the fill light, in ms. */
 export const LIGHT_WAIT = 800;
+/**
+ * The requests of a measurement by the red dot, as xTool Studio sends them; not yet
+ * checked on an X1 (0218). Its result comes as an event of the laser.
+ */
+export const MEASURE_MODE = "/v1/project/control/request-measure";
+export const MEASURE = "/v1/project/control/laserdot-measure";
+export const MEASURE_EVENT = "/v1/project/device/measure";
+/** How long a measurement may take, in ms. */
+export const MEASURE_TIMEOUT = 60_000;
+
+/** Whether an event of the laser is the result of a measurement. */
+function isMeasured(event: Record<string, unknown>): boolean {
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  return (
+    String(event.url ?? event.path ?? "").endsWith(MEASURE_EVENT) ||
+    (typeof data === "object" && "distance" in data)
+  );
+}
 /** The fill lights of each camera, and how bright they shine for a photo at least. */
 const LIGHTS: Record<BedCamera, { names: readonly string[]; level: number }> = {
   far: { names: ["left", "right"], level: 100 },
@@ -514,6 +532,54 @@ export class Laser {
    * a thickness: finds the crosses, fits their offset and spread, and keeps what they
    * say. Where it finds none, it changes nothing.
    */
+  /**
+   * The distance from the red dot to what lies under the head, in mm, as the X1
+   * measures it: measure mode on, the measurement, its result as an event, measure
+   * mode off, whatever happens. The head and its V axis may move, so the window asks
+   * the user before each measurement (0218). Promptline sends no move of its own.
+   */
+  measureDistance(): Promise<number> {
+    return this.#alone(() =>
+      this.#session(async (link) => {
+        await link.request("POST", MEASURE_MODE, { data: { action: "on" } });
+        try {
+          const result = link.nextEvent(isMeasured, MEASURE_TIMEOUT);
+          // Where the request fails first, its error counts, and the wait's goes quiet.
+          result.catch(() => {});
+          await link.request("POST", MEASURE, {
+            data: {
+              type: "high_precision",
+              measurement: { axis: "X", retPos: 0, retSpeed: 0 },
+              finish: { action: "NONE" },
+            },
+            timeout: MEASURE_TIMEOUT,
+          });
+          const event = await result;
+          const data = (
+            typeof event.data === "object" && event.data !== null
+              ? event.data
+              : event
+          ) as Record<string, unknown>;
+          if (Number(data.code ?? 0) !== 0) {
+            throw new LaserError(
+              "refused",
+              `The laser couldn't measure: ${String(data.message ?? data.code)}.`,
+            );
+          }
+          const distance = Number(data.distance);
+          if (!Number.isFinite(distance) || distance <= 0) {
+            throw new LaserError("transfer", "The laser sent no distance.");
+          }
+          return distance;
+        } finally {
+          await link
+            .request("POST", MEASURE_MODE, { data: { action: "off" } })
+            .catch(() => {});
+        }
+      }),
+    );
+  }
+
   alignCamera(thickness: number): Promise<Alignment> {
     return this.#alone(() =>
       this.#session(async (link, record) => {
