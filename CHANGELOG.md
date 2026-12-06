@@ -9,12 +9,11 @@ requests when there is none.
 
 ## [0.15.3](https://github.com/Dennis-Otto/promptline/compare/v0.15.2...v0.15.3) (2026-12-06)
 
-
 ### Bug fixes
 
-* **chat:** keep the space between the newest message and the dots ([#286](https://github.com/Dennis-Otto/promptline/issues/286)) ([6c8e7cb](https://github.com/Dennis-Otto/promptline/commit/6c8e7cbc1b2ae9cd20e25dbec809fd21e9988d00))
-* **devices:** leave the paired devices out of the search ([#283](https://github.com/Dennis-Otto/promptline/issues/283)) ([ca19439](https://github.com/Dennis-Otto/promptline/commit/ca194391cbed40249d211dc3042334ca5a40fc42))
-* offer only the X1 and the C1, which Promptline supports ([#282](https://github.com/Dennis-Otto/promptline/issues/282)) ([9cfbdb5](https://github.com/Dennis-Otto/promptline/commit/9cfbdb581bcee0475e01daae9c01140dd476df15))
+- **Space below the newest message:** in a chat longer than its panel, the newest message no longer touches the dots of Claude Code or Codex at work. The chat scrolls to its very end, the space below the message too, and keeps following the reply as it grows.
+- **Only the devices that Promptline supports:** the artboard, the button in the title bar and the chat no longer offer the xTool O1, which Promptline doesn't support yet. A drawing that was set up for the O1 opens as before, as a drawing of its size without a machine.
+- **Pair a device:** the search no longer offers the X1 or C1 that is paired already, known by its serial number or else by its address. Where it finds only paired devices, the sheet says so and asks for the address of the other one.
 
 ## [0.15.2](https://github.com/Dennis-Otto/promptline/compare/v0.15.1...v0.15.2) (2026-12-06)
 
