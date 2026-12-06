@@ -181,6 +181,8 @@ const EN = {
   "chat.tool.set_parameter": "Set a parameter",
   "chat.tool.add_finger_box": "Make a box with finger joints",
   "chat.tool.update_box": "Change the box",
+  "chat.tool.add_folding": "Add a folding box, card or envelope",
+  "chat.tool.update_folding": "Change a folding box, card or envelope",
   "chat.tool.replace_picture": "Replace a picture",
   "chat.tool.add_picture": "Place a picture",
   "chat.tool.import_svg": "Place SVG files",
@@ -396,6 +398,9 @@ const EN = {
   "menu.breakApart": "Break Apart",
   "menu.join": "Join Paths",
   "menu.fingerBox": "Box with Finger Joints…",
+  "menu.foldingBox": "Folding Box…",
+  "menu.card": "Greeting Card…",
+  "menu.envelope": "Envelope…",
   "menu.qrCode": "QR Code…",
   "menu.testGrid": "Material Test Grid…",
   "series.title": "Series",
@@ -412,6 +417,7 @@ const EN = {
   "qr.title": "QR code",
   "add.shapes": "Shapes",
   "add.parts": "Parts to cut",
+  "add.paper": "Paper and board",
   "add.workshop": "Workshop",
   "add.pictures": "Pictures",
   "add.hint.polygon":
@@ -432,6 +438,10 @@ const EN = {
   "add.hint.coaster": "A round coaster with a scalloped or a plain edge.",
   "add.hint.slot":
     "A slot with round ends, for a screw that slides or a strap.",
+  "add.hint.folding-box":
+    "A box of board with a tuck at each end, its folds scored",
+  "add.hint.card": "A card folded once, its fold scored",
+  "add.hint.envelope": "An envelope for a card of a size",
   "add.hint.test-grid":
     "Squares of different power and speed: lasered once, they show the best values for a material.",
   "add.hint.comb":
@@ -493,6 +503,34 @@ const EN = {
   "box.outer": "Sizes outside the material",
   "box.lid": "With a lid",
   "box.make": "Make",
+  "folding.box": "Folding box",
+  "folding.card": "Greeting card",
+  "folding.envelope": "Envelope",
+  "folding.length": "Length",
+  "folding.width": "Width",
+  "folding.height": "Height",
+  "folding.thickness": "Board",
+  "folding.glue": "Glue flap",
+  "folding.fold": "Fold",
+  "folding.side": "At the side",
+  "folding.top": "At the top",
+  "folding.cardWidth": "Card width",
+  "folding.cardHeight": "Card height",
+  "folding.hint.box":
+    "The sizes inside. The outline is cut and the folds scored: pressed on the C1, engraved lightly on the X1.",
+  "folding.hint.card":
+    "The size folded. The outline is cut and the fold scored: pressed on the C1, engraved lightly on the X1.",
+  "folding.hint.envelope":
+    "The size of the card, which gets 3 mm of room on each side. The outline is cut and the folds scored.",
+  "folding.make": "Add",
+  "folding.refused": "{field} takes a number of mm above 0 and at most {most}.",
+  "folding.refusedBox":
+    "The board is thinner than a quarter of the length and of the width, and the glue flap at most as wide as the width.",
+  "folding.outline": "outline",
+  "folding.folds": "folds",
+  "folding.scoreLayer": "Score",
+  "folding.sideHint": "The card folds at its left side, as a book opens",
+  "folding.topHint": "The card folds at its top",
   "box.refused": "{field} takes a number of mm, more than 0.",
   "field.sides": "Sides",
   "field.points": "Points",
@@ -607,6 +645,15 @@ const EN = {
   "inspector.outer": "Outside sizes",
   "refused.box":
     "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
+  "field.foldLength": "Length",
+  "field.foldWidth": "Width",
+  "field.foldHeight": "Height",
+  "field.board": "Board",
+  "field.glueFlap": "Glue flap",
+  "field.cardWidth": "Card width",
+  "field.cardHeight": "Card height",
+  "refused.folding":
+    "The sizes take mm above 0; the board less than a quarter of the length and of the width, the glue flap at most the width.",
   "inspector.repeat": "Repeat",
   "inspector.nest": "Nest on the artboard",
   "inspector.nestTurn": "Turn parts",
@@ -1447,6 +1494,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.set_parameter": "Parameter setzen",
   "chat.tool.add_finger_box": "Box mit Fingerzinken erstellen",
   "chat.tool.update_box": "Box ändern",
+  "chat.tool.add_folding": "Faltschachtel, Karte oder Umschlag hinzufügen",
+  "chat.tool.update_folding": "Faltschachtel, Karte oder Umschlag ändern",
   "chat.tool.replace_picture": "Bild ersetzen",
   "chat.tool.add_picture": "Bild platzieren",
   "chat.tool.import_svg": "SVG-Dateien platzieren",
@@ -1661,6 +1710,9 @@ const DE: Record<MessageKey, string> = {
   "menu.breakApart": "Aufbrechen",
   "menu.join": "Pfade verbinden",
   "menu.fingerBox": "Box mit Fingerzinken …",
+  "menu.foldingBox": "Faltschachtel …",
+  "menu.card": "Grußkarte …",
+  "menu.envelope": "Briefumschlag …",
   "menu.qrCode": "QR-Code …",
   "menu.testGrid": "Materialtest …",
   "series.title": "Serie",
@@ -1677,6 +1729,7 @@ const DE: Record<MessageKey, string> = {
   "qr.title": "QR-Code",
   "add.shapes": "Formen",
   "add.parts": "Teile zum Schneiden",
+  "add.paper": "Papier und Karton",
   "add.workshop": "Werkstatt",
   "add.pictures": "Bilder",
   "add.hint.polygon":
@@ -1699,6 +1752,10 @@ const DE: Record<MessageKey, string> = {
   "add.hint.coaster": "Ein runder Untersetzer mit gewelltem oder glattem Rand.",
   "add.hint.slot":
     "Ein Langloch mit runden Enden, für eine Schraube, die gleitet, oder einen Riemen.",
+  "add.hint.folding-box":
+    "Eine Schachtel aus Karton mit Steckverschluss an beiden Enden, ihre Falze gerillt",
+  "add.hint.card": "Eine einmal gefaltete Karte, ihr Falz gerillt",
+  "add.hint.envelope": "Ein Umschlag für eine Karte einer Größe",
   "add.hint.test-grid":
     "Felder mit verschiedener Leistung und Geschwindigkeit: einmal gelasert, zeigen sie die besten Werte für ein Material.",
   "add.hint.comb":
@@ -1763,6 +1820,35 @@ const DE: Record<MessageKey, string> = {
   "box.outer": "Außenmaße",
   "box.lid": "Mit Deckel",
   "box.make": "Erstellen",
+  "folding.box": "Faltschachtel",
+  "folding.card": "Grußkarte",
+  "folding.envelope": "Briefumschlag",
+  "folding.length": "Länge",
+  "folding.width": "Breite",
+  "folding.height": "Höhe",
+  "folding.thickness": "Karton",
+  "folding.glue": "Klebelasche",
+  "folding.fold": "Falz",
+  "folding.side": "Seitlich",
+  "folding.top": "Oben",
+  "folding.cardWidth": "Kartenbreite",
+  "folding.cardHeight": "Kartenhöhe",
+  "folding.hint.box":
+    "Die Innenmaße. Die Kontur wird geschnitten, die Falze gerillt: auf dem C1 gedrückt, auf dem X1 leicht graviert.",
+  "folding.hint.card":
+    "Die Größe gefaltet. Die Kontur wird geschnitten, der Falz gerillt: auf dem C1 gedrückt, auf dem X1 leicht graviert.",
+  "folding.hint.envelope":
+    "Die Größe der Karte, die rundum 3 mm Luft bekommt. Die Kontur wird geschnitten, die Falze gerillt.",
+  "folding.make": "Hinzufügen",
+  "folding.refused": "{field} ist eine Zahl in mm über 0 und höchstens {most}.",
+  "folding.refusedBox":
+    "Der Karton ist dünner als ein Viertel von Länge und Breite, die Klebelasche höchstens so breit wie die Breite.",
+  "folding.outline": "Kontur",
+  "folding.folds": "Falze",
+  "folding.scoreLayer": "Ritzen",
+  "folding.sideHint":
+    "Die Karte ist an ihrer linken Seite gefaltet, wie ein Buch",
+  "folding.topHint": "Die Karte ist oben gefaltet",
   "box.refused": "{field} nimmt eine Zahl in mm, mehr als 0.",
   "field.sides": "Seiten",
   "field.points": "Zacken",
@@ -1878,6 +1964,15 @@ const DE: Record<MessageKey, string> = {
   "inspector.outer": "Außenmaße",
   "refused.box":
     "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
+  "field.foldLength": "Länge",
+  "field.foldWidth": "Breite",
+  "field.foldHeight": "Höhe",
+  "field.board": "Karton",
+  "field.glueFlap": "Lasche",
+  "field.cardWidth": "Kartenbreite",
+  "field.cardHeight": "Kartenhöhe",
+  "refused.folding":
+    "Die Maße sind mm über 0; der Karton dünner als ein Viertel von Länge und Breite, die Lasche höchstens so breit wie die Breite.",
   "inspector.repeat": "Wiederholen",
   "inspector.nest": "Auf der Arbeitsfläche verschachteln",
   "inspector.nestTurn": "Teile drehen",

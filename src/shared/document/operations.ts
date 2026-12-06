@@ -5,6 +5,7 @@
  */
 import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
+import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import {
   type Artboard,
@@ -96,6 +97,8 @@ export type Operation =
       readonly patch: {
         readonly name?: string;
         readonly box?: BoxSize | undefined;
+        /** New numbers of a folding box, card or envelope. */
+        readonly folding?: Folding | undefined;
       };
     };
 
@@ -148,6 +151,16 @@ function checkBox(id: Id, box: unknown): void {
   const problem = box === undefined ? null : boxProblem(box);
   if (problem) {
     throw new DocumentError(`The box of the group ${id} is wrong: ${problem}`);
+  }
+}
+
+/** The numbers of a folding thing make one, where a group has them. */
+function checkFolding(id: Id, folding: unknown): void {
+  const problem = folding === undefined ? null : foldingProblem(folding);
+  if (problem) {
+    throw new DocumentError(
+      `The folding of the group ${id} is wrong: ${problem}`,
+    );
   }
 }
 
@@ -463,11 +476,12 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, measures, weeding } = operation.group;
+      const { id, name, box, measures, weeding, folding } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
+      checkFolding(id, folding);
       const weedingWrong =
         weeding === undefined ? null : weedingProblem(weeding);
       if (weedingWrong) {
@@ -500,6 +514,7 @@ export function apply(document: Document, operation: Operation): Applied {
               ...(box === undefined ? {} : { box }),
               ...(measures === undefined ? {} : { measures }),
               ...(weeding === undefined ? {} : { weeding }),
+              ...(folding === undefined ? {} : { folding }),
             },
           },
         },
@@ -531,24 +546,31 @@ export function apply(document: Document, operation: Operation): Applied {
       }
       const box = "box" in patch ? patch.box : group.box;
       checkBox(group.id, box);
-      const { box: _before, ...plain } = group;
+      const folding = "folding" in patch ? patch.folding : group.folding;
+      checkFolding(group.id, folding);
+      const { box: _before, folding: _folded, ...plain } = group;
       return {
         document: {
           ...document,
           groups: {
             ...document.groups,
-            [group.id]:
-              box === undefined ? { ...plain, name } : { ...plain, name, box },
+            [group.id]: {
+              ...plain,
+              name,
+              ...(box === undefined ? {} : { box }),
+              ...(folding === undefined ? {} : { folding }),
+            },
           },
         },
         inverse: {
           type: "update-group",
           id: group.id,
-          // The numbers of the box come back only where the step changed them.
-          patch:
-            "box" in patch
-              ? { name: group.name, box: group.box }
-              : { name: group.name },
+          // The numbers of the box or the folding come back only where the step changed them.
+          patch: {
+            name: group.name,
+            ...("box" in patch ? { box: group.box } : {}),
+            ...("folding" in patch ? { folding: group.folding } : {}),
+          },
         },
       };
     }

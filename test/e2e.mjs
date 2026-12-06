@@ -2471,6 +2471,66 @@ async function steps(page, app) {
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
+  // The + of the tools adds a folding box from its sheet: its outline to cut and its
+  // folds to score, as a group whose numbers the inspector shows and changes, each
+  // a step that undo takes back.
+  await page.click('[data-command="add"]');
+  await page.click('#add-menu [data-add="folding-box"]');
+  await page.waitForSelector("#folding-sheet[open]");
+  await page.fill('#folding-form input[name="length"]', "70");
+  await page.click('#folding-form button[type="submit"]');
+  await page.waitForSelector("#folding-sheet[open]", { state: "detached" });
+  const folded = async () =>
+    page.evaluate(async () => {
+      const document = await window.app.document();
+      const group = Object.values(document.groups ?? {}).find(
+        (each) => each.folding !== undefined,
+      );
+      return {
+        folding: group?.folding,
+        layers: Object.values(document.objects)
+          .filter((object) => group && object.group === group.id)
+          .map(
+            (object) =>
+              document.layers.find((layer) => layer.objects.includes(object.id))
+                ?.process,
+          ),
+      };
+    });
+  let made = await folded();
+  expect(
+    made.folding?.kind === "box" &&
+      made.folding.length === 70 &&
+      made.layers.join() === "cut,score",
+    `The folding box made ${JSON.stringify(made)}.`,
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "Folding box",
+    null,
+    { timeout: 5_000 },
+  );
+  const foldHeight = '#panel-inspector input[name="foldHeight"]';
+  await page.fill(foldHeight, "90");
+  await page.press(foldHeight, "Enter");
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "90",
+    foldHeight,
+    { timeout: 5_000 },
+  );
+  made = await folded();
+  expect(
+    made.folding?.height === 90,
+    `The folding box kept ${JSON.stringify(made.folding)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  for (let tries = 0; tries < 50 && made.folding; tries += 1) {
+    await page.waitForTimeout(100);
+    made = await folded();
+  }
+  expect(!made.folding, "Undo left the folding box.");
   // Its Living Hinge puts the slits of a hinge where the pointer is, as one object;
   // undo takes it back.
   const menusBefore = await app.evaluate(() => globalThis.recordedMenus.length);

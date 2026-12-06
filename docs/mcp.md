@@ -30,6 +30,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
+| `add_folding` | a folding box with a tuck at each end, a greeting card folded once, or an envelope for a card: its outline to cut, its folds to score |
+| `update_folding` | changes the numbers of such a box, card or envelope, whose outline and folds it draws again where they are |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |

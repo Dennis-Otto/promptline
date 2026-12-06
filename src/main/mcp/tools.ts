@@ -43,6 +43,16 @@ import {
 } from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { featureTree } from "../../shared/document/features.ts";
+import {
+  CARD_FOLDS,
+  FOLDING_DEFAULTS,
+  FOLDING_KINDS,
+  type Folding,
+  foldingEdit,
+  foldingRebuild,
+  keptFolding,
+  MAX_FOLDING,
+} from "../../shared/document/folding.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
   type Generator,
@@ -3807,6 +3817,110 @@ export const TOOLS: readonly Tool[] = [
           layer.objects.filter((id) => after.objects[id]?.group === group.id),
         ),
       };
+    },
+  }),
+  tool({
+    name: "add_folding",
+    title: "Add a folding box, card or envelope",
+    description:
+      "Adds a thing of paper or board that folds, as one closed outline to cut and the lines to fold along, with its top left corner at x, y: a box (kind box) with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap; a greeting card (kind card) folded once, by its size folded and whether it folds at its side or at its top; or an envelope (kind envelope) for a card of the width and height given, with 3 mm of room on each side. Numbers left out take those of a small carton of 0.4 mm board, 60 × 40 × 100 mm with a glue flap of 12 mm, or of a card of A6, 105 × 148 mm; numbers that the kind doesn't take are left out. The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where there is none: the C1 presses the folds with its scoring tool, the X1 engraves them lightly. The two come as a group that keeps the numbers, which update_folding changes. Returns the ids.",
+    input: {
+      kind: z.enum(FOLDING_KINDS),
+      length: mm("The length of a box inside")
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      width: mm(
+        "The width of a box inside, of a card folded, or of the card that goes into an envelope",
+      )
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      height: mm("The height, as the width")
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      thickness: mm("The thickness of the board of a box")
+        .nonnegative()
+        .optional(),
+      glue: mm("How wide the glue flap of a box is").positive().optional(),
+      fold: z.enum(CARD_FOLDS).optional().describe("Where a card folds"),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      name: z.string().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { kind, x, y, name, ...given }) => {
+      const document = workspace.history.document;
+      if (name !== undefined) {
+        checkFreeName(document, name, "");
+      }
+      const folding = keptFolding({
+        ...FOLDING_DEFAULTS[kind],
+        ...Object.fromEntries(
+          Object.entries(given).filter(([, value]) => value !== undefined),
+        ),
+      } as Folding);
+      let made: ReturnType<typeof foldingEdit>;
+      try {
+        made = foldingEdit(document, folding, {
+          x: x ?? 10,
+          y: y ?? 10,
+          ...(name === undefined ? {} : { name }),
+        });
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      return { group: made.group, outline: made.ids[0], folds: made.ids[1] };
+    },
+  }),
+  tool({
+    name: "update_folding",
+    title: "Change a folding box, card or envelope",
+    description:
+      "Changes the numbers of a folding box, card or envelope that add_folding made: those given, while the others stay. Its outline and its folds are drawn again where they are. Returns the ids.",
+    input: {
+      group: z.string().describe("The id or the unique name of the group"),
+      length: mm("The length of a box inside")
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      width: mm("The width").positive().max(MAX_FOLDING).optional(),
+      height: mm("The height").positive().max(MAX_FOLDING).optional(),
+      thickness: mm("The thickness of the board of a box")
+        .nonnegative()
+        .optional(),
+      glue: mm("How wide the glue flap of a box is").positive().optional(),
+      fold: z.enum(CARD_FOLDS).optional().describe("Where a card folds"),
+    },
+    readOnly: false,
+    run: (workspace, { group: wanted, ...changes }) => {
+      const document = workspace.history.document;
+      const named = Object.values(document.groups ?? {}).filter(
+        (each) => each.name === wanted,
+      );
+      const group =
+        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+      if (!group?.folding) {
+        throw new DocumentError(
+          `The document has no folding box, card or envelope ${wanted}; add_folding makes one.`,
+        );
+      }
+      const folding = keptFolding({
+        ...group.folding,
+        ...Object.fromEntries(
+          Object.entries(changes).filter(([, value]) => value !== undefined),
+        ),
+      } as Folding);
+      let made: ReturnType<typeof foldingRebuild>;
+      try {
+        made = foldingRebuild(document, group.id, folding);
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      return { group: group.id, folding };
     },
   }),
   tool({

@@ -9,6 +9,7 @@ import type { Bed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
+import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 import { machineIdProblem } from "./machines.ts";
@@ -170,6 +171,8 @@ export interface Group {
   readonly measures?: readonly Id[];
   /** The margin and the lines of the frame and the lines that weed a design of vinyl. */
   readonly weeding?: Weeding;
+  /** The numbers of a folding box, card or envelope whose outline and folds the group holds. */
+  readonly folding?: Folding;
 }
 
 export interface Rect extends Common {

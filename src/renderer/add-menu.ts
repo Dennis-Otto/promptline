@@ -26,6 +26,7 @@ export const ADD_GROUPS: readonly {
       "slot",
     ],
   },
+  { title: "add.paper", commands: ["folding-box", "card", "envelope"] },
   {
     title: "add.workshop",
     commands: ["test-grid", "comb", "registration"],

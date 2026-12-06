@@ -99,6 +99,7 @@ import {
   rasterProblem,
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
+import { type FoldingKind, foldingEdit } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -259,6 +260,7 @@ import {
 } from "./doc-tabs.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
+import { foldingSheetHtml, readFoldingSheet } from "./folding-sheet.ts";
 import {
   barColors,
   gradientEdit,
@@ -278,6 +280,7 @@ import {
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
+  foldingActionEdit,
   fontMenuHtml,
   fontPreviewSvg,
   formatMm,
@@ -4054,6 +4057,15 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "folding-box":
+      openFoldingSheet("box");
+      return;
+    case "card":
+      openFoldingSheet("card");
+      return;
+    case "envelope":
+      openFoldingSheet("envelope");
+      return;
     case "registration":
       selection = [];
       void commit(
@@ -4680,6 +4692,8 @@ inspector.addEventListener("click", (event) => {
     } else if (what.startsWith("box:")) {
       const edit = boxActionEdit(current, selection, what, locale);
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what.startsWith("folding:")) {
+      void commit(foldingActionEdit(current, selection, what));
     } else if (what.startsWith("align:")) {
       void commit(
         alignEdit(
@@ -7991,6 +8005,67 @@ weedingForm.addEventListener("submit", (event) => {
     return;
   }
   weedingSheet.close();
+  selection = made.ids;
+  void commit(made);
+});
+
+// The sheet of a folding box, a card or an envelope: its outline and its folds come
+// where the pointer was, as a group to cut and to score, in one step.
+const foldingSheet = document.querySelector(
+  "#folding-sheet",
+) as HTMLDialogElement;
+const foldingForm = document.querySelector("#folding-form") as HTMLFormElement;
+let foldingKind: FoldingKind = "box";
+let foldingAt: [number, number] = [10, 10];
+function openFoldingSheet(kind: FoldingKind) {
+  foldingKind = kind;
+  foldingAt = pointer
+    ? [Math.round(pointer[0]), Math.round(pointer[1])]
+    : [10, 10];
+  (foldingSheet.querySelector("#folding-title") as HTMLElement).textContent =
+    text(`folding.${kind}`);
+  foldingForm.innerHTML = foldingSheetHtml(kind, locale);
+  foldingSheet.showModal();
+  foldingForm.querySelector<HTMLInputElement>("input")?.focus();
+}
+foldingForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-folding="cancel"]')) {
+    foldingSheet.close();
+  }
+});
+foldingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const values: Record<string, string> = {};
+  for (const field of foldingForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  const refusal = foldingForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  const folding = readFoldingSheet(foldingKind, values, locale);
+  if (typeof folding === "string") {
+    refusal.textContent = folding;
+    refusal.hidden = false;
+    return;
+  }
+  const made = foldingEdit(
+    current,
+    folding,
+    { x: foldingAt[0], y: foldingAt[1] },
+    {
+      title: text(`folding.${foldingKind}`),
+      outline: text("folding.outline"),
+      folds: text("folding.folds"),
+      cutLayer: text("sticker.layer"),
+      scoreLayer: text("folding.scoreLayer"),
+    },
+  );
+  foldingSheet.close();
   selection = made.ids;
   void commit(made);
 });

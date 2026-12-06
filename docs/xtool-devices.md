@@ -54,6 +54,16 @@ What Promptline draws for the C1 goes to xTool Studio as its project, where the 
 
 *Weeding…* in the inspector, under *Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
 
+### Folding boxes, cards and envelopes
+
+The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
+
+- **Folding box:** a carton with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap. The back carries the lid and its tuck, the front the bottom and its tuck, the sides a dust flap at each end. The tucks and the dust flaps stay the thickness of the board inside their panels, and the lid and the bottom are that much deeper, so that they close over the walls.
+- **Greeting card:** by its size folded, folded at its side as a book opens, or at its top.
+- **Envelope:** for a card of a size, with 3 mm of room on each side: a flap on each side of the panel, which narrow towards their ends so that they don't meet in the corners.
+
+The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where the document has none. The C1 presses the folds with its scoring tool (`DQ_PRESS_LINE` in the project of xTool Studio); the X1 engraves them as lines, as it engraves any line that the layer scores. The two come as a group that keeps the numbers: selected, the inspector shows them, and a new number, or `update_folding`, draws both again where they are.
+
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and how far its distance lies from the thickness.
