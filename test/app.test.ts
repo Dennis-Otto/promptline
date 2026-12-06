@@ -2179,8 +2179,9 @@ describe("the keys of other providers in the app", () => {
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
       why: "The OpenAI API sent no picture.",
     });
-    assert.ok(
-      fake.fetched.includes("https://api.openai.com/v1/images/generations"),
+    assert.equal(
+      fake.fetched.at(-1),
+      "https://api.openai.com/v1/images/generations",
     );
     assert.deepEqual(call("provider-key-remove", "other"), {
       available: true,
