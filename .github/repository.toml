@@ -3,9 +3,9 @@
 # https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/features/settings.md#settings-as-code
 
 [repository]
-description = "An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes."
+description = "Desktop app for xTool lasers and cutters (X1, O1, C1): an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine and opens them in xTool Studio with the power and speed of each layer. For Windows, macOS and Linux."
 homepage = "https://dennis-otto.github.io/promptline/"
-topics = ["electron", "desktop-app", "typescript", "vector-graphics", "laser-engraving", "mcp"]
+topics = ["xtool", "xtool-studio", "laser-engraving", "laser-cutting", "laser-cutter", "vector-editor", "vector-graphics", "parametric-design", "cad", "ai", "claude-code", "codex", "mcp", "mcp-server", "electron", "desktop-app", "typescript", "svg", "dxf", "maker"]
 has_issues = true
 has_discussions = true
 has_projects = false

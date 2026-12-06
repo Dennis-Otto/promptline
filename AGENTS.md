@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-Promptline: An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.
+Promptline: Desktop app for xTool lasers and cutters (X1, O1, C1): an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine and opens them in xTool Studio with the power and speed of each layer. For Windows, macOS and Linux.
 
 These are the rules for coding agents, such as Claude Code, Codex, GitHub Copilot and Cursor, that change this repository; people find the same rules in [CONTRIBUTING.md](CONTRIBUTING.md). The blueprint keeps this file current, so change it in the blueprint, not here. The notes of this project, such as where its parts are, are in [.github/agents.project.md](.github/agents.project.md): read them as well.
 
