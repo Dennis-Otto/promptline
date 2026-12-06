@@ -37,6 +37,7 @@ export const MENU_COMMANDS = [
   "qr-code",
   "import",
   "shortcuts",
+  "devices",
   "tab-close",
   "tab-close-others",
   "tab-duplicate",

@@ -291,6 +291,25 @@ svg.lucide {
   color: var(--accent);
 }
 
+/* The device that the drawing is set up for, by name, as a menu button: a click opens
+   the sheet of the xTool devices, where another one is chosen. */
+#titlebar .device-button {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  width: auto;
+  padding: 0 6px 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.device-button .lucide {
+  width: 14px;
+  height: 14px;
+  opacity: 0.6;
+}
+
 /* The title of the project, for the screen reader; the tabs show it. */
 .visually-hidden {
   position: absolute;
@@ -982,6 +1001,11 @@ body.thinking .working {
 
 #canvas[data-active-tool="hand"] {
   cursor: grab;
+}
+
+/* While the user chooses where the red dot of the X1 measures. */
+#canvas[data-measuring] {
+  cursor: crosshair;
 }
 
 #canvas[data-active-tool="hand"]:active,
@@ -3802,6 +3826,7 @@ body.thinking .quick-actions {
   ).sheet
   .sheet-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 18px;
@@ -3823,6 +3848,8 @@ body.thinking .quick-actions {
   border-radius: var(--radius-control);
   background: var(--fill);
   font-size: 13px;
+  /* A label stays on one line; where the buttons don't fit, the row breaks. */
+  white-space: nowrap;
 }
 
 :is(
@@ -4267,23 +4294,26 @@ body.thinking .quick-actions {
   height: 14px;
 }
 
-/* The measurement by the red dot of the X1: its hint, then its two buttons. */
-#laser-sheet .laser-measures {
+/* A step of the X1, the measurement by the red dot or the alignment of its camera: its
+   hint, then its buttons, each on one line, the row breaking between them. */
+#laser-sheet .laser-step {
   margin-top: 10px;
 }
 
-#laser-sheet .laser-measure-buttons {
+#laser-sheet .laser-step-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
 }
 
-#laser-sheet .laser-measure {
+#laser-sheet .laser-step-button {
   height: 24px;
   padding: 0 12px;
   border-radius: var(--radius-control);
   background: var(--fill);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 /* The pace of the chat takes only the width of its word, beside the two models. */

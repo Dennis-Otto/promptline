@@ -379,8 +379,17 @@ async function steps(page, app) {
     `The page reaches more of the C1 than its calls: ${cutterCalls}`,
   );
 
-  // The sheet of the xTool devices opens from the title bar: with no device paired, it
-  // searches the network for the X1 and the C1 at once.
+  // The title bar names the device that the drawing is set up for, and opens the sheet
+  // of the xTool devices: with no device paired, it searches the network for the X1
+  // and the C1 at once.
+  const deviceButton = (name) =>
+    page.waitForFunction(
+      (name) =>
+        document.querySelector(".device-button-name")?.textContent === name,
+      name,
+      { timeout: 5_000 },
+    );
+  await deviceButton("xTool X1");
   await page.click('[data-command="laser"]');
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="back"]:not([disabled])',
@@ -404,7 +413,9 @@ async function steps(page, app) {
     used.machine === "c1" && used.width === 304.8 && used.height === 304.8,
     `Choosing the C1 made the artboard ${JSON.stringify(used)}.`,
   );
+  await deviceButton("xTool C1");
   await page.evaluate(() => window.app.undo());
+  await deviceButton("xTool X1");
   const undone = await page.evaluate(
     async () => (await window.app.document()).artboard,
   );
@@ -421,6 +432,115 @@ async function steps(page, app) {
     !(await page.evaluate(() => document.querySelector("#laser-sheet").open)),
     "The sheet of the xTool devices didn't close.",
   );
+  // The menu File opens it too, as xTool Devices…, and the toolbar shows a laser.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "devices",
+    ),
+  );
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
+  await page.click('#laser-sheet [data-laser="close"]');
+  // With an X1 paired, as the main process says it, the sheet shows its controls; in
+  // German, whose labels are the longest, no button breaks its label onto a second
+  // line or reaches past the sheet.
+  const unpaired = await page.evaluate(() => window.app.laser.status());
+  const laserStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("laser-status");
+      ipcMain.handle("laser-status", () => status);
+    }, status);
+  await laserStatus({
+    paired: true,
+    ip: "192.0.2.10",
+    name: "xTool X1",
+    serial: null,
+    busy: false,
+  });
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="capture"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const crowded = await page.evaluate(() => {
+    const sheet = document.querySelector("#laser-form").getBoundingClientRect();
+    return [...document.querySelectorAll("#laser-sheet button")]
+      .filter(
+        (button) =>
+          button.scrollHeight > button.clientHeight + 1 ||
+          button.getBoundingClientRect().right > sheet.right + 1,
+      )
+      .map((button) => button.textContent);
+  });
+  expect(
+    crowded.length === 0,
+    `Buttons of the sheet of the X1 break or overflow: ${crowded.join(", ")}`,
+  );
+  // The thickness, measured as in xTool Studio: the button, then a click on the
+  // material in the picture. The main process stands in for the X1 here, with 3.24 mm
+  // wherever the user clicks; its question before the head moves is its own (0231).
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.measuredAt = [];
+    ipcMain.removeHandler("laser-measure");
+    ipcMain.handle("laser-measure", (_event, x, y) => {
+      globalThis.measuredAt.push([x, y]);
+      return { ok: true, value: 3.24 };
+    });
+  });
+  const measureButton = '#laser-sheet [data-laser="measure"]:not([disabled])';
+  const picking = () =>
+    page.evaluate(() => ({
+      sheet: document.querySelector("#laser-sheet").open,
+      hint: !document.querySelector("#pick-hint")?.hidden,
+      canvas: document.querySelector("#canvas").dataset.measuring === "true",
+    }));
+  await page.click(measureButton);
+  await page.waitForSelector("#pick-hint:not([hidden])");
+  const choosing = await picking();
+  expect(
+    !choosing.sheet && choosing.hint && choosing.canvas,
+    `Measure Thickness doesn't hand the click to the picture: ${JSON.stringify(choosing)}`,
+  );
+  // Escape gives the choice up; the sheet comes back as it was.
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#laser-sheet[open]");
+  const given = await picking();
+  expect(
+    given.sheet && !given.hint && !given.canvas,
+    `Escape doesn't give up the choice of the point: ${JSON.stringify(given)}`,
+  );
+  await page.click(measureButton);
+  await page.waitForSelector("#pick-hint:not([hidden])");
+  const picture = await page.locator("#canvas").boundingBox();
+  await page.mouse.click(
+    picture.x + picture.width / 2,
+    picture.y + picture.height / 2,
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet[open] input[name="thickness"]')
+        ?.value === "3,2",
+    null,
+    { timeout: 15_000 },
+  );
+  const told = await page.textContent('#laser-sheet [role="status"]');
+  const points = await app.evaluate(() => globalThis.measuredAt);
+  expect(
+    told === "Das Material ist 3,2 mm dick, das Feld zeigt es jetzt." &&
+      points.length === 1 &&
+      points[0].every(Number.isFinite),
+    `Measuring at a point says ${told} for ${JSON.stringify(points)}`,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await laserStatus(unpaired);
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
 
   // The layers, from the top, and the icons of Lucide in place of their placeholders.
   const layers = await page.$$eval("#layers .layer .name", (names) =>

@@ -8,6 +8,7 @@ import { isIP } from "node:net";
 import {
   BED_CAMERAS,
   type BedCamera,
+  type Point,
   photographedBed,
   zoneArea,
 } from "../../shared/document/bed.ts";
@@ -42,8 +43,11 @@ export interface LaserCalls {
   forget(): Promise<LaserStatus>;
   capture(camera: BedCamera, thickness: number): Promise<LaserAnswer<Shot>>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
-  /** The distance from the red dot in mm, after the user confirms it; null where they don't. */
-  measure(): Promise<LaserAnswer<number | null>>;
+  /**
+   * The thickness in mm of the material at a point of the bed, in mm from the laser's
+   * origin, after the user lets the head move there; null where they don't.
+   */
+  measure(x: number, y: number): Promise<LaserAnswer<number | null>>;
 }
 
 /** The part of ipcMain that the calls take, which the tests give as a fake. */
@@ -122,6 +126,19 @@ export function thicknessIn(raw: unknown): number {
   return raw;
 }
 
+/** A point of the bed that the window names, in mm. */
+export function pointIn(x: unknown, y: unknown): Point {
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  ) {
+    throw new InputError("The point is two numbers in mm.");
+  }
+  return [x, y];
+}
+
 /** A camera of the X1 that the window names. */
 export function cameraIn(raw: unknown): BedCamera {
   if (!BED_CAMERAS.includes(raw as BedCamera)) {
@@ -141,7 +158,7 @@ export function laserHandlers(
     | "forget"
     | "capture"
     | "alignCamera"
-    | "measureDistance"
+    | "measureThickness"
   >,
   history: History,
   changed: (document: Document) => void,
@@ -194,10 +211,15 @@ export function laserHandlers(
   ipcMain.handle("laser-align", (_event, thickness) =>
     answered(() => laser.alignCamera(thicknessIn(thickness))),
   );
-  // The main process asks before each measurement, so that no page can skip it (0231).
-  ipcMain.handle("laser-measure", async () =>
-    (await confirm())
-      ? answered(() => laser.measureDistance())
-      : { ok: true, value: null },
-  );
+  // The main process asks before each measurement, so that no page can skip it (0231);
+  // a point that isn't one asks nothing.
+  ipcMain.handle("laser-measure", async (_event, x, y) => {
+    const point = await answered(() => pointIn(x, y));
+    if (!point.ok) {
+      return point;
+    }
+    return (await confirm())
+      ? answered(() => laser.measureThickness(point.value))
+      : { ok: true, value: null };
+  });
 }

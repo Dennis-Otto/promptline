@@ -403,7 +403,7 @@ describe("startApp", () => {
       alignCamera: async () => {
         throw new Error("unused");
       },
-      measureDistance: async () => 300,
+      measureThickness: async () => 3.2,
     };
     const cutter = {
       status: () => status,
@@ -435,15 +435,25 @@ describe("startApp", () => {
     assert.equal(fake.served[0]?.cutter, cutter);
     // The red dot measures only on the button of the system's message box.
     fake.answer(0);
-    assert.deepEqual(await fake.handlers.get("laser-measure")?.(), {
-      ok: true,
-      value: 300,
-    });
+    assert.deepEqual(
+      await fake.handlers.get("laser-measure")?.(
+        ...([{}, 150, 100] as never[]),
+      ),
+      {
+        ok: true,
+        value: 3.2,
+      },
+    );
     fake.answer(1);
-    assert.deepEqual(await fake.handlers.get("laser-measure")?.(), {
-      ok: true,
-      value: null,
-    });
+    assert.deepEqual(
+      await fake.handlers.get("laser-measure")?.(
+        ...([{}, 150, 100] as never[]),
+      ),
+      {
+        ok: true,
+        value: null,
+      },
+    );
     // Without an X1, the window has no calls of it.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);
@@ -1670,6 +1680,11 @@ describe("the project of the app", () => {
     assert.ok(settingsItem?.click);
     settingsItem.click();
     assert.deepEqual(mac.sent.at(-1), ["open-settings"]);
+    // xTool Devices… of the menu File opens their sheet in the window in front.
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "xTool Devices…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "devices"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -1694,6 +1709,7 @@ describe("the project of the app", () => {
         "Import…",
         "Export…",
         "Open in xTool Studio",
+        "xTool Devices…",
         undefined,
         "New Tab",
         "Close Tab",
@@ -1709,7 +1725,14 @@ describe("the project of the app", () => {
     for (const item of items) {
       item.click?.();
     }
-    // Settings and the shortcuts open in the window of the button; the updates in every window.
+    // The sheet of the devices, the settings and the shortcuts open in the window of the
+    // button; the updates in every window.
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "devices",
+      ),
+    );
     assert.deepEqual(linux.sent.slice(-3), [
       ["open-settings"],
       ["menu-command", "shortcuts"],

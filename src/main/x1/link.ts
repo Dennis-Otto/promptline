@@ -36,7 +36,11 @@ export type LaserProblem =
   | "refused"
   | "transfer"
   /** The C1 keeps no scan yet. */
-  | "no-scan";
+  | "no-scan"
+  /** The red dot of the X1 doesn't reach the point to measure. */
+  | "out-of-reach"
+  /** The lid of the X1 is open, so that it doesn't measure. */
+  | "lid-open";
 
 export class LaserError extends Error {
   readonly problem: LaserProblem;
@@ -89,6 +93,34 @@ export interface RequestOptions {
   readonly timeout?: number;
 }
 
+/**
+ * The events in a message that the laser sends of itself, by their paths, as xTool
+ * Studio reads them: a list of named events with their info, a report keyed by the
+ * paths, or one event with its url.
+ */
+export function eventsOf(message: Json): { path: string; data: Json }[] {
+  const { data } = message;
+  if (Array.isArray(data)) {
+    return data.filter(isJson).flatMap((event) => {
+      const info = event.info ?? event.content;
+      return typeof event.name === "string"
+        ? [{ path: event.name, data: isJson(info) ? info : {} }]
+        : [];
+    });
+  }
+  const keyed = (report: Json) =>
+    Object.entries(report).flatMap(([path, value]) =>
+      path.startsWith("/") && isJson(value) ? [{ path, data: value }] : [],
+    );
+  return [
+    ...keyed(message),
+    ...(isJson(data) ? keyed(data) : []),
+    ...(typeof message.url === "string"
+      ? [{ path: message.url, data: isJson(data) ? data : {} }]
+      : []),
+  ];
+}
+
 export class X1Link {
   #socket: WebSocketLink | null = null;
   #reader = new FrameReader();
@@ -96,8 +128,9 @@ export class X1Link {
   #fail = new Map<number, (error: LaserError) => void>();
   /** Who waits for an event of the laser, such as the result of a measurement. */
   #waiting = new Set<{
-    matches(event: Json): boolean;
-    resolve(event: Json): void;
+    path: string;
+    matches(data: Json): boolean;
+    resolve(data: Json): void;
     reject(error: LaserError): void;
   }>();
   #counter = 0;
@@ -253,10 +286,17 @@ export class X1Link {
     return frameOf(encoder.encode(JSON.stringify(message)), PAYLOAD.json);
   }
 
-  /** The next event that the laser sends of itself and that matches; a LaserError after the time. */
-  nextEvent(matches: (event: Json) => boolean, timeout: number): Promise<Json> {
+  /**
+   * The data of the next event of a path that the laser sends of itself, where it
+   * matches; a LaserError after the time.
+   */
+  nextEvent(
+    path: string,
+    timeout: number,
+    matches: (data: Json) => boolean = () => true,
+  ): Promise<Json> {
     return new Promise((resolve, reject) => {
-      const waiting = { matches, resolve, reject };
+      const waiting = { path, matches, resolve, reject };
       this.#waiting.add(waiting);
       void this.clock.wait(timeout).then(() => {
         if (this.#waiting.delete(waiting)) {
@@ -328,11 +368,13 @@ export class X1Link {
         continue;
       }
       if (event.type !== "response") {
-        // An event that the laser sends of itself, for those who wait for it.
-        for (const waiting of this.#waiting) {
-          if (waiting.matches(event)) {
-            this.#waiting.delete(waiting);
-            waiting.resolve(event);
+        // The events that the laser sends of itself, for those who wait for them.
+        for (const { path, data } of eventsOf(event)) {
+          for (const waiting of this.#waiting) {
+            if (waiting.path === path && waiting.matches(data)) {
+              this.#waiting.delete(waiting);
+              waiting.resolve(data);
+            }
           }
         }
         continue;

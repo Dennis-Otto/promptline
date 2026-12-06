@@ -56,7 +56,7 @@ function fakeLaser() {
     | "forget"
     | "capture"
     | "alignCamera"
-    | "measureDistance"
+    | "measureThickness"
   > = {
     status: () => STATUS,
     discover: async (addresses = []) => {
@@ -117,9 +117,9 @@ function fakeLaser() {
       calls.push(["align", thickness]);
       return { found: 3, of: 5, alignment: [67, 33], bedZ: -11 };
     },
-    measureDistance: async () => {
-      calls.push(["measure"]);
-      return 301.5;
+    measureThickness: async (point) => {
+      calls.push(["measure", point]);
+      return 3.2;
     },
   };
   return { laser, calls };
@@ -131,7 +131,10 @@ describe("a measurement by the red dot of the X1", () => {
     const { laser, calls } = fakeLaser();
     laserHandlers(ipc, laser, new History(createDocument()), () => {});
     // Without an alert to ask, it never measures.
-    assert.deepEqual(await invoke("laser-measure"), { ok: true, value: null });
+    assert.deepEqual(await invoke("laser-measure", 150, 100), {
+      ok: true,
+      value: null,
+    });
     const asked = fakeIpc();
     let answer = false;
     laserHandlers(
@@ -141,16 +144,28 @@ describe("a measurement by the red dot of the X1", () => {
       () => {},
       async () => answer,
     );
-    assert.deepEqual(await asked.invoke("laser-measure"), {
+    assert.deepEqual(await asked.invoke("laser-measure", 150, 100), {
       ok: true,
       value: null,
     });
     answer = true;
-    assert.deepEqual(await asked.invoke("laser-measure"), {
+    assert.deepEqual(await asked.invoke("laser-measure", 150.5, 99), {
       ok: true,
-      value: 301.5,
+      value: 3.2,
     });
-    assert.deepEqual(calls, [["measure"]]);
+    // A point that isn't one is refused before anyone is asked.
+    for (const [x, y] of [
+      ["150", 100],
+      [150, Number.NaN],
+      [undefined, undefined],
+    ]) {
+      assert.deepEqual(await asked.invoke("laser-measure", x, y), {
+        ok: false,
+        problem: "input",
+        message: "The point is two numbers in mm.",
+      });
+    }
+    assert.deepEqual(calls, [["measure", [150.5, 99]]]);
   });
 });
 

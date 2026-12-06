@@ -31,6 +31,21 @@ import type { BedCamera, BedPhoto, Point } from "../../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
 import { type Clock, FILE_TYPE, LaserError, type X1Link } from "./link.ts";
+import {
+  BED_SPEED,
+  BED_TRAVEL,
+  CALIBRATION_BLOCK,
+  dotOffsetOf,
+  type Force,
+  forceOf,
+  HEAD_SPEED,
+  headFor,
+  liftFor,
+  MAX_THICKNESS,
+  PRECISE_RANGE,
+  reaches,
+  thicknessOf,
+} from "./measure.ts";
 
 /** The area the CO2 laser of the X1 works in, in mm, as its profile gives it. */
 export const WORK = {
@@ -63,14 +78,110 @@ export const MEASURE_EVENT = "/v1/project/device/measure";
 /** How long a measurement may take, in ms. */
 export const MEASURE_TIMEOUT = 60_000;
 
-/** Whether an event of the laser is the result of a measurement. */
-function isMeasured(event: Record<string, unknown>): boolean {
-  const data = (event.data ?? {}) as Record<string, unknown>;
-  return (
-    String(event.url ?? event.path ?? "").endsWith(MEASURE_EVENT) ||
-    (typeof data === "object" && "distance" in data)
+/** The file in which the X1 keeps the constants of its measurement. */
+export const FORCE_FILE = "laser_force_measure.json";
+/** The requests and events that move the X1 for a measurement, as xTool Studio's. */
+export const MOVE = "/v1/project/control/absolute-move";
+export const MOVE_EVENT = "/v1/project/device/move/finish";
+export const COORDINATE = "/v1/project/device/coordinate";
+export const CONFIG = "/v1/platform/device/config";
+export const STATE_EVENT = "/v1/platform/device/state";
+export const LID = "/v1/project/peripheral/lid-status";
+/** How long a move or a change of mode may take, in ms. */
+export const MOVE_TIMEOUT = 30_000;
+
+/**
+ * Moves the head or the bed, as xTool Studio does, and waits until the X1 says that it
+ * arrived: the bed slowly, the head fast, never below zero.
+ */
+async function move(
+  link: X1Link,
+  to: { readonly x?: number; readonly y?: number; readonly v?: number },
+): Promise<void> {
+  const coor = Object.fromEntries(
+    Object.entries(to).map(([axis, value]) => [
+      axis,
+      Math.max(0, Math.round(value * 100) / 100),
+    ]),
   );
+  const arrived = link.nextEvent(MOVE_EVENT, MOVE_TIMEOUT);
+  arrived.catch(() => {});
+  await link.request("POST", MOVE, {
+    data: { coor, speed: "v" in coor ? BED_SPEED : HEAD_SPEED },
+    timeout: MOVE_TIMEOUT,
+  });
+  await arrived;
 }
+
+/** How high the bed of the X1 stands, in mm. */
+async function bedHeight(link: X1Link): Promise<number> {
+  const place = await link.request("GET", COORDINATE);
+  const v = place.v;
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new LaserError("transfer", "The laser doesn't say where its bed is.");
+  }
+  return v;
+}
+
+/** Where the red dot lies from the laser's spot, as the X1 keeps it. */
+async function dotOffset(link: X1Link): Promise<Point> {
+  const config = await link
+    .request("GET", CONFIG, {
+      data: { kv: "laserDotCo2OffsetX.laserDotCo2OffsetY" },
+    })
+    .catch(() => ({}));
+  return dotOffsetOf(config);
+}
+
+/** Refuses to measure while the lid of the X1 is open, as far as it says. */
+async function lidClosed(link: X1Link): Promise<void> {
+  const lid: Record<string, unknown> = await link
+    .request("GET", LID)
+    .catch(() => ({}));
+  if (lid.lidStatus) {
+    throw new LaserError("lid-open", "The lid of the laser is open.");
+  }
+}
+
+/** Measure mode on or off, once the X1 says that its mode changed. */
+async function measureMode(link: X1Link, action: "on" | "off"): Promise<void> {
+  const mode = action === "on" ? "Measure" : "Idle";
+  const changed = link.nextEvent(
+    STATE_EVENT,
+    MOVE_TIMEOUT,
+    (data) => data.mode === mode,
+  );
+  changed.catch(() => {});
+  await link.request("POST", MEASURE_MODE, { data: { action } });
+  await changed;
+}
+
+/** The distance from the red dot to what lies under it, in mm, as its event says. */
+async function dotDistance(link: X1Link): Promise<number> {
+  const result = link.nextEvent(MEASURE_EVENT, MEASURE_TIMEOUT);
+  // Where the request fails first, its error counts, and the wait's goes quiet.
+  result.catch(() => {});
+  await link.request("POST", MEASURE, {
+    data: {
+      measurement: { axis: "X", retPos: 0, retSpeed: 0 },
+      finish: { action: "NONE" },
+    },
+    timeout: MEASURE_TIMEOUT,
+  });
+  const data = await result;
+  if (Number(data.code ?? 0) !== 0) {
+    throw new LaserError(
+      "refused",
+      `The laser couldn't measure: ${String(data.message ?? data.code)}.`,
+    );
+  }
+  const distance = Number(data.distance);
+  if (!Number.isFinite(distance) || distance <= 0) {
+    throw new LaserError("transfer", "The laser sent no distance.");
+  }
+  return distance;
+}
+
 /** The fill lights of each camera, and how bright they shine for a photo at least. */
 const LIGHTS: Record<BedCamera, { names: readonly string[]; level: number }> = {
   far: { names: ["left", "right"], level: 100 },
@@ -532,51 +643,87 @@ export class Laser {
   }
 
   /**
-   * The distance from the red dot to what lies under the head, in mm, as the X1
-   * measures it: measure mode on, the measurement, its result as an event, measure
-   * mode off, whatever happens. The head and its V axis may move, so the window asks
-   * the user before each measurement (0231). Promptline sends no move of its own.
+   * The thickness of the material at a point of the bed, in mm from the laser's
+   * origin, as xTool Studio measures it with the red dot: the bed down, the dot on the
+   * block of the X1 as the reference, then on the point; where that lies far below the
+   * dot, the head goes home and the bed rises, and the dot measures again. Measure mode
+   * goes off and the head home whatever happens. The window asks the user before the
+   * head moves (decisions 0231 and 0253).
    */
-  measureDistance(): Promise<number> {
+  measureThickness(point: Point): Promise<number> {
+    if (!reaches(point)) {
+      return Promise.reject(
+        new LaserError("out-of-reach", "The red dot doesn't reach that point."),
+      );
+    }
     return this.#alone(() =>
-      this.#session(async (link) => {
-        await link.request("POST", MEASURE_MODE, { data: { action: "on" } });
+      this.#session(async (link, record) => {
+        await lidClosed(link);
+        const force = await this.#force(link, record);
+        const target = headFor(point, await dotOffset(link));
+        let bed = await bedHeight(link);
+        if (Math.abs(bed) > 0.1) {
+          await move(link, { v: 0 });
+          bed = await bedHeight(link);
+        }
+        let measuring = false;
         try {
-          const result = link.nextEvent(isMeasured, MEASURE_TIMEOUT);
-          // Where the request fails first, its error counts, and the wait's goes quiet.
-          result.catch(() => {});
-          await link.request("POST", MEASURE, {
-            data: {
-              type: "high_precision",
-              measurement: { axis: "X", retPos: 0, retSpeed: 0 },
-              finish: { action: "NONE" },
-            },
-            timeout: MEASURE_TIMEOUT,
+          await move(link, {
+            x: CALIBRATION_BLOCK[0],
+            y: CALIBRATION_BLOCK[1],
           });
-          const event = await result;
-          const data = (
-            typeof event.data === "object" && event.data !== null
-              ? event.data
-              : event
-          ) as Record<string, unknown>;
-          if (Number(data.code ?? 0) !== 0) {
+          measuring = true;
+          await measureMode(link, "on");
+          const reference = await dotDistance(link);
+          await move(link, { x: target[0], y: target[1] });
+          const rough = await dotDistance(link);
+          let distance = rough;
+          if (rough <= PRECISE_RANGE) {
+            distance = await dotDistance(link);
+          } else {
+            bed = await bedHeight(link);
+            const lift = liftFor(rough, reference, bed, force);
+            await move(link, { x: 0, y: 0 });
+            if (lift > BED_TRAVEL) {
+              throw new LaserError(
+                "refused",
+                "The bed can't rise far enough for the red dot to measure.",
+              );
+            }
+            await move(link, { v: lift });
+            bed = Math.max(0, lift);
+            await move(link, { x: target[0], y: target[1] });
+            distance = await dotDistance(link);
+          }
+          const thickness = thicknessOf(distance, reference, bed, force);
+          if (thickness > MAX_THICKNESS || thickness < -1) {
             throw new LaserError(
               "refused",
-              `The laser couldn't measure: ${String(data.message ?? data.code)}.`,
+              `The red dot measured ${thickness} mm, which can't be: measure again.`,
             );
           }
-          const distance = Number(data.distance);
-          if (!Number.isFinite(distance) || distance <= 0) {
-            throw new LaserError("transfer", "The laser sent no distance.");
-          }
-          return distance;
+          return Math.max(0, thickness);
         } finally {
-          await link
-            .request("POST", MEASURE_MODE, { data: { action: "off" } })
-            .catch(() => {});
+          if (measuring) {
+            await measureMode(link, "off").catch(() => {});
+          }
+          await move(link, { x: 0, y: 0 }).catch(() => {});
         }
       }),
     );
+  }
+
+  /** The constants of the measurement, from the X1, else from xTool Studio's copy. */
+  async #force(link: X1Link, record: LaserRecord): Promise<Force> {
+    const file = await link
+      .download(FILE_TYPE.config, FORCE_FILE)
+      .then((bytes) => new TextDecoder().decode(bytes))
+      .catch(() => this.deps.studioFile(record.serial, FORCE_FILE));
+    try {
+      return forceOf(file === null ? null : JSON.parse(file));
+    } catch {
+      return forceOf(null);
+    }
   }
 
   /**

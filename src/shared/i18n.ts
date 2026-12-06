@@ -888,6 +888,7 @@ const EN = {
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
   "laser.open": "xTool devices",
+  "laser.menu": "xTool Devices…",
   "laser.title": "xTool devices",
   "laser.devices": "Devices",
   "laser.deviceNamed": "xTool {device}",
@@ -915,6 +916,9 @@ const EN = {
     "The scan of the mat lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
   "laser.problemNoScan":
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
+  "laser.problemOutOfReach":
+    "The red dot doesn't reach that point: click further inside the bed.",
+  "laser.problemLidOpen": "The lid of the X1 is open: close it and measure again.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
@@ -945,21 +949,17 @@ const EN = {
   "laser.addCross": "Add test cross",
   "laser.aligning": "Looking for the crosses …",
   "laser.measureHint":
-    "Measure the thickness with the red dot: first the empty bed under the head, then the material. Not yet tested on an X1.",
-  "laser.measureBed": "Measure the bed",
-  "laser.measureMaterial": "Measure the material",
+    "Measure the thickness: click Measure Thickness, then the material in the picture. The head moves there, measures with the red dot and moves back. Not yet tested on an X1.",
+  "laser.measure": "Measure Thickness",
+  "laser.measurePick":
+    "Click the material where the red dot should measure, away from its edges.",
   "laser.measuring": "Measuring with the red dot …",
   "laser.measureAsk": "Measure with the red dot?",
   "laser.measureDetail":
-    "The X1 may move its laser head and its axis for this. Close the lid and keep your hands out.",
+    "The X1 moves its laser head to the point and back, and may raise its bed for this. Close the lid and keep your hands out.",
   "laser.measureGo": "Measure",
-  "laser.measuredBed":
-    "The bed lies {distance} mm from the red dot. Now place the material under the head and measure it.",
   "laser.measuredMaterial":
-    "The material is {thickness} mm thick, which the field now says; check it once.",
-  "laser.measureBedFirst": "Measure the empty bed first.",
-  "laser.measureOdd":
-    "The material would be {thickness} mm thick, which can't be: measure the bed and the material again.",
+    "The material is {thickness} mm thick, which the field now says.",
   "laser.measureDeclined": "Nothing was measured.",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
   "laser.alignedNone":
@@ -2133,6 +2133,7 @@ const DE: Record<MessageKey, string> = {
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
   "laser.open": "xTool-Geräte",
+  "laser.menu": "xTool-Geräte …",
   "laser.title": "xTool-Geräte",
   "laser.devices": "Geräte",
   "laser.deviceNamed": "xTool {device}",
@@ -2160,6 +2161,10 @@ const DE: Record<MessageKey, string> = {
     "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
   "laser.problemNoScan":
     "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
+  "laser.problemOutOfReach":
+    "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
+  "laser.problemLidOpen":
+    "Der Deckel des X1 ist offen: Schließe ihn und miss noch einmal.",
   "laser.unpaired":
     "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
   "laser.search": "Suchen",
@@ -2189,21 +2194,17 @@ const DE: Record<MessageKey, string> = {
   "laser.addCross": "Testkreuz hinzufügen",
   "laser.aligning": "Suche die Kreuze …",
   "laser.measureHint":
-    "Miss die Dicke mit dem roten Punkt: erst das leere Bett unter dem Kopf, dann das Material. Noch nicht an einem X1 getestet.",
-  "laser.measureBed": "Bett messen",
-  "laser.measureMaterial": "Material messen",
+    "Miss die Dicke: Klicke auf „Dicke messen“, dann im Bild auf das Material. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück. Noch nicht an einem X1 getestet.",
+  "laser.measure": "Dicke messen",
+  "laser.measurePick":
+    "Klicke auf das Material, wo der rote Punkt messen soll, nicht an einer Kante.",
   "laser.measuring": "Messe mit dem roten Punkt …",
   "laser.measureAsk": "Mit dem roten Punkt messen?",
   "laser.measureDetail":
-    "Der X1 kann dafür seinen Laserkopf und seine Achse bewegen. Schließe den Deckel und halte die Hände fern.",
+    "Der X1 fährt dafür seinen Laserkopf zur Stelle und zurück und hebt dabei vielleicht sein Bett. Schließe den Deckel und halte die Hände fern.",
   "laser.measureGo": "Messen",
-  "laser.measuredBed":
-    "Das Bett liegt {distance} mm vom roten Punkt entfernt. Lege jetzt das Material unter den Kopf und miss es.",
   "laser.measuredMaterial":
-    "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt; prüfe es einmal.",
-  "laser.measureBedFirst": "Miss zuerst das leere Bett.",
-  "laser.measureOdd":
-    "Das Material wäre {thickness} mm dick, das kann nicht sein: miss Bett und Material noch einmal.",
+    "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt.",
   "laser.measureDeclined": "Nichts wurde gemessen.",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",

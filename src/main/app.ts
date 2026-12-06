@@ -243,11 +243,15 @@ export interface RecentMenu {
 /** A command of the menus: of the project, or of its tabs. */
 export type AppCommand = ProjectCommand | TabCommand;
 
-/** The items of the menu File, which run a command of the project. */
+/**
+ * The items of the menu File, which run a command of the project, and open the sheet
+ * of the xTool devices where the window can.
+ */
 export function fileMenu(
   run: (command: AppCommand) => void,
   text: Text = textOf("en"),
   recent?: RecentMenu,
+  showDevices?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -309,6 +313,7 @@ export function fileMenu(
       label: text("xtool.open"),
       click: () => run("open-in-xtool"),
     },
+    ...(showDevices ? [{ label: text("laser.menu"), click: showDevices }] : []),
     { type: "separator" },
     {
       label: text("tabs.new"),
@@ -339,9 +344,10 @@ export function appMenu(
   text: Text = textOf("en"),
   recent: RecentMenu | undefined,
   checkUpdates: () => void,
+  showDevices?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    ...fileMenu(run, text, recent),
+    ...fileMenu(run, text, recent, showDevices),
     { type: "separator" },
     {
       label: text("file.settings"),
@@ -365,6 +371,7 @@ export function menuBar(
   text: Text = textOf("en"),
   recent?: RecentMenu,
   checkUpdates?: () => void,
+  showDevices?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -393,7 +400,7 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text, recent),
+        ...fileMenu(run, text, recent, showDevices),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
         { role: "close", accelerator: "Shift+Cmd+W" },
@@ -511,7 +518,7 @@ export function startApp(
       | "forget"
       | "capture"
       | "alignCamera"
-      | "measureDistance"
+      | "measureThickness"
     >,
   // The keys of other providers of pictures; without a keychain, none is kept.
   keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
@@ -1344,6 +1351,7 @@ export function startApp(
           text,
           recentMenu,
           checkUpdates,
+          () => window?.webContents.send("menu-command", "devices"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -1372,6 +1380,11 @@ export function startApp(
                 text,
                 recentMenu,
                 checkUpdates,
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "devices",
+                  ),
               ),
             )
           : null,

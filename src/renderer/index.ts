@@ -5,7 +5,7 @@
 import CanvasKitInit from "canvaskit";
 import {
   ArrowUp,
-  Camera,
+  ChevronDown,
   Circle,
   createIcons,
   FolderOpen,
@@ -300,6 +300,7 @@ import {
   bedToggled,
   DEVICE_NAMES,
   type DeviceStatuses,
+  deviceButtonText,
   deviceEdit,
   deviceOf,
   foundDevices,
@@ -496,7 +497,7 @@ declare global {
 createIcons({
   icons: {
     Send,
-    Camera,
+    ChevronDown,
     ArrowUp,
     Circle,
     FolderOpen,
@@ -1056,6 +1057,7 @@ function draw(shown: Document) {
 
 function paint(shown: Document) {
   current = shown;
+  showDeviceButton();
   if (pendingText && shown.objects[pendingText]) {
     selection = [pendingText];
   }
@@ -1217,6 +1219,7 @@ function glide(target: View) {
 function localizePage() {
   document.documentElement.lang = locale;
   localize(document, text);
+  showDeviceButton();
   const mac = appearance.platform === "darwin";
   document
     .querySelector<HTMLElement>("[data-command=undo]")
@@ -3858,6 +3861,9 @@ async function run(command: MenuCommand) {
       return;
     case "shortcuts":
       openShortcuts();
+      return;
+    case "devices":
+      void openLaserSheet();
       return;
     case "finger-box":
       openBoxSheet();
@@ -7362,6 +7368,13 @@ function documentMachine(): string | undefined {
     ? machineOf(current.artboard, settings.machines)?.id
     : undefined;
 }
+/** The button of the title bar names the device that the drawing is set up for. */
+function showDeviceButton() {
+  const name = document.querySelector(".device-button-name");
+  if (name) {
+    name.textContent = deviceButtonText(documentMachine(), locale);
+  }
+}
 function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
     return;
@@ -7382,8 +7395,6 @@ async function openLaserSheet() {
       current ? documentMaterial(current) : null,
       openingDevice(documentMachine(), statuses, laserState?.device),
     ),
-    // The bed measured before stays its reference while the app runs.
-    bedDistance: laserState?.bedDistance ?? null,
   };
   showLaser();
   if (!laserSheet.open) {
@@ -7582,32 +7593,15 @@ laserForm.addEventListener("click", (event) => {
         device,
       );
     });
-  } else if (action === "measure-bed" || action === "measure-material") {
-    const what = action === "measure-bed" ? "bed" : "material";
-    if (what === "material" && laserState.bedDistance === null) {
-      // Without the bed as its reference, the material isn't measured at all.
-      showLaser({
-        ...laserFields(),
-        ...measuredChanges(null, what, 0, locale),
-      });
-      return;
-    }
-    // The main process asks before the red dot measures; null is a measurement declined.
-    let distance: number | null | undefined;
-    void laserCall(
-      "laser.measuring",
-      () => window.app.laser.measure(),
-      (value) => {
-        distance = value;
-        return "";
-      },
-    ).then(() => {
-      if (distance !== undefined && laserState) {
-        showLaser(
-          measuredChanges(laserState.bedDistance, what, distance, locale),
-        );
-      }
-    });
+  } else if (action === "measure") {
+    // The sheet gives way to the canvas, where a click says where the red dot measures;
+    // the start page of an empty tab, which would hide the material, goes aside.
+    laserState = { ...laserState, ...laserFields() };
+    laserSheet.close();
+    leaveStart();
+    measurePicking = true;
+    canvas.dataset.measuring = "true";
+    showPickHint(text("laser.measurePick"));
   } else if (action === "cross") {
     if (current) {
       const made = testCrossEdit(current);
@@ -7627,6 +7621,8 @@ laserForm.addEventListener("click", (event) => {
         (shot) => shotText(shot, locale),
       ).then((shot) => {
         if (shot) {
+          // The photo is the work now, which the start page would hide.
+          leaveStart();
           fitArtboard();
         }
       });
@@ -7637,6 +7633,54 @@ laserForm.addEventListener("click", (event) => {
         (aligned) => alignedText(aligned, locale),
       );
     }
+  }
+});
+// Whether the next click on the canvas says where the red dot of the X1 measures, as
+// in xTool Studio: the head moves there, measures and moves back.
+let measurePicking = false;
+/** Ends the choice of the point; the sheet comes back as it was. */
+function endMeasurePick() {
+  measurePicking = false;
+  delete canvas.dataset.measuring;
+  showPickHint(null);
+  if (laserState && !laserSheet.open) {
+    laserSheet.showModal();
+    showLaser();
+  }
+}
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(measurePicking && view && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const [x, y] = pointIn(event, view);
+    endMeasurePick();
+    // The main process asks before the head moves; null is a measurement declined.
+    let thickness: number | null | undefined;
+    void laserCall(
+      "laser.measuring",
+      () => window.app.laser.measure(x, y),
+      (value) => {
+        thickness = value;
+        return "";
+      },
+    ).then(() => {
+      if (thickness !== undefined) {
+        showLaser(measuredChanges(thickness, locale));
+      }
+    });
+  },
+  true,
+);
+// Escape, or the button of the hint, gives the choice up.
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && measurePicking) {
+    // The key would close the sheet again that it brings back.
+    event.preventDefault();
+    endMeasurePick();
   }
 });
 // The sheet follows the document: a photo taken shows its boxes.
