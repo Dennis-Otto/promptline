@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.15.0](https://github.com/Dennis-Otto/promptline/compare/v0.14.1...v0.15.0) (2026-12-06)
+
+
+### Features
+
+* **chat:** watch the nesting, the size search and the thoughts of the agent live ([#269](https://github.com/Dennis-Otto/promptline/issues/269)) ([7b12a5d](https://github.com/Dennis-Otto/promptline/commit/7b12a5d537e5105e5d575bb56d802b2594abdaba))
+
 ## [0.14.1](https://github.com/Dennis-Otto/promptline/compare/v0.14.0...v0.14.1) (2026-12-06)
 
 ### Bug fixes
