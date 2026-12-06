@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.14.1](https://github.com/Dennis-Otto/promptline/compare/v0.14.0...v0.14.1) (2026-12-06)
+
+
+### Bug fixes
+
+* **svg:** take the paint of the svg element and the classes of its styles ([#262](https://github.com/Dennis-Otto/promptline/issues/262)) ([2ae3afc](https://github.com/Dennis-Otto/promptline/commit/2ae3afc7561e53cacd03b26d01105ad8302e4746))
+
 ## [0.14.0](https://github.com/Dennis-Otto/promptline/compare/v0.13.0...v0.14.0) (2026-12-06)
 
 ### Features
