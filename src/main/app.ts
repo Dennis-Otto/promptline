@@ -570,7 +570,10 @@ export function startApp(
   // The keys of other providers of pictures; without a keychain, none is kept.
   keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
   // The user's C1, for the scans of its mat.
-  cutter?: Pick<Cutter, "status" | "discover" | "pair" | "forget" | "lastScan">,
+  cutter?: Pick<
+    Cutter,
+    "status" | "discover" | "pair" | "forget" | "lastScan" | "picture"
+  >,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;

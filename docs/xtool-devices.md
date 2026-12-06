@@ -54,6 +54,16 @@ What Promptline draws for the C1 goes to xTool Studio as its project, where the 
 
 *Weeding…* in the inspector, under *Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
 
+### The rest of a sheet
+
+Once the last scan lies under the drawing, *Find free area* in the sheet of the C1 makes the zone where nesting places parts what of a sheet used before is still blank:
+
+- the sheet is found as when the scan is fetched, and its own colour is that of most of it;
+- whatever on it has another colour isn't free: a hole of an earlier cut, where the mat shows, a part cut and left in, or anything printed;
+- the zone keeps 3 mm from the edges of the sheet and from all of that, but a speck smaller than a square mm is dust and stays free.
+
+*Nest on the artboard* then fills that zone, as one step that undo takes back. The C1 has no part in it: Promptline reads the scan that the drawing already has. `set_material_zone` with `scan` does the same in the chat, with another margin where wanted. Where nothing is left, the zone stays as it was.
+
 ### Folding boxes, cards and envelopes
 
 The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.

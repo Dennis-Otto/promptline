@@ -62,6 +62,7 @@ const EXACT: Record<string, string> = {
   "Add a QR code": "QR-Code hinzufügen",
   "Photograph the bed": "Bett fotografieren",
   "Fetch the scan of the C1": "Scan des C1 holen",
+  "Find the free material": "Freie Fläche finden",
   "Use the xTool X1": "xTool X1 verwenden",
   "Use the xTool C1": "xTool C1 verwenden",
   "Change the bed photo": "Bettfoto ändern",

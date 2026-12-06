@@ -45,11 +45,12 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
-| `add_weeding` | weeds a design of vinyl: a frame at a margin (3 mm unless given) around it and lines across, down or both between its parts, from the frame to the frame, each stopping the margin before any part, on the layer that cuts the design |
+| `add_weeding` | weeds vinyl: a frame at a margin (3 mm unless given) and lines across, down or both between its parts, stopping the margin before each part, on its cut layer |
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `capture_bed`, `fetch_c1_scan`, `read_bed` | a photo of the bed of the X1, or the last scan of the mat of the C1, under the drawing in mm, with the material found on it; what the document knows of it |
+| `set_material_zone` | where the material lies, which nesting fills: rectangles less a margin, outlines, or, with scan, what of a sheet on the scan of the C1 is still free |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |

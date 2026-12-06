@@ -7,6 +7,8 @@
 
 import { z } from "zod";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
+import { scanFreeZone } from "../../shared/camera/free.ts";
+import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   ALIGNMENTS,
   alignEdit,
@@ -428,6 +430,8 @@ export interface BedLaser {
 export interface BedCutter {
   status(): LaserStatus;
   lastScan(): Promise<MatScan>;
+  /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
+  picture(src: string): Rgba | null;
 }
 
 /** Whether a result of a tool is a picture. */
@@ -1976,7 +1980,7 @@ export const TOOLS: readonly Tool[] = [
     name: "fetch_c1_scan",
     title: "Fetch the scan of the C1",
     description:
-      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the C1 in the window first.",
+      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. For the rest of a sheet used before, set_material_zone with scan then finds what of it is still free. The user pairs the C1 in the window first.",
     input: {},
     readOnly: false,
     run: async (workspace) => {
@@ -2039,7 +2043,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_material_zone",
     title: "Set where the material lies",
     description:
-      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. nest_objects then places parts inside it.",
+      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
     input: {
       rectangles: z
         .array(
@@ -2074,9 +2078,15 @@ export const TOOLS: readonly Tool[] = [
           "The margin kept from each rectangle's edges in mm, 3 unless given",
         ),
       clear: z.boolean().optional().describe("Takes the zone away"),
+      scan: z
+        .boolean()
+        .optional()
+        .describe(
+          "Finds the free sheet on the scan of the C1 under the drawing, less the margin",
+        ),
     },
     readOnly: false,
-    run: (workspace, { rectangles, outlines, margin, clear }) => {
+    run: (workspace, { rectangles, outlines, margin, clear, scan }) => {
       const { zone: _zone, ...rest } = workspace.history.document.bed ?? {
         shown: true,
         kept: false,
@@ -2088,6 +2098,30 @@ export const TOOLS: readonly Tool[] = [
         return bedSummary(workspace.history.document.bed);
       }
       const by = margin ?? 3;
+      if (scan) {
+        const cutter = workspace.cutter;
+        const free = cutter
+          ? scanFreeZone(
+              workspace.history.document.bed,
+              (src) => cutter.picture(src),
+              by,
+            )
+          : null;
+        if (!free) {
+          throw new DocumentError(
+            "The drawing has no scan of the C1 under it: fetch_c1_scan fetches the last one.",
+          );
+        }
+        if (free.length === 0) {
+          throw new DocumentError(
+            "No free sheet of the colour of the sheet is left on the scan, the margin taken off.",
+          );
+        }
+        step(workspace, "Find the free material", [
+          { type: "set-bed", bed: { ...rest, zone: free } },
+        ]);
+        return bedSummary(workspace.history.document.bed);
+      }
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
           .filter(({ width, height }) => width > 2 * by && height > 2 * by)

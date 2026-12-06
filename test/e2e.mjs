@@ -425,7 +425,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.cutter).sort().join(),
   );
   expect(
-    cutterCalls === "discover,forget,pair,scan,status",
+    cutterCalls === "discover,forget,free,pair,scan,status",
     `The page reaches more of the C1 than its calls: ${cutterCalls}`,
   );
 
@@ -591,6 +591,127 @@ async function steps(page, app) {
   await laserStatus(unpaired);
   await page.evaluate(() => window.app.setSettings({ language: "en" }));
   await page.waitForFunction(() => document.documentElement.lang === "en");
+
+  // With a scan of the C1 under the drawing and the C1 paired, as the main process
+  // says it, Find free area makes the zone what of the card on the mat is still blank:
+  // without the hole of an earlier cut and a word printed on it, a margin taken off.
+  // The C1 has no part in it; undo takes the steps back.
+  const c1Unpaired = await page.evaluate(() => window.app.cutter.status());
+  const cutterStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("cutter-status");
+      ipcMain.handle("cutter-status", () => status);
+    }, status);
+  await cutterStatus({
+    paired: true,
+    ip: "192.0.2.30",
+    name: "xTool C1",
+    serial: null,
+    busy: false,
+  });
+  const bedBefore = await page.evaluate(
+    async () => (await window.app.document()).bed ?? null,
+  );
+  // A scan of 200 × 160 mm at 2 pixels per mm: the lavender mat with its grid each
+  // inch, a card from 20 to 180 mm across and 20 to 140 mm down, a hole from 30 to
+  // 60 mm, and a word printed dark from 100 to 120 mm across, 40 to 50 mm down.
+  const scanSrc = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 320;
+    const context = canvas.getContext("2d");
+    const fill = (colour, x, y, width, height) => {
+      context.fillStyle = colour;
+      context.fillRect(x, y, width, height);
+    };
+    fill("rgb(140,140,170)", 0, 0, 400, 320);
+    for (let mm = 25.4; mm < 200; mm += 25.4) {
+      fill("rgb(200,200,215)", Math.round(mm * 2), 0, 1, 320);
+      fill("rgb(200,200,215)", 0, Math.round(mm * 2), 400, 1);
+    }
+    fill("rgb(220,215,195)", 40, 40, 320, 240);
+    fill("rgb(140,140,170)", 60, 60, 60, 60);
+    fill("rgb(30,30,30)", 200, 80, 40, 20);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(
+    (src) =>
+      window.app.edit("Probe scan", [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src,
+              x: 0,
+              y: 0,
+              width: 200,
+              height: 160,
+              taken: "2026-12-06T08:00:00.000Z",
+              camera: "scan",
+              thickness: 0,
+            },
+          },
+        },
+      ]),
+    scanSrc,
+  );
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="use:c1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="free"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="free"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent.includes("cm² of the sheet are free"),
+    null,
+    { timeout: 15_000 },
+  );
+  // Whether a point lies in the zone, by the rule of even and odd.
+  const inZone = (zone, [x, y]) =>
+    zone.filter((loop) => {
+      let crossed = false;
+      for (let i = 0, j = loop.length - 1; i < loop.length; j = i, i += 1) {
+        const [[xi, yi], [xj, yj]] = [loop[i], loop[j]];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+          crossed = !crossed;
+        }
+      }
+      return crossed;
+    }).length %
+      2 ===
+    1;
+  const freeZone = await page.evaluate(
+    async () => (await window.app.document()).bed?.zone ?? [],
+  );
+  expect(
+    inZone(freeZone, [100, 120]) &&
+      !inZone(freeZone, [110, 45]) &&
+      !inZone(freeZone, [45, 45]) &&
+      !inZone(freeZone, [10, 10]),
+    `Find free area made the zone ${JSON.stringify(freeZone)}.`,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  for (let step = 0; step < 3; step += 1) {
+    await page.evaluate(() => window.app.undo());
+  }
+  const bedAfter = await page.evaluate(
+    async () => (await window.app.document()).bed ?? null,
+  );
+  expect(
+    JSON.stringify(bedAfter) === JSON.stringify(bedBefore),
+    `Undo left the bed ${JSON.stringify(bedAfter)?.slice(0, 200)}.`,
+  );
+  await cutterStatus(c1Unpaired);
 
   // The layers, from the top, and the icons of Lucide in place of their placeholders.
   const layers = await page.$$eval("#layers .layer .name", (names) =>

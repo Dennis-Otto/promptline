@@ -988,6 +988,14 @@ const EN = {
     "The scan of the mat lies under the drawing, {width} × {height} mm. Found {count} piece(s) of material: {area} cm² to place parts on.",
   "laser.scannedNone":
     "The scan of the mat lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
+  "laser.freeHint":
+    "Of a sheet used before, only what is still blank: 3 mm clear of its edges, the holes of earlier cuts and anything printed or cut on it. Nesting then fills that.",
+  "laser.free": "Find free area",
+  "laser.freeing": "Looking for the free area …",
+  "laser.freed":
+    "{area} cm² of the sheet are free, in {count} area(s): Nest on the artboard fills them.",
+  "laser.freedNone":
+    "No free area is left on the sheet, the margin taken off: the zone stays as it was.",
   "laser.problemNoScan":
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.problemOutOfReach":
@@ -2309,6 +2317,14 @@ const DE: Record<MessageKey, string> = {
     "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. {count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
   "laser.scannedNone":
     "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
+  "laser.freeHint":
+    "Von einem schon benutzten Bogen nur, was noch frei ist: 3 mm entfernt von seinen Rändern, den Löchern früherer Schnitte und allem, was darauf gedruckt oder geschnitten ist. Das Verschachteln füllt dann diese Fläche.",
+  "laser.free": "Freie Fläche finden",
+  "laser.freeing": "Suche die freie Fläche …",
+  "laser.freed":
+    "{area} cm² des Bogens sind frei, in {count} Fläche(n): „Auf der Arbeitsfläche verschachteln“ füllt sie.",
+  "laser.freedNone":
+    "Auf dem Bogen ist ohne den Abstand keine freie Fläche mehr: Die Zone bleibt, wie sie war.",
   "laser.problemNoScan":
     "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
   "laser.problemOutOfReach":

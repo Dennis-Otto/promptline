@@ -309,6 +309,7 @@ import {
   deviceEdit,
   deviceOf,
   foundDevices,
+  freedText,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
@@ -7763,6 +7764,13 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "free") {
+    // What of the sheet is still free: the canvas shows the zone that nesting fills.
+    void laserCall(
+      "laser.freeing",
+      () => window.app.cutter.free(),
+      (freed) => freedText(freed, locale),
+    );
   } else if (action === "search") {
     void searchDevices();
   } else if (action.startsWith("pair:")) {
