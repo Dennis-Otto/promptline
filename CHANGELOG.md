@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.15.2](https://github.com/Dennis-Otto/promptline/compare/v0.15.1...v0.15.2) (2026-12-06)
+
+### Bug fixes
+
+- **Tests close at once:** a run of the app by a test or a script that sets `PROMPTLINE_DISCARD_ON_CLOSE=1` closes its window without asking whether to save the changes, so that no question stays open on the screen and waits for an answer that never comes.
+- **Photos of the X1 too bright:** the photo of the bed came out blown to white because Promptline took it 0.8 s after the fill light went on, before the camera had measured the new light. Promptline now waits as long as xTool Studio does, 3 s when the light goes on in the dark and 2 s when it gets brighter, and takes a photo that is still blown out again, up to three times, keeping the least bright.
+
 ## [0.15.1](https://github.com/Dennis-Otto/promptline/compare/v0.15.0...v0.15.1) (2026-12-06)
 
 ### Bug fixes
