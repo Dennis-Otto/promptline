@@ -236,6 +236,17 @@ export class Cutter {
   }
 
   /**
+   * The pixels of a picture that a data URL of base64 holds, such as the scan under
+   * the drawing, which the C1 has no part in; null where the codec reads none.
+   */
+  picture(src: string): Rgba | null {
+    const comma = src.indexOf(",");
+    return comma < 0
+      ? null
+      : this.deps.codec.decode(Buffer.from(src.slice(comma + 1), "base64"));
+  }
+
+  /**
    * The last scan of the C1, as it keeps it, made straight onto the mat in mm by its
    * calibration: no new scan, and nothing moves.
    */

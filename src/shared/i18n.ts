@@ -139,6 +139,9 @@ const EN = {
   "chat.tool.make_series": "Make a series",
   "chat.tool.add_registration_marks": "Add registration marks",
   "chat.tool.make_sticker": "Make a sticker",
+  "chat.tool.add_weeding": "Weed a design",
+  "chat.tool.add_sticker_sheet": "Fill a sticker sheet",
+  "chat.tool.add_peel_tabs": "Add peel tabs",
   "chat.tool.estimate_price": "Estimate the price",
   "chat.tool.add_part": "Add a part",
   "chat.tool.add_puzzle": "Add a jigsaw puzzle",
@@ -185,6 +188,7 @@ const EN = {
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
+  "chat.tool.cut_scan": "Cut around the print on the scan",
   "chat.tool.set_bed_photo": "Show, keep or remove the bed photo",
   "chat.tool.add_test_cross": "Add the test cross",
   "chat.tool.align_camera": "Align the camera with the laser",
@@ -197,6 +201,8 @@ const EN = {
   "chat.tool.set_parameter": "Set a parameter",
   "chat.tool.add_finger_box": "Make a box with finger joints",
   "chat.tool.update_box": "Change the box",
+  "chat.tool.add_folding": "Add a folding box, card or envelope",
+  "chat.tool.update_folding": "Change a folding box, card or envelope",
   "chat.tool.replace_picture": "Replace a picture",
   "chat.tool.add_picture": "Place a picture",
   "chat.tool.import_svg": "Place SVG files",
@@ -215,6 +221,12 @@ const EN = {
   "layers.kerfOf": "The kerf of {name} in mm",
   "layers.kerfHint":
     "The width in mm that a cut burns away; the export of SVG and DXF moves each closed cut outline half of it outwards. Empty for none.",
+  "layers.cutModeOf": "How the C1 cuts {name}",
+  "layers.cutModeHint":
+    "How deep the knife of the C1 cuts this layer: a kiss cut through the sticker only, its backing left whole; a die cut through both; or as the material in xTool Studio says.",
+  "layers.cutMode.material": "Material",
+  "layers.cutMode.kiss": "Kiss cut",
+  "layers.cutMode.through": "Die cut",
   "chat.working": "Working",
   "nest.look.searching": "Finding the largest size",
   "nest.look.fits": "{size} mm fits",
@@ -289,6 +301,69 @@ const EN = {
   "inspector.stickerHint":
     "Prints the selection and cuts its contour at the distance, for the C1 or a printer with registration marks",
   "sticker.layer": "Cut",
+  "scanCut.title": "Scan cut",
+  "scanCut.line": "line",
+  "inspector.weeding": "Weeding…",
+  "inspector.weedingHint":
+    "A frame around the selection and lines between its parts, on the layer that cuts it, so that the vinyl around it peels off in pieces",
+  "weeding.title": "Weeding",
+  "weeding.margin": "Margin",
+  "weeding.lines": "Lines",
+  "weeding.across": "Across",
+  "weeding.down": "Down",
+  "weeding.both": "Both",
+  "weeding.hint":
+    "The lines run between the parts from the frame to the frame and stop the margin before each part.",
+  "weeding.make": "Add",
+  "weeding.refused":
+    "The margin takes a number of mm above 0 and at most {most}.",
+  "weeding.groupName": "Weeding",
+  "weeding.frameName": "Weeding frame",
+  "weeding.linesName": "Weeding lines",
+  "inspector.stickerSheet": "Sticker sheet…",
+  "inspector.stickerSheetHint":
+    "Fills a sheet with copies of the selected sticker, as many as fit",
+  "inspector.peelTabs": "Add peel tabs",
+  "inspector.peelTabsHint":
+    "Gives the selected shapes a small tab to peel them by, with a kiss cut across its base",
+  "stickerSheet.title": "Sticker sheet",
+  "stickerSheet.size": "Sheet",
+  "stickerSheet.size.a4": "A4 (210 × 297 mm)",
+  "stickerSheet.size.a5": "A5 (148 × 210 mm)",
+  "stickerSheet.size.c1": "C1 mat (304.8 mm)",
+  "stickerSheet.size.custom": "Custom size",
+  "stickerSheet.width": "Width",
+  "stickerSheet.height": "Height",
+  "stickerSheet.gap": "Gap",
+  "stickerSheet.cut": "Cut",
+  "stickerSheet.cut.through": "Through, one by one",
+  "stickerSheet.cut.kiss": "Kiss cut on the sheet",
+  "stickerSheet.peel": "Peel help",
+  "stickerSheet.peel.none": "None",
+  "stickerSheet.peel.tab": "Peel tab",
+  "stickerSheet.peel.border": "Peel border",
+  "stickerSheet.border": "Border",
+  "stickerSheet.marks": "Registration marks",
+  "stickerSheet.hint.tab":
+    "Each sticker is cut out through its backing, with a small tab to peel it by and a kiss cut across the tab's base, which is cut first. Test both depths with a test cut on the C1.",
+  "stickerSheet.hint.border":
+    "Each sticker is kiss cut on its contour first, then cut out through its backing at the border's distance. Weeding the rim first is easiest.",
+  "stickerSheet.hint.none":
+    "Each sticker is cut out through its backing: a loose piece to peel when you need it.",
+  "stickerSheet.hint.kiss":
+    "The stickers are kiss cut on the sheet, their backing left whole; then the border of the sheet is cut through around them.",
+  "stickerSheet.make": "Fill",
+  "stickerSheet.refused":
+    "A custom sheet is {least} to {most} mm on each side, the gap above 0 and at most {gap} mm, a peel border above 0 and at most {border} mm.",
+  "stickerSheet.sticker": "Sticker",
+  "stickerSheet.frame": "Sheet border",
+  "peel.kissLayer": "Kiss cut",
+  "peel.throughLayer": "Die cut",
+  "peel.kiss": "kiss cut",
+  "peel.border": "peel border",
+  "peel.refused": "No peel tab fits",
+  "peel.refusedDetail":
+    "A tab needs a corner or an edge of the shape that lies 1 mm clear of the other cuts.",
   "menu.registration": "Registration Marks",
   "registration.layer": "Registration marks",
   "dimension.add": "Add Dimensions",
@@ -404,7 +479,11 @@ const EN = {
   "menu.editPoints": "Edit Points",
   "menu.breakApart": "Break Apart",
   "menu.join": "Join Paths",
+  "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
+  "menu.foldingBox": "Folding Box…",
+  "menu.card": "Greeting Card…",
+  "menu.envelope": "Envelope…",
   "menu.qrCode": "QR Code…",
   "menu.cakeTopper": "Cake Topper…",
   "menu.icon": "Icon…",
@@ -430,6 +509,7 @@ const EN = {
   "qr.title": "QR code",
   "add.shapes": "Shapes",
   "add.parts": "Parts to cut",
+  "add.paper": "Paper and board",
   "add.workshop": "Workshop",
   "add.pictures": "Pictures",
   "add.library": "Library",
@@ -455,6 +535,10 @@ const EN = {
     "A name on one stake or two, its letters joined into one piece, to cut.",
   "add.hint.slot":
     "A slot with round ends, for a screw that slides or a strap.",
+  "add.hint.folding-box":
+    "A box of board with a tuck at each end, its folds scored",
+  "add.hint.card": "A card folded once, its fold scored",
+  "add.hint.envelope": "An envelope for a card of a size",
   "add.hint.test-grid":
     "Squares of different power and speed: lasered once, they show the best values for a material.",
   "add.hint.comb":
@@ -548,6 +632,34 @@ const EN = {
   "box.outer": "Sizes outside the material",
   "box.lid": "With a lid",
   "box.make": "Make",
+  "folding.box": "Folding box",
+  "folding.card": "Greeting card",
+  "folding.envelope": "Envelope",
+  "folding.length": "Length",
+  "folding.width": "Width",
+  "folding.height": "Height",
+  "folding.thickness": "Board",
+  "folding.glue": "Glue flap",
+  "folding.fold": "Fold",
+  "folding.side": "At the side",
+  "folding.top": "At the top",
+  "folding.cardWidth": "Card width",
+  "folding.cardHeight": "Card height",
+  "folding.hint.box":
+    "The sizes inside. The outline is cut and the folds scored: pressed on the C1, engraved lightly on the X1.",
+  "folding.hint.card":
+    "The size folded. The outline is cut and the fold scored: pressed on the C1, engraved lightly on the X1.",
+  "folding.hint.envelope":
+    "The size of the card, which gets 3 mm of room on each side. The outline is cut and the folds scored.",
+  "folding.make": "Add",
+  "folding.refused": "{field} takes a number of mm above 0 and at most {most}.",
+  "folding.refusedBox":
+    "The board is thinner than a quarter of the length and of the width, and the glue flap at most as wide as the width.",
+  "folding.outline": "outline",
+  "folding.folds": "folds",
+  "folding.scoreLayer": "Score",
+  "folding.sideHint": "The card folds at its left side, as a book opens",
+  "folding.topHint": "The card folds at its top",
   "box.refused": "{field} takes a number of mm, more than 0.",
   "topper.title": "Cake topper",
   "topper.text": "Name",
@@ -700,6 +812,15 @@ const EN = {
   "inspector.outer": "Outside sizes",
   "refused.box":
     "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
+  "field.foldLength": "Length",
+  "field.foldWidth": "Width",
+  "field.foldHeight": "Height",
+  "field.board": "Board",
+  "field.glueFlap": "Glue flap",
+  "field.cardWidth": "Card width",
+  "field.cardHeight": "Card height",
+  "refused.folding":
+    "The sizes take mm above 0; the board less than a quarter of the length and of the width, the glue flap at most the width.",
   "inspector.repeat": "Repeat",
   "inspector.nest": "Nest on the artboard",
   "inspector.nestTurn": "Turn parts",
@@ -1066,6 +1187,22 @@ const EN = {
     "The scan of the mat lies under the drawing, {width} × {height} mm. Found {count} piece(s) of material: {area} cm² to place parts on.",
   "laser.scannedNone":
     "The scan of the mat lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
+  "laser.freeHint":
+    "Of a sheet used before, only what is still blank: 3 mm clear of its edges, the holes of earlier cuts and anything printed or cut on it. Nesting then fills that.",
+  "laser.free": "Find free area",
+  "laser.freeing": "Looking for the free area …",
+  "laser.freed":
+    "{area} cm² of the sheet are free, in {count} area(s): Nest on the artboard fills them.",
+  "laser.freedNone":
+    "No free area is left on the sheet, the margin taken off: the zone stays as it was.",
+  "laser.cutHint":
+    "Shapes printed on paper: scan the sheet at the C1, then this fetches the scan and draws a cut line around each shape, 1.5 mm away, in one step.",
+  "laser.cut": "Cut around print",
+  "laser.cutting": "Fetching the scan and finding the print …",
+  "laser.cutDone":
+    "{count} cut line(s) around the print, on the layer that cuts. Leave the sheet on the mat as it was scanned.",
+  "laser.cutNone":
+    "The scan lies under the drawing, but nothing on it is printed clearly darker or more colourful than the paper.",
   "laser.problemNoScan":
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.problemOutOfReach":
@@ -1573,6 +1710,9 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.make_series": "Serie erstellen",
   "chat.tool.add_registration_marks": "Passermarken hinzufügen",
   "chat.tool.make_sticker": "Sticker erstellen",
+  "chat.tool.add_weeding": "Entgittern",
+  "chat.tool.add_sticker_sheet": "Stickerbogen füllen",
+  "chat.tool.add_peel_tabs": "Abziehlaschen hinzufügen",
   "chat.tool.estimate_price": "Preis berechnen",
   "chat.tool.add_part": "Teil hinzufügen",
   "chat.tool.add_puzzle": "Puzzle hinzufügen",
@@ -1619,6 +1759,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
+  "chat.tool.cut_scan": "Um den Druck des Scans schneiden",
   "chat.tool.set_bed_photo": "Bettfoto zeigen, behalten oder entfernen",
   "chat.tool.add_test_cross": "Testkreuz hinzufügen",
   "chat.tool.align_camera": "Kamera am Laser ausrichten",
@@ -1631,6 +1772,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.set_parameter": "Parameter setzen",
   "chat.tool.add_finger_box": "Box mit Fingerzinken erstellen",
   "chat.tool.update_box": "Box ändern",
+  "chat.tool.add_folding": "Faltschachtel, Karte oder Umschlag hinzufügen",
+  "chat.tool.update_folding": "Faltschachtel, Karte oder Umschlag ändern",
   "chat.tool.replace_picture": "Bild ersetzen",
   "chat.tool.add_picture": "Bild platzieren",
   "chat.tool.import_svg": "SVG-Dateien platzieren",
@@ -1649,6 +1792,12 @@ const DE: Record<MessageKey, string> = {
   "layers.kerfOf": "Die Schnittfuge von {name} in mm",
   "layers.kerfHint":
     "Die Breite in mm, die ein Schnitt wegbrennt; der Export als SVG und DXF setzt jede geschlossene Schnittkontur um die Hälfte davon nach außen. Leer für keine.",
+  "layers.cutModeOf": "Wie der C1 {name} schneidet",
+  "layers.cutModeHint":
+    "Wie tief das Messer des C1 diese Ebene schneidet: im Halbschnitt nur durch den Sticker, das Trägerpapier bleibt ganz; im Durchschnitt durch beides; oder wie das Material in xTool Studio sagt.",
+  "layers.cutMode.material": "Material",
+  "layers.cutMode.kiss": "Halbschnitt",
+  "layers.cutMode.through": "Durchschnitt",
   "chat.working": "Läuft",
   "nest.look.searching": "Sucht die größte Größe",
   "nest.look.fits": "{size} mm passt",
@@ -1724,6 +1873,69 @@ const DE: Record<MessageKey, string> = {
   "inspector.stickerHint":
     "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
   "sticker.layer": "Schnitt",
+  "scanCut.title": "Scan-Schnitt",
+  "scanCut.line": "Linie",
+  "inspector.weeding": "Entgittern …",
+  "inspector.weedingHint":
+    "Ein Rahmen um die Auswahl und Linien zwischen ihren Teilen, auf der Ebene, die sie schneidet, damit sich die Folie drumherum in Stücken abziehen lässt",
+  "weeding.title": "Entgittern",
+  "weeding.margin": "Abstand",
+  "weeding.lines": "Linien",
+  "weeding.across": "Waagerecht",
+  "weeding.down": "Senkrecht",
+  "weeding.both": "Beides",
+  "weeding.hint":
+    "Die Linien laufen zwischen den Teilen von Rahmen zu Rahmen und enden im Abstand vor jedem Teil.",
+  "weeding.make": "Hinzufügen",
+  "weeding.refused":
+    "Der Abstand ist eine Zahl in mm über 0 und höchstens {most}.",
+  "weeding.groupName": "Entgittern",
+  "weeding.frameName": "Entgitterrahmen",
+  "weeding.linesName": "Entgitterlinien",
+  "inspector.stickerSheet": "Stickerbogen …",
+  "inspector.stickerSheetHint":
+    "Füllt einen Bogen mit Kopien des gewählten Stickers, so viele wie passen",
+  "inspector.peelTabs": "Abziehlasche hinzufügen",
+  "inspector.peelTabsHint":
+    "Gibt den gewählten Formen eine kleine Lasche zum Abziehen, mit einem Halbschnitt über ihrem Ansatz",
+  "stickerSheet.title": "Stickerbogen",
+  "stickerSheet.size": "Bogen",
+  "stickerSheet.size.a4": "A4 (210 × 297 mm)",
+  "stickerSheet.size.a5": "A5 (148 × 210 mm)",
+  "stickerSheet.size.c1": "Matte des C1 (304,8 mm)",
+  "stickerSheet.size.custom": "Eigene Größe",
+  "stickerSheet.width": "Breite",
+  "stickerSheet.height": "Höhe",
+  "stickerSheet.gap": "Abstand",
+  "stickerSheet.cut": "Schnitt",
+  "stickerSheet.cut.through": "Durchschneiden (einzeln)",
+  "stickerSheet.cut.kiss": "Halbschnitt auf dem Bogen",
+  "stickerSheet.peel": "Abziehhilfe",
+  "stickerSheet.peel.none": "Keine",
+  "stickerSheet.peel.tab": "Abziehlasche",
+  "stickerSheet.peel.border": "Abziehrand",
+  "stickerSheet.border": "Rand",
+  "stickerSheet.marks": "Passermarken",
+  "stickerSheet.hint.tab":
+    "Jeder Sticker wird samt Trägerpapier ausgeschnitten, mit einer kleinen Lasche zum Abziehen und einem Halbschnitt über ihrem Ansatz, der zuerst geschnitten wird. Teste beide Tiefen mit einem Testschnitt am C1.",
+  "stickerSheet.hint.border":
+    "Jeder Sticker wird zuerst auf seiner Kontur im Halbschnitt geschnitten, dann im Abstand des Rands samt Trägerpapier ausgeschnitten. Am einfachsten entgitterst du zuerst den Rand.",
+  "stickerSheet.hint.none":
+    "Jeder Sticker wird samt Trägerpapier ausgeschnitten: ein loses Stück, das du abziehst, wenn du es brauchst.",
+  "stickerSheet.hint.kiss":
+    "Die Sticker werden auf dem Bogen im Halbschnitt geschnitten, das Trägerpapier bleibt ganz; danach wird der Rand des Bogens um sie herum durchgeschnitten.",
+  "stickerSheet.make": "Füllen",
+  "stickerSheet.refused":
+    "Eine eigene Größe hat {least} bis {most} mm je Seite, der Abstand mehr als 0 und höchstens {gap} mm, ein Abziehrand mehr als 0 und höchstens {border} mm.",
+  "stickerSheet.sticker": "Sticker",
+  "stickerSheet.frame": "Bogenrand",
+  "peel.kissLayer": "Halbschnitt",
+  "peel.throughLayer": "Durchschnitt",
+  "peel.kiss": "Halbschnitt",
+  "peel.border": "Abziehrand",
+  "peel.refused": "Keine Abziehlasche passt",
+  "peel.refusedDetail":
+    "Eine Lasche braucht eine Ecke oder einen Rand der Form, der 1 mm Abstand zu den anderen Schnitten hat.",
   "menu.registration": "Passermarken",
   "registration.layer": "Passermarken",
   "dimension.add": "Bemaßen",
@@ -1837,7 +2049,11 @@ const DE: Record<MessageKey, string> = {
   "menu.editPoints": "Punkte bearbeiten",
   "menu.breakApart": "Aufbrechen",
   "menu.join": "Pfade verbinden",
+  "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
+  "menu.foldingBox": "Faltschachtel …",
+  "menu.card": "Grußkarte …",
+  "menu.envelope": "Briefumschlag …",
   "menu.qrCode": "QR-Code …",
   "menu.cakeTopper": "Tortenstecker …",
   "menu.icon": "Icon …",
@@ -1863,6 +2079,7 @@ const DE: Record<MessageKey, string> = {
   "qr.title": "QR-Code",
   "add.shapes": "Formen",
   "add.parts": "Teile zum Schneiden",
+  "add.paper": "Papier und Karton",
   "add.workshop": "Werkstatt",
   "add.pictures": "Bilder",
   "add.library": "Bibliothek",
@@ -1890,6 +2107,10 @@ const DE: Record<MessageKey, string> = {
     "Ein Name auf einem oder zwei Stäben, die Buchstaben zu einem Teil verbunden, zum Schneiden.",
   "add.hint.slot":
     "Ein Langloch mit runden Enden, für eine Schraube, die gleitet, oder einen Riemen.",
+  "add.hint.folding-box":
+    "Eine Schachtel aus Karton mit Steckverschluss an beiden Enden, ihre Falze gerillt",
+  "add.hint.card": "Eine einmal gefaltete Karte, ihr Falz gerillt",
+  "add.hint.envelope": "Ein Umschlag für eine Karte einer Größe",
   "add.hint.test-grid":
     "Felder mit verschiedener Leistung und Geschwindigkeit: einmal gelasert, zeigen sie die besten Werte für ein Material.",
   "add.hint.comb":
@@ -1988,6 +2209,35 @@ const DE: Record<MessageKey, string> = {
   "box.outer": "Außenmaße",
   "box.lid": "Mit Deckel",
   "box.make": "Erstellen",
+  "folding.box": "Faltschachtel",
+  "folding.card": "Grußkarte",
+  "folding.envelope": "Briefumschlag",
+  "folding.length": "Länge",
+  "folding.width": "Breite",
+  "folding.height": "Höhe",
+  "folding.thickness": "Karton",
+  "folding.glue": "Klebelasche",
+  "folding.fold": "Falz",
+  "folding.side": "Seitlich",
+  "folding.top": "Oben",
+  "folding.cardWidth": "Kartenbreite",
+  "folding.cardHeight": "Kartenhöhe",
+  "folding.hint.box":
+    "Die Innenmaße. Die Kontur wird geschnitten, die Falze gerillt: auf dem C1 gedrückt, auf dem X1 leicht graviert.",
+  "folding.hint.card":
+    "Die Größe gefaltet. Die Kontur wird geschnitten, der Falz gerillt: auf dem C1 gedrückt, auf dem X1 leicht graviert.",
+  "folding.hint.envelope":
+    "Die Größe der Karte, die rundum 3 mm Luft bekommt. Die Kontur wird geschnitten, die Falze gerillt.",
+  "folding.make": "Hinzufügen",
+  "folding.refused": "{field} ist eine Zahl in mm über 0 und höchstens {most}.",
+  "folding.refusedBox":
+    "Der Karton ist dünner als ein Viertel von Länge und Breite, die Klebelasche höchstens so breit wie die Breite.",
+  "folding.outline": "Kontur",
+  "folding.folds": "Falze",
+  "folding.scoreLayer": "Ritzen",
+  "folding.sideHint":
+    "Die Karte ist an ihrer linken Seite gefaltet, wie ein Buch",
+  "folding.topHint": "Die Karte ist oben gefaltet",
   "box.refused": "{field} nimmt eine Zahl in mm, mehr als 0.",
   "topper.title": "Tortenstecker",
   "topper.text": "Name",
@@ -2141,6 +2391,15 @@ const DE: Record<MessageKey, string> = {
   "inspector.outer": "Außenmaße",
   "refused.box":
     "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
+  "field.foldLength": "Länge",
+  "field.foldWidth": "Breite",
+  "field.foldHeight": "Höhe",
+  "field.board": "Karton",
+  "field.glueFlap": "Lasche",
+  "field.cardWidth": "Kartenbreite",
+  "field.cardHeight": "Kartenhöhe",
+  "refused.folding":
+    "Die Maße sind mm über 0; der Karton dünner als ein Viertel von Länge und Breite, die Lasche höchstens so breit wie die Breite.",
   "inspector.repeat": "Wiederholen",
   "inspector.nest": "Auf der Arbeitsfläche verschachteln",
   "inspector.nestTurn": "Teile drehen",
@@ -2511,6 +2770,22 @@ const DE: Record<MessageKey, string> = {
     "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. {count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
   "laser.scannedNone":
     "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
+  "laser.freeHint":
+    "Von einem schon benutzten Bogen nur, was noch frei ist: 3 mm entfernt von seinen Rändern, den Löchern früherer Schnitte und allem, was darauf gedruckt oder geschnitten ist. Das Verschachteln füllt dann diese Fläche.",
+  "laser.free": "Freie Fläche finden",
+  "laser.freeing": "Suche die freie Fläche …",
+  "laser.freed":
+    "{area} cm² des Bogens sind frei, in {count} Fläche(n): „Auf der Arbeitsfläche verschachteln“ füllt sie.",
+  "laser.freedNone":
+    "Auf dem Bogen ist ohne den Abstand keine freie Fläche mehr: Die Zone bleibt, wie sie war.",
+  "laser.cutHint":
+    "Auf Papier gedruckte Formen: Scanne den Bogen am C1, dann holt dies den Scan und zieht um jede Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt.",
+  "laser.cut": "Druck ausschneiden",
+  "laser.cutting": "Hole den Scan und suche den Druck …",
+  "laser.cutDone":
+    "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",
+  "laser.cutNone":
+    "Der Scan liegt unter der Zeichnung, aber nichts darauf ist deutlich dunkler oder bunter als das Papier gedruckt.",
   "laser.problemNoScan":
     "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
   "laser.problemOutOfReach":

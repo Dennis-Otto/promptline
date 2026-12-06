@@ -101,6 +101,7 @@ import {
 import { featureTree } from "../shared/document/features.ts";
 import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
 import { type Fits, fitSteps } from "../shared/document/fits.ts";
+import { type FoldingKind, foldingEdit } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -134,6 +135,7 @@ import {
   materialOf,
 } from "../shared/document/materials.ts";
 import type {
+  CutMode,
   Document,
   DrawObject,
   Process,
@@ -151,6 +153,12 @@ import { NEST_GAP } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import {
+  DEFAULT_TAB,
+  type PeelNames,
+  peelable,
+  peelEdit,
+} from "../shared/document/peel.ts";
 import { bedPieces, piecesSeriesEdit } from "../shared/document/pieces.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
@@ -175,6 +183,11 @@ import {
 } from "../shared/document/single-line.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
+import {
+  printed,
+  stickerOf,
+  stickerSheetEdit,
+} from "../shared/document/sticker-sheet.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   insertTemplateEdit,
@@ -203,6 +216,7 @@ import {
   type VectorizeMode,
   vectorizedEdit,
 } from "../shared/document/vectorize.ts";
+import { weedingEdit } from "../shared/document/weeding.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -294,6 +308,7 @@ import {
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
+import { foldingSheetHtml, readFoldingSheet } from "./folding-sheet.ts";
 import {
   barColors,
   gradientEdit,
@@ -314,6 +329,7 @@ import {
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
+  foldingActionEdit,
   fontMenuHtml,
   fontPreviewSvg,
   formatMm,
@@ -337,12 +353,14 @@ import {
 import {
   alignedText,
   bedToggled,
+  cutText,
   DEVICE_NAMES,
   type DeviceStatuses,
   deviceButtonText,
   deviceEdit,
   deviceOf,
   foundDevices,
+  freedText,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
@@ -427,6 +445,14 @@ import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { distanceText, offsetText, sizeText } from "./size-tag.ts";
 import { startPageHtml } from "./start-page.ts";
+import {
+  readStickerSheet,
+  rememberedSheet,
+  STICKER_SHEET_KEY,
+  stickerSheetHint,
+  stickerSheetHtml,
+  stickerSheetShown,
+} from "./sticker-sheet.ts";
 import {
   templateFieldsHtml,
   templateGridHtml,
@@ -556,6 +582,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { readWeedingSheet, weedingSheetHtml } from "./weeding-sheet.ts";
 
 declare global {
   interface Window {
@@ -4266,6 +4293,9 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "peel-tabs":
+      addPeelTabs();
+      return;
     case "join": {
       const made = joinEdit(current, stillThere(current, selection));
       if (made) {
@@ -4313,6 +4343,15 @@ async function run(command: MenuCommand) {
       return;
     case "finger-box":
       openBoxSheet();
+      return;
+    case "folding-box":
+      openFoldingSheet("box");
+      return;
+    case "card":
+      openFoldingSheet("card");
+      return;
+    case "envelope":
+      openFoldingSheet("envelope");
       return;
     case "cake-topper":
       openTopperSheet();
@@ -4725,6 +4764,9 @@ function canvasMenuState(shown: Document): MenuState {
     grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
     breakable: breakable(shown, selection),
     joinable: joinable(shown, selection),
+    peelable:
+      shown.artboard.machine === "c1" &&
+      peelable(shown, stillThere(shown, selection)).length > 0,
     editable:
       selection.length === 1 &&
       ["rect", "ellipse", "path"].includes(
@@ -4962,6 +5004,8 @@ inspector.addEventListener("click", (event) => {
     } else if (what.startsWith("box:")) {
       const edit = boxActionEdit(current, selection, what, locale);
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what.startsWith("folding:")) {
+      void commit(foldingActionEdit(current, selection, what));
     } else if (what === "topper:bar") {
       // The bar under the letters of a topper, on or off: the topper drawn anew.
       const change = topperChange(current, selection, what, "", locale);
@@ -5409,6 +5453,14 @@ inspector.addEventListener("click", (event) => {
       void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
+    } else if (what === "weeding") {
+      // A sheet asks for the margin and which way the lines run.
+      openWeedingSheet();
+    } else if (what === "sticker-sheet") {
+      // A sheet asks for its size, the gap, the cut and the peel help.
+      openStickerSheet();
+    } else if (what === "peel-tabs") {
+      addPeelTabs();
     } else if (what === "sticker") {
       // Printed, and cut along its contour at the distance typed.
       const typed = parseMm(contourDistance);
@@ -6056,6 +6108,15 @@ layerList.addEventListener("change", (event) => {
       return;
     }
     void commit(layerPatchEdit(current, id, { laser }));
+    return;
+  }
+  // How the knife of the C1 cuts the layer: empty, as the material says.
+  if (current && id && select.dataset.act === "cut-mode") {
+    void commit(
+      layerPatchEdit(current, id, {
+        cutMode: (select.value || undefined) as CutMode | undefined,
+      }),
+    );
     return;
   }
   // The kerf of a layer that cuts: empty or 0 takes it away.
@@ -8291,6 +8352,24 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "cut-scan") {
+    // The scan with its cut lines: the view shows all of the mat.
+    void laserCall(
+      "laser.cutting",
+      () => window.app.cutter.cut(),
+      (cut) => cutText(cut, locale),
+    ).then((cut) => {
+      if (cut) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "free") {
+    // What of the sheet is still free: the canvas shows the zone that nesting fills.
+    void laserCall(
+      "laser.freeing",
+      () => window.app.cutter.free(),
+      (freed) => freedText(freed, locale),
+    );
   } else if (action === "search") {
     void searchDevices();
   } else if (action.startsWith("pair:")) {
@@ -8531,6 +8610,298 @@ qrForm.addEventListener("submit", (event) => {
       },
     ],
   });
+});
+
+// The sheet that weeds vinyl: the frame and the lines around the selection come on
+// the layer that cuts it, as a group, in one step.
+const weedingSheet = document.querySelector(
+  "#weeding-sheet",
+) as HTMLDialogElement;
+const weedingForm = document.querySelector("#weeding-form") as HTMLFormElement;
+function openWeedingSheet() {
+  weedingForm.innerHTML = weedingSheetHtml(locale);
+  weedingSheet.showModal();
+  weedingForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
+}
+weedingForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-weeding="cancel"]')) {
+    weedingSheet.close();
+  }
+});
+weedingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const values: Record<string, string> = {};
+  for (const field of weedingForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  const refusal = weedingForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  const weeding = readWeedingSheet(values, locale);
+  let made: ReturnType<typeof weedingEdit> | string;
+  try {
+    made =
+      typeof weeding === "string"
+        ? weeding
+        : weedingEdit(current, stillThere(current, selection), weeding, {
+            group: text("weeding.groupName"),
+            frame: text("weeding.frameName"),
+            lines: text("weeding.linesName"),
+            layer: text("sticker.layer"),
+          });
+  } catch (error) {
+    made = (error as Error).message;
+  }
+  if (typeof made === "string") {
+    refusal.textContent = made;
+    refusal.hidden = false;
+    return;
+  }
+  weedingSheet.close();
+  selection = made.ids;
+  void commit(made);
+});
+
+/** The names of the layers and the lines of a peel help, in the language. */
+function peelNames(): PeelNames {
+  return {
+    kissLayer: text("peel.kissLayer"),
+    throughLayer: text("peel.throughLayer"),
+    kiss: text("peel.kiss"),
+    border: text("peel.border"),
+  };
+}
+
+/** A note of the page that what it was asked can't be done, as an alert with OK. */
+function tell(message: string, detail: string) {
+  alertSheet.innerHTML = alertHtml({
+    kind: "error",
+    message,
+    detail,
+    buttons: [text("file.ok")],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  alertSheet.onclick = (event) => {
+    if ((event.target as HTMLElement).closest("button[data-answer]")) {
+      alertSheet.close();
+    }
+  };
+  alertSheet.oncancel = null;
+  alertSheet.onclose = null;
+  alertSheet.showModal();
+}
+
+// Peel tabs for die-cut stickers: each selected closed shape gets its tab, cut
+// through, and the kiss cut across its base, in one step.
+function addPeelTabs() {
+  if (!current) {
+    return;
+  }
+  try {
+    const made = peelEdit(
+      current,
+      stillThere(current, selection),
+      { kind: "tab", tab: DEFAULT_TAB },
+      peelNames(),
+    );
+    selection = made.ids;
+    void commit(made);
+  } catch (error) {
+    tell(text("peel.refused"), text("peel.refusedDetail"));
+    console.warn((error as Error).message);
+  }
+}
+
+// The sheet that fills a sticker sheet: it starts with what was chosen last, and the
+// copies of the sticker come in one step.
+const stickerSheetDialog = document.querySelector(
+  "#sticker-sheet",
+) as HTMLDialogElement;
+const stickerSheetForm = document.querySelector(
+  "#sticker-sheet-form",
+) as HTMLFormElement;
+/** The values of the fields of the sticker sheet, by their names. */
+function stickerSheetValues(): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of stickerSheetForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  return values;
+}
+/** The fields that count for the values chosen, and the note that fits them. */
+function showStickerSheetParts() {
+  const values = stickerSheetValues();
+  const shown = stickerSheetShown(values);
+  for (const part of stickerSheetForm.querySelectorAll<HTMLElement>(
+    '[data-part="custom"]',
+  )) {
+    part.hidden = !shown.custom;
+  }
+  (
+    stickerSheetForm.querySelector(
+      '[data-part="peel"] select',
+    ) as HTMLSelectElement
+  ).disabled = !shown.peel;
+  (
+    stickerSheetForm.querySelector('[data-part="border"]') as HTMLElement
+  ).hidden = !shown.border;
+  (stickerSheetForm.querySelector(".hint") as HTMLElement).textContent =
+    stickerSheetHint(values, locale);
+}
+function openStickerSheet() {
+  if (!current) {
+    return;
+  }
+  let marks = true;
+  try {
+    marks = printed(
+      current,
+      stickerOf(current, stillThere(current, selection)),
+    );
+  } catch {
+    // Without a sticker the sheet says why when it is filled.
+  }
+  stickerSheetForm.innerHTML = stickerSheetHtml(locale, {
+    ...rememberedSheet(localStorage.getItem(STICKER_SHEET_KEY)),
+    marks,
+  });
+  showStickerSheetParts();
+  stickerSheetDialog.showModal();
+  stickerSheetForm
+    .querySelector<HTMLSelectElement>('select[name="size"]')
+    ?.focus();
+}
+stickerSheetForm.addEventListener("change", showStickerSheetParts);
+stickerSheetForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-sticker-sheet="cancel"]')) {
+    stickerSheetDialog.close();
+  }
+});
+stickerSheetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const refusal = stickerSheetForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  const marks = (
+    stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
+  ).checked;
+  const sheet = readStickerSheet(stickerSheetValues(), marks, locale);
+  let made: ReturnType<typeof stickerSheetEdit> | string;
+  try {
+    if (typeof sheet === "string") {
+      made = sheet;
+    } else {
+      const ids = stillThere(current, selection);
+      // A peel border is the contour at its distance, which CanvasKit computes.
+      const borders = new Map<string, string>();
+      if (sheet.cut === "through" && sheet.peel === "border") {
+        for (const id of stickerOf(current, ids).contours) {
+          const outline = geometry.outline(current.objects[id] as DrawObject);
+          const d = outline ? geometry.offset(outline, sheet.border) : null;
+          if (d) {
+            borders.set(id, d);
+          }
+        }
+      }
+      made = stickerSheetEdit(
+        current,
+        ids,
+        sheet,
+        {
+          ...peelNames(),
+          sticker: text("stickerSheet.sticker"),
+          sheet: text("stickerSheet.title"),
+          frame: text("stickerSheet.frame"),
+          marks: text("registration.layer"),
+        },
+        borders,
+      );
+      const { marks: _marks, ...kept } = sheet;
+      localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
+    }
+  } catch (error) {
+    made = (error as Error).message;
+  }
+  if (typeof made === "string") {
+    refusal.textContent = made;
+    refusal.hidden = false;
+    return;
+  }
+  stickerSheetDialog.close();
+  selection = made.ids;
+  void commit(made);
+});
+
+// The sheet of a folding box, a card or an envelope: its outline and its folds come
+// where the pointer was, as a group to cut and to score, in one step.
+const foldingSheet = document.querySelector(
+  "#folding-sheet",
+) as HTMLDialogElement;
+const foldingForm = document.querySelector("#folding-form") as HTMLFormElement;
+let foldingKind: FoldingKind = "box";
+let foldingAt: [number, number] = [10, 10];
+function openFoldingSheet(kind: FoldingKind) {
+  foldingKind = kind;
+  foldingAt = pointer
+    ? [Math.round(pointer[0]), Math.round(pointer[1])]
+    : [10, 10];
+  (foldingSheet.querySelector("#folding-title") as HTMLElement).textContent =
+    text(`folding.${kind}`);
+  foldingForm.innerHTML = foldingSheetHtml(kind, locale);
+  foldingSheet.showModal();
+  foldingForm.querySelector<HTMLInputElement>("input")?.focus();
+}
+foldingForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-folding="cancel"]')) {
+    foldingSheet.close();
+  }
+});
+foldingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const values: Record<string, string> = {};
+  for (const field of foldingForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  const refusal = foldingForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  const folding = readFoldingSheet(foldingKind, values, locale);
+  if (typeof folding === "string") {
+    refusal.textContent = folding;
+    refusal.hidden = false;
+    return;
+  }
+  const made = foldingEdit(
+    current,
+    folding,
+    { x: foldingAt[0], y: foldingAt[1] },
+    {
+      title: text(`folding.${foldingKind}`),
+      outline: text("folding.outline"),
+      folds: text("folding.folds"),
+      cutLayer: text("sticker.layer"),
+      scoreLayer: text("folding.scoreLayer"),
+    },
+  );
+  foldingSheet.close();
+  selection = made.ids;
+  void commit(made);
 });
 
 // The sheet of the icons: a search of the icons of Lucide, which the page reads once

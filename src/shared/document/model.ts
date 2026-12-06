@@ -9,6 +9,7 @@ import type { Bed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
+import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 import type { Topper } from "./letters.ts";
@@ -16,6 +17,7 @@ import { machineIdProblem } from "./machines.ts";
 import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
+import type { Weeding } from "./weeding.ts";
 
 /** The version of the format of a document, which the project file names. */
 export const FORMAT_VERSION = 1;
@@ -175,6 +177,10 @@ export interface Group {
   readonly topper?: Topper;
   /** The objects whose size the dimension lines of the group show. */
   readonly measures?: readonly Id[];
+  /** The margin and the lines of the frame and the lines that weed a design of vinyl. */
+  readonly weeding?: Weeding;
+  /** The numbers of a folding box, card or envelope whose outline and folds the group holds. */
+  readonly folding?: Folding;
 }
 
 export interface Rect extends Common {
@@ -325,9 +331,19 @@ export interface Layer {
   readonly kerf?: number | undefined;
   /** What the laser does on the layer: its power, its speed and how often it runs. */
   readonly laser?: Laser | undefined;
+  /**
+   * How the knife of the C1 cuts on the layer: through a sticker only, its backing left
+   * whole (kiss), or through both (through); as the material in xTool Studio says
+   * unless given.
+   */
+  readonly cutMode?: CutMode | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
+
+/** How the knife of the C1 cuts: through a sticker only, or through its backing too. */
+export const CUT_MODES = ["kiss", "through"] as const;
+export type CutMode = (typeof CUT_MODES)[number];
 
 /** The widest kerf that a layer takes, in mm. */
 export const MAX_KERF = 2;
@@ -781,6 +797,14 @@ export function checkLayer(layer: Layer): void {
   const laser = layer.laser === undefined ? null : laserProblem(layer.laser);
   if (laser) {
     throw new DocumentError(`The laser of the layer ${layer.id}: ${laser}.`);
+  }
+  if (
+    layer.cutMode !== undefined &&
+    !CUT_MODES.includes(layer.cutMode as CutMode)
+  ) {
+    throw new DocumentError(
+      `The cut mode of the layer ${layer.id} is kiss or through.`,
+    );
   }
 }
 

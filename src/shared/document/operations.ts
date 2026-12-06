@@ -5,6 +5,7 @@
  */
 import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
+import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import { type Topper, topperProblem } from "./letters.ts";
 import {
@@ -27,6 +28,7 @@ import {
   type Parameter,
   type RulerGuide,
 } from "./model.ts";
+import { weedingProblem } from "./weeding.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
 export type ObjectPatch = Partial<Omit<DrawObject, "id" | "kind">> &
@@ -96,6 +98,8 @@ export type Operation =
       readonly patch: {
         readonly name?: string;
         readonly box?: BoxSize | undefined;
+        /** New numbers of a folding box, card or envelope. */
+        readonly folding?: Folding | undefined;
         readonly topper?: Topper | undefined;
       };
     };
@@ -149,6 +153,16 @@ function checkBox(id: Id, box: unknown): void {
   const problem = box === undefined ? null : boxProblem(box);
   if (problem) {
     throw new DocumentError(`The box of the group ${id} is wrong: ${problem}`);
+  }
+}
+
+/** The numbers of a folding thing make one, where a group has them. */
+function checkFolding(id: Id, folding: unknown): void {
+  const problem = folding === undefined ? null : foldingProblem(folding);
+  if (problem) {
+    throw new DocumentError(
+      `The folding of the group ${id} is wrong: ${problem}`,
+    );
   }
 }
 
@@ -475,11 +489,20 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, topper, measures } = operation.group;
+      const { id, name, box, topper, measures, weeding, folding } =
+        operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
+      checkFolding(id, folding);
+      const weedingWrong =
+        weeding === undefined ? null : weedingProblem(weeding);
+      if (weedingWrong) {
+        throw new DocumentError(
+          `The weeding of the group ${id} is wrong: ${weedingWrong}.`,
+        );
+      }
       checkTopper(id, topper);
       if (
         measures !== undefined &&
@@ -506,6 +529,8 @@ export function apply(document: Document, operation: Operation): Applied {
               ...(box === undefined ? {} : { box }),
               ...(topper === undefined ? {} : { topper }),
               ...(measures === undefined ? {} : { measures }),
+              ...(weeding === undefined ? {} : { weeding }),
+              ...(folding === undefined ? {} : { folding }),
             },
           },
         },
@@ -537,9 +562,11 @@ export function apply(document: Document, operation: Operation): Applied {
       }
       const box = "box" in patch ? patch.box : group.box;
       checkBox(group.id, box);
+      const folding = "folding" in patch ? patch.folding : group.folding;
+      checkFolding(group.id, folding);
       const topper = "topper" in patch ? patch.topper : group.topper;
       checkTopper(group.id, topper);
-      const { box: _before, topper: _was, ...plain } = group;
+      const { box: _before, folding: _folded, topper: _was, ...plain } = group;
       return {
         document: {
           ...document,
@@ -549,6 +576,7 @@ export function apply(document: Document, operation: Operation): Applied {
               ...plain,
               name,
               ...(box === undefined ? {} : { box }),
+              ...(folding === undefined ? {} : { folding }),
               ...(topper === undefined ? {} : { topper }),
             },
           },
@@ -556,10 +584,12 @@ export function apply(document: Document, operation: Operation): Applied {
         inverse: {
           type: "update-group",
           id: group.id,
-          // The numbers of the box or the topper come back only where the step changed them.
+          // The numbers of the box, the folding or the topper come back only where the
+          // step changed them.
           patch: {
             name: group.name,
             ...("box" in patch ? { box: group.box } : {}),
+            ...("folding" in patch ? { folding: group.folding } : {}),
             ...("topper" in patch ? { topper: group.topper } : {}),
           },
         },

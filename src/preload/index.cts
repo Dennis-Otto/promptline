@@ -211,6 +211,8 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("cutter-pair", c1),
         forget: (): Promise<unknown> => ipcRenderer.invoke("cutter-forget"),
         scan: (): Promise<unknown> => ipcRenderer.invoke("cutter-scan"),
+        free: (): Promise<unknown> => ipcRenderer.invoke("cutter-free"),
+        cut: (): Promise<unknown> => ipcRenderer.invoke("cutter-cut"),
     },
     onCutterButton: (listener: () => void): void => {
         ipcRenderer.on("cutter-button", () => listener());

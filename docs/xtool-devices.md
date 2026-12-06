@@ -66,9 +66,80 @@ The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the 
 - **On the artboard.** The scan covers the 12-inch mat, 304.8 × 304.8 mm, or 609.6 mm where the raw scan is that long. It lies under the drawing as the photo of the X1 does.
 - **The material.** It is found as on a photo of the X1, once the bare mat is left out by its colour: the colour beside the white lines of its grid, which show only where nothing covers them. Material of the mat's own colour isn't found; the chat then sets its zone with `set_material_zone`.
 
+## Cutting on the C1
+
+What Promptline draws for the C1 goes to xTool Studio as its project, where the job starts; nothing here moves the C1.
+
+### Weeding vinyl
+
+*Weeding…* in the inspector, under *Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
+
+### The rest of a sheet
+
+Once the last scan lies under the drawing, *Find free area* in the sheet of the C1 makes the zone where nesting places parts what of a sheet used before is still blank:
+
+- the sheet is found as when the scan is fetched, and its own colour is that of most of it;
+- whatever on it has another colour isn't free: a hole of an earlier cut, where the mat shows, a part cut and left in, or anything printed;
+- the zone keeps 3 mm from the edges of the sheet and from all of that, but a speck smaller than a square mm is dust and stays free.
+
+*Nest on the artboard* then fills that zone, as one step that undo takes back. The C1 has no part in it: Promptline reads the scan that the drawing already has. `set_material_zone` with `scan` does the same in the chat, with another margin where wanted. Where nothing is left, the zone stays as it was.
+
+### Cutting out what is printed
+
+Print shapes on paper with any printer, lay the sheet on the mat and scan it at the C1. *Cut around print* in the sheet of the C1 does the rest as one step, which undo takes back:
+
+- it fetches the last scan and puts it under the drawing, as *Fetch last scan* does;
+- what on the sheet is clearly darker or more colourful than the paper is print; the paper's colour is that of most of the sheet, and a hole of an earlier cut, where the mat shows, is no print;
+- each printed shape gets a cut line 1.5 mm around it, on the first layer that cuts, else on a new *Cut* layer, as a group;
+- shapes closer than 3 mm share one line, holes inside a shape stay uncut, as on a sticker, and dust and dots under 4 mm² are left out.
+
+The scan lies in mm on the mat, so the lines lie where the print does: leave the sheet on the mat as it was scanned, and cut it from xTool Studio. Leave a mm of paper around the print, and print in colours other than the mat's, which the scan leaves out. `cut_scan` does the same in the chat, with another margin where wanted, or on the scan already under the drawing.
+
+### Kiss cuts and die cuts
+
+On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser:
+
+- **Kiss cut** cuts through a sticker only and leaves its backing whole: xTool Studio's half cut (`halfCut`).
+- **Die cut** cuts through the sticker and its backing: xTool Studio's full cut (`fullCut`).
+- **Material** leaves it to the material chosen in xTool Studio, which cuts through.
+
+The export writes it into the settings of the layer in the project of xTool Studio, which has no kiss cut of its own beside them. A sheet that needs both has two layers: *Kiss cut* in orange, below *Die cut* in red. The layer below is the first in the project, so that the C1 runs the kiss cuts while the backing still holds each piece whole. `update_layer` with `cutMode` sets it in the chat.
+
+### Sticker sheets
+
+Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *Make*. The sheet asks for:
+
+- the size: A4, A5, the mat of the C1, or a custom size;
+- the gap between the cuts of two stickers, 3 mm unless set;
+- the cut: *Through, one by one*, the default, cuts each sticker out through its backing, a loose piece to peel when it's needed; *Kiss cut on the sheet* kiss cuts the stickers and cuts the border of the sheet through around them;
+- the peel help of a sticker cut through: a peel tab, the default, a peel border, or none;
+- registration marks at the corners of the sheet, on where the sticker is printed.
+
+It starts with what was chosen the last time. The sheet lies at the top left of the artboard, as a helper line that no export takes. As many copies as fit go within 5 mm of its edges, 15 mm with marks, in rows that shift against each other where that brings them closer, as circles sit in a honeycomb, and turned a quarter where that fits more. Each copy is a group, and the sticker gives way to them, as one step that undo takes back. `add_sticker_sheet` does the same in the chat.
+
+### Peel tabs and peel borders
+
+A die-cut sticker peels more easily with a help:
+
+- **Peel tab:** the outline cut through bulges into a round tab, 5 mm wide and 3 mm deep, at the sharpest corner under 120°, else at the point farthest to the lower right. A kiss cut across the tab's base closes the sticker's own contour, so that bending the tab lifts the sticker off its backing; the check of the machine leaves that open line alone. A tab keeps 1 mm from the other outlines that cut, or takes the next corner.
+- **Peel border:** the sticker is kiss cut on its contour and cut through 1.5 mm around it. Weeding the rim first is easiest.
+
+*Add peel tabs* in the inspector, or in the context menu of closed shapes, gives each its tab as one step; `add_peel_tabs` does the same in the chat, with another size, or a border instead. How deep each cut goes depends on the sticker paper: test both depths with a test cut on the C1 before a whole sheet.
+
+### Folding boxes, cards and envelopes
+
+The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
+
+- **Folding box:** a carton with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap. The back carries the lid and its tuck, the front the bottom and its tuck, the sides a dust flap at each end. The tucks and the dust flaps stay the thickness of the board inside their panels, and the lid and the bottom are that much deeper, so that they close over the walls.
+- **Greeting card:** by its size folded, folded at its side as a book opens, or at its top.
+- **Envelope:** for a card of a size, with 3 mm of room on each side: a flap on each side of the panel, which narrow towards their ends so that they don't meet in the corners.
+
+The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where the document has none. The C1 presses the folds with its scoring tool (`DQ_PRESS_LINE` in the project of xTool Studio); the X1 engraves them as lines, as it engraves any line that the layer scores. The two come as a group that keeps the numbers: selected, the inspector shows them, and a new number, or `update_folding`, draws both again where they are.
+
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and how far its distance lies from the thickness.
 - Whether the head stops where the detail photo asks, and how well the photos of the close camera meet at their seams.
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
+- Whether xTool Studio runs the kiss cuts of a sticker sheet first, as the first layer of its project, and how deep a half and a full cut of the C1 go into sticker paper: none has been cut yet.

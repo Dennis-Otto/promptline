@@ -424,6 +424,7 @@ describe("startApp", () => {
       lastScan: async () => {
         throw new Error("unused");
       },
+      picture: () => null,
     };
     startApp(
       fake.electron,

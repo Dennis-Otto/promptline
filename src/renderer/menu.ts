@@ -31,7 +31,11 @@ export const MENU_COMMANDS = [
   "edit-points",
   "break-apart",
   "join",
+  "peel-tabs",
   "finger-box",
+  "folding-box",
+  "card",
+  "envelope",
   "cake-topper",
   "test-grid",
   "registration",
@@ -114,6 +118,8 @@ export interface MenuState {
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
   readonly joinable?: boolean;
+  /** Whether the selection has closed shapes on the artboard of the C1, which peel tabs help peel. */
+  readonly peelable?: boolean;
 }
 
 /**
@@ -197,7 +203,7 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
-      ...(state.editable || state.breakable || state.joinable
+      ...(state.editable || state.breakable || state.joinable || state.peelable
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
@@ -213,6 +219,9 @@ export function contextMenu(
                     accelerator: "CmdOrCtrl+J",
                   } as const,
                 ]
+              : []),
+            ...(state.peelable
+              ? [{ id: "peel-tabs", label: text("menu.peelTabs") } as const]
               : []),
             SEPARATOR,
           ]
@@ -371,6 +380,9 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "coaster", label: text("menu.coaster") },
     { id: "slot", label: text("menu.slot") },
     { id: "finger-box", label: text("menu.fingerBox") },
+    { id: "folding-box", label: text("menu.foldingBox") },
+    { id: "card", label: text("menu.card") },
+    { id: "envelope", label: text("menu.envelope") },
     { id: "cake-topper", label: text("menu.cakeTopper") },
     { id: "qr-code", label: text("menu.qrCode") },
     { id: "test-grid", label: text("menu.testGrid") },
