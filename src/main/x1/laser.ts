@@ -528,11 +528,6 @@ export class Laser {
   }
 
   /**
-   * Aligns the overview camera with the laser by the test cross scored on material of
-   * a thickness: finds the crosses, fits their offset and spread, and keeps what they
-   * say. Where it finds none, it changes nothing.
-   */
-  /**
    * The distance from the red dot to what lies under the head, in mm, as the X1
    * measures it: measure mode on, the measurement, its result as an event, measure
    * mode off, whatever happens. The head and its V axis may move, so the window asks
@@ -580,6 +575,11 @@ export class Laser {
     );
   }
 
+  /**
+   * Aligns the overview camera with the laser by the test cross scored on material of
+   * a thickness: finds the crosses, fits their offset and spread, and keeps what they
+   * say. Where it finds none, it changes nothing.
+   */
   alignCamera(thickness: number): Promise<Alignment> {
     return this.#alone(() =>
       this.#session(async (link, record) => {
