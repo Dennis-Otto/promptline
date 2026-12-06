@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [0.14.1](https://github.com/Dennis-Otto/promptline/compare/v0.14.0...v0.14.1) (2026-12-06)
 
-
 ### Bug fixes
 
-* **svg:** take the paint of the svg element and the classes of its styles ([#262](https://github.com/Dennis-Otto/promptline/issues/262)) ([2ae3afc](https://github.com/Dennis-Otto/promptline/commit/2ae3afc7561e53cacd03b26d01105ad8302e4746))
+- **SVG files keep their outlines:** an SVG file that sets its paint on the `svg` element itself, such as `fill="none" stroke="#000000"`, came in with every shape filled black, its inner lines hidden in the black; so did a file whose styles name classes, as Illustrator and CorelDRAW write them. The import, the chat with `import_svg` and pasting now take the paint of the `svg` element and the rules of the classes of its styles.
 
 ## [0.14.0](https://github.com/Dennis-Otto/promptline/compare/v0.13.0...v0.14.0) (2026-12-06)
 
