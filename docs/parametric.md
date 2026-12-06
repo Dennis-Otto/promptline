@@ -20,6 +20,12 @@ The + menu adds shapes and parts that keep the numbers they are drawn from: a po
 
 Agents use `add_part`, with the type and its numbers, and with `id` to change one.
 
+A **jigsaw puzzle** from the + menu fills an area, or covers the picture selected, with pieces to cut.
+
+- **Its numbers.** The columns and rows of pieces, the size of the knobs in % of a piece, a seed, and a frame in mm around the pieces, 0 for none. Each line between two pieces has a knob into the one or the other, as the seed decides: another seed, other knobs. The inspector changes each number, and a resize fills the new area with as many pieces.
+- **Over a picture.** The pieces cover the picture, turned with it, and the frame lies around it. The lines go onto the top layer that cuts, or onto a new one; the picture stays on its own layer to engrave.
+- **The chat.** Agents use `add_puzzle`, with a picture or an area, and with `id` to change one.
+
 ## Constraints of a path
 
 The points of a path can be kept true by constraints, which the solver PlaneGCS keeps after each change:

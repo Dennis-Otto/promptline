@@ -6,6 +6,7 @@
  */
 import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
+import type { LayeredMode } from "./document/layered.ts";
 import type { Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
@@ -48,6 +49,15 @@ export type GeometryRequest =
       readonly smoothness: Smoothness;
       /** Whether the picture stays; else the drawing takes its place. */
       readonly keepPicture: boolean;
+    }
+  | {
+      /** The one picture, made into sheets of plywood to cut and stack, side by side below it. */
+      readonly kind: "layered";
+      readonly ids: readonly string[];
+      readonly count: number;
+      readonly mode: LayeredMode;
+      /** The width of the frame of each sheet, in mm. */
+      readonly frame: number;
     }
   | {
       /** The one picture, cut to a part of it in its own mm. */

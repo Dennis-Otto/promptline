@@ -210,7 +210,7 @@ export function smoothLoop(
 }
 
 /** The loops as path data in mm on the artboard, for a picture of a width and a height in mm. */
-function pathOfLoops(
+export function pathOfLoops(
   loops: readonly (readonly Point[])[],
   width: number,
   height: number,

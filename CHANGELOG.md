@@ -7,6 +7,31 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.16.0](https://github.com/Dennis-Otto/promptline/compare/v0.15.3...v0.16.0) (2026-12-06)
+
+### Features
+
+- **The material from the photo:** after a photo of the X1, the sheet suggests the material that the largest piece looks like, from its colour and grain, such as *Looks like poplar plywood · Use*. One click chooses the preset and sets the power and speed of each layer for it; the chat hears the same suggestion with how sure it is. It is a guess, never a switch of its own, and clear acrylic isn't found. A preset for walnut plywood 3 mm comes with it.
+- **Photo with thickness:** *Photo with Thickness* in the sheet of the laser takes the photo of the X1, finds the largest piece on it, and, once the message box of the system lets the head move, measures it with the red dot at the point deepest inside it. The same photo is then made straight for the thickness measured, and the field takes it. Where nothing is measured, the photo stays as for the field's thickness. The chat does the same with `capture_bed` and `measure: true`. Not yet tested on an X1.
+- **Jigsaw puzzle:** *Jigsaw Puzzle* in the + menu fills an area, or covers the picture selected, with pieces to cut: columns and rows, the size of the knobs, a seed that draws other knobs, and a frame around the pieces or none. It keeps its numbers, so the inspector changes them afterwards and a resize fills the new area with as many pieces. The lines go onto a layer that cuts, and a picture stays on its layer to engrave. The chat makes and changes one with `add_puzzle`.
+- **Layered picture:** *Layered Picture…* in the inspector of a picture makes it into 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones: the lowest a full plate, each higher one with more of the dark cut away, all in the same frame with the number of the sheet engraved small in a corner. The sheet shows them stacked in the colours of the material as the choice changes, and the sheets lie side by side below the picture. The chat does the same with `make_layered_picture`.
+- **Detail photo:** *Detail Photo (Close Camera)* in the sheet of the X1 photographs the selection, the largest piece or the whole bed with the close camera, part by part as the head moves in a grid, and joins the photos into one sharp photo, their seams blended. It replaces the photo of the bed, with the material and the zone found on it. A message box of the system asks first and says how long it takes; the sheet shows how far it is and cancels after the photo of the moment, and the head goes home at the end, on a cancel and on an error. The chat does the same with `capture_detail_photo`. Not yet tested on an X1.
+
+## [0.15.3](https://github.com/Dennis-Otto/promptline/compare/v0.15.2...v0.15.3) (2026-12-06)
+
+### Bug fixes
+
+- **Space below the newest message:** in a chat longer than its panel, the newest message no longer touches the dots of Claude Code or Codex at work. The chat scrolls to its very end, the space below the message too, and keeps following the reply as it grows.
+- **Only the devices that Promptline supports:** the artboard, the button in the title bar and the chat no longer offer the xTool O1, which Promptline doesn't support yet. A drawing that was set up for the O1 opens as before, as a drawing of its size without a machine.
+- **Pair a device:** the search no longer offers the X1 or C1 that is paired already, known by its serial number or else by its address. Where it finds only paired devices, the sheet says so and asks for the address of the other one.
+
+## [0.15.2](https://github.com/Dennis-Otto/promptline/compare/v0.15.1...v0.15.2) (2026-12-06)
+
+### Bug fixes
+
+- **Tests close at once:** a run of the app by a test or a script that sets `PROMPTLINE_DISCARD_ON_CLOSE=1` closes its window without asking whether to save the changes, so that no question stays open on the screen and waits for an answer that never comes.
+- **Photos of the X1 too bright:** the photo of the bed came out blown to white because Promptline took it 0.8 s after the fill light went on, before the camera had measured the new light. Promptline now waits as long as xTool Studio does, 3 s when the light goes on in the dark and 2 s when it gets brighter, and takes a photo that is still blown out again, up to three times, keeping the least bright.
+
 ## [0.15.1](https://github.com/Dennis-Otto/promptline/compare/v0.15.0...v0.15.1) (2026-12-06)
 
 ### Bug fixes

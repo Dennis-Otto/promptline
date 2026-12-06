@@ -1,5 +1,5 @@
 ---
-description: "What Promptline is and how it is built: an AI-first vector editor for the X1, the O1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
+description: "What Promptline is and how it is built: an AI-first vector editor for the X1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
 ---
 
 # The concept of Promptline
@@ -10,12 +10,11 @@ This page is the plan that the [decisions](decisions/README.md) and the mileston
 
 ## Who it is for
 
-First for its maintainer, who makes things with three machines of xTool:
+First for its maintainer, who makes things with two machines of xTool:
 
 | Machine | What it does | What Promptline gives it |
 | --- | --- | --- |
 | X1 | a modular laser: CO₂, with diode, UV, fiber and MOPA modules | paths to cut and score, areas to engrave, photos to engrave as rasters |
-| O1 Omni Printer | prints in colour on many surfaces | artwork in colour, at its size in mm |
 | C1 Color Cutter | prints, scans and cuts, 304.8 mm wide | artwork with a contour to cut around it, such as stickers |
 
 Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-software-download), the successor of xTool Creative Space, as [decision 0031](decisions/0031-promptline-complements-xtool-studio.md) decides: Promptline designs and prepares, and Studio keeps the machine, the material with its power and speed, the camera and the job.
@@ -61,7 +60,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
 - Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*. Power, speed and passes belong to the material in xTool Studio.
-- **Device profiles** for the X1, the O1 Omni and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
+- **Device profiles** for the X1 and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
 - **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand, and Studio's project format, `.xs`, which *Open in xTool Studio* writes.
 - **And back:** a project of xTool Studio opens in Promptline, by *Open*, by *Import*, dropped onto the window or sent in the chat (`import_xs`). Its paths, lines, rectangles, circles, pictures and the outlines of its texts come in where Studio draws them, with a layer for each process and the power, speed and passes of its profiles, its groups and the working area of its machine; what Promptline doesn't read, such as a text without outlines, it names.
 
@@ -78,6 +77,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 
 - **Tracing:** a photo or a sketch becomes clean paths, in black and white or in colour.
 - **Generating:** the tool `generate_image` makes an image from a prompt, which the agent can trace next. It works with any provider; the first is the image generation of Codex, `$imagegen`, through the ChatGPT plan of the user, and API keys of OpenAI or Google can follow as plugins. Claude has no image model of its own, so a chat with Claude uses the same tool.
+- **Layered pictures:** a picture becomes 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones. The lowest is a full plate, each higher one has more of the dark cut away, and all share one frame with the number of the sheet engraved in a corner. The sheet shows them stacked in the colours of the material before it makes them; the chat uses `make_layered_picture`.
 - **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others.
 
 ### Other agents

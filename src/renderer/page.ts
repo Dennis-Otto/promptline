@@ -223,6 +223,8 @@ export interface AppApi {
   readonly laser: LaserCalls;
   /** Calls the listener when the X1 waits for its button to be pressed. */
   onLaserButton(listener: () => void): void;
+  /** Calls the listener after each photo of a detail photo: how many are done, of how many. */
+  onMosaicProgress(listener: (done: number, of: number) => void): void;
   /** The user's C1: found, paired by its button, and its last scan of the mat. */
   readonly cutter: CutterCalls;
   /** Calls the listener when the C1 waits for its button to be pressed. */

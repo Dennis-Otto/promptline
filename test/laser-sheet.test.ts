@@ -13,15 +13,24 @@ import {
   laserSheetHtml,
   laserSheetState,
   measuredChanges,
+  measuredShotChanges,
+  measuredShotText,
+  mosaicChanges,
+  mosaicRequest,
+  mosaicText,
   openingDevice,
   presetThickness,
   readThickness,
   scannedText,
   sheetFields,
   shotText,
+  suggestionText,
+  takenSuggestion,
+  unpaired,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
 import { createDocument } from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const UNPAIRED: LaserStatus = {
   paired: false,
@@ -67,7 +76,6 @@ describe("the list of the xTool devices", () => {
   it("names in the title bar the device that the drawing is set up for", () => {
     assert.equal(deviceButtonText("x1"), "xTool X1");
     assert.equal(deviceButtonText("c1", "de"), "xTool C1");
-    assert.equal(deviceButtonText("o1"), "xTool O1");
     // An artboard of no xTool device, or of a machine of the user's own.
     assert.equal(deviceButtonText(undefined), "xTool devices");
     assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");
@@ -86,13 +94,15 @@ describe("the list of the xTool devices", () => {
       thickness: "6",
       message: "",
       failed: false,
+      suggestion: null,
+      mosaic: null,
     });
     const other = laserSheetState(NONE, null);
     assert.equal(other.adding, true);
     assert.equal(other.material, "");
     assert.equal(other.thickness, "3");
     assert.equal(openingDevice("c1", X1_ONLY, "x1"), "c1");
-    assert.equal(openingDevice("o1", X1_ONLY, "c1"), "c1");
+    assert.equal(openingDevice("shop-laser", X1_ONLY, "c1"), "c1");
     assert.equal(
       openingDevice(undefined, { x1: UNPAIRED, c1: C1 }, undefined),
       "c1",
@@ -244,6 +254,34 @@ describe("the list of the xTool devices", () => {
     );
   });
 
+  it("leaves out of a search the devices that are paired already", () => {
+    const found = (ip: string, serial: string, code = "JS001") => ({
+      ip,
+      name: "Sample",
+      serial,
+      firmware: "",
+      code,
+    });
+    const x1 = found("192.168.1.20", "S");
+    const c1 = found("192.168.1.30", "C", "DQ003");
+    // The X1 paired, known by its serial number even at another address.
+    const moved = found("192.168.1.40", "S");
+    assert.deepEqual(unpaired([x1, c1, moved], { x1: PAIRED, c1: UNPAIRED }), [
+      c1,
+    ]);
+    // Another device at the paired one's old address still shows.
+    const other = found("192.168.1.20", "T");
+    assert.deepEqual(unpaired([other], { x1: PAIRED, c1: UNPAIRED }), [other]);
+    // A paired device that keeps no serial number is known by its address.
+    const c1Paired = { ...PAIRED, ip: "192.168.1.30", serial: null };
+    assert.deepEqual(unpaired([x1, c1], { x1: PAIRED, c1: c1Paired }), []);
+    // Nothing paired: all of them.
+    assert.deepEqual(unpaired([x1, c1], { x1: UNPAIRED, c1: UNPAIRED }), [
+      x1,
+      c1,
+    ]);
+  });
+
   it("sets the drawing up for the device chosen, its artboard and its picture", () => {
     const paper = createDocument({ width: 100, height: 60 });
     assert.deepEqual(deviceEdit(paper, "c1"), {
@@ -348,17 +386,207 @@ describe("the sheet of the X1", () => {
     );
     assert.doesNotMatch(html, /measure-bed|measure-material/);
     // The test cross and the alignment stand under their hint too, so that the buttons
-    // at the bottom are only closing and the photo, which fit beside each other.
+    // at the bottom are only closing and the photos, which fit beside each other.
     assert.match(
       html,
       /<div class="laser-step-buttons"><button type="button" data-laser="cross" class="laser-step-button">[^<]*<\/button><button type="button" data-laser="align" class="laser-step-button">/,
     );
     assert.match(
       html,
-      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture" class="primary">/,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Takes a photo with the overview camera, [^"]*">Photo with Thickness<\/button><button type="button" data-laser="capture" class="primary">/,
     );
+    assert.match(plain, />Foto mit Dicke</);
     assert.match(html, /Not yet tested on an X1/);
     assert.match(plain, />Dicke messen</);
+  });
+
+  it("takes a detail photo with the close camera, says how far it is and cancels it", () => {
+    const html = laserSheetHtml(laserSheetState(X1_ONLY, null), BED, "de");
+    assert.match(
+      html,
+      /<div class="laser-step"><p class="hint">Detailfoto: Die Nahkamera fotografiert die Auswahl, [^<]*Noch nicht an einem X1 getestet\.<\/p><div class="laser-step-buttons"><button type="button" data-laser="capture-mosaic" class="laser-step-button">Detailfoto \(Nahkamera\)<\/button><\/div><\/div>/,
+    );
+    // While it runs: its bar, how far it is, and its button that cancels, which works
+    // while the others wait.
+    const running = laserSheetHtml(
+      {
+        ...laserSheetState(X1_ONLY, null),
+        busy: true,
+        mosaic: { done: 3, of: 15 },
+        message: "Detailfoto: 3 von 15 Fotos …",
+      },
+      BED,
+      "de",
+    );
+    assert.match(
+      running,
+      /<div class="laser-progress" role="status"><progress max="15" value="3"><\/progress><span>Detailfoto: 3 von 15 Fotos …<\/span><button type="button" data-laser="cancel-mosaic" class="laser-step-button">Detailfoto abbrechen<\/button><\/div>/,
+    );
+    assert.match(
+      running,
+      /data-laser="capture-mosaic" class="laser-step-button" disabled/,
+    );
+    // Once it ended, the line says what it did.
+    assert.doesNotMatch(
+      laserSheetHtml(
+        { ...laserSheetState(X1_ONLY, null), mosaic: { done: 3, of: 15 } },
+        BED,
+      ),
+      /laser-progress/,
+    );
+    const taken = {
+      result: "taken" as const,
+      stops: 4,
+      pieces: [
+        {
+          box: { x: 0, y: 0, width: 10, height: 10 },
+          area: 4000,
+          grey: 150,
+          holes: 0,
+        },
+      ],
+      loops: 1,
+      area: 4000,
+      material: null,
+    };
+    assert.equal(
+      mosaicText(taken, "de"),
+      "1 Materialstück(e) gefunden: 40 cm² zum Platzieren. Aus 4 Fotos der Nahkamera zusammengesetzt.",
+    );
+    assert.equal(
+      mosaicText({ result: "declined" }),
+      "The head stayed: no detail photo.",
+    );
+    assert.equal(
+      mosaicText({ result: "cancelled", done: 2, of: 6 }),
+      "Cancelled after 2 of 6 photos; the head went home, and the bed photo stays as it was.",
+    );
+    assert.deepEqual(mosaicChanges(taken), { mosaic: null, suggestion: null });
+    const guess = {
+      kind: "poplar" as const,
+      material: "poplar-3",
+      certainty: 0.7,
+      surface: { hue: 40, chroma: 0.2, lightness: 0.7, texture: 4 },
+    };
+    assert.deepEqual(mosaicChanges({ ...taken, material: guess }), {
+      mosaic: null,
+      suggestion: guess,
+    });
+    // A shot of before the suggestions has none.
+    const { material: _none, ...older } = taken;
+    assert.deepEqual(mosaicChanges(older), {
+      mosaic: null,
+      suggestion: null,
+    });
+    assert.deepEqual(mosaicChanges({ result: "declined" }), { mosaic: null });
+  });
+
+  it("photographs in detail the selection, else the largest piece, else the whole bed", () => {
+    const zone = [
+      [
+        [100, 50],
+        [300, 50],
+        [300, 150],
+        [100, 150],
+      ],
+    ] as const;
+    const selected = { x: 10, y: 20, width: 30, height: 40 };
+    assert.equal(mosaicRequest(selected, zone), selected);
+    assert.deepEqual(mosaicRequest(null, zone), {
+      x: 100,
+      y: 50,
+      width: 200,
+      height: 100,
+    });
+    assert.equal(mosaicRequest(null, undefined), null);
+    // A selection beyond the bed, on each side, is refused with why.
+    for (const beyond of [
+      { x: 615, y: 0, width: 10, height: 10 },
+      { x: 0, y: 320, width: 10, height: 10 },
+      { x: -20, y: 0, width: 20, height: 10 },
+      { x: 0, y: -20, width: 10, height: 20 },
+    ]) {
+      assert.equal(
+        mosaicRequest(beyond, undefined, "de"),
+        "Die Auswahl liegt außerhalb des Betts des X1: Wähle etwas darauf aus, oder nichts für das ganze Bett.",
+      );
+    }
+  });
+
+  it("suggests the material that the photo looks like, and takes it as one step", () => {
+    const guess = {
+      kind: "poplar" as const,
+      material: "poplar-3",
+      certainty: 0.72,
+      surface: { hue: 42, chroma: 0.2, lightness: 0.72, texture: 4 },
+    };
+    const state = {
+      ...laserSheetState(X1_ONLY, "plywood-3"),
+      suggestion: guess,
+    };
+    const html = laserSheetHtml(state, BED, "de");
+    assert.match(
+      html,
+      /<div class="laser-suggestion" role="note" title="Eine Vermutung aus Farbe und Maserung des größten Stücks, zu 72 % sicher\. Prüfe sie vor dem Schneiden\."><span>Sieht aus wie Pappelsperrholz<\/span><button type="button" data-laser="take" class="laser-step-button">Übernehmen<\/button><\/div>/,
+    );
+    // Less sure, it says perhaps; while a call runs, its button waits.
+    assert.equal(
+      suggestionText({ ...guess, kind: "acrylic-white", certainty: 0.4 }),
+      "Perhaps white acrylic",
+    );
+    assert.match(
+      laserSheetHtml({ ...state, busy: true }, BED),
+      /Looks like poplar plywood<\/span><button type="button" data-laser="take" class="laser-step-button" disabled>Use</,
+    );
+    // Once the preset is chosen, or without a suggestion, there is nothing to take.
+    assert.doesNotMatch(
+      laserSheetHtml({ ...state, material: "poplar-3" }, BED),
+      /laser-suggestion/,
+    );
+    assert.doesNotMatch(
+      laserSheetHtml(laserSheetState(X1_ONLY, null), BED),
+      /laser-suggestion/,
+    );
+    // Taken, the sheet chooses the preset and the layers get its values in one step;
+    // the thickness stays, as the photo was made straight for it.
+    const document = welcomeDocument();
+    const taken = takenSuggestion(state, document, "de");
+    assert.deepEqual(taken.changes, {
+      material: "poplar-3",
+      suggestion: null,
+      message: "Die Ebenen haben jetzt die Werte für Pappelsperrholz 3 mm.",
+      failed: false,
+    });
+    assert.equal(taken.edit?.label, "Set the material Poplar plywood 3 mm");
+    assert.ok((taken.edit?.operations.length ?? 0) > 0);
+    // Without a layer that the material has values for, only the sheet chooses it.
+    const scored = takenSuggestion(
+      { ...state, suggestion: { ...guess, material: "slate", kind: "slate" } },
+      {
+        ...document,
+        layers: document.layers.map((layer) => ({
+          ...layer,
+          process: "cut" as const,
+        })),
+      },
+    );
+    assert.equal(scored.edit, null);
+    assert.equal(
+      scored.changes.message,
+      "Slate is chosen; no layer has a process that it has values for.",
+    );
+    // A suggestion of no preset there is takes nothing.
+    assert.deepEqual(
+      takenSuggestion(
+        { ...state, suggestion: { ...guess, material: "gold" } },
+        document,
+      ),
+      { changes: { suggestion: null }, edit: null },
+    );
+    assert.deepEqual(
+      takenSuggestion(laserSheetState(X1_ONLY, null), document),
+      { changes: { suggestion: null }, edit: null },
+    );
   });
 
   it("takes the thickness that the red dot measured into the field", () => {
@@ -376,6 +604,88 @@ describe("the sheet of the X1", () => {
       thickness: "12",
       message: "The material is 12 mm thick, which the field now says.",
       failed: false,
+    });
+  });
+
+  it("takes a photo with its thickness: the field, the camera and the suggestion", () => {
+    const shot = {
+      pieces: [
+        {
+          box: { x: 0, y: 0, width: 100, height: 80 },
+          area: 8000,
+          grey: 200,
+          holes: 0,
+        },
+      ],
+      loops: 1,
+      area: 8000,
+      material: null,
+      thickness: 3.94,
+    };
+    const measured = {
+      ...shot,
+      measured: {
+        result: "measured" as const,
+        at: [50, 40] as [number, number],
+        thickness: 3.94,
+      },
+    };
+    assert.equal(
+      measuredShotText(measured, "de"),
+      "1 Materialstück(e) gefunden: 80 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt.",
+    );
+    assert.deepEqual(measuredShotChanges(measured, "de"), {
+      camera: "far",
+      thickness: "3,9",
+      suggestion: null,
+      failed: false,
+    });
+    // Nothing measured: the field keeps its thickness, and a failure shows as one.
+    const declined = {
+      ...shot,
+      thickness: 3,
+      measured: {
+        result: "declined" as const,
+        at: [50, 40] as [number, number],
+      },
+    };
+    assert.match(measuredShotText(declined), / Nothing was measured\.$/);
+    assert.deepEqual(measuredShotChanges(declined), {
+      camera: "far",
+      suggestion: null,
+      failed: false,
+    });
+    assert.equal(
+      measuredShotText({
+        ...shot,
+        pieces: [],
+        measured: { result: "no-piece" },
+      }),
+      "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies. Nothing was measured: no material lies where the red dot reaches.",
+    );
+    const failed = {
+      ...shot,
+      material: {
+        kind: "poplar" as const,
+        material: "poplar-4",
+        certainty: 0.7,
+        surface: { hue: 42, chroma: 0.2, lightness: 0.72, texture: 4 },
+      },
+      measured: {
+        result: "failed" as const,
+        at: [50, 40] as [number, number],
+        problem: "unreachable" as const,
+        message: "gone",
+      },
+    };
+    assert.match(
+      measuredShotText(failed),
+      /Nothing was measured: The X1 doesn't answer\. Is it on and in the same network\?$/,
+    );
+    assert.deepEqual(measuredShotChanges(failed), {
+      camera: "far",
+      suggestion: failed.material,
+      failed: true,
     });
   });
 

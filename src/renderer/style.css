@@ -4211,6 +4211,7 @@ body.thinking .quick-actions {
   #recipe-values,
   #update-sheet,
   #vector-sheet,
+  #layered-sheet,
   #laser-sheet
 ) {
   width: min(440px, calc(100vw - 48px));
@@ -4223,6 +4224,7 @@ body.thinking .quick-actions {
 #recipe-values::backdrop,
 #update-sheet::backdrop,
 #vector-sheet::backdrop,
+#layered-sheet::backdrop,
 #laser-sheet::backdrop,
 #palette::backdrop {
   background: rgb(0 0 0 / 25%);
@@ -4234,6 +4236,7 @@ body.thinking .quick-actions {
     #recipe-values,
     #update-sheet,
     #vector-sheet,
+    #layered-sheet,
     #laser-sheet
   )
   header {
@@ -4246,6 +4249,7 @@ body.thinking .quick-actions {
     #recipe-values,
     #update-sheet,
     #vector-sheet,
+    #layered-sheet,
     #laser-sheet
   )
   h2 {
@@ -4288,6 +4292,7 @@ body.thinking .quick-actions {
     #recipe-values,
     #update-sheet,
     #vector-sheet,
+    #layered-sheet,
     #laser-sheet
   ).sheet
   .sheet-buttons {
@@ -4304,6 +4309,7 @@ body.thinking .quick-actions {
     #recipe-values,
     #update-sheet,
     #vector-sheet,
+    #layered-sheet,
     #laser-sheet
   ).sheet
   .sheet-buttons
@@ -4324,6 +4330,7 @@ body.thinking .quick-actions {
     #recipe-values,
     #update-sheet,
     #vector-sheet,
+    #layered-sheet,
     #laser-sheet
   ).sheet
   .sheet-buttons
@@ -4333,11 +4340,11 @@ body.thinking .quick-actions {
   font-weight: 500;
 }
 
-:is(#vector-sheet, #laser-sheet) .settings-group {
+:is(#vector-sheet, #layered-sheet, #laser-sheet) .settings-group {
   margin-top: 10px;
 }
 
-:is(#vector-sheet, #laser-sheet) .setting input.short {
+:is(#vector-sheet, #layered-sheet, #laser-sheet) .setting input.short {
   width: 64px;
   text-align: right;
 }
@@ -4782,6 +4789,42 @@ body.thinking .quick-actions {
   white-space: nowrap;
 }
 
+/* The material that the photo suggests, in the tint of the accent, with its button
+   beside it that takes it. */
+#laser-sheet .laser-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 12px;
+}
+
+#laser-sheet .laser-suggestion .laser-step-button {
+  flex: none;
+}
+
+/* The detail photo while it runs: its bar across, below it how far it is and the
+   button that cancels it. */
+#laser-sheet .laser-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+#laser-sheet .laser-progress progress {
+  flex: 1 0 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+
 /* The pace of the chat takes only the width of its word, beside the two models. */
 .chat-models #chat-effort {
   flex: 0 0 auto;
@@ -4792,4 +4835,16 @@ body.thinking .quick-actions {
 .picture-job .job-time {
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+}
+
+/* The picture of the layered sheets stacked, as large as the sheet lets it be. */
+#layered-sheet .layered-preview {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+#layered-sheet .stacked-sheets {
+  max-width: 100%;
+  max-height: 240px;
 }

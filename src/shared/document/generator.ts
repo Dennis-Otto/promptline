@@ -3,8 +3,11 @@
  * points and a living hinge keep the numbers they come from, and their outline is
  * drawn from them again after each change. A polygon and a star are centred on the
  * origin of the path, their first corner straight up; a hinge fills its area from the
- * origin. Plain functions, so that the window and the chat draw the same.
+ * origin, as a jigsaw puzzle does. Plain functions, so that the window and the chat
+ * draw the same.
  */
+
+import { type PuzzleNumbers, puzzlePath, puzzleProblem } from "./puzzle.ts";
 
 export type Generator =
   | {
@@ -36,6 +39,7 @@ export type Generator =
       readonly bridge: number;
       readonly spacing: number;
     }
+  | ({ readonly type: "puzzle" } & PuzzleNumbers)
   | Part;
 
 /**
@@ -202,6 +206,11 @@ export const GENERATOR_KEYS = [
   "scallops",
   "slotLength",
   "slotWidth",
+  "columns",
+  "rows",
+  "knob",
+  "seed",
+  "frame",
 ] as const;
 export type GeneratorKey = (typeof GENERATOR_KEYS)[number];
 
@@ -209,6 +218,9 @@ export type GeneratorKey = (typeof GENERATOR_KEYS)[number];
 const COUNTS: ReadonlySet<string> = new Set([
   "sides",
   "points",
+  "columns",
+  "rows",
+  "seed",
   ...Object.values(PART_FIELDS).flatMap((fields) =>
     fields.counts.map(([key]) => key),
   ),
@@ -321,6 +333,9 @@ export function generatorProblem(generator: unknown): string | null {
   if ((PART_TYPES as readonly unknown[]).includes(raw.type)) {
     return partProblem(raw);
   }
+  if (raw.type === "puzzle") {
+    return puzzleProblem(raw);
+  }
   if (raw.type === "hinge") {
     const lengths = [raw.width, raw.height, raw.slit, raw.bridge, raw.spacing];
     if (
@@ -376,6 +391,9 @@ const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 export function generatorPath(generator: Generator): string {
   if (generator.type === "hinge") {
     return hingePath(generator);
+  }
+  if (generator.type === "puzzle") {
+    return puzzlePath(generator);
   }
   if (generator.type !== "polygon" && generator.type !== "star") {
     return partPath(generator);
@@ -643,6 +661,7 @@ export function scaledGenerator(
         inner: tidyScaled(generator.inner),
       };
     case "hinge":
+    case "puzzle":
       return generator;
     default: {
       const fields = PART_FIELDS[generator.type];

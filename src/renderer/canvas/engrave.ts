@@ -12,6 +12,10 @@ import {
   linesOf,
   type Raster,
 } from "../../shared/document/dither.ts";
+import {
+  type LayeredOptions,
+  layeredOutlines,
+} from "../../shared/document/layered.ts";
 import type { Document, Id, Picture } from "../../shared/document/model.ts";
 import {
   traceColors,
@@ -329,6 +333,36 @@ export function pictureDrawing(
         picture.height,
         picture.transform,
         threshold,
+      )
+    : null;
+}
+
+/**
+ * The outlines of the sheets of a layered picture, from the bottom up, as layered.ts
+ * makes them, at a density in pixels per mm and at most 4 million pixels: path data in
+ * mm from the corner of a frame; null where the picture has one tone only or CanvasKit
+ * can't read it. The preview of the sheet takes a lower density than the sheets.
+ */
+export function pictureLayers(
+  kit: Kit,
+  picture: Picture,
+  options: LayeredOptions,
+  perMm = DRAW_TRACE_PER_MM,
+): string[] | null {
+  let width = Math.max(1, Math.round(picture.width * perMm));
+  let height = Math.max(1, Math.round(picture.height * perMm));
+  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
+  width = Math.max(1, Math.floor(width * shrink));
+  height = Math.max(1, Math.floor(height * shrink));
+  const pixels = picturePixels(kit, picture, width, height, true);
+  return pixels
+    ? layeredOutlines(
+        pixels,
+        width,
+        height,
+        picture.width,
+        picture.height,
+        options,
       )
     : null;
 }

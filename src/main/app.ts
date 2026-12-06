@@ -569,6 +569,7 @@ export function startApp(
       | "pair"
       | "forget"
       | "capture"
+      | "cancelMosaic"
       | "alignCamera"
       | "measureThickness"
     >,
@@ -663,8 +664,10 @@ export function startApp(
         window.setFullScreen(!window.isFullScreen());
       }
     });
-    // A window with changes that aren't saved asks first, and closes once they are safe.
-    let leaving = false;
+    // A window with changes that aren't saved asks first, and closes once they are safe;
+    // a run by a test or a script that says PROMPTLINE_DISCARD_ON_CLOSE=1 closes at once,
+    // so that no question waits for an answer that never comes.
+    let leaving = environment.PROMPTLINE_DISCARD_ON_CLOSE === "1";
     window.on("close", (event) => {
       // Its place, for the next start: full screen counts as maximized.
       if (paths.window) {
@@ -888,6 +891,8 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       laser,
+      // The agent's photo with its thickness asks the user as the window's does.
+      confirmMove: (move) => dialogs.measure(move),
       cutter,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -1202,7 +1207,9 @@ export function startApp(
     );
     // The user's X1: found, paired by its button, and its photos of the bed.
     if (laser) {
-      laserHandlers(ipcMain, laser, history, changed, () => dialogs.measure());
+      laserHandlers(ipcMain, laser, history, changed, (move) =>
+        dialogs.measure(move),
+      );
     }
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {

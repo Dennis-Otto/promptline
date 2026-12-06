@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   pictureColors,
   pictureDrawing,
+  pictureLayers,
   pictureOutline,
   pictureVectorized,
 } from "../src/renderer/canvas/engrave.ts";
@@ -211,6 +212,34 @@ describe("the sticker contour of a picture", () => {
     assert.equal(pictureVectorized(fakeKit(false).kit, picture, options), null);
     const large = fakeKit();
     pictureVectorized(
+      large.kit,
+      { ...picture, width: 1000, height: 1000 },
+      options,
+    );
+    assert.deepEqual(large.calls[0], "surface 2000 2000");
+  });
+
+  it("makes the sheets of a layered picture at 10 dots per mm, or at the density asked", () => {
+    const options = { count: 3, mode: "levels", frame: 4 } as const;
+    const white = fakeKit();
+    // A white picture keeps all of each sheet: three plates in their frames.
+    assert.deepEqual(pictureLayers(white.kit, picture, options), [
+      "M0 0 L10 0 L10 9 L0 9 Z",
+      "M0 0 L10 0 L10 9 L0 9 Z",
+      "M0 0 L10 0 L10 9 L0 9 Z",
+    ]);
+    assert.deepEqual(white.calls, ["surface 20 10", "clear #ffffff"]);
+    const rough = fakeKit();
+    pictureLayers(rough.kit, picture, options, 3);
+    assert.deepEqual(rough.calls[0], "surface 6 3");
+    // One tone only makes no layers of its tones.
+    assert.equal(
+      pictureLayers(fakeKit().kit, picture, { ...options, mode: "tones" }),
+      null,
+    );
+    assert.equal(pictureLayers(fakeKit(false).kit, picture, options), null);
+    const large = fakeKit();
+    pictureLayers(
       large.kit,
       { ...picture, width: 1000, height: 1000 },
       options,

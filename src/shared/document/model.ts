@@ -456,6 +456,33 @@ export function topOpenLayer(document: Document): Layer | null {
   return [...document.layers].reverse().find((layer) => !layer.locked) ?? null;
 }
 
+/**
+ * The top layer of a process that isn't locked, or a new one of that process under a
+ * name, which goes on top of the others; `added` says which.
+ */
+export function processLayer(
+  document: Document,
+  process: Process,
+  name: string,
+): { layer: Layer; added: boolean } {
+  const found = [...document.layers]
+    .reverse()
+    .find((layer) => layer.process === process && !layer.locked);
+  return found
+    ? { layer: found, added: false }
+    : {
+        layer: {
+          id: newId(document, "layer"),
+          name,
+          visible: true,
+          locked: false,
+          process,
+          objects: [],
+        },
+        added: true,
+      };
+}
+
 /** The layer with the id, or an error that names it. */
 export function layerOf(document: Document, id: Id): Layer {
   const layer = document.layers.find((candidate) => candidate.id === id);

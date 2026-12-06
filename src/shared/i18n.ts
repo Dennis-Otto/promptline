@@ -141,6 +141,7 @@ const EN = {
   "chat.tool.make_sticker": "Make a sticker",
   "chat.tool.estimate_price": "Estimate the price",
   "chat.tool.add_part": "Add a part",
+  "chat.tool.add_puzzle": "Add a jigsaw puzzle",
   "chat.tool.add_dimensions": "Add dimensions",
   "chat.tool.add_test_grid": "Add a test grid",
   "chat.tool.move_layer": "Move a layer",
@@ -171,8 +172,10 @@ const EN = {
   "chat.tool.combine_shapes": "Combine shapes",
   "chat.tool.add_contour": "Add a contour",
   "chat.tool.trace_picture": "Trace a picture",
+  "chat.tool.make_layered_picture": "Make a layered picture",
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
   "chat.tool.capture_bed": "Photograph the bed of the X1",
+  "chat.tool.capture_detail_photo": "Take a detail photo with the close camera",
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
@@ -417,6 +420,8 @@ const EN = {
     "The sides of a box that plug together, for the thickness of your material.",
   "add.hint.hinge":
     "Rows of slits that make a stiff sheet bend, such as plywood.",
+  "add.hint.puzzle":
+    "A jigsaw puzzle to cut, over an area or the picture selected: its pieces, knobs and frame to set.",
   "add.hint.gear":
     "A gear with real teeth, its number of teeth and its size to set.",
   "add.hint.dovetail": "Two boards that interlock with dovetails.",
@@ -500,6 +505,7 @@ const EN = {
   "menu.polygon": "Polygon",
   "menu.star": "Star",
   "menu.hinge": "Living Hinge",
+  "menu.puzzle": "Jigsaw Puzzle",
   "menu.gear": "Gear",
   "menu.comb": "Kerf Test Comb",
   "menu.dovetail": "Dovetail Joint",
@@ -552,6 +558,11 @@ const EN = {
   "field.scallops": "Scallops",
   "field.slotLength": "Length",
   "field.slotWidth": "Width",
+  "field.columns": "Columns",
+  "field.rows": "Rows",
+  "field.knob": "Knob size (%)",
+  "field.seed": "Variant",
+  "field.frame": "Frame",
   "kind.polygon": "Polygon",
   "kind.star": "Star",
   "field.tabs": "Tabs",
@@ -559,6 +570,7 @@ const EN = {
   "refused.tabs": "Tabs are 1 to 100, 0 for none, each more than 0 mm wide.",
   "inspector.outlineStroke": "Outline stroke",
   "kind.hinge": "Living hinge",
+  "kind.puzzle": "Jigsaw puzzle",
   "kind.gear": "Gear",
   "kind.comb": "Kerf comb",
   "kind.dovetail": "Dovetail joint",
@@ -855,6 +867,22 @@ const EN = {
   "inspector.vectorize": "Vectorize for the Laser…",
   "hint.vectorize":
     "Turn the picture into smooth vector lines to cut, engrave or score; the AI can prepare it first",
+  "inspector.layered": "Layered Picture…",
+  "hint.layered":
+    "Makes the picture into sheets of plywood to cut and stack, its dark parts deep and its light ones high.",
+  "layered.title": "Layered Picture",
+  "layered.hint":
+    "The picture as sheets of plywood to cut and stack: the lowest a full plate, each higher one cutting away more of what is dark. Each sheet has its number engraved in a corner of its frame.",
+  "layered.count": "Layers",
+  "layered.mode": "Layers from",
+  "layered.modeLevels": "Brightness levels",
+  "layered.modeTones": "The picture's tones",
+  "layered.frame": "Frame (mm)",
+  "layered.preview": "The sheets stacked",
+  "layered.make": "Make Sheets",
+  "layered.oneTone": "The picture has one tone only: it makes no layers.",
+  "layered.refusedFrame": "The frame is {narrowest} to {widest} mm wide.",
+  "layered.sheet": "Layer {number}",
   "vectorize.title": "Vectorize for the Laser",
   "vectorize.hint":
     "The dark shapes of the picture become smooth curves on a layer that engraves them, or their middle lines on a layer that scores.",
@@ -956,6 +984,8 @@ const EN = {
     "Where the search finds nothing, the address that the device shows in its settings",
   "laser.noneFoundAny":
     "No X1 or C1 found. Is it on, in the same network? Or enter its IP address.",
+  "laser.allPaired":
+    "Every device found is paired already. Is the other one on, in the same network? Or enter its IP address.",
   "laser.back": "Back",
   "laser.c1Unpaired":
     "Pair your C1 to fetch its last scan of the mat: the chat then places your parts on the material that lies on it.",
@@ -971,8 +1001,7 @@ const EN = {
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
-  "laser.problemLidOpen":
-    "The lid of the X1 is open: close it and measure again.",
+  "laser.problemLidOpen": "The lid of the X1 is open: close it and try again.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
@@ -995,6 +1024,24 @@ const EN = {
     "Found {count} piece(s) of material: {area} cm² to place parts on.",
   "laser.shotNone":
     "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies.",
+  "laser.looksLike": "Looks like {material}",
+  "laser.mayBe": "Perhaps {material}",
+  "laser.suggestionWhy":
+    "A guess from the colour and the texture of the largest piece, {percent} % sure. Check it before you cut.",
+  "laser.take": "Use",
+  "laser.taken": "The layers now have the values of {material}.",
+  "laser.takenNoLayer":
+    "{material} is chosen; no layer has a process that it has values for.",
+  "laser.kind.poplar": "poplar plywood",
+  "laser.kind.birch": "birch plywood",
+  "laser.kind.walnut": "walnut",
+  "laser.kind.mdf": "MDF",
+  "laser.kind.cardboard": "cardboard",
+  "laser.kind.card": "card",
+  "laser.kind.acrylic-white": "white acrylic",
+  "laser.kind.acrylic-black": "black acrylic",
+  "laser.kind.leather": "leather",
+  "laser.kind.slate": "slate",
   "laser.showPhoto": "Show the photo",
   "laser.keepPhoto": "Save the photo with the project",
   "laser.align": "Align the camera",
@@ -1015,6 +1062,30 @@ const EN = {
   "laser.measuredMaterial":
     "The material is {thickness} mm thick, which the field now says.",
   "laser.measureDeclined": "Nothing was measured.",
+  "laser.measureNoPiece":
+    "Nothing was measured: no material lies where the red dot reaches.",
+  "laser.measureFailed": "Nothing was measured: {problem}",
+  "laser.captureMeasured": "Photo with Thickness",
+  "laser.captureMeasuredHint":
+    "Takes a photo with the overview camera, measures the largest piece with the red dot once you allow it, and makes the photo straight for that thickness. Not yet tested on an X1.",
+  "laser.capturingMeasured": "Taking the photo and measuring …",
+  "laser.mosaicHint":
+    "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera. Not yet tested on an X1.",
+  "laser.captureMosaic": "Detail Photo (Close Camera)",
+  "laser.mosaicAsk": "Take a detail photo with the close camera?",
+  "laser.mosaicDetail":
+    "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
+  "laser.mosaicGo": "Take Photos",
+  "laser.mosaicStarting": "Planning the detail photo …",
+  "laser.mosaicProgress": "Detail photo: {done} of {of} photos …",
+  "laser.mosaicTaken": "Joined from {stops} photos of the close camera.",
+  "laser.mosaicDeclined": "The head stayed: no detail photo.",
+  "laser.mosaicCancelled":
+    "Cancelled after {done} of {of} photos; the head went home, and the bed photo stays as it was.",
+  "laser.mosaicCancel": "Cancel Detail Photo",
+  "laser.mosaicCancelling": "Stopping after the photo of the moment …",
+  "laser.mosaicOutside":
+    "The selection lies beyond the bed of the X1: select something on it, or nothing for the whole bed.",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
   "laser.alignedNone":
     "No cross found. Is the scored card under the camera, the lid closed?",
@@ -1435,6 +1506,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.make_sticker": "Sticker erstellen",
   "chat.tool.estimate_price": "Preis berechnen",
   "chat.tool.add_part": "Teil hinzufügen",
+  "chat.tool.add_puzzle": "Puzzle hinzufügen",
   "chat.tool.add_dimensions": "Bemaßen",
   "chat.tool.add_test_grid": "Materialtest hinzufügen",
   "chat.tool.move_layer": "Ebene verschieben",
@@ -1465,8 +1537,10 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.combine_shapes": "Formen kombinieren",
   "chat.tool.add_contour": "Kontur hinzufügen",
   "chat.tool.trace_picture": "Bild nachzeichnen",
+  "chat.tool.make_layered_picture": "Schichtbild erstellen",
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
   "chat.tool.capture_bed": "Bett des X1 fotografieren",
+  "chat.tool.capture_detail_photo": "Detailfoto mit der Nahkamera aufnehmen",
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
@@ -1711,6 +1785,8 @@ const DE: Record<MessageKey, string> = {
     "Die Seiten einer Box, die ineinander stecken, für die Dicke deines Materials.",
   "add.hint.hinge":
     "Reihen von Schlitzen, mit denen sich eine feste Platte wie Sperrholz biegen lässt.",
+  "add.hint.puzzle":
+    "Ein Puzzle zum Schneiden, über eine Fläche oder das gewählte Bild: Teile, Nasen und Rahmen einstellbar.",
   "add.hint.gear":
     "Ein Zahnrad mit echten Zähnen; Zähnezahl und Größe stellst du ein.",
   "add.hint.dovetail":
@@ -1800,6 +1876,7 @@ const DE: Record<MessageKey, string> = {
   "menu.polygon": "Vieleck",
   "menu.star": "Stern",
   "menu.hinge": "Biegescharnier",
+  "menu.puzzle": "Puzzle",
   "menu.gear": "Zahnrad",
   "menu.comb": "Fugen-Testkamm",
   "menu.dovetail": "Schwalbenschwanz-Verbindung",
@@ -1852,6 +1929,11 @@ const DE: Record<MessageKey, string> = {
   "field.scallops": "Bögen",
   "field.slotLength": "Länge",
   "field.slotWidth": "Breite",
+  "field.columns": "Spalten",
+  "field.rows": "Zeilen",
+  "field.knob": "Nasengröße (%)",
+  "field.seed": "Variante",
+  "field.frame": "Rahmen",
   "kind.polygon": "Vieleck",
   "kind.star": "Stern",
   "field.tabs": "Haltestege",
@@ -1860,6 +1942,7 @@ const DE: Record<MessageKey, string> = {
     "Haltestege sind 1 bis 100, 0 für keine, jeder über 0 mm breit.",
   "inspector.outlineStroke": "Kontur in Fläche",
   "kind.hinge": "Biegescharnier",
+  "kind.puzzle": "Puzzle",
   "kind.gear": "Zahnrad",
   "kind.comb": "Fugenkamm",
   "kind.dovetail": "Schwalbenschwanz",
@@ -2159,6 +2242,22 @@ const DE: Record<MessageKey, string> = {
   "inspector.vectorize": "Für Laser vektorisieren …",
   "hint.vectorize":
     "Das Bild in glatte Vektorlinien zum Schneiden, Gravieren oder Ritzen umwandeln; die KI kann es vorher aufbereiten",
+  "inspector.layered": "Schichtbild …",
+  "hint.layered":
+    "Macht aus dem Bild Sperrholzplatten zum Schneiden und Stapeln, dunkle Stellen tief, helle hoch.",
+  "layered.title": "Schichtbild",
+  "layered.hint":
+    "Das Bild als Sperrholzplatten zum Schneiden und Stapeln: die unterste eine volle Platte, jede höhere schneidet mehr vom Dunklen weg. Jede Platte trägt ihre Nummer graviert in einer Ecke ihres Rahmens.",
+  "layered.count": "Schichten",
+  "layered.mode": "Schichten aus",
+  "layered.modeLevels": "Helligkeitsstufen",
+  "layered.modeTones": "Farbtönen des Bildes",
+  "layered.frame": "Rahmen (mm)",
+  "layered.preview": "Die Schichten gestapelt",
+  "layered.make": "Schichten erstellen",
+  "layered.oneTone": "Das Bild hat nur einen Ton: Es ergibt keine Schichten.",
+  "layered.refusedFrame": "Der Rahmen ist {narrowest} bis {widest} mm breit.",
+  "layered.sheet": "Schicht {number}",
   "vectorize.title": "Für den Laser vektorisieren",
   "vectorize.hint":
     "Die dunklen Formen des Bildes werden zu glatten Kurven auf einer Gravur-Ebene, oder ihre Mittellinien zu Linien auf einer Ritz-Ebene.",
@@ -2259,6 +2358,8 @@ const DE: Record<MessageKey, string> = {
     "Wo die Suche nichts findet: die Adresse, die das Gerät in seinen Einstellungen zeigt",
   "laser.noneFoundAny":
     "Kein X1 und kein C1 gefunden. Ist das Gerät an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
+  "laser.allPaired":
+    "Alle gefundenen Geräte sind schon gekoppelt. Ist das andere an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
   "laser.back": "Zurück",
   "laser.c1Unpaired":
     "Kopple deinen C1, um seinen letzten Scan der Matte zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",
@@ -2275,7 +2376,7 @@ const DE: Record<MessageKey, string> = {
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
   "laser.problemLidOpen":
-    "Der Deckel des X1 ist offen: Schließe ihn und miss noch einmal.",
+    "Der Deckel des X1 ist offen: Schließe ihn und versuche es noch einmal.",
   "laser.unpaired":
     "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
   "laser.search": "Suchen",
@@ -2297,6 +2398,24 @@ const DE: Record<MessageKey, string> = {
   "laser.shot": "{count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
   "laser.shotNone":
     "Kein Material gefunden. Klares Acryl zeigt die Wabe: Sag dem Chat, wo es liegt.",
+  "laser.looksLike": "Sieht aus wie {material}",
+  "laser.mayBe": "Vielleicht {material}",
+  "laser.suggestionWhy":
+    "Eine Vermutung aus Farbe und Maserung des größten Stücks, zu {percent} % sicher. Prüfe sie vor dem Schneiden.",
+  "laser.take": "Übernehmen",
+  "laser.taken": "Die Ebenen haben jetzt die Werte für {material}.",
+  "laser.takenNoLayer":
+    "{material} ist gewählt; keine Ebene hat ein Verfahren, für das es Werte hat.",
+  "laser.kind.poplar": "Pappelsperrholz",
+  "laser.kind.birch": "Birkensperrholz",
+  "laser.kind.walnut": "Nussbaum",
+  "laser.kind.mdf": "MDF",
+  "laser.kind.cardboard": "Pappe",
+  "laser.kind.card": "Karton",
+  "laser.kind.acrylic-white": "weißes Acrylglas",
+  "laser.kind.acrylic-black": "schwarzes Acrylglas",
+  "laser.kind.leather": "Leder",
+  "laser.kind.slate": "Schiefer",
   "laser.showPhoto": "Foto anzeigen",
   "laser.keepPhoto": "Foto im Projekt speichern",
   "laser.align": "Kamera ausrichten",
@@ -2317,6 +2436,30 @@ const DE: Record<MessageKey, string> = {
   "laser.measuredMaterial":
     "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt.",
   "laser.measureDeclined": "Nichts wurde gemessen.",
+  "laser.measureNoPiece":
+    "Nichts wurde gemessen: Wo der rote Punkt hinkommt, liegt kein Material.",
+  "laser.measureFailed": "Nichts wurde gemessen: {problem}",
+  "laser.captureMeasured": "Foto mit Dicke",
+  "laser.captureMeasuredHint":
+    "Nimmt ein Foto mit der Übersichtskamera auf, misst das größte Stück mit dem roten Punkt, sobald du es erlaubst, und entzerrt das Foto für diese Dicke. Noch nicht an einem X1 getestet.",
+  "laser.capturingMeasured": "Nehme das Foto auf und messe …",
+  "laser.mosaicHint":
+    "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera. Noch nicht an einem X1 getestet.",
+  "laser.captureMosaic": "Detailfoto (Nahkamera)",
+  "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
+  "laser.mosaicDetail":
+    "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
+  "laser.mosaicGo": "Fotos aufnehmen",
+  "laser.mosaicStarting": "Plane das Detailfoto …",
+  "laser.mosaicProgress": "Detailfoto: {done} von {of} Fotos …",
+  "laser.mosaicTaken": "Aus {stops} Fotos der Nahkamera zusammengesetzt.",
+  "laser.mosaicDeclined": "Der Kopf blieb stehen: kein Detailfoto.",
+  "laser.mosaicCancelled":
+    "Nach {done} von {of} Fotos abgebrochen; der Kopf ist zurückgefahren, das Foto des Betts bleibt, wie es war.",
+  "laser.mosaicCancel": "Detailfoto abbrechen",
+  "laser.mosaicCancelling": "Halte nach dem laufenden Foto an …",
+  "laser.mosaicOutside":
+    "Die Auswahl liegt außerhalb des Betts des X1: Wähle etwas darauf aus, oder nichts für das ganze Bett.",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
   "laser.alignedNone":
