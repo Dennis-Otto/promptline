@@ -1,3 +1,4 @@
 ### Features
 
 - **The material from the photo:** after a photo of the X1, the sheet suggests the material that the largest piece looks like, from its colour and grain, such as *Looks like poplar plywood · Use*. One click chooses the preset and sets the power and speed of each layer for it; the chat hears the same suggestion with how sure it is. It is a guess, never a switch of its own, and clear acrylic isn't found. A preset for walnut plywood 3 mm comes with it.
+- **Photo with thickness:** *Photo with Thickness* in the sheet of the laser takes the photo of the X1, finds the largest piece on it, and, once the message box of the system lets the head move, measures it with the red dot at the point deepest inside it. The same photo is then made straight for the thickness measured, and the field takes it. Where nothing is measured, the photo stays as for the field's thickness. The chat does the same with `capture_bed` and `measure: true`. Not yet tested on an X1.

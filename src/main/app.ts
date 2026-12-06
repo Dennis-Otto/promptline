@@ -879,6 +879,8 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       laser,
+      // The agent's photo with its thickness asks the user as the window's does.
+      confirmMove: () => dialogs.measure(),
       cutter,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {

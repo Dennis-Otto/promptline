@@ -55,6 +55,7 @@ function fakeLaser() {
     | "pair"
     | "forget"
     | "capture"
+    | "captureMeasured"
     | "alignCamera"
     | "measureThickness"
   > = {
@@ -120,6 +121,18 @@ function fakeLaser() {
     measureThickness: async (point) => {
       calls.push(["measure", point]);
       return 3.2;
+    },
+    // Straight for 3.2 mm where the user lets the head measure, else as given.
+    captureMeasured: async (thickness, ask) => {
+      calls.push(["captureMeasured", thickness]);
+      const allowed = await ask();
+      const capture = await laser.capture("far", allowed ? 3.2 : thickness);
+      return {
+        ...capture,
+        measured: allowed
+          ? { result: "measured", at: [5, 5], thickness: 3.2 }
+          : { result: "declined", at: [5, 5] },
+      };
     },
   };
   return { laser, calls };
@@ -299,5 +312,77 @@ describe("the calls of the window to the X1", () => {
       ["capture", "far", 9],
       ["align", 1.5],
     ]);
+  });
+
+  it("take a photo with its thickness, measured once the user lets the head move", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser, calls } = fakeLaser();
+    const history = new History(createDocument());
+    const changes: Document[] = [];
+    let answer = false;
+    laserHandlers(
+      ipc,
+      laser,
+      history,
+      (document) => changes.push(document),
+      async () => answer,
+    );
+    const shot = {
+      pieces: [
+        {
+          box: { x: 0, y: 0, width: 10, height: 10 },
+          area: 100,
+          grey: 200,
+          holes: 0,
+        },
+      ],
+      loops: 1,
+      area: 100,
+      material: null,
+    };
+    // Declined, the photo stays, straight for the thickness of the field.
+    assert.deepEqual(await invoke("laser-capture-measured", 4), {
+      ok: true,
+      value: {
+        ...shot,
+        measured: { result: "declined", at: [5, 5] },
+        thickness: 4,
+      },
+    });
+    answer = true;
+    assert.deepEqual(await invoke("laser-capture-measured", 4), {
+      ok: true,
+      value: {
+        ...shot,
+        measured: { result: "measured", at: [5, 5], thickness: 3.2 },
+        thickness: 3.2,
+      },
+    });
+    assert.equal(history.document.bed?.photo?.thickness, 3.2);
+    assert.equal(history.document.bed?.photo?.camera, "far");
+    assert.equal(changes.length, 2);
+    assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
+    // A thickness that isn't one is refused before anyone is asked.
+    assert.equal(
+      ((await invoke("laser-capture-measured", "4")) as { ok: boolean }).ok,
+      false,
+    );
+    assert.deepEqual(calls, [
+      ["captureMeasured", 4],
+      ["capture", "far", 4],
+      ["captureMeasured", 4],
+      ["capture", "far", 3.2],
+    ]);
+    // Without a box to ask in, the head never moves.
+    const bare = fakeIpc();
+    laserHandlers(bare.ipc, laser, new History(createDocument()), () => {});
+    assert.equal(
+      (
+        (await bare.invoke("laser-capture-measured", 3)) as {
+          value: { measured: { result: string } };
+        }
+      ).value.measured.result,
+      "declined",
+    );
   });
 });

@@ -11,7 +11,7 @@ import {
   type ToolImage,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
-import type { Capture } from "../src/main/x1/laser.ts";
+import type { Capture, Measured } from "../src/main/x1/laser.ts";
 import { CROSSES } from "../src/shared/camera/cross.ts";
 import type { BedPhoto } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -43,8 +43,15 @@ const ZONE: [number, number][][] = [
   ],
 ];
 
-/** A fake X1, paired or not, whose photo finds the pieces and zone given. */
-function fakeLaser(paired = true, capture: Partial<Capture> = {}) {
+/**
+ * A fake X1, paired or not, whose photo finds the pieces and zone given, and whose
+ * photo with its thickness measures as given once the user lets it.
+ */
+function fakeLaser(
+  paired = true,
+  capture: Partial<Capture> = {},
+  measured: Measured = { result: "no-piece" },
+) {
   const calls: unknown[][] = [];
   const laser: BedLaser = {
     status: () => ({
@@ -68,6 +75,20 @@ function fakeLaser(paired = true, capture: Partial<Capture> = {}) {
           },
         ],
         ...capture,
+      };
+    },
+    captureMeasured: async (thickness, ask) => {
+      const allowed = await ask();
+      calls.push(["captureMeasured", thickness, allowed]);
+      const shot = await laser.capture(
+        "far",
+        allowed && measured.result === "measured"
+          ? measured.thickness
+          : thickness,
+      );
+      return {
+        ...shot,
+        measured: allowed ? measured : { result: "declined", at: [75, 30] },
       };
     },
     alignCamera: async (thickness) => {
@@ -180,6 +201,86 @@ describe("the tools of the X1's bed", () => {
     // A photo that finds no material leaves no zone of the older one.
     assert.equal(space.history.document.bed?.zone, undefined);
     assert.equal(space.history.document.bed?.kept, true);
+  });
+
+  it("measure the thickness with the photo, once the user lets the head move", async () => {
+    const measured: Measured = {
+      result: "measured",
+      at: [75, 30],
+      thickness: 3.9,
+    };
+    const { laser, calls } = fakeLaser(true, {}, measured);
+    const { space, call } = workspace(laser);
+    // Without a message box to ask in, the head never moves.
+    const declined = (await call("capture_bed", {
+      thickness: 4,
+      measure: true,
+    })) as unknown as ToolImage;
+    assert.match(
+      declined.text,
+      /Nothing was measured: the user didn't let the head move\.$/,
+    );
+    assert.equal(space.history.document.bed?.photo?.thickness, 4);
+    const moves: unknown[] = [];
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove = async (
+      move,
+    ) => {
+      moves.push(move);
+      return true;
+    };
+    const result = (await call("capture_bed", {
+      material: "poplar-6",
+      measure: true,
+    })) as unknown as ToolImage;
+    assert.match(
+      result.text,
+      /The red dot measured 3.9 mm at 75, 30 mm on the largest piece, and the photo is straight for it\.$/,
+    );
+    assert.equal(space.history.document.bed?.photo?.thickness, 3.9);
+    assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
+    // Neither a thickness nor a material: 3 mm, where nothing is measured.
+    await call("capture_bed", { measure: true });
+    assert.deepEqual(moves, [{ kind: "measure" }, { kind: "measure" }]);
+    assert.deepEqual(calls, [
+      ["captureMeasured", 4, false],
+      ["capture", "far", 4],
+      ["captureMeasured", 6, true],
+      ["capture", "far", 3.9],
+      ["captureMeasured", 3, true],
+      ["capture", "far", 3.9],
+    ]);
+    // The close-up camera measures nothing.
+    await assert.rejects(
+      call("capture_bed", { camera: "near", thickness: 3, measure: true }),
+      /overview camera, far, only/,
+    );
+  });
+
+  it("say why nothing was measured with the photo", async () => {
+    const said = async (measured: Measured) => {
+      const { space, call } = workspace(fakeLaser(true, {}, measured).laser);
+      (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+        async () => true;
+      return (
+        (await call("capture_bed", {
+          thickness: 3,
+          measure: true,
+        })) as unknown as ToolImage
+      ).text;
+    };
+    assert.match(
+      await said({ result: "no-piece" }),
+      /Nothing was measured: no piece of material lies where the red dot reaches\.$/,
+    );
+    assert.match(
+      await said({
+        result: "failed",
+        at: [75, 30],
+        problem: "lid-open",
+        message: "The lid is open.",
+      }),
+      /Nothing was measured: The lid is open\.$/,
+    );
   });
 
   it("say what the X1 lacks: the window, the pairing, the thickness", async () => {

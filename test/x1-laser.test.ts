@@ -899,6 +899,83 @@ describe("a measurement of the thickness by the red dot", () => {
     );
   });
 
+  it("takes the photo and measures the largest piece on it in one go, once the user lets it", async () => {
+    // Material of 3 mm wherever the dot points, which the photo shows as one sheet.
+    const { x1, laser, moves, state } = bench({ on: () => true });
+    const asked: number[] = [];
+    const capture = await laser.captureMeasured(5, async () => {
+      asked.push(moves.length);
+      return true;
+    });
+    // The user is asked before the head moves, at the point deepest inside the piece.
+    assert.deepEqual(asked, [0]);
+    assert.deepEqual(capture.measured, {
+      result: "measured",
+      at: [159.5, 159.5],
+      thickness: 3,
+    });
+    // The same photo, made straight again for the thickness measured: one shot.
+    assert.equal(capture.photo.thickness, 3);
+    assert.equal(capture.photo.camera, "far");
+    assert.equal(capture.pieces.length, 1);
+    assert.equal(
+      x1.requests.filter(
+        (request) => request.url === "/v1/platform/camera/snap",
+      ).length,
+      1,
+    );
+    // The head home and the bed down at the end, as after any measurement.
+    assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
+    assert.equal(laser.status().busy, false);
+    // Declined: the photo stays, straight for the thickness given, and nothing moves.
+    const no = bench({ on: () => true });
+    const declined = await no.laser.captureMeasured(5, async () => false);
+    assert.deepEqual(declined.measured, {
+      result: "declined",
+      at: [159.5, 159.5],
+    });
+    assert.deepEqual([declined.photo.thickness, no.moves.length], [5, 0]);
+    // No piece on the photo: nobody is asked, nothing moves.
+    const dark = bench();
+    dark.photos.set(1, plain(400, 200, 5));
+    let darkAsked = false;
+    const none = await dark.laser.captureMeasured(5, async () => {
+      darkAsked = true;
+      return true;
+    });
+    assert.deepEqual(
+      [none.measured, none.photo.thickness, darkAsked, dark.moves.length],
+      [{ result: "no-piece" }, 5, false, 0],
+    );
+    // The dot fails: the photo stays, the answer says why, and the head goes home.
+    const lid = bench();
+    lid.x1.answers.set(MEASURE, () => {
+      lid.x1.push({
+        data: [{ name: MEASURE_EVENT, info: { code: 1, message: "lid open" } }],
+      });
+      return { code: 0 };
+    });
+    const failed = await lid.laser.captureMeasured(5, async () => true);
+    assert.deepEqual(failed.measured, {
+      result: "failed",
+      at: [159.5, 159.5],
+      problem: "refused",
+      message: "The laser couldn't measure: lid open.",
+    });
+    assert.equal(failed.photo.thickness, 5);
+    assert.deepEqual([lid.state.x, lid.state.y], [0, 0]);
+    // What isn't the X1's own problem is no answer, but an error.
+    const odd = bench();
+    odd.x1.answers.set(MEASURE, () => {
+      throw new Error("odd");
+    });
+    await assert.rejects(
+      odd.laser.captureMeasured(5, async () => true),
+      /^Error: odd$/,
+    );
+    assert.equal(odd.laser.status().busy, false);
+  });
+
   it("waits for the X1 only so long", async () => {
     const { x1, clock, laser, moves } = bench();
     // The X1 takes the change of mode, but never says that its mode changed.

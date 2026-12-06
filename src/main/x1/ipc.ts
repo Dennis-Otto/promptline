@@ -16,7 +16,14 @@ import {
 import type { History } from "../../shared/document/history.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { FoundLaser } from "./discovery.ts";
-import type { Alignment, FoundPiece, Laser, LaserStatus } from "./laser.ts";
+import type {
+  Alignment,
+  Capture,
+  FoundPiece,
+  Laser,
+  LaserStatus,
+  Measured,
+} from "./laser.ts";
 import { LaserError, type LaserProblem } from "./link.ts";
 
 /** What a call answers: its value, or the problem that stopped it and its message. */
@@ -38,6 +45,14 @@ export interface Shot {
   readonly material?: MaterialGuess | null;
 }
 
+/** What a photo with the thickness of its material found, as the window shows it. */
+export interface MeasuredShot extends Shot {
+  /** What became of the measurement by the red dot. */
+  readonly measured: Measured;
+  /** The thickness in mm that the photo is made straight for, measured or the one given. */
+  readonly thickness: number;
+}
+
 /** The window's calls of the X1, as the preload gives them the page. */
 export interface LaserCalls {
   status(): Promise<LaserStatus>;
@@ -45,6 +60,12 @@ export interface LaserCalls {
   pair(laser: FoundLaser): Promise<LaserAnswer<LaserStatus>>;
   forget(): Promise<LaserStatus>;
   capture(camera: BedCamera, thickness: number): Promise<LaserAnswer<Shot>>;
+  /**
+   * A photo by the overview camera and the thickness of its material in one go, the
+   * thickness given where nothing is measured; the main process asks before the head
+   * moves.
+   */
+  captureMeasured(thickness: number): Promise<LaserAnswer<MeasuredShot>>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
   /**
    * The thickness in mm of the material at a point of the bed, in mm from the laser's
@@ -160,6 +181,7 @@ export function laserHandlers(
     | "pair"
     | "forget"
     | "capture"
+    | "captureMeasured"
     | "alignCamera"
     | "measureThickness"
   >,
@@ -182,33 +204,51 @@ export function laserHandlers(
     laser.forget();
     return laser.status();
   });
+  // A photo of the bed and its zone, under the drawing as one step of the user, and
+  // what it found, as the window shows it.
+  const photographed = (capture: Capture): Shot => {
+    changed(
+      history.commit({
+        label: "Photograph the bed",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "set-bed",
+            bed: photographedBed(
+              history.document.bed,
+              capture.photo,
+              capture.zone,
+            ),
+          },
+        ],
+      }),
+    );
+    return {
+      pieces: capture.pieces,
+      loops: capture.zone.length,
+      area: Math.round(zoneArea(capture.zone)),
+      material: capture.material ?? null,
+    };
+  };
   ipcMain.handle("laser-capture", (_event, camera, thickness) =>
-    answered(async (): Promise<Shot> => {
-      const capture = await laser.capture(
-        cameraIn(camera),
+    answered(async () =>
+      photographed(
+        await laser.capture(cameraIn(camera), thicknessIn(thickness)),
+      ),
+    ),
+  );
+  // The photo with its thickness: the main process asks before the head moves, as for
+  // a measurement; without a yes, the photo stays straight for the thickness given.
+  ipcMain.handle("laser-capture-measured", (_event, thickness) =>
+    answered(async (): Promise<MeasuredShot> => {
+      const capture = await laser.captureMeasured(
         thicknessIn(thickness),
-      );
-      changed(
-        history.commit({
-          label: "Photograph the bed",
-          author: { kind: "user" },
-          operations: [
-            {
-              type: "set-bed",
-              bed: photographedBed(
-                history.document.bed,
-                capture.photo,
-                capture.zone,
-              ),
-            },
-          ],
-        }),
+        confirm,
       );
       return {
-        pieces: capture.pieces,
-        loops: capture.zone.length,
-        area: Math.round(zoneArea(capture.zone)),
-        material: capture.material ?? null,
+        ...photographed(capture),
+        measured: capture.measured,
+        thickness: capture.photo.thickness,
       };
     }),
   );

@@ -417,7 +417,8 @@ async function steps(page, app) {
     Object.keys(globalThis.app.laser).sort().join(),
   );
   expect(
-    laserCalls === "align,capture,discover,forget,measure,pair,status",
+    laserCalls ===
+      "align,capture,captureMeasured,discover,forget,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
@@ -647,6 +648,51 @@ async function steps(page, app) {
     `Taking poplar left the layers at ${JSON.stringify(takenLayers)}`,
   );
   await page.evaluate(() => window.app.undo());
+  // The photo with its thickness in one go: the main process stands in for the X1, as
+  // if the user let the head move and the red dot found 3.94 mm on the largest piece.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.measuredGiven = [];
+    ipcMain.removeHandler("laser-capture-measured");
+    ipcMain.handle("laser-capture-measured", (_event, thickness) => {
+      globalThis.measuredGiven.push(thickness);
+      return {
+        ok: true,
+        value: {
+          pieces: [
+            {
+              box: { x: 10, y: 10, width: 200, height: 150 },
+              area: 30_000,
+              grey: 180,
+              holes: 0,
+            },
+          ],
+          loops: 1,
+          area: 28_000,
+          material: null,
+          measured: { result: "measured", at: [110, 85], thickness: 3.94 },
+          thickness: 3.94,
+        },
+      };
+    });
+  });
+  await page.click(
+    '#laser-sheet [data-laser="capture-measured"]:not([disabled])',
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet[open] input[name="thickness"]')
+        ?.value === "3,9",
+    null,
+    { timeout: 15_000 },
+  );
+  const withThickness = await page.textContent('#laser-sheet [role="status"]');
+  const givenThickness = await app.evaluate(() => globalThis.measuredGiven);
+  expect(
+    withThickness ===
+      "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt." &&
+      givenThickness.join() === "3.2",
+    `The photo with its thickness says ${withThickness} for ${JSON.stringify(givenThickness)}`,
+  );
   await page.click('#laser-sheet [data-laser="close"]');
   await laserStatus(unpaired);
   await page.evaluate(() => window.app.setSettings({ language: "en" }));

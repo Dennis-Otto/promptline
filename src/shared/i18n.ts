@@ -989,6 +989,13 @@ const EN = {
   "laser.measuredMaterial":
     "The material is {thickness} mm thick, which the field now says.",
   "laser.measureDeclined": "Nothing was measured.",
+  "laser.measureNoPiece":
+    "Nothing was measured: no material lies where the red dot reaches.",
+  "laser.measureFailed": "Nothing was measured: {problem}",
+  "laser.captureMeasured": "Photo with Thickness",
+  "laser.captureMeasuredHint":
+    "Takes a photo with the overview camera, measures the largest piece with the red dot once you allow it, and makes the photo straight for that thickness. Not yet tested on an X1.",
+  "laser.capturingMeasured": "Taking the photo and measuring …",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
   "laser.alignedNone":
     "No cross found. Is the scored card under the camera, the lid closed?",
@@ -2261,6 +2268,13 @@ const DE: Record<MessageKey, string> = {
   "laser.measuredMaterial":
     "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt.",
   "laser.measureDeclined": "Nichts wurde gemessen.",
+  "laser.measureNoPiece":
+    "Nichts wurde gemessen: Wo der rote Punkt hinkommt, liegt kein Material.",
+  "laser.measureFailed": "Nichts wurde gemessen: {problem}",
+  "laser.captureMeasured": "Foto mit Dicke",
+  "laser.captureMeasuredHint":
+    "Nimmt ein Foto mit der Übersichtskamera auf, misst das größte Stück mit dem roten Punkt, sobald du es erlaubst, und entzerrt das Foto für diese Dicke. Noch nicht an einem X1 getestet.",
+  "laser.capturingMeasured": "Nehme das Foto auf und messe …",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
   "laser.alignedNone":

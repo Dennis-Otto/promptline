@@ -197,7 +197,12 @@ import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
-import type { Alignment, Capture, LaserStatus } from "../x1/laser.ts";
+import type {
+  Alignment,
+  Capture,
+  LaserStatus,
+  MeasuredCapture,
+} from "../x1/laser.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -259,6 +264,11 @@ export interface Workspace {
     | undefined;
   /** The user's X1, for photos of its bed; without it, the client takes none. */
   readonly laser?: BedLaser | undefined;
+  /**
+   * Asks the user in a message box of the system whether the X1 may move its head, as
+   * the window asks before a measurement (0231); without it, the head never moves.
+   */
+  readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
   /** The user's C1, for the scans of its mat; without it, the client fetches none. */
   readonly cutter?: BedCutter | undefined;
   /**
@@ -295,6 +305,20 @@ function suggestionText(guess: MaterialGuess | null | undefined): string {
   }
   const { hue, chroma, lightness, texture } = guess.surface;
   return `The largest piece looks like ${guess.kind} (preset ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
+}
+
+/** What became of the measurement of a photo with its thickness, in a sentence for the agent. */
+function measuredText(measured: MeasuredCapture["measured"]): string {
+  switch (measured.result) {
+    case "measured":
+      return `The red dot measured ${measured.thickness} mm at ${measured.at[0]}, ${measured.at[1]} mm on the largest piece, and the photo is straight for it.`;
+    case "no-piece":
+      return "Nothing was measured: no piece of material lies where the red dot reaches.";
+    case "declined":
+      return "Nothing was measured: the user didn't let the head move.";
+    case "failed":
+      return `Nothing was measured: ${measured.message}`;
+  }
 }
 
 /** The thickness given, or that of a material preset; a DocumentError without either. */
@@ -415,8 +439,16 @@ export interface ToolImage {
 export interface BedLaser {
   status(): LaserStatus;
   capture(camera: BedCamera, thickness: number): Promise<Capture>;
+  /** A photo with the thickness of its material, measured once `ask` lets the head move. */
+  captureMeasured(
+    thickness: number,
+    ask: () => Promise<boolean>,
+  ): Promise<MeasuredCapture>;
   alignCamera(thickness: number): Promise<Alignment>;
 }
+
+/** What the X1 would move its head for, which the user is asked about first. */
+export type HeadMove = { readonly kind: "measure" };
 
 /** The user's C1, as the tools use it: its last scan of the mat. */
 export interface BedCutter {
@@ -1900,14 +1932,39 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "A material preset, as list_materials names it, whose thickness counts where none is given",
         ),
+      measure: z
+        .boolean()
+        .optional()
+        .describe(
+          "With the overview camera: also measures the thickness with the red dot at the point deepest inside the largest piece, once the user lets the head move in a message box, and makes the same photo straight for it, without a second shot. The thickness given, else 3 mm, counts where nothing is measured",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { camera, thickness, material }) => {
+    run: async (workspace, { camera, thickness, material, measure }) => {
       const laser = pairedLaser(workspace);
-      const capture = await laser.capture(
-        camera ?? "far",
-        thicknessOf(thickness, material),
-      );
+      if (measure && camera === "near") {
+        throw new DocumentError(
+          "The thickness is measured with a photo of the overview camera, far, only.",
+        );
+      }
+      // With the thickness measured, the one given, else 3 mm, counts only where
+      // nothing is measured.
+      const measured = measure
+        ? await laser.captureMeasured(
+            thickness ??
+              (material ? materialOf(material)?.thickness : undefined) ??
+              3,
+            () =>
+              workspace.confirmMove?.({ kind: "measure" }) ??
+              Promise.resolve(false),
+          )
+        : null;
+      const capture =
+        measured ??
+        (await laser.capture(
+          camera ?? "far",
+          thicknessOf(thickness, material),
+        ));
       step(workspace, "Photograph the bed", [
         {
           type: "set-bed",
@@ -1926,7 +1983,9 @@ export const TOOLS: readonly Tool[] = [
           capture.pieces.length === 0
             ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
             : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
-        } ${suggestionText(capture.material)}`,
+        } ${suggestionText(capture.material)}${
+          measured ? ` ${measuredText(measured.measured)}` : ""
+        }`,
       } satisfies ToolImage;
     },
   }),

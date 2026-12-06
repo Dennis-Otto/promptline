@@ -310,6 +310,8 @@ import {
   laserSheetHtml,
   laserSheetState,
   measuredChanges,
+  measuredShotChanges,
+  measuredShotText,
   openingDevice,
   presetThickness,
   readThickness,
@@ -7825,6 +7827,21 @@ laserForm.addEventListener("click", (event) => {
           leaveStart();
           fitArtboard();
           showLaser({ suggestion: shot.material ?? null });
+        }
+      });
+    } else if (action === "capture-measured") {
+      // The photo and the thickness in one go: the main process asks before the head
+      // moves; the photo stays, straight for the field's thickness, where nothing is
+      // measured.
+      void laserCall(
+        "laser.capturingMeasured",
+        () => window.app.laser.captureMeasured(thickness),
+        (shot) => measuredShotText(shot, locale),
+      ).then((shot) => {
+        if (shot) {
+          leaveStart();
+          fitArtboard();
+          showLaser(measuredShotChanges(shot, locale));
         }
       });
     } else if (action === "align") {

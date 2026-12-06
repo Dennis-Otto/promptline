@@ -167,6 +167,9 @@ contextBridge.exposeInMainWorld("app", {
         forget: (): Promise<unknown> => ipcRenderer.invoke("laser-forget"),
         capture: (camera: string, thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-capture", camera, thickness),
+        // The main process asks the user first, as the head moves to measure.
+        captureMeasured: (thickness: number): Promise<unknown> =>
+            ipcRenderer.invoke("laser-capture-measured", thickness),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
         // The main process asks the user first, as the head may move.

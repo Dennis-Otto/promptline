@@ -11,7 +11,7 @@
  */
 import { Camera, Check, Plus, ScanLine, Trash2 } from "lucide";
 import type { FoundLaser } from "../main/x1/discovery.ts";
-import type { LaserAnswer, Shot } from "../main/x1/ipc.ts";
+import type { LaserAnswer, MeasuredShot, Shot } from "../main/x1/ipc.ts";
 import type { Alignment, LaserStatus } from "../main/x1/laser.ts";
 import type { LaserProblem } from "../main/x1/link.ts";
 import type { MaterialGuess } from "../shared/camera/recognise.ts";
@@ -278,8 +278,8 @@ export function laserSheetHtml(
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
   const busy = state.busy ? " disabled" : "";
-  const button = (action: string, label: string, kind = "") =>
-    `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${busy}>${label}</button>`;
+  const button = (action: string, label: string, kind = "", title = "") =>
+    `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${title ? ` title="${title}"` : ""}${busy}>${label}</button>`;
   // A step of the X1 with its own buttons under its hint, which keeps the buttons at
   // the bottom to closing and the photo.
   const step = (hint: MessageKey, buttons: string) =>
@@ -390,7 +390,7 @@ export function laserSheetHtml(
         button("align", say("laser.align"), "laser-step-button"),
     ) +
     message +
-    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture", say("laser.capture"), "primary")}</div>`
+    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture-measured", say("laser.captureMeasured"), "", say("laser.captureMeasuredHint"))}${button("capture", say("laser.capture"), "primary")}</div>`
   );
 }
 
@@ -511,6 +511,56 @@ export function measuredChanges(
     thickness: shown,
     message: text("laser.measuredMaterial", { thickness: shown }),
     failed: false,
+  };
+}
+
+/**
+ * What a photo with its thickness found, in a line: the material on it, and the
+ * thickness that the red dot measured, or why it measured none.
+ */
+export function measuredShotText(
+  shot: MeasuredShot,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const { measured } = shot;
+  const measuredLine =
+    measured.result === "measured"
+      ? text("laser.measuredMaterial", {
+          thickness: formatNumber(locale, Math.round(shot.thickness * 10) / 10),
+        })
+      : measured.result === "declined"
+        ? text("laser.measureDeclined")
+        : measured.result === "no-piece"
+          ? text("laser.measureNoPiece")
+          : text("laser.measureFailed", {
+              problem: laserProblemText(
+                { ok: false, ...measured },
+                locale,
+                "x1",
+              ),
+            });
+  return `${shotText(shot, locale)} ${measuredLine}`;
+}
+
+/**
+ * What a photo with its thickness changes in the sheet: the overview camera that took
+ * it, the thickness measured, the material that its largest piece suggests, and a
+ * measurement that failed as a problem to see.
+ */
+export function measuredShotChanges(
+  shot: MeasuredShot,
+  locale: Locale = "en",
+): Partial<LaserSheetState> {
+  return {
+    camera: "far",
+    ...(shot.measured.result === "measured"
+      ? {
+          thickness: formatNumber(locale, Math.round(shot.thickness * 10) / 10),
+        }
+      : {}),
+    suggestion: shot.material ?? null,
+    failed: shot.measured.result === "failed",
   };
 }
 

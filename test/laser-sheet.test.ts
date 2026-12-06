@@ -13,6 +13,8 @@ import {
   laserSheetHtml,
   laserSheetState,
   measuredChanges,
+  measuredShotChanges,
+  measuredShotText,
   openingDevice,
   presetThickness,
   readThickness,
@@ -352,15 +354,16 @@ describe("the sheet of the X1", () => {
     );
     assert.doesNotMatch(html, /measure-bed|measure-material/);
     // The test cross and the alignment stand under their hint too, so that the buttons
-    // at the bottom are only closing and the photo, which fit beside each other.
+    // at the bottom are only closing and the photos, which fit beside each other.
     assert.match(
       html,
       /<div class="laser-step-buttons"><button type="button" data-laser="cross" class="laser-step-button">[^<]*<\/button><button type="button" data-laser="align" class="laser-step-button">/,
     );
     assert.match(
       html,
-      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture" class="primary">/,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Takes a photo with the overview camera, [^"]*">Photo with Thickness<\/button><button type="button" data-laser="capture" class="primary">/,
     );
+    assert.match(plain, />Foto mit Dicke</);
     assert.match(html, /Not yet tested on an X1/);
     assert.match(plain, />Dicke messen</);
   });
@@ -456,6 +459,88 @@ describe("the sheet of the X1", () => {
       thickness: "12",
       message: "The material is 12 mm thick, which the field now says.",
       failed: false,
+    });
+  });
+
+  it("takes a photo with its thickness: the field, the camera and the suggestion", () => {
+    const shot = {
+      pieces: [
+        {
+          box: { x: 0, y: 0, width: 100, height: 80 },
+          area: 8000,
+          grey: 200,
+          holes: 0,
+        },
+      ],
+      loops: 1,
+      area: 8000,
+      material: null,
+      thickness: 3.94,
+    };
+    const measured = {
+      ...shot,
+      measured: {
+        result: "measured" as const,
+        at: [50, 40] as [number, number],
+        thickness: 3.94,
+      },
+    };
+    assert.equal(
+      measuredShotText(measured, "de"),
+      "1 Materialstück(e) gefunden: 80 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt.",
+    );
+    assert.deepEqual(measuredShotChanges(measured, "de"), {
+      camera: "far",
+      thickness: "3,9",
+      suggestion: null,
+      failed: false,
+    });
+    // Nothing measured: the field keeps its thickness, and a failure shows as one.
+    const declined = {
+      ...shot,
+      thickness: 3,
+      measured: {
+        result: "declined" as const,
+        at: [50, 40] as [number, number],
+      },
+    };
+    assert.match(measuredShotText(declined), / Nothing was measured\.$/);
+    assert.deepEqual(measuredShotChanges(declined), {
+      camera: "far",
+      suggestion: null,
+      failed: false,
+    });
+    assert.equal(
+      measuredShotText({
+        ...shot,
+        pieces: [],
+        measured: { result: "no-piece" },
+      }),
+      "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies. Nothing was measured: no material lies where the red dot reaches.",
+    );
+    const failed = {
+      ...shot,
+      material: {
+        kind: "poplar" as const,
+        material: "poplar-4",
+        certainty: 0.7,
+        surface: { hue: 42, chroma: 0.2, lightness: 0.72, texture: 4 },
+      },
+      measured: {
+        result: "failed" as const,
+        at: [50, 40] as [number, number],
+        problem: "unreachable" as const,
+        message: "gone",
+      },
+    };
+    assert.match(
+      measuredShotText(failed),
+      /Nothing was measured: The X1 doesn't answer\. Is it on and in the same network\?$/,
+    );
+    assert.deepEqual(measuredShotChanges(failed), {
+      camera: "far",
+      suggestion: failed.material,
+      failed: true,
     });
   });
 
