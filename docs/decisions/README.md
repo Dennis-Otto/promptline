@@ -24,3 +24,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0031](0031-promptline-complements-xtool-studio.md) | Promptline complements xTool Studio instead of replacing it | accepted |
 | [0040](0040-everything-is-parametric.md) | Everything in Promptline is parametric | accepted |
 | [0217](0217-promptline-links-to-the-x1-for-its-camera-only.md) | Promptline links to the X1 for its camera, never for its jobs | accepted |
+| [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md) | Promptline moves an xTool device only after the user confirms, and reads the last scans of the O1 and the C1 | accepted |
