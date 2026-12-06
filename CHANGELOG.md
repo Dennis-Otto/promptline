@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.14.0](https://github.com/Dennis-Otto/promptline/compare/v0.13.0...v0.14.0) (2026-12-06)
+
+### Features
+
+- **An astronomical clock as the sample project:** the first tab now opens the kit of an astronomical clock on the whole working area of the X1, to cut from 3 mm birch plywood. Its dial carries the plate of an astrolabe for 50° north, its circles of altitude and azimuth scored, day, twilight and night engraved in greys, and twice twelve Roman hours. Beside it lie five involute wheels that mesh, each turned so that its teeth stand in the gaps of the next, whose module the parameter Modul drives, a Graham escape wheel, the pendulum, the hands of the sun and the moon, a disc of the phases of the moon and a comb that tests the kerf in the thickness of the parameter Dicke. The check of the machine finds nothing in it, and each layer has the values of the X1 for birch.
+- **SVG files from the chat:** send SVG files with a message, such as "place these eight on the board, all the same size, as large as they fit", and the chat places them with the new tool `import_svg`. Each drawing becomes a group named after its file, and all take one size: the longer side of what each draws, without the empty margin of its file. With fill, the tool finds the largest size at which nesting fits them all onto the material, or the artboard, and nests them there.
+
+### Bug fixes
+
+- **The chat hung on SVG files:** asked to place SVG files that came with a message, the agent tried them as pictures, then read each file and wrote its paths out again, which took many minutes and looked as if the chat hung. It now places them with `import_svg` in seconds.
+- **Formulas from an agent:** an agent that gave an object the formula of one field over the MCP server, such as `{"width": "length - 2*thickness"}`, got an error that named every other field, and nothing changed. The formula now takes, as the description of the tool says.
+- **Switching tabs on macOS and Linux:** while the chat of a tab still had Claude Code running, switching to another tab, closing the tab or stopping the chat failed with "Maximum call stack size exceeded", and the other tab didn't open. The process of the chat now ends as it should.
+- **Names in a series stay in the middle:** a text that keeps to the centre of another object, such as the name on a key ring, sat off its middle in each copy of a series whose words were shorter or longer than `{Name}`. Each copy now has its words in the middle.
+
 ## [0.13.0](https://github.com/Dennis-Otto/promptline/compare/v0.12.0...v0.13.0) (2026-12-06)
 
 ### Features
