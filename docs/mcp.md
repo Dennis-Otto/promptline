@@ -19,6 +19,14 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, or as high as its capitals are to be (`capHeight`), which goes out as its outline; in a single-line font as strokes on a layer that scores |
 | `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
+| `search_icons` | the icons of the library, the free icons of Lucide, that fit words in English or German, such as `heart` or `Herz`, the best first; the popular ones without words |
+| `add_icon` | an icon by its name or a word, as the area that its lines cover: a filled path to cut or engrave, 30 mm unless given, on a layer |
+| `list_templates` | the user's own templates of the library, each with its fields: the placeholders of its texts, such as `{Name}`, and its parameters that are numbers, with their values |
+| `insert_template` | a template by its name, as one step: its texts with the words given for their placeholders, its parameters with the numbers given, onto the open layers of its processes as a group named after it, where it was or at `x`, `y` |
+| `save_template` | objects, or the whole drawing, kept as a template of the library under a name, in place of one of the same name; for every project |
+| `start_variants` | two or three variants of a design side by side, as one step: the objects named, or all, are A on the artboard, and a copy of them each of B and C to its right, named with its letter, such as `Frame B`; the user picks one with a click |
+| `put_in_variant` | objects moved into the place of a variant, from the artboard or another variant |
+| `pick_variant` | keeps the variant that the user chose, such as "take B", on the artboard, and removes the others, as one step |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |
@@ -31,6 +39,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_stencil_bridges` | bridges for the islands in the letters of texts and paths, such as the middle of an O, an A or an 8, as a stencil needs them: one for each island, the shortest that holds it, away from where it runs thin, about an eighth of the height of the capitals wide unless given; a text becomes a path of its letters; one step |
 | `weld_letters` | the letters of a text or a path welded into one piece, as a name to cut out: united where they touch, joined to their neighbour by a connector just above their line where they don't, the dot of an i to its stem, and along a bar where asked; returns how many pieces are left, 1 where all hold together |
 | `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
+| `import_xs` | a project of xTool Studio (`.xs`) sent with a message of the chat, its objects where xTool Studio draws them, on a layer for each process with the power, speed and passes of the project; into an empty document with the working area of its machine, else as layers on top; names what it left out |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
@@ -63,7 +72,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

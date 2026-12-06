@@ -213,6 +213,7 @@ startApp(
     window: path.join(app.getPath("userData"), "window.json"),
     recent: path.join(app.getPath("userData"), "recent.json"),
     recipes: path.join(app.getPath("userData"), "recipes.json"),
+    templates: path.join(app.getPath("userData"), "templates"),
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
   },

@@ -3,10 +3,13 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
+import { writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { documentSvg } from "../src/shared/document/svg.ts";
+import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
 
 /** Fails with what the page shows instead of what it should. */
 function expect(ok, what) {
@@ -229,7 +232,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -419,6 +422,38 @@ async function steps(page, app) {
     expect(
       bar?.hidden === true && bar.role === "status",
       `The bar of the nesting didn't go: ${JSON.stringify(bar)}`,
+    );
+    await page.evaluate(() => window.app.undo());
+
+    // An agent finds the heart by its German word and puts it in, centred on the
+    // artboard, as the window computes its outline; undo takes it back.
+    const iconAgent = new Client({ name: "e2e-icons", version: "1.0.0" });
+    await iconAgent.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const found = await iconAgent.callTool({
+      name: "search_icons",
+      arguments: { query: "Herz", limit: 3 },
+    });
+    const added = await iconAgent.callTool({
+      name: "add_icon",
+      arguments: { name: "Herz", size: 40 },
+    });
+    await iconAgent.close();
+    const foundIcons = JSON.parse(found.content[0].text).icons;
+    const addedIcon = JSON.parse(added.content[0].text);
+    const withIcon = await page.evaluate(() => window.app.document());
+    const heart = withIcon.objects[addedIcon.id];
+    expect(
+      foundIcons[0]?.name === "heart" &&
+        addedIcon.icon === "heart" &&
+        heart?.kind === "path" &&
+        heart.style.fill === "#000000",
+      `The agent's heart didn't come in: ${JSON.stringify({ foundIcons, addedIcon })}`,
     );
     await page.evaluate(() => window.app.undo());
   }
@@ -2369,6 +2404,239 @@ async function steps(page, app) {
     `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
   );
 
+  // The "+" of the tools offers the icons of the library, which the page reads only
+  // now: a search for Herz shows the heart first, and a click puts it into the
+  // drawing as one filled path, selected, as one step that undo takes back.
+  const countBeforeIcon = await page.evaluate(() =>
+    [...document.querySelectorAll("#layers .layer .count")].reduce(
+      (sum, cell) => sum + Number(cell.textContent),
+      0,
+    ),
+  );
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="icon"]');
+  await page.waitForSelector("#icon-sheet[open] .icon-grid [data-icon]", {
+    timeout: 10_000,
+  });
+  await page.fill('#icon-form input[name="query"]', "Herz");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#icon-form .icon-grid [data-icon]")?.dataset
+        .icon === "heart",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#icon-form [data-icon="heart"]');
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    countBeforeIcon,
+    { timeout: 5_000 },
+  );
+  const placedIcon = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const id = document.querySelector("#canvas")?.dataset.selected ?? "";
+    const object = shown.objects[id];
+    return {
+      open: document.querySelector("#icon-sheet").open,
+      kind: object?.kind,
+      name: object?.name,
+      fill: object?.style.fill,
+      stroke: object?.style.stroke,
+      parts: (object?.d?.match(/M/g) ?? []).length,
+    };
+  });
+  expect(
+    placedIcon.open === false &&
+      placedIcon.kind === "path" &&
+      placedIcon.name === "heart" &&
+      placedIcon.fill === "#000000" &&
+      placedIcon.stroke === null &&
+      placedIcon.parts >= 2,
+    `The heart didn't come in as a filled outline: ${JSON.stringify(placedIcon)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    countBeforeIcon,
+    { timeout: 5_000 },
+  );
+
+  // My templates: with nothing selected, the sheet keeps the whole drawing under the
+  // name typed, its title saying {Name}; a click on the template shows that field,
+  // and Enter puts the drawing in again with the name filled in, as one step that
+  // undo takes back. The pencil renames the template, and the bin deletes it.
+  await page.evaluate(() =>
+    window.app.edit("Name the title", [
+      { type: "update-object", id: "title", patch: { text: "{Name}" } },
+    ]),
+  );
+  const objectsOf = () =>
+    page.evaluate(
+      async () => Object.keys((await window.app.document()).objects).length,
+    );
+  const objectsBeforeTemplate = await objectsOf();
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="template"]');
+  await page.waitForSelector("#template-sheet[open] .template-note");
+  expect(
+    (await page.textContent('#template-form [data-template-act="save"]')) ===
+      "Save Drawing",
+    "Without a selection, the sheet of templates doesn't offer to save the drawing.",
+  );
+  await page.fill('#template-form input[name="template-name"]', "Schild");
+  await page.press('#template-form input[name="template-name"]', "Enter");
+  await page.waitForSelector("#template-form .template-tile [data-template]");
+  await page.click("#template-form .template-tile [data-template]");
+  await page.waitForSelector('#template-form input[name="field:Name"]');
+  expect(
+    await page.evaluate(
+      () => document.activeElement?.getAttribute("name") === "field:Name",
+    ),
+    "The field of the template chosen doesn't take the keys.",
+  );
+  await page.keyboard.type("Probe");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (n) =>
+      window.app
+        .document()
+        .then((shown) => Object.keys(shown.objects).length === n * 2),
+    objectsBeforeTemplate,
+    { timeout: 5_000 },
+  );
+  const insertedTemplate = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const selected = (
+      document.querySelector("#canvas")?.dataset.selected ?? ""
+    ).split(" ");
+    return {
+      open: document.querySelector("#template-sheet").open,
+      texts: Object.values(shown.objects)
+        .filter((object) => object.kind === "text")
+        .map((object) => object.text),
+      groups: Object.values(shown.groups ?? {}).map((group) => group.name),
+      selected: selected.length,
+      step: (await window.app.history()).done.at(-1)?.label,
+    };
+  });
+  expect(
+    insertedTemplate.open === false &&
+      insertedTemplate.texts.join() === "{Name},Probe" &&
+      insertedTemplate.groups.includes("Schild") &&
+      insertedTemplate.selected === objectsBeforeTemplate &&
+      insertedTemplate.step === "Insert Schild",
+    `The template didn't come in with its field filled: ${JSON.stringify(insertedTemplate)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      window.app
+        .document()
+        .then((shown) => Object.keys(shown.objects).length === n),
+    objectsBeforeTemplate,
+    { timeout: 5_000 },
+  );
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="template"]');
+  await page.waitForSelector("#template-sheet[open] [data-template-rename]");
+  await page.click("#template-form [data-template-rename]");
+  await page.fill('#template-form input[name="template-rename"]', "Muster");
+  await page.press('#template-form input[name="template-rename"]', "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#template-form .template-tile span")
+        ?.textContent === "Muster",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click("#template-form [data-template-delete]");
+  await page.waitForSelector("#template-form .template-grid .template-note");
+  expect(
+    (await page.evaluate(() => window.app.templates())).length === 0,
+    "The bin didn't delete the template.",
+  );
+  await page.click('#template-form [data-template-act="cancel"]');
+  await page.evaluate(() => window.app.undo());
+
+  // Variants side by side: started as the agent starts them, B beside the artboard
+  // with a button above it; the view glides to show both, and a click on "Take
+  // Variant B" keeps B on the artboard and removes A, as one step that undo takes back.
+  const beforeVariants = await page.evaluate(() => window.app.document());
+  const startedVariants = startVariantsEdit(beforeVariants, [], 2);
+  await page.evaluate(
+    ({ label, operations }) => window.app.edit(label, operations),
+    startedVariants,
+  );
+  await page.waitForSelector(
+    '#variant-picks:not([hidden]) [data-variant="B"]',
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(400);
+  const picks = await page.evaluate(() => {
+    const box = document.querySelector("#canvas").getBoundingClientRect();
+    return [...document.querySelectorAll("#variant-picks [data-variant]")].map(
+      (button) => {
+        const at = button.getBoundingClientRect();
+        return {
+          text: button.textContent,
+          inside:
+            at.left >= box.left &&
+            at.right <= box.right &&
+            at.top >= box.top &&
+            at.bottom <= box.bottom,
+        };
+      },
+    );
+  });
+  expect(
+    picks.length === 2 &&
+      picks[1].text === "Take Variant B" &&
+      picks.every((pick) => pick.inside),
+    `The view doesn't show a button above each variant: ${JSON.stringify(picks)}`,
+  );
+  await page.click('#variant-picks [data-variant="B"]');
+  await page.waitForSelector("#variant-picks[hidden]", {
+    state: "attached",
+    timeout: 5_000,
+  });
+  const pickedVariant = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return {
+      objects: Object.values(shown.objects).map(
+        (object) => `${object.name}:${object.variant ?? "-"}`,
+      ),
+      step: (await window.app.history()).done.at(-1)?.label,
+    };
+  });
+  const namesBefore = Object.values(beforeVariants.objects).map(
+    (object) => `${object.name}:-`,
+  );
+  expect(
+    pickedVariant.objects.sort().join() === namesBefore.sort().join() &&
+      pickedVariant.step === "Take variant B",
+    `Variant B didn't take the place of A: ${JSON.stringify(pickedVariant)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector("#variant-picks:not([hidden])", {
+    timeout: 5_000,
+  });
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector("#variant-picks[hidden]", {
+    state: "attached",
+    timeout: 5_000,
+  });
+
   // The text tool: a click writes "Text" there and gives its words to the inspector,
   // selected to type over; Enter takes new words, and the canvas draws one more
   // shape. Undo takes both steps back.
@@ -2749,6 +3017,70 @@ async function steps(page, app) {
       document.querySelector("#title")?.textContent === n &&
       document.querySelectorAll("#layers .layer").length === 2,
     name,
+    { timeout: 5_000 },
+  );
+
+  // A project of xTool Studio dropped onto the window opens in a tab of its own,
+  // named after its file, with a layer for each process; closing the tab goes back.
+  const xsFile = file.replace(/\.promptline$/, ".xs");
+  const xsName = xsFile.split(/[\\/]/).pop().replace(".xs", "");
+  let xsId = 0;
+  writeFileSync(
+    xsFile,
+    documentXs(welcomeDocument(), "Probe", 0, () => {
+      xsId += 1;
+      return `probe-${xsId}`;
+    }).bytes,
+  );
+  const xsTabs = await page.$$eval(
+    "#doc-tabs [data-tab]",
+    (tabs) => tabs.length,
+  );
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "xs-drop";
+    input.hidden = true;
+    document.body.append(input);
+  });
+  // A file chosen by Playwright lies on the disk, as one dragged from the Explorer.
+  await page.setInputFiles("#xs-drop", xsFile);
+  await page.evaluate(() => {
+    const input = document.querySelector("#xs-drop");
+    const transfer = new DataTransfer();
+    transfer.items.add(input.files[0]);
+    input.remove();
+    document.querySelector("#canvas").dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: transfer,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await page.waitForFunction(
+    ([n, count]) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count + 1,
+    [xsName, xsTabs],
+    { timeout: 5_000 },
+  );
+  const xsLayers = await page.$$eval("#layers .layer .name", (names) =>
+    names.map((each) => each.textContent).join(),
+  );
+  expect(
+    xsLayers.length > 0 &&
+      Number(await page.$eval("#canvas", (canvas) => canvas.dataset.objects)) >
+        0,
+    `The project of xTool Studio opened with the layers "${xsLayers}".`,
+  );
+  await page.evaluate(() => window.app.project("close-tab"));
+  await page.waitForFunction(
+    ([n, count]) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count &&
+      document.querySelectorAll("#layers .layer").length === 2,
+    [name, xsTabs],
     { timeout: 5_000 },
   );
 

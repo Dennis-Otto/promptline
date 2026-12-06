@@ -188,6 +188,8 @@ describe("the menu of the + of the tools", () => {
       "QR-Code …",
       "Materialtest …",
       "Passermarken",
+      "Icon …",
+      "Meine Vorlagen …",
       "—",
       "Bild importieren …",
     ]);

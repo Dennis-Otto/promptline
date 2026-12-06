@@ -5,6 +5,7 @@
  * the document with the request, and the page answers with the step to commit.
  */
 import type { Raster } from "./document/dither.ts";
+import type { IconNode, IconPlace } from "./document/icons.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
 import type { Document } from "./document/model.ts";
@@ -102,6 +103,17 @@ export type GeometryRequest =
       readonly place:
         | { readonly x: number; readonly y: number; readonly layer: string }
         | { readonly group: string };
+    }
+  | {
+      /** An icon of the library, put into the drawing as the area that its lines cover. */
+      readonly kind: "icon";
+      /** None: the icon is new. */
+      readonly ids: readonly string[];
+      readonly icon: {
+        readonly name: string;
+        readonly nodes: readonly IconNode[];
+      };
+      readonly place: IconPlace;
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */

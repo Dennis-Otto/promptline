@@ -61,6 +61,11 @@ import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
+  ICON_SIZE,
+  type Icon,
+  searchIcons,
+} from "../../shared/document/icons.ts";
+import {
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -153,6 +158,7 @@ import { outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
+  filled,
   placeholders,
   seriesEdit,
   seriesRows,
@@ -176,6 +182,12 @@ import {
   svgFilesEdit,
 } from "../../shared/document/svg-files.ts";
 import {
+  insertTemplateEdit,
+  MAX_TEMPLATE_NAME,
+  templateFields,
+  templateOf,
+} from "../../shared/document/templates.ts";
+import {
   defaultTestGrid,
   testGridEdit,
 } from "../../shared/document/test-grid.ts";
@@ -192,9 +204,17 @@ import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
+import {
+  pickVariantEdit,
+  putInVariantEdit,
+  startVariantsEdit,
+  VARIANTS,
+} from "../../shared/document/variants.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
+import type { TemplateLibrary } from "../templates.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -317,6 +337,35 @@ export interface Workspace {
    * lays it; null when it ends. Without it, the search shows nothing.
    */
   readonly progress?: ((look: NestLook | null) => void) | undefined;
+  /** The icons of the library, read once they are first asked for; without them, the client finds none. */
+  readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
+  /** The user's library of templates; without it, the client keeps and finds none. */
+  readonly templates?:
+    | Pick<TemplateLibrary, "list" | "find" | "save">
+    | undefined;
+}
+
+/** The library of templates of the workspace; a DocumentError where there is none. */
+function templatesOf(
+  workspace: Workspace,
+): Pick<TemplateLibrary, "list" | "find" | "save"> {
+  if (!workspace.templates) {
+    throw new DocumentError(
+      "This client has no library of templates: only Promptline keeps one.",
+    );
+  }
+  return workspace.templates;
+}
+
+/** The icons of the workspace; a DocumentError where there are none. */
+async function iconsOf(workspace: Workspace): Promise<readonly Icon[]> {
+  const icons = (await workspace.icons?.()) ?? [];
+  if (icons.length === 0) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which brings the icons.",
+    );
+  }
+  return icons;
 }
 
 /** The X1 of the workspace, paired; a DocumentError says what is missing. */
@@ -1417,6 +1466,188 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
       };
+    },
+  }),
+  tool({
+    name: "list_templates",
+    title: "List my templates",
+    description:
+      "The user's own templates of the library of Promptline, by their names, each with its fields: the placeholders of its texts, such as Name for {Name}, and its parameters that are numbers, with their values. insert_template puts one into the drawing.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => ({
+      templates: templatesOf(workspace)
+        .list()
+        .map((template) => {
+          const fields = templateFields(template.document);
+          return {
+            name: template.name,
+            objects: Object.keys(template.document.objects).length,
+            texts: fields.texts,
+            parameters: fields.parameters,
+          };
+        }),
+    }),
+  }),
+  tool({
+    name: "insert_template",
+    title: "Insert one of my templates",
+    description:
+      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers of their processes, or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
+    input: {
+      name: z.string().min(1).describe("The name of the template"),
+      values: z
+        .record(z.string(), z.union([z.string(), z.number()]))
+        .optional()
+        .describe(
+          "The values of its fields by their names: words for the placeholders of the texts, numbers or formulas for the parameters",
+        ),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { name, values, x, y }) => {
+      const library = templatesOf(workspace);
+      const template = library.find(name);
+      if (!template) {
+        const names = library.list().map((each) => each.name);
+        throw new DocumentError(
+          names.length === 0
+            ? "The library has no templates yet; save_template keeps one."
+            : `The library has no template ${name}; it has ${names.join(", ")}.`,
+        );
+      }
+      const document = workspace.history.document;
+      const given = Object.fromEntries(
+        Object.entries(values ?? {}).map(([key, value]) => [
+          key,
+          String(value),
+        ]),
+      );
+      // The fonts of the texts that say other words, for their outlines.
+      const kept = {
+        ...document,
+        fonts: { ...template.document.fonts, ...document.fonts },
+      };
+      const fonts = new Map<string, OutlineFont>();
+      for (const object of Object.values(template.document.objects)) {
+        if (
+          object.kind === "text" &&
+          filled(object.text, given) !== object.text &&
+          !fonts.has(object.fontFamily)
+        ) {
+          fonts.set(
+            object.fontFamily,
+            await fontFor(workspace, kept, object.fontFamily),
+          );
+        }
+      }
+      const made = insertTemplateEdit(
+        document,
+        template,
+        given,
+        (object, words) =>
+          textOutline(
+            fonts.get(object.fontFamily) as OutlineFont,
+            words,
+            object.fontSize,
+            straightLayout(object),
+          ),
+        { x, y },
+      );
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return { ids: made.ids };
+    },
+  }),
+  tool({
+    name: "save_template",
+    title: "Save a template",
+    description:
+      "Keeps objects, named by ids or names, or the whole drawing, as a template of the user's library under a name, in place of one of the same name; texts that say {Name} or another placeholder and the parameters of their formulas become its fields. Returns its name and its fields.",
+    input: {
+      name: z.string().min(1).max(MAX_TEMPLATE_NAME),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the objects, else all of them"),
+    },
+    readOnly: false,
+    run: (workspace, { name, ids }) => {
+      const document = workspace.history.document;
+      const saved = templatesOf(workspace).save(
+        name,
+        templateOf(
+          document,
+          (ids ?? []).map((each) => objectId(document, each)),
+        ),
+      );
+      return { name: saved.name, ...templateFields(saved.document) };
+    },
+  }),
+  tool({
+    name: "start_variants",
+    title: "Start variants side by side",
+    description:
+      "Starts two or three variants of a design side by side, for the user to choose from, as one step: the objects named, else all of them, become variant A where they are on the artboard, and a copy of them each other variant beside it to the right, its place as far further as the artboard is wide and 20 mm more, its objects named with its letter, such as Frame B. Change each variant with the other tools, by the ids returned; put_in_variant moves objects drawn on the artboard into one. In a drawing without objects, the variants start empty. The user picks one with a click on the canvas, or pick_variant keeps the one they name. Returns the variants, each with the x where its place begins and the ids of its objects.",
+    input: {
+      count: z.number().int().min(2).max(3).describe("How many variants"),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the design, else all objects"),
+    },
+    readOnly: false,
+    run: (workspace, { count, ids }) => {
+      const document = workspace.history.document;
+      const made = startVariantsEdit(
+        document,
+        (ids ?? []).map((ref) => objectId(document, ref)),
+        count as 2 | 3,
+      );
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      if (made.operations.length > 0) {
+        step(workspace, made.label, made.operations);
+      }
+      return { variants: made.variants };
+    },
+  }),
+  tool({
+    name: "put_in_variant",
+    title: "Put objects into a variant",
+    description:
+      "Puts objects into a variant as one step, each moved across by as far as the place of the variant lies from where it is: objects drawn on the artboard into the place of B or C beside it, or from one variant into another. Returns their ids.",
+    input: {
+      variant: z.enum(VARIANTS),
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+    },
+    readOnly: false,
+    run: (workspace, { variant, ids }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
+      const made = putInVariantEdit(document, found, variant);
+      step(workspace, made.label, made.operations);
+      return { ids: found };
+    },
+  }),
+  tool({
+    name: "pick_variant",
+    title: "Take a variant",
+    description:
+      'Keeps the variant that the user chose, such as "take B", as one step that undo takes back: its objects move onto the artboard and lose their letter, and the objects of the other variants go. Returns the ids kept.',
+    input: { variant: z.enum(VARIANTS) },
+    readOnly: false,
+    run: (workspace, { variant }) => {
+      const made = pickVariantEdit(workspace.history.document, variant);
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return { kept: made.ids };
     },
   }),
   tool({
@@ -4096,6 +4327,48 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "import_xs",
+    title: "Import an xTool Studio project",
+    description:
+      "Imports a project of xTool Studio, a file .xs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as it is a zip that this tool reads. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, which you tell the user.",
+    input: {
+      file: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of the file .xs, as the message of the chat names it",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      if (!workspace.attachment) {
+        throw new DocumentError(
+          "This client can import no files: only the chat of Promptline sends them.",
+        );
+      }
+      const name = args.file.split(/[\\/]/).pop() as string;
+      if (!/\.xs$/i.test(name)) {
+        throw new DocumentError(
+          `${name} is no project of xTool Studio, whose file ends in .xs.`,
+        );
+      }
+      const read = readXs(workspace.attachment(args.file));
+      const objects = Object.keys(read.document.objects).length;
+      if (objects === 0) {
+        throw new DocumentError(
+          `${name} has no objects that Promptline reads${read.skipped.length > 0 ? `; it left out ${read.skipped.join(", ")}` : ""}.`,
+        );
+      }
+      const edit = xsImportEdit(
+        workspace.history.document,
+        read.document,
+        name.replace(/\.xs$/i, ""),
+      );
+      step(workspace, edit.label, edit.operations);
+      return { layers: edit.layers, objects, skipped: read.skipped };
+    },
+  }),
+  tool({
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
@@ -4177,6 +4450,74 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids }) =>
       geometryStep(workspace, { kind: "stroke", ids }),
+  }),
+  tool({
+    name: "search_icons",
+    title: "Search the icons",
+    description:
+      "Finds icons of the library of Promptline, the free icons of Lucide, by words in English or German, such as heart, Herz, tree or arrow down; without words, the popular ones. Returns their names, the best first, with the words they are found by; add_icon puts one into the drawing.",
+    input: {
+      query: z
+        .string()
+        .describe("Words, such as heart or Herz; empty for the popular ones"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("How many at most, 20 unless given"),
+    },
+    readOnly: true,
+    run: async (workspace, { query, limit }) => ({
+      icons: searchIcons(await iconsOf(workspace), query, limit ?? 20).map(
+        ({ name, tags }) => ({ name, tags }),
+      ),
+    }),
+  }),
+  tool({
+    name: "add_icon",
+    title: "Add an icon",
+    description:
+      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id and the name of the icon.",
+    input: {
+      name: z.string().min(1).describe("The name of the icon, or a word"),
+      x: mm("The horizontal position").optional(),
+      y: mm("The vertical position").optional(),
+      size: mm("The width and the height").positive().max(1000).optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: async (workspace, args) => {
+      const icons = await iconsOf(workspace);
+      const wanted = args.name.trim().toLowerCase();
+      const icon =
+        icons.find((each) => each.name === wanted) ??
+        searchIcons(icons, wanted, 1)[0];
+      if (!icon) {
+        throw new DocumentError(
+          `No icon fits "${args.name}"; search_icons finds them by other words.`,
+        );
+      }
+      const document = workspace.history.document;
+      const layer = targetLayer(document, args.layer);
+      if (!document.layers.some((each) => each.id === layer)) {
+        throw new DocumentError(`The document has no layer ${layer}.`);
+      }
+      const size = args.size ?? ICON_SIZE;
+      const { added } = await geometryStep(workspace, {
+        kind: "icon",
+        ids: [],
+        icon: { name: icon.name, nodes: icon.nodes },
+        place: {
+          x: args.x ?? (document.artboard.width - size) / 2,
+          y: args.y ?? (document.artboard.height - size) / 2,
+          size,
+          layer,
+        },
+      });
+      return { id: added[0], icon: icon.name };
+    },
   }),
   tool({
     name: "list_fonts",

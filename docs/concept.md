@@ -35,11 +35,16 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 - The agent draws and changes the document through the tools of Promptline: it creates and edits shapes, paths, text and layers, sets the operation of a layer, traces an image, generates one, checks the design for the machine and exports it.
 - It sees the canvas when it asks to: the tool `render_preview` gives it a picture of the canvas or of a part of it.
 - **Live or proposed:** by default the agent changes the canvas live, and every change can be undone like one by hand. In the proposal mode it shows the change before and after, and you take it or leave it.
+- **Variants side by side:** asked for variants, the agent lays two or three drafts side by side, A on the artboard and B and C each on a sheet like it to its right, and the view shows them all. A button above each, *Take Variant B*, keeps that one on the artboard and removes the others, in one step that undo takes back; "take B" in the chat does the same. Until then the export, the check and the price go by A alone.
 - The chats are saved in the project file, so the agent knows the history of a design when you open it again.
 
 ### Working by hand
 
 Selection, moving, scaling and rotating with exact values, the pen tool for paths, rectangles, ellipses, polygons and stars, text, boolean operations, offsets, alignment, layers and groups, guides and snapping, undo and redo of every step.
+
+The library of the "+" holds the icons of Lucide, free under the ISC licence: a word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover, a filled outline to cut or engrave.
+
+It holds your own templates too, for every project: *My Templates* keeps the selection, or the whole drawing, under a name with a small picture. A text that says `{Name}` and a parameter that is a number, such as the width of a sign, become its fields. A click on a template shows them, and Enter puts it in with what you typed, as a group named after it, in one step. The pencil renames a template and the bin deletes it; the chat takes one as well, as in "Take my template Door sign with the name Probe".
 
 ### Parametric design
 
@@ -56,7 +61,8 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
 - Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*. Power, speed and passes belong to the material in xTool Studio.
 - **Device profiles** for the X1 and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
-- **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand. Whether Promptline can write Studio's project format, `.xs`, is an open question of the milestone *Fabrication export*.
+- **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand, and Studio's project format, `.xs`, which *Open in xTool Studio* writes.
+- **And back:** a project of xTool Studio opens in Promptline, by *Open*, by *Import*, dropped onto the window or sent in the chat (`import_xs`). Its paths, lines, rectangles, circles, pictures and the outlines of its texts come in where Studio draws them, with a layer for each process and the power, speed and passes of its profiles, its groups and the working area of its machine; what Promptline doesn't read, such as a text without outlines, it names.
 
 ### AI features for making things
 

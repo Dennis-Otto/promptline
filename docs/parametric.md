@@ -84,6 +84,12 @@ The panel *Aufbau* shows how a design is built, as a program of CAD does: the pa
 
 Agents read the same tree with `get_feature_tree` before they change a design that others depend on.
 
+## Templates
+
+A template of the library keeps the parameters that its formulas need. Those that are numbers are its fields: putting it in, you give each a value or keep its own, and every field that names it is computed from that. Where the drawing has a parameter of the name already, the template brings its own as `width_2`, and its formulas name that one. A template moved to another place lets go of its formulas of x and y, which would put it back.
+
+Agents use `list_templates`, `insert_template` and `save_template`.
+
 ## Helpers
 
 An object can only help to draw, such as a circle that a text takes its radius from, a line to measure from, or a side that holes follow. "Hilfsobjekt" in the inspector makes the selected objects helpers: the canvas draws each as a thin purple line and the tree names it in purple, and they keep every relation. No export to another format takes them, neither SVG nor DXF nor PNG, and neither the lengths of the cuts nor the check of the fabrication counts them; the project file keeps them.
