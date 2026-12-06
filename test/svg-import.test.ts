@@ -157,6 +157,48 @@ describe("importing an SVG file", () => {
     assert.equal(path.d, "M10 10 h5");
   });
 
+  it("takes the paint of the svg element itself, and the rules of the classes of its styles", () => {
+    // Paint on the svg element goes to every shape inside it, as some tools write it.
+    const outlined =
+      importSvg(`<svg viewBox="0 0 10 10" width="10mm" fill="none" stroke="#000000" stroke-width="0.5">
+  <path d="M1 1 L9 1 L9 9 Z"/>
+  <circle cx="5" cy="5" r="2" fill="#ff0000"/>
+</svg>`).shapes;
+    assert.deepEqual(
+      outlined.map((shape) => shape.style),
+      [
+        { fill: null, stroke: "#000000", strokeWidth: 0.5 },
+        { fill: "#ff0000", stroke: "#000000", strokeWidth: 0.5 },
+      ],
+    );
+    // Classes as Illustrator and CorelDRAW write them; other selectors are left out.
+    const { shapes } = importSvg(`<svg viewBox="0 0 10 10" width="10mm">
+  <defs><style><![CDATA[
+    /* Illustrator */
+    .cls-1, .cls-2 { fill: none; stroke: #00f }
+    .cls-2 { stroke-width: 2 }
+    path.cls-3, #a { fill: #f00 }
+  ]]></style></defs>
+  <rect class="cls-1" width="4" height="4"/>
+  <rect class=" cls-1  cls-2 " width="4" height="4" style="stroke: #0f0"/>
+  <rect class="cls-3" width="4" height="4"/>
+  <rect width="4" height="4" fill="#ccc"/>
+</svg>`);
+    assert.deepEqual(
+      shapes.map((shape) => [
+        shape.style.fill,
+        shape.style.stroke,
+        shape.style.strokeWidth,
+      ]),
+      [
+        [null, "#0000ff", 1],
+        [null, "#00ff00", 2],
+        ["#000000", null, 1],
+        ["#cccccc", null, 1],
+      ],
+    );
+  });
+
   it("leaves out what is hidden, defined, or not drawn yet, and says what that is", () => {
     const { shapes, skipped, size } = importSvg(`<svg>
   <defs><rect width="5" height="5"/></defs>
