@@ -22,18 +22,16 @@ const shop = {
 };
 
 describe("the machines that a design is made for", () => {
-  it("knows the X1, the O1 and the C1 of xTool, with what each offers", () => {
+  it("knows the X1 and the C1 of xTool, with what each offers", () => {
     assert.deepEqual(
       MACHINES.map(({ id, width, height }) => [id, width, height]),
       [
         ["x1", 615, 320],
-        ["o1", 330, 420],
         ["c1", 304.8, 304.8],
       ],
     );
-    const [x1, o1, c1] = MACHINES;
+    const [x1, c1] = MACHINES;
     assert.equal(x1?.processes.includes("print-and-cut"), false);
-    assert.equal(o1?.processes.includes("cut"), false);
     assert.deepEqual(c1?.processes, ALL_PROCESSES);
   });
 
@@ -93,11 +91,11 @@ describe("the machines that a design is made for", () => {
     const [own] = ownMachines([shop]) ?? [];
     assert.deepEqual(
       allMachines([own as never]).map((each) => each.id),
-      ["x1", "o1", "c1", "own-1"],
+      ["x1", "c1", "own-1"],
     );
     assert.deepEqual(
       allMachines().map((each) => each.id),
-      ["x1", "o1", "c1"],
+      ["x1", "c1"],
     );
     assert.equal(
       machineOf({ width: 615, height: 320 })?.id,
@@ -105,6 +103,13 @@ describe("the machines that a design is made for", () => {
       "the X1's area without a name",
     );
     assert.equal(machineOf({ width: 320, height: 615 }), undefined);
+    // The O1, which Promptline doesn't support yet: a drawing set up for it, or of its
+    // size, has no machine.
+    assert.equal(
+      machineOf({ width: 330, height: 420, machine: "o1" }),
+      undefined,
+    );
+    assert.equal(machineOf({ width: 330, height: 420 }), undefined);
     assert.equal(
       machineOf({ width: 100, height: 100, machine: "c1" })?.id,
       "c1",

@@ -67,7 +67,6 @@ describe("the list of the xTool devices", () => {
   it("names in the title bar the device that the drawing is set up for", () => {
     assert.equal(deviceButtonText("x1"), "xTool X1");
     assert.equal(deviceButtonText("c1", "de"), "xTool C1");
-    assert.equal(deviceButtonText("o1"), "xTool O1");
     // An artboard of no xTool device, or of a machine of the user's own.
     assert.equal(deviceButtonText(undefined), "xTool devices");
     assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");
@@ -92,7 +91,7 @@ describe("the list of the xTool devices", () => {
     assert.equal(other.material, "");
     assert.equal(other.thickness, "3");
     assert.equal(openingDevice("c1", X1_ONLY, "x1"), "c1");
-    assert.equal(openingDevice("o1", X1_ONLY, "c1"), "c1");
+    assert.equal(openingDevice("shop-laser", X1_ONLY, "c1"), "c1");
     assert.equal(
       openingDevice(undefined, { x1: UNPAIRED, c1: C1 }, undefined),
       "c1",

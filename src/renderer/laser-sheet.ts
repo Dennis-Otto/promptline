@@ -252,7 +252,7 @@ export function deviceButtonText(
   locale: Locale = "en",
 ): string {
   const say = textOf(locale);
-  return machine === "x1" || machine === "c1" || machine === "o1"
+  return machine === "x1" || machine === "c1"
     ? say("laser.deviceNamed", { device: machine.toUpperCase() })
     : say("laser.open");
 }

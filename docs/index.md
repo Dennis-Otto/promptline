@@ -1,5 +1,5 @@
 ---
-description: "Promptline, the AI-first design app for xTool lasers and cutters: describe the part, and the chat with Claude Code or Codex draws it, parametric, in millimetres, checked for the X1, the O1 or the C1 and ready for xTool Studio."
+description: "Promptline, the AI-first design app for xTool lasers and cutters: describe the part, and the chat with Claude Code or Codex draws it, parametric, in millimetres, checked for the X1 or the C1 and ready for xTool Studio."
 hide:
   - navigation
   - toc
@@ -11,7 +11,7 @@ hide:
 
 **The AI-first design app for xTool lasers and cutters. Describe the part, and the chat draws it: parametric, in millimetres, checked for the machine and ready for xTool Studio.**
 
-You tell the chat what to make, and Claude Code or Codex draws it on the canvas with the tools of Promptline, while you keep working by hand. The artboard is the working area of your X1, O1 or C1, each layer says what the machine does, and *Open in xTool Studio* hands the design over with the power and speed of each layer. Promptline runs on Windows, macOS and Linux.
+You tell the chat what to make, and Claude Code or Codex draws it on the canvas with the tools of Promptline, while you keep working by hand. The artboard is the working area of your X1 or C1, each layer says what the machine does, and *Open in xTool Studio* hands the design over with the power and speed of each layer. Promptline runs on Windows, macOS and Linux.
 
 [:material-download: Download](https://github.com/Dennis-Otto/promptline/releases/latest){ .md-button .md-button--primary } [:material-laser-pointer: xTool devices](xtool-devices.md){ .md-button } [:material-function-variant: Parametric design](parametric.md){ .md-button } [:material-robot-outline: Agents over MCP](mcp.md){ .md-button } [:material-lightbulb-outline: Concept](concept.md){ .md-button }
 
@@ -30,7 +30,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    The working area of the X1, the O1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, and a project of xTool Studio at one click.
+    The working area of the X1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, and a project of xTool Studio at one click.
 
 - :material-chat-processing-outline:{ .lg .middle } **The chat draws, you decide**
 
@@ -152,4 +152,4 @@ Ctrl+K, or ⌘K on a Mac, sends what you type to the chat, or finds any command,
 
 4. When the design is ready, the button *Open in xTool Studio* in the title bar takes it over to xTool Studio.
 
-xTool, xTool Studio, X1, O1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.
+xTool, xTool Studio, X1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.
