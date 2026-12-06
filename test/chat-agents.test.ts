@@ -435,7 +435,7 @@ describe("the models under the chat", () => {
     assert.equal(chatModelChanges("other:x"), null);
     assert.equal(
       pictureModelOptions(DEFAULT_SETTINGS, "de"),
-      '<option value="chatgpt" selected>ChatGPT · gpt-image-2</option><option value="off">Keine Bilder</option>',
+      '<option value="chatgpt" selected>ChatGPT · gpt-image-2</option><option value="openai">OpenAI-API · eigener Schlüssel</option><option value="off">Keine Bilder</option>',
     );
     assert.equal(workingText(DEFAULT_SETTINGS, "de"), "Claude Code arbeitet …");
     assert.equal(

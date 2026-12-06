@@ -12,7 +12,11 @@ import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { History } from "../../shared/document/history.ts";
-import { type Document, DocumentError } from "../../shared/document/model.ts";
+import {
+  type Document,
+  DocumentError,
+  type Generated,
+} from "../../shared/document/model.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
 import {
   type FontSource,
@@ -27,6 +31,8 @@ export interface McpOptions {
   readonly history: History;
   /** The name of the client of each token that may call the tools. */
   readonly clients: ReadonlyMap<string, string>;
+  /** The clients that the user allows in the settings, each by the token that the app gave it. */
+  readonly allowed?: { get(token: string): string | undefined } | undefined;
   /** Called after each step of an agent, so that the window draws it. */
   readonly changed: (document: Document) => void;
   /** The geometry of the window, for the tools that combine shapes or draw contours. */
@@ -37,6 +43,8 @@ export interface McpOptions {
   readonly picture?: AskPicture | undefined;
   /** The bytes of a file sent with the chat, for add_picture; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /** What a picture of the chat was generated from, which add_picture keeps with it. */
+  readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
   /** The rates of the settings, for estimate_price. */
@@ -150,7 +158,10 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
     const token = /^Bearer (.+)$/.exec(
       request.headers.authorization ?? "",
     )?.[1];
-    const client = token === undefined ? undefined : options.clients.get(token);
+    const client =
+      token === undefined
+        ? undefined
+        : (options.clients.get(token) ?? options.allowed?.get(token));
     if (client === undefined) {
       return answer(
         response,
@@ -173,6 +184,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       fonts: options.fonts,
       picture: options.picture,
       attachment: options.attachment,
+      origin: options.origin,
       generate: options.generate,
       rates: options.rates,
       machines: options.machines,

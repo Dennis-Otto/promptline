@@ -1304,7 +1304,7 @@ body[data-guide-drag="x"] {
   height: 28px;
 }
 
-#settings-form {
+#settings .settings-body {
   overflow: auto;
   padding: 0 20px 20px;
 }
@@ -3996,4 +3996,156 @@ body.thinking .quick-actions {
 #add-menu [data-add]:focus-visible {
   background: var(--fill);
   outline: none;
+}
+
+/* The MCP clients below the settings: a row each, the token of a new one shown once. */
+#settings #mcp-clients .mcp-hint {
+  margin: 0 0 8px;
+}
+
+#settings #mcp-clients ul {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+#settings #mcp-clients .mcp-client button,
+#settings #mcp-clients .mcp-allow button {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#settings #mcp-clients .mcp-client button svg {
+  width: 14px;
+  height: 14px;
+}
+
+#settings #mcp-clients .mcp-client .name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+#settings #mcp-clients .mcp-allow {
+  border-radius: var(--radius-control);
+}
+
+#settings #mcp-clients .mcp-allow-field {
+  justify-self: end;
+  display: inline-flex;
+  gap: 6px;
+}
+
+#settings #mcp-clients .mcp-allow input {
+  width: 200px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+}
+
+#settings #mcp-clients .mcp-made {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#settings #mcp-clients .mcp-made p {
+  margin: 4px 0;
+}
+
+#settings #mcp-clients .mcp-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+#settings #mcp-clients .mcp-code code {
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--material-solid);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+#settings #mcp-clients .mcp-code .copy {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+#settings #mcp-clients .mcp-code .copy svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The keys of other providers of pictures: a field each, or that one is saved. */
+#settings #provider-keys .keys-hint {
+  margin: 0 0 8px;
+}
+
+#settings #provider-keys .key-form {
+  border-radius: var(--radius-control);
+}
+
+#settings #provider-keys .key-field,
+#settings #provider-keys .key-saved {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#settings #provider-keys .key-field input {
+  width: 200px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+}
+
+#settings #provider-keys .key-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#settings #provider-keys .key-form [data-remove-key] {
+  grid-column: 2;
+  justify-self: end;
+}
+
+#settings #provider-keys .key-form .lucide {
+  width: 14px;
+  height: 14px;
 }

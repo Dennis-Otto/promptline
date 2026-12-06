@@ -1,0 +1,385 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { attachedFiles } from "../src/main/attached.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  type Fetcher,
+  OPENAI_MODEL,
+  openaiPictures,
+} from "../src/main/openai-pictures.ts";
+import { keyPictures, type ShownPicture } from "../src/main/pictures.ts";
+import { ProviderKeys, type Sealer } from "../src/main/provider-keys.ts";
+import { generatedText, inspect } from "../src/renderer/inspector.ts";
+import { providerKeysHtml } from "../src/renderer/provider-keys-view.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  checkObject,
+  createDocument,
+  type DrawObject,
+  generatedProblem,
+  type Picture,
+} from "../src/shared/document/model.ts";
+import { textOf } from "../src/shared/i18n.ts";
+import { KEY_LIMIT } from "../src/shared/keys.ts";
+
+/** A keychain that seals by turning the text round, which a test can read. */
+function keychain(available = true, backend?: string): Sealer {
+  return {
+    isEncryptionAvailable: () => available,
+    encryptString: (text) =>
+      Buffer.from(`sealed:${[...text].reverse().join("")}`),
+    decryptString: (sealed) => {
+      const text = sealed.toString();
+      if (!text.startsWith("sealed:")) {
+        throw new Error("Not sealed here.");
+      }
+      return [...text.slice(7)].reverse().join("");
+    },
+    ...(backend ? { getSelectedStorageBackend: () => backend } : {}),
+  };
+}
+
+function folder(): string {
+  return mkdtempSync(path.join(tmpdir(), "promptline-keys-"));
+}
+
+/** A PNG of one pixel, as the API sends it. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+describe("the keys of other providers of pictures", () => {
+  it("go into the keychain, and the file keeps only what it sealed", () => {
+    const file = path.join(folder(), "provider-keys.json");
+    const keys = new ProviderKeys(file, keychain());
+    assert.deepEqual(keys.listed(), { available: true, openai: false });
+    assert.equal(keys.get("openai"), null);
+    assert.equal(keys.set("openai", "  sk-test-123 "), "saved");
+    assert.equal(readFileSync(file, "utf8").includes("sk-test-123"), false);
+    assert.deepEqual(keys.listed(), { available: true, openai: true });
+    assert.equal(keys.get("openai"), "sk-test-123");
+    // The next start reads it again.
+    assert.equal(
+      new ProviderKeys(file, keychain()).get("openai"),
+      "sk-test-123",
+    );
+    keys.remove("openai");
+    assert.equal(new ProviderKeys(file, keychain()).get("openai"), null);
+    assert.equal(keys.set("openai", "   "), "empty");
+    assert.equal(keys.set("openai", "x".repeat(KEY_LIMIT + 1)), "empty");
+  });
+
+  it("aren't kept without a keychain, nor where Linux would only write them down", () => {
+    const none = new ProviderKeys(null, keychain(false));
+    assert.deepEqual(none.listed(), { available: false, openai: false });
+    assert.equal(none.set("openai", "sk-1"), "no-keychain");
+    const plain = new ProviderKeys(null, keychain(true, "basic_text"));
+    assert.equal(plain.available(), false);
+    assert.equal(
+      new ProviderKeys(null, keychain(true, "gnome_libsecret")).available(),
+      true,
+    );
+    // One sealed on a system that has its keychain no more can't be read.
+    const file = path.join(folder(), "provider-keys.json");
+    new ProviderKeys(file, keychain()).set("openai", "sk-2");
+    assert.equal(new ProviderKeys(file, keychain(false)).get("openai"), null);
+  });
+
+  it("read none from a file that is missing, broken or of others, and none that can't be unsealed", () => {
+    const file = path.join(folder(), "provider-keys.json");
+    assert.deepEqual(new ProviderKeys(file, keychain()).listed().openai, false);
+    writeFileSync(file, "{");
+    assert.equal(new ProviderKeys(file, keychain()).listed().openai, false);
+    writeFileSync(file, "null");
+    assert.equal(new ProviderKeys(file, keychain()).listed().openai, false);
+    writeFileSync(file, JSON.stringify({ openai: 5, other: "x" }));
+    assert.equal(new ProviderKeys(file, keychain()).listed().openai, false);
+    writeFileSync(
+      file,
+      JSON.stringify({ openai: Buffer.from("plain").toString("base64") }),
+    );
+    const keys = new ProviderKeys(file, keychain());
+    assert.equal(keys.listed().openai, true);
+    assert.equal(keys.get("openai"), null);
+  });
+
+  it("show in the settings as saved, or as a field, and say why one wasn't saved", () => {
+    const saved = providerKeysHtml({ available: true, openai: true }, "de");
+    assert.match(saved, /<h3>Bilder<\/h3>/);
+    assert.match(saved, /Im Schlüsselbund gespeichert/);
+    assert.match(
+      saved,
+      /data-remove-key="openai" title="Den Schlüssel von OpenAI-API-Schlüssel entfernen">/,
+    );
+    assert.equal(saved.includes('type="password"'), false);
+    const field = providerKeysHtml({ available: true, openai: false });
+    assert.match(
+      field,
+      /<input type="password" id="key-openai" name="key" autocomplete="off" spellcheck="false"><button type="submit">Save<\/button>/,
+    );
+    assert.match(field, /<p class="refusal" hidden><\/p><\/form>$/);
+    assert.match(
+      providerKeysHtml({ available: true, openai: false }, "en", "empty"),
+      /aria-invalid="true"[\s\S]*Takes a key of 1 to 400 characters\./,
+    );
+    assert.match(
+      providerKeysHtml({ available: true, openai: false }, "en", "no-keychain"),
+      /This system has no keychain/,
+    );
+    const off = providerKeysHtml({ available: false, openai: false });
+    assert.match(off, / disabled><button type="submit" disabled>/);
+    assert.match(off, /This system has no keychain/);
+  });
+});
+
+describe("pictures from the API of OpenAI", () => {
+  /** A fetch that answers as the API does, and keeps what it was asked. */
+  function api(answer: () => Response | Promise<Response>) {
+    const asked: { url: string; init: RequestInit }[] = [];
+    const fetcher: Fetcher = async (url, init) => {
+      asked.push({ url, init });
+      return answer();
+    };
+    return { asked, fetcher };
+  }
+  const pictures = (count: number) =>
+    Response.json({
+      data: [
+        ...Array.from({ length: count }, () => ({
+          b64_json: PNG.toString("base64"),
+        })),
+        { url: "https://elsewhere" },
+      ],
+    });
+
+  it("asks for new ones from a prompt, with the key, and saves them as files", async () => {
+    const where = folder();
+    const { asked, fetcher } = api(() => pictures(2));
+    const made = await openaiPictures(
+      fetcher,
+      "sk-1",
+      { prompt: "a fox", count: 2, from: [] },
+      where,
+    );
+    assert.deepEqual(made, {
+      files: [
+        path.join(where, "picture-1.png"),
+        path.join(where, "picture-2.png"),
+      ],
+    });
+    assert.deepEqual(readFileSync(path.join(where, "picture-1.png")), PNG);
+    assert.equal(asked[0]?.url, "https://api.openai.com/v1/images/generations");
+    assert.deepEqual(asked[0]?.init.headers, {
+      authorization: "Bearer sk-1",
+      "content-type": "application/json",
+    });
+    assert.deepEqual(JSON.parse(String(asked[0]?.init.body)), {
+      model: OPENAI_MODEL,
+      prompt: "a fox",
+      n: 2,
+      size: "1024x1024",
+    });
+  });
+
+  it("starts from pictures of the chat, sent as files of a form", async () => {
+    const { asked, fetcher } = api(() => pictures(1));
+    await openaiPictures(
+      fetcher,
+      "sk-1",
+      {
+        prompt: "in blue",
+        count: 1,
+        from: ["data:image/png;base64,AAAA", "data:image/jpeg;base64,BBBB"],
+      },
+      folder(),
+    );
+    assert.equal(asked[0]?.url, "https://api.openai.com/v1/images/edits");
+    const form = asked[0]?.init.body as FormData;
+    assert.equal(form.get("model"), OPENAI_MODEL);
+    assert.equal(form.get("n"), "1");
+    const files = form.getAll("image[]") as File[];
+    assert.deepEqual(
+      files.map((file) => [file.name, file.type]),
+      [
+        ["from-1.png", "image/png"],
+        ["from-2.jpg", "image/jpeg"],
+      ],
+    );
+  });
+
+  it("says why there are none", async () => {
+    const ask = (answer: () => Response | Promise<Response>) =>
+      openaiPictures(
+        api(answer).fetcher,
+        "sk-1",
+        { prompt: "a fox", count: 1, from: [] },
+        folder(),
+      );
+    assert.deepEqual(await ask(() => Promise.reject(new Error("offline"))), {
+      why: "The OpenAI API couldn't be reached: offline",
+    });
+    assert.deepEqual(
+      await ask(() =>
+        Response.json({ error: { message: "Bad key." } }, { status: 401 }),
+      ),
+      { why: "The OpenAI API refused: Bad key." },
+    );
+    assert.deepEqual(await ask(() => new Response("down", { status: 503 })), {
+      why: "The OpenAI API refused: status 503",
+    });
+    assert.deepEqual(await ask(() => Response.json({})), {
+      why: "The OpenAI API sent no picture.",
+    });
+  });
+
+  it("come into the chat with their prompt, which goes with them onto the artboard", async () => {
+    const attached = attachedFiles();
+    const shown: ShownPicture[][] = [];
+    const host = {
+      program: () => null,
+      home: "",
+      attached,
+      show: (pictures: readonly ShownPicture[]) => shown.push([...pictures]),
+    };
+    assert.deepEqual(
+      await keyPictures(
+        host,
+        null,
+        api(() => pictures(1)).fetcher,
+        "a fox",
+        1,
+        [],
+      ),
+      {
+        why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
+      },
+    );
+    const made = await keyPictures(
+      host,
+      "sk-1",
+      api(() => pictures(1)).fetcher,
+      "a fox",
+      1,
+      [],
+    );
+    assert.ok("files" in made);
+    const file = made.files[0] as string;
+    assert.deepEqual(attached.origin(file), {
+      prompt: "a fox",
+      provider: "openai",
+      model: OPENAI_MODEL,
+    });
+    assert.match(shown[0]?.[0]?.url ?? "", /^data:image\/png;base64,/);
+    // A refusal shows nothing.
+    const where = folder();
+    await keyPictures(
+      { ...host, folder: () => where },
+      "sk-1",
+      api(() => Response.json({})).fetcher,
+      "a fox",
+      1,
+      [],
+    );
+    assert.equal(shown.length, 1);
+  });
+});
+
+describe("a generated picture on the artboard", () => {
+  it("keeps its prompt and its provider, and a picture that the user sent none", () => {
+    const attached = attachedFiles(() => new Uint8Array(PNG));
+    attached.add("made.png", { prompt: "a fox", provider: "chatgpt" });
+    attached.add("sent.png");
+    assert.equal(attached.origin("sent.png"), undefined);
+    const space: Workspace = {
+      history: new History(createDocument()),
+      client: "Promptline",
+      changed: () => {},
+      attachment: attached.read,
+      origin: attached.origin,
+    };
+    const tool = TOOLS.find((each) => each.name === "add_picture");
+    assert.ok(tool);
+    const made = tool.run(space, { file: "made.png", x: 0, y: 0 } as never) as {
+      id: string;
+    };
+    const sent = tool.run(space, { file: "sent.png", x: 0, y: 0 } as never) as {
+      id: string;
+    };
+    const document = space.history.document;
+    assert.deepEqual((document.objects[made.id] as Picture).generated, {
+      prompt: "a fox",
+      provider: "chatgpt",
+    });
+    assert.equal("generated" in (document.objects[sent.id] as Picture), false);
+    // The inspector says what it was asked for.
+    assert.equal(
+      inspect(document, [made.id], () => [0, 0, 1, 1]).hint,
+      "Generated by ChatGPT via Codex: “a fox”",
+    );
+    assert.equal(
+      inspect(document, [sent.id], () => [0, 0, 1, 1]).hint,
+      undefined,
+    );
+  });
+
+  it("names its provider and model, in the language", () => {
+    const text = textOf("de");
+    assert.equal(
+      generatedText(
+        { prompt: "ein Fuchs", provider: "openai", model: "gpt-image-1" },
+        text,
+      ),
+      "Erzeugt von der OpenAI-API mit gpt-image-1: „ein Fuchs“",
+    );
+    assert.equal(
+      generatedText({ prompt: "a fox", provider: "other" }, textOf("en")),
+      "Generated by other: “a fox”",
+    );
+  });
+
+  it("is checked as the document is read", () => {
+    assert.equal(generatedProblem({ prompt: "a", provider: "openai" }), null);
+    assert.equal(
+      generatedProblem({ prompt: "a", provider: "openai", model: "m" }),
+      null,
+    );
+    for (const wrong of [
+      null,
+      { prompt: 1, provider: "openai" },
+      { prompt: "x".repeat(4001), provider: "openai" },
+      { prompt: "a", provider: "Open AI" },
+      { prompt: "a", provider: 2 },
+      { prompt: "a", provider: "openai", model: 3 },
+      { prompt: "a", provider: "openai", model: "m".repeat(81) },
+    ]) {
+      assert.match(String(generatedProblem(wrong)), /prompt/);
+    }
+    const space: Workspace = {
+      history: new History(createDocument()),
+      client: "Promptline",
+      changed: () => {},
+      attachment: () => new Uint8Array(PNG),
+    };
+    const add = TOOLS.find((each) => each.name === "add_picture");
+    assert.ok(add);
+    const { id } = add.run(space, {
+      file: "a.png",
+      x: 0,
+      y: 0,
+    } as never) as { id: string };
+    const placed = space.history.document.objects[id] as Picture;
+    checkObject({ ...placed, generated: { prompt: "a", provider: "openai" } });
+    assert.throws(
+      () =>
+        checkObject({
+          ...placed,
+          generated: { prompt: 5 },
+        } as unknown as DrawObject),
+      /The request of .* is wrong/,
+    );
+  });
+});

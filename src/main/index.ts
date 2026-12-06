@@ -15,6 +15,7 @@ import {
   nativeTheme,
   net,
   protocol,
+  safeStorage,
   screen,
   session,
   shell,
@@ -24,6 +25,7 @@ import updater from "electron-updater";
 import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { startApp } from "./app.ts";
+import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
 import { x1Laser } from "./x1/index.ts";
 
@@ -144,6 +146,7 @@ startApp(
     recent: path.join(app.getPath("userData"), "recent.json"),
     recipes: path.join(app.getPath("userData"), "recipes.json"),
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
+    mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
   },
   undefined,
   undefined,
@@ -152,4 +155,8 @@ startApp(
   { spawn: spawnClaude, configFile, attachments },
   undefined,
   x1Laser(app.getPath("userData")),
+  new ProviderKeys(
+    path.join(app.getPath("userData"), "provider-keys.json"),
+    safeStorage,
+  ),
 );

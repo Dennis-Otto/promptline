@@ -4,17 +4,25 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DocumentError } from "../shared/document/model.ts";
+import { DocumentError, type Generated } from "../shared/document/model.ts";
 
 export function attachedFiles(
   read: (file: string) => Uint8Array = (file) =>
     new Uint8Array(readFileSync(file)),
 ) {
   const allowed = new Set<string>();
+  const origins = new Map<string, Generated>();
   return {
-    /** A file saved for a message of the chat. */
-    add(file: string): void {
+    /** A file saved for a message of the chat, with the request that made it, if one did. */
+    add(file: string, origin?: Generated): void {
       allowed.add(path.resolve(file));
+      if (origin) {
+        origins.set(path.resolve(file), origin);
+      }
+    },
+    /** The request that made a picture of the chat; undefined for one that the user sent. */
+    origin(file: string): Generated | undefined {
+      return origins.get(path.resolve(file));
     },
     /** The bytes of a file of the chat; a DocumentError for any other. */
     read(file: string): Uint8Array {

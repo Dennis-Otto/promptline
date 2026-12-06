@@ -106,7 +106,7 @@ export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
 export const INSPECTOR_SETTINGS: readonly (keyof Settings)[] = ["machines"];
 
 /** What can make the pictures of the chat: the model of ChatGPT through Codex, or nothing. */
-export const PICTURE_MODELS = ["chatgpt", "off"] as const;
+export const PICTURE_MODELS = ["chatgpt", "openai", "off"] as const;
 export type PictureModel = (typeof PICTURE_MODELS)[number];
 
 /** The narrowest and the widest that the sidebar can be dragged, in pixels. */

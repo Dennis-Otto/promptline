@@ -276,6 +276,29 @@ export interface Picture extends Common {
   readonly original?: string;
   /** How the picture is engraved, where it is. */
   readonly raster?: Raster;
+  /** What a picture made by a provider of pictures was asked for, and by which. */
+  readonly generated?: Generated;
+}
+
+/** The request of a generated picture: its prompt, and the provider and model that made it. */
+export interface Generated {
+  readonly prompt: string;
+  /** The provider, such as chatgpt for Codex with the plan of the user, or openai. */
+  readonly provider: string;
+  readonly model?: string;
+}
+
+/** Why the request of a generated picture is wrong, else null. */
+export function generatedProblem(generated: unknown): string | null {
+  const raw = (generated ?? {}) as Record<string, unknown>;
+  return typeof raw.prompt === "string" &&
+    raw.prompt.length <= 4000 &&
+    typeof raw.provider === "string" &&
+    /^[a-z0-9-]{1,40}$/.test(raw.provider) &&
+    (raw.model === undefined ||
+      (typeof raw.model === "string" && raw.model.length <= 80))
+    ? null
+    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, and a model of at most 80 characters";
 }
 
 export type DrawObject = Rect | Ellipse | Path | Text | Picture;
@@ -639,6 +662,14 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `The engraving of ${what} is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.generated !== undefined) {
+        const problem = generatedProblem(object.generated);
+        if (problem) {
+          throw new DocumentError(
+            `The request of ${what} is wrong: ${problem}.`,
           );
         }
       }
