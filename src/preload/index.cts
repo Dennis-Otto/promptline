@@ -95,6 +95,15 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("recipe-save", recipe),
     deleteRecipe: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("recipe-delete", id),
+    // The user's templates: listed, the selection or the drawing saved as one,
+    // renamed and deleted.
+    templates: (): Promise<unknown> => ipcRenderer.invoke("templates"),
+    saveTemplate: (name: string, ids: readonly string[]): Promise<unknown> =>
+        ipcRenderer.invoke("template-save", name, ids),
+    renameTemplate: (id: string, name: string): Promise<unknown> =>
+        ipcRenderer.invoke("template-rename", id, name),
+    deleteTemplate: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("template-delete", id),
     // The updates of an installed app: what is known, looked for, downloaded, installed.
     updateState: (): Promise<unknown> => ipcRenderer.invoke("update-state"),
     checkUpdates: (): Promise<unknown> => ipcRenderer.invoke("update-check"),

@@ -37,6 +37,7 @@ import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
+import { templateOf, templateView } from "../shared/document/templates.ts";
 import {
   type Locale,
   resolveLocale,
@@ -115,6 +116,7 @@ import { readRecipes, writeRecipes } from "./recipe-file.ts";
 import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
 import { newProblems, reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
+import { TemplateLibrary } from "./templates.ts";
 import {
   appUpdates,
   RELEASES,
@@ -166,6 +168,8 @@ export interface AppPaths {
   recent?: string;
   /** The file of the recipes of the chat; without it, they stay in memory. */
   recipes?: string;
+  /** The folder of the user's templates; without it, they stay in memory. */
+  templates?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
   /** The file of the MCP clients that the user allows; without it, they stay in memory. */
@@ -843,6 +847,8 @@ export function startApp(
         window.webContents.send("chat-event", event);
       }
     });
+    // The user's templates, for the sheet of the library and the agents alike.
+    const templates = new TemplateLibrary(paths.templates ?? null);
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -854,6 +860,7 @@ export function startApp(
       attachment: attached.read,
       origin: attached.origin,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
+      templates,
       // Each window shows what a nesting tries, until its step comes.
       progress: (look) => {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -1371,6 +1378,40 @@ export function startApp(
     });
     ipcMain.handle("recipe-delete", (_event, id: unknown) =>
       keepRecipes(recipes.filter((recipe) => recipe.id !== id)),
+    );
+    // The user's templates, which hold for every project: listed with their fields and
+    // pictures, the selection or the drawing kept as one, renamed and deleted. A
+    // change answers with the templates after it, or why it didn't happen.
+    const listed = () => templates.list().map(templateView);
+    const changing = (change: () => void) => {
+      try {
+        change();
+        return listed();
+      } catch (error) {
+        return { refused: (error as Error).message };
+      }
+    };
+    ipcMain.handle("templates", listed);
+    ipcMain.handle("template-save", (_event, name: unknown, ids: unknown) =>
+      changing(() => {
+        templates.save(
+          String(name),
+          templateOf(
+            history.document,
+            Array.isArray(ids) ? ids.map(String) : [],
+          ),
+        );
+      }),
+    );
+    ipcMain.handle("template-rename", (_event, id: unknown, name: unknown) =>
+      changing(() => {
+        templates.rename(String(id), String(name));
+      }),
+    );
+    ipcMain.handle("template-delete", (_event, id: unknown) =>
+      changing(() => {
+        templates.remove(String(id));
+      }),
     );
     // The page asks for the title, runs a command of the menu File, or opens the menu
     // under its button.

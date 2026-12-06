@@ -43,6 +43,7 @@ describe("the names of the steps in German", () => {
       ["Lock Frame", "Frame sperren"],
       ["Unlock Frame", "Frame entsperren"],
       ["Import logo.svg", "logo.svg importieren"],
+      ["Insert Muster", "Muster einfügen"],
       ["Write Title", "Title schreiben"],
       ["Crop Photo", "Photo zuschneiden"],
       ["Restore Photo", "Photo wiederherstellen"],

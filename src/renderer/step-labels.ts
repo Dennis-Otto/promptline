@@ -216,6 +216,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Lock (.+)$/, (a) => `${a} sperren`],
   [/^Unlock (.+)$/, (a) => `${a} entsperren`],
   [/^Import (.+)$/, (a) => `${a} importieren`],
+  [/^Insert (.+)$/, (a) => `${a} einfügen`],
   [/^Write (.+)$/, (a) => `${a} schreiben`],
   [/^Crop (.+)$/, (a) => `${a} zuschneiden`],
   [/^Restore (.+)$/, (a) => `${a} wiederherstellen`],

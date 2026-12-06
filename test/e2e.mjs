@@ -231,7 +231,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -1813,6 +1813,105 @@ async function steps(page, app) {
     countBeforeIcon,
     { timeout: 5_000 },
   );
+
+  // My templates: with nothing selected, the sheet keeps the whole drawing under the
+  // name typed, its title saying {Name}; a click on the template shows that field,
+  // and Enter puts the drawing in again with the name filled in, as one step that
+  // undo takes back. The pencil renames the template, and the bin deletes it.
+  await page.evaluate(() =>
+    window.app.edit("Name the title", [
+      { type: "update-object", id: "title", patch: { text: "{Name}" } },
+    ]),
+  );
+  const objectsOf = () =>
+    page.evaluate(
+      async () => Object.keys((await window.app.document()).objects).length,
+    );
+  const objectsBeforeTemplate = await objectsOf();
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="template"]');
+  await page.waitForSelector("#template-sheet[open] .template-note");
+  expect(
+    (await page.textContent('#template-form [data-template-act="save"]')) ===
+      "Save Drawing",
+    "Without a selection, the sheet of templates doesn't offer to save the drawing.",
+  );
+  await page.fill('#template-form input[name="template-name"]', "Schild");
+  await page.press('#template-form input[name="template-name"]', "Enter");
+  await page.waitForSelector("#template-form .template-tile [data-template]");
+  await page.click("#template-form .template-tile [data-template]");
+  await page.waitForSelector('#template-form input[name="field:Name"]');
+  expect(
+    await page.evaluate(
+      () => document.activeElement?.getAttribute("name") === "field:Name",
+    ),
+    "The field of the template chosen doesn't take the keys.",
+  );
+  await page.keyboard.type("Probe");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (n) =>
+      window.app
+        .document()
+        .then((shown) => Object.keys(shown.objects).length === n * 2),
+    objectsBeforeTemplate,
+    { timeout: 5_000 },
+  );
+  const insertedTemplate = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const selected = (
+      document.querySelector("#canvas")?.dataset.selected ?? ""
+    ).split(" ");
+    return {
+      open: document.querySelector("#template-sheet").open,
+      texts: Object.values(shown.objects)
+        .filter((object) => object.kind === "text")
+        .map((object) => object.text),
+      groups: Object.values(shown.groups ?? {}).map((group) => group.name),
+      selected: selected.length,
+      step: (await window.app.history()).done.at(-1)?.label,
+    };
+  });
+  expect(
+    insertedTemplate.open === false &&
+      insertedTemplate.texts.join() === "{Name},Probe" &&
+      insertedTemplate.groups.includes("Schild") &&
+      insertedTemplate.selected === objectsBeforeTemplate &&
+      insertedTemplate.step === "Insert Schild",
+    `The template didn't come in with its field filled: ${JSON.stringify(insertedTemplate)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      window.app
+        .document()
+        .then((shown) => Object.keys(shown.objects).length === n),
+    objectsBeforeTemplate,
+    { timeout: 5_000 },
+  );
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="template"]');
+  await page.waitForSelector("#template-sheet[open] [data-template-rename]");
+  await page.click("#template-form [data-template-rename]");
+  await page.fill('#template-form input[name="template-rename"]', "Muster");
+  await page.press('#template-form input[name="template-rename"]', "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#template-form .template-tile span")
+        ?.textContent === "Muster",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click("#template-form [data-template-delete]");
+  await page.waitForSelector("#template-form .template-grid .template-note");
+  expect(
+    (await page.evaluate(() => window.app.templates())).length === 0,
+    "The bin didn't delete the template.",
+  );
+  await page.click('#template-form [data-template-act="cancel"]');
+  await page.evaluate(() => window.app.undo());
 
   // The text tool: a click writes "Text" there and gives its words to the inspector,
   // selected to type over; Enter takes new words, and the canvas draws one more

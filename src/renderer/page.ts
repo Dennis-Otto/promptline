@@ -27,6 +27,7 @@ import type { ChatLog } from "../shared/chat-log.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import type { TemplateView } from "../shared/document/templates.ts";
 import type {
   AskedGeometry,
   AskedPicture,
@@ -151,6 +152,20 @@ export interface AppApi {
   saveRecipe(recipe: { name: string; prompts: string[] }): Promise<Recipe[]>;
   /** Deletes a recipe; the recipes after. */
   deleteRecipe(id: string): Promise<Recipe[]>;
+  /** The user's templates, by their names, with their fields and pictures. */
+  templates(): Promise<TemplateView[]>;
+  /** Keeps the objects, or the drawing where none, as a template; the templates after, or why not. */
+  saveTemplate(
+    name: string,
+    ids: readonly string[],
+  ): Promise<TemplateView[] | { refused: string }>;
+  /** Gives a template another name; the templates after, or why not. */
+  renameTemplate(
+    id: string,
+    name: string,
+  ): Promise<TemplateView[] | { refused: string }>;
+  /** Deletes a template; the templates after. */
+  deleteTemplate(id: string): Promise<TemplateView[] | { refused: string }>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;

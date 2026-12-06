@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -32,6 +33,7 @@ import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
@@ -1817,6 +1819,58 @@ describe("the project of the app", () => {
       ...([{}, { name: "Box", prompts: ["Make a box"] }] as never[]),
     )) as unknown[];
     assert.equal(kept.length, 1);
+  });
+
+  it("keeps the selection or the drawing as a template, renames and deletes it, and says why it can't", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-templates-"));
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, templates: path.join(folder, "templates") },
+      "linux",
+      new History(welcomeDocument()),
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    type Listed = { id: string; name: string; document: Document }[];
+    const call = async (name: string, ...args: unknown[]) =>
+      (await fake.handlers.get(name)?.(...([{}, ...args] as never[]))) as
+        | Listed
+        | { refused: string };
+    assert.deepEqual(await call("templates"), []);
+    // The star alone, and then the whole drawing, where the page names nothing.
+    const star = (await call("template-save", "Stern", ["star"])) as Listed;
+    assert.deepEqual(Object.keys(star[0]?.document.objects ?? {}), ["star"]);
+    const both = (await call("template-save", "Alles", "none")) as Listed;
+    assert.deepEqual(
+      both.map((each) => [
+        each.name,
+        Object.keys(each.document.objects).length,
+      ]),
+      [
+        ["Alles", 4],
+        ["Stern", 1],
+      ],
+    );
+    assert.deepEqual(readdirSync(path.join(folder, "templates")).length, 2);
+    assert.deepEqual(await call("template-save", " ", []), {
+      refused: "A template has a name of 1 to 60 characters.",
+    });
+    const id = both[1]?.id as string;
+    assert.deepEqual(await call("template-rename", id, "Alles"), {
+      refused: "The library has a template Alles already.",
+    });
+    const renamed = (await call("template-rename", id, "Muster")) as Listed;
+    assert.deepEqual(
+      renamed.map((each) => each.name),
+      ["Alles", "Muster"],
+    );
+    const left = (await call("template-delete", id)) as Listed;
+    assert.deepEqual(
+      left.map((each) => each.name),
+      ["Alles"],
+    );
   });
 
   it("opens a project dropped onto the window in a tab, and imports a drawing dropped onto it", async () => {

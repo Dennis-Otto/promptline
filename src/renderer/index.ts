@@ -147,6 +147,7 @@ import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import {
+  filled,
   placeholders,
   seriesEdit,
   seriesRows,
@@ -159,6 +160,10 @@ import {
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
+import {
+  insertTemplateEdit,
+  type TemplateView,
+} from "../shared/document/templates.ts";
 import { testGridEdit } from "../shared/document/test-grid.ts";
 import {
   capShare,
@@ -389,6 +394,12 @@ import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { distanceText, offsetText, sizeText } from "./size-tag.ts";
 import { startPageHtml } from "./start-page.ts";
+import {
+  templateFieldsHtml,
+  templateGridHtml,
+  templateSheetHtml,
+  templateValues,
+} from "./template-sheet.ts";
 import {
   readTestGridSheet,
   testGridSheetHtml,
@@ -4059,6 +4070,9 @@ async function run(command: MenuCommand) {
       return;
     case "icon":
       void openIconSheet();
+      return;
+    case "template":
+      void openTemplateSheet();
       return;
     case "tab-close":
       void window.app.closeTab(menuTab ?? shownTab ?? 0);
@@ -8083,6 +8097,242 @@ iconForm.addEventListener("keydown", (event) => {
   ) {
     event.preventDefault();
     insertIcon(best.name);
+  }
+});
+
+// The sheet of the user's templates: the selection, or the drawing, kept by a name; a
+// click on one puts it in, or shows its fields first where it has any, at the pointer
+// or where it was, in one step. Pencil and bin rename and delete one.
+const templateSheet = document.querySelector(
+  "#template-sheet",
+) as HTMLDialogElement;
+const templateForm = document.querySelector(
+  "#template-form",
+) as HTMLFormElement;
+let templatesShown: TemplateView[] = [];
+let templateChosen: string | null = null;
+let templateRenaming: string | null = null;
+let templateAt: [number, number] | null = null;
+async function openTemplateSheet() {
+  if (!current) {
+    return;
+  }
+  templateAt = pointer;
+  templateChosen = null;
+  templateRenaming = null;
+  templateForm.innerHTML = templateSheetHtml(
+    locale,
+    stillThere(current, selection).length,
+  );
+  templateSheet.showModal();
+  templateForm
+    .querySelector<HTMLInputElement>('input[name="template-name"]')
+    ?.focus();
+  showTemplates(await window.app.templates());
+}
+/** Says why not below the templates; nothing clears it. */
+function refuseTemplate(why: string) {
+  const refusal = templateForm.querySelector(".refusal") as HTMLElement;
+  refusal.textContent = why;
+  refusal.hidden = why === "";
+}
+/** Shows the templates of the library, or why it refused the change. */
+function showTemplates(listed: TemplateView[] | { refused: string }) {
+  if (!Array.isArray(listed)) {
+    refuseTemplate(listed.refused);
+    return;
+  }
+  refuseTemplate("");
+  templatesShown = listed;
+  const chosen = listed.find((each) => each.id === templateChosen);
+  templateChosen = chosen?.id ?? null;
+  (templateForm.querySelector(".template-grid") as HTMLElement).innerHTML =
+    templateGridHtml(listed, locale, templateChosen, templateRenaming);
+  (templateForm.querySelector(".template-fields") as HTMLElement).innerHTML =
+    chosen ? templateFieldsHtml(chosen, locale) : "";
+  (
+    templateForm.querySelector(
+      '[data-template-act="insert"]',
+    ) as HTMLButtonElement
+  ).disabled = !chosen;
+  templateForm
+    .querySelector<HTMLInputElement>('input[name="template-rename"]')
+    ?.select();
+}
+async function saveTemplate() {
+  const field = templateForm.querySelector(
+    'input[name="template-name"]',
+  ) as HTMLInputElement;
+  const name = field.value.trim();
+  if (!(current && name)) {
+    refuseTemplate(text("templates.nameFirst"));
+    field.focus();
+    return;
+  }
+  const saved = await window.app.saveTemplate(
+    name,
+    stillThere(current, selection),
+  );
+  if (Array.isArray(saved)) {
+    field.value = "";
+  }
+  showTemplates(saved);
+}
+/** Gives the template being renamed the name of its field; an empty one or its own, none. */
+async function finishRename() {
+  const id = templateRenaming;
+  const field = templateForm.querySelector<HTMLInputElement>(
+    'input[name="template-rename"]',
+  );
+  templateRenaming = null;
+  const template = templatesShown.find((each) => each.id === id);
+  const name = field?.value.trim() ?? "";
+  if (!(template && name) || name === template.name) {
+    showTemplates(templatesShown);
+    return;
+  }
+  const other = templatesShown.find(
+    (each) =>
+      each.id !== template.id && each.name.toLowerCase() === name.toLowerCase(),
+  );
+  if (other) {
+    showTemplates(templatesShown);
+    refuseTemplate(text("templates.taken", { name: other.name }));
+    return;
+  }
+  showTemplates(await window.app.renameTemplate(template.id, name));
+}
+/** Reads the fonts of the texts of a template that say other words, where the page hasn't yet. */
+async function readTemplateFonts(
+  template: TemplateView,
+  values: Readonly<Record<string, string>>,
+) {
+  for (const object of Object.values(template.document.objects)) {
+    const family =
+      object.kind === "text" && filled(object.text, values) !== object.text
+        ? object.fontFamily
+        : null;
+    const own = family ? template.document.fonts?.[family] : undefined;
+    if (!family || fonts.has(family)) {
+      continue;
+    }
+    if (own && !current?.fonts?.[family]) {
+      try {
+        fonts.set(family, opentype.parse(bytesOfUrl(own.src)));
+      } catch {
+        // Its texts keep the outlines they were saved with.
+      }
+    } else {
+      await fontFor(family);
+    }
+  }
+}
+/** Puts the chosen template in with the values of its fields, and closes the sheet. */
+async function insertTemplate() {
+  const template = templatesShown.find((each) => each.id === templateChosen);
+  if (!(current && template)) {
+    return;
+  }
+  const values = templateValues(new FormData(templateForm));
+  await readTemplateFonts(template, values);
+  if (!current) {
+    return;
+  }
+  const made = insertTemplateEdit(
+    current,
+    template,
+    values,
+    (object, words) =>
+      outline(
+        words,
+        object.fontSize,
+        straightLayout(object),
+        object.fontFamily,
+      ),
+    templateAt ? { x: templateAt[0], y: templateAt[1] } : {},
+  );
+  if (typeof made === "string") {
+    // A value that isn't one: its field is marked, and the sheet says why.
+    const name = made.slice(0, made.indexOf(":"));
+    for (const input of templateForm.querySelectorAll<HTMLInputElement>(
+      ".template-field input",
+    )) {
+      input.setAttribute(
+        "aria-invalid",
+        String(input.name === `field:${name}`),
+      );
+    }
+    refuseTemplate(made);
+    return;
+  }
+  templateSheet.close();
+  selection = made.ids;
+  void commit({ label: made.label, operations: made.operations });
+}
+templateForm.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const act = target.closest<HTMLElement>("[data-template-act]")?.dataset
+    .templateAct;
+  const tile = target.closest<HTMLElement>("[data-template]")?.dataset.template;
+  const renamed = target.closest<HTMLElement>("[data-template-rename]")?.dataset
+    .templateRename;
+  const deleted = target.closest<HTMLElement>("[data-template-delete]")?.dataset
+    .templateDelete;
+  if (act === "cancel") {
+    templateSheet.close();
+  } else if (act === "save") {
+    void saveTemplate();
+  } else if (act === "insert") {
+    void insertTemplate();
+  } else if (tile) {
+    templateChosen = tile;
+    const chosen = templatesShown.find((each) => each.id === tile);
+    const { texts, parameters } = (chosen as TemplateView).fields;
+    // One without fields comes in at once; one with fields shows them first.
+    if (texts.length + parameters.length === 0) {
+      void insertTemplate();
+      return;
+    }
+    showTemplates(templatesShown);
+    templateForm
+      .querySelector<HTMLInputElement>(".template-field input")
+      ?.focus();
+  } else if (renamed) {
+    templateRenaming = renamed;
+    showTemplates(templatesShown);
+  } else if (deleted) {
+    void window.app.deleteTemplate(deleted).then(showTemplates);
+  }
+});
+// Enter saves in the name, renames in a name being changed, and puts the template in
+// from its fields; Escape gives up the new name and leaves the sheet open.
+templateForm.addEventListener("submit", (event) => event.preventDefault());
+templateForm.addEventListener("keydown", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.name === "template-rename" && event.key === "Escape") {
+    event.preventDefault();
+    templateRenaming = null;
+    showTemplates(templatesShown);
+    return;
+  }
+  if (event.key !== "Enter" || event.isComposing) {
+    return;
+  }
+  if (input.name === "template-name") {
+    event.preventDefault();
+    void saveTemplate();
+  } else if (input.name === "template-rename") {
+    event.preventDefault();
+    void finishRename();
+  } else if (input.name?.startsWith("field:")) {
+    event.preventDefault();
+    void insertTemplate();
+  }
+});
+templateForm.addEventListener("focusout", (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.name === "template-rename" && templateRenaming) {
+    void finishRename();
   }
 });
 

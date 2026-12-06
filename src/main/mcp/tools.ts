@@ -129,6 +129,7 @@ import {
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
+  filled,
   placeholders,
   seriesEdit,
   seriesRows,
@@ -152,6 +153,12 @@ import {
   svgFilesEdit,
 } from "../../shared/document/svg-files.ts";
 import {
+  insertTemplateEdit,
+  MAX_TEMPLATE_NAME,
+  templateFields,
+  templateOf,
+} from "../../shared/document/templates.ts";
+import {
   defaultTestGrid,
   testGridEdit,
 } from "../../shared/document/test-grid.ts";
@@ -172,6 +179,7 @@ import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
+import type { TemplateLibrary } from "../templates.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -278,6 +286,22 @@ export interface Workspace {
   readonly progress?: ((look: NestLook | null) => void) | undefined;
   /** The icons of the library, read once they are first asked for; without them, the client finds none. */
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
+  /** The user's library of templates; without it, the client keeps and finds none. */
+  readonly templates?:
+    | Pick<TemplateLibrary, "list" | "find" | "save">
+    | undefined;
+}
+
+/** The library of templates of the workspace; a DocumentError where there is none. */
+function templatesOf(
+  workspace: Workspace,
+): Pick<TemplateLibrary, "list" | "find" | "save"> {
+  if (!workspace.templates) {
+    throw new DocumentError(
+      "This client has no library of templates: only Promptline keeps one.",
+    );
+  }
+  return workspace.templates;
 }
 
 /** The icons of the workspace; a DocumentError where there are none. */
@@ -1304,6 +1328,125 @@ export const TOOLS: readonly Tool[] = [
           (operation) => (operation as { id: string }).id,
         ),
       };
+    },
+  }),
+  tool({
+    name: "list_templates",
+    title: "List my templates",
+    description:
+      "The user's own templates of the library of Promptline, by their names, each with its fields: the placeholders of its texts, such as Name for {Name}, and its parameters that are numbers, with their values. insert_template puts one into the drawing.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => ({
+      templates: templatesOf(workspace)
+        .list()
+        .map((template) => {
+          const fields = templateFields(template.document);
+          return {
+            name: template.name,
+            objects: Object.keys(template.document.objects).length,
+            texts: fields.texts,
+            parameters: fields.parameters,
+          };
+        }),
+    }),
+  }),
+  tool({
+    name: "insert_template",
+    title: "Insert one of my templates",
+    description:
+      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers of their processes, or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
+    input: {
+      name: z.string().min(1).describe("The name of the template"),
+      values: z
+        .record(z.string(), z.union([z.string(), z.number()]))
+        .optional()
+        .describe(
+          "The values of its fields by their names: words for the placeholders of the texts, numbers or formulas for the parameters",
+        ),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { name, values, x, y }) => {
+      const library = templatesOf(workspace);
+      const template = library.find(name);
+      if (!template) {
+        const names = library.list().map((each) => each.name);
+        throw new DocumentError(
+          names.length === 0
+            ? "The library has no templates yet; save_template keeps one."
+            : `The library has no template ${name}; it has ${names.join(", ")}.`,
+        );
+      }
+      const document = workspace.history.document;
+      const given = Object.fromEntries(
+        Object.entries(values ?? {}).map(([key, value]) => [
+          key,
+          String(value),
+        ]),
+      );
+      // The fonts of the texts that say other words, for their outlines.
+      const kept = {
+        ...document,
+        fonts: { ...template.document.fonts, ...document.fonts },
+      };
+      const fonts = new Map<string, OutlineFont>();
+      for (const object of Object.values(template.document.objects)) {
+        if (
+          object.kind === "text" &&
+          filled(object.text, given) !== object.text &&
+          !fonts.has(object.fontFamily)
+        ) {
+          fonts.set(
+            object.fontFamily,
+            await fontFor(workspace, kept, object.fontFamily),
+          );
+        }
+      }
+      const made = insertTemplateEdit(
+        document,
+        template,
+        given,
+        (object, words) =>
+          textOutline(
+            fonts.get(object.fontFamily) as OutlineFont,
+            words,
+            object.fontSize,
+            straightLayout(object),
+          ),
+        { x, y },
+      );
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return { ids: made.ids };
+    },
+  }),
+  tool({
+    name: "save_template",
+    title: "Save a template",
+    description:
+      "Keeps objects, named by ids or names, or the whole drawing, as a template of the user's library under a name, in place of one of the same name; texts that say {Name} or another placeholder and the parameters of their formulas become its fields. Returns its name and its fields.",
+    input: {
+      name: z.string().min(1).max(MAX_TEMPLATE_NAME),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the objects, else all of them"),
+    },
+    readOnly: false,
+    run: (workspace, { name, ids }) => {
+      const document = workspace.history.document;
+      const saved = templatesOf(workspace).save(
+        name,
+        templateOf(
+          document,
+          (ids ?? []).map((each) => objectId(document, each)),
+        ),
+      );
+      return { name: saved.name, ...templateFields(saved.document) };
     },
   }),
   tool({

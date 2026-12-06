@@ -44,6 +44,8 @@ Selection, moving, scaling and rotating with exact values, the pen tool for path
 
 The library of the "+" holds the icons of Lucide, free under the ISC licence: a word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover, a filled outline to cut or engrave.
 
+It holds your own templates too, for every project: *My Templates* keeps the selection, or the whole drawing, under a name with a small picture. A text that says `{Name}` and a parameter that is a number, such as the width of a sign, become its fields. A click on a template shows them, and Enter puts it in with what you typed, as a group named after it, in one step. The pencil renames a template and the bin deletes it; the chat takes one as well, as in "Take my template Door sign with the name Probe".
+
 ### Parametric design
 
 Everything is parametric, as in a program of CAD and as [decision 0040](decisions/0040-everything-is-parametric.md) decides; [Parametric design](parametric.md) shows how it works today:

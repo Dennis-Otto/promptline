@@ -21,6 +21,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
 | `search_icons` | the icons of the library, the free icons of Lucide, that fit words in English or German, such as `heart` or `Herz`, the best first; the popular ones without words |
 | `add_icon` | an icon by its name or a word, as the area that its lines cover: a filled path to cut or engrave, 30 mm unless given, on a layer |
+| `list_templates` | the user's own templates of the library, each with its fields: the placeholders of its texts, such as `{Name}`, and its parameters that are numbers, with their values |
+| `insert_template` | a template by its name, as one step: its texts with the words given for their placeholders, its parameters with the numbers given, onto the open layers of its processes as a group named after it, where it was or at `x`, `y` |
+| `save_template` | objects, or the whole drawing, kept as a template of the library under a name, in place of one of the same name; for every project |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |
