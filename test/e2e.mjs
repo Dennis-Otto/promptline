@@ -383,6 +383,20 @@ async function steps(page, app) {
           Object.keys(shown.objects).length,
       `count_fits answered ${JSON.stringify(counted)}`,
     );
+    // A cake topper of the chat, which the window draws, as one step.
+    const topped = await nester.callTool({
+      name: "add_cake_topper",
+      arguments: { text: "Ben", stakes: 1 },
+    });
+    const made = topped.isError ? null : JSON.parse(topped.content[0].text);
+    const withTopper = await page.evaluate(() => window.app.document());
+    expect(
+      made !== null &&
+        withTopper.groups?.[made.group]?.topper?.stakes === 1 &&
+        withTopper.objects[made.path]?.kind === "path",
+      `add_cake_topper answered ${JSON.stringify(topped)}`,
+    );
+    await page.evaluate(() => window.app.undo());
     const nested = await nester.callTool({
       name: "nest_objects",
       arguments: { ids: shapes },
@@ -1839,6 +1853,128 @@ async function steps(page, app) {
     `Undo left ${JSON.stringify({ ...unfitted, d: undefined })}.`,
   );
   await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
+
+  // Letters: the ring of an O, whose island Bridges holds by cutting the ring through,
+  // and two letters apart, which Join welds into one piece; each one step.
+  await page.evaluate(() =>
+    window.app.edit("Add letters", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "stencil-o",
+          kind: "path",
+          name: "Stencil O",
+          transform: [1, 0, 0, 1, 20, 120],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: "M 0 0 L 20 0 L 20 30 L 0 30 Z M 5 5 L 5 25 L 15 25 L 15 5 Z",
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "weld-pair",
+          kind: "path",
+          name: "Weld pair",
+          transform: [1, 0, 0, 1, 60, 120],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: "M 0 0 L 10 0 L 10 20 L 0 20 Z M 14 0 L 24 0 L 24 20 L 14 20 Z",
+        },
+      },
+    ]),
+  );
+  // The number of closed parts of a path, once it differs from a number or the time is up.
+  const partsWhen = async (id, not) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const d = (await page.evaluate(() => window.app.document())).objects[id]
+        ?.d;
+      const parts = (d?.match(/M/g) ?? []).length;
+      if (parts !== not || Date.now() > until) {
+        return parts;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  const openMake = async () => {
+    if (
+      (await page.$(
+        '#panel-inspector details[data-group="make"]:not([open])',
+      )) !== null
+    ) {
+      await page.click('#panel-inspector details[data-group="make"] > summary');
+    }
+  };
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="stencil-o"]');
+  await page.click('[data-panel="inspector"]');
+  await openMake();
+  await page.fill('#panel-inspector input[name="letters-width"]', "3");
+  await page.click('#panel-inspector button[data-act="letters:stencil"]');
+  const stencilled = await partsWhen("stencil-o", 2);
+  expect(stencilled === 1, `Bridges left ${stencilled} parts of the O.`);
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="weld-pair"]');
+  await page.click('[data-panel="inspector"]');
+  await openMake();
+  expect(
+    (await page.$('#panel-inspector button[data-act="letters:stencil"]')) ===
+      null,
+    "Letters without islands offer bridges.",
+  );
+  await page.click('#panel-inspector button[data-act="letters:weld"]');
+  const welded = await partsWhen("weld-pair", 2);
+  expect(welded === 1, `Join left ${welded} parts of the pair.`);
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  const unwelded = await partsWhen("weld-pair", 1);
+  expect(unwelded === 2, `Undo left ${unwelded} parts of the pair.`);
+  await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
+
+  // A cake topper from the + menu: its sheet makes a name on two stakes as a group
+  // that keeps its numbers; a number changed in the inspector draws it anew.
+  const topperOf = async (done) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const shown = await page.evaluate(() => window.app.document());
+      const group = Object.values(shown.groups ?? {}).find(
+        (each) => each.topper,
+      );
+      if (done(group) || Date.now() > until) {
+        return group;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="cake-topper"]');
+  await page.waitForSelector("#topper-sheet[open]");
+  await page.fill('#topper-form input[name="text"]', "Mia");
+  await page.click('#topper-form button[type="submit"]');
+  await page.waitForSelector("#topper-sheet[open]", { state: "detached" });
+  const topper = await topperOf((group) => group);
+  expect(
+    topper?.topper.text === "Mia" && topper.topper.stakes === 2,
+    `The sheet made ${JSON.stringify(topper)}.`,
+  );
+  await page.fill('#panel-inspector input[name="stakeLength"]', "100");
+  await page.press('#panel-inspector input[name="stakeLength"]', "Enter");
+  const longer = await topperOf((group) => group?.topper.stakeLength === 100);
+  expect(
+    longer?.topper.stakeLength === 100,
+    `The inspector left ${JSON.stringify(longer)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  const untopped = await topperOf((group) => !group);
+  expect(!untopped, `Undo left ${JSON.stringify(untopped)}.`);
   await page.keyboard.press("Escape");
 
   // The chat's geometry: the main process sends the page a request with the document,

@@ -70,6 +70,16 @@ import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
+  MAX_PIECES,
+  MAX_TOPPER_TEXT,
+  piecesOf,
+  TOPPER_DEFAULTS,
+  type Topper,
+  type TopperText,
+  topperProblem,
+  topperText,
+} from "../../shared/document/letters.ts";
+import {
   allMachines,
   type Machine,
   machineOf,
@@ -127,6 +137,7 @@ import {
   qrModules,
   qrPathData,
 } from "../../shared/document/qr.ts";
+import { outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
@@ -461,6 +472,26 @@ function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
 }
 
 const mm = (what: string) => z.number().describe(`${what}, in mm`);
+
+/** The numbers of a cake topper besides its name and its font, each optional. */
+const topperInput = {
+  height: mm("How high the capitals are").positive().optional(),
+  stakes: z
+    .union([z.literal(1), z.literal(2)])
+    .optional()
+    .describe("One stake in the middle, or two"),
+  stakeLength: mm("How far the stakes reach below the letters, to their tips")
+    .positive()
+    .optional(),
+  stakeWidth: mm("The width of a stake").positive().optional(),
+  point: mm("How long the point at the end of a stake is")
+    .nonnegative()
+    .optional(),
+  bar: z
+    .boolean()
+    .optional()
+    .describe("Whether a bar runs along the line under the letters"),
+};
 
 /** The height of the capitals of a text, which sets its size of font in its font. */
 const capHeight = mm(
@@ -2002,6 +2033,131 @@ export const TOOLS: readonly Tool[] = [
           lines: made.lines,
         };
       });
+    },
+  }),
+  tool({
+    name: "add_stencil_bridges",
+    title: "Add bridges to lettering",
+    description:
+      "Holds the islands in the letters of texts and paths, such as the middle of an O, an A or an 8, by bridges across their stroke, as a stencil needs them so that nothing falls out when the laser cuts it: one bridge for each island, the shortest that keeps it held, away from thin spots, as wide as given or about an eighth of the height of the capitals. A text becomes a path of its letters. One step that undo takes back. Returns the ids of the objects that got bridges.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the texts and paths"),
+      width: mm("The width of the bridges").positive().optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, width }) => {
+      const made = await geometryStep(
+        workspace,
+        { kind: "stencil", ids, width },
+        "None of the letters has an island inside it to hold.",
+      );
+      return { changed: made.added };
+    },
+  }),
+  tool({
+    name: "weld_letters",
+    title: "Join the letters",
+    description:
+      "Welds the letters of a text or a path into one piece, as a name cut out of wood holds together: letters that touch are united, the others joined to their neighbour by a connector just above the line they stand on, the dot of an i to its stem; with bar, a bar along that line joins them as well. The connectors are as wide as given or about an eighth of the height of the capitals. A text becomes a path of its letters. One step that undo takes back. Returns its id and how many pieces it is of now, 1 where all hold together.",
+    input: {
+      id: z.string().describe("Id or name of the text or path"),
+      bar: z
+        .boolean()
+        .optional()
+        .describe("Whether a bar runs along the line; false unless given"),
+      width: mm("The width of the connectors and the bar")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { id, bar, width }) => {
+      const document = workspace.history.document;
+      const found = objectId(document, id);
+      const object = document.objects[found] as DrawObject;
+      if (object.kind !== "text" && object.kind !== "path") {
+        throw new DocumentError(`${object.name} is no text or path to weld.`);
+      }
+      await geometryStep(
+        workspace,
+        { kind: "weld", ids: [found], bar, width },
+        `The letters of ${object.name} can't be welded: none of them draws, or they are more than ${MAX_PIECES} pieces.`,
+      );
+      const welded = workspace.history.document.objects[found] as DrawObject;
+      return { id: found, pieces: piecesOf(outlinesOf(welded).loops).length };
+    },
+  }),
+  tool({
+    name: "add_cake_topper",
+    title: "Add a cake topper",
+    description: `Adds a cake topper to cut: a name in a font (Inter unless given; list_fonts names the others), its capitals as high as given, its letters welded into one piece, standing on one stake in the middle or on two, each reaching below the letters as far as given and ending in a point, with a bar along the line of the letters unless bar is false. It comes as a group that keeps these numbers, with one path to cut, its top left corner at x, y, on the top open layer unless a layer is given; update_cake_topper changes the numbers. Unless given: capitals ${TOPPER_DEFAULTS.height} mm high, ${TOPPER_DEFAULTS.stakes} stakes ${TOPPER_DEFAULTS.stakeLength} mm long and ${TOPPER_DEFAULTS.stakeWidth} mm wide with points of ${TOPPER_DEFAULTS.point} mm. One step that undo takes back. Returns the ids of the group and the path.`,
+    input: {
+      text: z
+        .string()
+        .min(1)
+        .max(MAX_TOPPER_TEXT)
+        .describe("The name, on one line"),
+      fontFamily,
+      ...topperInput,
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { x, y, layer, ...wanted }) => {
+      const document = workspace.history.document;
+      const topper = checkedTopper({
+        ...TOPPER_DEFAULTS,
+        fontFamily: FONT_FAMILY,
+        ...definedOf(wanted),
+      });
+      const place = {
+        x: x ?? 10,
+        y: y ?? 10,
+        layer: targetLayer(document, layer),
+      };
+      return then(fontFor(workspace, document, topper.fontFamily), (font) =>
+        topperStep(workspace, topper, topperText(font, topper), place),
+      );
+    },
+  }),
+  tool({
+    name: "update_cake_topper",
+    title: "Change a cake topper",
+    description:
+      "Changes the numbers of a cake topper that add_cake_topper made: those given, while the others stay. Its path is drawn again from them where it stands. One step that undo takes back. Returns the ids of the group and the path.",
+    input: {
+      group: z.string().describe("The id or the unique name of the group"),
+      text: z
+        .string()
+        .min(1)
+        .max(MAX_TOPPER_TEXT)
+        .optional()
+        .describe("The name, on one line"),
+      fontFamily,
+      ...topperInput,
+    },
+    readOnly: false,
+    run: (workspace, { group: wanted, ...changes }) => {
+      const document = workspace.history.document;
+      const named = Object.values(document.groups ?? {}).filter(
+        (each) => each.name === wanted,
+      );
+      const group =
+        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+      if (!group?.topper) {
+        throw new DocumentError(
+          `The document has no cake topper ${wanted}; add_cake_topper makes one.`,
+        );
+      }
+      const topper = checkedTopper({ ...group.topper, ...definedOf(changes) });
+      return then(fontFor(workspace, document, topper.fontFamily), (font) =>
+        topperStep(workspace, topper, topperText(font, topper), {
+          group: group.id,
+        }),
+      );
     },
   }),
   tool({
@@ -4018,6 +4174,50 @@ async function geometryStep(
       operation.type === "add-object" ? [operation.object.id] : [],
     ),
   };
+}
+
+/** The fields of an object that are given, without those left out. */
+function definedOf<T extends object>(fields: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+/** A topper as it is to be; a DocumentError for one that can't be. */
+function checkedTopper(topper: Record<string, unknown>): Topper {
+  const problem = topperProblem(topper);
+  if (problem) {
+    throw new DocumentError(`The topper can't be so: ${problem}.`);
+  }
+  return topper as unknown as Topper;
+}
+
+/** A cake topper drawn by the window as one step: a new one or that of a group anew, with the ids of its group and its path. */
+async function topperStep(
+  workspace: Workspace,
+  topper: Topper,
+  text: TopperText | null,
+  place:
+    | { readonly x: number; readonly y: number; readonly layer: string }
+    | { readonly group: string },
+): Promise<{ group: string; path: string }> {
+  const nothing = "None of the letters of the topper draws.";
+  if (!text) {
+    throw new DocumentError(nothing);
+  }
+  const made = await geometryStep(
+    workspace,
+    { kind: "topper", ids: [], topper, text, place },
+    nothing,
+  );
+  const document = workspace.history.document;
+  const path =
+    "group" in place
+      ? (Object.values(document.objects).find(
+          (object) => object.group === place.group,
+        ) as DrawObject)
+      : (document.objects[made.added[0] as string] as DrawObject);
+  return { group: path.group as string, path: path.id };
 }
 
 /** The outline of a text in a font; a DocumentError where no glyph draws. */

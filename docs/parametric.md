@@ -20,6 +20,10 @@ The + menu adds shapes and parts that keep the numbers they are drawn from: a po
 
 Agents use `add_part`, with the type and its numbers, and with `id` to change one.
 
+A **cake topper** from the + menu is a name to cut, in a font of its own, standing on one stake in the middle or on two: its letters are welded into one piece, united where they touch and joined by short connectors just above their line where they don't, the dot of an i to its stem, and along a bar under them unless that is switched off. Its group keeps the name, the font, the height of the capitals, the stakes with their length, width and point, and the bar; the inspector changes them, and its outline is drawn anew. Agents use `add_cake_topper` and `update_cake_topper`.
+
+The same welding joins the letters of any text or path, with *Join* under *Letters* in the inspector, and *Bridges* holds the islands of letters, such as the middle of an O, as a stencil needs them. Agents use `weld_letters` and `add_stencil_bridges`.
+
 ## Constraints of a path
 
 The points of a path can be kept true by constraints, which the solver PlaneGCS keeps after each change:

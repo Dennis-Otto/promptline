@@ -107,6 +107,11 @@ import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import {
+  selectedTopper,
+  type Topper,
+  topperText,
+} from "../shared/document/letters.ts";
 import { documentMaterial, lookOf } from "../shared/document/look.ts";
 import { type Machine, machineOf } from "../shared/document/machines.ts";
 import {
@@ -294,6 +299,7 @@ import {
   type RepeatFields,
   readRepeat,
   steppedNumber,
+  topperChange,
   typedName,
   type Variable,
   variablesMenuHtml,
@@ -434,6 +440,12 @@ import {
   spacings,
 } from "./tools/guides.ts";
 import { kerfEdit } from "./tools/kerf.ts";
+import {
+  lettersAnswer,
+  stencilEdit,
+  topperEdit,
+  weldEdit,
+} from "./tools/letters.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
 import {
@@ -489,6 +501,11 @@ import {
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
+import {
+  readTopperSheet,
+  topperFontOptions,
+  topperSheetHtml,
+} from "./topper-sheet.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
 import {
   readVectorizeSheet,
@@ -3627,6 +3644,10 @@ inspector.addEventListener("change", (event) => {
     contourDistance = input.value;
     return;
   }
+  // So does the width of the bridges and connectors of letters.
+  if (input.name === "letters-width") {
+    return;
+  }
   if (input.name === "constrain-length") {
     constrainLength = input.value;
     return;
@@ -3927,6 +3948,25 @@ inspector.addEventListener("change", (event) => {
     void keepOwnMachines(machines, null);
     return;
   }
+  // A number of a cake topper: the topper drawn anew in its font.
+  const topper = topperChange(
+    current,
+    selection,
+    input.name,
+    input.value,
+    locale,
+  );
+  if (typeof topper === "string") {
+    input.setAttribute("aria-invalid", "true");
+    input.title = topper;
+    return;
+  }
+  if (topper) {
+    input.removeAttribute("aria-invalid");
+    input.defaultValue = input.value;
+    void changeTopper(topper.group, topper.topper);
+    return;
+  }
   const edit = fieldEdit(
     current,
     selection,
@@ -4133,6 +4173,9 @@ async function run(command: MenuCommand) {
       return;
     case "finger-box":
       openBoxSheet();
+      return;
+    case "cake-topper":
+      openTopperSheet();
       return;
     case "registration":
       selection = [];
@@ -4760,6 +4803,40 @@ inspector.addEventListener("click", (event) => {
     } else if (what.startsWith("box:")) {
       const edit = boxActionEdit(current, selection, what, locale);
       void commit(typeof edit === "string" ? null : edit);
+    } else if (what === "topper:bar") {
+      // The bar under the letters of a topper, on or off: the topper drawn anew.
+      const change = topperChange(current, selection, what, "", locale);
+      if (change && typeof change !== "string") {
+        void changeTopper(change.group, change.topper);
+      }
+    } else if (what === "letters:stencil" || what === "letters:weld") {
+      // Bridges for the islands of the letters, or the letters welded into one
+      // piece, at the width typed beside them, along a bar where its box says.
+      const field = inspector.querySelector<HTMLInputElement>(
+        'input[name="letters-width"]',
+      );
+      const width = parseMm(field?.value ?? "");
+      if (width === null || width <= 0) {
+        field?.setAttribute("aria-invalid", "true");
+        return;
+      }
+      const bar =
+        inspector.querySelector<HTMLInputElement>(
+          'input[data-act="letters:bar"]',
+        )?.checked === true;
+      const ids = stillThere(current, selection);
+      const made =
+        what === "letters:stencil"
+          ? stencilEdit(current, ids, width, geometry)
+          : weldEdit(current, ids[0] as string, { bar, width }, geometry);
+      if (typeof made === "string") {
+        act.title = text(
+          what === "letters:stencil" ? "letters.none" : "letters.noWeld",
+        );
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
+      void commit(made);
     } else if (what.startsWith("align:")) {
       void commit(
         alignEdit(
@@ -7024,6 +7101,12 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
     edit = kerfEdit(asked, geometry);
+  } else if (
+    request.kind === "stencil" ||
+    request.kind === "weld" ||
+    request.kind === "topper"
+  ) {
+    edit = lettersAnswer(asked, request, geometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace" && request.colors) {
@@ -7310,8 +7393,41 @@ function selectedText() {
     ids.length === 1 && current ? current.objects[ids[0] as string] : null;
   return object?.kind === "text" ? object : null;
 }
+/**
+ * What the button of the font shows: the selected text, or the cake topper selected
+ * whole, which takes no font of single lines, as its letters are cut out.
+ */
+function fontTarget(): {
+  readonly text: string;
+  readonly fontFamily: string;
+  readonly singleLine: boolean;
+} | null {
+  const group = current
+    ? selectedTopper(current, stillThere(current, selection))
+    : null;
+  const topper = group ? current?.groups?.[group]?.topper : undefined;
+  if (topper) {
+    return {
+      text: topper.text,
+      fontFamily: topper.fontFamily,
+      singleLine: false,
+    };
+  }
+  const chosen = selectedText();
+  return chosen
+    ? { text: chosen.text, fontFamily: chosen.fontFamily, singleLine: true }
+    : null;
+}
 /** Commits the font of the selected text, once the page has read it. */
 async function chooseFont(family: string, before: Operation[] = []) {
+  const group = current
+    ? selectedTopper(current, stillThere(current, selection))
+    : null;
+  const topper = group ? current?.groups?.[group]?.topper : undefined;
+  if (group && topper) {
+    await changeTopper(group, { ...topper, fontFamily: family }, before);
+    return;
+  }
   const chosen = selectedText();
   if (!(chosen && current && (await fontFor(family)))) {
     return;
@@ -7332,7 +7448,7 @@ async function chooseFont(family: string, before: Operation[] = []) {
   }
 }
 function showFonts(button: HTMLElement) {
-  const chosen = selectedText();
+  const chosen = fontTarget();
   if (!(chosen && current)) {
     return;
   }
@@ -7350,6 +7466,7 @@ function showFonts(button: HTMLElement) {
       },
       chosen.fontFamily,
       locale,
+      chosen.singleLine,
     );
     // Each preview drawn once it shows, in its font.
     const watcher = new IntersectionObserver(
@@ -8094,3 +8211,107 @@ boxForm.addEventListener("submit", (event) => {
   selection = made.panels;
   void commit(made);
 });
+
+// The sheet of a cake topper: it comes where the context menu opened, its letters
+// welded on its stakes, as a group that keeps its numbers, in one step.
+const topperSheet = document.querySelector(
+  "#topper-sheet",
+) as HTMLDialogElement;
+const topperForm = document.querySelector("#topper-form") as HTMLFormElement;
+let topperAt: [number, number] = [10, 10];
+function openTopperSheet() {
+  topperAt = pointer
+    ? [Math.round(pointer[0]), Math.round(pointer[1])]
+    : [10, 10];
+  const known = () => [
+    ...Object.keys(current?.fonts ?? {}),
+    ...(systemFamilies ?? []),
+  ];
+  topperForm.innerHTML = topperSheetHtml(known(), locale);
+  topperSheet.showModal();
+  topperForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+  // The fonts of this computer join the list once they are read.
+  if (systemFamilies === null) {
+    void window.app.fonts().then((found) => {
+      systemFamilies = found.map((each) => each.family);
+      const list = topperForm.querySelector<HTMLSelectElement>(
+        'select[name="fontFamily"]',
+      );
+      if (list) {
+        list.innerHTML = topperFontOptions(known(), list.value);
+      }
+    });
+  }
+}
+topperForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-topper="cancel"]')) {
+    topperSheet.close();
+  }
+});
+topperForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const layer = current && topOpenLayer(current);
+  if (!(current && layer)) {
+    return;
+  }
+  const values: Record<string, string | boolean> = {};
+  for (const field of topperForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] =
+      field instanceof HTMLInputElement && field.type === "checkbox"
+        ? field.checked
+        : field.value;
+  }
+  const refusal = topperForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  const topper = readTopperSheet(values, locale);
+  const document = current;
+  const font =
+    typeof topper === "string" ? null : await fontFor(topper.fontFamily);
+  const letters =
+    font && typeof topper !== "string" ? topperText(font, topper) : null;
+  const made =
+    letters && typeof topper !== "string"
+      ? topperEdit(document, topper, letters, geometry, {
+          x: topperAt[0],
+          y: topperAt[1],
+          layer: layer.id,
+        })
+      : null;
+  if (!made || typeof made === "string") {
+    refusal.textContent =
+      typeof topper === "string" ? topper : text("topper.none");
+    refusal.hidden = false;
+    return;
+  }
+  topperSheet.close();
+  if (current === document) {
+    selection = [made.path];
+    void commit(made);
+  }
+});
+/**
+ * The cake topper of a group drawn anew with its new numbers, once the page has read
+ * its font, as one step after the operations before it, such as one that keeps a font.
+ */
+async function changeTopper(
+  group: string,
+  topper: Topper,
+  before: Operation[] = [],
+) {
+  const document = current;
+  const font = await fontFor(topper.fontFamily);
+  const letters = font ? topperText(font, topper) : null;
+  const made =
+    document && letters
+      ? topperEdit(document, topper, letters, geometry, { group })
+      : null;
+  if (made && typeof made !== "string" && current === document) {
+    await commit({
+      label: made.label,
+      operations: [...before, ...made.operations],
+    });
+  }
+}

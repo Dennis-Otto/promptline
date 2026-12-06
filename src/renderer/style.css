@@ -1977,6 +1977,7 @@ body[data-guide-drag="x"] {
 
 /* The sheet of a box with finger joints, laid out as the settings are. */
 #box-sheet,
+#topper-sheet,
 #qr-sheet,
 #grid-sheet {
   width: min(440px, calc(100vw - 48px));
@@ -1985,18 +1986,21 @@ body[data-guide-drag="x"] {
 }
 
 #box-sheet::backdrop,
+#topper-sheet::backdrop,
 #qr-sheet::backdrop,
 #grid-sheet::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
 #box-sheet header,
+#topper-sheet header,
 #qr-sheet header,
 #grid-sheet header {
   padding: 16px 0 6px;
 }
 
 #box-sheet h2,
+#topper-sheet h2,
 #qr-sheet h2,
 #grid-sheet h2 {
   margin: 0;
@@ -2004,13 +2008,15 @@ body[data-guide-drag="x"] {
   font-weight: 600;
 }
 
-#box-sheet .refusal {
+#box-sheet .refusal,
+#topper-sheet .refusal {
   margin: 10px 0 0;
   color: #e03131;
   font-size: 12px;
 }
 
 #box-sheet .alert-buttons button,
+#topper-sheet .alert-buttons button,
 #qr-sheet .alert-buttons button,
 #grid-sheet .alert-buttons button {
   min-width: 88px;
@@ -2020,6 +2026,7 @@ body[data-guide-drag="x"] {
 }
 
 #box-sheet .alert-buttons button.default,
+#topper-sheet .alert-buttons button.default,
 #qr-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default {
   background: var(--accent);

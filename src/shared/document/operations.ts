@@ -6,6 +6,7 @@
 import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
 import { NAME, parameterValues } from "./formula.ts";
+import { type Topper, topperProblem } from "./letters.ts";
 import {
   type Artboard,
   checkArtboard,
@@ -91,10 +92,11 @@ export type Operation =
   | {
       readonly type: "update-group";
       readonly id: Id;
-      /** A new name, or new numbers of a box; undefined numbers take them away. */
+      /** A new name, or new numbers of a box or a topper; undefined numbers take them away. */
       readonly patch: {
         readonly name?: string;
         readonly box?: BoxSize | undefined;
+        readonly topper?: Topper | undefined;
       };
     };
 
@@ -147,6 +149,16 @@ function checkBox(id: Id, box: unknown): void {
   const problem = box === undefined ? null : boxProblem(box);
   if (problem) {
     throw new DocumentError(`The box of the group ${id} is wrong: ${problem}`);
+  }
+}
+
+/** The numbers of a cake topper make one, where a group has them. */
+function checkTopper(id: Id, topper: unknown): void {
+  const problem = topper === undefined ? null : topperProblem(topper);
+  if (problem) {
+    throw new DocumentError(
+      `The topper of the group ${id} is wrong: ${problem}`,
+    );
   }
 }
 
@@ -462,11 +474,12 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, measures } = operation.group;
+      const { id, name, box, topper, measures } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
+      checkTopper(id, topper);
       if (
         measures !== undefined &&
         !(
@@ -490,6 +503,7 @@ export function apply(document: Document, operation: Operation): Applied {
               id,
               name,
               ...(box === undefined ? {} : { box }),
+              ...(topper === undefined ? {} : { topper }),
               ...(measures === undefined ? {} : { measures }),
             },
           },
@@ -522,24 +536,31 @@ export function apply(document: Document, operation: Operation): Applied {
       }
       const box = "box" in patch ? patch.box : group.box;
       checkBox(group.id, box);
-      const { box: _before, ...plain } = group;
+      const topper = "topper" in patch ? patch.topper : group.topper;
+      checkTopper(group.id, topper);
+      const { box: _before, topper: _was, ...plain } = group;
       return {
         document: {
           ...document,
           groups: {
             ...document.groups,
-            [group.id]:
-              box === undefined ? { ...plain, name } : { ...plain, name, box },
+            [group.id]: {
+              ...plain,
+              name,
+              ...(box === undefined ? {} : { box }),
+              ...(topper === undefined ? {} : { topper }),
+            },
           },
         },
         inverse: {
           type: "update-group",
           id: group.id,
-          // The numbers of the box come back only where the step changed them.
-          patch:
-            "box" in patch
-              ? { name: group.name, box: group.box }
-              : { name: group.name },
+          // The numbers of the box or the topper come back only where the step changed them.
+          patch: {
+            name: group.name,
+            ...("box" in patch ? { box: group.box } : {}),
+            ...("topper" in patch ? { topper: group.topper } : {}),
+          },
         },
       };
     }

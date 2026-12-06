@@ -172,6 +172,12 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
   [/^Place (\d+) more of (.+)$/, (a, b) => `${a}× ${b} platzieren`],
   [/^Fit (.+) into (.+)$/, (a, b) => `${a} in ${b} einpassen`],
+  [
+    /^Add bridges to (\d+) Objekte$/,
+    (a) => `Stege zu ${a} Objekten hinzufügen`,
+  ],
+  [/^Add bridges to (.+)$/, (a) => `Stege zu ${a} hinzufügen`],
+  [/^Join the letters of (.+)$/, (a) => `Buchstaben von ${a} verbinden`],
   [/^Order the cuts inside out$/, () => "Schnittreihenfolge optimieren"],
   [/^Add the dimensions (.+)$/, (a) => `Maße ${a} hinzufügen`],
   [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],

@@ -27,11 +27,15 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group; the window shows each way that it tries |
 | `count_fits` | how many more copies of a part, or of a group, fit onto the free material by their shapes, beside what lies there: the zone of the material found on the bed, else the artboard less its margin; at most 200, and with `place` placed there as one step; the window shows each copy as it is laid |
 | `fit_text_in_shape` | a text as large as the outlines of its letters fit into a closed shape, such as a heart, a coaster or a plate, at a margin from its edge (2 mm unless given) and in its middle; with `lines`, its words may break into up to 3 even, centred lines where that makes them larger; one step |
+| `add_stencil_bridges` | bridges for the islands in the letters of texts and paths, such as the middle of an O, an A or an 8, as a stencil needs them: one for each island, the shortest that holds it, away from where it runs thin, about an eighth of the height of the capitals wide unless given; a text becomes a path of its letters; one step |
+| `weld_letters` | the letters of a text or a path welded into one piece, as a name to cut out: united where they touch, joined to their neighbour by a connector just above their line where they don't, the dot of an i to its stem, and along a bar where asked; returns how many pieces are left, 1 where all hold together |
 | `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
+| `add_cake_topper` | a cake topper to cut: a name in a font, its capitals as high as given (30 mm unless given), welded into one piece on one stake or two, with their length, width and point, and a bar under the letters unless not; a group that keeps its numbers, with one path |
+| `update_cake_topper` | changes the numbers of such a topper, the name and the font included, whose path it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
