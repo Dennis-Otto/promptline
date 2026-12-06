@@ -9,10 +9,11 @@ requests when there is none.
 
 ## [0.15.1](https://github.com/Dennis-Otto/promptline/compare/v0.15.0...v0.15.1) (2026-12-06)
 
-
 ### Bug fixes
 
-* **x1:** place and size the bed photo and the .xs as xTool Studio does ([#274](https://github.com/Dennis-Otto/promptline/issues/274)) ([1bead36](https://github.com/Dennis-Otto/promptline/commit/1bead3672da34f763990bdcb2c1da53f2cadd376))
+- **Open in xTool Studio on the X1:** the objects lie on the same material in xTool Studio as on the photo in Promptline. xTool Studio's canvas of the X1 is its overview camera's frame, which begins 92 mm left of and 13 mm above the laser's origin; the project now moves the objects by that much, or by where the photo in the document lies.
+- **Size and place of the photo of the X1:** the photo of the bed has the size and place that xTool Studio gives it. Promptline straightened it for a honeycomb about 10 mm too high, which made material about 3 % too large, and placed it 25 mm too far right and 20 mm too high. Both numbers now come from xTool Studio: the laser's origin at its co2Origin, and the honeycomb 56 mm above the zero from which the red dot counts. Take the photo again to get the new size.
+- **Measured thickness:** the red dot gives the thickness of the material on the honeycomb, 3 mm for 3 mm plywood, instead of the height above the dot's zero, 59 mm, which xTool Studio shows. Material without the honeycomb measures 0 mm, and its photo is straightened where the dot found it.
 
 ## [0.15.0](https://github.com/Dennis-Otto/promptline/compare/v0.14.1...v0.15.0) (2026-12-06)
 
