@@ -17,10 +17,10 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/clock.dark.gif">
-  <img src="images/screenshots/clock.gif" alt="Promptline draws the kit of a wall clock on the working area of an xTool X1 from one message: the chat on the right sets the parameters, cuts a dial of 300 mm with holding tabs, engraves a sunburst in greys, scores a guilloché rosette and a band of waved rings, adds the minutes, twelve indices and the Roman numerals, bends words along a helper circle, and lays out five wheels with involute teeth, an escape wheel, the hands, a living hinge and a kerf test comb. It checks the drawing, and the material preview shows the kit in birch plywood as the laser makes it." width="1024">
+  <img src="images/screenshots/clock.gif" alt="Promptline draws the kit of an astronomical clock on the working area of an xTool X1 from one message: the chat on the right sets the parameters, cuts a dial of 300 mm with holding tabs, engraves day, twilight and night in greys, scores the plate of an astrolabe for 50° north with its circles of altitude and azimuth, engraves the horizon, the tropics and twice twelve Roman hours, and lays out five involute wheels that mesh, with curved spokes, a Graham escape wheel, the pendulum with the name on its bob, the hands of the sun and the moon, a disc of the phases of the moon and a kerf test comb. It checks the drawing, and the material preview shows the kit in birch plywood as the laser makes it." width="1024">
 </picture>
 
-*One message, 92 steps of the agent: the kit of a wall clock on the 615 × 320 mm of an X1, in birch plywood. It is the sample project of the app.*
+*One message, more than 120 steps of the agent: the kit of an astronomical clock on the 615 × 320 mm of an X1, in birch plywood, its wheels meshing. It is the sample project of the app.*
 
 ## What it does
 
@@ -86,14 +86,14 @@ The box keeps its sizes, its thickness and its kerf: one change of the thickness
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/look.dark.png">
-  <img src="images/screenshots/look.png" alt="The sample project in the material preview: the clock kit on birch plywood with its grain, the engravings in the brown of the burn, the guilloché scored and the sunburst engraved in greys; the layers panel beside it lists Sonnenschliff, Teile, Zifferblatt, Guilloché and Hilfslinien with their processes and the power, speed and passes of each." width="1280">
+  <img src="images/screenshots/look.png" alt="The sample project in the material preview: the kit of the astronomical clock on birch plywood with its grain, day, twilight and night of the dial burnt in greys under the lines of the astrolabe and the Roman hours, the meshing wheels with their curved spokes, the escape wheel, the pendulum, the hands and the disc of the moon; the layers panel beside it lists Hilfslinien, Himmel, Zifferblatt, Teile and Tag und Nacht with their processes and the power, speed and passes of each." width="1280">
 </picture>
 
 ### Parametric to the core
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/features.dark.png">
-  <img src="images/screenshots/features.png" alt="The Features panel of the sample project: the parameters Modul, Achse and Dicke, and each object that follows them, such as the five wheels whose module and bore are formulas, the comb whose material is the thickness, and the numerals that keep to the arbor of the dial." width="1280">
+  <img src="images/screenshots/features.png" alt="The Features panel of the sample project: the parameters Modul, Achse and Dicke, and each object that follows them, such as the five wheels whose module and bore are formulas, the comb whose material is the thickness, and the twice twelve hours that keep to the arbor of the dial." width="1280">
 </picture>
 
 [Parametric design](parametric.md) shows how parameters, formulas and constraints work.

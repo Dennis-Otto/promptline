@@ -113,8 +113,8 @@ async function call(name, input = {}) {
 }
 
 /**
- * The kit of a wall clock, the sample project, made step by step as src/main/sample.ts
- * makes it, with what the agent says between the steps.
+ * The kit of an astronomical clock, the sample project, made step by step as
+ * src/main/sample.ts makes it, with what the agent says between the steps.
  */
 async function clock(german) {
   const notes = german
@@ -123,43 +123,43 @@ async function clock(german) {
           "Erst die Parameter, denen die Teile folgen: das Modul der Zähne, der Durchmesser der Achsen und die Stärke des Sperrholzes.",
         Zifferblatt:
           "Das Zifferblatt, 300 mm, mit vier Haltestegen im Bogen und der Bohrung seiner Achse.",
-        Sonnenschliff:
-          "Die Mitte wie eine gedrehte Uhr: ein Sonnenschliff in Graustufen, darüber die Rosette einer Guillochiermaschine und ein Band aus Wellenringen, geritzt.",
-        "Rand außen":
-          "Der Minutenring: zwei Linien, 48 Minutenstriche und zwölf Indizes rundum.",
-        "Ziffer XII":
-          "Die römischen Ziffern, jede auf ihrem Platz um die Achse gehalten.",
-        Name: "Die Schrift: der Name unter der Zwölf, eine Zeile auf dem Radius eines Hilfskreises und die Devise an seinem unteren Rand.",
-        "Rad 72":
-          "Das Räderwerk: Evolventenzähne mit Modul 1,5, jedes Rad greift in das vorige, die Fenster zwischen den Speichen rund um jede Mitte kopiert.",
-        Hemmungsrad: "Das Hemmungsrad mit dreißig Zähnen.",
-        Minutenzeiger: "Die Zeiger, Ring und Blatt in einer Kontur.",
-        Filmscharnier:
-          "Ein Filmscharnier für das Band des Gehäuses und ein Kamm, der die Schnittbreite im Sperrholz testet.",
+        Tag: "Tag, Dämmerung und Nacht des Himmels über 50° Nord, in Graustufen graviert: unter dem Horizont dunkler, unter der Dämmerungslinie, 18° tiefer, am dunkelsten.",
+        Höhenkreise:
+          "Die Platte eines Astrolabiums in stereografischer Projektion: Höhenkreise alle 5°, Azimutbögen alle 15° über dem Horizont, die Dämmerungslinie gestrichelt, alles geritzt.",
+        Horizont:
+          "Graviert: der Horizont, die Wendekreise und der Äquator, und der Ring der zweimal zwölf Stunden mit seinen Vierteln.",
+        "Rad 80":
+          "Das Räderwerk: Evolventenräder mit Modul 1,5, jedes so gedreht, dass seine Zähne in den Lücken des vorigen stehen, mit 0,8 mm Spiel; die großen mit geschwungenen Speichen.",
+        Hemmungsrad: "Ein Graham-Hemmungsrad mit dreißig Zähnen.",
+        Pendel: "Das Pendel, auf seiner Linse der Name und das Jahr.",
+        Sonnenzeiger:
+          "Die Zeiger von Sonne und Mond, Ring, Blatt und Scheibe in je einer Kontur.",
+        Mondphasenscheibe:
+          "Und die Mondphasenscheibe: sechzig feine Zähne, zwei Monde in Graustufen, Sterne dazwischen.",
       }
     : {
         Modul:
           "First the parameters that the parts follow: the module of the teeth, the diameter of the arbors and the thickness of the plywood.",
         Zifferblatt:
           "The dial, 300 mm, held in the sheet by four tabs, with the bore of its arbor.",
-        Sonnenschliff:
-          "The middle like a turned watch: a sunburst engraved in greys, the rosette of a rose engine over it and a band of waved rings, both scored.",
-        "Rand außen":
-          "The chapter ring: two lines, 48 minute ticks and twelve indices around the dial.",
-        "Ziffer XII":
-          "The Roman numerals, each kept on its place around the arbor.",
-        Name: "The words: the name under twelve, a line on the radius of a helper circle, and the motto along its bottom.",
-        "Rad 72":
-          "The train: involute teeth of module 1.5, each wheel meshing with the one before, the windows between the spokes copied around each centre.",
-        Hemmungsrad: "The escape wheel with thirty teeth.",
-        Minutenzeiger: "The hands, ring and leaf in one outline.",
-        Filmscharnier:
-          "A living hinge for the band of the case, and a comb that tests the kerf in the plywood.",
+        Tag: "Day, twilight and night of the sky at 50° north, engraved in greys: darker below the horizon, darkest below the line of twilight, 18° lower.",
+        Höhenkreise:
+          "The plate of an astrolabe by the stereographic projection: circles of equal altitude every 5°, vertical circles every 15° above the horizon, the line of twilight in dashes, all scored.",
+        Horizont:
+          "Engraved: the horizon, the tropics and the equator, and the ring of twice twelve hours with its quarters.",
+        "Rad 80":
+          "The train: involute wheels of module 1.5, each turned so that its teeth stand in the gaps of the one before, with 0.8 mm of play; the large ones with curved spokes.",
+        Hemmungsrad: "A Graham escape wheel with thirty teeth.",
+        Pendel: "The pendulum, the name and the year engraved on its bob.",
+        Sonnenzeiger:
+          "The hands of the sun and the moon, ring, leaf and disc in one outline each.",
+        Mondphasenscheibe:
+          "And the disc of the phases of the moon: sixty fine teeth, two moons in greys and stars between them.",
       };
   await say(
     german
-      ? "Ein Uhrwerk-Bausatz auf der ganzen Fläche des X1, 615 × 320 mm, aus 3 mm Birke: Teile geschnitten, Zifferblatt als Linien graviert, Guilloché geritzt und die Mitte in Graustufen."
-      : "A clock kit on the whole working area of the X1, 615 × 320 mm, of 3 mm birch: the parts cut, the dial engraved as lines, the guilloché scored and the middle engraved in greys.",
+      ? "Der Bausatz einer astronomischen Uhr auf der ganzen Fläche des X1, 615 × 320 mm, aus 3 mm Birke: Teile geschnitten, Ringe und Ziffern graviert, der Himmel geritzt, Tag und Nacht in Graustufen."
+      : "The kit of an astronomical clock on the whole working area of the X1, 615 × 320 mm, of 3 mm birch: the parts cut, the rings and numerals engraved, the sky scored, day and night in greys.",
   );
   await drawSample(async (name, args) => {
     // Not at the layers, which share some names with the parts.
@@ -173,8 +173,8 @@ async function clock(german) {
   await call("check_document");
   await say(
     german
-      ? "Fertig und geprüft: jede Kontur zum Schneiden ist geschlossen, nichts liegt doppelt oder außerhalb des X1, und jede Ebene hat Leistung und Geschwindigkeit für 3 mm Birke. **Datei › In xTool Studio öffnen** übergibt alles so."
-      : "Done and checked: every outline to cut is closed, nothing lies twice or beyond the X1, and each layer has the power and speed of 3 mm birch. **File › Open in xTool Studio** hands it all over as it is.",
+      ? "Fertig und geprüft: jede Kontur zum Schneiden ist geschlossen, die Räder greifen mit Spiel ineinander und berühren sich nirgends, nichts liegt außerhalb des X1, und jede Ebene hat Leistung und Geschwindigkeit für 3 mm Birke. **Datei › In xTool Studio öffnen** übergibt alles so."
+      : "Done and checked: every outline to cut is closed, the wheels mesh with play and touch nowhere, nothing lies beyond the X1, and each layer has the power and speed of 3 mm birch. **File › Open in xTool Studio** hands it all over as it is.",
   );
 }
 

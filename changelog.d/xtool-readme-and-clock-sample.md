@@ -1,7 +1,3 @@
-### Features
-
-- **A clock kit as the sample project:** the first tab now opens the kit of a wall clock on the whole working area of the X1, to cut from 3 mm birch plywood. Its dial has a sunburst engraved in greys, a guilloché rosette and a band of waved rings scored around it, the minutes, twelve indices, Roman numerals and words on a helper circle; beside it lie five wheels with involute teeth that the parameter Modul drives, an escape wheel, the hands, a living hinge and a comb that tests the kerf in the thickness of the parameter Dicke. The check of the machine finds nothing in it, and each layer has the values of the X1 for birch.
-
 ### Bug fixes
 
 - **Formulas from an agent:** an agent that gave an object the formula of one field over the MCP server, such as `{"width": "length - 2*thickness"}`, got an error that named every other field, and nothing changed. The formula now takes, as the description of the tool says.

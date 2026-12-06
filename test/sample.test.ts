@@ -5,14 +5,18 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { type Dialogs, Project } from "../src/main/project.ts";
 import {
+  arcsInside,
+  astrolabe,
+  crossings,
+  escapeWheel,
   hand,
-  minuteTicks,
+  outsideOf,
+  pendulum,
   polar,
   rosette,
   sampleDocument,
+  ticks,
   train,
-  wavedRings,
-  wheelWindow,
 } from "../src/main/sample.ts";
 import { checkDocument } from "../src/shared/document/check.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
@@ -53,15 +57,16 @@ describe("the sample project", () => {
       // As its file keeps it: without the fields that are undefined.
       JSON.parse(JSON.stringify(await sampleDocument())),
     );
-    // A clock kit on the working area of the X1: the name on the dial, the twelve
-    // numerals, four processes and a hidden layer for the helper circle.
+    // An astronomical clock on the working area of the X1: the name on the bob of
+    // the pendulum, twice twelve hours, four processes and a hidden layer for the
+    // helper circle that the year takes its radius from.
     assert.deepEqual(made.artboard, { width: 615, height: 320 });
     const objects = Object.values(made.objects);
     const texts = objects.flatMap((each) =>
       each.kind === "text" ? [each.text] : [],
     );
     assert.ok(texts.includes("Promptline"));
-    assert.ok(texts.includes("XII") && texts.includes("IIII"));
+    assert.equal(texts.filter((text) => text === "XII").length, 2);
     assert.deepEqual(
       made.layers.map((layer) => layer.process),
       ["engrave-raster", "cut", "engrave-vector", "score", "none"],
@@ -70,22 +75,19 @@ describe("the sample project", () => {
       made.layers.every((layer) => layer.process === "none" || layer.laser),
     );
     assert.ok(objects.some((each) => each.helper));
-    assert.ok(objects.some((each) => each.kind === "text" && each.along));
     assert.ok(objects.some((each) => each.kind === "text" && each.arcFrom));
-    // Five wheels that the module drives, the comb that the thickness drives.
+    // Five wheels of the train that the module drives, turned to mesh, the disc of the
+    // moon, and the comb that the thickness drives.
     const parts = objects.flatMap((each) =>
       "generator" in each && each.generator ? [each] : [],
     );
+    const gears = parts.filter((each) => each.generator?.type === "gear");
+    assert.equal(gears.length, 6);
     assert.equal(
-      parts.filter((each) => each.generator?.type === "gear").length,
+      gears.filter((each) => each.formulas?.module === "Modul").length,
       5,
     );
-    assert.ok(
-      parts.every(
-        (each) =>
-          each.generator?.type !== "gear" || each.formulas?.module === "Modul",
-      ),
-    );
+    assert.ok(gears.some((each) => each.transform[1] !== 0));
     assert.ok(
       parts.some(
         (each) =>
@@ -93,44 +95,102 @@ describe("the sample project", () => {
           each.formulas?.material === "Dicke",
       ),
     );
-    // Ready for the laser: the check finds nothing.
+    // Ready for the laser: the check finds nothing, also where the wheels mesh.
     assert.deepEqual(checkDocument(made), []);
   });
 
-  it("draws the dial and the parts from their numbers", () => {
+  it("projects the sky of an astrolabe", () => {
+    const plate = astrolabe(50, 120);
+    assert.ok(plate.cancer < plate.equator && plate.equator < plate.capricorn);
+    // The circle of 90° of altitude is the zenith, the one of 0° the horizon.
+    assert.ok(plate.almucantar(90).radius < 1e-9);
+    assert.deepEqual(plate.almucantar(0), plate.horizon);
+    // The prime vertical lies on the meridian, and azimuths mirror about it.
+    assert.ok(Math.abs(plate.azimuth(90).dx) < 1e-9);
+    assert.ok(Math.abs(plate.azimuth(30).dx + plate.azimuth(150).dx) < 1e-9);
+    // A circle breaks off where it leaves a region, in dashes where asked.
+    const circle = { dx: 0, dy: 0, radius: 10 };
+    const right = ([x]: readonly [number, number]) => x > 0;
+    assert.equal(arcsInside(0, 0, circle, right, 72).match(/M/g)?.length, 1);
+    assert.equal(
+      arcsInside(0, 0, circle, () => true, 72).match(/M/g)?.length,
+      1,
+    );
+    assert.equal(
+      arcsInside(0, 0, circle, () => false, 72),
+      "",
+    );
+    assert.ok(
+      (arcsInside(0, 0, circle, right, 72, 6).match(/M/g)?.length ?? 0) > 3,
+    );
+    // The part of the plate below the horizon lies on the plate and outside it.
+    const below = (
+      outsideOf(0, 0, 120, plate.horizon).match(
+        /-?\d+(\.\d+)? -?\d+(\.\d+)?/g,
+      ) ?? []
+    ).map((pair) => pair.split(" ").map(Number));
+    assert.ok(below.length > 100);
+    for (const [x, y] of below) {
+      assert.ok(Math.hypot(x as number, y as number) <= 120.01);
+      assert.ok(
+        Math.hypot(
+          (x as number) - plate.horizon.dx,
+          (y as number) + plate.horizon.dy,
+        ) >=
+          plate.horizon.radius - 0.01,
+      );
+    }
+    assert.equal(ticks(0, 0, 8, 1, 2, 2).match(/M/g)?.length, 4);
+    assert.equal(ticks(0, 0, 8, 1, 2).match(/M/g)?.length, 8);
+    assert.equal(rosette(0, 0, 6, 4, 3, 12).match(/Z/g)?.length, 6);
     // Twelve o'clock is up, three o'clock to the right.
     assert.deepEqual(
       polar(10, 10, 5, Math.PI / 2).map((value) => Math.round(value)),
       [15, 10],
     );
-    // A closed ring for each circle and each wave, a line for each minute but the hours.
-    assert.equal(rosette(0, 0, 6, 4, 3, 12).match(/M/g)?.length, 6);
-    assert.equal(rosette(0, 0, 6, 4, 3, 12).match(/Z/g)?.length, 6);
-    assert.equal(
-      wavedRings(0, 0, 10, 3, 2, 8, 1, 0.3, 24).match(/Z/g)?.length,
-      3,
-    );
-    assert.equal(minuteTicks(0, 0, 10, 12).match(/M/g)?.length, 48);
-    // A window above its centre, its middle between its radii.
-    const window = wheelWindow(0, 0, 10, 20, 0.6);
-    assert.ok(window.middle > 10 && window.middle < 20);
-    assert.match(window.d, /Z$/);
-    // A hand lies to the right of its arbor, its tip at its length.
-    const xs = (hand(0, 0, 50, 3, 4).match(/-?\d+(\.\d+)?(?= )/g) ?? []).map(
-      Number,
-    );
-    assert.equal(Math.max(...xs), 50);
-    assert.ok(Math.min(...xs) >= -4);
-    // Each wheel after the first lies its tip radii and the material between them away.
-    const [first, second] = train(
+  });
+
+  it("draws the parts of the clock from their numbers", () => {
+    const numbers = (d: string) =>
+      (d.match(/-?\d+(\.\d+)? -?\d+(\.\d+)?/g) ?? []).map((pair) =>
+        pair.split(" ").map(Number),
+      ) as [number, number][];
+    // A window between each two spokes.
+    assert.equal(crossings(0, 0, 5, 20, 5, 2, 0.6).match(/Z/g)?.length, 5);
+    // The teeth of the escape wheel between its root and its tips.
+    for (const [x, y] of numbers(escapeWheel(0, 0, 30, 26, 21.5))) {
+      const r = Math.hypot(x, y);
+      assert.ok(r >= 21.49 && r <= 26.01);
+    }
+    // A hand to the right of its arbor, its tip at its length, its disc as wide as it.
+    const plain = numbers(hand(0, 0, 50, 3, 4));
+    assert.equal(Math.max(...plain.map(([x]) => x)), 50);
+    assert.ok(Math.min(...plain.map(([x]) => x)) >= -4);
+    const sun = numbers(hand(0, 0, 50, 3, 4, { at: 0.7, radius: 6 }));
+    assert.ok(Math.max(...sun.map(([, y]) => y)) > 5.9);
+    // The pendulum from its ring at the top to the bottom of its bob.
+    const hanging = numbers(pendulum(0, 10, 100, 4, 5, 12)).map(([, y]) => y);
+    assert.equal(Math.min(...hanging), 10);
+    assert.equal(Math.max(...hanging), 127);
+    // Each wheel meshes with the one before: its centre the pitch radii and the play
+    // away, turned so that a gap of it stands where a tooth of the one before points.
+    const [first, second, third] = train(
       [0, 0],
       [
         { name: "A", teeth: 20, angle: 0 },
-        { name: "B", teeth: 10, angle: Math.PI / 2 },
+        { name: "B", teeth: 10, angle: 90 },
+        { name: "C", teeth: 20, angle: 100 },
       ],
+      1.5,
+      0.8,
     );
     assert.deepEqual(first?.centre, [0, 0]);
-    assert.equal(second?.centre[0], 29.5);
+    assert.equal(first?.turn, 0);
+    assert.ok(Math.abs((second?.centre[0] ?? 0) - 23.3) < 1e-9);
+    assert.ok(Math.abs(second?.turn ?? 1) < 1e-9);
+    // B points its tooth at 108° 8° past the line to C, which on the pitch circles is
+    // 4° back on C: its gap stands at 280° − 4°, its teeth 9° either side.
+    assert.ok(Math.abs((third?.turn ?? 0) - 15) < 1e-9);
   });
 
   it("opens from the menu as a copy without a file, once the changes are safe", async () => {
