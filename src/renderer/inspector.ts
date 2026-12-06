@@ -41,6 +41,7 @@ import {
 import type { SideConstraint } from "../shared/document/constraints.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import { linesOf, RASTER_MODES } from "../shared/document/dither.ts";
+import { fitPair } from "../shared/document/fit-text.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
@@ -51,6 +52,13 @@ import {
 import type { Gradient } from "../shared/document/gradient.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { processLengths } from "../shared/document/length.ts";
+import {
+  lettersOf,
+  lettersWidth,
+  selectedTopper,
+  type Topper,
+  topperProblem,
+} from "../shared/document/letters.ts";
 import {
   allMachines,
   MACHINE_RANGES,
@@ -99,6 +107,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
+import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
@@ -192,7 +201,13 @@ export type FieldKey =
   | "artboardHeight"
   | "machineName"
   | "machineFinest"
-  | "machineLines";
+  | "machineLines"
+  | "topperText"
+  | "topperHeight"
+  | "stakes"
+  | "stakeLength"
+  | "stakeWidth"
+  | "point";
 
 export interface Field {
   readonly key: FieldKey;
@@ -230,6 +245,12 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   swap: "hint.swap",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
+  "fit-text": "hint.fitText",
+  "fit-text:lines": "hint.fitTextLines",
+  "letters:stencil": "hint.lettersStencil",
+  "letters:weld": "hint.lettersWeld",
+  "letters:bar": "hint.lettersBar",
+  "topper:bar": "hint.topperBar",
   "outline-stroke": "hint.outlineStroke",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
@@ -296,6 +317,8 @@ export interface Inspection {
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** The width of the bridges and connectors of the letters of one text or path, and whether they have islands to hold. */
+  readonly letters?: { readonly width: string; readonly islands: boolean };
   /** The radius that the corners of the selected paths are rounded by, as typed. */
   readonly corners?: string;
   /** The numbers of a repeat of the selection, as its fields show them. */
@@ -310,6 +333,8 @@ export interface Inspection {
   readonly alignTitle?: string;
   /** The placeholders of the texts of the selection, such as Name, which a series fills. */
   readonly series?: readonly string[];
+  /** How many more of the selected part fit onto the free material, as counted so far. */
+  readonly fits?: FitsState;
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
   readonly gradient?: { readonly value: Gradient | null };
   /** The length of the paths that the machine follows, by process: of the selection, or of the document without one. */
@@ -500,6 +525,12 @@ const LABELS: Record<FieldKey, string> = {
   machineName: "Machine",
   machineFinest: "Finest detail",
   machineLines: "Lines per mm",
+  topperText: "Name",
+  topperHeight: "Height",
+  stakes: "Stakes",
+  stakeLength: "Stake length",
+  stakeWidth: "Stake width",
+  point: "Point",
 };
 
 /** The fields of each part of the workshop, in the order the inspector shows them. */
@@ -1000,7 +1031,45 @@ function inspectPlain(
       ],
     };
   }
+  // A cake topper: the numbers it is drawn from, its font, and where it is.
+  const topperGroup = selectedTopper(document, ids);
+  if (topperGroup) {
+    const group = document.groups?.[topperGroup] as Group;
+    const topper = group.topper as Topper;
+    return {
+      title: group.name,
+      detail: text("kind.topper"),
+      font: topper.fontFamily,
+      fields: [
+        field("topperText", topper.text, "text", text),
+        field("topperHeight", mm(topper.height), "mm", text),
+        field("stakes", String(topper.stakes), "text", text),
+        field("stakeLength", mm(topper.stakeLength), "mm", text),
+        field("stakeWidth", mm(topper.stakeWidth), "mm", text),
+        field("point", mm(topper.point), "mm", text),
+        ...position,
+      ],
+      actions: [
+        {
+          act: "topper:bar",
+          label: text("inspector.topperBar"),
+          pressed: topper.bar,
+        },
+      ],
+    };
+  }
   if (ids.length > 1) {
+    // A text and a closed shape: the text fitted into the shape, its words broken where asked.
+    const fitting = fitPair(document, ids)
+      ? [
+          { act: "fit-text", label: text("inspector.fitText") },
+          {
+            act: "fit-text:lines",
+            label: text("inspector.fitTextLines"),
+            check: true,
+          },
+        ]
+      : [];
     return {
       title: text("inspector.objects", { count: ids.length }),
       detail: box
@@ -1020,6 +1089,7 @@ function inspectPlain(
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+        ...fitting,
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,
@@ -1233,6 +1303,16 @@ function inspectPlain(
     ...(box
       ? { contour, gradient: { value: object.style.gradient ?? null } }
       : {}),
+    // Letters: bridges for their islands, or welded into one piece.
+    ...((letters) =>
+      letters
+        ? {
+            letters: {
+              width: mm(lettersWidth(object)),
+              islands: letters.islands,
+            },
+          }
+        : {})(lettersOf(object)),
     // The buttons of a text, and that of a shape with a stroke, which can become
     // the area that its stroke covers.
     ...((list) => (list.length > 0 ? { actions: list } : {}))([
@@ -1307,7 +1387,7 @@ export function inspectorHtml(
     return (
       `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
       // A field that takes a formula offers the parameters as "=" begins one.
-      `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.key === "text" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
+      `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.key === "text" || each.key === "topperText" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
       // The chain in the width keeps the proportions of the size.
       (each.key === "width" &&
       inspection.fields.some((other) => other.key === "height")
@@ -1417,6 +1497,28 @@ export function inspectorHtml(
         `<button type="button" data-act="contour:in" title="${escapeHtml(text("hint.contourIn"))}">${escapeHtml(text("inspector.inside"))}</button>` +
         // A sticker: printed, its contour at the distance cut.
         `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>`;
+  // Letters held by bridges, or welded: the width of both, and their buttons.
+  const lettersRow = inspection.letters
+    ? `<div class="contour letters"><span class="title">${escapeHtml(text("inspector.letters"))}</span>` +
+      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.lettersWidth"))}">${escapeHtml(text("field.lettersWidth"))}</span>` +
+      `<input name="letters-width" value="${escapeHtml(inspection.letters.width)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      (inspection.letters.islands
+        ? actionHtml({
+            act: "letters:stencil",
+            label: text("inspector.lettersStencil"),
+          })
+        : "<span></span>") +
+      actionHtml({
+        act: "letters:weld",
+        label: text("inspector.lettersWeld"),
+      }) +
+      actionHtml({
+        act: "letters:bar",
+        label: text("inspector.lettersBar"),
+        check: true,
+      }) +
+      "</div>"
+    : "";
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";
@@ -1448,6 +1550,7 @@ export function inspectorHtml(
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
     `${series}${align}${spacing}${actions}` +
+    (inspection.fits ? fitsHtml(inspection.fits, locale) : "") +
     // What is used less folds away, each group as it was left.
     groupHtml(
       "bend",
@@ -1466,7 +1569,7 @@ export function inspectorHtml(
       "make",
       text("group.make"),
       text("group.hint.make"),
-      `${contour}${roundRow}${repeat}${outline}`,
+      `${contour}${roundRow}${lettersRow}${repeat}${outline}`,
       open,
       false,
     ) +
@@ -1670,6 +1773,51 @@ export function fitEdit(
 }
 
 /** The numbers of a box that its fields change. */
+/** The numbers of a cake topper by the fields that show them. */
+const TOPPER_KEYS = {
+  topperText: "text",
+  topperHeight: "height",
+  stakes: "stakes",
+  stakeLength: "stakeLength",
+  stakeWidth: "stakeWidth",
+  point: "point",
+} as const;
+
+/**
+ * A cake topper as a field or its button changes it: the group and its new numbers,
+ * which the window draws anew in its font; why not where they can't be, and null for
+ * a field or a selection of no topper.
+ */
+export function topperChange(
+  document: Document,
+  selection: readonly Id[],
+  key: string,
+  typed: string,
+  locale: Locale = "en",
+): { readonly group: Id; readonly topper: Topper } | string | null {
+  const group = selectedTopper(document, stillThere(document, selection));
+  const topper = group ? document.groups?.[group]?.topper : undefined;
+  if (
+    !(
+      group &&
+      topper &&
+      (Object.hasOwn(TOPPER_KEYS, key) || key === "topper:bar")
+    )
+  ) {
+    return null;
+  }
+  const name = TOPPER_KEYS[key as keyof typeof TOPPER_KEYS];
+  const changed = {
+    ...topper,
+    ...(key === "topper:bar"
+      ? { bar: !topper.bar }
+      : { [name]: name === "text" ? typed.trim() : parseMm(typed) }),
+  };
+  return topperProblem(changed)
+    ? textOf(locale)("refused.topper")
+    : { group, topper: changed };
+}
+
 const BOX_KEYS = {
   boxWidth: "width",
   depth: "depth",
@@ -2585,6 +2733,8 @@ export function fontMenuHtml(
   groups: FontGroups,
   chosen: string,
   locale: Locale = "en",
+  /** Whether the fonts of single lines are listed, which a cake topper doesn't take. */
+  singleLine = true,
 ): string {
   const text = textOf(locale);
   const option = (family: string) =>
@@ -2599,7 +2749,7 @@ export function fontMenuHtml(
     `<button type="button" class="load" data-load-font>${escapeHtml(text("fonts.load"))}</button>` +
     group(text("fonts.document"), groups.document) +
     group(text("fonts.app"), [FONT_FAMILY]) +
-    group(text("fonts.singleLine"), SINGLE_LINE_FAMILIES) +
+    group(text("fonts.singleLine"), singleLine ? SINGLE_LINE_FAMILIES : []) +
     (groups.system === null
       ? `<p class="hint">${escapeHtml(text("fonts.reading"))}</p>`
       : group(

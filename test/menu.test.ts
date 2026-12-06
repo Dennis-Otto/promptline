@@ -170,7 +170,7 @@ describe("the shortcuts of the commands", () => {
 });
 
 describe("the menu of the + of the tools", () => {
-  it("adds the shapes that are made, a QR code and a picture", () => {
+  it("adds the shapes that are made, a cake topper, a QR code and a picture", () => {
     assert.deepEqual(labels(addMenu("de")), [
       "Vieleck",
       "Stern",
@@ -184,6 +184,7 @@ describe("the menu of the + of the tools", () => {
       "Untersetzer",
       "Langloch",
       "Box mit Fingerzinken …",
+      "Tortenstecker …",
       "QR-Code …",
       "Materialtest …",
       "Passermarken",

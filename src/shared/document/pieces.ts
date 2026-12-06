@@ -1,0 +1,312 @@
+/**
+ * Pieces of material that the camera of the X1 found on its bed, each one a part to
+ * personalise, such as wooden tags or slices of a branch laid out at random: a series
+ * of a design whose texts say {Name} lays each name on a piece of its own, in the
+ * order that a reader goes, rows from the top and each from the left. Each copy sits
+ * in the middle of its piece, turned with it, made smaller where the piece is smaller
+ * than the design; never larger. Plain functions, so that the window and the chat lay
+ * them the same.
+ */
+import { inZone, zoneArea } from "./bed.ts";
+import { boxOf } from "./check.ts";
+import { followOperations } from "./follow.ts";
+import {
+  type Centre,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Id,
+  type Matrix,
+  type Text as TextObject,
+} from "./model.ts";
+import { applyAll, type Operation } from "./operations.ts";
+import {
+  type Bounds,
+  boundsOf,
+  centroidOf,
+  gridOf,
+  leastBox,
+  liesInside,
+  moved,
+  type Outlines,
+  outlinesOf,
+  type Point,
+  piecesOf,
+  type TurnedBox,
+} from "./region.ts";
+import { rowName, seriesCopies } from "./series.ts";
+
+/** The space between a design and the edge of its piece, in mm. */
+export const PIECE_MARGIN = 2;
+
+/** The least area of a piece, in mm², below which a loop of the zone is a speck. */
+export const MIN_PIECE_AREA = 100;
+
+/** The share of the longer side of a round piece's rectangle that its shorter side is at least. */
+const ROUND_SIDES = 0.9;
+
+/** The share of its rectangle that a round piece fills at most; a disc fills π/4 of it. */
+const ROUND_FILL = 0.85;
+
+/** How often a design that doesn't lie inside its piece is made smaller, a tenth each time. */
+const SHRINKS = 20;
+
+/** A piece of material on the bed: its outline and holes, and the rectangle of the least area round it. */
+export interface BedPiece {
+  readonly loops: readonly (readonly Point[])[];
+  readonly box: TurnedBox;
+  readonly bounds: Bounds;
+}
+
+/**
+ * The pieces of the zone of the bed in the order that a reader goes: rows from the
+ * top, each from the left, a piece in the row of the first one whose height its middle
+ * lies within. Specks smaller than a square centimetre are left out.
+ */
+export function bedPieces(
+  zone: readonly (readonly Point[])[] | undefined,
+): BedPiece[] {
+  const pieces = piecesOf(zone ?? [])
+    .map((piece) => {
+      const loops = [piece.outline, ...piece.holes];
+      return {
+        loops,
+        box: leastBox(piece.outline),
+        bounds: boundsOf([piece.outline]) as Bounds,
+        area: zoneArea(loops),
+      };
+    })
+    .filter((piece) => piece.area >= MIN_PIECE_AREA)
+    .sort(
+      (one, two) =>
+        one.bounds.y +
+        one.bounds.height / 2 -
+        (two.bounds.y + two.bounds.height / 2),
+    );
+  const rows: (typeof pieces)[] = [];
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const piece of pieces) {
+    const middle = piece.bounds.y + piece.bounds.height / 2;
+    const row = rows.at(-1);
+    if (row && middle <= bottom) {
+      row.push(piece);
+    } else {
+      rows.push([piece]);
+      bottom = piece.bounds.y + piece.bounds.height;
+    }
+  }
+  return rows.flatMap((row) =>
+    row
+      .sort(
+        (one, two) =>
+          one.bounds.x +
+          one.bounds.width / 2 -
+          (two.bounds.x + two.bounds.width / 2),
+      )
+      .map(({ loops, box, bounds }) => ({ loops, box, bounds })),
+  );
+}
+
+/** The matrix that does what the inner one does, and then what the outer one does. */
+function times([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix {
+  return [
+    a * g + c * h,
+    b * g + d * h,
+    a * i + c * j,
+    b * i + d * j,
+    a * k + c * l + e,
+    b * k + d * l + f,
+  ];
+}
+
+/** The relation to the centre of another, its distance turned and scaled by a matrix. */
+function turnedCentre(centre: Centre, [a, b, c, d]: Matrix): Centre {
+  const [dx, dy] = [centre.dx ?? 0, centre.dy ?? 0];
+  return { id: centre.id, dx: a * dx + c * dy, dy: b * dx + d * dy };
+}
+
+/** Outlines moved by a matrix. */
+function movedOutlines(outlines: Outlines, matrix: Matrix): Outlines {
+  const move = (line: readonly Point[]) =>
+    line.map((point) => moved(matrix, point));
+  return { loops: outlines.loops.map(move), lines: outlines.lines.map(move) };
+}
+
+/** The matrix that turns by an angle in degrees and scales about a point, then moves it to another. */
+function placing(
+  from: Point,
+  to: Point,
+  degrees: number,
+  scale: number,
+): Matrix {
+  const angle = (degrees * Math.PI) / 180;
+  const [a, b] = [scale * Math.cos(angle), scale * Math.sin(angle)];
+  return [
+    a,
+    b,
+    -b,
+    a,
+    to[0] - (a * from[0] - b * from[1]),
+    to[1] - (b * from[0] + a * from[1]),
+  ];
+}
+
+/**
+ * Where a design lies on a piece: in the middle of its area, where that lies on it,
+ * else of its rectangle; turned as the rectangle is, upright on a round piece, or a
+ * quarter more where its long side then runs along that of the piece and so it fits
+ * larger; as large as it is, or
+ * smaller until it lies wholly inside at the margin. The matrix, and the scale.
+ */
+export function laidOn(
+  piece: BedPiece,
+  design: Outlines,
+  box: Bounds,
+  margin: number,
+): { readonly matrix: Matrix; readonly scale: number } {
+  const from: Point = [box.x + box.width / 2, box.y + box.height / 2];
+  const middle = centroidOf(piece.loops);
+  const to = inZone(piece.loops, middle) ? middle : piece.box.centre;
+  const fit = (width: number, height: number) =>
+    Math.min(
+      1,
+      (width - 2 * margin) / Math.max(box.width, 1e-9),
+      (height - 2 * margin) / Math.max(box.height, 1e-9),
+    );
+  const { width, height } = piece.box;
+  // A round piece, such as a slice of a branch, has no angle of its own: as wide as it
+  // is high, and filling far less of its rectangle than a square would, it stays upright.
+  const round =
+    Math.min(width, height) > ROUND_SIDES * Math.max(width, height) &&
+    zoneArea(piece.loops) < ROUND_FILL * width * height;
+  const angle = round ? 0 : piece.box.angle;
+  const ways = [
+    { degrees: angle, scale: fit(width, height) },
+    { degrees: angle > 0 ? angle - 90 : angle + 90, scale: fit(height, width) },
+  ];
+  const way =
+    (ways[1] as (typeof ways)[number]).scale >
+    (ways[0] as (typeof ways)[number]).scale + 1e-9
+      ? (ways[1] as (typeof ways)[number])
+      : (ways[0] as (typeof ways)[number]);
+  const grid = gridOf({ loops: piece.loops, lines: [] });
+  let scale = Math.max(way.scale, 1e-3);
+  let matrix = placing(from, to, way.degrees, scale);
+  for (
+    let shrink = 0;
+    shrink < SHRINKS &&
+    !liesInside(piece.loops, movedOutlines(design, matrix), margin, grid);
+    shrink += 1
+  ) {
+    scale *= 0.9;
+    matrix = placing(from, to, way.degrees, scale);
+  }
+  return { matrix, scale };
+}
+
+/** A series laid onto the pieces of the bed: the step, and what found no piece or no name. */
+export interface PiecesSeries {
+  readonly label: string;
+  readonly operations: Operation[];
+  /** How many names were laid onto a piece. */
+  readonly placed: number;
+  /** The lines that found no piece, as their names. */
+  readonly unplaced: readonly string[];
+  /** How many pieces found no name. */
+  readonly empty: number;
+  /** How many copies were made smaller to fit their piece. */
+  readonly smaller: number;
+}
+
+/**
+ * The step that personalises the pieces found on the bed: the design takes the first
+ * line and the first piece, a copy each other line and the next piece, its texts
+ * filled and their outlines drawn anew, as the series does; each laid onto its piece.
+ * Lines beyond the pieces are left, and pieces beyond the lines stay empty.
+ */
+export function piecesSeriesEdit(
+  document: Document,
+  ids: readonly Id[],
+  rows: readonly Readonly<Record<string, string>>[],
+  outline: (text: TextObject, words: string) => string | null,
+  margin = PIECE_MARGIN,
+): PiecesSeries {
+  const pieces = bedPieces(document.bed?.zone);
+  if (pieces.length === 0) {
+    throw new DocumentError(
+      "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
+    );
+  }
+  const used = rows.slice(0, pieces.length);
+  const made = seriesCopies(document, ids, used, outline);
+  const operations = [...made.operations];
+  // A text that keeps to the centre of its tag where the history puts it, with the
+  // width of its new words, so that the copy lies on its piece as it will be.
+  const settled = applyAll(
+    made.working,
+    followOperations(made.working),
+  ).document;
+  let smaller = 0;
+  made.copies.forEach((copy, at) => {
+    const objects = copy.map((id) => settled.objects[id] as DrawObject);
+    // The box of the copy: of the boxes of its objects.
+    const box = boundsOf(
+      objects.flatMap((object) => {
+        const own = boxOf(object);
+        return own
+          ? [
+              [
+                [own.x, own.y],
+                [own.x + own.width, own.y],
+                [own.x + own.width, own.y + own.height],
+              ] as Point[],
+            ]
+          : [];
+      }),
+    );
+    if (!box) {
+      throw new DocumentError(
+        "The design draws nothing to lay onto the pieces.",
+      );
+    }
+    const design = objects.reduce<Outlines>(
+      (all, object) => {
+        const own = outlinesOf(object);
+        return {
+          loops: [...all.loops, ...own.loops],
+          lines: [...all.lines, ...own.lines],
+        };
+      },
+      { loops: [], lines: [] },
+    );
+    const laid = laidOn(pieces[at] as BedPiece, design, box, margin);
+    if (laid.scale < 1 - 1e-9) {
+      smaller += 1;
+    }
+    // One that keeps to the centre of another turns with it as well, its distance from
+    // that centre turned and scaled the same; the history then brings it back onto it.
+    for (const object of objects) {
+      const transform = times(laid.matrix, object.transform);
+      operations.push({
+        type: "update-object",
+        id: object.id,
+        patch: object.centres
+          ? { transform, centres: turnedCentre(object.centres, laid.matrix) }
+          : { transform },
+      });
+    }
+  });
+  return {
+    label:
+      used.length === 1
+        ? "Personalise 1 piece"
+        : `Personalise ${used.length} pieces`,
+    operations,
+    placed: used.length,
+    unplaced: rows
+      .slice(pieces.length)
+      .map((row, at) => rowName(row, pieces.length + at)),
+    empty: Math.max(0, pieces.length - rows.length),
+    smaller,
+  };
+}

@@ -24,6 +24,7 @@ export const ADD_GROUPS: readonly {
       "tslot",
       "tag",
       "coaster",
+      "cake-topper",
       "slot",
     ],
   },
