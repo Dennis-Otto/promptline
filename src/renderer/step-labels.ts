@@ -173,6 +173,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Order the cuts inside out$/, () => "Schnittreihenfolge optimieren"],
   [/^Add the dimensions (.+)$/, (a) => `Maße ${a} hinzufügen`],
   [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],
+  [/^Weed (.+) with (.+)$/, (a, b) => `${a} entgittern, ${b}`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
@@ -269,6 +270,7 @@ const COUNTS: readonly [RegExp, string][] = [
   [/\b(\d+) part\(s\)/g, "$1 Teil(e)"],
   [/\b(\d+) path\(s\)/g, "$1 Pfad(e)"],
   [/\b(\d+) corner\(s\)/g, "$1 Ecke(n)"],
+  [/\b(\d+) line\(s\)/g, "$1 Linie(n)"],
 ];
 
 /** The name of a step in the language of the window; as it is in English, or where none fits. */

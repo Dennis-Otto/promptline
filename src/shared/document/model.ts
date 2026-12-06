@@ -15,6 +15,7 @@ import { machineIdProblem } from "./machines.ts";
 import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
+import type { Weeding } from "./weeding.ts";
 
 /** The version of the format of a document, which the project file names. */
 export const FORMAT_VERSION = 1;
@@ -167,6 +168,8 @@ export interface Group {
   readonly box?: BoxSize;
   /** The objects whose size the dimension lines of the group show. */
   readonly measures?: readonly Id[];
+  /** The margin and the lines of the frame and the lines that weed a design of vinyl. */
+  readonly weeding?: Weeding;
 }
 
 export interface Rect extends Common {

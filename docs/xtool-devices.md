@@ -46,6 +46,14 @@ The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the 
 - **On the artboard.** The scan covers the 12-inch mat, 304.8 × 304.8 mm, or 609.6 mm where the raw scan is that long. It lies under the drawing as the photo of the X1 does.
 - **The material.** It is found as on a photo of the X1, once the bare mat is left out by its colour: the colour beside the white lines of its grid, which show only where nothing covers them. Material of the mat's own colour isn't found; the chat then sets its zone with `set_material_zone`.
 
+## Cutting on the C1
+
+What Promptline draws for the C1 goes to xTool Studio as its project, where the job starts; nothing here moves the C1.
+
+### Weeding vinyl
+
+*Weeding…* in the inspector, under *Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
+
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and how far its distance lies from the thickness.

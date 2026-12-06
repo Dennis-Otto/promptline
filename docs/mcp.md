@@ -43,6 +43,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
+| `add_weeding` | weeds a design of vinyl: a frame at a margin (3 mm unless given) around it and lines across, down or both between its parts, from the frame to the frame, each stopping the margin before any part, on the layer that cuts the design |
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |

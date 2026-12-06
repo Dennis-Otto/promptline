@@ -1387,7 +1387,9 @@ export function inspectorHtml(
         `<button type="button" data-act="contour:out" title="${escapeHtml(text("hint.contourOut"))}">${escapeHtml(text("inspector.outside"))}</button>` +
         `<button type="button" data-act="contour:in" title="${escapeHtml(text("hint.contourIn"))}">${escapeHtml(text("inspector.inside"))}</button>` +
         // A sticker: printed, its contour at the distance cut.
-        `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>`;
+        `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>` +
+        // Vinyl: a frame and lines between the parts, so that the waste peels off.
+        `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button></div>`;
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";

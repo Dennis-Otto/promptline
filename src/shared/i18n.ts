@@ -139,6 +139,7 @@ const EN = {
   "chat.tool.make_series": "Make a series",
   "chat.tool.add_registration_marks": "Add registration marks",
   "chat.tool.make_sticker": "Make a sticker",
+  "chat.tool.add_weeding": "Weed a design",
   "chat.tool.estimate_price": "Estimate the price",
   "chat.tool.add_part": "Add a part",
   "chat.tool.add_dimensions": "Add dimensions",
@@ -262,6 +263,23 @@ const EN = {
   "inspector.stickerHint":
     "Prints the selection and cuts its contour at the distance, for the C1 or a printer with registration marks",
   "sticker.layer": "Cut",
+  "inspector.weeding": "Weeding…",
+  "inspector.weedingHint":
+    "A frame around the selection and lines between its parts, on the layer that cuts it, so that the vinyl around it peels off in pieces",
+  "weeding.title": "Weeding",
+  "weeding.margin": "Margin",
+  "weeding.lines": "Lines",
+  "weeding.across": "Across",
+  "weeding.down": "Down",
+  "weeding.both": "Both",
+  "weeding.hint":
+    "The lines run between the parts from the frame to the frame and stop the margin before each part.",
+  "weeding.make": "Add",
+  "weeding.refused":
+    "The margin takes a number of mm above 0 and at most {most}.",
+  "weeding.groupName": "Weeding",
+  "weeding.frameName": "Weeding frame",
+  "weeding.linesName": "Weeding lines",
   "menu.registration": "Registration Marks",
   "registration.layer": "Registration marks",
   "dimension.add": "Add Dimensions",
@@ -1387,6 +1405,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.make_series": "Serie erstellen",
   "chat.tool.add_registration_marks": "Passermarken hinzufügen",
   "chat.tool.make_sticker": "Sticker erstellen",
+  "chat.tool.add_weeding": "Entgittern",
   "chat.tool.estimate_price": "Preis berechnen",
   "chat.tool.add_part": "Teil hinzufügen",
   "chat.tool.add_dimensions": "Bemaßen",
@@ -1511,6 +1530,23 @@ const DE: Record<MessageKey, string> = {
   "inspector.stickerHint":
     "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
   "sticker.layer": "Schnitt",
+  "inspector.weeding": "Entgittern …",
+  "inspector.weedingHint":
+    "Ein Rahmen um die Auswahl und Linien zwischen ihren Teilen, auf der Ebene, die sie schneidet, damit sich die Folie drumherum in Stücken abziehen lässt",
+  "weeding.title": "Entgittern",
+  "weeding.margin": "Abstand",
+  "weeding.lines": "Linien",
+  "weeding.across": "Waagerecht",
+  "weeding.down": "Senkrecht",
+  "weeding.both": "Beides",
+  "weeding.hint":
+    "Die Linien laufen zwischen den Teilen von Rahmen zu Rahmen und enden im Abstand vor jedem Teil.",
+  "weeding.make": "Hinzufügen",
+  "weeding.refused":
+    "Der Abstand ist eine Zahl in mm über 0 und höchstens {most}.",
+  "weeding.groupName": "Entgittern",
+  "weeding.frameName": "Entgitterrahmen",
+  "weeding.linesName": "Entgitterlinien",
   "menu.registration": "Passermarken",
   "registration.layer": "Passermarken",
   "dimension.add": "Bemaßen",

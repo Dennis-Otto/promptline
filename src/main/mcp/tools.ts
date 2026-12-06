@@ -164,6 +164,12 @@ import {
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import {
+  DEFAULT_WEEDING,
+  MAX_WEEDING_MARGIN,
+  WEEDING_LINES,
+  weedingEdit,
+} from "../../shared/document/weeding.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 
@@ -1406,6 +1412,42 @@ export const TOOLS: readonly Tool[] = [
           operation.type === "add-object" ? [operation.object.id] : [],
         ),
       };
+    },
+  }),
+  tool({
+    name: "add_weeding",
+    title: "Add weeding lines and a frame",
+    description:
+      "Weeds a design of vinyl, named by ids or names: a frame around it at the margin, and lines through the empty space between its parts, across, down or both, halfway between two parts that lie one above the other or side by side, which run from the frame to the frame but stop the margin before any part, so that the waste around the design peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else the first layer that cuts, else a new one. Returns the group, the frame and the lines.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      margin: mm(
+        "How far the frame and the lines keep from the parts, 3 unless given",
+      )
+        .positive()
+        .max(MAX_WEEDING_MARGIN)
+        .optional(),
+      lines: z
+        .enum(WEEDING_LINES)
+        .optional()
+        .describe(
+          "Which way the lines run: across (horizontal), down (vertical) or both, both unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, margin, lines }) => {
+      const document = workspace.history.document;
+      const made = weedingEdit(
+        document,
+        ids.map((ref) => objectId(document, ref)),
+        {
+          margin: margin ?? DEFAULT_WEEDING.margin,
+          lines: lines ?? DEFAULT_WEEDING.lines,
+        },
+      );
+      step(workspace, made.label, made.operations);
+      const [frame, path] = made.ids;
+      return { group: made.group, frame, lines: path ?? null };
     },
   }),
   tool({

@@ -169,6 +169,7 @@ import {
   type VectorizeMode,
   vectorizedEdit,
 } from "../shared/document/vectorize.ts";
+import { weedingEdit } from "../shared/document/weeding.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -492,6 +493,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { readWeedingSheet, weedingSheetHtml } from "./weeding-sheet.ts";
 
 declare global {
   interface Window {
@@ -5057,6 +5059,9 @@ inspector.addEventListener("click", (event) => {
       void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
+    } else if (what === "weeding") {
+      // A sheet asks for the margin and which way the lines run.
+      openWeedingSheet();
     } else if (what === "sticker") {
       // Printed, and cut along its contour at the distance typed.
       const typed = parseMm(contourDistance);
@@ -7933,6 +7938,61 @@ qrForm.addEventListener("submit", (event) => {
       },
     ],
   });
+});
+
+// The sheet that weeds vinyl: the frame and the lines around the selection come on
+// the layer that cuts it, as a group, in one step.
+const weedingSheet = document.querySelector(
+  "#weeding-sheet",
+) as HTMLDialogElement;
+const weedingForm = document.querySelector("#weeding-form") as HTMLFormElement;
+function openWeedingSheet() {
+  weedingForm.innerHTML = weedingSheetHtml(locale);
+  weedingSheet.showModal();
+  weedingForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
+}
+weedingForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-weeding="cancel"]')) {
+    weedingSheet.close();
+  }
+});
+weedingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!current) {
+    return;
+  }
+  const values: Record<string, string> = {};
+  for (const field of weedingForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  const refusal = weedingForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  const weeding = readWeedingSheet(values, locale);
+  let made: ReturnType<typeof weedingEdit> | string;
+  try {
+    made =
+      typeof weeding === "string"
+        ? weeding
+        : weedingEdit(current, stillThere(current, selection), weeding, {
+            group: text("weeding.groupName"),
+            frame: text("weeding.frameName"),
+            lines: text("weeding.linesName"),
+            layer: text("sticker.layer"),
+          });
+  } catch (error) {
+    made = (error as Error).message;
+  }
+  if (typeof made === "string") {
+    refusal.textContent = made;
+    refusal.hidden = false;
+    return;
+  }
+  weedingSheet.close();
+  selection = made.ids;
+  void commit(made);
 });
 
 // The sheet of a box with finger joints: its panels come where the context menu

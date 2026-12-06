@@ -1647,6 +1647,63 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // Weeding… opens its sheet, which in German holds each label on one line; its Add
+  // puts a frame around everything selected as one group on the layer that cuts, as
+  // one step that undo takes back.
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+a`);
+  await page.click('#panel-inspector [data-act="weeding"]');
+  await page.waitForSelector("#weeding-sheet[open]");
+  const weedingCrowded = await page.evaluate(() => {
+    const sheet = document
+      .querySelector("#weeding-form")
+      .getBoundingClientRect();
+    return [
+      ...document.querySelectorAll(
+        "#weeding-sheet button, #weeding-sheet label > span:first-child",
+      ),
+    ]
+      .filter(
+        (element) =>
+          element.getClientRects().length > 1 ||
+          element.scrollHeight > element.clientHeight + 1 ||
+          element.getBoundingClientRect().right > sheet.right + 1,
+      )
+      .map((element) => element.textContent);
+  });
+  expect(
+    weedingCrowded.length === 0,
+    `Labels of the sheet of weeding break or overflow: ${weedingCrowded.join(", ")}`,
+  );
+  await page.fill('#weeding-form input[name="margin"]', "2,5");
+  await page.click('#weeding-form button[type="submit"]');
+  await page.waitForSelector("#weeding-sheet[open]", { state: "detached" });
+  await page.waitForFunction(
+    (n) =>
+      Number(document.querySelector("#canvas").dataset.objects) > Number(n),
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+  const weeded = await page.evaluate(async () =>
+    Object.values((await window.app.document()).groups ?? {}).find(
+      (group) => group.weeding !== undefined,
+    ),
+  );
+  expect(
+    weeded?.name === "Entgittern" && weeded.weeding.margin === 2.5,
+    `The weeding made ${JSON.stringify(weeded)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+
   // The check in the status bar is green while all is ready; with the circle beyond
   // the artboard it counts an error, its list names it, and a click selects it.
   expect(

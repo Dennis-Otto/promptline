@@ -26,6 +26,7 @@ import {
   type Parameter,
   type RulerGuide,
 } from "./model.ts";
+import { weedingProblem } from "./weeding.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
 export type ObjectPatch = Partial<Omit<DrawObject, "id" | "kind">> &
@@ -462,11 +463,18 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, measures } = operation.group;
+      const { id, name, box, measures, weeding } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
+      const weedingWrong =
+        weeding === undefined ? null : weedingProblem(weeding);
+      if (weedingWrong) {
+        throw new DocumentError(
+          `The weeding of the group ${id} is wrong: ${weedingWrong}.`,
+        );
+      }
       if (
         measures !== undefined &&
         !(
@@ -491,6 +499,7 @@ export function apply(document: Document, operation: Operation): Applied {
               name,
               ...(box === undefined ? {} : { box }),
               ...(measures === undefined ? {} : { measures }),
+              ...(weeding === undefined ? {} : { weeding }),
             },
           },
         },
