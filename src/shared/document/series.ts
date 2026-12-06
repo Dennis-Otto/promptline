@@ -74,18 +74,25 @@ export function filled(
   return text.replace(PLACEHOLDER, (whole, name: string) => row[name] ?? whole);
 }
 
+/** The name of a line of a series, as its group and a report say it: its values, or its number. */
+export function rowName(
+  row: Readonly<Record<string, string>>,
+  at: number,
+): string {
+  return Object.values(row).join(" ").trim() || String(at + 1);
+}
+
 /**
- * The step that makes the series: the design takes the first line, a copy takes each
- * other, its texts filled and their outlines drawn anew, and all are nested on the
- * artboard; how many didn't fit.
+ * The copies of a series where they are made: the design takes the first line, a copy
+ * takes each other, each a group of its own, its texts filled and their outlines drawn
+ * anew. The operations, the document after them, and the objects of each line.
  */
-export function seriesEdit(
+export function seriesCopies(
   document: Document,
   ids: readonly Id[],
   rows: readonly Readonly<Record<string, string>>[],
   outline: (text: TextObject, words: string) => string | null,
-  gap = 3,
-): { label: string; operations: Operation[]; left: number } {
+): { operations: Operation[]; working: Document; copies: Id[][] } {
   if (ids.length === 0 || rows.length === 0) {
     throw new DocumentError("A series needs a design and at least one line.");
   }
@@ -155,9 +162,11 @@ export function seriesEdit(
     reserved.add(id);
     return id;
   };
-  const all: Id[] = [];
+  const all: Id[][] = [];
   rows.forEach((row, at) => {
-    const label = Object.values(row).join(" ").trim() || String(at + 1);
+    const label = rowName(row, at);
+    const line: Id[] = [];
+    all.push(line);
     const group = newId(working, "group");
     apply({
       type: "add-group",
@@ -210,11 +219,36 @@ export function seriesEdit(
           } as DrawObject,
         });
       }
-      all.push(own);
+      line.push(own);
     }
   });
+  return { operations, working, copies: all };
+}
+
+/**
+ * The step that makes the series: the copies, as seriesCopies makes them, all nested
+ * on the artboard; how many didn't fit.
+ */
+export function seriesEdit(
+  document: Document,
+  ids: readonly Id[],
+  rows: readonly Readonly<Record<string, string>>[],
+  outline: (text: TextObject, words: string) => string | null,
+  gap = 3,
+): { label: string; operations: Operation[]; left: number } {
+  const { operations, working, copies } = seriesCopies(
+    document,
+    ids,
+    rows,
+    outline,
+  );
   // All of them side by side on the artboard, as tightly as they fit.
-  const nested = nestEdit(working, all, (object) => boxOf(object), gap);
+  const nested = nestEdit(
+    working,
+    copies.flat(),
+    (object) => boxOf(object),
+    gap,
+  );
   for (const operation of nested?.operations ?? []) {
     // An object that keeps to the centre of another, such as a name on its tag, goes
     // where the other goes at the end of the step, at the distance that it keeps.

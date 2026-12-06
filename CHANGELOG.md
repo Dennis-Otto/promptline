@@ -7,6 +7,25 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.18.0](https://github.com/Dennis-Otto/promptline/compare/v0.17.0...v0.18.0) (2026-12-06)
+
+### Features
+
+- **How many more fit:** select a part, or a group, and the inspector says at once how many more copies of it fit onto the free material, such as "7× more fit": the material that the camera of the X1 found, or else the artboard, beside what lies there already, by the real shapes as nesting lays them. *Place* puts them there as one step. The chat counts and places them with the new tool `count_fits`, and the canvas shows each copy as it is laid.
+- **Fit a text into a shape:** select a text and a closed shape, such as a name and a heart, a coaster or a plate, and *Fit text* in the inspector makes the text as large as its letters fit into the shape, 2 mm from its edge, in its middle; by the outlines of the letters, not their box. With *Wrap* its words may break into two or three lines where that makes them larger. One step, which undo takes back; the chat does it with the new tool `fit_text_in_shape`.
+- **Bridges for a stencil, and letters joined:** select a text or the path of letters, and under *Letters* in the inspector *Bridges* holds each island of the letters, such as the middle of an O, an A or an 8, by one bridge across its stroke at the width given, the shortest that keeps it held and away from where it runs thin, so that nothing falls out when the laser cuts it. *Join* welds the letters into one piece instead: united where they touch, joined by short connectors just above their line where they don't, the dot of an i to its stem, and along a bar under them where *Bar* is ticked. Each is one step; the chat does them with the new tools `add_stencil_bridges` and `weld_letters`.
+- **Cake topper:** *Cake Topper…* in the + menu makes a name to cut in a font of your choice, its letters welded into one piece, standing on one stake or two with their length, width and point, and a bar under the letters unless you switch it off. It keeps its numbers, as a box does: the inspector changes the name, the font and every number, and the topper is drawn anew. The chat makes and changes toppers with the new tools `add_cake_topper` and `update_cake_topper`.
+- **Personalise the pieces found on the bed:** where the camera of the X1 found pieces of material, such as wooden tags or slices of a branch laid out at random, *On the pieces found* in the sheet of a series lays each name of the list onto a piece of its own, rows from the top and each from the left: in the middle of the piece, turned as it lies, and smaller where the piece is smaller, never larger. One step, which undo takes back; names left over are said, and pieces left over stay empty. The chat does it with `make_series` and its new parameter `onPieces`.
+
+## [0.17.0](https://github.com/Dennis-Otto/promptline/compare/v0.16.0...v0.17.0) (2026-12-06)
+
+### Features
+
+- **Icons:** the "+" of the tools has a library of icons, the free icons of Lucide. A word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover: a filled outline, 30 mm unless you set another size, on the layer you choose, to cut or engrave. The chat finds and places them too, as in "Put a heart on the lid".
+- **Projects of xTool Studio:** a file `.xs` opens in Promptline: by *Open*, by *Import* into the drawing, dropped onto the window, or sent in the chat, which imports it with `import_xs`. Its objects come in where xTool Studio draws them, the texts by the outlines of their letters, with a layer for each process and the power, speed and passes of the project, its groups, and the working area of its X1 or C1. What Promptline can't read yet, it names.
+- **My templates:** *My Templates* in the "+" keeps the selection, or the whole drawing, as a template of your own under a name, with a small picture, for every project. A text that says `{Name}` and a parameter that is a number become its fields: a click on the template shows them, and Enter puts it into the drawing with what you typed, as one step. The pencil renames a template, the bin deletes it, and the chat lists, saves and puts them in too, as in "Take my template Door sign with the name Probe".
+- **Variants side by side:** ask the chat for variants, and it lays two or three drafts side by side: A on the artboard, B and C each on a sheet like it to the right, and the view shows them all. A click on *Take Variant B* above one keeps it on the artboard and removes the others, in one step that undo takes back; "take B" in the chat does the same. Until you pick, the export, the check and the price go by A alone.
+
 ## [0.16.0](https://github.com/Dennis-Otto/promptline/compare/v0.15.3...v0.16.0) (2026-12-06)
 
 ### Features

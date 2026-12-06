@@ -54,6 +54,12 @@ import {
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import {
+  FIT_MARGIN,
+  fitTextEdit,
+  MAX_FIT_LINES,
+} from "../../shared/document/fit-text.ts";
+import { type Fits, fitSteps } from "../../shared/document/fits.ts";
+import {
   CARD_FOLDS,
   FOLDING_DEFAULTS,
   FOLDING_KINDS,
@@ -94,6 +100,16 @@ import {
 } from "../../shared/document/layered.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
+  MAX_PIECES,
+  MAX_TOPPER_TEXT,
+  piecesOf,
+  TOPPER_DEFAULTS,
+  type Topper,
+  type TopperText,
+  topperProblem,
+  topperText,
+} from "../../shared/document/letters.ts";
+import {
   allMachines,
   type Machine,
   machineOf,
@@ -116,6 +132,7 @@ import {
   newId,
   type Path,
   PROCESSES,
+  type Text as TextObject,
   topOpenLayer,
   withOnly,
   withoutHelpers,
@@ -146,6 +163,7 @@ import {
   TAB_DEPTHS,
   TAB_WIDTHS,
 } from "../../shared/document/peel.ts";
+import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
@@ -169,6 +187,7 @@ import {
   qrModules,
   qrPathData,
 } from "../../shared/document/qr.ts";
+import { outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
@@ -627,6 +646,26 @@ function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
 
 const mm = (what: string) => z.number().describe(`${what}, in mm`);
 
+/** The numbers of a cake topper besides its name and its font, each optional. */
+const topperInput = {
+  height: mm("How high the capitals are").positive().optional(),
+  stakes: z
+    .union([z.literal(1), z.literal(2)])
+    .optional()
+    .describe("One stake in the middle, or two"),
+  stakeLength: mm("How far the stakes reach below the letters, to their tips")
+    .positive()
+    .optional(),
+  stakeWidth: mm("The width of a stake").positive().optional(),
+  point: mm("How long the point at the end of a stake is")
+    .nonnegative()
+    .optional(),
+  bar: z
+    .boolean()
+    .optional()
+    .describe("Whether a bar runs along the line under the letters"),
+};
+
 /** The height of the capitals of a text, which sets its size of font in its font. */
 const capHeight = mm(
   "How high the capitals of a text are, as letters 12 mm high on a sign mean: sets the size of the font that gives it in the font, in place of fontSize",
@@ -745,6 +784,28 @@ export function objectId(document: Document, ref: string): string {
       ? `The document has no object with the id or the name ${ref}.`
       : `${named.length} objects have the name ${ref}: ${named.map((object) => object.id).join(", ")}; name one by its id.`,
   );
+}
+
+/** The objects of a part, named by their ids or names, or by the id or the name of their group. */
+function partIds(document: Document, refs: readonly string[]): string[] {
+  return [
+    ...new Set(
+      refs.flatMap((ref) => {
+        const group =
+          document.objects[ref] === undefined
+            ? (document.groups?.[ref] ??
+              Object.values(document.groups ?? {}).find(
+                (each) => each.name === ref,
+              ))
+            : undefined;
+        return group
+          ? Object.values(document.objects)
+              .filter((object) => object.group === group.id)
+              .map((object) => object.id)
+          : [objectId(document, ref)];
+      }),
+    ),
+  ];
 }
 
 /** Refuses a name that another object or group has, as names are aliases. */
@@ -1679,7 +1740,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_series",
     title: "Make a series of a design",
     description:
-      "Makes a series of a design, such as a name plate for each name of a list or each order of a table: the design (the objects named, else all of them) takes the first line, a copy takes each other, and the texts of each say the values of its line where they say {Name} or the name of another column. Lines are one value each, or a table whose first line names the columns, split by tabs, semicolons or commas; file takes them from a file of the chat, such as a CSV of orders. All copies are nested on the artboard, each a group of its own. Returns how many there are, and how many didn't fit.",
+      "Makes a series of a design, such as a name plate for each name of a list or each order of a table: the design (the objects named, else all of them) takes the first line, a copy takes each other, and the texts of each say the values of its line where they say {Name} or the name of another column. Lines are one value each, or a table whose first line names the columns, split by tabs, semicolons or commas; file takes them from a file of the chat, such as a CSV of orders. All copies are nested on the artboard, each a group of its own; with onPieces, each line goes onto a piece of its own that the camera of the X1 found on the bed instead, in the order that a reader goes, rows from the top and each from the left: in the middle of the piece, turned with it, made smaller where the piece is smaller, never larger. Returns how many there are, and how many didn't fit; on pieces also the names of the lines that found no piece, how many pieces stay empty, and how many copies were made smaller.",
     input: {
       ids: z
         .array(z.string())
@@ -1692,9 +1753,15 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The path of a file of the chat with the lines, such as a CSV",
         ),
+      onPieces: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each line goes onto a piece of its own that the camera of the X1 found on the bed, rather than nested on the artboard; false unless given",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { ids, lines, file }) => {
+    run: async (workspace, { ids, lines, file, onPieces }) => {
       const document = workspace.history.document;
       const design = (ids ?? Object.keys(document.objects)).map((each) =>
         objectId(document, each),
@@ -1720,14 +1787,25 @@ export const TOOLS: readonly Tool[] = [
           );
         }
       }
-      const made = seriesEdit(document, design, rows, (object, words) =>
+      const words = (object: TextObject, words: string) =>
         outlineOf(
           fonts.get(object.fontFamily) as Awaited<ReturnType<typeof fontFor>>,
           words,
           object.fontSize,
           straightLayout(object),
-        ),
-      );
+        );
+      if (onPieces) {
+        const laid = piecesSeriesEdit(document, design, rows, words);
+        step(workspace, laid.label, laid.operations);
+        return {
+          copies: laid.placed,
+          left: laid.unplaced.length,
+          unplaced: laid.unplaced,
+          empty: laid.empty,
+          smaller: laid.smaller,
+        };
+      }
+      const made = seriesEdit(document, design, rows, words);
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
     },
@@ -2544,6 +2622,241 @@ export const TOOLS: readonly Tool[] = [
         left: made.left,
         turned: made.turned,
       };
+    },
+  }),
+  tool({
+    name: "count_fits",
+    title: "Count how many more fit",
+    description:
+      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: the material zone of the bed where capture_bed or set_material_zone found one, else the artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows each copy as it is laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects of the part, or of its group"),
+      gap: mm("The space between the copies and what lies there")
+        .nonnegative()
+        .optional(),
+      margin: mm("The space from the edges of the artboard, 3 mm unless given")
+        .nonnegative()
+        .optional(),
+      turn: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether a copy may turn in steps of 15° rather than only half round, false unless given",
+        ),
+      place: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to place the copies that fit, as one step; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, gap, margin, turn, place }) => {
+      const document = workspace.history.document;
+      const found = partIds(document, ids);
+      const show = workspace.progress;
+      let made: Fits | null;
+      try {
+        const steps = fitSteps(document, found, boxOf, { gap, margin, turn });
+        for (;;) {
+          const next = steps.next();
+          if (next.done) {
+            made = next.value;
+            break;
+          }
+          show?.({
+            kind: "fitting",
+            document: applyAll(document, next.value.operations).document,
+            count: next.value.count,
+          });
+        }
+        if (!made) {
+          throw new DocumentError("None of the objects has a size to count.");
+        }
+        if (place && made.count > 0) {
+          step(workspace, made.label, made.operations);
+        }
+      } finally {
+        show?.(null);
+      }
+      return {
+        count: made.count,
+        capped: made.capped,
+        ...(place ? { copies: made.ids } : {}),
+      };
+    },
+  }),
+  tool({
+    name: "fit_text_in_shape",
+    title: "Fit a text into a shape",
+    description: `Fits a text into a closed shape, such as a name onto a heart, a coaster or a plate: gives it the largest size of font at which the outlines of its letters, not just their box, lie wholly inside the shape at the margin, and puts it in the middle of the shape, as it turns. With lines, its words may also break into up to ${MAX_FIT_LINES} lines, as even as they go and centred, where that makes them larger. One step that undo takes back. Returns the size of the font, the words as they now break, and how many lines they take.`,
+    input: {
+      text: z.string().describe("Id or name of the text"),
+      shape: z
+        .string()
+        .describe("Id or name of the closed shape that the text fits into"),
+      margin: mm(
+        `The space between the letters and the edge of the shape, ${FIT_MARGIN} mm unless given`,
+      )
+        .nonnegative()
+        .optional(),
+      lines: z
+        .boolean()
+        .optional()
+        .describe(
+          `Whether the words may break into up to ${MAX_FIT_LINES} lines where that makes them larger; false unless given`,
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { text, shape, margin, lines }) => {
+      const document = workspace.history.document;
+      const textId = objectId(document, text);
+      const shapeId = objectId(document, shape);
+      const object = document.objects[textId] as DrawObject;
+      const family = object.kind === "text" ? object.fontFamily : FONT_FAMILY;
+      return then(fontFor(workspace, document, family), (font) => {
+        const made = fitTextEdit(document, textId, shapeId, font, {
+          margin,
+          lines,
+        });
+        if (typeof made === "string") {
+          throw new DocumentError(made);
+        }
+        step(workspace, made.label, made.operations);
+        return {
+          fontSize: made.fontSize,
+          text: made.text,
+          lines: made.lines,
+        };
+      });
+    },
+  }),
+  tool({
+    name: "add_stencil_bridges",
+    title: "Add bridges to lettering",
+    description:
+      "Holds the islands in the letters of texts and paths, such as the middle of an O, an A or an 8, by bridges across their stroke, as a stencil needs them so that nothing falls out when the laser cuts it: one bridge for each island, the shortest that keeps it held, away from thin spots, as wide as given or about an eighth of the height of the capitals. A text becomes a path of its letters. One step that undo takes back. Returns the ids of the objects that got bridges.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the texts and paths"),
+      width: mm("The width of the bridges").positive().optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, width }) => {
+      const made = await geometryStep(
+        workspace,
+        { kind: "stencil", ids, width },
+        "None of the letters has an island inside it to hold.",
+      );
+      return { changed: made.added };
+    },
+  }),
+  tool({
+    name: "weld_letters",
+    title: "Join the letters",
+    description:
+      "Welds the letters of a text or a path into one piece, as a name cut out of wood holds together: letters that touch are united, the others joined to their neighbour by a connector just above the line they stand on, the dot of an i to its stem; with bar, a bar along that line joins them as well. The connectors are as wide as given or about an eighth of the height of the capitals. A text becomes a path of its letters. One step that undo takes back. Returns its id and how many pieces it is of now, 1 where all hold together.",
+    input: {
+      id: z.string().describe("Id or name of the text or path"),
+      bar: z
+        .boolean()
+        .optional()
+        .describe("Whether a bar runs along the line; false unless given"),
+      width: mm("The width of the connectors and the bar")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { id, bar, width }) => {
+      const document = workspace.history.document;
+      const found = objectId(document, id);
+      const object = document.objects[found] as DrawObject;
+      if (object.kind !== "text" && object.kind !== "path") {
+        throw new DocumentError(`${object.name} is no text or path to weld.`);
+      }
+      await geometryStep(
+        workspace,
+        { kind: "weld", ids: [found], bar, width },
+        `The letters of ${object.name} can't be welded: none of them draws, or they are more than ${MAX_PIECES} pieces.`,
+      );
+      const welded = workspace.history.document.objects[found] as DrawObject;
+      return { id: found, pieces: piecesOf(outlinesOf(welded).loops).length };
+    },
+  }),
+  tool({
+    name: "add_cake_topper",
+    title: "Add a cake topper",
+    description: `Adds a cake topper to cut: a name in a font (Inter unless given; list_fonts names the others), its capitals as high as given, its letters welded into one piece, standing on one stake in the middle or on two, each reaching below the letters as far as given and ending in a point, with a bar along the line of the letters unless bar is false. It comes as a group that keeps these numbers, with one path to cut, its top left corner at x, y, on the top open layer unless a layer is given; update_cake_topper changes the numbers. Unless given: capitals ${TOPPER_DEFAULTS.height} mm high, ${TOPPER_DEFAULTS.stakes} stakes ${TOPPER_DEFAULTS.stakeLength} mm long and ${TOPPER_DEFAULTS.stakeWidth} mm wide with points of ${TOPPER_DEFAULTS.point} mm. One step that undo takes back. Returns the ids of the group and the path.`,
+    input: {
+      text: z
+        .string()
+        .min(1)
+        .max(MAX_TOPPER_TEXT)
+        .describe("The name, on one line"),
+      fontFamily,
+      ...topperInput,
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { x, y, layer, ...wanted }) => {
+      const document = workspace.history.document;
+      const topper = checkedTopper({
+        ...TOPPER_DEFAULTS,
+        fontFamily: FONT_FAMILY,
+        ...definedOf(wanted),
+      });
+      const place = {
+        x: x ?? 10,
+        y: y ?? 10,
+        layer: targetLayer(document, layer),
+      };
+      return then(fontFor(workspace, document, topper.fontFamily), (font) =>
+        topperStep(workspace, topper, topperText(font, topper), place),
+      );
+    },
+  }),
+  tool({
+    name: "update_cake_topper",
+    title: "Change a cake topper",
+    description:
+      "Changes the numbers of a cake topper that add_cake_topper made: those given, while the others stay. Its path is drawn again from them where it stands. One step that undo takes back. Returns the ids of the group and the path.",
+    input: {
+      group: z.string().describe("The id or the unique name of the group"),
+      text: z
+        .string()
+        .min(1)
+        .max(MAX_TOPPER_TEXT)
+        .optional()
+        .describe("The name, on one line"),
+      fontFamily,
+      ...topperInput,
+    },
+    readOnly: false,
+    run: (workspace, { group: wanted, ...changes }) => {
+      const document = workspace.history.document;
+      const named = Object.values(document.groups ?? {}).filter(
+        (each) => each.name === wanted,
+      );
+      const group =
+        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+      if (!group?.topper) {
+        throw new DocumentError(
+          `The document has no cake topper ${wanted}; add_cake_topper makes one.`,
+        );
+      }
+      const topper = checkedTopper({ ...group.topper, ...definedOf(changes) });
+      return then(fontFor(workspace, document, topper.fontFamily), (font) =>
+        topperStep(workspace, topper, topperText(font, topper), {
+          group: group.id,
+        }),
+      );
     },
   }),
   tool({
@@ -5032,6 +5345,50 @@ async function geometryStep(
       operation.type === "add-object" ? [operation.object.id] : [],
     ),
   };
+}
+
+/** The fields of an object that are given, without those left out. */
+function definedOf<T extends object>(fields: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+/** A topper as it is to be; a DocumentError for one that can't be. */
+function checkedTopper(topper: Record<string, unknown>): Topper {
+  const problem = topperProblem(topper);
+  if (problem) {
+    throw new DocumentError(`The topper can't be so: ${problem}.`);
+  }
+  return topper as unknown as Topper;
+}
+
+/** A cake topper drawn by the window as one step: a new one or that of a group anew, with the ids of its group and its path. */
+async function topperStep(
+  workspace: Workspace,
+  topper: Topper,
+  text: TopperText | null,
+  place:
+    | { readonly x: number; readonly y: number; readonly layer: string }
+    | { readonly group: string },
+): Promise<{ group: string; path: string }> {
+  const nothing = "None of the letters of the topper draws.";
+  if (!text) {
+    throw new DocumentError(nothing);
+  }
+  const made = await geometryStep(
+    workspace,
+    { kind: "topper", ids: [], topper, text, place },
+    nothing,
+  );
+  const document = workspace.history.document;
+  const path =
+    "group" in place
+      ? (Object.values(document.objects).find(
+          (object) => object.group === place.group,
+        ) as DrawObject)
+      : (document.objects[made.added[0] as string] as DrawObject);
+  return { group: path.group as string, path: path.id };
 }
 
 /** The outline of a text in a font; a DocumentError where no glyph draws. */

@@ -35,7 +35,7 @@ export const ALL_TURNS: readonly number[] = [
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
 /** The silhouette of a part as cells of a raster, from its corner at x, y in mm. */
-interface Raster {
+export interface Raster {
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -44,7 +44,7 @@ interface Raster {
 }
 
 /** The outlines of an object on the artboard, each closed one ending on its start; its box where it has none. */
-function linesOf(object: DrawObject, boxOf: BoxOf): Point[][] {
+export function linesOf(object: DrawObject, boxOf: BoxOf): Point[][] {
   const [a, b, c, d, e, f] = object.transform;
   const apply = ([x, y]: Point): Point => [
     a * x + c * y + e,
@@ -74,7 +74,7 @@ function linesOf(object: DrawObject, boxOf: BoxOf): Point[][] {
 }
 
 /** Lines turned by an angle in degrees about the origin. */
-function turned(lines: readonly Point[][], degrees: number): Point[][] {
+export function turned(lines: readonly Point[][], degrees: number): Point[][] {
   const angle = (degrees * Math.PI) / 180;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   return lines.map((line) =>
@@ -83,7 +83,7 @@ function turned(lines: readonly Point[][], degrees: number): Point[][] {
 }
 
 /** The cells that lines cover, with what they enclose: their silhouette, holes filled. */
-function rasterOf(lines: readonly Point[][], cell: number): Raster {
+export function rasterOf(lines: readonly Point[][], cell: number): Raster {
   const all = lines.flat();
   const left = Math.min(...all.map(([x]) => x)) - cell;
   const top = Math.min(...all.map(([, y]) => y)) - cell;
@@ -235,13 +235,199 @@ function packed(raster: Raster): { words: number; shifts: Uint32Array[] } {
 }
 
 /** A way a part may lie: its angle, its silhouette and its silhouette grown by the gap. */
-interface Way {
+export interface Way {
   readonly degrees: number;
   readonly part: Raster;
   readonly halo: Raster;
   readonly bits: { words: number; shifts: Uint32Array[] };
   /** The silhouette's own bits, which keep to the zone of the material where there is one. */
   readonly solid: { words: number; shifts: Uint32Array[] } | null;
+}
+
+/** A way that a part of lines may lie, turned by degrees, on cells of a size, with its gap. */
+export function wayOf(
+  lines: readonly Point[][],
+  degrees: number,
+  cell: number,
+  gap: number,
+  by: number,
+  zoned: boolean,
+): Way {
+  const shape = turned(lines, degrees);
+  const part = rasterOf(shape, cell);
+  const halo = grown(part, shape, gap, by, cell);
+  return {
+    degrees,
+    part,
+    halo,
+    bits: packed(halo),
+    solid: zoned ? packed(part) : null,
+  };
+}
+
+/**
+ * The sheet that parts are laid on, as rows of bits: the artboard on cells of a size,
+ * with a margin round it where only the halo of a part may lie, `by` cells wide. Its
+ * cell `by + 1` begins at 0 mm, as the parts land.
+ */
+export interface Sheet {
+  readonly cell: number;
+  readonly by: number;
+  readonly columns: number;
+  readonly rows: number;
+  /** The words of a row. */
+  readonly stride: number;
+  /** The cells outside the zone of the material, where there is one. */
+  readonly blocked: Uint32Array | null;
+  /** Where the search begins, at the corner of the zone, and how far right it reaches. */
+  readonly startX: number;
+  readonly startY: number;
+  readonly reachX: number;
+}
+
+/** The sheet of an artboard on cells of a size, and where there is a zone, the cells outside it blocked. */
+export function sheetOf(
+  artboard: { readonly width: number; readonly height: number },
+  cell: number,
+  by: number,
+  zone: Bed["zone"] | null,
+): Sheet {
+  const columns = Math.floor(artboard.width / cell) + 2 * by;
+  const rows = Math.floor(artboard.height / cell) + 2 * by;
+  const stride = (columns >> 5) + 3;
+  // Where material lies, the cells wholly in its zone, and the others blocked; the
+  // search begins at the corner of the zone and the strips span it.
+  if (!zone) {
+    return {
+      cell,
+      by,
+      columns,
+      rows,
+      stride,
+      blocked: null,
+      startX: 0,
+      startY: 0,
+      reachX: columns,
+    };
+  }
+  const origin = (-by - 1) * cell;
+  const inside = zoneCells(zone, columns, rows, cell, origin, origin);
+  const blocked = new Uint32Array(stride * rows);
+  let [left, top, right] = [columns, rows, 0];
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      if (inside[row * columns + column]) {
+        left = Math.min(left, column);
+        top = Math.min(top, row);
+        right = Math.max(right, column + 1);
+      } else {
+        const at = row * stride + (column >> 5);
+        blocked[at] = (blocked[at] as number) | (1 << (column & 31));
+      }
+    }
+  }
+  return {
+    cell,
+    by,
+    columns,
+    rows,
+    stride,
+    blocked,
+    startX: Math.max(0, left - by),
+    startY: Math.max(0, top - by),
+    reachX: Math.min(columns, right + by),
+  };
+}
+
+/** Whether the halo of a way, laid at x, y in cells, touches none of the cells taken. */
+export function fitsAt(
+  sheet: Sheet,
+  taken: Uint32Array,
+  way: Way,
+  x: number,
+  y: number,
+): boolean {
+  const { words, shifts } = way.bits;
+  const bits = shifts[x & 31] as Uint32Array;
+  const base = x >> 5;
+  for (let row = 0; row < way.halo.height; row += 1) {
+    const at = (y + row) * sheet.stride + base;
+    for (let word = 0; word < words; word += 1) {
+      if ((taken[at + word] as number) & (bits[row * words + word] as number)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Whether the part's own cells, laid at x, y, lie wholly in the zone, where there is one. */
+export function keptAt(sheet: Sheet, way: Way, x: number, y: number): boolean {
+  const { blocked, by, stride } = sheet;
+  if (!(blocked && way.solid)) {
+    return true;
+  }
+  const { words, shifts } = way.solid;
+  const bits = shifts[(x + by) & 31] as Uint32Array;
+  const base = (x + by) >> 5;
+  for (let row = 0; row < way.part.height; row += 1) {
+    const at = (y + by + row) * stride + base;
+    for (let word = 0; word < words; word += 1) {
+      if (
+        (blocked[at + word] as number) & (bits[row * words + word] as number)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** The part, not its halo, laid at x, y, takes its cells on the sheet. */
+export function take(
+  sheet: Sheet,
+  taken: Uint32Array,
+  way: Way,
+  x: number,
+  y: number,
+): void {
+  const { by, stride } = sheet;
+  for (let row = 0; row < way.part.height; row += 1) {
+    for (let column = 0; column < way.part.width; column += 1) {
+      if (way.part.cells[row * way.part.width + column]) {
+        const bit = x + by + column;
+        const at = (y + by + row) * stride + (bit >> 5);
+        taken[at] = (taken[at] as number) | (1 << (bit & 31));
+      }
+    }
+  }
+}
+
+/**
+ * The transform of an object of a part laid at x, y in a way: turned about the
+ * origin, then moved so that its halo lies where it landed.
+ */
+export function laidTransform(
+  sheet: Sheet,
+  way: Way,
+  x: number,
+  y: number,
+  [a, b, c, d, e, f]: Matrix,
+): Matrix {
+  const { by, cell } = sheet;
+  const angle = (way.degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  // The part begins a cell inside its raster, which the sheet gives back.
+  const moveX = (x - by - 1) * cell - way.halo.x;
+  const moveY = (y - by - 1) * cell - way.halo.y;
+  return [
+    tidy(cos * a - sin * b),
+    tidy(sin * a + cos * b),
+    tidy(cos * c - sin * d),
+    tidy(sin * c + cos * d),
+    tidy(cos * e - sin * f + moveX),
+    tidy(sin * e + cos * f + moveY),
+  ];
 }
 
 /** A nesting: the step that moves the parts, how many didn't fit and how many turned. */
@@ -400,95 +586,21 @@ function* nested(
     if (lines.length === 0) {
       return [];
     }
-    const ways: Way[] = turns.map((degrees) => {
-      const shape = turned(lines, degrees);
-      const part = rasterOf(shape, cell);
-      const halo = grown(part, shape, gap, by, cell);
-      return {
-        degrees,
-        part,
-        halo,
-        bits: packed(halo),
-        solid: zone ? packed(part) : null,
-      };
-    });
+    const ways = turns.map((degrees) =>
+      wayOf(lines, degrees, cell, gap, by, zone !== null),
+    );
     const area = (ways[0] as Way).part.cells.reduce((sum, on) => sum + on, 0);
     return [{ members, ways, area }];
   });
   if (units.length === 0) {
     return null;
   }
-  // The sheet as bits, with a margin of the gap round it where only a halo may lie.
-  const columns = Math.floor(document.artboard.width / cell) + 2 * by;
-  const rows = Math.floor(document.artboard.height / cell) + 2 * by;
-  const stride = (columns >> 5) + 3;
-  // Where material lies, the cells wholly in its zone, and the others blocked; the
-  // search begins at the corner of the zone and the strips span it.
-  let blocked: Uint32Array | null = null;
-  let [startX, startY, reachX] = [0, 0, columns];
-  if (zone) {
-    // The sheet's cell `by + 1` begins at 0 mm, as the parts land.
-    const origin = (-by - 1) * cell;
-    const inside = zoneCells(zone, columns, rows, cell, origin, origin);
-    blocked = new Uint32Array(stride * rows);
-    let [left, top, right] = [columns, rows, 0];
-    for (let row = 0; row < rows; row += 1) {
-      for (let column = 0; column < columns; column += 1) {
-        if (inside[row * columns + column]) {
-          left = Math.min(left, column);
-          top = Math.min(top, row);
-          right = Math.max(right, column + 1);
-        } else {
-          const at = row * stride + (column >> 5);
-          blocked[at] = (blocked[at] as number) | (1 << (column & 31));
-        }
-      }
-    }
-    startX = Math.max(0, left - by);
-    startY = Math.max(0, top - by);
-    reachX = Math.min(columns, right + by);
-  }
+  const sheet = sheetOf(document.artboard, cell, by, zone);
+  const { rows, startX, startY, reachX } = sheet;
   type Unit = (typeof units)[number];
   /** The parts laid in an order, each where it leaves the box of all of them smallest. */
   const lay = (order: readonly Unit[], width: number): Nested => {
-    const sheet = new Uint32Array(stride * rows);
-    const fits = (way: Way, x: number, y: number) => {
-      const { words, shifts } = way.bits;
-      const bits = shifts[x & 31] as Uint32Array;
-      const base = x >> 5;
-      for (let row = 0; row < way.halo.height; row += 1) {
-        const at = (y + row) * stride + base;
-        for (let word = 0; word < words; word += 1) {
-          if (
-            (sheet[at + word] as number) & (bits[row * words + word] as number)
-          ) {
-            return false;
-          }
-        }
-      }
-      return true;
-    };
-    // Whether the part's own cells lie wholly in the zone, where there is one.
-    const kept = (way: Way, x: number, y: number) => {
-      if (!(blocked && way.solid)) {
-        return true;
-      }
-      const { words, shifts } = way.solid;
-      const bits = shifts[(x + by) & 31] as Uint32Array;
-      const base = (x + by) >> 5;
-      for (let row = 0; row < way.part.height; row += 1) {
-        const at = (y + by + row) * stride + base;
-        for (let word = 0; word < words; word += 1) {
-          if (
-            (blocked[at + word] as number) &
-            (bits[row * words + word] as number)
-          ) {
-            return false;
-          }
-        }
-      }
-      return true;
-    };
+    const taken = new Uint32Array(sheet.stride * rows);
     const operations: Operation[] = [];
     let left = 0;
     let turnedCount = 0;
@@ -511,7 +623,7 @@ function* nested(
             break;
           }
           for (let x = startX; x <= lastX; x += 1) {
-            if (fits(way, x, y) && kept(way, x, y)) {
+            if (fitsAt(sheet, taken, way, x, y) && keptAt(sheet, way, x, y)) {
               const scored = score(way, x, y);
               if (
                 !best ||
@@ -533,34 +645,16 @@ function* nested(
       const { way, x, y } = best;
       usedRight = Math.max(usedRight, x + by + way.part.width);
       usedBottom = Math.max(usedBottom, y + by + way.part.height);
-      // The part, not its halo, takes its cells on the sheet.
-      for (let row = 0; row < way.part.height; row += 1) {
-        for (let column = 0; column < way.part.width; column += 1) {
-          if (way.part.cells[row * way.part.width + column]) {
-            const bit = x + by + column;
-            const at = (y + by + row) * stride + (bit >> 5);
-            sheet[at] = (sheet[at] as number) | (1 << (bit & 31));
-          }
-        }
-      }
+      take(sheet, taken, way, x, y);
       turnedCount += way.degrees === 0 ? 0 : 1;
-      // Turned about the origin, then moved so that its halo lies where it landed.
-      const angle = (way.degrees * Math.PI) / 180;
-      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-      // The part begins a cell inside its raster, which the sheet gives back.
-      const moveX = (x - by - 1) * cell - way.halo.x;
-      const moveY = (y - by - 1) * cell - way.halo.y;
       for (const id of unit.members) {
-        const [a, b, c, d, e, f] = (document.objects[id] as DrawObject)
-          .transform;
-        const transform: Matrix = [
-          tidy(cos * a - sin * b),
-          tidy(sin * a + cos * b),
-          tidy(cos * c - sin * d),
-          tidy(sin * c + cos * d),
-          tidy(cos * e - sin * f + moveX),
-          tidy(sin * e + cos * f + moveY),
-        ];
+        const transform = laidTransform(
+          sheet,
+          way,
+          x,
+          y,
+          (document.objects[id] as DrawObject).transform,
+        );
         operations.push({ type: "update-object", id, patch: { transform } });
       }
     }

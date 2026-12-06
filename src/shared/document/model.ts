@@ -12,6 +12,7 @@ import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
 import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
@@ -172,6 +173,8 @@ export interface Group {
   readonly name: string;
   /** The numbers of a box with finger joints whose panels the group holds. */
   readonly box?: BoxSize;
+  /** The numbers of a cake topper whose outline the group holds. */
+  readonly topper?: Topper;
   /** The objects whose size the dimension lines of the group show. */
   readonly measures?: readonly Id[];
   /** The margin and the lines of the frame and the lines that weed a design of vinyl. */

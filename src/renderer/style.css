@@ -1601,6 +1601,28 @@ body[data-guide-drag="x"] {
   color: white;
 }
 
+/* How many more of the selection fit, as counted so far, and the button that places them. */
+#panel-inspector .fits {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+#panel-inspector .fits .fits-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#panel-inspector .fits button {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
 /* The contour at a distance: its title, its field, and a button for each side. */
 #panel-inspector .contour {
   display: grid;
@@ -1961,6 +1983,7 @@ body[data-guide-drag="x"] {
 /* The sheet of a box with finger joints, laid out as the settings are, and the sheets
    of weeding, folding and a sticker sheet the same. */
 #box-sheet,
+#topper-sheet,
 #qr-sheet,
 #grid-sheet,
 #weeding-sheet,
@@ -1972,6 +1995,7 @@ body[data-guide-drag="x"] {
 }
 
 #box-sheet::backdrop,
+#topper-sheet::backdrop,
 #qr-sheet::backdrop,
 #grid-sheet::backdrop,
 #weeding-sheet::backdrop,
@@ -1981,6 +2005,7 @@ body[data-guide-drag="x"] {
 }
 
 #box-sheet header,
+#topper-sheet header,
 #qr-sheet header,
 #grid-sheet header,
 #weeding-sheet header,
@@ -1990,6 +2015,7 @@ body[data-guide-drag="x"] {
 }
 
 #box-sheet h2,
+#topper-sheet h2,
 #qr-sheet h2,
 #grid-sheet h2,
 #weeding-sheet h2,
@@ -2003,13 +2029,15 @@ body[data-guide-drag="x"] {
 #box-sheet .refusal,
 #weeding-sheet .refusal,
 #folding-sheet .refusal,
-#sticker-sheet .refusal {
+#sticker-sheet .refusal,
+#topper-sheet .refusal {
   margin: 10px 0 0;
   color: #e03131;
   font-size: 12px;
 }
 
 #box-sheet .alert-buttons button,
+#topper-sheet .alert-buttons button,
 #qr-sheet .alert-buttons button,
 #grid-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
@@ -2022,6 +2050,7 @@ body[data-guide-drag="x"] {
 }
 
 #box-sheet .alert-buttons button.default,
+#topper-sheet .alert-buttons button.default,
 #qr-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default,
 #weeding-sheet .alert-buttons button.default,
@@ -4295,6 +4324,24 @@ body.thinking .quick-actions {
 #series-sheet.sheet textarea {
   width: 100%;
   margin-top: 8px;
+}
+
+/* Whether the lines go onto the pieces that the camera found, with how many there are. */
+#series-sheet .series-pieces {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+#series-sheet .series-pieces input[name="pieces"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#series-sheet .series-pieces:has(input:disabled) {
+  color: var(--text-secondary);
 }
 
 :is(#recipe-sheet, #recipe-values).sheet .field {

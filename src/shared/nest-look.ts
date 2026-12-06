@@ -23,4 +23,10 @@ export type NestLook =
       readonly kind: "nesting";
       readonly document: Document;
       readonly tries: number;
+    }
+  /** The copies of a part that fit onto the free material, as many as laid so far. */
+  | {
+      readonly kind: "fitting";
+      readonly document: Document;
+      readonly count: number;
     };

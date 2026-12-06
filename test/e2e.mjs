@@ -371,6 +371,35 @@ async function steps(page, app) {
         },
       }),
     );
+    // The frame keeps its room: copies of the star fit only on the free border around
+    // it, and counting them places none.
+    const counted = await nester.callTool({
+      name: "count_fits",
+      arguments: { ids: ["star"] },
+    });
+    const fits = counted.isError ? null : JSON.parse(counted.content[0].text);
+    const uncounted = await page.evaluate(() => window.app.document());
+    expect(
+      fits?.count > 0 &&
+        !fits.capped &&
+        Object.keys(uncounted.objects).length ===
+          Object.keys(shown.objects).length,
+      `count_fits answered ${JSON.stringify(counted)}`,
+    );
+    // A cake topper of the chat, which the window draws, as one step.
+    const topped = await nester.callTool({
+      name: "add_cake_topper",
+      arguments: { text: "Ben", stakes: 1 },
+    });
+    const made = topped.isError ? null : JSON.parse(topped.content[0].text);
+    const withTopper = await page.evaluate(() => window.app.document());
+    expect(
+      made !== null &&
+        withTopper.groups?.[made.group]?.topper?.stakes === 1 &&
+        withTopper.objects[made.path]?.kind === "path",
+      `add_cake_topper answered ${JSON.stringify(topped)}`,
+    );
+    await page.evaluate(() => window.app.undo());
     const nested = await nester.callTool({
       name: "nest_objects",
       arguments: { ids: shapes },
@@ -2473,6 +2502,383 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+
+  // How many more fit: one part selected, the inspector counts the copies that fit
+  // beside what lies on the artboard, the frame and its inside taken, and Place puts
+  // them there as one step, after which no more fit.
+  await page.evaluate(() =>
+    window.app.edit("Add a square", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 1,
+        object: {
+          id: "fit-square",
+          kind: "rect",
+          name: "Fit square",
+          transform: [1, 0, 0, 1, 5, 5],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 50,
+          height: 50,
+          cornerRadius: 0,
+        },
+      },
+    ]),
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="fit-square"]');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="fits:place"]:not([disabled])',
+    { timeout: 20_000 },
+  );
+  const fitWords = await page.textContent("#panel-inspector .fits-count");
+  const fitCount = Number(/^(\d+)× more fit$/.exec(fitWords)?.[1]);
+  expect(fitCount > 0, `The inspector says "${fitWords}".`);
+  const beforeFits = Number(
+    await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    ),
+  );
+  await page.click('#panel-inspector [data-act="fits:place"]');
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    beforeFits + fitCount,
+    { timeout: 5_000 },
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .fits-count")?.textContent ===
+      "No more fit",
+    null,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    beforeFits - 1,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+
+  // A name and a plate: Fit text makes the name as large as its letters fit into the
+  // plate, broken into lines with Wrap, as one step that undo takes back.
+  await page.evaluate(() =>
+    window.app.edit("Add a name and a plate", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "fit-plate",
+          kind: "ellipse",
+          name: "Fit plate",
+          transform: [1, 0, 0, 1, 150, 100],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          radiusX: 40,
+          radiusY: 40,
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "fit-name",
+          kind: "text",
+          name: "Fit name",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "Anna Maria Muster",
+          fontFamily: "Inter",
+          fontSize: 5,
+          d: "M 0 0 L 40 0 L 40 5 L 0 5 Z",
+        },
+      },
+    ]),
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="fit-name"]');
+  await page.click('#layers .node[data-object="fit-plate"]', {
+    modifiers: ["Shift"],
+  });
+  await page.click('[data-panel="inspector"]');
+  await page.check('#panel-inspector input[data-act="fit-text:lines"]');
+  await page.click('#panel-inspector button[data-act="fit-text"]');
+  // The name as the document has it, once it is as large as asked or the time is up.
+  const nameWhen = async (done) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const name = (await page.evaluate(() => window.app.document())).objects[
+        "fit-name"
+      ];
+      if (done(name) || Date.now() > until) {
+        return name;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  const fittedName = await nameWhen((name) => name.fontSize > 10);
+  expect(
+    fittedName.text === "Anna\nMaria\nMuster" &&
+      fittedName.align === "center" &&
+      fittedName.transform[4] > 110 &&
+      fittedName.transform[4] < 150,
+    `Fit text made ${JSON.stringify({ ...fittedName, d: undefined })}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  const unfitted = await nameWhen((name) => name.fontSize === 5);
+  expect(
+    unfitted.fontSize === 5 && unfitted.text === "Anna Maria Muster",
+    `Undo left ${JSON.stringify({ ...unfitted, d: undefined })}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
+
+  // Letters: the ring of an O, whose island Bridges holds by cutting the ring through,
+  // and two letters apart, which Join welds into one piece; each one step.
+  await page.evaluate(() =>
+    window.app.edit("Add letters", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "stencil-o",
+          kind: "path",
+          name: "Stencil O",
+          transform: [1, 0, 0, 1, 20, 120],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: "M 0 0 L 20 0 L 20 30 L 0 30 Z M 5 5 L 5 25 L 15 25 L 15 5 Z",
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "weld-pair",
+          kind: "path",
+          name: "Weld pair",
+          transform: [1, 0, 0, 1, 60, 120],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: "M 0 0 L 10 0 L 10 20 L 0 20 Z M 14 0 L 24 0 L 24 20 L 14 20 Z",
+        },
+      },
+    ]),
+  );
+  // The number of closed parts of a path, once it differs from a number or the time is up.
+  const partsWhen = async (id, not) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const d = (await page.evaluate(() => window.app.document())).objects[id]
+        ?.d;
+      const parts = (d?.match(/M/g) ?? []).length;
+      if (parts !== not || Date.now() > until) {
+        return parts;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  const openMake = async () => {
+    if (
+      (await page.$(
+        '#panel-inspector details[data-group="make"]:not([open])',
+      )) !== null
+    ) {
+      await page.click('#panel-inspector details[data-group="make"] > summary');
+    }
+  };
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="stencil-o"]');
+  await page.click('[data-panel="inspector"]');
+  await openMake();
+  await page.fill('#panel-inspector input[name="letters-width"]', "3");
+  await page.click('#panel-inspector button[data-act="letters:stencil"]');
+  const stencilled = await partsWhen("stencil-o", 2);
+  expect(stencilled === 1, `Bridges left ${stencilled} parts of the O.`);
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="weld-pair"]');
+  await page.click('[data-panel="inspector"]');
+  await openMake();
+  expect(
+    (await page.$('#panel-inspector button[data-act="letters:stencil"]')) ===
+      null,
+    "Letters without islands offer bridges.",
+  );
+  await page.click('#panel-inspector button[data-act="letters:weld"]');
+  const welded = await partsWhen("weld-pair", 2);
+  expect(welded === 1, `Join left ${welded} parts of the pair.`);
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  const unwelded = await partsWhen("weld-pair", 1);
+  expect(unwelded === 2, `Undo left ${unwelded} parts of the pair.`);
+  await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
+
+  // A cake topper from the + menu: its sheet makes a name on two stakes as a group
+  // that keeps its numbers; a number changed in the inspector draws it anew.
+  const topperOf = async (done) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const shown = await page.evaluate(() => window.app.document());
+      const group = Object.values(shown.groups ?? {}).find(
+        (each) => each.topper,
+      );
+      if (done(group) || Date.now() > until) {
+        return group;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="cake-topper"]');
+  await page.waitForSelector("#topper-sheet[open]");
+  await page.fill('#topper-form input[name="text"]', "Mia");
+  await page.click('#topper-form button[type="submit"]');
+  await page.waitForSelector("#topper-sheet[open]", { state: "detached" });
+  const topper = await topperOf((group) => group);
+  expect(
+    topper?.topper.text === "Mia" && topper.topper.stakes === 2,
+    `The sheet made ${JSON.stringify(topper)}.`,
+  );
+  await page.fill('#panel-inspector input[name="stakeLength"]', "100");
+  await page.press('#panel-inspector input[name="stakeLength"]', "Enter");
+  const longer = await topperOf((group) => group?.topper.stakeLength === 100);
+  expect(
+    longer?.topper.stakeLength === 100,
+    `The inspector left ${JSON.stringify(longer)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  const untopped = await topperOf((group) => !group);
+  expect(!untopped, `Undo left ${JSON.stringify(untopped)}.`);
+  await page.keyboard.press("Escape");
+
+  // Pieces that the camera found on the bed: a series of a tag whose text says {Name}
+  // lays each name onto a piece of its own, in the order that a reader goes, in its
+  // middle, as one step; the name left over is said, and undo takes it all back.
+  await page.evaluate(() =>
+    window.app.edit("Add a tag and the pieces", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "series-tag",
+          kind: "rect",
+          name: "Series tag",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 40,
+          height: 15,
+          cornerRadius: 0,
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "series-name",
+          kind: "text",
+          name: "Series name",
+          transform: [1, 0, 0, 1, 14, 14],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "{Name}",
+          fontFamily: "Inter",
+          fontSize: 5,
+          d: "M 0 0 L 20 0 L 20 5 L 0 5 Z",
+        },
+      },
+      {
+        type: "set-bed",
+        bed: {
+          shown: false,
+          kept: false,
+          zone: [
+            [
+              [200, 105],
+              [280, 105],
+              [280, 145],
+              [200, 145],
+            ],
+            [
+              [100, 100],
+              [180, 100],
+              [180, 140],
+              [100, 140],
+            ],
+          ],
+        },
+      },
+    ]),
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="series-tag"]');
+  await page.click('#layers .node[data-object="series-name"]', {
+    modifiers: ["Shift"],
+  });
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector button[data-act="series"]');
+  await page.waitForSelector("#series-sheet[open]");
+  const onPiecesWords = await page.textContent("#series-pieces");
+  expect(
+    onPiecesWords === "On the pieces found (2)" &&
+      (await page.isEnabled('#series-form input[name="pieces"]')),
+    `The sheet offers "${onPiecesWords}".`,
+  );
+  await page.fill('#series-form textarea[name="rows"]', "Anna\nBen\nCarla");
+  await page.check('#series-form input[name="pieces"]');
+  await page.click('#series-form button[type="submit"]');
+  await page.waitForSelector("#series-sheet[open]", { state: "detached" });
+  // The tag of each name, once both are there or the time is up.
+  const tagsWhen = async (count) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const shown = await page.evaluate(() => window.app.document());
+      const tags = Object.values(shown.groups ?? {}).map((group) => ({
+        name: group.name,
+        tag: Object.values(shown.objects).find(
+          (each) => each.group === group.id && each.kind === "rect",
+        ),
+      }));
+      if (tags.length === count || Date.now() > until) {
+        return tags;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  const laidTags = await tagsWhen(2);
+  const tagAt = (name) =>
+    laidTags.find((each) => each.name.endsWith(name))?.tag?.transform ?? [];
+  const [anna, ben] = [tagAt("Anna"), tagAt("Ben")];
+  expect(
+    laidTags.length === 2 &&
+      Math.abs(anna[4] - 120) < 1 &&
+      Math.abs(anna[5] - 112.5) < 1 &&
+      Math.abs(ben[4] - 220) < 1 &&
+      Math.abs(ben[5] - 117.5) < 1,
+    `The series laid ${JSON.stringify(laidTags)}.`,
+  );
+  const unplacedWords = await page.textContent("#messages");
+  expect(
+    unplacedWords.includes("No piece was left for Carla"),
+    "The chat doesn't say which name found no piece.",
+  );
+  await page.evaluate(() => window.app.undo());
+  const unlaid = await tagsWhen(0);
+  expect(unlaid.length === 0, `Undo left ${JSON.stringify(unlaid)}.`);
+  await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
 
   // The chat's geometry: the main process sends the page a request with the document,
   // and the page answers with the step that CanvasKit computed.

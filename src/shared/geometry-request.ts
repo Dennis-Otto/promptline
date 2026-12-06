@@ -7,6 +7,7 @@
 import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
 import type { LayeredMode } from "./document/layered.ts";
+import type { Topper, TopperText } from "./document/letters.ts";
 import type { Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
@@ -79,6 +80,29 @@ export type GeometryRequest =
       /** The cuts of the layers with a kerf, made up for in a copy for the export. */
       readonly kind: "kerf";
       readonly ids: readonly string[];
+    }
+  | {
+      /** The islands in the letters of texts and paths held by bridges of a width in mm, as a stencil. */
+      readonly kind: "stencil";
+      readonly ids: readonly string[];
+      readonly width?: number | undefined;
+    }
+  | {
+      /** The letters of the one text or path welded into one piece. */
+      readonly kind: "weld";
+      readonly ids: readonly string[];
+      readonly bar?: boolean | undefined;
+      readonly width?: number | undefined;
+    }
+  | {
+      /** A cake topper of letters that the main process laid out: a new one where given, or that of a group anew. */
+      readonly kind: "topper";
+      readonly ids: readonly string[];
+      readonly topper: Topper;
+      readonly text: TopperText;
+      readonly place:
+        | { readonly x: number; readonly y: number; readonly layer: string }
+        | { readonly group: string };
     }
   | {
       /** An icon of the library, put into the drawing as the area that its lines cover. */
