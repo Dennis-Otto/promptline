@@ -57,7 +57,7 @@ chmodSync(agent, 0o755);
 
 const PROMPTS = {
   clock:
-    "The kit of a wall clock for the X1, from 3 mm birch plywood: a dial of 300 mm with guilloché, Roman numerals and a sunburst engraved in greys, a train of wheels with involute teeth that a parameter of their module drives, an escape wheel, the hands, a living hinge for the case and a comb that tests the kerf.",
+    "The kit of an astronomical clock for the X1, from 3 mm birch plywood: a dial of 300 mm with the plate of an astrolabe for 50° north, day and night engraved in greys and twice twelve Roman hours, a train of involute wheels that mesh, whose module a parameter drives, a Graham escape wheel, the pendulum, the hands of the sun and the moon, a disc of the phases of the moon and a comb that tests the kerf.",
   box: "A box of 160 × 100 × 70 mm with finger joints and a lid, from 4 mm poplar, with a compass rose engraved on the lid.",
   thicker: "Make it for 6 mm poplar.",
   series:
@@ -226,22 +226,34 @@ async function record(page, sync, name, suffix, act, turns, after) {
     path.join(folder, "list.txt"),
     `${list}\nfile '${frames.at(-1).file}'\n`,
   );
+  const concat = [
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    path.join(folder, "list.txt"),
+  ];
+  const scale = `scale=${GIF_WIDTH}:-1:flags=lanczos`;
+  const palette = path.join(folder, "palette.png");
+  // One palette for all frames, weighed by how long each shows, so that the colours
+  // of a frame at the end, such as the wood of the material preview, have their place.
   execFileSync(
     "ffmpeg",
     [
-      "-loglevel",
-      "error",
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      path.join(folder, "list.txt"),
-      "-vf",
-      `fps=25,scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle`,
-      "-loop",
-      "0",
+      ...["-loglevel", "error", "-y", ...concat],
+      ...["-vf", `fps=25,${scale},palettegen=stats_mode=full`, palette],
+    ],
+    { stdio: "inherit" },
+  );
+  // A frame of the GIF for each picture, which lasts as long as its kind.
+  execFileSync(
+    "ffmpeg",
+    [
+      ...["-loglevel", "error", "-y", ...concat, "-i", palette],
+      "-lavfi",
+      `[0:v]${scale}[x];[x][1:v]paletteuse=dither=sierra2_4a:diff_mode=rectangle`,
+      ...["-fps_mode", "passthrough", "-loop", "0"],
       `${OUT}/${name}${suffix}.gif`,
     ],
     { stdio: "inherit" },
