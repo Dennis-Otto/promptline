@@ -5,7 +5,13 @@
  * fakes in the tests.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  open as openFile,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
@@ -415,13 +421,19 @@ export class Project {
     fail: (why: string) => Promise<boolean>,
   ): Promise<XsRead | null> {
     try {
-      // Its size first, so that a large file isn't read for nothing.
-      const { size } = await stat(file);
-      if (size > MAX_XS) {
-        await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
-        return null;
+      // Its size first, so that a large file isn't read for nothing; by one handle,
+      // so that what is read is the file whose size was looked at.
+      const handle = await openFile(file, "r");
+      try {
+        const { size } = await handle.stat();
+        if (size > MAX_XS) {
+          await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
+          return null;
+        }
+        return readXs(new Uint8Array(await handle.readFile()), this.#xsNames());
+      } finally {
+        await handle.close();
       }
-      return readXs(new Uint8Array(await readFile(file)), this.#xsNames());
     } catch (error) {
       await fail((error as Error).message);
       return null;
