@@ -9,10 +9,15 @@ requests when there is none.
 
 ## [0.19.0](https://github.com/Dennis-Otto/promptline/compare/v0.18.0...v0.19.0) (2026-12-06)
 
-
 ### Features
 
-* **c1:** weeding, folding boxes and cards, the rest of a sheet, cutting around print, sticker sheets with kiss cuts and peel tabs ([#300](https://github.com/Dennis-Otto/promptline/issues/300)) ([9ca43be](https://github.com/Dennis-Otto/promptline/commit/9ca43be9c25dde0b9f90a58f896733f18834934c))
+- **Weeding lines and a frame for vinyl:** *Weeding…* in the inspector, or `add_weeding` in the chat, draws a frame around the design at a margin and lines across, down or both through the empty space between its parts, on the layer that cuts it. The lines run from the frame to the frame and stop the margin before each part, so that the vinyl around the design peels off in pieces.
+- **Folding boxes, cards and envelopes:** the *+* of the tools adds a folding box with a tuck at each end, a greeting card folded once and an envelope for a card, each from a sheet of its few numbers, or `add_folding` in the chat. The outline is cut and the folds are scored, pressed on the C1 and engraved lightly on the X1; the inspector and `update_folding` change the numbers later.
+- **The rest of a sheet:** with the last scan of the C1 under the drawing, *Find free area* in the sheet of the C1, or `set_material_zone` with `scan` in the chat, makes the zone for nesting what of a sheet used before is still blank: 3 mm clear of its edges, the holes of earlier cuts and anything printed or cut on it.
+- **Cutting out what is printed:** print shapes on paper, scan the sheet at the C1, and *Cut around print* in the sheet of the C1, or `cut_scan` in the chat, fetches the scan and draws a cut line 1.5 mm around each printed shape as one step, with dust left out and close shapes joined. The lines lie where the print lies on the mat.
+- **Kiss cuts and die cuts on the C1:** the row of a layer that cuts on the artboard of the C1 chooses a kiss cut, through a sticker only, or a die cut through its backing too, which the export gives xTool Studio as its half and full cut; `update_layer` takes `cutMode`.
+- **Sticker sheets:** *Sticker sheet…* in the inspector, or `add_sticker_sheet` in the chat, fills A4, A5, the mat of the C1 or a custom size with copies of a sticker at a gap, in rows shifted to come closer and turned where that fits more. Each sticker is cut out through its backing by default, or all are kiss cut on the sheet; registration marks go at its corners where the sticker is printed, and the sheet remembers the last choice.
+- **Peel tabs and peel borders:** a die-cut sticker gets a small round tab at its sharpest corner with a kiss cut across the tab's base, or a border cut through around its kiss-cut contour, from the sticker sheet, *Add peel tabs* in the inspector and the context menu, or `add_peel_tabs`. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first.
 
 ## [0.18.0](https://github.com/Dennis-Otto/promptline/compare/v0.17.0...v0.18.0) (2026-12-06)
 
