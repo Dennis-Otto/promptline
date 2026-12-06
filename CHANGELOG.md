@@ -7,6 +7,15 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.14.0](https://github.com/Dennis-Otto/promptline/compare/v0.13.0...v0.14.0) (2026-12-06)
+
+
+### Features
+
+* a clock kit for the X1 as the sample project, and a README for xTool with pictures of the app ([#256](https://github.com/Dennis-Otto/promptline/issues/256)) ([f0e29c8](https://github.com/Dennis-Otto/promptline/commit/f0e29c8b3d5984fbf3a1429ce0291ad730a31a94))
+* an astronomical clock whose wheels mesh as the sample project ([#259](https://github.com/Dennis-Otto/promptline/issues/259)) ([6cd0519](https://github.com/Dennis-Otto/promptline/commit/6cd0519a05e8d6d7175737055c0485cb1b6fdba5))
+* **chat:** place SVG files from the chat as large as they fit ([#261](https://github.com/Dennis-Otto/promptline/issues/261)) ([61912b8](https://github.com/Dennis-Otto/promptline/commit/61912b83f6d4f91bb2f11d9e18fe6180100df606))
+
 ## [0.13.0](https://github.com/Dennis-Otto/promptline/compare/v0.12.0...v0.13.0) (2026-12-06)
 
 ### Features
