@@ -25,6 +25,8 @@ What Promptline protects, what it trusts and which risks remain. [SECURITY.md](h
 | A page navigates to a site of an attacker or opens one | `src/main/app.ts` blocks every navigation away from `app://bundle/` and every new window |
 | A page reaches the camera, the microphone or the location | The app grants no permission |
 | A tampered update reaches the installed app | It updates only to an installer that `latest*.yml` of the latest release names by its sha512 |
+| Another program on this computer calls the MCP server | Each client needs a token of its own that the user allows in the settings; the app keeps only its SHA-256 hash, and a revoked token gets 401 |
+| A key of a provider of pictures leaks from the data of the app | The keychain of the system seals it; the file holds only what it sealed, and the page never gets it back |
 | A package that it depends on runs code as it installs | Every install is `npm ci --ignore-scripts`; only the install script of Electron runs, on purpose, and checks its binary against the locked checksums |
 
 ## Residual risks

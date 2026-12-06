@@ -91,6 +91,13 @@ export function chatModelChanges(value: string): Partial<Settings> | null {
   return null;
 }
 
+/** The label of each picture model in its list. */
+const PICTURE_LABELS: Record<(typeof PICTURE_MODELS)[number], MessageKey> = {
+  chatgpt: "chat.pictureChatgpt",
+  openai: "chat.pictureOpenai",
+  off: "chat.pictureOff",
+};
+
 /** The options of the picture model. */
 export function pictureModelOptions(
   settings: Settings,
@@ -98,11 +105,7 @@ export function pictureModelOptions(
 ): string {
   const text = textOf(locale);
   return PICTURE_MODELS.map((model) =>
-    option(
-      model,
-      text(model === "chatgpt" ? "chat.pictureChatgpt" : "chat.pictureOff"),
-      settings.pictureModel,
-    ),
+    option(model, text(PICTURE_LABELS[model]), settings.pictureModel),
   ).join("");
 }
 

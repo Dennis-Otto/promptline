@@ -19,6 +19,7 @@ import {
   MCP_PORT,
   mcpClients,
   menuBar,
+  NO_KEYCHAIN,
   nativeItems,
   startApp,
   TITLE_BAR,
@@ -26,6 +27,7 @@ import {
 } from "../src/main/app.ts";
 import { languageNote } from "../src/main/language.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -2067,6 +2069,144 @@ describe("the settings of the app", () => {
     assert.equal(kept.gridShown, false);
     assert.equal(kept.mcpPort, 50000);
     assert.equal(kept.theme, "system");
+  });
+});
+
+describe("the MCP clients of the settings", () => {
+  const call = (
+    fake: ReturnType<typeof fakeElectron>,
+    channel: string,
+    ...args: unknown[]
+  ) => fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+
+  it("are listed, allowed with the command for Claude Code, and taken back, the file keeping them", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-clients-"));
+    const file = path.join(folder, "mcp-clients.json");
+    const fake = fakeElectron(true);
+    startApp(
+      fake.electron,
+      { ...paths, mcpClients: file },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    assert.deepEqual(await call(fake, "mcp-clients"), {
+      clients: [],
+      url: "http://127.0.0.1:1/mcp",
+    });
+    const made = (await call(fake, "mcp-client-allow", "Terminal")) as {
+      client: { id: string; name: string };
+      token: string;
+      command: string;
+    };
+    assert.equal(
+      made.command,
+      `claude mcp add --transport http promptline http://127.0.0.1:1/mcp --header "Authorization: Bearer ${made.token}"`,
+    );
+    assert.equal(fake.served[0]?.allowed?.get(made.token), "Terminal");
+    assert.deepEqual(await call(fake, "mcp-client-allow", 5), {
+      refused: "name",
+    });
+    assert.deepEqual(await call(fake, "mcp-client-allow", "terminal"), {
+      refused: "taken",
+    });
+    assert.equal(call(fake, "mcp-client-revoke", 5), false);
+    assert.equal(call(fake, "mcp-client-revoke", made.client.id), true);
+    assert.equal(fake.served[0]?.allowed?.get(made.token), undefined);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+  });
+
+  it("come without a command when the server didn't start", async () => {
+    const fake = fakeElectron(true);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      async () => {
+        throw new Error("The port is taken.");
+      },
+      {},
+    );
+    await fake.becomeReady();
+    assert.deepEqual(await call(fake, "mcp-clients"), {
+      clients: [],
+      url: null,
+    });
+    const made = (await call(fake, "mcp-client-allow", "Agent")) as {
+      command: string | null;
+    };
+    assert.equal(made.command, null);
+  });
+});
+
+describe("the keys of other providers in the app", () => {
+  it("are saved and removed, never read back, and make the pictures where the chat says so", async () => {
+    const fake = fakeElectron(true);
+    const keys = new ProviderKeys(null, {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(text, "utf8"),
+      decryptString: (sealed) => sealed.toString("utf8"),
+    });
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      keys,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.deepEqual(call("provider-keys"), { available: true, openai: false });
+    assert.equal(call("provider-key-set", "other", "sk-1"), "empty");
+    assert.equal(call("provider-key-set", "openai", 5), "empty");
+    // Without a key, the chat says where one goes.
+    call("set-settings", { pictureModel: "openai" });
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
+    });
+    assert.equal(call("provider-key-set", "openai", "sk-1"), "saved");
+    assert.deepEqual(call("provider-keys"), { available: true, openai: true });
+    // With one, the request goes to the API through the network of Electron.
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "The OpenAI API sent no picture.",
+    });
+    assert.ok(
+      fake.fetched.includes("https://api.openai.com/v1/images/generations"),
+    );
+    assert.deepEqual(call("provider-key-remove", "other"), {
+      available: true,
+      openai: true,
+    });
+    assert.deepEqual(call("provider-key-remove", "openai"), {
+      available: true,
+      openai: false,
+    });
+  });
+
+  it("aren't kept on a system without a keychain", async () => {
+    assert.equal(NO_KEYCHAIN.isEncryptionAvailable(), false);
+    assert.equal(
+      NO_KEYCHAIN.decryptString(NO_KEYCHAIN.encryptString("sk-1")),
+      "sk-1",
+    );
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    assert.equal(
+      fake.handlers.get("provider-key-set")?.(
+        ...([{}, "openai", "sk-1"] as never[]),
+      ),
+      "no-keychain",
+    );
   });
 });
 

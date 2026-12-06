@@ -251,7 +251,11 @@
         <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
         <button type="button" data-close aria-label="Close the settings" title="Close" data-i18n-label="settings.close" data-i18n-title="settings.closeShort"><i data-lucide="x"></i></button>
       </header>
-      <form id="settings-form" method="dialog"></form>
+      <div class="settings-body">
+        <form id="settings-form" method="dialog"></form>
+        <section id="provider-keys" class="settings-group" aria-live="polite"></section>
+        <section id="mcp-clients" class="settings-group" aria-live="polite"></section>
+      </div>
     </dialog>
   </body>
 </html>

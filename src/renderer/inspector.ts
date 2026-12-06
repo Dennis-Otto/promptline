@@ -62,6 +62,7 @@ import {
 import type {
   Document,
   DrawObject,
+  Generated,
   Group,
   Id,
   Style,
@@ -1121,6 +1122,10 @@ function inspectPlain(
       fields: [...position, ...size, ...rotation, ...adjustments],
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
+      // A generated picture says what it was asked for, and by which provider.
+      ...(object.generated
+        ? { hint: generatedText(object.generated, text) }
+        : {}),
       actions: [
         ...(["none", ...RASTER_MODES] as const).map((mode) => ({
           act: `raster:${mode}`,
@@ -2565,4 +2570,20 @@ export function fontPreviewSvg(
     .map((value) => Math.round(value * 100) / 100)
     .join(" ");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="${escapeHtml(d)}" fill="currentColor"/></svg>`;
+}
+
+/** The providers of pictures whose names the interface knows. */
+const PROVIDERS = ["chatgpt", "openai"] as const;
+
+/** What a generated picture was asked for, and by which provider, as the inspector says it. */
+export function generatedText(generated: Generated, text: Text): string {
+  const known = PROVIDERS.find((each) => each === generated.provider);
+  const provider = known ? text(`provider.${known}`) : generated.provider;
+  return generated.model
+    ? text("inspector.generatedModel", {
+        provider,
+        model: generated.model,
+        prompt: generated.prompt,
+      })
+    : text("inspector.generated", { provider, prompt: generated.prompt });
 }

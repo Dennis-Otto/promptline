@@ -112,6 +112,18 @@ contextBridge.exposeInMainWorld("app", {
     onOpenSettings: (listener: () => void): void => {
         ipcRenderer.on("open-settings", () => listener());
     },
+    // The MCP clients that the user allows: listed, allowed by a name, and taken back.
+    mcpClients: (): Promise<unknown> => ipcRenderer.invoke("mcp-clients"),
+    allowMcpClient: (name: string): Promise<unknown> =>
+        ipcRenderer.invoke("mcp-client-allow", name),
+    revokeMcpClient: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("mcp-client-revoke", id),
+    // The keys of other providers of pictures: saved and removed, never read back.
+    providerKeys: (): Promise<unknown> => ipcRenderer.invoke("provider-keys"),
+    setProviderKey: (provider: string, key: string): Promise<unknown> =>
+        ipcRenderer.invoke("provider-key-set", provider, key),
+    removeProviderKey: (provider: string): Promise<unknown> =>
+        ipcRenderer.invoke("provider-key-remove", provider),
     // The alerts of the main process, which the page shows and answers.
     onAlert: (listener: (alert: unknown) => void): void => {
         ipcRenderer.on("alert", (_event, alert) => listener(alert));

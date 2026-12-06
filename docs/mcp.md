@@ -72,9 +72,25 @@ A call that the document refuses answers with an error that says what is wrong a
 - **Threshold:** black below a grey, white above.
 - **The lines per mm** are those of the machine of the artboard, else 10, unless `linesPerMm` names others; xTool Studio takes the dots one to one.
 
+## Connect an agent of your own
+
+Each client outside the chat, such as Claude Code in a terminal, needs a token of its own, which you give it in the app:
+
+1. Open the settings with the gear in the title bar.
+2. Under **MCP clients**, type a name for the client, such as "Claude Code in the terminal", and choose **Allow**.
+3. Copy the command that the settings show, and run it in a terminal:
+
+```sh
+claude mcp add --transport http promptline http://127.0.0.1:47321/mcp --header "Authorization: Bearer pl_…"
+```
+
+The settings show the token only this once. Promptline keeps only its SHA-256 hash, in `mcp-clients.json` in the data of the app, which only you may read. The list shows when each client was allowed and when it last called. **Revoke** takes a client back: its next call gets 401. The history names each step after the client that made it.
+
+Another agent takes the same address and the header `Authorization: Bearer <token>`.
+
 ## Connect Claude Code during development
 
-Each client needs a token. Until the app asks you to allow a new client, a developer names one token before starting the app, at least 16 characters:
+A developer can also name one token before starting the app, at least 16 characters:
 
 ```sh
 export PROMPTLINE_MCP_TOKEN="$(openssl rand -hex 16)"
@@ -100,3 +116,15 @@ The chat on the right sends each message to the `claude` that you installed and 
 - with `--resume` from the second message on, so that one chat is one session of Claude Code.
 
 If `claude` is missing or not signed in, the chat says so and how to fix it. Codex follows once it can be tested.
+
+## Pictures from a prompt
+
+The list under the chat chooses who makes new pictures:
+
+- **ChatGPT** through Codex, with the plan of the user;
+- **OpenAI API** with a key of your own, which you save in the settings under **Pictures**;
+- **No pictures**.
+
+The key goes into the keychain of the system through Electron's safeStorage: the Keychain on macOS, DPAPI on Windows, the secret service on Linux. The file `provider-keys.json` in the data of the app holds only what the keychain sealed, and the page never gets the key back. Where the system has no keychain, the settings keep no key.
+
+Each picture placed from the chat keeps its prompt, its provider and its model in the document. The inspector shows them when the picture is selected, and the project file keeps them.

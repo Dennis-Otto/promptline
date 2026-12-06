@@ -43,6 +43,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import {
   checkSettings,
@@ -75,10 +76,12 @@ import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
+import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
 import {
   chatPictures,
+  keyPictures,
   type PictureHost,
   pickedPlace,
   pictureUrl,
@@ -90,6 +93,7 @@ import {
   type ProjectCommand,
 } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
+import { ProviderKeys } from "./provider-keys.ts";
 import {
   readRecent,
   recentLabels,
@@ -154,6 +158,8 @@ export interface AppPaths {
   recipes?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
+  /** The file of the MCP clients that the user allows; without it, they stay in memory. */
+  mcpClients?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
   sample?: string;
 }
@@ -195,12 +201,19 @@ export function accentColor(
   }
 }
 
+/** A system without a keychain, where the app keeps no key of a provider. */
+export const NO_KEYCHAIN = {
+  isEncryptionAvailable: () => false,
+  encryptString: (text: string) => Buffer.from(text),
+  decryptString: (sealed: Buffer) => sealed.toString(),
+};
+
 /** The port of the MCP server, unless PROMPTLINE_MCP_PORT names another. */
 export const MCP_PORT = DEFAULT_SETTINGS.mcpPort;
 
 /**
- * The clients that may call the MCP server: for now one that a developer names with
- * PROMPTLINE_MCP_TOKEN, until the app asks the user to allow each new client.
+ * The client that a developer names with PROMPTLINE_MCP_TOKEN, which may call the MCP
+ * server besides those that the user allows in the settings.
  */
 export function mcpClients(
   environment: NodeJS.ProcessEnv,
@@ -485,6 +498,8 @@ export function startApp(
       Laser,
       "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
     >,
+  // The keys of other providers of pictures; without a keychain, none is kept.
+  keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -703,6 +718,8 @@ export function startApp(
     // Codex, when it is the agent of the chat, has a token of its own.
     const codexToken = randomUUID();
     clients.set(codexToken, "Codex");
+    // The clients that the user allows in the settings, each with a token of its own.
+    const allowed = new AllowedClients(paths.mcpClients ?? null);
     // The fonts of the system, read at the first ask, for the page and for the chat.
     const fonts = fontLibrary(() =>
       fontFolders(platform, environment, homedir()),
@@ -738,15 +755,26 @@ export function startApp(
     const served = mcp({
       history,
       clients,
+      allowed,
       changed,
       geometry: askGeometry,
       picture: askPicture,
       attachment: attached.read,
+      origin: attached.origin,
       // No pictures where the chat says so.
       generate: async (prompt, count, from) =>
         settings.pictureModel === "off"
           ? { why: text("pictures.off") }
-          : chatPictures(pictureHost, prompt, count, from),
+          : settings.pictureModel === "openai"
+            ? keyPictures(
+                pictureHost,
+                keys.get("openai"),
+                (url, init) => net.fetch(url, init),
+                prompt,
+                count,
+                from,
+              )
+            : chatPictures(pictureHost, prompt, count, from),
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
@@ -757,6 +785,48 @@ export function startApp(
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
       return error;
+    });
+    // The settings list the allowed clients, allow a new one and show its token this
+    // once with the command for Claude Code, and take one back.
+    const servedUrl = async () => {
+      const running = await served;
+      return running instanceof Error ? null : running.url;
+    };
+    ipcMain.handle("mcp-clients", async () => ({
+      clients: allowed.list(),
+      url: await servedUrl(),
+    }));
+    ipcMain.handle("mcp-client-allow", async (_event, name: unknown) => {
+      const made = allowed.allow(typeof name === "string" ? name : "");
+      if ("refused" in made) {
+        return made;
+      }
+      const url = await servedUrl();
+      return {
+        ...made,
+        command: url === null ? null : claudeCommand(url, made.token),
+      };
+    });
+    ipcMain.handle("mcp-client-revoke", (_event, id: unknown) =>
+      typeof id === "string" ? allowed.revoke(id) : false,
+    );
+    // The keys of other providers: the page saves and removes one, and learns only
+    // whether one is saved, never the key itself.
+    const isProvider = (raw: unknown): raw is KeyProvider =>
+      KEY_PROVIDERS.includes(raw as KeyProvider);
+    ipcMain.handle("provider-keys", () => keys.listed());
+    ipcMain.handle(
+      "provider-key-set",
+      (_event, provider: unknown, key: unknown) =>
+        isProvider(provider) && typeof key === "string"
+          ? keys.set(provider, key)
+          : "empty",
+    );
+    ipcMain.handle("provider-key-remove", (_event, provider: unknown) => {
+      if (isProvider(provider)) {
+        keys.remove(provider);
+      }
+      return keys.listed();
     });
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
@@ -800,6 +870,7 @@ export function startApp(
               client: "Promptline",
               changed,
               attachment: attached.read,
+              origin: attached.origin,
             },
             { file, x: spot.x, y: spot.y, width: spot.width } as never,
           );

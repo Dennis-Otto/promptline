@@ -3,6 +3,9 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { documentSvg } from "../src/shared/document/svg.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** Fails with what the page shows instead of what it should. */
@@ -226,9 +229,140 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,readClipboard,recentFiles,recipes,redo,saveRecipe,selectTab,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
+  // A client allowed in the settings calls the MCP server by its token: its picture of
+  // the canvas, which CanvasKit draws, matches the exported SVG, which Chromium draws,
+  // pixel by pixel; taken back, the client gets 401. Another Promptline open on this
+  // computer may hold the port, so only the CI insists on the server.
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("End-to-end test"),
+  );
+  expect(
+    allowed.token?.startsWith("pl_") &&
+      (allowed.command === null || allowed.command.includes(allowed.token)),
+    `No token for a new MCP client: ${JSON.stringify(allowed)}`,
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  expect(
+    url !== null || !process.env.CI,
+    "The MCP server of the app didn't start.",
+  );
+  if (url !== null) {
+    const client = new Client({ name: "e2e", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const preview = await client.callTool({
+      name: "render_preview",
+      arguments: {},
+    });
+    await client.close();
+    const png = preview.content.find((each) => each.type === "image")?.data;
+    expect(png, "render_preview gave no picture.");
+    const shown = await page.evaluate(() => window.app.document());
+    const compared = await page.evaluate(
+      async ({ png, svg }) => {
+        const load = (src) =>
+          new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("A picture didn't load."));
+            image.src = src;
+          });
+        const drawn = await load(`data:image/png;base64,${png}`);
+        const exported = await load(`data:image/svg+xml;base64,${svg}`);
+        const { width, height } = drawn;
+        const pixelsOf = (image) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const context = canvas.getContext("2d");
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, width, height);
+          context.drawImage(image, 0, 0, width, height);
+          return context.getImageData(0, 0, width, height).data;
+        };
+        const a = pixelsOf(drawn);
+        const b = pixelsOf(exported);
+        const at = (x, y) => (y * width + x) * 4;
+        const near = (from, i, to, x, y) => {
+          // A pixel matches when the other picture has one alike within a pixel,
+          // so that smoothing along an edge doesn't count.
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+                continue;
+              }
+              const j = at(nx, ny);
+              if (
+                Math.abs(from[i] - to[j]) <= 64 &&
+                Math.abs(from[i + 1] - to[j + 1]) <= 64 &&
+                Math.abs(from[i + 2] - to[j + 2]) <= 64
+              ) {
+                return true;
+              }
+            }
+          }
+          return false;
+        };
+        let ink = 0;
+        let differing = 0;
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            const i = at(x, y);
+            const inked =
+              Math.min(a[i], a[i + 1], a[i + 2], b[i], b[i + 1], b[i + 2]) <
+              250;
+            if (!inked) {
+              continue;
+            }
+            ink += 1;
+            if (!near(a, i, b, x, y) || !near(b, i, a, x, y)) {
+              differing += 1;
+            }
+          }
+        }
+        return { width, height, ink, differing };
+      },
+      {
+        png,
+        svg: Buffer.from(documentSvg(shown).svg).toString("base64"),
+      },
+    );
+    expect(
+      compared.ink > 1000 && compared.differing <= compared.ink * 0.01,
+      `The canvas and the exported SVG differ: ${JSON.stringify(compared)}`,
+    );
+    console.log(`Canvas and SVG: ${JSON.stringify(compared)}`);
+  }
+  await page.evaluate(
+    (id) => window.app.revokeMcpClient(id),
+    allowed.client.id,
+  );
+  if (url !== null) {
+    const refused = await fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${allowed.token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: "{}",
+    });
+    expect(
+      refused.status === 401,
+      `A client taken back got ${refused.status}, not 401.`,
+    );
+  }
+
   const laserCalls = await page.evaluate(() =>
     Object.keys(globalThis.app.laser).sort().join(),
   );
@@ -2297,6 +2431,43 @@ async function steps(page, app) {
       null,
       { timeout: 5_000 },
     );
+    // An MCP client allowed by its name shows its token once, and goes again.
+    await page.fill("#mcp-client-name", "Terminal");
+    await page.click("#mcp-clients .mcp-allow button");
+    await page.waitForSelector("#mcp-clients code.token", { timeout: 5_000 });
+    const shownToken = await page.textContent("#mcp-clients code.token");
+    expect(
+      shownToken.startsWith("pl_") &&
+        (await page.textContent("#mcp-clients .mcp-client .name")) ===
+          "Terminal",
+      "The settings didn't allow the MCP client.",
+    );
+    await page.fill("#mcp-client-name", "terminal");
+    await page.click("#mcp-clients .mcp-allow button");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#mcp-clients .mcp-allow .refusal")
+          ?.textContent === "Another client has this name already.",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.click("#mcp-clients [data-revoke]");
+    await page.waitForSelector("#mcp-clients .mcp-none", { timeout: 5_000 });
+    // A key of the OpenAI API goes into the keychain, where the system has one, and
+    // the page shows only that it is saved.
+    if ((await page.evaluate(() => window.app.providerKeys())).available) {
+      await page.fill("#key-openai", "sk-end-to-end");
+      await page.press("#key-openai", "Enter");
+      await page.waitForSelector("#provider-keys .key-saved", {
+        timeout: 5_000,
+      });
+      expect(
+        !(await page.content()).includes("sk-end-to-end"),
+        "The page shows a saved key.",
+      );
+      await page.click("#provider-keys [data-remove-key]");
+      await page.waitForSelector("#key-openai", { timeout: 5_000 });
+    }
     await page.uncheck("#setting-gridShown");
     await page.waitForFunction(
       () =>

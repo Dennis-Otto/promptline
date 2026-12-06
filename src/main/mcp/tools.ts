@@ -78,6 +78,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  type Generated,
   MAX_CENTRE_DISTANCE,
   MAX_GUIDES,
   newId,
@@ -221,6 +222,8 @@ export interface Workspace {
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /** What a picture of the chat was generated from; undefined for one that the user sent. */
+  readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /**
    * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
    * that they start from; their files, which the chat shows to choose from, or why
@@ -2979,6 +2982,8 @@ export const TOOLS: readonly Tool[] = [
       }
       const picture = chatPicture(workspace, args.file);
       const size = pictureSize(picture.bytes) as PictureSize;
+      // A generated picture keeps its prompt and its provider.
+      const generated = workspace.origin?.(args.file);
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g)$/i,
@@ -3031,6 +3036,7 @@ export const TOOLS: readonly Tool[] = [
             width,
             height,
             src: picture.url,
+            ...(generated ? { generated } : {}),
           },
         },
       ]);

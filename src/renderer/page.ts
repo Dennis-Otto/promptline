@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide";
 import type { Pasted } from "../main/clipboard.ts";
+import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { AskedAlert } from "../shared/alert.ts";
@@ -36,6 +37,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
@@ -150,6 +152,23 @@ export interface AppApi {
   onSettingsChanged(listener: (settings: Settings) => void): void;
   /** Calls the listener when the menu of macOS opens the settings. */
   onOpenSettings(listener: () => void): void;
+  /** The MCP clients that the user allows, and the address of the server; null when it didn't start. */
+  mcpClients(): Promise<{
+    clients: AllowedClient[];
+    url: string | null;
+  }>;
+  /** Allows a client by its name: its token, shown this once, and the command for Claude Code. */
+  allowMcpClient(
+    name: string,
+  ): Promise<
+    | { client: AllowedClient; token: string; command: string | null }
+    | { refused: AllowRefusal }
+  >;
+  revokeMcpClient(id: string): Promise<boolean>;
+  /** Which providers of pictures have a key saved, and whether the system keeps keys. */
+  providerKeys(): Promise<KeysListed>;
+  setProviderKey(provider: KeyProvider, key: string): Promise<KeySaved>;
+  removeProviderKey(provider: KeyProvider): Promise<KeysListed>;
   /** Calls the listener with each alert that the main process asks the page to show. */
   onAlert(listener: (alert: AskedAlert) => void): void;
   /** Answers an alert with the number of the button that the user pressed. */

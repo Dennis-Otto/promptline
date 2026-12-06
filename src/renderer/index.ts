@@ -172,6 +172,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import {
   type Recipe,
   recipeFields,
@@ -316,6 +317,7 @@ import {
   followMarks,
   pickMark,
 } from "./marks.ts";
+import { type McpClientsView, mcpClientsHtml } from "./mcp-clients-view.ts";
 import {
   addMenu,
   commandForKey,
@@ -349,6 +351,7 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { quickActions, quickActionsHtml } from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
@@ -4956,6 +4959,14 @@ const shortcutsSheet = document.querySelector(
 const settingsForm = document.querySelector(
   "#settings-form",
 ) as HTMLFormElement;
+// The MCP clients below the settings, and the token of the one just allowed.
+const mcpClientsSection = document.querySelector("#mcp-clients") as HTMLElement;
+let mcpView: McpClientsView = { clients: [], url: null };
+// The keys of other providers of pictures, above the clients.
+const providerKeysSection = document.querySelector(
+  "#provider-keys",
+) as HTMLElement;
+let keysListed: KeysListed = { available: false, openai: false };
 // The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
 // too, a double click brings back its width at first; the settings keep the width.
 const grip = document.querySelector("#sidebar-grip") as HTMLElement;
@@ -5043,6 +5054,8 @@ function applySettings(next: Settings) {
     }
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
+      mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
+      providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale);
     }
   }
   gridShown = next.gridShown;
@@ -5137,10 +5150,85 @@ void window.app.chatModels().then((listed) => {
 });
 function openSettings() {
   settingsForm.innerHTML = settingsHtml(settings, locale);
+  void showMcpClients();
+  void showProviderKeys();
   if (!settingsSheet.open) {
     settingsSheet.showModal();
   }
 }
+/** Lists the MCP clients again, with the one just allowed or the name refused. */
+async function showMcpClients(
+  change: Pick<McpClientsView, "made" | "refused"> = {},
+) {
+  mcpView = { ...(await window.app.mcpClients()), ...change };
+  mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
+}
+// A new client by its name, its token shown this once; a refused name stays typed.
+mcpClientsSection.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = mcpClientsSection.querySelector(
+    "#mcp-client-name",
+  ) as HTMLInputElement;
+  const typed = input.value;
+  const made = await window.app.allowMcpClient(typed);
+  if ("refused" in made) {
+    await showMcpClients({ refused: made.refused });
+    const again = mcpClientsSection.querySelector(
+      "#mcp-client-name",
+    ) as HTMLInputElement;
+    again.value = typed;
+    again.focus();
+    return;
+  }
+  await showMcpClients({
+    made: { name: made.client.name, token: made.token, command: made.command },
+  });
+});
+mcpClientsSection.addEventListener("click", async (event) => {
+  const button = (event.target as HTMLElement).closest("button");
+  if (button?.dataset.revoke) {
+    await window.app.revokeMcpClient(button.dataset.revoke);
+    await showMcpClients({ made: mcpView.made ?? null });
+  } else if (button?.dataset.copy) {
+    if (await window.app.copyText(button.dataset.copy)) {
+      button.title = text("mcpClients.copied");
+    }
+  }
+});
+/** Shows whether each provider has a key, with why the last one wasn't saved. */
+async function showProviderKeys(
+  refused: Exclude<KeySaved, "saved"> | null = null,
+) {
+  keysListed = await window.app.providerKeys();
+  providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale, refused);
+}
+// A key goes into the keychain and leaves its field at once; the page never reads it back.
+providerKeysSection.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target as HTMLFormElement;
+  const input = form.querySelector("input") as HTMLInputElement;
+  const key = input.value;
+  input.value = "";
+  const saved = await window.app.setProviderKey(
+    form.dataset.provider as KeyProvider,
+    key,
+  );
+  await showProviderKeys(saved === "saved" ? null : saved);
+});
+providerKeysSection.addEventListener("click", async (event) => {
+  const button = (event.target as HTMLElement).closest("button");
+  if (button?.dataset.removeKey) {
+    keysListed = await window.app.removeProviderKey(
+      button.dataset.removeKey as KeyProvider,
+    );
+    providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale);
+  }
+});
+// A token shows only while the sheet is open, which it was made in.
+settingsSheet.addEventListener("close", () => {
+  mcpView = { ...mcpView, made: null, refused: null };
+  mcpClientsSection.innerHTML = "";
+});
 applySettings(settings);
 window.app.onSettingsChanged(applySettings);
 window.app.onOpenSettings(openSettings);

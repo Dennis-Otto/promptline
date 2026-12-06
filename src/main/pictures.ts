@@ -7,8 +7,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pictureMm, pictureSize } from "../shared/document/image.ts";
+import type { Generated } from "../shared/document/model.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { generatePictures } from "./agents/codex.ts";
+import {
+  type Fetcher,
+  OPENAI_MODEL,
+  openaiPictures,
+} from "./openai-pictures.ts";
 
 /** A picture as the chat shows it: its file, and its data as a data URL. */
 export interface ShownPicture {
@@ -28,7 +34,7 @@ export interface PictureHost {
   readonly home: string;
   /** The files of the chat, which the tools may read. */
   readonly attached: {
-    add(file: string): void;
+    add(file: string, origin?: Generated): void;
     read(file: string): Uint8Array;
   };
   /** Shows the new pictures in the chat. */
@@ -79,15 +85,59 @@ export async function chatPictures(
     host.home,
   );
   if ("files" in made) {
-    for (const file of made.files) {
-      host.attached.add(file);
-    }
-    host.show(
-      made.files.map((file) => ({
-        path: file,
-        url: pictureUrl(host.attached.read(file)),
-      })),
-    );
+    shown(host, made.files, { prompt, provider: "chatgpt" });
+  }
+  return made;
+}
+
+/**
+ * Makes new pictures files of the chat, each with what it was asked for, which goes
+ * with it onto the artboard, and shows them in the chat.
+ */
+function shown(
+  host: PictureHost,
+  files: readonly string[],
+  origin: Generated,
+): void {
+  for (const file of files) {
+    host.attached.add(file, origin);
+  }
+  host.show(
+    files.map((file) => ({
+      path: file,
+      url: pictureUrl(host.attached.read(file)),
+    })),
+  );
+}
+
+/** Asks the API of OpenAI for pictures for the chat, with the user's key; their files, or why there are none. */
+export async function keyPictures(
+  host: PictureHost,
+  key: string | null,
+  fetcher: Fetcher,
+  prompt: string,
+  count: number,
+  from: readonly string[],
+): Promise<{ files: string[] } | { why: string }> {
+  if (!key) {
+    return {
+      why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
+    };
+  }
+  const folder =
+    host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+  const made = await openaiPictures(
+    fetcher,
+    key,
+    { prompt, count, from },
+    folder,
+  );
+  if ("files" in made) {
+    shown(host, made.files, {
+      prompt,
+      provider: "openai",
+      model: OPENAI_MODEL,
+    });
   }
   return made;
 }
