@@ -9,10 +9,14 @@ requests when there is none.
 
 ## [0.15.0](https://github.com/Dennis-Otto/promptline/compare/v0.14.1...v0.15.0) (2026-12-06)
 
-
 ### Features
 
-* **chat:** watch the nesting, the size search and the thoughts of the agent live ([#269](https://github.com/Dennis-Otto/promptline/issues/269)) ([7b12a5d](https://github.com/Dennis-Otto/promptline/commit/7b12a5d537e5105e5d575bb56d802b2594abdaba))
+- **Watch the nesting live:** while the window or an agent nests parts, the canvas shows each way it tries, one after the other, and a capsule above the canvas says what it does, such as "Try 7". While `import_svg` looks for the largest size, the canvas shows every size it tries and whether it fits ("126.5 mm fits"), and the row of the tool in the chat says the same. Nesting in the window no longer freezes it while it searches.
+- **Watch the agent think:** the chat shows what Claude Code thinks as a summary that grows while it thinks and then folds away under its heading, and its answer appears word by word as it writes. The row of a tool shows as soon as the agent starts to call it. Codex shows its thoughts once it has thought them. A Claude Code that doesn't know the summaries goes on without them.
+
+### Bug fixes
+
+- **Copy in the chat:** your own messages have a copy button, as the replies of the agent have. Text marked in the chat copies with Ctrl+C (and ⌘C on macOS) instead of the selection of the canvas, and a right click on text opens a menu with Copy, or in a field with Cut, Copy, Paste and Select All.
 
 ## [0.14.1](https://github.com/Dennis-Otto/promptline/compare/v0.14.0...v0.14.1) (2026-12-06)
 
