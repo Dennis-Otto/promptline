@@ -1,3 +1,4 @@
 ### Features
 
 - **How many more fit:** select a part, or a group, and the inspector says at once how many more copies of it fit onto the free material, such as "7× more fit": the material that the camera of the X1 found, or else the artboard, beside what lies there already, by the real shapes as nesting lays them. *Place* puts them there as one step. The chat counts and places them with the new tool `count_fits`, and the canvas shows each copy as it is laid.
+- **Fit a text into a shape:** select a text and a closed shape, such as a name and a heart, a coaster or a plate, and *Fit text* in the inspector makes the text as large as its letters fit into the shape, 2 mm from its edge, in its middle; by the outlines of the letters, not their box. With *Wrap* its words may break into two or three lines where that makes them larger. One step, which undo takes back; the chat does it with the new tool `fit_text_in_shape`.

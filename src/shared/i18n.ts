@@ -148,6 +148,7 @@ const EN = {
   "chat.tool.repeat_objects": "Repeat objects",
   "chat.tool.nest_objects": "Nest parts",
   "chat.tool.count_fits": "Count how many more fit",
+  "chat.tool.fit_text_in_shape": "Fit a text into a shape",
   "chat.tool.move_objects": "Move objects",
   "chat.tool.group_objects": "Group objects",
   "chat.tool.ungroup": "Ungroup",
@@ -602,6 +603,9 @@ const EN = {
   "inspector.repeat": "Repeat",
   "inspector.nest": "Nest on the artboard",
   "inspector.nestTurn": "Turn parts",
+  "inspector.fitText": "Fit text",
+  "inspector.fitTextLines": "Wrap",
+  "fitText.none": "The text doesn't fit into the shape at any size",
   "inspector.alignTitle": "Align and distribute",
   "inspector.alignTitleOne": "Align on the artboard",
   "inspector.alignTitleTwo": "Align",
@@ -649,6 +653,10 @@ const EN = {
     "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
   "hint.nestTurn":
     "Let the parts turn in steps of 15°; without it they turn only half round, which keeps the grain of wood",
+  "hint.fitText":
+    "Make the text as large as it fits into the shape, 2 mm from its edge, in its middle",
+  "hint.fitTextLines":
+    "Let the words break into up to 3 lines where that makes them larger",
   "hint.outlineStroke":
     "Turn the line into a shape of its width, so that the laser cuts its outline",
   "hint.boxLid": "Add a lid as a seventh panel",
@@ -1406,6 +1414,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.repeat_objects": "Objekte wiederholen",
   "chat.tool.nest_objects": "Teile verschachteln",
   "chat.tool.count_fits": "Zählen, wie viele noch passen",
+  "chat.tool.fit_text_in_shape": "Text in eine Form einpassen",
   "chat.tool.move_objects": "Objekte verschieben",
   "chat.tool.group_objects": "Objekte gruppieren",
   "chat.tool.ungroup": "Gruppierung aufheben",
@@ -1865,6 +1874,9 @@ const DE: Record<MessageKey, string> = {
   "inspector.repeat": "Wiederholen",
   "inspector.nest": "Auf der Arbeitsfläche verschachteln",
   "inspector.nestTurn": "Teile drehen",
+  "inspector.fitText": "Text einpassen",
+  "inspector.fitTextLines": "Umbrechen",
+  "fitText.none": "Der Text passt in keiner Größe in die Form",
   "inspector.alignTitle": "Ausrichten und verteilen",
   "inspector.alignTitleOne": "An der Arbeitsfläche ausrichten",
   "inspector.alignTitleTwo": "Ausrichten",
@@ -1915,6 +1927,10 @@ const DE: Record<MessageKey, string> = {
     "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
   "hint.nestTurn":
     "Die Teile dürfen sich in 15°-Schritten drehen; ohne nur um 180°, was die Maserung des Holzes erhält",
+  "hint.fitText":
+    "Den Text so groß machen, wie er in die Form passt, 2 mm vom Rand, in ihrer Mitte",
+  "hint.fitTextLines":
+    "Die Wörter dürfen auf bis zu 3 Zeilen umbrechen, wo sie dadurch größer werden",
   "hint.outlineStroke":
     "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",

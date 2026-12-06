@@ -41,6 +41,7 @@ import {
 import type { SideConstraint } from "../shared/document/constraints.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import { linesOf, RASTER_MODES } from "../shared/document/dither.ts";
+import { fitPair } from "../shared/document/fit-text.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
@@ -226,6 +227,8 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   swap: "hint.swap",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
+  "fit-text": "hint.fitText",
+  "fit-text:lines": "hint.fitTextLines",
   "outline-stroke": "hint.outlineStroke",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
@@ -985,6 +988,17 @@ function inspectPlain(
     };
   }
   if (ids.length > 1) {
+    // A text and a closed shape: the text fitted into the shape, its words broken where asked.
+    const fitting = fitPair(document, ids)
+      ? [
+          { act: "fit-text", label: text("inspector.fitText") },
+          {
+            act: "fit-text:lines",
+            label: text("inspector.fitTextLines"),
+            check: true,
+          },
+        ]
+      : [];
     return {
       title: text("inspector.objects", { count: ids.length }),
       detail: box
@@ -1004,6 +1018,7 @@ function inspectPlain(
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+        ...fitting,
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
       contour,

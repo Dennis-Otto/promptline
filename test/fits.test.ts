@@ -346,6 +346,11 @@ describe("the chat tool count_fits", () => {
       looks.flatMap((look) => (look?.kind === "fitting" ? [look.count] : [])),
       Array.from({ length: 14 }, (_, at) => at + 1),
     );
+    // The part by the id of its object counts the same.
+    assert.equal(
+      (tool.run(space, { ids: ["sq"] } as never) as { count: number }).count,
+      14,
+    );
     // A group by its name, placed as one step.
     const placed = tool.run(space, { ids: ["Pair"], place: true } as never) as {
       count: number;

@@ -43,6 +43,11 @@ import {
 } from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
 import { featureTree } from "../../shared/document/features.ts";
+import {
+  FIT_MARGIN,
+  fitTextEdit,
+  MAX_FIT_LINES,
+} from "../../shared/document/fit-text.ts";
 import { type Fits, fitSteps } from "../../shared/document/fits.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
@@ -1952,6 +1957,51 @@ export const TOOLS: readonly Tool[] = [
         capped: made.capped,
         ...(place ? { copies: made.ids } : {}),
       };
+    },
+  }),
+  tool({
+    name: "fit_text_in_shape",
+    title: "Fit a text into a shape",
+    description: `Fits a text into a closed shape, such as a name onto a heart, a coaster or a plate: gives it the largest size of font at which the outlines of its letters, not just their box, lie wholly inside the shape at the margin, and puts it in the middle of the shape, as it turns. With lines, its words may also break into up to ${MAX_FIT_LINES} lines, as even as they go and centred, where that makes them larger. One step that undo takes back. Returns the size of the font, the words as they now break, and how many lines they take.`,
+    input: {
+      text: z.string().describe("Id or name of the text"),
+      shape: z
+        .string()
+        .describe("Id or name of the closed shape that the text fits into"),
+      margin: mm(
+        `The space between the letters and the edge of the shape, ${FIT_MARGIN} mm unless given`,
+      )
+        .nonnegative()
+        .optional(),
+      lines: z
+        .boolean()
+        .optional()
+        .describe(
+          `Whether the words may break into up to ${MAX_FIT_LINES} lines where that makes them larger; false unless given`,
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { text, shape, margin, lines }) => {
+      const document = workspace.history.document;
+      const textId = objectId(document, text);
+      const shapeId = objectId(document, shape);
+      const object = document.objects[textId] as DrawObject;
+      const family = object.kind === "text" ? object.fontFamily : FONT_FAMILY;
+      return then(fontFor(workspace, document, family), (font) => {
+        const made = fitTextEdit(document, textId, shapeId, font, {
+          margin,
+          lines,
+        });
+        if (typeof made === "string") {
+          throw new DocumentError(made);
+        }
+        step(workspace, made.label, made.operations);
+        return {
+          fontSize: made.fontSize,
+          text: made.text,
+          lines: made.lines,
+        };
+      });
     },
   }),
   tool({

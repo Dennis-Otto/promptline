@@ -99,6 +99,7 @@ import {
   rasterProblem,
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
+import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
 import { type Fits, fitSteps } from "../shared/document/fits.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -4824,6 +4825,30 @@ inspector.addEventListener("click", (event) => {
       // The copies that the count laid, as one step, while the drawing is as it counted.
       if (fitting?.done && fitting.document === current && fitting.made) {
         void commit(fitting.made);
+      }
+    } else if (what === "fit-text") {
+      // The text as large as it fits into the shape, its words broken where the box beside it says.
+      const document = current;
+      const pair = fitPair(document, stillThere(document, selection));
+      const words = pair ? document.objects[pair.text] : undefined;
+      const lines =
+        inspector.querySelector<HTMLInputElement>(
+          'input[data-act="fit-text:lines"]',
+        )?.checked === true;
+      if (pair && words?.kind === "text") {
+        void fontFor(words.fontFamily).then((font) => {
+          const made = font
+            ? fitTextEdit(document, pair.text, pair.shape, font, { lines })
+            : null;
+          if (typeof made === "string" || !made) {
+            act.title = text("fitText.none");
+            act.setAttribute("aria-invalid", "true");
+            return;
+          }
+          if (current === document) {
+            void commit(made);
+          }
+        });
       }
     } else if (what === "nest") {
       // By their shapes, interlocked; turned in steps of 15° where the box beside it says.

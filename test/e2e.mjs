@@ -1759,6 +1759,82 @@ async function steps(page, app) {
   );
   await page.keyboard.press("Escape");
 
+  // A name and a plate: Fit text makes the name as large as its letters fit into the
+  // plate, broken into lines with Wrap, as one step that undo takes back.
+  await page.evaluate(() =>
+    window.app.edit("Add a name and a plate", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "fit-plate",
+          kind: "ellipse",
+          name: "Fit plate",
+          transform: [1, 0, 0, 1, 150, 100],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          radiusX: 40,
+          radiusY: 40,
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "fit-name",
+          kind: "text",
+          name: "Fit name",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "Anna Maria Muster",
+          fontFamily: "Inter",
+          fontSize: 5,
+          d: "M 0 0 L 40 0 L 40 5 L 0 5 Z",
+        },
+      },
+    ]),
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="fit-name"]');
+  await page.click('#layers .node[data-object="fit-plate"]', {
+    modifiers: ["Shift"],
+  });
+  await page.click('[data-panel="inspector"]');
+  await page.check('#panel-inspector input[data-act="fit-text:lines"]');
+  await page.click('#panel-inspector button[data-act="fit-text"]');
+  // The name as the document has it, once it is as large as asked or the time is up.
+  const nameWhen = async (done) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const name = (await page.evaluate(() => window.app.document())).objects[
+        "fit-name"
+      ];
+      if (done(name) || Date.now() > until) {
+        return name;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  const fittedName = await nameWhen((name) => name.fontSize > 10);
+  expect(
+    fittedName.text === "Anna\nMaria\nMuster" &&
+      fittedName.align === "center" &&
+      fittedName.transform[4] > 110 &&
+      fittedName.transform[4] < 150,
+    `Fit text made ${JSON.stringify({ ...fittedName, d: undefined })}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  const unfitted = await nameWhen((name) => name.fontSize === 5);
+  expect(
+    unfitted.fontSize === 5 && unfitted.text === "Anna Maria Muster",
+    `Undo left ${JSON.stringify({ ...unfitted, d: undefined })}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
+
   // The chat's geometry: the main process sends the page a request with the document,
   // and the page answers with the step that CanvasKit computed.
   const sentDocument = await page.evaluate(() => window.app.document());

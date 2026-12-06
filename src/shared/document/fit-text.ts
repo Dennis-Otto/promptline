@@ -1,0 +1,285 @@
+/**
+ * A text fitted into a shape, such as a name onto a heart, a coaster or a plate: the
+ * largest size of font at which the outline of its letters lies wholly inside the
+ * shape, a margin from each of its edges, in the middle of the shape. Its letters as
+ * the font draws them, not their box, so that a heart takes a name larger than the
+ * box round it would; the size found by halving, to the hundredth of a mm. Where it is
+ * asked for, the words are broken into two or three lines too, as even as they go,
+ * and the lines that give the largest size win. A plain function, so that the window
+ * and the chat fit the same.
+ */
+import type { Document, DrawObject, Id, Matrix } from "./model.ts";
+import type { Operation } from "./operations.ts";
+import {
+  boundsOf,
+  centroidOf,
+  gridOf,
+  liesInside,
+  type Outlines,
+  outlinesOf,
+  outlinesOfData,
+  type Point,
+} from "./region.ts";
+import { isSingleLine } from "./single-line.ts";
+import {
+  layoutOf,
+  type OutlineFont,
+  type TextLayout,
+  textOutline,
+  textWidth,
+} from "./text.ts";
+
+/** The margin in mm between the letters and the edge of the shape, unless another is given. */
+export const FIT_MARGIN = 2;
+
+/** The most lines that a text is broken into. */
+export const MAX_FIT_LINES = 3;
+
+/** How many heights of the shape the middle of the text tries, beside the middles of its area and its box. */
+const MIDDLES = 16;
+
+/** A size has to be this much larger before the text breaks into more lines for it. */
+const BREAK_GAIN = 1.02;
+
+/** How the text is fitted: the margin, and whether its words may break into lines. */
+export interface FitTextOptions {
+  readonly margin?: number | undefined;
+  readonly lines?: boolean | undefined;
+}
+
+/** The text fitted: the step, its size of font, its words and how many lines they take. */
+export interface FittedText {
+  readonly label: string;
+  readonly operations: Operation[];
+  readonly fontSize: number;
+  readonly text: string;
+  readonly lines: number;
+}
+
+/** Whether an object is a text that the fitting takes: one that doesn't follow a curve. */
+export function fittableText(object: DrawObject | undefined): boolean {
+  return (
+    object?.kind === "text" && object.along === undefined && !object.arcFrom
+  );
+}
+
+/** Whether an object is a shape that a text fits into: one with a closed outline. */
+export function closedShape(object: DrawObject | undefined): boolean {
+  return (
+    object !== undefined &&
+    object.kind !== "text" &&
+    outlinesOf(object).loops.length > 0
+  );
+}
+
+/**
+ * The text and the shape of a selection of just a text and a closed shape, which the
+ * text fits into; null for any other selection.
+ */
+export function fitPair(
+  document: Document,
+  ids: readonly Id[],
+): { text: Id; shape: Id } | null {
+  const objects = ids.map((id) => document.objects[id]);
+  const text = objects.find((each) => fittableText(each));
+  const shape = objects.find((each) => each !== text && closedShape(each));
+  return ids.length === 2 && text && shape
+    ? { text: text.id, shape: shape.id }
+    : null;
+}
+
+/**
+ * The words of a text in a number of lines, as even as they go: of all the places to
+ * break them, those that leave the widest line the narrowest.
+ */
+export function brokenLines(
+  font: OutlineFont,
+  words: readonly string[],
+  count: number,
+  layout: TextLayout = {},
+): string {
+  const width = (from: number, to: number) =>
+    textWidth(font, words.slice(from, to).join(" "), 10, layout);
+  let best: number[] = [];
+  let widest = Number.POSITIVE_INFINITY;
+  /** Each way to break the words from a word on into a number of lines. */
+  const walk = (from: number, left: number, breaks: number[], most: number) => {
+    if (left === 1) {
+      const all = Math.max(most, width(from, words.length));
+      if (all < widest - 1e-9) {
+        widest = all;
+        best = breaks;
+      }
+      return;
+    }
+    for (let at = from + 1; at <= words.length - left + 1; at += 1) {
+      walk(at, left - 1, [...breaks, at], Math.max(most, width(from, at)));
+    }
+  };
+  walk(0, count, [], 0);
+  return [0, ...best]
+    .map((from, at) => words.slice(from, best[at] ?? words.length).join(" "))
+    .join("\n");
+}
+
+/** The outlines moved by a distance. */
+function shifted(outlines: Outlines, [dx, dy]: Point): Outlines {
+  const move = (line: readonly Point[]) =>
+    line.map(([x, y]): Point => [x + dx, y + dy]);
+  return { loops: outlines.loops.map(move), lines: outlines.lines.map(move) };
+}
+
+/**
+ * Fits a text into a shape, as one step: its size of font the largest at which its
+ * letters lie inside the shape at the margin, its middle on the middle of the shape,
+ * as it turns and leans; why not where it is no text, follows a curve, the shape has
+ * no closed outline, or the text doesn't fit at any size.
+ */
+export function fitTextEdit(
+  document: Document,
+  textId: Id,
+  shapeId: Id,
+  font: OutlineFont,
+  options: FitTextOptions = {},
+): FittedText | string {
+  const text = document.objects[textId];
+  const shape = document.objects[shapeId];
+  if (text?.kind !== "text") {
+    return `${text?.name ?? textId} is no text.`;
+  }
+  if (!fittableText(text)) {
+    return `${text.name} follows a curve, so its letters can't be fitted.`;
+  }
+  if (!(shape && closedShape(shape))) {
+    return `${shape?.name ?? shapeId} is no closed shape that a text fits into.`;
+  }
+  const margin = options.margin ?? FIT_MARGIN;
+  const area = outlinesOf(shape).loops;
+  const around = boundsOf(area) as NonNullable<ReturnType<typeof boundsOf>>;
+  const grid = gridOf({ loops: area, lines: [] });
+  // The middles that the text may take: on the upright line through the middle of the
+  // area of the shape, from that middle outward, so that the text stays as near to it
+  // as its size lets it, and higher up in a heart, which is wider there.
+  const [x, y] = centroidOf(area);
+  const middles = [
+    y,
+    around.y + around.height / 2,
+    ...Array.from(
+      { length: MIDDLES + 1 },
+      (_, at) => around.y + (around.height * at) / MIDDLES,
+    ).sort((one, two) => Math.abs(one - y) - Math.abs(two - y)),
+  ].map((height): Point => [x, height]);
+  const [a, b, c, d] = text.transform;
+  const turn: Matrix = [a, b, c, d, 0, 0];
+  const layout = layoutOf(text);
+  // The letters of a font close by themselves; those of single strokes stay lines.
+  const closing = !isSingleLine(text.fontFamily);
+  /** Where the words fit in a size, its outline and its move, or null where they don't. */
+  const fitAt = (words: string, layout: TextLayout, size: number) => {
+    const outline = textOutline(font, words, size, layout) as string;
+    const outlines = outlinesOfData(outline, turn, closing);
+    const box = boundsOf([...outlines.loops, ...outlines.lines]) as NonNullable<
+      ReturnType<typeof boundsOf>
+    >;
+    for (const [x, y] of middles) {
+      const move: Point = [
+        x - box.x - box.width / 2,
+        y - box.y - box.height / 2,
+      ];
+      if (liesInside(area, shifted(outlines, move), margin, grid)) {
+        return { outline, move };
+      }
+    }
+    return null;
+  };
+  /** The largest size in hundredths of a mm at which the words fit, by halving. */
+  const largest = (words: string, layout: TextLayout) => {
+    const sample = textOutline(font, words, 10, layout);
+    if (!sample) {
+      return null;
+    }
+    const box = boundsOf(
+      Object.values(outlinesOfData(sample, turn, closing)).flat(),
+    ) as NonNullable<ReturnType<typeof boundsOf>>;
+    // Above the size at which its box fills the box of the shape, it doesn't fit.
+    const most = Math.ceil(
+      1250 *
+        Math.min(
+          (around.width - 2 * margin) / Math.max(box.width, 1e-6),
+          (around.height - 2 * margin) / Math.max(box.height, 1e-6),
+        ),
+    );
+    let low = 0;
+    let high = Math.max(most, 0) + 1;
+    let found: { size: number; outline: string; move: Point } | null = null;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      const fit = fitAt(words, layout, middle / 100);
+      if (fit) {
+        low = middle;
+        found = { size: middle / 100, ...fit };
+      } else {
+        high = middle;
+      }
+    }
+    return found;
+  };
+  // The text as it is, then its words in one, two and three lines where that is asked.
+  const words = text.text.split(/\s+/).filter(Boolean);
+  const tries: { words: string; layout: TextLayout; lines: number }[] = [
+    {
+      words: text.text,
+      layout,
+      lines: text.text.split("\n").length,
+    },
+  ];
+  for (let count = 1; options.lines && count <= MAX_FIT_LINES; count += 1) {
+    const broken =
+      count <= words.length ? brokenLines(font, words, count, layout) : null;
+    if (broken !== null && broken !== text.text) {
+      tries.push({
+        words: broken,
+        layout: count > 1 ? { ...layout, align: "center" } : layout,
+        lines: count,
+      });
+    }
+  }
+  let best: {
+    words: string;
+    layout: TextLayout;
+    lines: number;
+    size: number;
+    outline: string;
+    move: Point;
+  } | null = null;
+  for (const each of tries) {
+    const found = largest(each.words, each.layout);
+    if (found && (!best || found.size > best.size * BREAK_GAIN)) {
+      best = { ...each, ...found };
+    }
+  }
+  if (!best) {
+    return `${text.name} doesn't fit into ${shape.name} at a margin of ${margin} mm.`;
+  }
+  return {
+    label: `Fit ${text.name} into ${shape.name}`,
+    operations: [
+      {
+        type: "update-object",
+        id: text.id,
+        patch: {
+          fontSize: best.size,
+          d: best.outline,
+          transform: [a, b, c, d, ...best.move],
+          ...(best.words === text.text ? {} : { text: best.words }),
+          ...(best.layout.align === layout.align
+            ? {}
+            : { align: best.layout.align }),
+        },
+      },
+    ],
+    fontSize: best.size,
+    text: best.words,
+    lines: best.lines,
+  };
+}
