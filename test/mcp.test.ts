@@ -482,6 +482,17 @@ describe("the MCP server", () => {
       client: "Claude Code",
     });
     assert.equal(changes.length, 1);
+    // A formula of one field alone, as an agent sends it over the server, which checks
+    // the arguments against the schema of the tool.
+    const formula = await client.callTool({
+      name: "update_object",
+      arguments: { id: "rect-1", formulas: { width: "3 * 2" } },
+    });
+    assert.equal(formula.isError, undefined);
+    assert.equal(
+      (history.document.objects["rect-1"] as { width: number }).width,
+      6,
+    );
     const refused = await client.callTool({
       name: "update_object",
       arguments: { id: "nope", x: 1 },
