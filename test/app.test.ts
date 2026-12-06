@@ -405,6 +405,15 @@ describe("startApp", () => {
       },
       measureDistance: async () => 300,
     };
+    const cutter = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      lastScan: async () => {
+        throw new Error("unused");
+      },
+    };
     startApp(
       fake.electron,
       paths,
@@ -415,10 +424,15 @@ describe("startApp", () => {
       undefined,
       undefined,
       laser,
+      undefined,
+      cutter,
     );
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
     assert.equal(fake.served[0]?.laser, laser);
+    // The C1 too, for the window and the agent.
+    assert.deepEqual(fake.handlers.get("cutter-status")?.(), status);
+    assert.equal(fake.served[0]?.cutter, cutter);
     // The red dot measures only on the button of the system's message box.
     fake.answer(0);
     assert.deepEqual(await fake.handlers.get("laser-measure")?.(), {
@@ -435,6 +449,7 @@ describe("startApp", () => {
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);
     await bare.becomeReady();
     assert.equal(bare.handlers.get("laser-status"), undefined);
+    assert.equal(bare.handlers.get("cutter-status"), undefined);
   });
 
   it("quits with its last window except on macOS, and reopens one there", async () => {

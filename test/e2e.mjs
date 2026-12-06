@@ -229,7 +229,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -371,8 +371,35 @@ async function steps(page, app) {
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
-  // The sheet of the X1 opens from the title bar, unpaired, and searches the network.
+  const cutterCalls = await page.evaluate(() =>
+    Object.keys(globalThis.app.cutter).sort().join(),
+  );
+  expect(
+    cutterCalls === "discover,forget,pair,scan,status",
+    `The page reaches more of the C1 than its calls: ${cutterCalls}`,
+  );
+
+  // The sheet of the X1 opens from the title bar, unpaired, and searches the network;
+  // the C1 beside it, unpaired too, searches for a C1.
   await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="device:c1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="device:c1"][aria-selected="true"]',
+    { timeout: 15_000 },
+  );
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="device:x1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="device:x1"][aria-selected="true"]',
+    { timeout: 15_000 },
+  );
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="close"]:not([disabled])',
     { timeout: 15_000 },

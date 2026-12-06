@@ -61,6 +61,7 @@ const EXACT: Record<string, string> = {
   "Make helpers objects again": "Wieder zu Objekten machen",
   "Add a QR code": "QR-Code hinzufügen",
   "Photograph the bed": "Bett fotografieren",
+  "Fetch the scan of the C1": "Scan des C1 holen",
   "Change the bed photo": "Bettfoto ändern",
   "Set the material zone": "Materialbereich setzen",
   "Clear the material zone": "Materialbereich entfernen",

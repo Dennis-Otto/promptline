@@ -1,9 +1,10 @@
 /**
- * The sheet of the user's X1: finding and pairing it, its photo of the bed with the
- * material found on it, whether the canvas shows the photo and the project keeps it,
- * and the test cross that aligns the camera with the laser. Plain functions, so that
- * the tests run them without a page; index.ts wires them to the DOM and to the calls
- * of the main process.
+ * The sheet of the user's xTool devices. For the X1: finding and pairing it, its photo
+ * of the bed with the material found on it, and the test cross that aligns the camera
+ * with the laser. For the C1: finding and pairing it, and its last scan of the mat. For
+ * both, whether the canvas shows the picture and the project keeps it. Plain functions,
+ * so that the tests run them without a page; index.ts wires them to the DOM and to the
+ * calls of the main process.
  */
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, Shot } from "../main/x1/ipc.ts";
@@ -23,8 +24,17 @@ import {
 } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
+/** The devices of the sheet: the X1 and its cameras, the C1 and its scanner. */
+export const SHEET_DEVICES = ["x1", "c1"] as const;
+export type SheetDevice = (typeof SHEET_DEVICES)[number];
+
+/** The name of a device in the texts of the sheet. */
+export const DEVICE_NAMES: Record<SheetDevice, string> = { x1: "X1", c1: "C1" };
+
 /** What the sheet shows. */
 export interface LaserSheetState {
+  /** The device that the sheet is about, whose status it shows. */
+  readonly device: SheetDevice;
   readonly status: LaserStatus;
   /** The lasers that the last search found, to pair one of them. */
   readonly found: readonly FoundLaser[];
@@ -45,9 +55,11 @@ export interface LaserSheetState {
 export function laserSheetState(
   status: LaserStatus,
   material: string | null,
+  device: SheetDevice = "x1",
 ): LaserSheetState {
   const preset = MATERIALS.find(({ id }) => id === material);
   return {
+    device,
     status,
     found: [],
     address: status.ip ?? "",
@@ -74,16 +86,32 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   closed: "laser.problemClosed",
   refused: "laser.problemRefused",
   transfer: "laser.problemTransfer",
+  "no-scan": "laser.problemNoScan",
 };
 
-/** What went wrong with a call, in the language of the window. */
+/** What went wrong with a call of a device, in the language of the window. */
 export function laserProblemText(
   answer: Extract<LaserAnswer<unknown>, { ok: false }>,
   locale: Locale = "en",
+  device: SheetDevice = "x1",
 ): string {
   return answer.problem === "input"
     ? answer.message
-    : textOf(locale)(PROBLEM_KEYS[answer.problem], { message: answer.message });
+    : textOf(locale)(PROBLEM_KEYS[answer.problem], {
+        message: answer.message,
+        device: DEVICE_NAMES[device],
+      });
+}
+
+/** What the last scan of the C1 put under the drawing, in a line. */
+export function scannedText(
+  scanned: { readonly width: number; readonly height: number },
+  locale: Locale = "en",
+): string {
+  return textOf(locale)("laser.scanned", {
+    width: formatNumber(locale, scanned.width),
+    height: formatNumber(locale, scanned.height),
+  });
 }
 
 /** What a photo found, in a line. */
@@ -118,6 +146,16 @@ export function laserSheetHtml(
   const message = state.message
     ? `<p class="${state.failed ? "refusal" : "hint"}" role="status">${escapeHtml(state.message)}</p>`
     : "";
+  const device = DEVICE_NAMES[state.device];
+  const devices = `<div class="device-switch" role="tablist" aria-label="${say("laser.device")}">${SHEET_DEVICES.map(
+    (each) =>
+      `<button type="button" role="tab" data-laser="device:${each}" aria-selected="${each === state.device}"${state.status.busy ? " disabled" : ""}>${say(each === "x1" ? "laser.deviceX1" : "laser.deviceC1")}</button>`,
+  ).join("")}</div>`;
+  const check = (name: string, key: MessageKey, on: boolean) =>
+    `<label class="setting"><span>${say(key)}</span><input type="checkbox" name="${name}"${on ? " checked" : ""}></label>`;
+  const shown = bed?.photo
+    ? `<div class="settings-group">${check("shown", "laser.showPhoto", bed.shown)}${check("kept", "laser.keepPhoto", bed.kept)}</div>`
+    : "";
   if (!state.status.paired) {
     const found = state.found
       .map(
@@ -126,11 +164,23 @@ export function laserSheetHtml(
       )
       .join("");
     return (
-      `<p class="hint">${say("laser.unpaired")}</p>` +
+      devices +
+      `<p class="hint">${say(state.device === "c1" ? "laser.c1Unpaired" : "laser.unpaired")}</p>` +
       (found ? `<ul class="laser-found">${found}</ul>` : "") +
-      `<div class="settings-group"><label class="setting"><span title="${say("laser.addressHint")}">${say("laser.address")}</span><input name="address" value="${escapeHtml(state.address)}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"></label></div>` +
+      `<div class="settings-group"><label class="setting"><span title="${say("laser.addressHint", { device })}">${say("laser.address")}</span><input name="address" value="${escapeHtml(state.address)}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"></label></div>` +
       message +
       `<div class="sheet-buttons">${button("close", say("file.cancel"))}${button("pair-address", say("laser.pairAddress"))}${button("search", say("laser.search"), "primary")}</div>`
+    );
+  }
+  const paired = `<p class="hint">${say("laser.paired", { name: state.status.name ?? device, ip: state.status.ip ?? "" })} ${button("forget", say("laser.forget"), "laser-forget")}</p>`;
+  if (state.device === "c1") {
+    return (
+      devices +
+      paired +
+      `<p class="hint">${say("laser.scanHint")}</p>` +
+      shown +
+      message +
+      `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("scan", say("laser.scan"), "primary")}</div>`
     );
   }
   const options = MATERIALS.map(
@@ -141,10 +191,9 @@ export function laserSheetHtml(
     (camera) =>
       `<option value="${camera}"${camera === state.camera ? " selected" : ""}>${say(CAMERA_KEYS[camera])}</option>`,
   ).join("");
-  const check = (name: string, key: MessageKey, on: boolean) =>
-    `<label class="setting"><span>${say(key)}</span><input type="checkbox" name="${name}"${on ? " checked" : ""}></label>`;
   return (
-    `<p class="hint">${say("laser.paired", { name: state.status.name ?? "X1", ip: state.status.ip ?? "" })} ${button("forget", say("laser.forget"), "laser-forget")}</p>` +
+    devices +
+    paired +
     `<div class="settings-group">` +
     `<label class="setting"><span>${say("laser.camera")}</span><select name="camera">${cameras}</select></label>` +
     `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +
@@ -152,9 +201,7 @@ export function laserSheetHtml(
     `</div>` +
     `<div class="laser-measures"><p class="hint">${say("laser.measureHint")}</p>` +
     `<div class="laser-measure-buttons">${button("measure-bed", say("laser.measureBed"), "laser-measure")}${button("measure-material", say("laser.measureMaterial"), "laser-measure")}</div></div>` +
-    (bed?.photo
-      ? `<div class="settings-group">${check("shown", "laser.showPhoto", bed.shown)}${check("kept", "laser.keepPhoto", bed.kept)}</div>`
-      : "") +
+    shown +
     `<p class="hint">${say("laser.alignHint")}</p>` +
     message +
     `<div class="sheet-buttons">${button("cross", say("laser.addCross"))}${button("align", say("laser.align"))}${button("capture", say("laser.capture"), "primary")}</div>`

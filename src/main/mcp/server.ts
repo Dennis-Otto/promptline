@@ -57,6 +57,7 @@ export interface McpOptions {
   readonly saveSvg?: Workspace["saveSvg"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
+  readonly cutter?: Workspace["cutter"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -194,6 +195,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       machines: options.machines,
       saveSvg: options.saveSvg,
       laser: options.laser,
+      cutter: options.cutter,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

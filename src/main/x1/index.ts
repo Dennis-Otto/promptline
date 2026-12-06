@@ -129,7 +129,8 @@ function swapped(bytes: Uint8Array): Uint8Array {
   return out;
 }
 
-const codec = {
+/** Pictures in and out by Electron's nativeImage, which the C1 takes too. */
+export const codec = {
   decode(bytes: Uint8Array): Rgba | null {
     const image = nativeImage.createFromBuffer(Buffer.from(bytes));
     if (image.isEmpty()) {

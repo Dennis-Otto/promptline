@@ -23,6 +23,8 @@ What Promptline protects, what it trusts and which risks remain. [SECURITY.md](h
 | --- | --- |
 | A flaw of a page reaches the files of its user | Every page runs sandboxed, isolated and without Node; the step *App* fails when a page reaches `require` or `process` |
 | A page makes the X1 move its head or fire its laser | The main process sends the X1 only the calls of its camera, its light and its red dot; it has no call that fires the laser or starts a job, and it asks in a message box of the system, which the page can't answer, before each measurement of the red dot, which may move the head |
+| A page makes the C1 pull the mat through or cut | The main process asks the C1 only for its last scan, its calibration and its kind; it has no call that starts a scan, a feed or a job |
+| Another device in the network poses as the C1 | Its certificate must name the serial number that the C1 gives at the pairing, as every later connection must ([decision 0242](decisions/0242-promptline-trusts-the-c1-by-the-name-in-its-certificate.md)); the keychain seals the token |
 | A page navigates to a site of an attacker or opens one | `src/main/app.ts` blocks every navigation away from `app://bundle/` and every new window |
 | A page reaches the camera, the microphone or the location | The app grants no permission |
 | A tampered update reaches the installed app | It updates only to an installer that `latest*.yml` of the latest release names by its sha512 |

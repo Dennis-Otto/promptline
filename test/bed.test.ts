@@ -152,14 +152,22 @@ describe("the bed of the laser", () => {
     );
     assert.match(
       bedProblem({ ...bed, photo: { ...photo, camera: "side" } }) as string,
-      /far or near/,
+      /far, near or scan/,
     );
     assert.match(
       bedProblem({ ...bed, photo: { ...photo, taken: 5 } }) as string,
-      /far or near/,
+      /far, near or scan/,
     );
     assert.equal(
       bedProblem({ ...bed, photo: { ...photo, camera: "near" } }),
+      null,
+    );
+    // The C1's scan of its mat.
+    assert.equal(
+      bedProblem({
+        ...bed,
+        photo: { ...photo, camera: "scan", thickness: 0 },
+      }),
       null,
     );
     assert.match(bedProblem({ ...bed, zone: [[]] }) as string, /3 points/);

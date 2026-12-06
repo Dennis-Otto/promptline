@@ -1,9 +1,9 @@
 /**
- * The C1 as Promptline will reach it, prepared from what xTool Studio does and not yet
- * tested on a C1 (0231): calls of Connect as JSON over HTTPS on port 23333, paired once
- * by the button of the C1, then asked only for its last scan, which moves nothing. A new
- * scan pulls the mat through the C1, and Promptline starts none. The TLS to the C1 comes
- * with its first test, as its certificate is self-signed; the tests fake the transport.
+ * The Connect services of the C1, as xTool Studio calls them and as a C1 answered them:
+ * calls in JSON over HTTPS on port 23333, paired once by the button of the C1, then
+ * asked only for its last scan and the calibration of its scanner, which move nothing.
+ * A new scan pulls the mat through the C1, and Promptline starts none. The transport,
+ * with the check of the certificate, is in index.ts; the tests fake it.
  */
 import { LaserError } from "../x1/link.ts";
 
@@ -15,6 +15,12 @@ export const CLIENT = "Promptline";
 export const LAST_SCAN = {
   capability: "/dev/scanner/cis/slot_1@1",
   operation: "GetLastResult",
+} as const;
+/** Where the C1 keeps the calibration of its scanner, as xTool Studio reads it. */
+export const CALIBRATION = {
+  capability: "/dev/storage/calibration/main@1",
+  fallback: "/dev/storage/config/main@1",
+  key: "alignment",
 } as const;
 /** The services of the C1 that Promptline calls. */
 export const UCP_PATHS = {
@@ -62,6 +68,15 @@ export interface UcpSession {
   readonly sessionToken: string;
 }
 
+/** The device behind the services of a C1. */
+export interface UcpDevice {
+  readonly id: string;
+  /** Its kind, DQ003 for the C1. */
+  readonly code: string;
+  readonly name: string;
+  readonly serial: string;
+}
+
 /** The last scan of the C1: its JPEG, and its size and resolution where the C1 says them. */
 export interface C1Scan {
   readonly bytes: Uint8Array;
@@ -69,6 +84,9 @@ export interface C1Scan {
   readonly height: number | null;
   readonly dpi: number | null;
 }
+
+/** The state of a pairing that waits for the button of the C1. */
+const WAITING = "AUTH_STATE_WAITING_BUTTON_CONFIRM";
 
 /** The flag of the envelope that ends a stream of Connect. */
 const END = 2;
@@ -215,7 +233,7 @@ export class UcpClient {
       );
     }
     const said = isJson(answer.body) ? answer.body : {};
-    if (said.authState !== "AUTH_STATE_WAITING_BUTTON_CONFIRM") {
+    if (said.authState !== WAITING) {
       return this.#paired(said, token);
     }
     button();
@@ -234,7 +252,12 @@ export class UcpClient {
         error = why(json);
         break;
       }
-      if (isJson(json) && typeof json.authState === "string") {
+      // The stream says first that it waits for the button, then how the pairing ended.
+      if (
+        isJson(json) &&
+        typeof json.authState === "string" &&
+        json.authState !== WAITING
+      ) {
         return this.#paired(json, token);
       }
     }
@@ -274,10 +297,14 @@ export class UcpClient {
     }
   }
 
-  /** A call with the session, whose end asks to pair again. */
-  async #call(session: UcpSession, path: string, body: Json): Promise<Json> {
+  /** A call with the session, or without one where the C1 allows it; its end asks to pair again. */
+  async #call(
+    session: UcpSession | null,
+    path: string,
+    body: Json,
+  ): Promise<Json> {
     const answer = await this.#transport.post(path, body, {
-      authorization: `Bearer ${session.sessionToken}`,
+      ...(session ? { authorization: `Bearer ${session.sessionToken}` } : {}),
       "connect-protocol-version": "1",
     });
     if (answer.status === 401 || answer.status === 403) {
@@ -297,8 +324,11 @@ export class UcpClient {
     return isJson(answer.body) ? answer.body : {};
   }
 
-  /** The id of the device behind the services, the C1 itself. */
-  async device(session: UcpSession): Promise<string> {
+  /**
+   * The device behind the services, the C1 itself: its id, kind, name and serial
+   * number. The C1 names it without a session too, as it does to be found.
+   */
+  async device(session: UcpSession | null): Promise<UcpDevice> {
     const body = await this.#call(session, UCP_PATHS.devices, {
       limit: 10,
       offset: 0,
@@ -306,7 +336,19 @@ export class UcpClient {
     const devices = Array.isArray(body.devices) ? body.devices : [];
     for (const device of devices) {
       if (isJson(device) && typeof device.id === "string" && device.id) {
-        return device.id;
+        const said = nested(device, (json) =>
+          isJson(json.capability) && isJson(json.capability.device)
+            ? json.capability.device
+            : undefined,
+        );
+        const text = (value: unknown) =>
+          typeof value === "string" ? value : "";
+        return {
+          id: device.id,
+          code: text(said?.deviceCode),
+          name: text(said?.deviceName) || text(device.name),
+          serial: text(said?.sn),
+        };
       }
     }
     throw new LaserError("transfer", "The C1 named no device.");
@@ -338,9 +380,8 @@ export class UcpClient {
     return body;
   }
 
-  /** The last scan of the C1, as it keeps it: no new scan, and nothing moves. */
-  async lastScan(session: UcpSession): Promise<C1Scan> {
-    const device = await this.device(session);
+  /** The last scan of the C1 of an id, as it keeps it: no new scan, and nothing moves. */
+  async lastScan(session: UcpSession, device: string): Promise<C1Scan> {
     const answer = await this.invoke(
       session,
       device,
@@ -349,7 +390,7 @@ export class UcpClient {
     );
     const artifact = nested(answer, ARTIFACT);
     if (!artifact) {
-      throw new LaserError("transfer", "The C1 has no scan yet.");
+      throw new LaserError("no-scan", "The C1 has no scan yet.");
     }
     const file = await this.#transport.get(
       `${UCP_PATHS.artifact}${encodeURIComponent(artifact)}`,
@@ -368,5 +409,34 @@ export class UcpClient {
       height: nested(answer, HEIGHT) ?? null,
       dpi: nested(answer, DPI) ?? null,
     };
+  }
+
+  /**
+   * The calibration of the scanner that the C1 keeps, by resolution, or null where it
+   * keeps none: in the storage of calibrations, or in that of its configuration, where
+   * a C1 has no plan for the first, as xTool Studio asks them.
+   */
+  async calibration(session: UcpSession, device: string): Promise<unknown> {
+    let answer: Json;
+    try {
+      answer = await this.invoke(
+        session,
+        device,
+        CALIBRATION.capability,
+        "Get",
+        { key: CALIBRATION.key },
+      );
+    } catch (error) {
+      if (!/no plan registered|capability not found/.test(String(error))) {
+        throw error;
+      }
+      answer = await this.invoke(session, device, CALIBRATION.fallback, "Get", {
+        key: CALIBRATION.key,
+      });
+    }
+    return (
+      nested(answer, (json) => (isJson(json.value) ? json.value : undefined)) ??
+      null
+    );
   }
 }

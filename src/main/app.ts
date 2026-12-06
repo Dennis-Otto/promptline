@@ -69,6 +69,8 @@ import {
   codexModels,
 } from "./agents/codex-chat.ts";
 import { attachedFiles } from "./attached.ts";
+import type { Cutter } from "./c1/cutter.ts";
+import { cutterHandlers } from "./c1/ipc.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import {
@@ -513,6 +515,8 @@ export function startApp(
     >,
   // The keys of other providers of pictures; without a keychain, none is kept.
   keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
+  // The user's C1, for the scans of its mat.
+  cutter?: Pick<Cutter, "status" | "discover" | "pair" | "forget" | "lastScan">,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -805,6 +809,7 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       laser,
+      cutter,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
@@ -1119,6 +1124,10 @@ export function startApp(
     // The user's X1: found, paired by its button, and its photos of the bed.
     if (laser) {
       laserHandlers(ipcMain, laser, history, changed, () => dialogs.measure());
+    }
+    // The user's C1: found, paired by its button, and its last scan of the mat.
+    if (cutter) {
+      cutterHandlers(ipcMain, cutter, history, changed);
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {

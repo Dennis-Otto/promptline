@@ -61,7 +61,7 @@
         <button type="button" data-command="undo" aria-label="Undo" data-i18n-label="window.undo" title="Undo (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
         <button type="button" data-command="redo" aria-label="Redo" data-i18n-label="window.redo" title="Redo (Ctrl+Shift+Z)"><i data-lucide="redo-2"></i></button>
         <button type="button" data-command="open-in-xtool" aria-label="Open in xTool Studio" title="Open in xTool Studio" data-i18n-label="xtool.open" data-i18n-title="xtool.open"><i data-lucide="send"></i></button>
-        <button type="button" data-command="laser" aria-haspopup="dialog" aria-label="X1 camera" title="X1 camera" data-i18n-label="laser.open" data-i18n-title="laser.open"><i data-lucide="camera"></i></button>
+        <button type="button" data-command="laser" aria-haspopup="dialog" aria-label="X1 camera and C1 scanner" title="X1 camera and C1 scanner" data-i18n-label="laser.open" data-i18n-title="laser.open"><i data-lucide="camera"></i></button>
       </div>
       <div id="documents">
         <h1 id="title" class="visually-hidden">Promptline</h1>
@@ -206,10 +206,10 @@
       </form>
     </dialog>
     <!-- The sheet that makes a picture into a drawing for the laser. -->
-    <!-- The user's X1: pairing, the photo of its bed, and the test cross of its camera. -->
+    <!-- The user's xTool devices: the X1 and the photo of its bed, the C1 and the scan of its mat. -->
     <dialog id="laser-sheet" class="glass sheet" aria-labelledby="laser-title">
       <header>
-        <h2 id="laser-title" data-i18n="laser.title">xTool X1</h2>
+        <h2 id="laser-title" data-i18n="laser.title">xTool devices</h2>
       </header>
       <form id="laser-form" method="dialog"></form>
     </dialog>

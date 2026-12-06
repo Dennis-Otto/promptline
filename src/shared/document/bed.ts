@@ -1,6 +1,7 @@
 /**
- * The bed of the laser as its camera saw it: a photo made straight onto the artboard in
- * mm, which the canvas shows under the drawing and no export writes, and the zone where
+ * The bed of the laser as its camera saw it, or the mat of the C1 as its scanner did: a
+ * photo made straight onto the artboard in mm, which the canvas shows under the drawing
+ * and no export writes, and the zone where
  * material lies, less a margin from its edges, its holes and its burns, where objects
  * belong. A document keeps them as any other change, so that a step undoes them; the
  * project keeps the photo only where the user wants it kept.
@@ -12,6 +13,9 @@ export type Point = readonly [number, number];
 /** The cameras of the X1: the overview camera in its lid and the close one on its head. */
 export const BED_CAMERAS = ["far", "near"] as const;
 export type BedCamera = (typeof BED_CAMERAS)[number];
+/** What a photo of the bed comes from: a camera of the X1, or the scanner of the C1. */
+export const BED_SOURCES = [...BED_CAMERAS, "scan"] as const;
+export type BedSource = (typeof BED_SOURCES)[number];
 
 /** A photo of the bed, straight, where it lies on the artboard in mm. */
 export interface BedPhoto {
@@ -23,8 +27,8 @@ export interface BedPhoto {
   readonly height: number;
   /** When it was taken, as an ISO time. */
   readonly taken: string;
-  readonly camera: BedCamera;
-  /** The thickness of the material in mm that the photo was made straight for. */
+  readonly camera: BedSource;
+  /** The thickness of the material in mm that the photo was made straight for, 0 for a scan. */
   readonly thickness: number;
 }
 
@@ -101,10 +105,10 @@ export function bedProblem(bed: unknown): string | null {
       return "the photo of the bed has its place, its size and the thickness of the material in mm";
     }
     if (
-      !BED_CAMERAS.includes(photo.camera as BedCamera) ||
+      !BED_SOURCES.includes(photo.camera as BedSource) ||
       typeof photo.taken !== "string"
     ) {
-      return "the photo of the bed names its camera, far or near, and when it was taken";
+      return "the photo of the bed names its camera, far, near or scan, and when it was taken";
     }
   }
   return raw.zone === undefined ? null : zoneProblem(raw.zone);
