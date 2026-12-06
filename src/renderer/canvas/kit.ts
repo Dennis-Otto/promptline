@@ -109,7 +109,7 @@ export interface Kit {
   PaintStyle: { Fill: Value; Stroke: Value };
   BlendMode: { Multiply: Value };
   ClipOp: { Intersect: Value; Difference: Value };
-  FilterMode?: { Linear: Value };
+  FilterMode?: { Linear: Value; Nearest: Value };
   MipmapMode?: { Linear: Value };
   parseColorString(color: string): Value;
   Color4f(red: number, green: number, blue: number, alpha: number): Value;

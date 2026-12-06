@@ -1563,12 +1563,13 @@ async function steps(page, app) {
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "297 × 210 mm",
   );
-  // The working area of the xTool X1.
-  await page.click('#panel-inspector [data-act="preset:X1"]');
+  // The working area of the xTool X1, which the artboard then names; the artboard of
+  // the start has the X1's size, which counts as the X1 too.
+  await page.click('#panel-inspector [data-act="machine:x1"]');
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "615 × 320 mm",
+        ?.textContent === "615 × 320 mm · xTool X1",
   );
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
@@ -1576,7 +1577,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "615 × 320 mm",
+        ?.textContent === "615 × 320 mm · xTool X1",
   );
 
   // Below the artboard, a parameter: added by its name and value; the frame's width
@@ -1903,7 +1904,8 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
-  // 10 per mm, which undo takes back to the picture as it came.
+  // 10 per mm, made by the worker off the page, which undo takes back to the picture
+  // as it came.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -1911,6 +1913,10 @@ async function steps(page, app) {
   await page.waitForSelector(
     '#panel-inspector [data-act="raster:atkinson"][aria-pressed="true"]',
     { timeout: 5_000 },
+  );
+  expect(
+    page.workers().some((worker) => worker.url().endsWith("/dither.js")),
+    `The dots came from no worker: ${page.workers().map((worker) => worker.url())}.`,
   );
   await page.evaluate(() => window.app.undo());
   await page.waitForSelector(

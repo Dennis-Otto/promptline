@@ -4,8 +4,8 @@
  * selects its objects. As plain functions, so that the tests run them without a page.
  */
 import type { Finding, Severity } from "../shared/document/check.ts";
-import type { Document } from "../shared/document/model.ts";
-import type { Text } from "../shared/i18n.ts";
+import type { Document, Process } from "../shared/document/model.ts";
+import { formatNumber, type Locale, type Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
 /** The worst severity of the findings, or "ok" without any that count. */
@@ -23,6 +23,7 @@ export function checkListHtml(
   findings: readonly Finding[],
   document: Document,
   text: Text,
+  locale: Locale = "en",
 ): string {
   if (findings.length === 0) {
     return `<p class="ready">${escapeHtml(text("check.ok"))}</p>`;
@@ -32,6 +33,11 @@ export function checkListHtml(
     const message = text(`check.${finding.kind}`, {
       count: finding.ids.length,
       layer: layer?.name ?? "",
+      machine: finding.machine ?? "",
+      process: finding.process
+        ? text(`process.${finding.process as Exclude<Process, "none">}`)
+        : "",
+      size: formatNumber(locale, finding.size ?? 0),
     });
     return (
       `<li><button type="button" class="finding ${finding.severity}" data-finding="${index}">` +

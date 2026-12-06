@@ -11,6 +11,7 @@ import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import { machineIdProblem } from "./machines.ts";
 import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
@@ -303,6 +304,11 @@ export const MAX_KERF = 2;
 export interface Artboard {
   readonly width: number;
   readonly height: number;
+  /**
+   * The machine whose working area the artboard is, by its id, such as x1; none for an
+   * artboard of paper or of a size of the user's.
+   */
+  readonly machine?: string | undefined;
 }
 
 export interface Document {
@@ -480,6 +486,14 @@ export function checkArtboard(artboard: Artboard): void {
   checkLength(artboard.height, "The height of the artboard", {
     positive: true,
   });
+  if (artboard.machine !== undefined) {
+    const problem = machineIdProblem(artboard.machine);
+    if (problem) {
+      throw new DocumentError(
+        `The machine of the artboard is ${String(artboard.machine)}; ${problem}.`,
+      );
+    }
+  }
 }
 
 function checkStyle(style: Style, what: string): void {

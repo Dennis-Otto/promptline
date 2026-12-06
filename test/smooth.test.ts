@@ -37,12 +37,15 @@ describe("pictures drawn smaller", () => {
       ) => calls.push(`options ${filter} ${mipmap}`),
     } as unknown as Canvas;
     const kit = {
-      FilterMode: { Linear: "linear" },
+      FilterMode: { Linear: "linear", Nearest: "nearest" },
       MipmapMode: { Linear: "linear-mip" },
     } as unknown as Kit;
     const paint = {} as Paint;
     drawSmooth(kit, canvas, copy, [0, 0, 1, 1], [0, 0, 2, 2], paint);
     assert.equal(calls.at(-1), "options linear linear-mip");
+    // The dots of an engraving stay sharp squares where they are drawn larger.
+    drawSmooth(kit, canvas, copy, [0, 0, 1, 1], [0, 0, 2, 2], paint, true);
+    assert.equal(calls.at(-1), "options nearest linear-mip");
     drawSmooth({} as Kit, canvas, copy, [0, 0, 1, 1], [0, 0, 2, 2], paint);
     assert.equal(calls.at(-1), "plain");
     const old = {

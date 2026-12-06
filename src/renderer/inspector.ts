@@ -40,7 +40,7 @@ import {
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
-import { RASTER_MODES } from "../shared/document/dither.ts";
+import { linesOf, RASTER_MODES } from "../shared/document/dither.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
@@ -51,6 +51,14 @@ import {
 import type { Gradient } from "../shared/document/gradient.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { processLengths } from "../shared/document/length.ts";
+import {
+  allMachines,
+  MACHINE_RANGES,
+  MAX_OWN_MACHINES,
+  type Machine,
+  machineOf,
+  newOwnMachine,
+} from "../shared/document/machines.ts";
 import type {
   Document,
   DrawObject,
@@ -129,6 +137,7 @@ export type FieldKey =
   | "contrast"
   | "gamma"
   | "sharpen"
+  | "linesPerMm"
   | "sides"
   | "points"
   | "radius"
@@ -167,7 +176,10 @@ export type FieldKey =
   | "finger"
   | "kerf"
   | "artboardWidth"
-  | "artboardHeight";
+  | "artboardHeight"
+  | "machineName"
+  | "machineFinest"
+  | "machineLines";
 
 export interface Field {
   readonly key: FieldKey;
@@ -213,6 +225,8 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "raster:threshold": "hint.rasterThreshold",
   "raster:floyd-steinberg": "hint.rasterFloyd",
   "raster:atkinson": "hint.rasterAtkinson",
+  "raster:jarvis": "hint.rasterJarvis",
+  "raster:stucki": "hint.rasterStucki",
   "raster:ordered": "hint.rasterOrdered",
   "raster:invert": "hint.rasterInvert",
   "raster:levels": "hint.rasterLevels",
@@ -371,18 +385,19 @@ export function readRepeat(
 }
 
 /**
- * Sizes of the artboard in mm, as the user takes them most: paper, and the machines
- * of xTool that Promptline is made for, as xTool gives them: the working area of the
- * X1, the print area of the O1 on its standard baseplate, and the 12-inch mat of the C1.
+ * Sizes of paper for the artboard in mm, as the user takes them most; the machines
+ * follow them, those of xTool and the user's own, each with its working area.
  */
 export const ARTBOARD_PRESETS = [
   { name: "A4", width: 210, height: 297 },
   { name: "A3", width: 297, height: 420 },
   { name: "300 × 200", width: 300, height: 200 },
-  { name: "X1", width: 615, height: 320 },
-  { name: "O1", width: 330, height: 420 },
-  { name: "C1", width: 304.8, height: 304.8 },
 ] as const;
+
+/** The name of a machine on its button: that of xTool's without the brand. */
+export function machineLabel(machine: Machine): string {
+  return machine.name.replace(/^xTool /, "");
+}
 
 /** The margin around the content when the artboard fits it, in mm. */
 export const FIT_MARGIN = 5;
@@ -412,6 +427,7 @@ const LABELS: Record<FieldKey, string> = {
   contrast: "Contrast",
   gamma: "Gamma",
   sharpen: "Sharpen",
+  linesPerMm: "Lines per mm",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -451,6 +467,9 @@ const LABELS: Record<FieldKey, string> = {
   kerf: "Kerf",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
+  machineName: "Machine",
+  machineFinest: "Finest detail",
+  machineLines: "Lines per mm",
 };
 
 /** The fields of each part of the workshop, in the order the inspector shows them. */
@@ -546,16 +565,38 @@ function within(label: string, locale: Locale): string {
  * The artboard, which the inspector shows when nothing is selected: its size, sizes
  * to choose, its turn, and a fit to the content.
  */
-function artboardInspection(document: Document, locale: Locale): Inspection {
+function artboardInspection(
+  document: Document,
+  locale: Locale,
+  own: readonly Machine[],
+): Inspection {
   const text = textOf(locale);
   const mm = (value: number) => formatNumber(locale, formatMm(value));
   const { width, height } = document.artboard;
+  // The machine whose working area the artboard is, and whether it is the user's own.
+  const machine = machineOf(document.artboard, own);
+  const owned = own.find((each) => each.id === machine?.id);
+  const size = { width: mm(width), height: mm(height) };
   return {
     title: text("inspector.artboard"),
-    detail: text("inspector.size", { width: mm(width), height: mm(height) }),
+    detail: machine
+      ? text("inspector.sizeOn", { ...size, machine: machine.name })
+      : text("inspector.size", size),
     fields: [
       field("artboardWidth", mm(width), "mm", text),
       field("artboardHeight", mm(height), "mm", text),
+      ...(owned
+        ? [
+            field("machineName", owned.name, "text", text),
+            field("machineFinest", mm(owned.finest), "mm", text),
+            field(
+              "machineLines",
+              formatNumber(locale, owned.linesPerMm),
+              "text",
+              text,
+            ),
+          ]
+        : []),
     ],
     actions: [
       ...ARTBOARD_PRESETS.map((preset) => ({
@@ -567,9 +608,32 @@ function artboardInspection(document: Document, locale: Locale): Inspection {
           height: mm(preset.height),
         }),
         pressed:
-          (preset.width === width && preset.height === height) ||
-          (preset.width === height && preset.height === width),
+          !machine &&
+          ((preset.width === width && preset.height === height) ||
+            (preset.width === height && preset.height === width)),
       })),
+      ...allMachines(own).map((each) => ({
+        act: `machine:${each.id}`,
+        label: machineLabel(each),
+        hint: text("hint.machine", {
+          name: each.name,
+          width: mm(each.width),
+          height: mm(each.height),
+        }),
+        pressed: each.id === machine?.id,
+      })),
+      // A size of the user's becomes a machine of the user's own; an own one goes again.
+      ...(owned
+        ? [{ act: "remove-machine", label: text("inspector.removeMachine") }]
+        : machine
+          ? []
+          : [
+              {
+                act: "save-machine",
+                label: text("inspector.saveMachine"),
+                hint: text("hint.saveMachine"),
+              },
+            ]),
       { act: "swap", label: text("inspector.swap") },
       {
         act: "fit",
@@ -593,8 +657,16 @@ export function inspect(
   spacing = "5",
   corners = "2",
   widthOf: (object: DrawObject) => number | null = () => null,
+  own: readonly Machine[] = [],
 ): Inspection {
-  const plain = inspectPlain(document, selection, pathBounds, locale, contour);
+  const plain = inspectPlain(
+    document,
+    selection,
+    pathBounds,
+    locale,
+    contour,
+    own,
+  );
   const ids = stillThere(document, selection);
   // A path's sharp corners can be rounded.
   const inspection = ids.some((id) => document.objects[id]?.kind === "path")
@@ -810,10 +882,11 @@ function inspectPlain(
   pathBounds: PathBounds,
   locale: Locale,
   contour: string,
+  own: readonly Machine[],
 ): Inspection {
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
-    return artboardInspection(document, locale);
+    return artboardInspection(document, locale, own);
   }
   const text = textOf(locale);
   // A length as the language writes it.
@@ -1013,6 +1086,13 @@ function inspectPlain(
           field("contrast", number(raster.contrast ?? 0), "text", text),
           field("gamma", number(raster.gamma ?? 1), "text", text),
           field("sharpen", number(raster.sharpen ?? 0), "text", text),
+          // The lines of the machine of the artboard, unless the picture has its own.
+          field(
+            "linesPerMm",
+            number(linesOf(raster, machineOf(document.artboard, own))),
+            "text",
+            text,
+          ),
         ]
       : [];
     return {
@@ -1444,23 +1524,36 @@ const ALIGN_ICONS: Record<Alignment, IconNode> = {
   vertical: AlignVerticalSpaceAround,
 };
 
-/** The step that sets the size of the artboard, to a hundredth of a mm; null where it stays. */
+/**
+ * The step that sets the size of the artboard, to a hundredth of a mm, and the machine
+ * that it names, which it keeps unless told, null for none; null where both stay.
+ */
 export function artboardEdit(
   document: Document,
   width: number,
   height: number,
+  machine: string | null = document.artboard.machine ?? null,
 ): Edit | null {
   const size = {
     width: Math.round(width * 100) / 100,
     height: Math.round(height * 100) / 100,
   };
   const { artboard } = document;
-  if (size.width === artboard.width && size.height === artboard.height) {
+  if (
+    size.width === artboard.width &&
+    size.height === artboard.height &&
+    machine === (artboard.machine ?? null)
+  ) {
     return null;
   }
   return {
     label: `Set the artboard to ${formatMm(size.width)} × ${formatMm(size.height)} mm`,
-    operations: [{ type: "set-artboard", artboard: size }],
+    operations: [
+      {
+        type: "set-artboard",
+        artboard: machine === null ? size : { ...size, machine },
+      },
+    ],
   };
 }
 
@@ -1532,6 +1625,7 @@ export function actionEdit(
   document: Document,
   act: string,
   pathBounds: PathBounds,
+  own: readonly Machine[] = [],
 ): Edit | null {
   const { width, height } = document.artboard;
   if (act === "swap") {
@@ -1540,16 +1634,87 @@ export function actionEdit(
   if (act === "fit") {
     return fitEdit(document, pathBounds);
   }
+  // A machine's working area lies as xTool Studio places the design on its bed.
+  const machine = allMachines(own).find((each) => `machine:${each.id}` === act);
+  if (machine) {
+    return artboardEdit(document, machine.width, machine.height, machine.id);
+  }
   const preset = ARTBOARD_PRESETS.find((each) => `preset:${each.name}` === act);
   if (!preset) {
     return null;
   }
-  // A preset keeps the turn of the artboard: landscape stays landscape.
+  // A size of paper keeps the turn of the artboard: landscape stays landscape.
   const long = Math.max(preset.width, preset.height);
   const short = Math.min(preset.width, preset.height);
   return width > height
-    ? artboardEdit(document, long, short)
-    : artboardEdit(document, short, long);
+    ? artboardEdit(document, long, short, null)
+    : artboardEdit(document, short, long, null);
+}
+
+/**
+ * What saving the artboard as a machine of the user's own, or removing the user's own
+ * machine that it names, does: the machines that the settings keep then, and the step
+ * that names the new machine on the artboard or the one that names none; null for any
+ * other act, or where it can't, as with the most machines kept already.
+ */
+export function ownMachineChange(
+  document: Document,
+  act: string,
+  own: readonly Machine[],
+  name: string,
+): { machines: Machine[]; edit: Edit | null } | null {
+  const { artboard } = document;
+  if (act === "save-machine" && own.length < MAX_OWN_MACHINES) {
+    const machine = newOwnMachine(artboard, own, name);
+    return {
+      machines: [...own, machine],
+      edit: artboardEdit(document, machine.width, machine.height, machine.id),
+    };
+  }
+  if (act === "remove-machine") {
+    return {
+      machines: own.filter((each) => each.id !== artboard.machine),
+      edit: artboardEdit(document, artboard.width, artboard.height, null),
+    };
+  }
+  return null;
+}
+
+/**
+ * The user's own machines with a field of the one that the artboard names changed as
+ * typed, or the text of why the value is wrong.
+ */
+export function ownMachineField(
+  document: Document,
+  own: readonly Machine[],
+  key: "machineName" | "machineFinest" | "machineLines",
+  value: string,
+  locale: Locale,
+): Machine[] | string {
+  const text = textOf(locale);
+  const number = Number(value.trim().replace(",", "."));
+  const [low, high] =
+    key === "machineFinest" ? MACHINE_RANGES.finest : MACHINE_RANGES.linesPerMm;
+  if (key === "machineName") {
+    const name = value.trim();
+    if (name === "" || name.length > 60) {
+      return text("refused.machineName");
+    }
+  } else if (!(Number.isFinite(number) && number >= low && number <= high)) {
+    return text("refused.machineNumber", {
+      low: formatNumber(locale, low),
+      high: formatNumber(locale, high),
+    });
+  }
+  return own.map((each) =>
+    each.id !== document.artboard.machine
+      ? each
+      : key === "machineName"
+        ? { ...each, name: value.trim() }
+        : key === "machineFinest"
+          ? { ...each, finest: number }
+          : { ...each, linesPerMm: number },
+  );
 }
 
 /**
@@ -1825,7 +1990,8 @@ export function fieldEdit(
     key === "brightness" ||
     key === "contrast" ||
     key === "gamma" ||
-    key === "sharpen"
+    key === "sharpen" ||
+    key === "linesPerMm"
   ) {
     return null;
   }

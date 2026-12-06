@@ -144,8 +144,10 @@ describe("the check for the machine", () => {
       rect("c", 10, 10, 50),
       rect("speck", 0.2, 3),
     ]);
+    // The speck lies on the left edges of both, which the laser would cut twice there.
     assert.deepEqual(kinds(document), [
       ["duplicate", ["a", "b"]],
+      ["double-line", ["a", "speck", "b"]],
       ["tiny", ["speck"]],
     ]);
     // Scored lines count as twice too; an engraved shape not.
@@ -194,6 +196,112 @@ describe("the check for the machine", () => {
       { type: "update-layer", id: "layer-1", patch: { visible: false } },
     ]).document;
     assert.deepEqual(kinds(hiddenNone), []);
+  });
+
+  it("holds the design to its machine: its area, its processes and its finest detail", () => {
+    const on = (document: Document, artboard: Document["artboard"]) =>
+      applyAll(document, [{ type: "set-artboard", artboard }]).document;
+    // Beyond the X1's working area, though within the artboard.
+    const x1 = on(
+      plate("cut", [rect("far", 10, 10, 650), rect("near", 10, 10)]),
+      {
+        width: 700,
+        height: 400,
+        machine: "x1",
+      },
+    );
+    const findings = checkDocument(x1);
+    assert.deepEqual(
+      findings.map(({ kind, ids, machine }) => [kind, ids, machine]),
+      [["beyond-machine", ["far"], "xTool X1"]],
+    );
+    const html = checkListHtml(findings, x1, textOf("de"), "de");
+    assert.match(html, /über den Arbeitsbereich des xTool X1 hinaus/);
+    // The O1 cuts nothing out; outside the artboard is said first.
+    const o1 = on(
+      plate("cut", [
+        rect("part", 10, 10),
+        { ...rect("wide", 400, 10), transform: [1, 0, 0, 1, 10, 50] },
+      ]),
+      {
+        width: 330,
+        height: 420,
+        machine: "o1",
+      },
+    );
+    const offered = checkDocument(o1);
+    assert.deepEqual(
+      offered.map(({ kind, ids, process }) => [kind, ids, process]),
+      [
+        ["outside", ["wide"], undefined],
+        ["not-offered", ["part", "wide"], "cut"],
+      ],
+    );
+    assert.match(
+      checkListHtml(offered, o1, textOf("en")),
+      /the process Cut, which the xTool O1 doesn&#39;t offer|the process Cut, which the xTool O1 doesn't offer/,
+    );
+    // A machine of the user's own, with its finest detail; a layer's kerf goes first.
+    const own = [
+      {
+        id: "own-1",
+        name: "Blade",
+        width: 100,
+        height: 100,
+        finest: 2,
+        linesPerMm: 10,
+        processes: ["cut"],
+      },
+    ] as const;
+    const fine = on(
+      plate("cut", [rect("slim", 30, 1), rect("other", 5, 5, 60)]),
+      {
+        width: 100,
+        height: 100,
+        machine: "own-1",
+      },
+    );
+    const tooFine = checkDocument(fine, own);
+    assert.deepEqual(
+      tooFine.map(({ kind, ids, size }) => [kind, ids, size]),
+      [["too-fine", ["slim"], 2]],
+    );
+    assert.match(
+      checkListHtml(tooFine, fine, textOf("de"), "de"),
+      /unter 2 mm/,
+    );
+    const kerfed = applyAll(fine, [
+      { type: "update-layer", id: "layer-1", patch: { kerf: 0.5 } },
+    ]).document;
+    assert.deepEqual(kinds(kerfed), []);
+    assert.deepEqual(
+      checkDocument(kerfed, own).map(({ kind }) => kind),
+      [],
+    );
+    // Without any machine, the kerf of a laser; parts that cross; a picture has no lines.
+    const crossing = plate("cut", [
+      rect("a", 10, 10),
+      { ...rect("b", 10, 10), transform: [1, 0, 0, 1, 15, 15] },
+      rect("web", 20, 0.05, 50),
+    ]);
+    const layer = crossing.layers[0] as Document["layers"][number];
+    const withPicture = {
+      ...crossing,
+      objects: {
+        ...crossing.objects,
+        pic: {
+          ...rect("pic", 5, 5, 70),
+          kind: "image",
+          src: "data:image/png;base64,",
+        } as never,
+      },
+      layers: [{ ...layer, objects: [...layer.objects, "pic"] }],
+    } as Document;
+    assert.deepEqual(kinds(withPicture), [
+      ["crossing", ["a", "b"]],
+      ["too-fine", ["web"]],
+      ["tiny", ["web"]],
+    ]);
   });
 
   it("counts and lists the findings for the status bar", () => {

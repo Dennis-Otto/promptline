@@ -28,11 +28,15 @@ import {
   zoneOf,
 } from "../../shared/camera/material.ts";
 import type { BedCamera, BedPhoto, Point } from "../../shared/document/bed.ts";
+import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
 import { type Clock, FILE_TYPE, LaserError, type X1Link } from "./link.ts";
 
-/** The area the CO2 laser of the X1 works in, in mm. */
-export const WORK = { width: 615, height: 320 } as const;
+/** The area the CO2 laser of the X1 works in, in mm, as its profile gives it. */
+export const WORK = {
+  width: (MACHINES[0] as Machine).width,
+  height: (MACHINES[0] as Machine).height,
+} as const;
 /** Where the laser's origin lies in the frame of the overview camera, until the test cross says. */
 export const ALIGNMENT: Point = [67, 33];
 /** The depth in the camera's frame of the top of the honeycomb, in mm. */

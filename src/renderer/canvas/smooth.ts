@@ -16,7 +16,11 @@ export function withMipmaps(image: KitImage): KitImage {
   return copy;
 }
 
-/** Draws a part of a picture into a box, smoothly where the kit can. */
+/**
+ * Draws a part of a picture into a box, smoothly where the kit can; the dots of an
+ * engraving as sharp squares where they are drawn larger than they are, so that the
+ * window shows each line of the machine, and averaged to their greys where smaller.
+ */
 export function drawSmooth(
   kit: Kit,
   canvas: Canvas,
@@ -24,13 +28,14 @@ export function drawSmooth(
   from: Value,
   to: Value,
   paint: Paint,
+  dots = false,
 ): void {
   if (canvas.drawImageRectOptions && kit.FilterMode && kit.MipmapMode) {
     canvas.drawImageRectOptions(
       image,
       from,
       to,
-      kit.FilterMode.Linear,
+      dots ? kit.FilterMode.Nearest : kit.FilterMode.Linear,
       kit.MipmapMode.Linear,
       paint,
     );

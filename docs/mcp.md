@@ -12,7 +12,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | --- | --- |
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
 | `render_preview` | a picture of the artboard as the window draws it, at most 1024 pixels on its longer side, or of some objects alone, as an image for the agent |
-| `check_document` | what xTool Studio would get wrong: objects beyond the artboard, open paths to cut, shapes cut twice, parts under 0.5 mm, text, layers without a process, hidden layers; also the length of the paths by process |
+| `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
@@ -41,17 +41,35 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
-| `engrave_picture` | a picture prepared for raster engraving: in grey, dithered (Floyd–Steinberg, Atkinson, ordered) or at a threshold; `none` puts it back |
+| `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
-| `set_artboard` | the size of the artboard, such as the working area of a machine |
+| `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
+| `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
 The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
+
+### The check
+
+`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1, O1 or C1 or one of the user's own, as `list_machines` lists them.
+
+- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as cutting on the O1.
+- **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
+- **Notes:** layers without a process, and hidden layers.
+
+### Raster engraving
+
+`engrave_picture` makes a picture into what the laser burns:
+
+- **Grey:** the power of the laser follows the grey.
+- **Dots:** Floyd–Steinberg for photos, Atkinson for drawings and light pictures, Jarvis–Judice–Ninke and Stucki for calm even greys, ordered for a pattern like a newspaper print.
+- **Threshold:** black below a grey, white above.
+- **The lines per mm** are those of the machine of the artboard, else 10, unless `linesPerMm` names others; xTool Studio takes the dots one to one.
 
 ## Connect Claude Code during development
 

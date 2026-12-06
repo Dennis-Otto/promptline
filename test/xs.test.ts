@@ -249,11 +249,14 @@ describe("a project of xTool Studio", () => {
   });
 
   it("has the cutter C1 and the printer O1 on their artboards, each processing as it can", () => {
-    const on = (width: number, height: number) => {
+    const on = (width: number, height: number, machine?: string) => {
       const files = unpack(
         documentXs(
           applyAll(welcomeDocument(), [
-            { type: "set-artboard", artboard: { width, height } },
+            {
+              type: "set-artboard",
+              artboard: { width, height, ...(machine ? { machine } : {}) },
+            },
           ]).document,
           "Plate",
           1000,
@@ -363,6 +366,8 @@ describe("a project of xTool Studio", () => {
         Title: "VECTOR_PRINT",
       },
     });
+    // A turned artboard that names its machine.
+    assert.equal(on(420, 330, "o1").extId, "DT002");
   });
 
   it("has no machine on another artboard, scores, and leaves out what isn't processed", () => {

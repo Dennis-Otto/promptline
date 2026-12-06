@@ -745,6 +745,7 @@ export function startApp(
           : chatPictures(pictureHost, prompt, count, from),
       fonts,
       rates: () => settings,
+      machines: () => settings.machines,
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       laser,
@@ -950,7 +951,7 @@ export function startApp(
             done &&
             settings.selfCheck &&
             !stopping.signal.aborted
-              ? newProblems(drawn, history.document)
+              ? newProblems(drawn, history.document, settings.machines)
               : [];
           if (problems.length === 0) {
             break;

@@ -6,8 +6,10 @@
  */
 
 import {
+  DOTS_PER_MM,
   engrave,
   engravingSize,
+  linesOf,
   type Raster,
 } from "../../shared/document/dither.ts";
 import type { Document, Id, Picture } from "../../shared/document/model.ts";
@@ -22,6 +24,7 @@ import {
   vectorized,
 } from "../../shared/document/vectorize.ts";
 import type { Edit } from "../tools/shapes.ts";
+import type { Dither } from "./ditherer.ts";
 import type { Kit } from "./kit.ts";
 import { drawSmooth, withMipmaps } from "./smooth.ts";
 
@@ -141,26 +144,83 @@ export function croppedPicture(
   return png ? urlOf(png) : null;
 }
 
-/** The picture engraved as the raster says, as a data URL of PNG; null where CanvasKit can't. */
+/**
+ * The pixels of a picture as it came, drawn onto white at so many lines per mm, which
+ * the engraving dots; null where CanvasKit can't.
+ */
+function engravingPixels(
+  kit: Kit,
+  picture: Picture,
+  linesPerMm: number,
+): { pixels: Uint8Array; width: number; height: number } | null {
+  const { width, height } = engravingSize(
+    picture.width,
+    picture.height,
+    linesPerMm,
+  );
+  const pixels = picturePixels(kit, picture, width, height, true);
+  return pixels ? { pixels, width, height } : null;
+}
+
+/** Engraved pixels as a data URL of PNG; null where CanvasKit can't. */
+function engravedUrl(
+  kit: Kit,
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+): string | null {
+  const engraved = kit.MakeImage(infoOf(kit, width, height), pixels, width * 4);
+  const png = engraved?.encodeToBytes() ?? null;
+  engraved?.delete();
+  return png ? urlOf(png) : null;
+}
+
+/**
+ * The picture engraved as the raster says, at the lines per mm that the raster names,
+ * else those of the machine; a data URL of PNG, or null where CanvasKit can't.
+ */
 export function engravePicture(
   kit: Kit,
   picture: Picture,
   raster: Raster,
+  machineLines = DOTS_PER_MM,
 ): string | null {
-  const { width, height } = engravingSize(picture.width, picture.height);
-  const pixels = picturePixels(kit, picture, width, height, true);
-  if (!pixels) {
+  const read = engravingPixels(
+    kit,
+    picture,
+    linesOf(raster, { linesPerMm: machineLines }),
+  );
+  return read
+    ? engravedUrl(
+        kit,
+        engrave(read.pixels, read.width, read.height, raster),
+        read.width,
+        read.height,
+      )
+    : null;
+}
+
+/**
+ * The picture engraved as engravePicture does, its dots made by the dithering of the
+ * page, off the page where a worker makes them.
+ */
+export async function engravePictureBy(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  raster: Raster,
+  machineLines = DOTS_PER_MM,
+): Promise<string | null> {
+  const read = engravingPixels(
+    kit,
+    picture,
+    linesOf(raster, { linesPerMm: machineLines }),
+  );
+  if (!read) {
     return null;
   }
-  const info = infoOf(kit, width, height);
-  const engraved = kit.MakeImage(
-    info,
-    engrave(pixels, width, height, raster),
-    width * 4,
-  );
-  const png = engraved?.encodeToBytes() ?? null;
-  engraved?.delete();
-  return png ? urlOf(png) : null;
+  const pixels = await dither(read.pixels, read.width, read.height, raster);
+  return engravedUrl(kit, pixels, read.width, read.height);
 }
 
 /**

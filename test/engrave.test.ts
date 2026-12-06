@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { engravePicture, rasterEdit } from "../src/renderer/canvas/engrave.ts";
+import {
+  engravePicture,
+  engravePictureBy,
+  rasterEdit,
+} from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import { inspect } from "../src/renderer/inspector.ts";
 import {
@@ -10,6 +14,7 @@ import {
   engravingSize,
   greys,
   levelled,
+  linesOf,
   MAX_RASTER_PIXELS,
   type RasterMode,
   rasterProblem,
@@ -118,6 +123,15 @@ describe("raster engraving", () => {
       engrave(flat(220, 16, 16), 16, 16, { mode: "atkinson" }),
     );
     assert.ok(atkinson < 40, `${atkinson} of 256 black`);
+    // Jarvis, Judice and Ninke, and Stucki, hand the whole error on over two rows.
+    for (const mode of ["jarvis", "stucki"] as const) {
+      const dots = blacks(engrave(flat(64, 16, 16), 16, 16, { mode }));
+      assert.ok(dots > 180 && dots < 205, `${mode}: ${dots} of 256 black`);
+      const light = blacks(engrave(flat(192, 16, 16), 16, 16, { mode }));
+      assert.ok(light > 50 && light < 78, `${mode}: ${light} of 256 black`);
+    }
+    // At the edges, the error goes only to the pixels there are.
+    assert.equal(blacks(engrave(flat(0, 1, 1), 1, 1, { mode: "stucki" })), 1);
   });
 
   it("refuses modes and thresholds it doesn't know, and sizes the picture by the dots per mm", () => {
@@ -130,6 +144,19 @@ describe("raster engraving", () => {
       /0 to 255/,
     );
     assert.deepEqual(engravingSize(20, 10), { width: 200, height: 100 });
+    assert.deepEqual(engravingSize(20, 10, 12.7), { width: 254, height: 127 });
+    // The lines of the raster, else those of the machine, else 10.
+    assert.equal(
+      linesOf({ mode: "grey", linesPerMm: 20 }, { linesPerMm: 8 }),
+      20,
+    );
+    assert.equal(linesOf({ mode: "grey" }, { linesPerMm: 8 }), 8);
+    assert.equal(linesOf({ mode: "grey" }), 10);
+    assert.equal(rasterProblem({ mode: "stucki", linesPerMm: 50 }), null);
+    assert.match(
+      String(rasterProblem({ mode: "jarvis", linesPerMm: 0.5 })),
+      /linesPerMm is 1 to 50/,
+    );
     assert.deepEqual(engravingSize(0.01, 0.01), { width: 1, height: 1 });
     const huge = engravingSize(2000, 2000);
     assert.ok(huge.width * huge.height <= MAX_RASTER_PIXELS);
@@ -199,18 +226,59 @@ describe("raster engraving", () => {
         .map((action) => [action.act, action.label]),
       [["raster:atkinson", "Atkinson"]],
     );
-    // Engraved, it shows the adjustments, and the threshold where that is the mode.
+    // Engraved, it shows the adjustments, the lines per mm of the machine or its
+    // own, and the threshold where that is the mode.
     assert.deepEqual(
       inspect(after, ["photo"], bounds)
-        .fields.slice(-4)
+        .fields.slice(-5)
         .map((each) => [each.key, each.value]),
       [
         ["brightness", "0"],
         ["contrast", "0"],
         ["gamma", "1"],
         ["sharpen", "0"],
+        ["linesPerMm", "10"],
       ],
     );
+    const onC1 = applyAll(after, [
+      {
+        type: "set-artboard",
+        artboard: { width: 304.8, height: 304.8, machine: "c1" },
+      },
+    ]).document;
+    const own = [
+      {
+        id: "own-1",
+        name: "Fine",
+        width: 100,
+        height: 100,
+        finest: 0.1,
+        linesPerMm: 25,
+        processes: ["engrave-raster"] as const,
+      },
+    ];
+    const onOwn = applyAll(after, [
+      {
+        type: "set-artboard",
+        artboard: { width: 100, height: 100, machine: "own-1" },
+      },
+    ]).document;
+    const lines = (shown: Document, machines: typeof own = []) =>
+      inspect(
+        shown,
+        ["photo"],
+        bounds,
+        "de",
+        "2",
+        undefined,
+        "5",
+        "2",
+        undefined,
+        machines,
+      ).fields.at(-1)?.value;
+    assert.equal(lines(onC1), "10");
+    assert.equal(lines(onOwn, own), "25");
+    assert.equal(lines(onOwn), "10");
     const thresholded = applyAll(document, [
       {
         type: "update-object",
@@ -222,7 +290,7 @@ describe("raster engraving", () => {
       },
     ]).document;
     const shown = inspect(thresholded, ["photo"], bounds);
-    assert.equal(shown.fields.at(-5)?.key, "threshold");
+    assert.equal(shown.fields.at(-6)?.key, "threshold");
     assert.equal(
       shown.actions?.find((action) => action.act === "raster:invert")?.pressed,
       true,
@@ -353,6 +421,39 @@ describe("the engraving in the window", () => {
       `make ${200 * 100 * 4}`,
       "engraved.delete",
     ]);
+  });
+
+  it("draws it at the lines of the machine, or of its raster, and dots it off the page", async () => {
+    const fake = fakeKit();
+    engravePicture(fake.kit, picture, { mode: "threshold" }, 5);
+    assert.equal(fake.calls[1], "draw 0,0,2,1 0,0,100,50");
+    const own = fakeKit();
+    engravePicture(own.kit, picture, { mode: "threshold", linesPerMm: 20 }, 5);
+    assert.equal(own.calls[1], "draw 0,0,2,1 0,0,400,200");
+    const off = fakeKit();
+    const asked: number[][] = [];
+    const url = await engravePictureBy(
+      async (pixels, width, height, raster) => {
+        asked.push([pixels.length, width, height, raster.linesPerMm ?? 0]);
+        return new Uint8Array(width * height * 4);
+      },
+      off.kit,
+      picture,
+      { mode: "jarvis" },
+    );
+    assert.equal(url, "data:image/png;base64,AQID");
+    assert.deepEqual(asked, [[200 * 100 * 4, 200, 100, 0]]);
+    assert.equal(off.calls.at(-2), `make ${200 * 100 * 4}`);
+    assert.equal(
+      await engravePictureBy(
+        async () => new Uint8Array(0),
+        fakeKit("decode").kit,
+        picture,
+        { mode: "grey" },
+        12,
+      ),
+      null,
+    );
   });
 
   it("gives nothing where CanvasKit can't decode, draw, read, make or encode", () => {

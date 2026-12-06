@@ -963,6 +963,7 @@ describe("the chat of the app", () => {
     const options = fake.served[0];
     // The price of the chat goes by the rates of the settings.
     assert.equal(options?.rates?.().hourlyRate, 40);
+    assert.deepEqual(options?.machines?.(), []);
     assert.deepEqual(await options?.generate?.("a fox", 1, []), {
       files: [picture],
     });
