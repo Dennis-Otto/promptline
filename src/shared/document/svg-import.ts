@@ -269,14 +269,59 @@ const INHERITED: Paint = {
   hidden: false,
 };
 
-function paintOf(attributes: Record<string, string>, parent: Paint): Paint {
-  const declared: Record<string, string> = { ...attributes };
-  for (const declaration of (attributes.style ?? "").split(";")) {
+/** The properties of declarations of CSS, such as `fill: none; stroke: #000`. */
+function declarations(text: string): Record<string, string> {
+  const declared: Record<string, string> = {};
+  for (const declaration of text.split(";")) {
     const [property, ...rest] = declaration.split(":");
     if (property && rest.length > 0) {
       declared[property.trim().toLowerCase()] = rest.join(":").trim();
     }
   }
+  return declared;
+}
+
+/** The rules of the style sheets of a file for each class, by its name. */
+type Classes = ReadonlyMap<string, Readonly<Record<string, string>>>;
+
+/**
+ * The rules of the style sheets of the markup for a class, such as
+ * `.cls-1 { fill: none; stroke: #000 }` as Illustrator and CorelDRAW write them; a
+ * rule of any other selector is left out.
+ */
+function classRules(markup: string): Classes {
+  const rules = new Map<string, Record<string, string>>();
+  for (const sheet of markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    const text = (sheet[1] as string)
+      .replace(/<!\[CDATA\[|\]\]>/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const rule of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const declared = declarations(rule[2] as string);
+      for (const selector of (rule[1] as string).split(",")) {
+        const name = /^\s*\.([\w-]+)\s*$/.exec(selector)?.[1];
+        if (name) {
+          rules.set(name, { ...rules.get(name), ...declared });
+        }
+      }
+    }
+  }
+  return rules;
+}
+
+/**
+ * The paint of a tag: its attributes, under the rules of its classes, under its own
+ * style, over what it inherits.
+ */
+function paintOf(
+  attributes: Record<string, string>,
+  parent: Paint,
+  classes: Classes,
+): Paint {
+  const declared: Record<string, string> = { ...attributes };
+  for (const name of (attributes.class ?? "").split(/\s+/)) {
+    Object.assign(declared, classes.get(name));
+  }
+  Object.assign(declared, declarations(attributes.style ?? ""));
   const colour = (key: "fill" | "stroke") => {
     const value = declared[key];
     if (value === undefined || value === "inherit") {
@@ -467,8 +512,14 @@ export function importSvg(markup: string, scale = 1): SvgImport {
 
   const shapes: ImportedShape[] = [];
   const skipped = new Set<string>();
+  const classes = classRules(markup);
+  // The paint that the svg element itself sets, such as fill="none", goes to all inside it.
   const stack: { matrix: Matrix; paint: Paint; skip: boolean }[] = [
-    { matrix: origin, paint: INHERITED, skip: false },
+    {
+      matrix: origin,
+      paint: paintOf(root.attributes, INHERITED, classes),
+      skip: false,
+    },
   ];
   const counts: Record<string, number> = {};
   const nameOf = (tag: Tag, kind: string) => {
@@ -505,7 +556,7 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       top.matrix,
       parseTransform(tag.attributes.transform),
     );
-    const paint = paintOf(tag.attributes, top.paint);
+    const paint = paintOf(tag.attributes, top.paint, classes);
     // Every open tag holds what is inside it until it closes, a shape too.
     if (!tag.selfClosing) {
       stack.push({
