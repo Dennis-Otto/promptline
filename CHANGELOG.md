@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [0.12.0](https://github.com/Dennis-Otto/promptline/compare/v0.11.0...v0.12.0) (2026-12-06)
 
-
 ### Features
 
-* the sheet xTool devices lists the devices, and the one used sets the artboard ([#247](https://github.com/Dennis-Otto/promptline/issues/247)) ([f733851](https://github.com/Dennis-Otto/promptline/commit/f73385127368cf09f582fdf7de8ea145bb2f17cd))
+- The sheet *xTool devices* lists the X1 and the C1 with their working area and address: a click uses a device and sets the artboard to its working area as one step, *Pair a device* searches for both at once, and the bin forgets a pairing.
 
 ## [0.11.0](https://github.com/Dennis-Otto/promptline/compare/v0.10.0...v0.11.0) (2026-12-06)
 
