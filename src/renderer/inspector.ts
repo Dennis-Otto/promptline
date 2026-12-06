@@ -169,6 +169,8 @@ export type FieldKey =
   | "hole"
   | "diameter"
   | "scallops"
+  | "slotLength"
+  | "slotWidth"
   | "boxWidth"
   | "depth"
   | "boxHeight"
@@ -334,16 +336,24 @@ export interface Inspection {
 export function constraintLabel(
   constraint: SideConstraint,
   locale: Locale = "en",
+  /** The name of the object that a pin holds the point on. */
+  on?: string,
 ): string {
   const text = textOf(locale);
   const number = (value: number) =>
     formatNumber(locale, String(Math.round(value * 100) / 100));
-  return text(`constraints.item.${constraint.kind}` as MessageKey, {
+  const key =
+    constraint.on && on !== undefined
+      ? "constraints.item.pinOn"
+      : `constraints.item.${constraint.kind}`;
+  return text(key as MessageKey, {
     side: constraint.from + 1,
     point: constraint.from + 1,
     other: (constraint.other ?? 0) + 1,
+    axis: (constraint.axis ?? 0) + 1,
     length: number(constraint.length ?? 0),
     angle: number(Math.abs(constraint.angle ?? 0)),
+    name: on ?? "",
   });
 }
 
@@ -459,6 +469,8 @@ const LABELS: Record<FieldKey, string> = {
   hole: "Hole",
   diameter: "Diameter",
   scallops: "Scallops",
+  slotLength: "Length",
+  slotWidth: "Width",
   boxWidth: "Width",
   depth: "Depth",
   boxHeight: "Height",
@@ -511,6 +523,10 @@ const PART_KEYS: Record<
   coaster: [
     ["diameter", "mm"],
     ["scallops", "text"],
+  ],
+  slot: [
+    ["slotLength", "mm"],
+    ["slotWidth", "mm"],
   ],
 };
 const PART_FIELD_KEYS: ReadonlySet<string> = new Set(
@@ -856,7 +872,11 @@ export function inspect(
           constraints: kept.map((each) => ({
             from: each.from,
             kind: each.kind,
-            label: constraintLabel(each, locale),
+            label: constraintLabel(
+              each,
+              locale,
+              each.on && document.objects[each.on.id]?.name,
+            ),
           })),
         }
       : following;
@@ -2206,6 +2226,15 @@ function patchEdit(id: Id, label: string, patch: ObjectPatch): Edit {
   return { label, operations: [{ type: "update-object", id, patch }] };
 }
 
+/** What the hint asks to click, by what waits for the click; a side for the rest. */
+const PICK_HINTS: Partial<Record<string, MessageKey>> = {
+  coincident: "constraints.pickPoint",
+  distance: "constraints.pickPoint",
+  symmetric: "constraints.pickPoint",
+  "symmetric-axis": "constraints.pickAxis",
+  "pin-on": "constraints.pickObject",
+};
+
 /**
  * The place of the selected point of a path on the artboard, above the fields of its
  * shape, which a value typed moves it to.
@@ -2218,6 +2247,13 @@ export function pointHtml(
     kinds: readonly string[];
     length: string;
     angle?: string;
+    /** The distance that Keep the distance keeps the point from another at, as typed. */
+    distance?: string;
+    /**
+     * What waits for a click: a kind of relation, which waits for the side, or for
+     * the other point; "symmetric-axis" for the side to mirror about; "pin-on" for a
+     * point of another object.
+     */
     relating?: string | null;
     problem?: string | null;
     /** The degrees of freedom that the path keeps beside its place, where the solver knows them. */
@@ -2226,6 +2262,8 @@ export function pointHtml(
     placed?: boolean;
     /** Whether the point starts a side, which an end of an open part doesn't. */
     hasSide?: boolean;
+    /** Whether the point has a handle between two sides, so that it can keep its curves tangent. */
+    curve?: boolean;
   } | null = null,
 ): string {
   const text = textOf(locale);
@@ -2235,6 +2273,17 @@ export function pointHtml(
   const sideHtml = side
     ? `<div class="contour constraints"><span class="title">${escapeHtml(text("constraints.point"))}</span>` +
       `<button type="button" data-act="constrain:pin" aria-pressed="${side.kinds.includes("pin")}" title="${escapeHtml(text("constraints.pinHint"))}">${escapeHtml(text("constraints.pin"))}</button>` +
+      `<button type="button" data-act="constrain:pin-on" aria-pressed="${side.kinds.includes("pin-on") || side.relating === "pin-on"}" title="${escapeHtml(text("constraints.pinOnHint"))}">${escapeHtml(text("constraints.pinOn"))}</button>` +
+      // As another point: the button waits for the click on it, and symmetric then for
+      // the point that starts the side to mirror about.
+      `<button type="button" data-act="constrain:coincident" aria-pressed="${side.kinds.includes("coincident") || side.relating === "coincident"}">${escapeHtml(text("constraints.coincident"))}</button>` +
+      `<button type="button" data-act="constrain:symmetric" aria-pressed="${side.kinds.includes("symmetric") || side.relating === "symmetric" || side.relating === "symmetric-axis"}">${escapeHtml(text("constraints.symmetric"))}</button>` +
+      (side.curve
+        ? `<button type="button" data-act="constrain:tangent" aria-pressed="${side.kinds.includes("tangent")}" title="${escapeHtml(text("constraints.tangentHint"))}">${escapeHtml(text("constraints.tangent"))}</button>`
+        : "") +
+      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("constraints.distance"))}">${escapeHtml(text("constraints.distance"))}</span>` +
+      `<input name="constrain-distance" value="${escapeHtml(side.distance ?? "10")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+      `<button type="button" data-act="constrain:distance" aria-pressed="${side.kinds.includes("distance") || side.relating === "distance"}">${escapeHtml(text("constraints.keepDistance"))}</button>` +
       (side.hasSide === false
         ? ""
         : `<span class="title">${escapeHtml(text("constraints.side"))}</span>` +
@@ -2258,7 +2307,7 @@ export function pointHtml(
           `<input name="constrain-angle" value="${escapeHtml(side.angle ?? "90")}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>` +
           `<button type="button" data-act="constrain:angle" aria-pressed="${side.kinds.includes("angle") || side.relating === "angle"}">${escapeHtml(text("constraints.keepAngle"))}</button>`) +
       (side.relating
-        ? `<p class="hint" role="status">${escapeHtml(text("constraints.pick"))}</p>`
+        ? `<p class="hint" role="status">${escapeHtml(text(PICK_HINTS[side.relating] ?? "constraints.pick"))}</p>`
         : side.problem
           ? `<p class="hint" role="alert">${escapeHtml(side.problem)}</p>`
           : "") +

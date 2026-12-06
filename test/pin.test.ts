@@ -248,7 +248,7 @@ describe("a pin of a point of a path", () => {
     });
     assert.match(
       end,
-      /<span class="title">Dieser Punkt<\/span><button type="button" data-act="constrain:pin" aria-pressed="true" title="Hält den Punkt[^"]*">Festhalten<\/button><p class="hint freedom" data-freedom="0">Vollständig bestimmt<\/p>/,
+      /<span class="title">Dieser Punkt<\/span><button type="button" data-act="constrain:pin" aria-pressed="true" title="Hält den Punkt[^"]*">Festhalten<\/button>[\s\S]*Abstand halten<\/button><p class="hint freedom" data-freedom="0">Vollständig bestimmt<\/p>/,
     );
     assert.equal(end.includes("constrain:horizontal"), false);
     assert.match(

@@ -31,9 +31,11 @@ import {
   sessionOf,
   withSession,
 } from "../shared/chat-log.ts";
+import { relinker } from "../shared/document/constraints.ts";
 import { unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
+import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import {
   type Locale,
@@ -488,6 +490,8 @@ export function startApp(
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
   // Each step puts the texts along a curve onto it, in the fonts that the app knows.
   history.layout = mainLayout;
+  // Each step brings the points pinned on another object along to where it is now.
+  history.relink = relinker(sharedSolver);
   const {
     app,
     BrowserWindow,

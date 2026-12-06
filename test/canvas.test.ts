@@ -1311,7 +1311,7 @@ describe("the page", () => {
     );
     assert.deepEqual(
       PANELS.map((panel) => panel.id),
-      ["chat", "layers", "inspector", "history"],
+      ["chat", "layers", "inspector", "history", "features"],
     );
   });
 

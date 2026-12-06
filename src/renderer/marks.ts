@@ -3,11 +3,14 @@
  * at the middle of each side that constraints keep, what they keep, short, as a
  * drawing of CAD marks it: ↔ horizontal, ↕ vertical, a length in mm, ∥ parallel, ⊥
  * perpendicular, = as long as, an angle in degrees, the other side by its number from
- * 1 as the list of the inspector counts it; and a pin at each pinned point. Plain
- * functions in the coordinates of the path, so that the tests run them.
+ * 1 as the list of the inspector counts it; and a pin at each pinned point. At a point
+ * that keeps another: ◎ on it, ⟷ a distance from it, ⇋ symmetric to it about a side,
+ * the other point by its number from 1 (P) and the side (S); ⌒ where the curves stay
+ * tangent. Plain functions in the coordinates of the path, so that the tests run them.
  */
 import {
   nextPoint,
+  pairs,
   pins,
   pointsOf,
   type SideConstraint,
@@ -26,6 +29,8 @@ export interface ConstraintMark {
   readonly at: Point;
   readonly text: string;
   readonly pin?: boolean;
+  /** Whether it stands at a point rather than the middle of a side, beside the point. */
+  readonly point?: boolean;
 }
 
 /** What a constraint of a side says on the canvas. */
@@ -33,7 +38,16 @@ function markText(constraint: SideConstraint, locale: Locale): string {
   const number = (value: number) =>
     formatNumber(locale, String(Math.round(value * 100) / 100));
   const other = `S${(constraint.other ?? 0) + 1}`;
+  const point = `P${(constraint.other ?? 0) + 1}`;
   switch (constraint.kind) {
+    case "coincident":
+      return `◎ ${point}`;
+    case "distance":
+      return `⟷ ${point} ${number(constraint.length as number)} mm`;
+    case "symmetric":
+      return `⇋ ${point} S${(constraint.axis ?? 0) + 1}`;
+    case "tangent":
+      return "⌒";
     case "horizontal":
       return "↔";
     case "vertical":
@@ -63,12 +77,23 @@ export function constraintMarks(
 ): ConstraintMark[] {
   const points = pointsOf(parts);
   const sides = new Map<number, string[]>();
+  const at = new Map<number, string[]>();
   const marks: ConstraintMark[] = [];
   for (const constraint of constraints) {
     if (pins(constraint)) {
       const at = points[constraint.from];
       if (at) {
         marks.push({ at, text: "", pin: true });
+      }
+      continue;
+    }
+    // What keeps the point itself stands beside it.
+    if (pairs(constraint.kind) || constraint.kind === "tangent") {
+      if (points[constraint.from]) {
+        at.set(constraint.from, [
+          ...(at.get(constraint.from) ?? []),
+          markText(constraint, locale),
+        ]);
       }
       continue;
     }
@@ -87,6 +112,13 @@ export function constraintMarks(
     marks.push({
       at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
       text: said.join(" · "),
+    });
+  }
+  for (const [from, said] of at) {
+    marks.push({
+      at: points[from] as Point,
+      text: said.join(" · "),
+      point: true,
     });
   }
   return marks;

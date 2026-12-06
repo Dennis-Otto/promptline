@@ -46,6 +46,12 @@ export class History {
    * main process sets it, with the fonts that it knows.
    */
   layout: ((document: Document) => Operation[]) | null = null;
+  /**
+   * The moves of the points pinned on a point of another object to where it is now,
+   * run with the moves of the objects that follow: the main process sets it, with the
+   * solver of the constraints.
+   */
+  relink: ((document: Document) => Operation[]) | null = null;
 
   constructor(document: Document) {
     this.#document = document;
@@ -148,7 +154,10 @@ export class History {
       applied = applyAll(this.#document, operations);
     }
     for (let round = 0; round < FOLLOW_ROUNDS; round += 1) {
-      const moves = followOperations(applied.document);
+      const moves = [
+        ...followOperations(applied.document),
+        ...(this.relink ? this.relink(applied.document) : []),
+      ];
       if (moves.length === 0) {
         break;
       }

@@ -31,10 +31,10 @@ import { boxOf, checkDocument } from "../../shared/document/check.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
+  pairs,
   pathConstraints,
   pathFreedom,
   relates,
-  type Solver,
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
 import {
@@ -42,6 +42,7 @@ import {
   dimensionEdit,
 } from "../../shared/document/dimension.ts";
 import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
+import { featureTree } from "../../shared/document/features.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
   type Generator,
@@ -125,7 +126,7 @@ import {
   seriesRows,
 } from "../../shared/document/series.ts";
 import { shapeNestEdit } from "../../shared/document/shape-nest.ts";
-import { makeSolver } from "../../shared/document/solver.ts";
+import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
@@ -177,11 +178,7 @@ import type { AskGeometry, AskPicture } from "../geometry.ts";
 import type { Alignment, Capture, LaserStatus } from "../x1/laser.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
-let solver: Promise<Solver> | null = null;
-const solverOf = () => {
-  solver ??= makeSolver();
-  return solver;
-};
+const solverOf = sharedSolver;
 
 /** The document that the tools work on, and who calls them. */
 
@@ -581,6 +578,15 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "get_feature_tree",
+    title: "Read the feature tree",
+    description:
+      "How the parametric design is built, as the Features panel shows it: the parameters, each with the other parameters it reads and the objects whose formulas read it; then each object that something parametric makes or keeps (a parametric shape or part, formulas, constraints, a side it follows, a centre it keeps, the curve or circle of a text, points pinned on another object, a panel of a box), after the objects it depends on, with its type, the fields with formulas, the parameters they read, how many constraints, the objects it depends on and how (follows, centres, along, radius, pin), and its depth. A plain drawing isn't in it. Read it before changing a design that others depend on.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => featureTree(workspace.history.document),
+  }),
+  tool({
     name: "check_document",
     title: "Check the design for the machine",
     description:
@@ -832,7 +838,7 @@ export const TOOLS: readonly Tool[] = [
         .record(z.enum(FORMULA_KEYS), z.string().nullable())
         .optional()
         .describe(
-          'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, such as {"width": "length - 2*thickness"}; null takes a formula away',
+          'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, and the numbers of a parametric shape or part (sides, radius, points, outer, inner, slotLength, slotWidth, teeth, module, diameter and the others of add_part; a count is rounded), which draw its outline again, such as {"width": "length - 2*thickness"} or {"slotLength": "travel + 6"}; null takes a formula away',
         ),
       fontSize: mm("The size of the font of a text").positive().optional(),
       fontFamily,
@@ -1235,7 +1241,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_part",
     title: "Add or change a part of the workshop",
     description:
-      "Adds a parametric part to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. The parts and their numbers (lengths in mm), each with its default: gear (teeth 20, module 2, bore 5; involute teeth, centred at x, y), comb (material 3, slots 6, slotStep 0.05, slotDepth 8; a kerf test: each slot a step narrower than the material, the one that holds tight tells the kerf), dovetail (boardLength 80, boardBreadth 40, tails 3, tailDepth 6, tailAngle 10 degrees; two boards side by side, tails and sockets), tslot (screw 3, screwLength 12, nut 5.7, nutThickness 2.6, nutAt 5; the slot of a screw and its nut, open at the top at x, y, to subtract from the edge of a board), tag (tagLength 60, tagBreadth 25, tagCorner 4, hole 5), coaster (diameter 95, scallops 12, 0 for a plain circle; centred). Returns its id.",
+      "Adds a parametric part to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. The parts and their numbers (lengths in mm), each with its default: gear (teeth 20, module 2, bore 5; involute teeth, centred at x, y), comb (material 3, slots 6, slotStep 0.05, slotDepth 8; a kerf test: each slot a step narrower than the material, the one that holds tight tells the kerf), dovetail (boardLength 80, boardBreadth 40, tails 3, tailDepth 6, tailAngle 10 degrees; two boards side by side, tails and sockets), tslot (screw 3, screwLength 12, nut 5.7, nutThickness 2.6, nutAt 5; the slot of a screw and its nut, open at the top at x, y, to subtract from the edge of a board), tag (tagLength 60, tagBreadth 25, tagCorner 4, hole 5), coaster (diameter 95, scallops 12, 0 for a plain circle; centred), slot (slotLength 20, slotWidth 6; round ends, centred, along x; the width at most the length). Returns its id.",
     input: {
       type: z.enum(PART_TYPES),
       numbers: z
@@ -2010,12 +2016,14 @@ export const TOOLS: readonly Tool[] = [
     name: "constrain_side",
     title: "Constrain a side of a path",
     description:
-      "Pins the point `from` of a path where it is (kind pin, which needs no side), or keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular, at an angle in degrees (its size; the way it turns stays as the side lies) or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular, angle) and one size (length, equal): a new one takes the place of the old one of its sort.",
+      "Pins the point `from` of a path where it is (kind pin, which needs no side), or on a point of another object (pin with `on`, which it then follows wherever that object goes; `offset` keeps it beside it); keeps it on another point of the path (coincident), at a distance in mm from it (distance, with `length`) or mirrored to it about the side that starts at the point `axis` (symmetric), the point `other` moving; keeps the curves that meet at it tangent (tangent: a point with a handle between two sides); or keeps a side of a path, from its point `from` to the next, horizontal, vertical, of a length in mm, or parallel, perpendicular, at an angle in degrees (its size; the way it turns stays as the side lies) or equal in length to the side that starts at the point `other`, and moves the other points to keep this and the constraints that the path has already, the point `from` staying; later moves of the points keep them too. Points count from 0 over all the parts of the path, in the order of its data, which get_document with detail gives. A side keeps one direction (horizontal, vertical, parallel, perpendicular, angle) and one size (length, equal): a new one takes the place of the old one of its sort.",
     input: {
       id: z.string().describe("The id or the name of a path"),
       from: z.number().int().nonnegative(),
       kind: z.enum(CONSTRAINT_KINDS),
-      length: mm("For the kind length: the length of the side")
+      length: mm(
+        "For the kind length: the length of the side; for distance: how far the points are apart",
+      )
         .positive()
         .optional(),
       other: z
@@ -2024,7 +2032,36 @@ export const TOOLS: readonly Tool[] = [
         .nonnegative()
         .optional()
         .describe(
-          "For parallel, perpendicular, equal and angle: the point that starts the other side",
+          "For parallel, perpendicular, equal and angle: the point that starts the other side; for coincident, distance and symmetric: the other point",
+        ),
+      axis: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+          "For the kind symmetric: the point that starts the side that both points are mirrored about",
+        ),
+      on: z
+        .object({
+          id: z.string().describe("The id or the name of the other object"),
+          point: z
+            .number()
+            .int()
+            .nonnegative()
+            .describe(
+              "Its point: of a path as its points count; of a rectangle or a picture its corners from the top left clockwise; 0, the middle, of an ellipse",
+            ),
+        })
+        .optional()
+        .describe(
+          "For the kind pin: the point of another object that holds it",
+        ),
+      offset: z
+        .tuple([z.number(), z.number()])
+        .optional()
+        .describe(
+          "For a pin on another object: how far right and down of its point the point stays, in mm",
         ),
       angle: z
         .number()
@@ -2034,9 +2071,23 @@ export const TOOLS: readonly Tool[] = [
         .describe("For the kind angle: the angle to the other side in degrees"),
     },
     readOnly: false,
-    run: async (workspace, { id, from, kind, length, other, angle }) => {
-      if (kind === "length" && length === undefined) {
-        throw new DocumentError("A side of a length needs its length.");
+    run: async (
+      workspace,
+      { id, from, kind, length, other, angle, axis, on, offset },
+    ) => {
+      if ((kind === "length" || kind === "distance") && length === undefined) {
+        throw new DocumentError(`The kind ${kind} needs its length.`);
+      }
+      if (pairs(kind) && other === undefined) {
+        throw new DocumentError(`A point ${kind} to another needs the other.`);
+      }
+      if (kind === "symmetric" && axis === undefined) {
+        throw new DocumentError(
+          "Symmetric points need the side of their axis.",
+        );
+      }
+      if ((on || offset) && kind !== "pin") {
+        throw new DocumentError("Only a pin stays on another object.");
       }
       if (kind === "angle" && angle === undefined) {
         throw new DocumentError("A side at an angle needs its angle.");
@@ -2052,9 +2103,14 @@ export const TOOLS: readonly Tool[] = [
         {
           kind,
           from,
-          ...(kind === "length" ? { length } : {}),
-          ...(relates(kind) ? { other } : {}),
+          ...(kind === "length" || kind === "distance" ? { length } : {}),
+          ...(relates(kind) || pairs(kind) ? { other } : {}),
           ...(kind === "angle" ? { angle } : {}),
+          ...(kind === "symmetric" ? { axis } : {}),
+          ...(on
+            ? { on: { id: objectId(document, on.id), point: on.point } }
+            : {}),
+          ...(on && offset ? { offset } : {}),
         } as never,
         await solverOf(),
       );

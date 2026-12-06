@@ -3,7 +3,8 @@
  * keeps the formula that the user or the agent typed, and a change of a parameter
  * computes each such field again, in the same step. The fields are those of the
  * inspector: the place of the box of an object, the size of a rectangle, an ellipse
- * or a picture, the corners of a rectangle, and the width of the stroke.
+ * or a picture, the corners of a rectangle, the width of the stroke, and the numbers
+ * of a parametric shape or part, which draw its outline again.
  */
 import { boxOf } from "./check.ts";
 import {
@@ -12,6 +13,12 @@ import {
   NAME,
   parameterValues,
 } from "./formula.ts";
+import {
+  GENERATOR_KEYS,
+  type GeneratorKey,
+  generatorPath,
+  generatorWith,
+} from "./generator.ts";
 import type { Document, DrawObject, Id, Parameter } from "./model.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
 
@@ -23,6 +30,7 @@ export const FORMULA_KEYS = [
   "height",
   "cornerRadius",
   "strokeWidth",
+  ...GENERATOR_KEYS,
 ] as const;
 export type FormulaKey = (typeof FORMULA_KEYS)[number];
 
@@ -51,6 +59,14 @@ export function formulaPatch(
   value: number,
 ): ObjectPatch | null {
   const [a, b, c, d, e, f] = object.transform;
+  if ((GENERATOR_KEYS as readonly string[]).includes(key)) {
+    const generator = object.kind === "path" ? object.generator : undefined;
+    const next =
+      generator && generatorWith(generator, key as GeneratorKey, value);
+    return next && JSON.stringify(next) !== JSON.stringify(generator)
+      ? { generator: next, d: generatorPath(next) }
+      : null;
+  }
   if (key === "x" || key === "y") {
     const box = boxOf(object);
     if (!box) {
@@ -83,7 +99,7 @@ export function formulaPatch(
     return null;
   }
   if (object.kind === "rect" || object.kind === "image") {
-    return size === object[key] ? null : { [key]: size };
+    return size === object[key as "width" | "height"] ? null : { [key]: size };
   }
   if (object.kind === "ellipse") {
     const radius = size / 2;
@@ -215,6 +231,21 @@ export function formulaEdit(
     } catch (error) {
       return (error as FormulaError).message;
     }
+  }
+  // A number of a shape that would make none, it refuses.
+  if (
+    computed !== null &&
+    (GENERATOR_KEYS as readonly string[]).includes(key) &&
+    ids.some((id) => {
+      const object = document.objects[id];
+      return !(
+        object?.kind === "path" &&
+        object.generator &&
+        generatorWith(object.generator, key as GeneratorKey, computed)
+      );
+    })
+  ) {
+    return `The shape takes no ${key} of ${computed}.`;
   }
   const operations: Operation[] = ids.map((id) => {
     const object = document.objects[id] as DrawObject;

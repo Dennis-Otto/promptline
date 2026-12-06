@@ -925,6 +925,11 @@ async function steps(page, app) {
     String(before + 1),
     { timeout: 5_000 },
   );
+  // The feature tree shows the parametric objects, or what would stand there.
+  await page.click('[data-panel="features"]');
+  await page.waitForSelector("#features .feature, #features .feature-empty", {
+    timeout: 5_000,
+  });
   await page.click('[data-panel="layers"]');
   const drawnAfter = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
