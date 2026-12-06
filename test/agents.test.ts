@@ -15,6 +15,7 @@ import {
   parseClaudeLine,
   toolName,
   userLine,
+  withTreeKill,
 } from "../src/main/agents/claude.ts";
 
 const recording = readFileSync(
@@ -143,6 +144,41 @@ describe("the stream of Claude Code", () => {
     );
     assert.equal(toolName("mcp__promptline__undo"), "undo");
     assert.equal(toolName("Bash"), "Bash");
+  });
+});
+
+describe("the end of the process of an agent", () => {
+  /** A process that counts how often its own kill ran. */
+  function fake(pid?: number) {
+    const child = {
+      pid,
+      killed: 0,
+      kill() {
+        child.killed += 1;
+        return true;
+      },
+    };
+    return child;
+  }
+
+  it("ends the process itself outside Windows, once, without calling itself", () => {
+    const killed: number[] = [];
+    const child = withTreeKill(fake(41), "linux", (pid) => killed.push(pid));
+    child.kill();
+    assert.equal(child.killed, 1);
+    assert.deepEqual(killed, []);
+  });
+
+  it("ends the tree that cmd.exe started on Windows, by its pid", () => {
+    const killed: number[] = [];
+    const child = withTreeKill(fake(42), "win32", (pid) => killed.push(pid));
+    child.kill();
+    assert.deepEqual(killed, [42]);
+    assert.equal(child.killed, 0);
+    // One that never started has no pid, and only its own kill.
+    const unborn = withTreeKill(fake(), "win32", (pid) => killed.push(pid));
+    unborn.kill();
+    assert.equal(unborn.killed, 1);
   });
 });
 

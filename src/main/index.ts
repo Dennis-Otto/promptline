@@ -23,7 +23,7 @@ import {
 } from "electron";
 import updater from "electron-updater";
 import { type Attachment, safeName } from "../shared/attachments.ts";
-import type { AgentProcess } from "./agents/claude.ts";
+import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
@@ -156,16 +156,9 @@ function spawnClaude(
     child.on("close", () => watch.ended(pid));
   }
   // On Windows, cmd.exe started claude, whose own processes go with it only by taskkill.
-  const kill = () => {
-    if (process.platform === "win32" && child.pid !== undefined) {
-      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        stdio: "ignore",
-      });
-    } else {
-      child.kill();
-    }
-  };
-  return Object.assign(child, { kill }) as unknown as AgentProcess;
+  return withTreeKill(child, process.platform, (pid) => {
+    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+  }) as unknown as AgentProcess;
 }
 
 /** The configuration of MCP for the agents, which only the user may read. */

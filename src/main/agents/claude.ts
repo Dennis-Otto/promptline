@@ -190,6 +190,26 @@ export interface AgentProcess {
 
 export type Spawn = (args: readonly string[]) => AgentProcess;
 
+/**
+ * A process of an agent whose kill ends it with all that it started: on Windows, where
+ * cmd.exe started it, by taskkill of its tree, and elsewhere by the kill that the
+ * process came with, which the new one keeps, so that it never calls itself.
+ */
+export function withTreeKill<
+  T extends { readonly pid?: number | undefined; kill(): unknown },
+>(child: T, platform: NodeJS.Platform, taskkill: (pid: number) => void): T {
+  const own = child.kill.bind(child);
+  return Object.assign(child, {
+    kill: () => {
+      if (platform === "win32" && child.pid !== undefined) {
+        taskkill(child.pid);
+      } else {
+        own();
+      }
+    },
+  });
+}
+
 /** Lines of text from a stream of chunks, which may split a line anywhere. */
 export async function* lines(
   chunks: AsyncIterable<string | Buffer>,
