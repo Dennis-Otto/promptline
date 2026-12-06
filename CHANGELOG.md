@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.8.0](https://github.com/Dennis-Otto/promptline/compare/v0.7.0...v0.8.0) (2026-12-06)
+
+
+### Features
+
+* MCP clients that the user allows, the canvas against the SVG, and where generated pictures come from ([#227](https://github.com/Dennis-Otto/promptline/issues/227)) ([7392271](https://github.com/Dennis-Otto/promptline/commit/7392271c26e71bb867168198ea4f4061cc1a09e4))
+
 ## [0.7.0](https://github.com/Dennis-Otto/promptline/compare/v0.6.0...v0.7.0) (2026-12-06)
 
 ### Features
