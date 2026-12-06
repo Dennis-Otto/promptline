@@ -31,8 +31,8 @@ import { XS_MACHINES } from "./xs.ts";
 
 /**
  * The process of Promptline of each processing type of xTool Studio: those that
- * documentXs writes for the X1, the O1 and the C1, back to what they came from. A
- * print of the O1 or the C1 is an engraving of Promptline, as documentXs makes it.
+ * documentXs writes for the X1 and the C1, back to what they came from. A
+ * print of the C1 is an engraving of Promptline, as documentXs makes it.
  */
 export const XS_PROCESSES: Readonly<Record<string, Process>> = {
   VECTOR_CUTTING: "cut",
