@@ -7,6 +7,15 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.9.0](https://github.com/Dennis-Otto/promptline/compare/v0.8.0...v0.9.0) (2026-12-06)
+
+### Features
+
+- The chat answers faster: Claude Code starts without its own tools and skills, which made each request about ten times as long, and gets the tools of Promptline at once instead of searching for them at every message. The agent is asked to work in few rounds, with one preview at the end.
+- A list under the chat sets its pace, Fast, Balanced or Thorough: how long the model thinks before each step, for Claude Code and for Codex.
+- The sheet of the X1 measures the thickness of the material with its red dot: first the empty bed, then the material, each only after a message box of the system asks, since the head may move. Not yet tested on an X1.
+- Promptline is ready to read the last scan of an O1 and of a C1, which moves nothing, and to place the scan of the C1 on its mat by its calibration; the window doesn't offer it yet, and neither has been tested on the device. A new page describes what Promptline asks each xTool device for.
+
 ## [0.8.0](https://github.com/Dennis-Otto/promptline/compare/v0.7.0...v0.8.0) (2026-12-06)
 
 ### Features
