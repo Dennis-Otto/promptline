@@ -2861,13 +2861,18 @@ chatPanel.addEventListener("drop", (event) => {
     addFiles(event.dataTransfer.files);
   }
 });
-function show(html: string) {
-  messages.insertAdjacentHTML("beforeend", html);
-  messages.lastElementChild?.scrollIntoView({ block: "end" });
-}
 // The newest message stays in view where the list was at its end, as the field grows
 // by a line or the window gets smaller; read further up, it stays where it is.
 let pinned = true;
+/**
+ * Adds a message at the end of the chat and scrolls to the very end, the space below
+ * the message too, so that it doesn't touch the dots of the agent at work.
+ */
+function show(html: string) {
+  messages.insertAdjacentHTML("beforeend", html);
+  messages.scrollTop = messages.scrollHeight;
+  pinned = true;
+}
 messages.addEventListener("scroll", () => {
   pinned =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
