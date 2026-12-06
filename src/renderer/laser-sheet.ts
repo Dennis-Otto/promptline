@@ -71,8 +71,6 @@ export interface LaserSheetState {
   /** The preset of the material, or "" for another. */
   readonly material: string;
   readonly thickness: string;
-  /** The distance of the empty bed from the red dot, as last measured, or null. */
-  readonly bedDistance: number | null;
   /** What the last call said, and whether it went wrong. */
   readonly message: string;
   readonly failed: boolean;
@@ -98,7 +96,6 @@ export function laserSheetState(
     camera: "far",
     material: preset?.id ?? "",
     thickness: preset ? String(preset.thickness) : "3",
-    bedDistance: null,
     message: "",
     failed: false,
   };
@@ -188,6 +185,8 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   refused: "laser.problemRefused",
   transfer: "laser.problemTransfer",
   "no-scan": "laser.problemNoScan",
+  "out-of-reach": "laser.problemOutOfReach",
+  "lid-open": "laser.problemLidOpen",
 };
 
 /** What went wrong with a call of a device, in the language of the window. */
@@ -245,6 +244,20 @@ export function alignedText(aligned: Alignment, locale: Locale = "en"): string {
 }
 
 /**
+ * What the button of the title bar says: the xTool device that the drawing is set up
+ * for, as xTool Studio names the device it uses, else the name of the sheet.
+ */
+export function deviceButtonText(
+  machine: string | undefined,
+  locale: Locale = "en",
+): string {
+  const say = textOf(locale);
+  return machine === "x1" || machine === "c1" || machine === "o1"
+    ? say("laser.deviceNamed", { device: machine.toUpperCase() })
+    : say("laser.open");
+}
+
+/**
  * The form of the sheet as HTML, for its state, the bed of the document and the
  * machine whose working area its artboard is.
  */
@@ -259,6 +272,10 @@ export function laserSheetHtml(
   const busy = state.busy ? " disabled" : "";
   const button = (action: string, label: string, kind = "") =>
     `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${busy}>${label}</button>`;
+  // A step of the X1 with its own buttons under its hint, which keeps the buttons at
+  // the bottom to closing and the photo.
+  const step = (hint: MessageKey, buttons: string) =>
+    `<div class="laser-step"><p class="hint">${say(hint)}</p><div class="laser-step-buttons">${buttons}</div></div>`;
   const message = state.message
     ? `<p class="${state.failed ? "refusal" : "hint"}" role="status">${escapeHtml(state.message)}</p>`
     : "";
@@ -353,12 +370,18 @@ export function laserSheetHtml(
     `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +
     `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
-    `<div class="laser-measures"><p class="hint">${say("laser.measureHint")}</p>` +
-    `<div class="laser-measure-buttons">${button("measure-bed", say("laser.measureBed"), "laser-measure")}${button("measure-material", say("laser.measureMaterial"), "laser-measure")}</div></div>` +
+    step(
+      "laser.measureHint",
+      button("measure", say("laser.measure"), "laser-step-button"),
+    ) +
     shown +
-    `<p class="hint">${say("laser.alignHint")}</p>` +
+    step(
+      "laser.alignHint",
+      button("cross", say("laser.addCross"), "laser-step-button") +
+        button("align", say("laser.align"), "laser-step-button"),
+    ) +
     message +
-    `<div class="sheet-buttons">${button("cross", say("laser.addCross"))}${button("align", say("laser.align"))}${button("capture", say("laser.capture"), "primary")}</div>`
+    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture", say("laser.capture"), "primary")}</div>`
   );
 }
 
@@ -395,46 +418,21 @@ export function bedToggled(
 }
 
 /**
- * What a measurement by the red dot changes in the sheet: the bed keeps its distance,
- * the material takes its thickness from it, or the sheet says why it can't. A null
- * distance is a measurement that the user didn't confirm.
+ * What a measurement by the red dot changes in the sheet: the thickness that it found
+ * at the point clicked, or nothing where the user didn't let the head move.
  */
 export function measuredChanges(
-  bedDistance: number | null,
-  what: "bed" | "material",
-  distance: number | null,
+  thickness: number | null,
   locale: Locale = "en",
 ): Partial<LaserSheetState> {
   const text = textOf(locale);
-  if (distance === null) {
+  if (thickness === null) {
     return { message: text("laser.measureDeclined"), failed: false };
   }
-  if (what === "bed") {
-    return {
-      bedDistance: distance,
-      message: text("laser.measuredBed", {
-        distance: formatNumber(locale, Math.round(distance * 10) / 10),
-      }),
-      failed: false,
-    };
-  }
-  if (bedDistance === null) {
-    return { message: text("laser.measureBedFirst"), failed: true };
-  }
-  const thickness = Math.round((bedDistance - distance) * 10) / 10;
-  if (!(thickness > 0 && thickness <= 60)) {
-    return {
-      message: text("laser.measureOdd", {
-        thickness: formatNumber(locale, thickness),
-      }),
-      failed: true,
-    };
-  }
+  const shown = formatNumber(locale, Math.round(thickness * 10) / 10);
   return {
-    thickness: String(thickness),
-    message: text("laser.measuredMaterial", {
-      thickness: formatNumber(locale, thickness),
-    }),
+    thickness: shown,
+    message: text("laser.measuredMaterial", { thickness: shown }),
     failed: false,
   };
 }

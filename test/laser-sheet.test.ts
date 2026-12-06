@@ -5,6 +5,7 @@ import {
   alignedText,
   bedToggled,
   type DeviceStatuses,
+  deviceButtonText,
   deviceEdit,
   deviceOf,
   foundDevices,
@@ -63,6 +64,15 @@ const X1_ONLY: DeviceStatuses = { x1: PAIRED, c1: UNPAIRED };
 const BOTH: DeviceStatuses = { x1: PAIRED, c1: C1 };
 
 describe("the list of the xTool devices", () => {
+  it("names in the title bar the device that the drawing is set up for", () => {
+    assert.equal(deviceButtonText("x1"), "xTool X1");
+    assert.equal(deviceButtonText("c1", "de"), "xTool C1");
+    assert.equal(deviceButtonText("o1"), "xTool O1");
+    // An artboard of no xTool device, or of a machine of the user's own.
+    assert.equal(deviceButtonText(undefined), "xTool devices");
+    assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");
+  });
+
   it("opens on the device of the artboard, and pairs one where none is", () => {
     assert.deepEqual(laserSheetState(X1_ONLY, "plywood-6"), {
       device: "x1",
@@ -74,7 +84,6 @@ describe("the list of the xTool devices", () => {
       camera: "far",
       material: "plywood-6",
       thickness: "6",
-      bedDistance: null,
       message: "",
       failed: false,
     });
@@ -332,42 +341,42 @@ describe("the sheet of the X1", () => {
     assert.match(plain, /<option value="" selected>Anderes/);
     assert.match(plain, /<option value="near" selected>/);
     assert.doesNotMatch(plain, /name="shown"/);
-    // The two buttons of the red dot, which ask before they measure.
+    // One button of the red dot, which measures where the user then clicks, under its hint.
     assert.match(
       html,
-      /<button type="button" data-laser="measure-bed" class="laser-measure">Measure the bed<\/button>/,
+      /<div class="laser-step"><p class="hint">Measure the thickness: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Thickness<\/button><\/div><\/div>/,
     );
-    assert.match(html, /data-laser="measure-material" class="laser-measure">/);
+    assert.doesNotMatch(html, /measure-bed|measure-material/);
+    // The test cross and the alignment stand under their hint too, so that the buttons
+    // at the bottom are only closing and the photo, which fit beside each other.
+    assert.match(
+      html,
+      /<div class="laser-step-buttons"><button type="button" data-laser="cross" class="laser-step-button">[^<]*<\/button><button type="button" data-laser="align" class="laser-step-button">/,
+    );
+    assert.match(
+      html,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture" class="primary">/,
+    );
     assert.match(html, /Not yet tested on an X1/);
-    assert.match(plain, />Material messen</);
+    assert.match(plain, />Dicke messen</);
   });
 
-  it("takes the thickness from the bed and the material that the red dot measured", () => {
-    assert.deepEqual(measuredChanges(null, "bed", null), {
+  it("takes the thickness that the red dot measured into the field", () => {
+    assert.deepEqual(measuredChanges(null), {
       message: "Nothing was measured.",
       failed: false,
     });
-    assert.deepEqual(measuredChanges(null, "bed", 301.26), {
-      bedDistance: 301.26,
-      message:
-        "The bed lies 301.3 mm from the red dot. Now place the material under the head and measure it.",
+    // In the field as the user writes it, which it reads back.
+    assert.deepEqual(measuredChanges(3.24, "de"), {
+      thickness: "3,2",
+      message: "Das Material ist 3,2 mm dick, das Feld zeigt es jetzt.",
       failed: false,
     });
-    assert.deepEqual(measuredChanges(null, "material", 298), {
-      message: "Measure the empty bed first.",
-      failed: true,
-    });
-    assert.deepEqual(measuredChanges(301.25, "material", 298.04, "de"), {
-      thickness: "3.2",
-      message:
-        "Das Material ist 3,2 mm dick, das Feld zeigt es jetzt; prüfe es einmal.",
+    assert.deepEqual(measuredChanges(12), {
+      thickness: "12",
+      message: "The material is 12 mm thick, which the field now says.",
       failed: false,
     });
-    for (const distance of [302, 301.25, 200]) {
-      const odd = measuredChanges(301.25, "material", distance);
-      assert.equal(odd.failed, true);
-      assert.match(String(odd.message), /can't be: measure the bed/);
-    }
   });
 
   it("words the answers of the X1", () => {

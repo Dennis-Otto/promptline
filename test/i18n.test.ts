@@ -256,6 +256,15 @@ describe("the main process in German", () => {
       "Tab schließen",
       "Geschlossenen Tab wieder öffnen",
     ]);
+    // Where the window can open the sheet of the devices, the menu File offers it.
+    assert.ok(
+      fileMenu(
+        () => {},
+        de,
+        undefined,
+        () => {},
+      ).some((item) => item.label === "xTool-Geräte …"),
+    );
     const bar = menuBar(
       () => {},
       () => {},

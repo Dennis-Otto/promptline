@@ -24,6 +24,7 @@ import {
 } from "../src/main/x1/frame.ts";
 import {
   DOWNLOAD_TIMEOUT,
+  eventsOf,
   FILE_TYPE,
   HEARTBEAT_TIMEOUT,
   type LaserError,
@@ -437,6 +438,61 @@ describe("the link to the X1", () => {
     const waiting = link.request("GET", "/silent", { timeout: 5000 });
     x1.sockets[0]?.drop("reset by the laser");
     await assert.rejects(waiting, /reset by the laser/);
+  });
+
+  it("reads the events that the laser sends of itself, in each of their shapes", async () => {
+    // A list of named events, with their info or their content.
+    assert.deepEqual(
+      eventsOf({
+        data: [
+          { name: "/a", level: 1, info: { x: 1 } },
+          { name: "/b", content: { y: 2 } },
+          { name: "/c", info: "text" },
+          { level: 1 },
+          3,
+        ],
+      }),
+      [
+        { path: "/a", data: { x: 1 } },
+        { path: "/b", data: { y: 2 } },
+        { path: "/c", data: {} },
+      ],
+    );
+    // A report keyed by the paths, at the top or in its data.
+    assert.deepEqual(
+      eventsOf({
+        "/a": { x: 1 },
+        "/odd": 2,
+        type: "push",
+        data: { "/b": { y: 2 }, other: {} },
+      }),
+      [
+        { path: "/a", data: { x: 1 } },
+        { path: "/b", data: { y: 2 } },
+      ],
+    );
+    // One event by its url.
+    assert.deepEqual(eventsOf({ url: "/c", data: { z: 3 } }), [
+      { path: "/c", data: { z: 3 } },
+    ]);
+    assert.deepEqual(eventsOf({ url: "/c", data: "text" }), [
+      { path: "/c", data: {} },
+    ]);
+    assert.deepEqual(eventsOf({ data: null }), []);
+    // Who waits for an event hears only of its own path, and only what it waits for.
+    const { x1, clock, link } = linked();
+    await link.connect("token-1");
+    const idle = link.nextEvent("/state", 5000, (data) => data.mode === "Idle");
+    const any = link.nextEvent("/state", 5000);
+    x1.push({ data: [{ name: "/state/more", info: { mode: "Idle" } }] });
+    x1.push({ "/state": { mode: "Measure" } });
+    assert.deepEqual(await any, { mode: "Measure" });
+    x1.push({ data: { "/state": { mode: "Idle" } } });
+    assert.deepEqual(await idle, { mode: "Idle" });
+    const never = link.nextEvent("/state", 5000);
+    await settle();
+    clock.fire(5000);
+    await assert.rejects(never, /no result in time/);
   });
 
   it("wraps the numbers of its requests below the ping's", async () => {

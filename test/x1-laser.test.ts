@@ -5,16 +5,31 @@ import type { Udp } from "../src/main/x1/discovery.ts";
 import {
   ALIGNMENT,
   BED_Z,
+  CONFIG,
+  COORDINATE,
+  FORCE_FILE,
   Laser,
   type LaserRecord,
+  LID,
   MEASURE,
   MEASURE_EVENT,
   MEASURE_MODE,
   MEASURE_TIMEOUT,
+  MOVE,
+  MOVE_EVENT,
+  MOVE_TIMEOUT,
   NEAR_OFFSET,
+  STATE_EVENT,
   WORK,
 } from "../src/main/x1/laser.ts";
 import { type LaserError, X1Link } from "../src/main/x1/link.ts";
+import {
+  BED_SPEED,
+  CALIBRATION_BLOCK,
+  DOT_OFFSET,
+  FORCE,
+  HEAD_SPEED,
+} from "../src/main/x1/measure.ts";
 import {
   CROSSES,
   crossNear,
@@ -577,99 +592,279 @@ describe("the test cross", () => {
   });
 });
 
-describe("a measurement by the red dot", () => {
-  /** The X1 answers the measurement with the event, or with none. */
-  function measuring(event: unknown) {
+describe("a measurement of the thickness by the red dot", () => {
+  /**
+   * An X1 on a bench: its head, its bed and what lies on it. The red dot hangs 200 mm
+   * above the bed's zero, the block of the reference stands at 170 mm, and the bed's
+   * top lies at `floor` plus its height V; material of `thick` mm lies where `on` says.
+   * The bed only rises while the head is home, and the dot never comes closer to the
+   * material than to the block.
+   */
+  function bench({
+    thick = 3,
+    floor = 170 - (FORCE.b + FORCE.c - FORCE.a),
+    on = ([x, y]: Point) => x >= 100 && x <= 200 && y >= 50 && y <= 150,
+    offset = { laserDotCo2OffsetX: 0, laserDotCo2OffsetY: 0 } as unknown,
+    v = 2,
+    home = true,
+  } = {}) {
     const setup = service(PAIRED);
-    setup.x1.answers.set(MEASURE, () => {
-      if (event !== null) {
-        setup.x1.push(event);
+    const { x1 } = setup;
+    const state = { x: 100, y: 50, v };
+    const moves: Record<string, number>[] = [];
+    const measured: number[] = [];
+    let dot: Point = DOT_OFFSET;
+    const config = offset as Record<string, unknown>;
+    if (
+      Number(config.laserDotCo2OffsetX) ||
+      Number(config.laserDotCo2OffsetY)
+    ) {
+      dot = [
+        Number(config.laserDotCo2OffsetX),
+        Number(config.laserDotCo2OffsetY),
+      ];
+    }
+    x1.answers.set(COORDINATE, () => ({ code: 0, data: { ...state } }));
+    x1.answers.set(CONFIG, () => ({ code: 0, data: offset }));
+    x1.answers.set(MOVE, (request) => {
+      const { coor, speed } = request.data as {
+        coor: Record<string, number>;
+        speed: number;
+      };
+      moves.push(coor);
+      if (!home && coor.x === 0 && coor.y === 0) {
+        return { code: 7, message: "blocked" };
       }
+      if (coor.v !== undefined) {
+        assert.equal(speed, BED_SPEED);
+        if (coor.v > state.v) {
+          assert.deepEqual(
+            [state.x, state.y],
+            [0, 0],
+            "The bed rose under the head.",
+          );
+        }
+      } else {
+        assert.equal(speed, HEAD_SPEED);
+      }
+      Object.assign(state, coor);
+      // As the X1 reports events: a list of named ones.
+      x1.push({ data: [{ name: MOVE_EVENT, level: 1, info: {} }] });
       return { code: 0 };
     });
-    return setup;
+    x1.answers.set(MEASURE_MODE, (request) => {
+      const { action } = request.data as { action: string };
+      // As the X1 reports its state: keyed by the path.
+      x1.push({
+        [STATE_EVENT]: { mode: action === "on" ? "Measure" : "Idle" },
+      });
+      return { code: 0 };
+    });
+    x1.answers.set(MEASURE, () => {
+      const atBlock =
+        state.x === CALIBRATION_BLOCK[0] && state.y === CALIBRATION_BLOCK[1];
+      const point: Point = [state.x - dot[0], state.y - dot[1]];
+      const top = atBlock ? 170 : floor + state.v + (on(point) ? thick : 0);
+      const distance = Math.round((200 - top) * 1000) / 1000;
+      measured.push(distance);
+      if (!atBlock) {
+        assert.ok(
+          distance >= 200 - 170,
+          "The material came closer than the block.",
+        );
+      }
+      x1.push({
+        data: [{ name: MEASURE_EVENT, content: { code: 0, distance } }],
+      });
+      return { code: 0 };
+    });
+    return { ...setup, state, moves, measured };
   }
-  const modes = (x1: FakeX1) =>
-    x1.requests
-      .filter((request) => request.url === MEASURE_MODE)
-      .map((request) => (request.data as { action: string }).action);
 
-  it("turns measure mode on, measures, and off again, the distance from its event", async () => {
-    const { x1, laser } = measuring({
-      type: "event",
-      url: MEASURE_EVENT,
-      data: { code: 0, distance: 301.25 },
-    });
-    assert.equal(await laser.measureDistance(), 301.25);
-    assert.deepEqual(modes(x1), ["on", "off"]);
-    const asked = x1.requests.find((request) => request.url === MEASURE);
-    assert.deepEqual(asked?.data, {
-      type: "high_precision",
-      measurement: { axis: "X", retPos: 0, retSpeed: 0 },
-      finish: { action: "NONE" },
-    });
-    // Nothing that moves the head goes out of Promptline.
+  it("measures 3 mm at a point as xTool Studio does: the reference, the bed raised, the dot again, and home", async () => {
+    const { x1, laser, state, moves, measured } = bench();
+    assert.equal(await laser.measureThickness([150, 100]), 3);
+    // The bed down first, the block, the point, home, the bed up, the point, home, and
+    // the bed down again for the camera.
+    assert.deepEqual(moves, [
+      { v: 0 },
+      { x: 43.3, y: 0.8 },
+      { x: 226.6, y: 150.3 },
+      { x: 0, y: 0 },
+      { v: 143 },
+      { x: 226.6, y: 150.3 },
+      { x: 0, y: 0 },
+      { v: 0 },
+    ]);
+    assert.deepEqual(measured, [30, 176.845, 33.845]);
+    assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
+    assert.deepEqual(
+      x1.requests
+        .filter((request) => request.url === MEASURE_MODE)
+        .map((request) => (request.data as { action: string }).action),
+      ["on", "off"],
+    );
+    // The dot measures as xTool Studio asks it, without a precision of its own.
+    assert.deepEqual(
+      x1.requests.find((request) => request.url === MEASURE)?.data,
+      {
+        measurement: { axis: "X", retPos: 0, retSpeed: 0 },
+        finish: { action: "NONE" },
+      },
+    );
+    // Beside the material, the bed itself is 0 mm thick.
+    assert.equal(await bench().laser.measureThickness([300, 100]), 0);
+  });
+
+  it("measures thick material close to the dot straight away, and where the X1 keeps its own offset", async () => {
+    const thick = bench({ thick: 140, v: 0 });
+    assert.equal(await thick.laser.measureThickness([150, 100]), 140);
+    // The bed already down; no lift, as the rough distance lies within the range.
     assert.equal(
-      x1.requests.some((request) =>
-        /move|laser-head/i.test(String(request.url)),
-      ),
+      thick.moves.some((move) => move.v !== undefined),
       false,
     );
+    assert.deepEqual(thick.measured, [30, 39.845, 39.845]);
+    const own = bench({
+      offset: { laserDotCo2OffsetX: 70, laserDotCo2OffsetY: 45 },
+    });
+    assert.equal(await own.laser.measureThickness([150, 100]), 3);
+    assert.deepEqual(own.moves[2], { x: 220, y: 145 });
+    // The constants of the X1's file count where it keeps them.
+    const filed = bench({ floor: 170 - (150 + FORCE.c - FORCE.a) });
+    filed.x1.files.set(
+      FORCE_FILE,
+      new TextEncoder().encode(
+        JSON.stringify({ CO2: { a: 2.347, b: 149, c: 1.192, delta: 1 } }),
+      ),
+    );
+    assert.equal(await filed.laser.measureThickness([150, 100]), 3);
   });
 
-  it("takes a distance from an event of another shape, and says why there is none", async () => {
-    assert.equal(
-      await measuring({ data: { distance: 12 } }).laser.measureDistance(),
-      12,
+  it("takes xTool Studio's copy of the constants, and its own where neither is readable", async () => {
+    const studio = bench({ floor: 170 - (150 + FORCE.c - FORCE.a) });
+    studio.studio.set(
+      FORCE_FILE,
+      JSON.stringify({ CO2: { a: 2.347, b: 150, c: 1.192 } }),
     );
-    const refused = measuring({
-      url: MEASURE_EVENT,
-      data: { code: 3, message: "lid open" },
+    assert.equal(await studio.laser.measureThickness([150, 100]), 3);
+    const broken = bench();
+    broken.studio.set(FORCE_FILE, "{ not json");
+    assert.equal(await broken.laser.measureThickness([150, 100]), 3);
+    const refused = bench();
+    refused.x1.answers.set(CONFIG, { code: 5 });
+    assert.equal(await refused.laser.measureThickness([150, 100]), 3);
+  });
+
+  it("refuses a point beyond the dot's reach, a bed that can't rise so far, and a thickness that can't be", async () => {
+    const { x1, laser } = bench();
+    await assert.rejects(
+      laser.measureThickness([600, 100]),
+      problem("out-of-reach"),
+    );
+    assert.equal(x1.requests.length, 0);
+    // The bed lies so low that it would have to rise beyond its travel.
+    const low = bench({ floor: 10, thick: 0 });
+    await assert.rejects(low.laser.measureThickness([300, 100]), /can't rise/);
+    assert.equal(
+      low.moves.some((move) => (move.v ?? 0) > 0),
+      false,
+    );
+    assert.deepEqual(low.moves.at(-1), { x: 0, y: 0 });
+    // A bed lower than its constants say gives a thickness below zero, which can't be.
+    const strange = bench({ thick: -10, floor: 25 });
+    await assert.rejects(
+      strange.laser.measureThickness([150, 100]),
+      /can't be/,
+    );
+    // The bed it raised goes down all the same, beneath the head at home.
+    assert.deepEqual(strange.moves.slice(-2), [{ x: 0, y: 0 }, { v: 0 }]);
+    // Nor does anything move while the lid is open.
+    const open = bench();
+    open.x1.answers.set(LID, { code: 0, data: { lidStatus: 1 } });
+    await assert.rejects(
+      open.laser.measureThickness([150, 100]),
+      problem("lid-open"),
+    );
+    assert.deepEqual(open.moves, []);
+  });
+
+  it("says why the X1 didn't move or measure, and still ends measure mode and goes home", async () => {
+    const stuck = bench();
+    stuck.x1.answers.set(MOVE, { code: 7, message: "blocked" });
+    await assert.rejects(
+      stuck.laser.measureThickness([150, 100]),
+      /refused POST \/v1\/project\/control\/absolute-move: 7 blocked/,
+    );
+    const lid = bench();
+    lid.x1.answers.set(MEASURE, () => {
+      lid.x1.push({
+        data: [{ name: MEASURE_EVENT, info: { code: 1, message: "lid open" } }],
+      });
+      return { code: 0 };
     });
     await assert.rejects(
-      refused.laser.measureDistance(),
+      lid.laser.measureThickness([150, 100]),
       /couldn't measure: lid open/,
     );
-    assert.deepEqual(modes(refused.x1), ["on", "off"]);
-    await assert.rejects(
-      measuring({ url: MEASURE_EVENT, code: 4 }).laser.measureDistance(),
-      /couldn't measure: 4/,
+    assert.deepEqual(lid.state.x, 0);
+    assert.equal(
+      lid.x1.requests
+        .filter((request) => request.url === MEASURE_MODE)
+        .map((request) => (request.data as { action: string }).action)
+        .join(),
+      "on,off",
     );
+    for (const info of [{ code: 4 }, { distance: -1 }, "text"]) {
+      const odd = bench();
+      odd.x1.answers.set(MEASURE, () => {
+        odd.x1.push({ data: [{ name: MEASURE_EVENT, info }] });
+        return { code: 0 };
+      });
+      await assert.rejects(
+        odd.laser.measureThickness([150, 100]),
+        /couldn't measure: 4|no distance/,
+      );
+    }
+    // The dot refuses to measure; its result, which never comes, goes quiet in time.
+    const busy = bench();
+    busy.x1.answers.set(MEASURE, { code: 3, message: "busy" });
     await assert.rejects(
-      measuring({
-        url: MEASURE_EVENT,
-        data: { distance: -1 },
-      }).laser.measureDistance(),
-      /no distance/,
+      busy.laser.measureThickness([150, 100]),
+      /refused POST \/v1\/project\/control\/laserdot-measure: 3 busy/,
     );
-    await assert.rejects(
-      measuring({ url: MEASURE_EVENT, data: "text" }).laser.measureDistance(),
-      /no distance/,
-    );
-  });
-
-  it("waits for its result only so long, and leaves out other events", async () => {
-    const { x1, clock, laser } = measuring({ url: "/v1/other", data: "x" });
-    const measured = laser.measureDistance();
+    busy.clock.fire(MEASURE_TIMEOUT);
     await settle();
-    clock.fire(MEASURE_TIMEOUT);
-    await assert.rejects(measured, /no result in time/);
-    assert.deepEqual(modes(x1), ["on", "off"]);
+    // Where the head won't go home after all, the thickness still counts.
+    const away = bench({ thick: 140, v: 0, home: false });
+    assert.equal(await away.laser.measureThickness([150, 100]), 140);
+    assert.deepEqual(away.moves.at(-1), { x: 0, y: 0 });
+    const nowhere = bench();
+    nowhere.x1.answers.set(COORDINATE, { code: 0, data: { x: 1 } });
+    await assert.rejects(
+      nowhere.laser.measureThickness([150, 100]),
+      /where its bed is/,
+    );
   });
 
-  it("ends the wait when the link closes, and leaves measure mode off where the laser refuses that", async () => {
-    const { x1, laser } = measuring(null);
-    x1.answers.set(MEASURE, () => {
-      x1.sockets[x1.opened.lastIndexOf("instruction")]?.close();
-      return null;
-    });
-    await assert.rejects(laser.measureDistance(), problem("closed"));
-    const off = measuring({ url: MEASURE_EVENT, data: { distance: 5 } });
-    off.x1.answers.set(MEASURE_MODE, (request) =>
-      (request.data as { action: string }).action === "on"
-        ? { code: 0 }
-        : { code: 9 },
-    );
-    assert.equal(await off.laser.measureDistance(), 5);
+  it("waits for the X1 only so long", async () => {
+    const { x1, clock, laser, moves } = bench();
+    // The X1 takes the change of mode, but never says that its mode changed.
+    x1.answers.set(MEASURE_MODE, { code: 0 });
+    const modes = () =>
+      x1.requests.filter((request) => request.url === MEASURE_MODE).length;
+    const until = async (done: () => boolean) => {
+      while (!done()) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    const measured = laser.measureThickness([150, 100]);
+    await until(() => modes() === 1);
+    clock.fire(MOVE_TIMEOUT);
+    // Measure mode goes off all the same, and the head home.
+    await until(() => modes() === 2);
+    clock.fire(MOVE_TIMEOUT);
+    await assert.rejects(measured, /no result in time/);
+    assert.deepEqual(moves.at(-1), { x: 0, y: 0 });
   });
 });
