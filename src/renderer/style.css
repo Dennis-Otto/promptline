@@ -1953,10 +1953,13 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
-/* The sheet of a box with finger joints, laid out as the settings are. */
+/* The sheet of a box with finger joints, laid out as the settings are, and the sheets
+   of weeding and folding the same. */
 #box-sheet,
 #qr-sheet,
-#grid-sheet {
+#grid-sheet,
+#weeding-sheet,
+#folding-sheet {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
   color: inherit;
@@ -1964,25 +1967,33 @@ body[data-guide-drag="x"] {
 
 #box-sheet::backdrop,
 #qr-sheet::backdrop,
-#grid-sheet::backdrop {
+#grid-sheet::backdrop,
+#weeding-sheet::backdrop,
+#folding-sheet::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
 #box-sheet header,
 #qr-sheet header,
-#grid-sheet header {
+#grid-sheet header,
+#weeding-sheet header,
+#folding-sheet header {
   padding: 16px 0 6px;
 }
 
 #box-sheet h2,
 #qr-sheet h2,
-#grid-sheet h2 {
+#grid-sheet h2,
+#weeding-sheet h2,
+#folding-sheet h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
 }
 
-#box-sheet .refusal {
+#box-sheet .refusal,
+#weeding-sheet .refusal,
+#folding-sheet .refusal {
   margin: 10px 0 0;
   color: #e03131;
   font-size: 12px;
@@ -1990,7 +2001,9 @@ body[data-guide-drag="x"] {
 
 #box-sheet .alert-buttons button,
 #qr-sheet .alert-buttons button,
-#grid-sheet .alert-buttons button {
+#grid-sheet .alert-buttons button,
+#weeding-sheet .alert-buttons button,
+#folding-sheet .alert-buttons button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
@@ -1999,9 +2012,16 @@ body[data-guide-drag="x"] {
 
 #box-sheet .alert-buttons button.default,
 #qr-sheet .alert-buttons button.default,
-#grid-sheet .alert-buttons button.default {
+#grid-sheet .alert-buttons button.default,
+#weeding-sheet .alert-buttons button.default,
+#folding-sheet .alert-buttons button.default {
   background: var(--accent);
   color: white;
+}
+
+/* The lines of weeding have long names: their menu takes the room of the sheet. */
+#weeding-sheet .setting select {
+  width: 230px;
 }
 
 /* The buttons that align or distribute the selection: icons in a row, as in a toolbar. */
