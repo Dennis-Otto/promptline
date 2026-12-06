@@ -912,6 +912,8 @@ const EN = {
     "Where the search finds nothing, the address that the device shows in its settings",
   "laser.noneFoundAny":
     "No X1 or C1 found. Is it on, in the same network? Or enter its IP address.",
+  "laser.allPaired":
+    "Every device found is paired already. Is the other one on, in the same network? Or enter its IP address.",
   "laser.back": "Back",
   "laser.c1Unpaired":
     "Pair your C1 to fetch its last scan of the mat: the chat then places your parts on the material that lies on it.",
@@ -2167,6 +2169,8 @@ const DE: Record<MessageKey, string> = {
     "Wo die Suche nichts findet: die Adresse, die das Gerät in seinen Einstellungen zeigt",
   "laser.noneFoundAny":
     "Kein X1 und kein C1 gefunden. Ist das Gerät an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
+  "laser.allPaired":
+    "Alle gefundenen Geräte sind schon gekoppelt. Ist das andere an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
   "laser.back": "Zurück",
   "laser.c1Unpaired":
     "Kopple deinen C1, um seinen letzten Scan der Matte zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",

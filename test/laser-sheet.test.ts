@@ -19,6 +19,7 @@ import {
   scannedText,
   sheetFields,
   shotText,
+  unpaired,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
 import { createDocument } from "../src/shared/document/model.ts";
@@ -241,6 +242,34 @@ describe("the list of the xTool devices", () => {
       ]),
       { ok: true, value: [] },
     );
+  });
+
+  it("leaves out of a search the devices that are paired already", () => {
+    const found = (ip: string, serial: string, code = "JS001") => ({
+      ip,
+      name: "Sample",
+      serial,
+      firmware: "",
+      code,
+    });
+    const x1 = found("192.168.1.20", "S");
+    const c1 = found("192.168.1.30", "C", "DQ003");
+    // The X1 paired, known by its serial number even at another address.
+    const moved = found("192.168.1.40", "S");
+    assert.deepEqual(unpaired([x1, c1, moved], { x1: PAIRED, c1: UNPAIRED }), [
+      c1,
+    ]);
+    // Another device at the paired one's old address still shows.
+    const other = found("192.168.1.20", "T");
+    assert.deepEqual(unpaired([other], { x1: PAIRED, c1: UNPAIRED }), [other]);
+    // A paired device that keeps no serial number is known by its address.
+    const c1Paired = { ...PAIRED, ip: "192.168.1.30", serial: null };
+    assert.deepEqual(unpaired([x1, c1], { x1: PAIRED, c1: c1Paired }), []);
+    // Nothing paired: all of them.
+    assert.deepEqual(unpaired([x1, c1], { x1: UNPAIRED, c1: UNPAIRED }), [
+      x1,
+      c1,
+    ]);
   });
 
   it("sets the drawing up for the device chosen, its artboard and its picture", () => {

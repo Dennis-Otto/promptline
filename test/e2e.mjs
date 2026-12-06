@@ -587,6 +587,64 @@ async function steps(page, app) {
       points[0].every(Number.isFinite),
     `Measuring at a point says ${told} for ${JSON.stringify(points)}`,
   );
+  // Pairing another device: the search leaves out the X1 that is paired already, and
+  // says so where it finds nothing else.
+  const discovered = (devices) =>
+    app.evaluate(({ ipcMain }, devices) => {
+      for (const channel of ["laser-discover", "cutter-discover"]) {
+        ipcMain.removeHandler(channel);
+      }
+      ipcMain.handle("laser-discover", () => ({
+        ok: true,
+        value: devices.filter((each) => each.code !== "DQ003"),
+      }));
+      ipcMain.handle("cutter-discover", () => ({
+        ok: true,
+        value: devices.filter((each) => each.code === "DQ003"),
+      }));
+    }, devices);
+  const pairedX1 = {
+    ip: "192.0.2.10",
+    name: "xTool X1",
+    serial: "X",
+    firmware: "",
+    code: "JS001",
+  };
+  const newC1 = {
+    ip: "192.0.2.11",
+    name: "xTool C1",
+    serial: "C",
+    firmware: "",
+    code: "DQ003",
+  };
+  await discovered([pairedX1, newC1]);
+  await page.click('#laser-sheet [data-laser="add"]:not([disabled])');
+  await page.waitForSelector("#laser-sheet .laser-found li", {
+    timeout: 15_000,
+  });
+  const offered = await page.$$eval(
+    "#laser-sheet .laser-found li span",
+    (rows) => rows.map((row) => row.textContent),
+  );
+  expect(
+    offered.length === 1 && offered[0].includes("192.0.2.11"),
+    `The search offers ${JSON.stringify(offered)} to pair, with the X1 paired already.`,
+  );
+  await discovered([pairedX1]);
+  await page.click('#laser-sheet [data-laser="search"]:not([disabled])');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent.includes("schon gekoppelt"),
+    null,
+    { timeout: 15_000 },
+  );
+  expect(
+    (await page.$$("#laser-sheet .laser-found li")).length === 0,
+    "The search offers the paired X1 to pair again.",
+  );
+  await page.click('#laser-sheet [data-laser="back"]:not([disabled])');
   await page.click('#laser-sheet [data-laser="close"]');
   await laserStatus(unpaired);
   await page.evaluate(() => window.app.setSettings({ language: "en" }));

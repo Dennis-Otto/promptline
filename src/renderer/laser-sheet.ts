@@ -170,6 +170,25 @@ export function foundDevices(
   return found.length === 0 && failed ? failed : { ok: true, value: found };
 }
 
+/**
+ * The devices that a search found which aren't paired yet: a paired device is known by
+ * its serial number, or by its address where it keeps none.
+ */
+export function unpaired(
+  found: readonly FoundLaser[],
+  statuses: DeviceStatuses,
+): FoundLaser[] {
+  const paired = SHEET_DEVICES.map((each) => statuses[each]).filter(
+    (status) => status.paired,
+  );
+  return found.filter(
+    (each) =>
+      !paired.some((status) =>
+        status.serial ? status.serial === each.serial : status.ip === each.ip,
+      ),
+  );
+}
+
 const CAMERA_KEYS: Record<BedCamera, MessageKey> = {
   far: "laser.cameraFar",
   near: "laser.cameraNear",
