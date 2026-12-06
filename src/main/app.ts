@@ -762,7 +762,7 @@ export function startApp(
       ipcMain,
       () => BrowserWindow.getAllWindows()[0] ?? null,
     );
-    // The files sent with the chat, which add_picture alone may read.
+    // The files sent with the chat, which add_picture and import_svg alone may read.
     const attached = attachedFiles();
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
     const pictureHost: PictureHost = {

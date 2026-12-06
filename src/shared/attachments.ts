@@ -102,7 +102,11 @@ export function safeName(name: string, taken: Set<string>): string {
   return chosen;
 }
 
-/** The prompt with the paths of the files that go with it, for the agent to read; as it is without. */
+/**
+ * The prompt with the paths of the files that go with it, for the agent to read; as it
+ * is without. SVG files the agent places with import_svg rather than reading them, as
+ * writing their paths out again takes long.
+ */
 export function withAttachments(
   prompt: string,
   paths: readonly string[],
@@ -111,7 +115,10 @@ export function withAttachments(
     return prompt;
   }
   const list = paths.map((path) => `- ${path}`).join("\n");
-  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}`.trimStart();
+  const svg = paths.some((path) => /\.svg$/i.test(path))
+    ? "\nPlace the SVG files with import_svg, which reads them; don't read them yourself."
+    : "";
+  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${svg}`.trimStart();
 }
 
 /** The kind of what a message points to: an object of the document, or a group of them. */

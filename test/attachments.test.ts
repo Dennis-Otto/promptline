@@ -97,6 +97,11 @@ describe("files that go with a message of the chat", () => {
       withAttachments("", ["/a/s.png"]),
       "The user attached these files for reference; read each with the Read tool:\n- /a/s.png",
     );
+    // SVG files go to import_svg, as writing their paths out again takes long.
+    assert.equal(
+      withAttachments("Place these", ["/a/Star.SVG", "/a/s.png"]),
+      "Place these\n\nThe user attached these files for reference; read each with the Read tool:\n- /a/Star.SVG\n- /a/s.png\nPlace the SVG files with import_svg, which reads them; don't read them yourself.",
+    );
   });
 
   it("show in the chat as chips that wait, and with the message that took them", () => {

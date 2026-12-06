@@ -139,6 +139,13 @@ import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
+  type Filled,
+  fillEdit,
+  largestSize,
+  type SvgFile,
+  svgFilesEdit,
+} from "../../shared/document/svg-files.ts";
+import {
   defaultTestGrid,
   testGridEdit,
 } from "../../shared/document/test-grid.ts";
@@ -352,6 +359,29 @@ function chatPicture(
     url: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
   };
 }
+
+/** The markup of an SVG file that the user sent with a message of the chat. */
+function chatSvg(workspace: Workspace, file: string): SvgFile {
+  if (!workspace.attachment) {
+    throw new DocumentError(
+      "This client can place no files: only the chat of Promptline sends them.",
+    );
+  }
+  const name = file.split(/[\\/]/).pop() as string;
+  const bytes = workspace.attachment(file);
+  if (bytes.length > MAX_PICTURE) {
+    throw new DocumentError(
+      `${name} has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
+    );
+  }
+  return { name, markup: Buffer.from(bytes).toString("utf8") };
+}
+
+/** Lets the app answer between the steps of a long search. */
+const breathe = () =>
+  new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
 
 /** The largest picture that an agent places, as the import takes it. */
 export const MAX_PICTURE = 20 * 1024 * 1024;
@@ -3290,6 +3320,88 @@ export const TOOLS: readonly Tool[] = [
       });
       step(workspace, `Place ${name}`, operations);
       return { id, layer, width, height };
+    },
+  }),
+  tool({
+    name: "import_svg",
+    title: "Place SVG files",
+    description:
+      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws, without the empty margin of its file. With fill, that size is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, and what was left out.",
+    input: {
+      files: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(50)
+        .describe(
+          "The paths of the SVG files, as the message of the chat names them",
+        ),
+      fill: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether they take the largest size at which all fit onto the material, nested; true unless a size is given",
+        ),
+      size: mm("The longer side of each drawing").positive().optional(),
+      x: mm("The left edge of the first, without fill").optional(),
+      y: mm("The top edge of the first, without fill").optional(),
+      layer: z.string().optional().describe("The id or name of the layer"),
+      gap: mm("The space between the drawings").nonnegative().optional(),
+      margin: mm("The space from the edges of the artboard, 3 mm unless given")
+        .nonnegative()
+        .optional(),
+      turn: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether a drawing may turn in steps of 15° while it is nested rather than only half round, false unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, args) => {
+      const fill = args.fill ?? args.size === undefined;
+      if (fill === (args.size !== undefined)) {
+        throw new DocumentError(
+          fill ? "Give a size or fill, not both." : "Give a size, or fill.",
+        );
+      }
+      const files = args.files.map((file) => chatSvg(workspace, file));
+      const options = {
+        layer: args.layer,
+        gap: args.gap,
+        margin: args.margin,
+        turn: args.turn,
+      };
+      let made: Filled;
+      if (fill) {
+        // The search pauses between its tries; the drawings go into the drawing as it
+        // is then, which the user may have changed meanwhile.
+        const size = await largestSize(
+          workspace.history.document,
+          files,
+          options,
+          breathe,
+        );
+        made = fillEdit(workspace.history.document, files, size, options);
+      } else {
+        const size = args.size as number;
+        made = {
+          ...svgFilesEdit(workspace.history.document, files, size, {
+            layer: args.layer,
+            x: args.x,
+            y: args.y,
+            gap: args.gap,
+          }),
+          size,
+          turned: 0,
+        };
+      }
+      step(workspace, made.label, [...made.operations]);
+      return {
+        groups: made.groups,
+        size: made.size,
+        turned: made.turned,
+        skipped: made.skipped,
+      };
     },
   }),
   tool({

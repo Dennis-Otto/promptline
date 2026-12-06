@@ -147,7 +147,7 @@ describe("a picture that an agent places", () => {
     });
     assert.throws(
       () => call({ file: "C:/Users/someone/secret.png", x: 0, y: 0 }),
-      /Only a picture sent with a message of the chat/,
+      /Only a file sent with a message of the chat/,
     );
     assert.throws(
       () => call({ file: "/chat/1/notes.txt", x: 0, y: 0 }),
