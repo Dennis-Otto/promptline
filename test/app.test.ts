@@ -37,6 +37,12 @@ import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 type Listener = (...args: never[]) => unknown;
 
 /** A fake of the parts of Electron that the app uses, which records what it gets. */
+/** The text of a message that a line of the input of Claude Code carries. */
+function said(line: string): string {
+  return (JSON.parse(line) as { message: { content: { text: string }[] } })
+    .message.content[0]?.text as string;
+}
+
 function fakeElectron(
   isPackaged: boolean,
   update: Promise<unknown> = Promise.resolve(null),
@@ -656,9 +662,13 @@ describe("the chat of the app", () => {
         const run = { args, prompt: "", environment };
         runs.push(run);
         return {
-          stdin: { end: (text: string) => (run.prompt = text) },
+          stdin: {
+            write: (line: string) => (run.prompt = said(line)),
+            end: (text: string) => (run.prompt = text),
+          },
           stdout: chunks(output),
           stderr: chunks(""),
+          kill: () => {},
           on: (event: string, listener: (code: number) => void) => {
             if (event === "close") setImmediate(() => listener(0));
           },
@@ -698,6 +708,109 @@ describe("the chat of the app", () => {
     ]);
     await chat?.(...([event, "And a blue one"] as never[]));
     assert.deepEqual(runs[1]?.args.slice(-2), ["--resume", "session-1"]);
+    // Automatic takes the fast model for a small change in a chat that goes on.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { claudeModel: "auto" }] as never[]),
+    );
+    await chat?.(...([event, "Make it wider"] as never[]));
+    const auto = runs.at(-1)?.args ?? [];
+    assert.equal(auto[auto.indexOf("--model") + 1], "haiku");
+  });
+
+  it("ends the process of Claude Code with the chat of its tab, with the window, and before the app quits", async () => {
+    const fake = fakeElectron(false);
+    const kills: number[] = [];
+    let spawned = 0;
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      // A process that answers each message and waits for the next, until it is ended.
+      spawn: () => {
+        spawned += 1;
+        const number = spawned;
+        const queue: string[] = [];
+        let over = false;
+        let wake = () => {};
+        let close: (code: number) => void = () => {};
+        return {
+          stdin: {
+            write: () => {
+              queue.push(recording);
+              wake();
+              return true;
+            },
+            end: () => {},
+          },
+          stdout: (async function* () {
+            for (;;) {
+              while (queue.length > 0) {
+                yield queue.shift() as string;
+              }
+              if (over) {
+                return;
+              }
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          })(),
+          stderr: chunks(""),
+          kill: () => {
+            kills.push(number);
+            over = true;
+            wake();
+            setImmediate(() => close(143));
+          },
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") {
+              close = listener;
+            }
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const event = { sender: { send: () => {} } };
+    const chat = fake.handlers.get("chat");
+    await chat?.(...([event, "Draw a circle"] as never[]));
+    await chat?.(...([event, "And another"] as never[]));
+    // One process for the chat, which waits for the next message.
+    assert.equal(spawned, 1);
+    assert.deepEqual(kills, []);
+    // A new tab brings a chat of its own: the process of the one before ends.
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.deepEqual(kills, [1]);
+    await chat?.(...([event, "Draw a square"] as never[]));
+    assert.equal(spawned, 2);
+    // With the last window, the process ends too.
+    fake.appListeners.get("window-all-closed")?.();
+    assert.deepEqual(kills, [1, 2]);
+    // The app waits for the process to end before it goes, and then goes.
+    await chat?.(...([event, "Draw a star"] as never[]));
+    const quitting = {
+      prevented: 0,
+      preventDefault: () => (quitting.prevented += 1),
+    };
+    const quits = fake.calls.filter((call) => call === "quit").length;
+    fake.appListeners.get("will-quit")?.(...([quitting] as never[]));
+    assert.equal(quitting.prevented, 1);
+    assert.deepEqual(kills, [1, 2, 3]);
+    for (
+      let wait = 0;
+      wait < 100 &&
+      fake.calls.filter((call) => call === "quit").length === quits;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      fake.calls.filter((call) => call === "quit").length,
+      quits + 1,
+    );
+    // Without a process, the app goes at once.
+    fake.appListeners.get("will-quit")?.(...([quitting] as never[]));
+    assert.equal(quitting.prevented, 1);
   });
 
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
@@ -742,7 +855,10 @@ describe("the chat of the app", () => {
           });
         }
         return {
-          stdin: { end: (text: string) => (run.prompt = text) },
+          stdin: {
+            write: (line: string) => (run.prompt = said(line)),
+            end: (text: string) => (run.prompt = text),
+          },
           stdout: chunks(
             args[0] === "debug"
               ? catalog
@@ -751,6 +867,7 @@ describe("the chat of the app", () => {
                 : recording,
           ),
           stderr: chunks(""),
+          kill: () => {},
           on: (event: string, listener: (code: number) => void) => {
             if (event === "close") setImmediate(() => listener(0));
           },
@@ -993,6 +1110,12 @@ describe("the chat of the app", () => {
     });
     const shown = fake.sent.at(-1) as [string, { type: string }];
     assert.deepEqual([shown[0], shown[1].type], ["chat-event", "pictures"]);
+    // Pictures made in the background show in each window as they run.
+    options?.pictureJobs?.start(1, () => new Promise(() => {}));
+    assert.deepEqual(
+      (fake.sent.at(-1) as [string, { state: string }])[1].state,
+      "running",
+    );
     // Only a picture of the chat is chosen; it stays in the chat, and goes onto the
     // drawing where the user wants it there.
     const pick = (...args: unknown[]) =>
@@ -1152,7 +1275,7 @@ describe("the chat of the app", () => {
           finish = resolve;
         });
         return {
-          stdin: { end: () => {} },
+          stdin: { write: () => true, end: () => {} },
           stdout: (async function* () {
             yield '{"type":"system","subtype":"init","session_id":"s-9"}\n';
             await closed;
@@ -1200,7 +1323,7 @@ describe("the chat of the app", () => {
         runs.push(args);
         const output = outputs.shift() ?? recording;
         return {
-          stdin: { end: () => {} },
+          stdin: { write: () => true, end: () => {} },
           stdout: chunks(output),
           stderr: chunks(output ? "" : "No conversation found"),
           on: (name: string, listener: (code: number) => void) => {
@@ -2027,7 +2150,7 @@ describe("the settings of the app", () => {
         spawn: (_args, command) => {
           commands.push(command);
           return {
-            stdin: { end: () => {} },
+            stdin: { write: () => true, end: () => {} },
             stdout: (async function* () {})(),
             stderr: (async function* () {})(),
             on: (event: string, listener: (code: number) => void) => {

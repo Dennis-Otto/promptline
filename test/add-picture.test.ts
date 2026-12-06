@@ -5,7 +5,17 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { windowsCodexPackage } from "../src/main/agents/codex.ts";
 import { attachedFiles } from "../src/main/attached.ts";
-import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  MAX_PICTURE,
+  PLACEHOLDER_URL,
+  TOOLS,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
+import {
+  type JobEvent,
+  type Made,
+  PictureJobs,
+} from "../src/main/picture-jobs.ts";
 import { chatEventHtml, slideshowHtml } from "../src/renderer/page.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { entryFrom, MAX_PICTURE_URL } from "../src/shared/chat-log.ts";
@@ -235,6 +245,182 @@ describe("pictures that Codex makes for the agent", () => {
     // Asked of Windows, the folder of the app of Codex, or none.
     const found = windowsCodexPackage();
     assert.ok(found === null || typeof found === "string");
+  });
+
+  it("are made in the background, which a wait or a placeholder takes up", async () => {
+    const { space } = withPicture();
+    const told: JobEvent[] = [];
+    let finish: (made: Made) => void = () => {};
+    const background: Workspace = {
+      ...space,
+      generate: () =>
+        new Promise<Made>((resolve) => {
+          finish = resolve;
+        }),
+      origin: (file) =>
+        file === baby ? { prompt: "a baby", provider: "chatgpt" } : undefined,
+      pictureJobs: new PictureJobs((event) => told.push(event), 1000),
+    };
+    // It answers at once, with the job, and the chat shows it running.
+    const started = (await run(background, "generate_pictures", {
+      prompt: "a baby",
+      count: 2,
+      place: { x: 20, y: 30, width: 40 },
+    })) as { job: string; placeholder: string };
+    assert.equal(started.job, "pictures-1");
+    assert.equal(told[0]?.state, "running");
+    const holder = background.history.document.objects[started.placeholder];
+    assert.ok(holder?.kind === "image");
+    assert.equal(holder.src, PLACEHOLDER_URL);
+    assert.equal(holder.name, "Picture");
+    assert.deepEqual(
+      [holder.transform[4], holder.transform[5], holder.width, holder.height],
+      [20, 30, 40, 40],
+    );
+    assert.equal(
+      stepLabel("Hold the place of a picture", "de"),
+      "Platz für ein Bild freihalten",
+    );
+    // wait_for_pictures waits for it; the first picture takes the placeholder's place.
+    const waiting = run(background, "wait_for_pictures", { job: started.job });
+    finish({ files: [baby] });
+    assert.deepEqual(await waiting, { files: [baby] });
+    const placed = background.history.document.objects[started.placeholder];
+    assert.ok(placed?.kind === "image");
+    assert.match(placed.src, /^data:image\/png;base64,/);
+    assert.notEqual(placed.src, PLACEHOLDER_URL);
+    // As wide as the placeholder, in the proportions of the picture of 300 × 400.
+    assert.deepEqual([placed.width, placed.height], [40, (40 * 400) / 300]);
+    assert.deepEqual(placed.generated, {
+      prompt: "a baby",
+      provider: "chatgpt",
+    });
+    assert.equal(background.history.steps.at(-1)?.label, "Place Picture");
+    // A job without a placeholder, whose wait says why it made none.
+    const failing: Workspace = {
+      ...background,
+      generate: async () => ({ why: "not signed in" }),
+    };
+    const plain = (await run(failing, "generate_pictures", {
+      prompt: "x",
+    })) as Record<string, unknown>;
+    assert.deepEqual(plain, { job: "pictures-2" });
+    await assert.rejects(
+      async () => run(failing, "wait_for_pictures", { job: "pictures-2" }),
+      /Codex made no picture: not signed in/,
+    );
+    await assert.rejects(
+      async () => run(failing, "wait_for_pictures", { job: "pictures-7" }),
+      /There is no job pictures-7/,
+    );
+    await assert.rejects(
+      async () => run(space, "wait_for_pictures", { job: "pictures-1" }),
+      /makes no pictures in the background/,
+    );
+    // A job that still runs after the wait says so.
+    const slow: Workspace = {
+      ...background,
+      generate: () => new Promise<Made>(() => {}),
+      pictureJobs: new PictureJobs(() => {}, 5),
+    };
+    const running = (await run(slow, "generate_pictures", { prompt: "x" })) as {
+      job: string;
+    };
+    assert.deepEqual(await run(slow, "wait_for_pictures", running), {
+      job: running.job,
+      running: true,
+    });
+  });
+
+  it("free the place of a placeholder where they fail, and leave one that the user changed", async () => {
+    const { space } = withPicture();
+    const jobs = new PictureJobs(() => {});
+    let finish: (made: Made) => void = () => {};
+    const background: Workspace = {
+      ...space,
+      generate: () =>
+        new Promise<Made>((resolve) => {
+          finish = resolve;
+        }),
+      pictureJobs: jobs,
+    };
+    const layers = background.history.document.layers.length;
+    const failed = (await run(background, "generate_pictures", {
+      prompt: "x",
+      place: { x: 0, y: 0, width: 10 },
+    })) as { job: string; placeholder: string };
+    // Its name is free: Picture is taken now.
+    assert.equal(
+      background.history.document.objects[failed.placeholder]?.name,
+      "Picture",
+    );
+    assert.equal(background.history.document.layers.length, layers + 1);
+    finish({ files: [] });
+    await jobs.wait(failed.job);
+    assert.equal(
+      background.history.document.objects[failed.placeholder],
+      undefined,
+    );
+    assert.equal(background.history.document.layers.length, layers);
+    assert.equal(background.history.steps.at(-1)?.label, "Remove Picture");
+    // Two placeholders on one layer: the one that goes leaves the layer to the other.
+    const first = (await run(background, "generate_pictures", {
+      prompt: "x",
+      place: { x: 0, y: 0, width: 10 },
+    })) as { job: string; placeholder: string };
+    const finishFirst = finish;
+    const second = (await run(background, "generate_pictures", {
+      prompt: "x",
+      place: { x: 0, y: 0, width: 10 },
+    })) as { job: string; placeholder: string };
+    assert.equal(
+      background.history.document.objects[second.placeholder]?.name,
+      "Picture 2",
+    );
+    const layerOf = (id: string) =>
+      background.history.document.layers.find((layer) =>
+        layer.objects.includes(id),
+      )?.id;
+    background.history.commit({
+      label: "Move",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "move-object",
+          id: second.placeholder,
+          layer: layerOf(first.placeholder) as string,
+          index: 0,
+        },
+      ],
+    });
+    const count = background.history.document.layers.length;
+    finishFirst({ why: "no" });
+    await jobs.wait(first.job);
+    assert.equal(
+      background.history.document.objects[first.placeholder],
+      undefined,
+    );
+    assert.equal(background.history.document.layers.length, count);
+    // A placeholder that the user took away stays away.
+    background.history.commit({
+      label: "Delete",
+      author: { kind: "user" },
+      operations: [{ type: "remove-object", id: second.placeholder }],
+    });
+    const steps = background.history.steps.length;
+    finish({ files: [baby] });
+    await jobs.wait(second.job);
+    assert.equal(background.history.steps.length, steps);
+    // Without the jobs of the app, the tool waits, and fills its placeholder at once.
+    const { pictureJobs: _jobs, ...waiting } = background;
+    const done = (await run(
+      { ...waiting, generate: async () => ({ files: [baby] }) },
+      "generate_pictures",
+      { prompt: "x", place: { x: 0, y: 0, width: 30 } },
+    )) as { files: string[]; placeholder: string };
+    assert.deepEqual(done.files, [baby]);
+    const filled = background.history.document.objects[done.placeholder];
+    assert.ok(filled?.kind === "image" && filled.src !== PLACEHOLDER_URL);
   });
 
   it("take the place of a picture of the drawing, as wide as it was", () => {

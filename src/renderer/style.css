@@ -4174,3 +4174,9 @@ body.thinking .quick-actions {
   flex: 0 0 auto;
   width: auto;
 }
+
+/* A job of pictures in the background: its ring, its words and the time it runs. */
+.picture-job .job-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}

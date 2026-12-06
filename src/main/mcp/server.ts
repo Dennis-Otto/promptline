@@ -47,6 +47,8 @@ export interface McpOptions {
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
+  /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
+  readonly pictureJobs?: Workspace["pictureJobs"];
   /** The rates of the settings, for estimate_price. */
   readonly rates?: Workspace["rates"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
@@ -75,7 +77,7 @@ export const INSTRUCTIONS = [
   "Work in few rounds, as each one makes the user wait: put the tool calls that don't depend on each other into one message, such as all the shapes of a design.",
   "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
-  "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures.",
+  "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
@@ -187,6 +189,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       origin: options.origin,
       generate: options.generate,
+      pictureJobs: options.pictureJobs,
       rates: options.rates,
       machines: options.machines,
       saveSvg: options.saveSvg,

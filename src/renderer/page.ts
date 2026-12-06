@@ -245,7 +245,16 @@ export type ChatEvent =
       }[];
     }
   /** A picture chosen in the chat. */
-  | { readonly type: "picture"; readonly src: string };
+  | { readonly type: "picture"; readonly src: string }
+  /** Pictures that are made in the background: since when, and how it ended. */
+  | {
+      readonly type: "picture-job";
+      readonly id: string;
+      readonly state: "running" | "done" | "failed";
+      readonly count?: number;
+      readonly started?: number;
+      readonly why?: string;
+    };
 
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
@@ -445,9 +454,35 @@ export function chatEventHtml(
       return slideshowHtml(event.pictures, text);
     case "picture":
       return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"></li>`;
+    case "picture-job":
+      return pictureJobHtml(event, text);
     default:
       return null;
   }
+}
+
+/**
+ * A job of pictures in the chat: a ring that turns with the time that it runs, while
+ * the chat goes on; why it made none where it failed, and nothing once it is done, as
+ * the slideshow of its pictures follows. Each event of a job takes the place of the
+ * one before, by data-job.
+ */
+function pictureJobHtml(
+  job: Extract<ChatEvent, { type: "picture-job" }>,
+  text: Text,
+): string | null {
+  if (job.state === "running") {
+    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(text("chat.pictureJob", { count: job.count ?? 1 }))}<span class="job-time">0:00</span></li>`;
+  }
+  return job.state === "failed"
+    ? `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why: job.why ?? "" }))}</li>`
+    : null;
+}
+
+/** The time that a job runs, as minutes and seconds, such as 1:05. */
+export function jobTime(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 /**

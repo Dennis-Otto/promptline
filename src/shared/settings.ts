@@ -94,7 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** The models that the chat offers, by the names of Claude Code; "" is its own default. */
-export const CLAUDE_MODELS = ["", "opus", "sonnet", "haiku"] as const;
+export const CLAUDE_MODELS = ["", "auto", "opus", "sonnet", "haiku"] as const;
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number];
 
 /** How long the model of the chat thinks, as both agents name it: fast, balanced, thorough. */
@@ -178,7 +178,7 @@ const CHECKS: {
     !/["\r\n]/.test(value)
       ? value.trim()
       : null,
-  // A model that Claude Code knows by its name, or its own default.
+  // A model that Claude Code knows by its name, its own default, or the choice by message.
   claudeModel: (value) =>
     CLAUDE_MODELS.includes(value as ClaudeModel)
       ? (value as ClaudeModel)

@@ -3,14 +3,18 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   type AgentProcess,
-  askClaude,
+  agentTurn,
   type ChatEvent,
   CLAUDE_ENVIRONMENT,
+  ClaudeChat,
+  type ClaudeTurn,
   claudeArgs,
+  controlAnswer,
   lines,
   mcpConfig,
   parseClaudeLine,
   toolName,
+  userLine,
 } from "../src/main/agents/claude.ts";
 
 const recording = readFileSync(
@@ -36,7 +40,10 @@ function fakeProcess(
     kill: () => {
       kills.push(1);
     },
-    stdin: { end: (text: string) => prompts.push(text) },
+    stdin: {
+      write: () => true,
+      end: (text?: string) => prompts.push(text as string),
+    },
     stdout: chunks(...stdout),
     stderr: chunks(...stderr),
     on: ((event: string, listener: (value: never) => void) => {
@@ -181,34 +188,24 @@ describe("the arguments of Claude Code", () => {
   });
 });
 
-describe("askClaude", () => {
+describe("a turn of an agent's process", () => {
   it("sends the prompt on stdin and yields the events, over chunks that split lines", async () => {
     const half = Math.floor(recording.length / 2);
     const { child, prompts } = fakeProcess(
       [recording.slice(0, half), recording.slice(half)],
       0,
     );
-    let args: readonly string[] = [];
     const events = await collect(
-      askClaude(
-        (given) => {
-          args = given;
-          return child;
-        },
-        "Draw a red circle",
-        "config.json",
-        "s-0",
-      ),
+      agentTurn(child, "Draw a red circle", parseClaudeLine),
     );
     assert.deepEqual(prompts, ["Draw a red circle"]);
-    assert.deepEqual(args.slice(-2), ["--resume", "s-0"]);
     assert.equal(events.at(-1)?.type, "done");
   });
 
-  it("says why when Claude Code ends without a result, or doesn't start", async () => {
+  it("says why when the process ends without a result, or doesn't start", async () => {
     const failed = fakeProcess(["{}\n"], 1, ["Error: not signed in\n"]);
     assert.deepEqual(
-      await collect(askClaude(() => failed.child, "x", "c", null)),
+      await collect(agentTurn(failed.child, "x", parseClaudeLine)),
       [
         {
           type: "error",
@@ -218,12 +215,12 @@ describe("askClaude", () => {
     );
     const silent = fakeProcess([], null);
     assert.deepEqual(
-      await collect(askClaude(() => silent.child, "x", "c", null)),
+      await collect(agentTurn(silent.child, "x", parseClaudeLine)),
       [{ type: "error", message: "Claude Code ended with -1." }],
     );
     const missing = fakeProcess([], new Error("spawn claude ENOENT"));
     const [event] = await collect(
-      askClaude(() => missing.child, "x", "c", null),
+      agentTurn(missing.child, "x", parseClaudeLine),
     );
     assert.match(
       (event as { message: string }).message,
@@ -240,13 +237,11 @@ describe("askClaude", () => {
     );
     const stop = new AbortController();
     const events: ChatEvent[] = [];
-    for await (const event of askClaude(
-      () => stopped.child,
+    for await (const event of agentTurn(
+      stopped.child,
       "x",
-      "c",
-      null,
+      parseClaudeLine,
       undefined,
-      false,
       stop.signal,
     )) {
       events.push(event);
@@ -261,15 +256,7 @@ describe("askClaude", () => {
     const ended = fakeProcess([`${recording}\n`], 0);
     const unused = new AbortController();
     await collect(
-      askClaude(
-        () => ended.child,
-        "x",
-        "c",
-        null,
-        undefined,
-        false,
-        unused.signal,
-      ),
+      agentTurn(ended.child, "x", parseClaudeLine, undefined, unused.signal),
     );
     unused.abort();
     assert.equal(ended.kills.length, 0);
@@ -281,5 +268,405 @@ describe("askClaude", () => {
       all.push(line);
     }
     assert.deepEqual(all, ["a", "bc", "d"]);
+  });
+});
+
+/**
+ * A fake of a process of Claude Code that stays: each line on its stdin gets the lines
+ * that answer it, until it ends by itself, by kill, or by the end of its input.
+ */
+function liveProcess(
+  answer: (row: Record<string, unknown>) => string[],
+  stderr: string[] = [],
+) {
+  const written: Record<string, unknown>[] = [];
+  const queue: string[] = [];
+  const closing: ((code: number | null) => void)[] = [];
+  let wake: (() => void) | null = null;
+  let over = false;
+  const state = { kills: 0 };
+  const end = (code: number | null) => {
+    over = true;
+    wake?.();
+    for (const listener of closing) {
+      setImmediate(() => listener(code));
+    }
+  };
+  async function* stdout(): AsyncGenerator<string> {
+    for (;;) {
+      while (queue.length > 0) {
+        yield queue.shift() as string;
+      }
+      if (over) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+      wake = null;
+    }
+  }
+  const child = {
+    kill: () => {
+      state.kills += 1;
+      end(143);
+    },
+    stdin: {
+      write: (text: string) => {
+        const row = JSON.parse(text) as Record<string, unknown>;
+        written.push(row);
+        // An ended process answers nothing.
+        if (!over) {
+          queue.push(...answer(row).map((line) => `${line}\n`));
+        }
+        wake?.();
+        return true;
+      },
+      end: () => end(0),
+    },
+    stdout: stdout(),
+    stderr: chunks(...stderr),
+    on: (event: string, listener: (code: number | null) => void) => {
+      if (event === "close") {
+        closing.push(listener);
+      }
+      return child;
+    },
+  };
+  return { child: child as unknown as AgentProcess, written, state, end };
+}
+
+/** The text of a message that a line of the input of Claude Code carries. */
+function said(row: Record<string, unknown> | undefined): string {
+  const message = row?.message as { content: { text: string }[] } | undefined;
+  return message?.content[0]?.text ?? "";
+}
+
+const recorded = recording.trim().split("\n");
+const TURN: ClaudeTurn = {
+  command: "claude",
+  configFile: "mcp.json",
+  session: null,
+  read: false,
+  model: "",
+  effort: "medium",
+};
+
+/** A chat whose processes answer each message with the recording, and each request for a model as `taken` says. */
+function chatWith(taken: (model: string) => boolean | null = () => true) {
+  const started: { args: readonly string[]; command: string }[] = [];
+  const processes: ReturnType<typeof liveProcess>[] = [];
+  const chat = new ClaudeChat((args, command) => {
+    started.push({ args, command });
+    const made = liveProcess((row) => {
+      if (row.type === "user") {
+        return recorded;
+      }
+      const request = row.request as { model: string };
+      const answer = taken(request.model);
+      return answer === null
+        ? []
+        : [
+            JSON.stringify({
+              type: "control_response",
+              response: {
+                subtype: answer ? "success" : "error",
+                request_id: row.request_id,
+              },
+            }),
+          ];
+    });
+    processes.push(made);
+    return made.child;
+  }, 20);
+  return { chat, started, processes };
+}
+
+describe("the chat with Claude Code in one process", () => {
+  it("keeps one process for the messages of a chat, each a line of its input", async () => {
+    const { chat, started, processes } = chatWith();
+    const first = await collect(chat.turn("Draw a red circle", TURN));
+    assert.equal(first.at(-1)?.type, "done");
+    assert.deepEqual(first[0], { type: "session", id: "session-1" });
+    assert.deepEqual(started[0]?.args.slice(0, 5), [
+      "-p",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+    ]);
+    assert.equal(started[0]?.command, "claude");
+    assert.ok(!started[0]?.args.includes("--resume"));
+    // The next message of the chat goes to the same process, in its session.
+    await collect(
+      chat.turn("And a blue one", { ...TURN, session: "session-1" }),
+    );
+    assert.equal(started.length, 1);
+    assert.deepEqual(processes[0]?.written.map(said), [
+      "Draw a red circle",
+      "And a blue one",
+    ]);
+    assert.equal(
+      userLine("Hi"),
+      `${JSON.stringify({
+        type: "user",
+        message: { role: "user", content: [{ type: "text", text: "Hi" }] },
+        parent_tool_use_id: null,
+        session_id: "",
+      })}\n`,
+    );
+  });
+
+  it("asks the process for another model, and starts a new one where it doesn't take it", async () => {
+    const answers: (boolean | null)[] = [true, false, null];
+    const { chat, started, processes } = chatWith(
+      () => answers.shift() as boolean | null,
+    );
+    const go = (model: string) =>
+      collect(chat.turn("x", { ...TURN, session: "session-1", model }));
+    await go("opus");
+    // Taken: the same process goes on in Sonnet.
+    await go("sonnet");
+    assert.equal(started.length, 1);
+    assert.deepEqual(processes[0]?.written[1], {
+      type: "control_request",
+      request_id: "model-1",
+      request: { subtype: "set_model", model: "sonnet" },
+    });
+    // Refused: a new process starts in the session with the model.
+    await go("haiku");
+    assert.equal(started.length, 2);
+    assert.equal(processes[0]?.state.kills, 1);
+    const second = started[1]?.args ?? [];
+    assert.equal(second[second.indexOf("--model") + 1], "haiku");
+    assert.deepEqual(second.slice(-2), ["--resume", "session-1"]);
+    // No answer in time: a new one again.
+    await go("opus");
+    assert.equal(started.length, 3);
+    // The default of Claude Code has no alias to ask for: a new process.
+    await go("");
+    assert.equal(started.length, 4);
+    assert.ok(!started[3]?.args.includes("--model"));
+  });
+
+  it("hands a message to a new process where the one that waited ended just then", async () => {
+    const { chat, started, processes } = chatWith();
+    await collect(chat.turn("x", TURN));
+    // It ends, and the message comes before the app hears of it.
+    processes[0]?.end(0);
+    const events = await collect(
+      chat.turn("y", { ...TURN, session: "session-1" }),
+    );
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(started.length, 2);
+    assert.deepEqual(started[1]?.args.slice(-2), ["--resume", "session-1"]);
+    assert.deepEqual(processes[1]?.written.map(said), ["y"]);
+  });
+
+  it("starts a new one where a process ends while it is asked for a model", async () => {
+    const { chat, started, processes } = chatWith(() => null);
+    await collect(
+      chat.turn("x", { ...TURN, session: "session-1", model: "opus" }),
+    );
+    const asking = collect(
+      chat.turn("y", { ...TURN, session: "session-1", model: "sonnet" }),
+    );
+    setImmediate(() => processes[0]?.end(1));
+    await asking;
+    assert.equal(started.length, 2);
+  });
+
+  it("starts a new process where the pace, the files or the session of the chat change", async () => {
+    const { chat, started } = chatWith();
+    await collect(chat.turn("x", TURN));
+    await collect(
+      chat.turn("x", { ...TURN, session: "session-1", effort: "low" }),
+    );
+    assert.equal(started.length, 2);
+    const paced = started[1]?.args ?? [];
+    assert.equal(paced[paced.indexOf("--effort") + 1], "low");
+    assert.deepEqual(paced.slice(-2), ["--resume", "session-1"]);
+    await collect(
+      chat.turn("x", {
+        ...TURN,
+        session: "session-1",
+        effort: "low",
+        read: true,
+      }),
+    );
+    assert.equal(started.length, 3);
+    // Another chat, such as that of another project, goes on with its own session.
+    await collect(
+      chat.turn("x", { ...TURN, session: "other", effort: "low", read: true }),
+    );
+    assert.equal(started.length, 4);
+    assert.deepEqual(started[3]?.args.slice(-2), ["--resume", "other"]);
+  });
+
+  it("says why when the process ends without a result or doesn't start, and starts anew", async () => {
+    const started: string[] = [];
+    let failing = true;
+    const chat = new ClaudeChat(() => {
+      started.push("claude");
+      if (!failing) {
+        return liveProcess(() => recorded).child;
+      }
+      const made = liveProcess(() => [], ["Error: not signed in"]);
+      setImmediate(() => made.end(1));
+      return made.child;
+    });
+    assert.deepEqual(await collect(chat.turn("x", TURN)), [
+      {
+        type: "error",
+        message: "Claude Code ended with 1: Error: not signed in.",
+      },
+    ]);
+    failing = false;
+    assert.equal((await collect(chat.turn("x", TURN))).at(-1)?.type, "done");
+    assert.equal(started.length, 2);
+    // One that ends without a word.
+    const silent = new ClaudeChat(() => {
+      const made = liveProcess(() => []);
+      setImmediate(() => made.end(null));
+      return made.child;
+    });
+    assert.deepEqual(await collect(silent.turn("x", TURN)), [
+      { type: "error", message: "Claude Code ended with -1." },
+    ]);
+    // A command that doesn't start.
+    const missing = new ClaudeChat(() => {
+      const made = liveProcess(() => []);
+      const child = made.child as unknown as {
+        on: (event: string, listener: (value: unknown) => void) => unknown;
+      };
+      const on = child.on;
+      child.on = (event, listener) => {
+        if (event === "error") {
+          setImmediate(() => {
+            listener(new Error("spawn claude ENOENT"));
+            made.end(null);
+          });
+          return child;
+        }
+        return on(event, () => {});
+      };
+      return made.child;
+    });
+    const [event] = await collect(missing.turn("x", TURN));
+    assert.match(
+      (event as { message: string }).message,
+      /didn't start \(spawn claude ENOENT\)\. Install it/,
+    );
+  });
+
+  it("ends the process when the stop button asks, and goes on in a new one", async () => {
+    const half = [
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Half"}]}}',
+    ];
+    const made: ReturnType<typeof liveProcess>[] = [];
+    const args: (readonly string[])[] = [];
+    const chat = new ClaudeChat((given) => {
+      args.push(given);
+      const each = liveProcess(() => (made.length === 1 ? half : recorded));
+      made.push(each);
+      return each.child;
+    });
+    const stop = new AbortController();
+    const events: ChatEvent[] = [];
+    for await (const event of chat.turn(
+      "x",
+      { ...TURN, session: "s-0" },
+      undefined,
+      stop.signal,
+    )) {
+      events.push(event);
+      stop.abort();
+    }
+    assert.equal(made[0]?.state.kills, 1);
+    assert.deepEqual(events, [
+      { type: "text", text: "Half" },
+      { type: "done", ok: false, text: "" },
+    ]);
+    await collect(chat.turn("x", { ...TURN, session: "s-0" }));
+    assert.equal(made.length, 2);
+    assert.deepEqual(args[1]?.slice(-2), ["--resume", "s-0"]);
+    // A stop before the turn starts starts nothing.
+    const early = new AbortController();
+    early.abort();
+    assert.deepEqual(
+      await collect(chat.turn("x", TURN, undefined, early.signal)),
+      [{ type: "done", ok: false, text: "" }],
+    );
+    assert.equal(made.length, 2);
+    // The app ends the process that waits as it quits, once.
+    chat.close();
+    chat.close();
+    assert.equal(made[1]?.state.kills, 1);
+  });
+
+  it("hands a stopped message to no new process, though the one that waited said nothing yet", async () => {
+    let users = 0;
+    const made = liveProcess((row) =>
+      row.type === "user" && users++ === 0 ? recorded : [],
+    );
+    let spawned = 0;
+    const chat = new ClaudeChat(() => {
+      spawned += 1;
+      return made.child;
+    }, 20);
+    await collect(chat.turn("x", TURN));
+    const stop = new AbortController();
+    const asking = collect(
+      chat.turn("y", { ...TURN, session: "session-1" }, undefined, stop.signal),
+    );
+    setImmediate(() => stop.abort());
+    assert.deepEqual(await asking, [{ type: "done", ok: false, text: "" }]);
+    assert.equal(made.state.kills, 1);
+    assert.equal(spawned, 1);
+  });
+
+  it("starts one process for messages that come at once, the second after the first", async () => {
+    const { chat, started, processes } = chatWith();
+    const turn = { ...TURN, session: "session-1" };
+    const [first, second] = await Promise.all([
+      collect(chat.turn("x", turn)),
+      collect(chat.turn("y", turn)),
+    ]);
+    assert.equal(first.at(-1)?.type, "done");
+    assert.equal(second.at(-1)?.type, "done");
+    assert.equal(started.length, 1);
+    assert.deepEqual(processes[0]?.written.map(said), ["x", "y"]);
+  });
+
+  it("ends its process and waits until it ended, or a while", async () => {
+    const { chat, processes } = chatWith();
+    assert.equal(chat.running, false);
+    await chat.end();
+    await collect(chat.turn("x", TURN));
+    assert.equal(chat.running, true);
+    await chat.end(1000);
+    assert.equal(chat.running, false);
+    assert.equal(processes[0]?.state.kills, 1);
+    // A process that doesn't end is waited for only so long.
+    const stuck = liveProcess(() => recorded);
+    const waiting = new ClaudeChat(() => ({ ...stuck.child, kill: () => {} }));
+    await collect(waiting.turn("x", TURN));
+    const before = Date.now();
+    await waiting.end(20);
+    assert.ok(Date.now() - before < 1000);
+    assert.equal(waiting.running, false);
+  });
+
+  it("reads the answer of a request of the protocol", () => {
+    const answer = (subtype: string, id: string) =>
+      JSON.stringify({
+        type: "control_response",
+        response: { subtype, request_id: id },
+      });
+    assert.equal(controlAnswer(answer("success", "m-1"), "m-1"), true);
+    assert.equal(controlAnswer(answer("error", "m-1"), "m-1"), false);
+    assert.equal(controlAnswer(answer("success", "m-2"), "m-1"), null);
+    assert.equal(controlAnswer('{"type":"system"}', "m-1"), null);
+    assert.equal(controlAnswer("not json", "m-1"), null);
   });
 });

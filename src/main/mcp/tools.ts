@@ -156,6 +156,7 @@ import {
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import type { Made, PictureJobs } from "../picture-jobs.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -247,6 +248,11 @@ export interface Workspace {
     | undefined;
   /** The user's X1, for photos of its bed; without it, the client takes none. */
   readonly laser?: BedLaser | undefined;
+  /**
+   * The pictures that are made in the background, so that generate_pictures answers
+   * at once; without them, it waits for its pictures.
+   */
+  readonly pictureJobs?: PictureJobs | undefined;
 }
 
 /** The X1 of the workspace, paired; a DocumentError says what is missing. */
@@ -372,7 +378,7 @@ export function isToolImage(result: unknown): result is ToolImage {
 }
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
-export const PREVIEW_PIXELS = 1024;
+export const PREVIEW_PIXELS = 768;
 
 /** Where the fonts of this computer come from: their families, and the bytes of one. */
 export interface FontSource {
@@ -503,6 +509,136 @@ function checkFreeName(document: Document, name: string, id: string): void {
       `The name ${name} belongs to another object or group; names are aliases, one each.`,
     );
   }
+}
+
+/** A light grey square that holds the place of a picture that is still being made. */
+export const PLACEHOLDER_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mN4+vQVVsQwtCQAl3WtASNxmg0AAAAASUVORK5CYII=";
+
+/** The first of Picture, Picture 2, Picture 3 … that no object or group has. */
+function freePictureName(document: Document): string {
+  const taken = new Set<string>();
+  for (const each of [
+    ...Object.values(document.objects),
+    ...Object.values(document.groups ?? {}),
+  ]) {
+    taken.add(each.name);
+  }
+  let number = 1;
+  while (taken.has(number === 1 ? "Picture" : `Picture ${number}`)) {
+    number += 1;
+  }
+  return number === 1 ? "Picture" : `Picture ${number}`;
+}
+
+/**
+ * The operations that put a picture onto the artboard: onto the layer given, or onto
+ * a new layer for raster engraving named after it; with the id it gets.
+ */
+function pictureOperations(
+  document: Document,
+  picture: {
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly src: string;
+    readonly generated?: Generated | undefined;
+    readonly layer?: string | undefined;
+  },
+): { id: string; layer: string; operations: Operation[] } {
+  const id = newId(document, "image");
+  const layer = picture.layer
+    ? targetLayer(document, picture.layer)
+    : newId(document, "layer");
+  const operations: Operation[] = [
+    ...(picture.layer
+      ? []
+      : [
+          {
+            type: "add-layer" as const,
+            layer: {
+              id: layer,
+              name: picture.name,
+              visible: true,
+              locked: false,
+              process: "engrave-raster" as const,
+              objects: [],
+            },
+            index: document.layers.length,
+          },
+        ]),
+    {
+      type: "add-object",
+      layer,
+      index:
+        document.layers.find((each) => each.id === layer)?.objects.length ?? 0,
+      object: {
+        id,
+        kind: "image",
+        name: picture.name,
+        transform: [1, 0, 0, 1, picture.x, picture.y],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: picture.width,
+        height: picture.height,
+        src: picture.src,
+        ...(picture.generated ? { generated: picture.generated } : {}),
+      },
+    },
+  ];
+  return { id, layer, operations };
+}
+
+/**
+ * Puts the first picture that a job made in place of the placeholder that held its
+ * place, as wide as it was and as high as the picture's proportions ask; where the job
+ * made none, the placeholder goes, with its layer where nothing else lies on it. A
+ * placeholder that the user took back or changed is left as it is.
+ */
+export function fillPlaceholder(
+  workspace: Workspace,
+  id: string,
+  made: Made,
+): void {
+  const document = workspace.history.document;
+  const holder = document.objects[id];
+  if (holder?.kind !== "image" || holder.src !== PLACEHOLDER_URL) {
+    return;
+  }
+  // The layer of the placeholder, and its place there.
+  const layer = document.layers.find((each) =>
+    each.objects.includes(id),
+  ) as (typeof document.layers)[number];
+  const file = "files" in made ? made.files[0] : undefined;
+  if (!file) {
+    step(workspace, `Remove ${holder.name}`, [
+      { type: "remove-object", id },
+      ...(layer.objects.length === 1
+        ? [{ type: "remove-layer" as const, id: layer.id }]
+        : []),
+    ]);
+    return;
+  }
+  const picture = chatPicture(workspace, file);
+  const natural = pictureMm(pictureSize(picture.bytes) as PictureSize);
+  // A generated picture keeps its prompt and its provider, which only a new object takes.
+  const generated = workspace.origin?.(file);
+  step(workspace, `Place ${holder.name}`, [
+    { type: "remove-object", id },
+    {
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.indexOf(id),
+      object: {
+        ...holder,
+        src: picture.url,
+        height: (holder.width * natural.height) / natural.width,
+        ...(generated ? { generated } : {}),
+      },
+    },
+  ]);
 }
 
 /** Commits one step of the agent, tells the window, and returns the document after it. */
@@ -2203,7 +2339,7 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most 1024 pixels on its longer side, for checking what was drawn: the whole document, or only the objects named by ids or names, where they lie. Returns the picture and its size.",
+      "A picture of the artboard as the window draws it, at most 768 pixels on its longer side, for checking what was drawn: the whole document, or only the objects named by ids or names, where they lie. Returns the picture and its size.",
     input: {
       ids: z
         .array(z.string())
@@ -2732,7 +2868,7 @@ export const TOOLS: readonly Tool[] = [
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two. The chat shows the pictures as a slideshow, where the user chooses one; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so. Returns the paths of the new pictures.",
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one. To use them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
     input: {
       prompt: z
         .string()
@@ -2746,9 +2882,19 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Ids or names of pictures of the drawing, or paths of pictures of the chat, that the new ones start from",
         ),
+      place: z
+        .object({
+          x: mm("The left edge"),
+          y: mm("The top edge"),
+          width: mm("The width").positive(),
+        })
+        .optional()
+        .describe(
+          "Where the first picture goes on the drawing when it is ready: its top left corner and its width",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { prompt, count, from }) => {
+    run: async (workspace, { prompt, count, from, place }) => {
       if (!workspace.generate) {
         throw new DocumentError(
           "This client generates no pictures: only the chat of Promptline does, through Codex.",
@@ -2772,7 +2918,64 @@ export const TOOLS: readonly Tool[] = [
         }
         return chatPicture(workspace, each).url;
       });
-      const made = await workspace.generate(prompt, count ?? 1, sources);
+      const generate = workspace.generate;
+      const make = () => generate(prompt, count ?? 1, sources);
+      // A placeholder holds the place of the first picture until it is there.
+      let placeholder: string | undefined;
+      if (place) {
+        const document = workspace.history.document;
+        const held = pictureOperations(document, {
+          name: freePictureName(document),
+          ...place,
+          height: place.width,
+          src: PLACEHOLDER_URL,
+        });
+        step(workspace, "Hold the place of a picture", held.operations);
+        placeholder = held.id;
+      }
+      const ready = (made: Made) => {
+        if (placeholder) {
+          fillPlaceholder(workspace, placeholder, made);
+        }
+      };
+      const held = placeholder ? { placeholder } : {};
+      if (workspace.pictureJobs) {
+        return {
+          job: workspace.pictureJobs.start(count ?? 1, make, ready),
+          ...held,
+        };
+      }
+      // Without the jobs of the app, the tool waits for its pictures.
+      const made = await make();
+      ready(made);
+      if ("why" in made) {
+        throw new DocumentError(`Codex made no picture: ${made.why}`);
+      }
+      return { files: made.files, ...held };
+    },
+  }),
+  tool({
+    name: "wait_for_pictures",
+    title: "Wait for pictures",
+    description:
+      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures, or that the job still runs.",
+    input: {
+      job: z.string().describe("The job that generate_pictures answered with"),
+    },
+    readOnly: true,
+    run: async (workspace, { job }) => {
+      if (!workspace.pictureJobs) {
+        throw new DocumentError(
+          "This client makes no pictures in the background: generate_pictures answers with them.",
+        );
+      }
+      const made = await workspace.pictureJobs.wait(job);
+      if (made === undefined) {
+        throw new DocumentError(`There is no job ${job} of generate_pictures.`);
+      }
+      if (made === null) {
+        return { job, running: true };
+      }
       if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
@@ -3029,47 +3232,17 @@ export const TOOLS: readonly Tool[] = [
           ? natural.width
           : (args.height * natural.width) / natural.height);
       const height = args.height ?? (width * natural.height) / natural.width;
-      const id = newId(document, "image");
-      const layer = args.layer
-        ? targetLayer(document, args.layer)
-        : newId(document, "layer");
-      step(workspace, `Place ${name}`, [
-        ...(args.layer
-          ? []
-          : [
-              {
-                type: "add-layer" as const,
-                layer: {
-                  id: layer,
-                  name,
-                  visible: true,
-                  locked: false,
-                  process: "engrave-raster" as const,
-                  objects: [],
-                },
-                index: document.layers.length,
-              },
-            ]),
-        {
-          type: "add-object",
-          layer,
-          index:
-            document.layers.find((each) => each.id === layer)?.objects.length ??
-            0,
-          object: {
-            id,
-            kind: "image",
-            name,
-            transform: [1, 0, 0, 1, args.x, args.y],
-            style: { fill: null, stroke: null, strokeWidth: 0 },
-            process: null,
-            width,
-            height,
-            src: picture.url,
-            ...(generated ? { generated } : {}),
-          },
-        },
-      ]);
+      const { id, layer, operations } = pictureOperations(document, {
+        name,
+        x: args.x,
+        y: args.y,
+        width,
+        height,
+        src: picture.url,
+        generated,
+        layer: args.layer,
+      });
+      step(workspace, `Place ${name}`, operations);
       return { id, layer, width, height };
     },
   }),

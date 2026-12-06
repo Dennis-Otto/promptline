@@ -1,7 +1,7 @@
 // The entry of the main process, which only Electron runs: the E2E test covers it,
 // the unit tests cover startApp with fakes of Electron.
-import { spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -24,6 +24,7 @@ import {
 import updater from "electron-updater";
 import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { AgentProcess } from "./agents/claude.ts";
+import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
@@ -44,6 +45,65 @@ function agentFolder(): string {
   mkdirSync(folder, { recursive: true });
   return folder;
 }
+
+/** Runs a program and gives what it wrote, or nothing where it failed. */
+function output(program: string, args: readonly string[]): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(program, [...args], { windowsHide: true }, (error, stdout) =>
+      resolve(error ? "" : String(stdout)),
+    );
+  });
+}
+
+/**
+ * The processes of Claude Code that wait for the next message, in a file of the
+ * profile: a start after a crash ends those that outlived the app, by their number
+ * where their command line still names the configuration of MCP of this profile.
+ */
+const watchFile = path.join(app.getPath("userData"), "claude-processes.json");
+const watch = new ProcessWatch(
+  {
+    read: () => {
+      try {
+        return readFileSync(watchFile, "utf8");
+      } catch {
+        return null;
+      }
+    },
+    write: (text) => writeFileSync(watchFile, text, { mode: 0o600 }),
+    alive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "EPERM";
+      }
+    },
+    commandLine: async (pid) =>
+      (process.platform === "win32"
+        ? await output("powershell.exe", [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
+          ])
+        : await output("ps", ["-o", "command=", "-p", String(pid)])
+      ).trim() || null,
+    end: async (pid) => {
+      if (process.platform === "win32") {
+        await output("taskkill", ["/pid", String(pid), "/T", "/F"]);
+      } else {
+        try {
+          process.kill(pid);
+        } catch {
+          // It ended meanwhile.
+        }
+      }
+    },
+  },
+  process.pid,
+);
+void watch.sweep();
 
 /**
  * Starts Claude Code by the command that the settings name, `claude` unless the user
@@ -80,6 +140,20 @@ function spawnClaude(
           },
         )
       : spawn(command, [...args], options);
+  // A line written to a process that has just ended fails there, not in the app.
+  child.stdin.on("error", () => {});
+  // The process of the chat that waits for the next message ends as its input ends,
+  // which a crash of the app ends too; the watch ends it at the next start where not.
+  const mark = path.join(agentFolder(), "mcp.json");
+  if (
+    args.includes("--input-format") &&
+    args.includes(mark) &&
+    child.pid !== undefined
+  ) {
+    const pid = child.pid;
+    watch.started(pid, mark);
+    child.on("close", () => watch.ended(pid));
+  }
   // On Windows, cmd.exe started claude, whose own processes go with it only by taskkill.
   const kill = () => {
     if (process.platform === "win32" && child.pid !== undefined) {

@@ -18,7 +18,7 @@ const PNG = new Uint8Array([137, 80, 78, 71]);
 const preview = TOOLS.find((each) => each.name === "render_preview");
 
 describe("a preview of the canvas for the agent", () => {
-  it("draws the artboard by the window, its longer side 1024 pixels, or only some objects", async () => {
+  it("draws the artboard by the window, its longer side 768 pixels, or only some objects", async () => {
     assert.ok(preview);
     assert.equal(preview.readOnly, true);
     const asked: [Document, number][] = [];

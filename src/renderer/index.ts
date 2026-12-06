@@ -343,6 +343,7 @@ import {
   chatEventHtml,
   fileForKey,
   historyForKey,
+  jobTime,
   layerRows,
   mount,
   type Panel,
@@ -2812,6 +2813,10 @@ function showEntry(entry: ChatEntry | ChatEvent) {
       ?.setAttribute("data-ok", String(entry.ok));
     return;
   }
+  // Each event of a job of pictures takes the place of the one before.
+  if (entry.type === "picture-job") {
+    messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
+  }
   const html = chatEventHtml(entry, text);
   if (html) {
     show(html);
@@ -2824,6 +2829,15 @@ function showChat(log: ChatLog) {
     showEntry(entry);
   }
 }
+// The time that each job of pictures runs, every second.
+setInterval(() => {
+  for (const time of messages.querySelectorAll<HTMLElement>(
+    ".picture-job .job-time",
+  )) {
+    const row = time.closest<HTMLElement>(".picture-job");
+    time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
+  }
+}, 1000);
 window.app.onChatEvent((event) => {
   showEntry(event);
   // A turn that failed or was stopped may go again, with what went with it.
