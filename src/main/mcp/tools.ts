@@ -116,6 +116,11 @@ import {
   stickerEdit,
 } from "../../shared/document/print-cut.ts";
 import {
+  PUZZLE_DEFAULTS,
+  PUZZLE_LIMITS,
+  puzzleEdit,
+} from "../../shared/document/puzzle.ts";
+import {
   MAX_QR_TEXT,
   QR_LEVELS,
   qrModules,
@@ -1565,6 +1570,118 @@ export const TOOLS: readonly Tool[] = [
         },
       ]);
       return { id: made };
+    },
+  }),
+  tool({
+    name: "add_puzzle",
+    title: "Add or change a jigsaw puzzle",
+    description:
+      "Adds a jigsaw puzzle to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. Over a picture, its pieces cover the picture, turned with it, and a frame lies around it; else it fills the area x, y, width, height, its frame inside. Each line between two pieces has a knob into the one or the other, as the seed decides: another seed, other knobs. Its lines go onto the top layer that cuts, or a new one named Cut; a picture stays on its layer to engrave. Returns its id and the number of pieces.",
+    input: {
+      id: z
+        .string()
+        .optional()
+        .describe("The id or name of a puzzle whose numbers change"),
+      picture: z
+        .string()
+        .optional()
+        .describe("The id or name of a picture that the pieces cover"),
+      x: mm("Where the area starts across").optional(),
+      y: mm("Where the area starts down").optional(),
+      width: mm("How wide the area is, the frame inside it")
+        .positive()
+        .optional(),
+      height: mm("How high the area is, the frame inside it")
+        .positive()
+        .optional(),
+      columns: z
+        .number()
+        .int()
+        .min(PUZZLE_LIMITS.pieces[0])
+        .max(PUZZLE_LIMITS.pieces[1])
+        .optional()
+        .describe(`The pieces across, ${PUZZLE_DEFAULTS.columns} unless given`),
+      rows: z
+        .number()
+        .int()
+        .min(PUZZLE_LIMITS.pieces[0])
+        .max(PUZZLE_LIMITS.pieces[1])
+        .optional()
+        .describe(`The pieces down, ${PUZZLE_DEFAULTS.rows} unless given`),
+      knob: z
+        .number()
+        .min(PUZZLE_LIMITS.knob[0])
+        .max(PUZZLE_LIMITS.knob[1])
+        .optional()
+        .describe(
+          `The size of the knobs (the tabs of the pieces): how far one reaches into the next piece, in % of the shorter side of a piece, ${PUZZLE_DEFAULTS.knob} unless given`,
+        ),
+      seed: z
+        .number()
+        .int()
+        .min(PUZZLE_LIMITS.seed[0])
+        .max(PUZZLE_LIMITS.seed[1])
+        .optional()
+        .describe("The number that the knobs are drawn by, 1 unless given"),
+      frame: mm("How wide the frame around the pieces is, 0 for none")
+        .min(0)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, picture, x, y, width, height, ...numbers }) => {
+      const document = workspace.history.document;
+      const given = Object.fromEntries(
+        Object.entries(numbers).filter(([, value]) => value !== undefined),
+      );
+      if (id) {
+        const before = document.objects[objectId(document, id)];
+        if (before?.kind !== "path" || before.generator?.type !== "puzzle") {
+          throw new DocumentError(`${id} is no jigsaw puzzle.`);
+        }
+        const generator = {
+          ...before.generator,
+          ...given,
+          ...(width === undefined ? {} : { width }),
+          ...(height === undefined ? {} : { height }),
+        } as Generator;
+        const problem = generatorProblem(generator);
+        if (problem) {
+          throw new DocumentError(`The puzzle is wrong: ${problem}.`);
+        }
+        step(workspace, "Change the jigsaw puzzle", [
+          {
+            type: "update-object",
+            id: before.id,
+            patch: { generator, d: generatorPath(generator) },
+          },
+        ]);
+        const { columns, rows } = generator as {
+          columns: number;
+          rows: number;
+        };
+        return { id: before.id, pieces: columns * rows };
+      }
+      if (!picture && (width === undefined || height === undefined)) {
+        throw new DocumentError(
+          "Give the picture that the puzzle covers, or the width and the height of its area.",
+        );
+      }
+      const chosen = { ...PUZZLE_DEFAULTS, ...given };
+      const made = puzzleEdit(
+        document,
+        picture
+          ? { picture: objectId(document, picture) }
+          : {
+              x: x ?? 0,
+              y: y ?? 0,
+              width: width as number,
+              height: height as number,
+            },
+        chosen,
+        "Cut",
+      );
+      step(workspace, made.label, made.operations);
+      return { id: made.id, pieces: chosen.columns * chosen.rows };
     },
   }),
   tool({

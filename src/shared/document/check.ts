@@ -420,10 +420,11 @@ export function checkDocument(
         offMaterial.push(object.id);
       }
       if (CUTTING.includes(process)) {
-        // A living hinge is open lines by its nature.
+        // A living hinge and the lines inside a puzzle are open by their nature.
         if (
           object.kind === "path" &&
           object.generator?.type !== "hinge" &&
+          object.generator?.type !== "puzzle" &&
           outlineOf(object.d)?.closed === false
         ) {
           open.push(object.id);

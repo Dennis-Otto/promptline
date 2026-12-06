@@ -177,6 +177,11 @@ export type FieldKey =
   | "scallops"
   | "slotLength"
   | "slotWidth"
+  | "columns"
+  | "rows"
+  | "knob"
+  | "seed"
+  | "frame"
   | "boxWidth"
   | "depth"
   | "boxHeight"
@@ -478,6 +483,11 @@ const LABELS: Record<FieldKey, string> = {
   scallops: "Scallops",
   slotLength: "Length",
   slotWidth: "Width",
+  columns: "Columns",
+  rows: "Rows",
+  knob: "Knob size",
+  seed: "Seed",
+  frame: "Frame",
   boxWidth: "Width",
   depth: "Depth",
   boxHeight: "Height",
@@ -536,6 +546,14 @@ const PART_KEYS: Record<
     ["slotWidth", "mm"],
   ],
 };
+/** The fields of a jigsaw puzzle. */
+const PUZZLE_KEYS: ReadonlySet<string> = new Set([
+  "columns",
+  "rows",
+  "knob",
+  "seed",
+  "frame",
+]);
 const PART_FIELD_KEYS: ReadonlySet<string> = new Set(
   Object.values(PART_KEYS).flatMap((keys) => keys.map(([key]) => key)),
 );
@@ -1058,22 +1076,30 @@ function inspectPlain(
               field("bridge", mm(generator.bridge), "mm", text),
               field("spacing", mm(generator.spacing), "mm", text),
             ]
-          : PART_KEYS[generator.type].map(([key, kind]) =>
-              field(
-                key,
-                kind === "text"
-                  ? String(
-                      (generator as unknown as Record<string, number>)[key],
-                    )
-                  : mm(
-                      (generator as unknown as Record<string, number>)[
-                        key
-                      ] as number,
-                    ),
-                kind,
-                text,
-              ),
-            );
+          : generator.type === "puzzle"
+            ? [
+                field("columns", String(generator.columns), "text", text),
+                field("rows", String(generator.rows), "text", text),
+                field("knob", mm(generator.knob), "text", text),
+                field("seed", String(generator.seed), "text", text),
+                field("frame", mm(generator.frame), "mm", text),
+              ]
+            : PART_KEYS[generator.type].map(([key, kind]) =>
+                field(
+                  key,
+                  kind === "text"
+                    ? String(
+                        (generator as unknown as Record<string, number>)[key],
+                      )
+                    : mm(
+                        (generator as unknown as Record<string, number>)[
+                          key
+                        ] as number,
+                      ),
+                  kind,
+                  text,
+                ),
+              );
   // The tabs of a shape, which hold it in the material.
   const tabFields =
     object.kind === "rect" ||
@@ -1977,7 +2003,8 @@ export function fieldEdit(
     key === "inner" ||
     key === "slit" ||
     key === "bridge" ||
-    key === "spacing"
+    key === "spacing" ||
+    PUZZLE_KEYS.has(key)
   ) {
     const only = stillThere(document, selection);
     const object =

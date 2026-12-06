@@ -136,6 +136,7 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
+import { PUZZLE_DEFAULTS, puzzleEdit } from "../shared/document/puzzle.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
@@ -4069,6 +4070,25 @@ async function run(command: MenuCommand) {
       // A sheet asks what the test tries: the process, its powers and its speeds.
       openGridSheet();
       return;
+    case "puzzle": {
+      // Over the picture selected, else over an area where the pointer is.
+      const only = stillThere(current, selection);
+      const picture =
+        only.length === 1 &&
+        current.objects[only[0] as string]?.kind === "image"
+          ? (only[0] as string)
+          : null;
+      const [x, y] = pointer ?? [50, 50];
+      const made = puzzleEdit(
+        current,
+        picture ? { picture } : { x, y, width: 100, height: 75 },
+        PUZZLE_DEFAULTS,
+        text("process.cut"),
+      );
+      selection = [made.id];
+      await commit(made);
+      return;
+    }
     case "polygon":
     case "star":
     case "hinge":

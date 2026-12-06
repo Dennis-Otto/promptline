@@ -2560,6 +2560,57 @@ async function steps(page, app) {
     total,
     { timeout: 5_000 },
   );
+  // The jigsaw puzzle of the + menu fills an area with pieces as one object on a layer
+  // that cuts, whose columns the inspector changes; undo takes both back.
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="puzzle"]');
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.fill('input[name="columns"]', "5");
+  await page.press('input[name="columns"]', "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#panel-inspector input[name="columns"]')
+        ?.value === "5" &&
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "Jigsaw puzzle",
+    null,
+    { timeout: 5_000 },
+  );
+  const puzzled = await page.evaluate(async () => {
+    const document = await window.app.document();
+    const puzzle = Object.values(document.objects).find(
+      (object) => object.generator?.type === "puzzle",
+    );
+    const layer = document.layers.find((each) =>
+      each.objects.includes(puzzle?.id),
+    );
+    return { columns: puzzle?.generator.columns, process: layer?.process };
+  });
+  expect(
+    puzzled.columns === 5 && puzzled.process === "cut",
+    `The puzzle is ${JSON.stringify(puzzled)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    total,
+    { timeout: 5_000 },
+  );
   await page.mouse.click(box.x + box.width / 2, box.y + 86, {
     button: "right",
   });
