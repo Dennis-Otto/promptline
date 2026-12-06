@@ -27,7 +27,12 @@ import {
   type Piece,
   zoneOf,
 } from "../../shared/camera/material.ts";
-import type { BedCamera, BedPhoto, Point } from "../../shared/document/bed.ts";
+import {
+  type BedCamera,
+  type BedPhoto,
+  type Point,
+  X1_ORIGIN,
+} from "../../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
 import { type Clock, FILE_TYPE, LaserError, type X1Link } from "./link.ts";
@@ -53,9 +58,26 @@ export const WORK = {
   height: (MACHINES[0] as Machine).height,
 } as const;
 /** Where the laser's origin lies in the frame of the overview camera, until the test cross says. */
-export const ALIGNMENT: Point = [67, 33];
-/** The depth in the camera's frame of the top of the honeycomb, in mm. */
-export const BED_Z = -11;
+export const ALIGNMENT: Point = X1_ORIGIN;
+/**
+ * The depth in the overview camera's frame of the zero from which the red dot counts
+ * the height of material, in mm: xTool Studio's thick_offset of the X1, which makes its
+ * photo straight at this depth less the height that the dot measured.
+ */
+export const DOT_ZERO_Z = 34.5;
+/**
+ * The depth in the camera's frame of the top of the honeycomb, in mm: 56 mm above the
+ * red dot's zero, where xTool Studio measured 3 mm plywood on it at 58.5 to 59.1 mm.
+ */
+export const BED_Z = DOT_ZERO_Z - 56;
+/**
+ * What Promptline assumed for every X1 before it took xTool Studio's numbers, which a
+ * record keeps until the test cross measures its own: they give way to the numbers.
+ */
+const GUESSED: { readonly alignment: Point; readonly bedZ: number } = {
+  alignment: [67, 33],
+  bedZ: -11,
+};
 /**
  * Where the close camera's photo begins on the bed from the laser head, in mm: the
  * spot of the laser lies 95 mm from its left and 80 mm from its top, as the overview
@@ -278,6 +300,20 @@ export interface Alignment {
 const round = (value: number, places = 2) =>
   Math.round(value * 10 ** places) / 10 ** places;
 
+/** A record with xTool Studio's numbers where it keeps those that Promptline guessed. */
+function measured(record: LaserRecord | null): LaserRecord | null {
+  if (!record) {
+    return null;
+  }
+  const [x, y] = record.alignment;
+  const guessed = x === GUESSED.alignment[0] && y === GUESSED.alignment[1];
+  return {
+    ...record,
+    alignment: guessed ? ALIGNMENT : record.alignment,
+    bedZ: record.bedZ === GUESSED.bedZ ? BED_Z : record.bedZ,
+  };
+}
+
 /** The pieces found, in mm from the corner of the bed, as the window and the agent get them. */
 export const summary = (
   pieces: readonly Piece[],
@@ -350,7 +386,7 @@ export class Laser {
       const { link, fingerprint } = this.deps.link(laser.ip, null);
       const token = await link.connect("", button);
       link.close();
-      const before = this.deps.store.read();
+      const before = measured(this.deps.store.read());
       this.deps.store.write({
         ip: laser.ip,
         name: laser.name,
@@ -374,7 +410,7 @@ export class Laser {
 
   /** The paired laser's record, or a LaserError that asks to pair. */
   #record(): LaserRecord {
-    const record = this.deps.store.read();
+    const record = measured(this.deps.store.read());
     if (!record) {
       throw new LaserError("pairing", "No X1 is paired with Promptline yet.");
     }
@@ -648,13 +684,13 @@ export class Laser {
   }
 
   /**
-   * The thickness of the material at a point of the bed, in mm from the laser's
-   * origin, as xTool Studio measures it with the red dot: the bed down, the dot on the
-   * block of the X1 as the reference, then on the point; where that lies far below the
-   * dot, the head goes home and the bed rises, and the dot measures again. Whatever
-   * happens, measure mode goes off, the head home and a risen bed back down, so that a
-   * photo sees the bed where its camera expects it. The window asks the user before the
-   * head moves (decisions 0231 and 0253).
+   * The thickness of the material on the honeycomb at a point of the bed, in mm from
+   * the laser's origin, as xTool Studio measures it with the red dot: the bed down,
+   * the dot on the block of the X1 as the reference, then on the point; where that lies
+   * far below the dot, the head goes home and the bed rises, and the dot measures
+   * again. Whatever happens, measure mode goes off, the head home and a risen bed back
+   * down, so that a photo sees the bed where its camera expects it. The window asks the
+   * user before the head moves (decisions 0231 and 0253).
    */
   measureThickness(point: Point): Promise<number> {
     if (!reaches(point)) {
@@ -703,14 +739,27 @@ export class Laser {
             await move(link, { x: target[0], y: target[1] });
             distance = await dotDistance(link);
           }
-          const thickness = thicknessOf(distance, reference, bed, force);
-          if (thickness > MAX_THICKNESS || thickness < -1) {
+          const height = thicknessOf(distance, reference, bed, force);
+          if (height > MAX_THICKNESS || height < -1) {
             throw new LaserError(
               "refused",
-              `The red dot measured ${thickness} mm, which can't be: measure again.`,
+              `The red dot measured ${height} mm, which can't be: measure again.`,
             );
           }
-          return Math.max(0, thickness);
+          // The dot counts from its zero far below the honeycomb, as xTool Studio
+          // shows it; the material's thickness counts from the honeycomb's top. Where
+          // the material lies lower, the honeycomb is out: its top is the bed then,
+          // so that a photo sees the material where the dot found it.
+          const honeycomb = DOT_ZERO_Z - record.bedZ;
+          if (height >= honeycomb) {
+            return round(height - honeycomb);
+          }
+          const now = this.#record();
+          this.deps.store.write({
+            ...now,
+            bedZ: round(DOT_ZERO_Z - Math.max(0, height)),
+          });
+          return 0;
         } finally {
           if (measuring) {
             await quietly(() => measureMode(link, "off"));

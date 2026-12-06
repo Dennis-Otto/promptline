@@ -17,6 +17,13 @@ export type BedCamera = (typeof BED_CAMERAS)[number];
 export const BED_SOURCES = [...BED_CAMERAS, "scan"] as const;
 export type BedSource = (typeof BED_SOURCES)[number];
 
+/**
+ * Where the X1's laser has its origin in the frame of its overview camera, in mm: xTool
+ * Studio's canvas of the X1 is that frame, 782 × 360 mm, its photo from the corner, and
+ * it moves the laser head by this offset, its co2Origin.
+ */
+export const X1_ORIGIN: Point = [92, 13];
+
 /** A photo of the bed, straight, where it lies on the artboard in mm. */
 export interface BedPhoto {
   /** The photo as a data URL of JPEG or PNG. */
