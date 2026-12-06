@@ -1,10 +1,11 @@
 /**
  * The calls of the window to the user's X1: its status, the lasers in the network,
  * the pairing by its button, a photo of the bed that becomes one step of the history,
- * and the test cross that aligns the camera. Each call that can fail answers why, as a
- * problem that the window words in its language.
+ * the detail photo of the close camera, and the test cross that aligns the camera. Each
+ * call that can fail answers why, as a problem that the window words in its language.
  */
 import { isIP } from "node:net";
+import type { Area } from "../../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import {
   BED_CAMERAS,
@@ -20,6 +21,7 @@ import type {
   Alignment,
   Capture,
   FoundPiece,
+  HeadMove,
   Laser,
   LaserStatus,
   Measured,
@@ -53,6 +55,20 @@ export interface MeasuredShot extends Shot {
   readonly thickness: number;
 }
 
+/**
+ * What a detail photo did, as the window shows it: taken, from how many photos, with
+ * what it found; not taken, as the user didn't let the head move; or cancelled after
+ * some of its photos, the bed photo as it was.
+ */
+export type MosaicShot =
+  | (Shot & { readonly result: "taken"; readonly stops: number })
+  | { readonly result: "declined" }
+  | {
+      readonly result: "cancelled";
+      readonly done: number;
+      readonly of: number;
+    };
+
 /** The window's calls of the X1, as the preload gives them the page. */
 export interface LaserCalls {
   status(): Promise<LaserStatus>;
@@ -66,6 +82,17 @@ export interface LaserCalls {
    * moves.
    */
   captureMeasured(thickness: number): Promise<LaserAnswer<MeasuredShot>>;
+  /**
+   * A detail photo of an area of the bed in mm, of the whole bed for null, by the
+   * close camera as the head moves over it; the main process asks first and says how
+   * long it takes. Its progress comes by onMosaicProgress.
+   */
+  captureMosaic(
+    thickness: number,
+    area: Area | null,
+  ): Promise<LaserAnswer<MosaicShot>>;
+  /** Ends the detail photo that runs, after its photo of the moment. */
+  cancelMosaic(): Promise<void>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
   /**
    * The thickness in mm of the material at a point of the bed, in mm from the laser's
@@ -79,7 +106,9 @@ export interface LaserIpc {
   handle(
     channel: string,
     run: (
-      event: { readonly sender: { send(channel: string): void } },
+      event: {
+        readonly sender: { send(channel: string, ...args: unknown[]): void };
+      },
       ...args: unknown[]
     ) => unknown,
   ): void;
@@ -163,6 +192,29 @@ export function pointIn(x: unknown, y: unknown): Point {
   return [x, y];
 }
 
+/** An area of the bed that the window names, in mm; null for the whole bed. */
+export function areaIn(raw: unknown): Area | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const { x, y, width, height } = raw as Record<string, unknown>;
+  const numbers = [x, y, width, height];
+  if (
+    !numbers.every(
+      (value) => typeof value === "number" && Number.isFinite(value),
+    ) ||
+    !((width as number) > 0 && (height as number) > 0)
+  ) {
+    throw new InputError("The area is x, y, a width and a height in mm.");
+  }
+  return {
+    x: x as number,
+    y: y as number,
+    width: width as number,
+    height: height as number,
+  };
+}
+
 /** A camera of the X1 that the window names. */
 export function cameraIn(raw: unknown): BedCamera {
   if (!BED_CAMERAS.includes(raw as BedCamera)) {
@@ -182,14 +234,18 @@ export function laserHandlers(
     | "forget"
     | "capture"
     | "captureMeasured"
+    | "captureMosaic"
+    | "cancelMosaic"
     | "alignCamera"
     | "measureThickness"
   >,
   history: History,
   changed: (document: Document) => void,
-  // Whether the user lets the head move for a measurement; without an alert, never.
-  confirm: () => Promise<boolean> = async () => false,
+  // Whether the user lets the head move, for a measurement or a detail photo; without
+  // an alert, never.
+  confirm: (move: HeadMove) => Promise<boolean> = async () => false,
 ): void {
+  const measuring = () => confirm({ kind: "measure" });
   ipcMain.handle("laser-status", () => laser.status());
   ipcMain.handle("laser-discover", (_event, addresses) =>
     answered(() => laser.discover(addressesOf(addresses))),
@@ -243,7 +299,7 @@ export function laserHandlers(
     answered(async (): Promise<MeasuredShot> => {
       const capture = await laser.captureMeasured(
         thicknessIn(thickness),
-        confirm,
+        measuring,
       );
       return {
         ...photographed(capture),
@@ -252,6 +308,28 @@ export function laserHandlers(
       };
     }),
   );
+  // The detail photo: the main process asks before the head moves, with how many stops
+  // and how long; the window hears of each photo, and may cancel after the one of the
+  // moment.
+  ipcMain.handle("laser-capture-mosaic", (event, thickness, area) =>
+    answered(async (): Promise<MosaicShot> => {
+      const made = await laser.captureMosaic(
+        areaIn(area),
+        thicknessIn(thickness),
+        (plan) =>
+          confirm({
+            kind: "mosaic",
+            stops: plan.stops.length,
+            seconds: plan.seconds,
+          }),
+        (done, of) => event.sender.send("laser-mosaic-progress", done, of),
+      );
+      return made.result === "taken"
+        ? { result: "taken", stops: made.stops, ...photographed(made.capture) }
+        : made;
+    }),
+  );
+  ipcMain.handle("laser-cancel-mosaic", () => laser.cancelMosaic());
   ipcMain.handle("laser-align", (_event, thickness) =>
     answered(() => laser.alignCamera(thicknessIn(thickness))),
   );
@@ -262,7 +340,7 @@ export function laserHandlers(
     if (!point.ok) {
       return point;
     }
-    return (await confirm())
+    return (await measuring())
       ? answered(() => laser.measureThickness(point.value))
       : { ok: true, value: null };
   });

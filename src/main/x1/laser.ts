@@ -29,6 +29,14 @@ import {
   zoneOf,
 } from "../../shared/camera/material.ts";
 import {
+  type Area,
+  emptyMosaic,
+  LIGHT_SECONDS,
+  layPhoto,
+  type MosaicPlan,
+  mosaicPlan,
+} from "../../shared/camera/mosaic.ts";
+import {
   type MaterialGuess,
   pieceMaterial,
 } from "../../shared/camera/recognise.ts";
@@ -122,6 +130,12 @@ export const STATE_EVENT = "/v1/platform/device/state";
 export const LID = "/v1/project/peripheral/lid-status";
 /** How long a move or a change of mode may take, in ms. */
 export const MOVE_TIMEOUT = 30_000;
+/**
+ * How long the close camera measures its fill light before the first photo of a detail
+ * photo, in ms, as xTool Studio waits when the light goes on in the dark; the light
+ * stays on for all of its photos.
+ */
+export const MOSAIC_LIGHT_WAIT = LIGHT_SECONDS * 1000;
 
 /**
  * Moves the head or the bed, as xTool Studio does, and waits until the X1 says that it
@@ -328,6 +342,33 @@ export interface MeasuredCapture extends Capture {
   readonly measured: Measured;
 }
 
+/** What the X1 would move its head for, which the user is asked about first (0231, 0253). */
+export type HeadMove =
+  | { readonly kind: "measure" }
+  /** A detail photo: at how many places the head stops, and about how long it takes in s. */
+  | {
+      readonly kind: "mosaic";
+      readonly stops: number;
+      readonly seconds: number;
+    };
+
+/**
+ * What became of a detail photo: taken, from how many photos; not, where the user
+ * didn't let the head move; or cancelled after some of its photos.
+ */
+export type MosaicResult =
+  | {
+      readonly result: "taken";
+      readonly capture: Capture;
+      readonly stops: number;
+    }
+  | { readonly result: "declined" }
+  | {
+      readonly result: "cancelled";
+      readonly done: number;
+      readonly of: number;
+    };
+
 /** A raw photo of a camera, its calibration scaled to it, and where its frame lies on the bed. */
 interface Shot {
   readonly camera: BedCamera;
@@ -392,6 +433,8 @@ export const summary = (
 export class Laser {
   #busy = false;
   #cameras = new Map<string, Camera>();
+  /** Whether the detail photo that runs is to end after its photo of the moment. */
+  #cancelled = false;
 
   private readonly deps: LaserDeps;
 
@@ -730,8 +773,29 @@ export class Laser {
     record: LaserRecord,
     thickness: number,
   ): { capture: Capture; pieces: readonly Piece[] } {
-    const { camera, corner } = shot;
     const { image, size } = this.#straightened(shot, record, thickness);
+    return this.#found(
+      image,
+      SCALES[shot.camera],
+      shot.corner,
+      size,
+      shot.camera,
+      thickness,
+    );
+  }
+
+  /**
+   * The capture of a straight photo of a scale in px/mm, whose corner lies at a point
+   * of the bed, as #captured makes it.
+   */
+  #found(
+    image: Rgba,
+    scale: number,
+    corner: Point,
+    size: { width: number; height: number },
+    camera: BedCamera,
+    thickness: number,
+  ): { capture: Capture; pieces: readonly Piece[] } {
     // Material only within the laser's reach, from the photo's corner.
     const reach = {
       x: -corner[0],
@@ -739,7 +803,7 @@ export class Laser {
       width: WORK.width,
       height: WORK.height,
     };
-    const found = materialOf(image, SCALES[camera], reach);
+    const found = materialOf(image, scale, reach);
     const zone = zoneOf(found.mask, MATERIAL_MARGIN, reach).map((loop) =>
       loop.map(([x, y]): Point => [round(x + corner[0]), round(y + corner[1])]),
     );
@@ -761,7 +825,7 @@ export class Laser {
         zone,
         pieces: summary(found.pieces, corner),
         material: largest
-          ? pieceMaterial(image, SCALES[camera], largest, thickness)
+          ? pieceMaterial(image, scale, largest, thickness)
           : null,
       },
       pieces: found.pieces,
@@ -831,6 +895,96 @@ export class Laser {
         };
       }),
     );
+  }
+
+  /**
+   * A detail photo of an area of the bed, of the whole bed without one, by the close
+   * camera: the plan of its stops, which `ask` shows the user before the head moves;
+   * then, with the lid closed and the fill light on for all of it, the head stops at
+   * each place of the grid, the camera takes a photo, made straight as capture makes
+   * it, and lays it where the head was, its seams blended; `progress` hears how many
+   * are done. The head goes home at the end, also when cancelled or when something
+   * fails, and the light goes back as it was. The photo is made straight for the
+   * material of a thickness, with the material on it and the zone. Not yet tried on
+   * an X1.
+   */
+  captureMosaic(
+    area: Area | null,
+    thickness: number,
+    ask: (plan: MosaicPlan) => Promise<boolean>,
+    progress: (done: number, of: number) => void = () => {},
+  ): Promise<MosaicResult> {
+    return this.#alone(async () => {
+      const plan = mosaicPlan(
+        area,
+        WORK,
+        NEAR_FRAME,
+        this.#record().near,
+        SCALES.near,
+      );
+      if (!plan) {
+        throw new LaserError(
+          "out-of-reach",
+          "The area lies beyond the bed of the laser.",
+        );
+      }
+      if (!(await ask(plan))) {
+        return { result: "declined" };
+      }
+      this.#cancelled = false;
+      return this.#session(async (link, record) => {
+        await lidClosed(link);
+        const mosaic = emptyMosaic(plan.area, plan.scale);
+        const of = plan.stops.length;
+        const { names, level } = LIGHTS.near;
+        const before = await this.#lights(link, names);
+        let moved = false;
+        try {
+          if (before) {
+            await this.#light(
+              link,
+              names,
+              before.map((was) => Math.max(was, level)),
+            );
+            await this.deps.clock.wait(MOSAIC_LIGHT_WAIT);
+          }
+          progress(0, of);
+          for (const [done, [x, y]] of plan.stops.entries()) {
+            if (this.#cancelled) {
+              return { result: "cancelled", done, of };
+            }
+            moved = true;
+            await move(link, { x, y });
+            const shot = await this.#shoot(link, record, "near");
+            const { image } = this.#straightened(shot, record, thickness);
+            layPhoto(mosaic, image, SCALES.near, shot.corner);
+            progress(done + 1, of);
+          }
+        } finally {
+          if (before) {
+            await quietly(() => this.#light(link, names, before));
+          }
+          // The head home, where the overview camera sees the bed free.
+          if (moved) {
+            await quietly(() => move(link, { x: 0, y: 0 }));
+          }
+        }
+        const { capture } = this.#found(
+          mosaic.image,
+          plan.scale,
+          [plan.area.x, plan.area.y],
+          { width: plan.area.width, height: plan.area.height },
+          "near",
+          thickness,
+        );
+        return { result: "taken", capture, stops: of };
+      });
+    });
+  }
+
+  /** Ends the detail photo that runs after its photo of the moment; the head goes home. */
+  cancelMosaic(): void {
+    this.#cancelled = true;
   }
 
   /**

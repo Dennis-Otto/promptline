@@ -229,7 +229,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -418,7 +418,7 @@ async function steps(page, app) {
   );
   expect(
     laserCalls ===
-      "align,capture,captureMeasured,discover,forget,measure,pair,status",
+      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
@@ -692,6 +692,50 @@ async function steps(page, app) {
       "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt." &&
       givenThickness.join() === "3.2",
     `The photo with its thickness says ${withThickness} for ${JSON.stringify(givenThickness)}`,
+  );
+  // The detail photo of the close camera: the main process stands in for the X1, says
+  // how far it is, and waits for the cancel, which ends it after the photo of the
+  // moment; the sheet shows the bar and then what became of it.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.mosaicAsked = [];
+    ipcMain.removeHandler("laser-capture-mosaic");
+    ipcMain.handle("laser-capture-mosaic", async (event, thickness, area) => {
+      globalThis.mosaicAsked.push([thickness, area]);
+      event.sender.send("laser-mosaic-progress", 0, 2);
+      event.sender.send("laser-mosaic-progress", 1, 2);
+      await new Promise((resolve) => {
+        globalThis.mosaicCancel = resolve;
+      });
+      return { ok: true, value: { result: "cancelled", done: 1, of: 2 } };
+    });
+    ipcMain.removeHandler("laser-cancel-mosaic");
+    ipcMain.handle("laser-cancel-mosaic", () => globalThis.mosaicCancel?.());
+  });
+  await page.click(
+    '#laser-sheet [data-laser="capture-mosaic"]:not([disabled])',
+  );
+  await page.waitForSelector(
+    '#laser-sheet .laser-progress progress[value="1"]',
+    { timeout: 15_000 },
+  );
+  const progressed = await page.textContent(
+    "#laser-sheet .laser-progress span",
+  );
+  await page.click('#laser-sheet [data-laser="cancel-mosaic"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent?.startsWith("Nach 1 von 2 Fotos abgebrochen"),
+    null,
+    { timeout: 15_000 },
+  );
+  const mosaicAsked = await app.evaluate(() => globalThis.mosaicAsked);
+  expect(
+    progressed === "Detailfoto: 1 von 2 Fotos …" &&
+      mosaicAsked.length === 1 &&
+      mosaicAsked[0][0] === 3.9,
+    `The detail photo said ${progressed} for ${JSON.stringify(mosaicAsked)}`,
   );
   await page.click('#laser-sheet [data-laser="close"]');
   await laserStatus(unpaired);

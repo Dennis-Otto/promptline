@@ -1238,8 +1238,15 @@ describe("mount", () => {
         problem: "pairing" as const,
         message: "",
       }),
+      captureMosaic: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      cancelMosaic: async () => {},
     },
     onLaserButton: () => {},
+    onMosaicProgress: () => {},
     cutter: {
       status: async () => ({
         paired: false,

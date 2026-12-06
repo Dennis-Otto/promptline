@@ -91,6 +91,35 @@ function fakeLaser(
         measured: allowed ? measured : { result: "declined", at: [75, 30] },
       };
     },
+    // Three photos where the user lets the head move; cancelled after one for 9 mm.
+    captureMosaic: async (area, thickness, ask) => {
+      const allowed = await ask({
+        area: area ?? { x: 0, y: 0, width: 615, height: 320 },
+        stops: [
+          [100, 100],
+          [200, 100],
+          [300, 100],
+        ],
+        scale: 8,
+        seconds: 21,
+      });
+      calls.push(["captureMosaic", area, thickness, allowed]);
+      if (!allowed) {
+        return { result: "declined" };
+      }
+      if (thickness === 9) {
+        return { result: "cancelled", done: 1, of: 3 };
+      }
+      const shot = await laser.capture("near", thickness);
+      return {
+        result: "taken",
+        capture: {
+          ...shot,
+          photo: { ...shot.photo, x: 100, y: 50, width: 200, height: 100 },
+        },
+        stops: 3,
+      };
+    },
     alignCamera: async (thickness) => {
       calls.push(["align", thickness]);
       return { found: 5, of: 5, alignment: [67, 33], bedZ: -11 };
@@ -253,6 +282,65 @@ describe("the tools of the X1's bed", () => {
     await assert.rejects(
       call("capture_bed", { camera: "near", thickness: 3, measure: true }),
       /overview camera, far, only/,
+    );
+  });
+
+  it("take a detail photo of an area, of the largest piece, or of the whole bed, once the user lets the head move", async () => {
+    const { laser, calls } = fakeLaser();
+    const { space, call } = workspace(laser);
+    // Without a message box to ask in, the head never moves.
+    assert.deepEqual(await call("capture_detail_photo", { thickness: 3 }), {
+      taken: false,
+      why: "The user didn't let the head move: no detail photo.",
+    });
+    const moves: unknown[] = [];
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove = async (
+      move,
+    ) => {
+      moves.push(move);
+      return true;
+    };
+    const result = (await call("capture_detail_photo", {
+      x: 100,
+      y: 50,
+      width: 200,
+      height: 100,
+      material: "poplar-6",
+    })) as unknown as ToolImage;
+    assert.ok(isToolImage(result));
+    assert.match(
+      result.text,
+      /^A detail photo by the close camera from 3 photos, 200 × 100 mm from 100, 50, made straight for material of 6 mm\. Material found:/,
+    );
+    assert.equal(space.history.document.bed?.photo?.camera, "near");
+    assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
+    // Without an area, the largest piece of the zone that the photo found.
+    await call("capture_detail_photo", { thickness: 3 });
+    assert.deepEqual(await call("capture_detail_photo", { thickness: 9 }), {
+      taken: false,
+      why: "The user cancelled it after 1 of 3 photos; the head went home, and the bed photo stays as it was.",
+    });
+    assert.deepEqual(moves, [
+      { kind: "mosaic", stops: 3, seconds: 21 },
+      { kind: "mosaic", stops: 3, seconds: 21 },
+      { kind: "mosaic", stops: 3, seconds: 21 },
+    ]);
+    assert.deepEqual(
+      calls.filter(([what]) => what === "captureMosaic"),
+      [
+        ["captureMosaic", null, 3, false],
+        ["captureMosaic", { x: 100, y: 50, width: 200, height: 100 }, 6, true],
+        ["captureMosaic", { x: 50, y: 0, width: 50, height: 60 }, 3, true],
+        ["captureMosaic", { x: 50, y: 0, width: 50, height: 60 }, 9, true],
+      ],
+    );
+    await assert.rejects(
+      call("capture_detail_photo", { x: 1, thickness: 3 }),
+      /x, y, width and height together/,
+    );
+    await assert.rejects(
+      workspace().call("capture_detail_photo", { thickness: 3 }),
+      /takes the window of Promptline/,
     );
   });
 

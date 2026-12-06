@@ -15,6 +15,9 @@ import {
   measuredChanges,
   measuredShotChanges,
   measuredShotText,
+  mosaicChanges,
+  mosaicRequest,
+  mosaicText,
   openingDevice,
   presetThickness,
   readThickness,
@@ -92,6 +95,7 @@ describe("the list of the xTool devices", () => {
       message: "",
       failed: false,
       suggestion: null,
+      mosaic: null,
     });
     const other = laserSheetState(NONE, null);
     assert.equal(other.adding, true);
@@ -366,6 +370,119 @@ describe("the sheet of the X1", () => {
     assert.match(plain, />Foto mit Dicke</);
     assert.match(html, /Not yet tested on an X1/);
     assert.match(plain, />Dicke messen</);
+  });
+
+  it("takes a detail photo with the close camera, says how far it is and cancels it", () => {
+    const html = laserSheetHtml(laserSheetState(X1_ONLY, null), BED, "de");
+    assert.match(
+      html,
+      /<div class="laser-step"><p class="hint">Detailfoto: Die Nahkamera fotografiert die Auswahl, [^<]*Noch nicht an einem X1 getestet\.<\/p><div class="laser-step-buttons"><button type="button" data-laser="capture-mosaic" class="laser-step-button">Detailfoto \(Nahkamera\)<\/button><\/div><\/div>/,
+    );
+    // While it runs: its bar, how far it is, and its button that cancels, which works
+    // while the others wait.
+    const running = laserSheetHtml(
+      {
+        ...laserSheetState(X1_ONLY, null),
+        busy: true,
+        mosaic: { done: 3, of: 15 },
+        message: "Detailfoto: 3 von 15 Fotos …",
+      },
+      BED,
+      "de",
+    );
+    assert.match(
+      running,
+      /<div class="laser-progress" role="status"><progress max="15" value="3"><\/progress><span>Detailfoto: 3 von 15 Fotos …<\/span><button type="button" data-laser="cancel-mosaic" class="laser-step-button">Detailfoto abbrechen<\/button><\/div>/,
+    );
+    assert.match(
+      running,
+      /data-laser="capture-mosaic" class="laser-step-button" disabled/,
+    );
+    // Once it ended, the line says what it did.
+    assert.doesNotMatch(
+      laserSheetHtml(
+        { ...laserSheetState(X1_ONLY, null), mosaic: { done: 3, of: 15 } },
+        BED,
+      ),
+      /laser-progress/,
+    );
+    const taken = {
+      result: "taken" as const,
+      stops: 4,
+      pieces: [
+        {
+          box: { x: 0, y: 0, width: 10, height: 10 },
+          area: 4000,
+          grey: 150,
+          holes: 0,
+        },
+      ],
+      loops: 1,
+      area: 4000,
+      material: null,
+    };
+    assert.equal(
+      mosaicText(taken, "de"),
+      "1 Materialstück(e) gefunden: 40 cm² zum Platzieren. Aus 4 Fotos der Nahkamera zusammengesetzt.",
+    );
+    assert.equal(
+      mosaicText({ result: "declined" }),
+      "The head stayed: no detail photo.",
+    );
+    assert.equal(
+      mosaicText({ result: "cancelled", done: 2, of: 6 }),
+      "Cancelled after 2 of 6 photos; the head went home, and the bed photo stays as it was.",
+    );
+    assert.deepEqual(mosaicChanges(taken), { mosaic: null, suggestion: null });
+    const guess = {
+      kind: "poplar" as const,
+      material: "poplar-3",
+      certainty: 0.7,
+      surface: { hue: 40, chroma: 0.2, lightness: 0.7, texture: 4 },
+    };
+    assert.deepEqual(mosaicChanges({ ...taken, material: guess }), {
+      mosaic: null,
+      suggestion: guess,
+    });
+    // A shot of before the suggestions has none.
+    const { material: _none, ...older } = taken;
+    assert.deepEqual(mosaicChanges(older), {
+      mosaic: null,
+      suggestion: null,
+    });
+    assert.deepEqual(mosaicChanges({ result: "declined" }), { mosaic: null });
+  });
+
+  it("photographs in detail the selection, else the largest piece, else the whole bed", () => {
+    const zone = [
+      [
+        [100, 50],
+        [300, 50],
+        [300, 150],
+        [100, 150],
+      ],
+    ] as const;
+    const selected = { x: 10, y: 20, width: 30, height: 40 };
+    assert.equal(mosaicRequest(selected, zone), selected);
+    assert.deepEqual(mosaicRequest(null, zone), {
+      x: 100,
+      y: 50,
+      width: 200,
+      height: 100,
+    });
+    assert.equal(mosaicRequest(null, undefined), null);
+    // A selection beyond the bed, on each side, is refused with why.
+    for (const beyond of [
+      { x: 615, y: 0, width: 10, height: 10 },
+      { x: 0, y: 320, width: 10, height: 10 },
+      { x: -20, y: 0, width: 20, height: 10 },
+      { x: 0, y: -20, width: 10, height: 20 },
+    ]) {
+      assert.equal(
+        mosaicRequest(beyond, undefined, "de"),
+        "Die Auswahl liegt außerhalb des Betts des X1: Wähle etwas darauf aus, oder nichts für das ganze Bett.",
+      );
+    }
   });
 
   it("suggests the material that the photo looks like, and takes it as one step", () => {

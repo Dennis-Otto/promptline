@@ -320,6 +320,9 @@ import {
   measuredChanges,
   measuredShotChanges,
   measuredShotText,
+  mosaicChanges,
+  mosaicRequest,
+  mosaicText,
   openingDevice,
   presetThickness,
   readThickness,
@@ -7811,6 +7814,15 @@ window.app.onLaserButton(() =>
 window.app.onCutterButton(() =>
   showLaser({ message: text("laser.pressButton", { device: "C1" }) }),
 );
+// The detail photo says how far it is after each photo, while it runs.
+window.app.onMosaicProgress((done, of) => {
+  if (laserState?.busy) {
+    showLaser({
+      mosaic: { done, of },
+      message: text("laser.mosaicProgress", { done, of }),
+    });
+  }
+});
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
@@ -7843,6 +7855,10 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "cancel-mosaic") {
+    // The photo of the moment ends first, then the head goes home.
+    void window.app.laser.cancelMosaic();
+    showLaser({ message: text("laser.mosaicCancelling") });
   } else if (action.startsWith("use:")) {
     useDevice(action.slice(4) as SheetDevice);
   } else if (action.startsWith("forget:")) {
@@ -7965,6 +7981,27 @@ laserForm.addEventListener("click", (event) => {
           fitArtboard();
           showLaser(measuredShotChanges(shot, locale));
         }
+      });
+    } else if (action === "capture-mosaic") {
+      // The detail photo of the selection, else of the largest piece, else of the whole
+      // bed: the main process asks before the head moves, and it says how far it is.
+      const area = current
+        ? mosaicRequest(frameIn(current), current.bed?.zone, locale)
+        : null;
+      if (typeof area === "string") {
+        showLaser({ ...laserFields(), message: area, failed: true });
+        return;
+      }
+      void laserCall(
+        "laser.mosaicStarting",
+        () => window.app.laser.captureMosaic(thickness, area),
+        (shot) => mosaicText(shot, locale),
+      ).then((shot) => {
+        if (shot?.result === "taken") {
+          leaveStart();
+          fitArtboard();
+        }
+        showLaser(shot ? mosaicChanges(shot) : { mosaic: null });
       });
     } else if (action === "align") {
       void laserCall(

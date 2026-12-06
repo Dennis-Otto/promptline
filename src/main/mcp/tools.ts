@@ -202,6 +202,11 @@ const textLayout = {
     ),
 };
 
+import {
+  type Area,
+  type MosaicPlan,
+  mosaicArea,
+} from "../../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
@@ -210,8 +215,10 @@ import type { AskGeometry, AskPicture } from "../geometry.ts";
 import type {
   Alignment,
   Capture,
+  HeadMove,
   LaserStatus,
   MeasuredCapture,
+  MosaicResult,
 } from "../x1/laser.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
@@ -306,6 +313,15 @@ function pairedLaser(workspace: Workspace): BedLaser {
     );
   }
   return workspace.laser;
+}
+
+/** What a photo of the bed found, in sentences for the agent: the material, its zone, its look. */
+function foundText(capture: Capture): string {
+  return `${
+    capture.pieces.length === 0
+      ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
+      : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
+  } ${suggestionText(capture.material)}`;
 }
 
 /** What the photo suggests of the material of its largest piece, in a sentence for the agent. */
@@ -454,11 +470,14 @@ export interface BedLaser {
     thickness: number,
     ask: () => Promise<boolean>,
   ): Promise<MeasuredCapture>;
+  /** A detail photo of an area by the close camera, once `ask` lets the head move. */
+  captureMosaic(
+    area: Area | null,
+    thickness: number,
+    ask: (plan: MosaicPlan) => Promise<boolean>,
+  ): Promise<MosaicResult>;
   alignCamera(thickness: number): Promise<Alignment>;
 }
-
-/** What the X1 would move its head for, which the user is asked about first. */
-export type HeadMove = { readonly kind: "measure" };
 
 /** The user's C1, as the tools use it: its last scan of the mat. */
 export interface BedCutter {
@@ -2101,13 +2120,87 @@ export const TOOLS: readonly Tool[] = [
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${
-          capture.pieces.length === 0
-            ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
-            : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
-        } ${suggestionText(capture.material)}${
+        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${foundText(capture)}${
           measured ? ` ${measuredText(measured.measured)}` : ""
         }`,
+      } satisfies ToolImage;
+    },
+  }),
+  tool({
+    name: "capture_detail_photo",
+    title: "Take a detail photo with the close camera",
+    description:
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the artboard; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm. A message box of the system asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+    input: {
+      x: mm("The left edge of the area").optional(),
+      y: mm("The top edge of the area").optional(),
+      width: mm("The width of the area").positive().optional(),
+      height: mm("The height of the area").positive().optional(),
+      thickness: z
+        .number()
+        .min(0)
+        .max(60)
+        .optional()
+        .describe(
+          "The thickness of the material on the honeycomb, in mm, as for capture_bed",
+        ),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "A material preset, as list_materials names it, whose thickness counts where none is given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { x, y, width, height, thickness, material }) => {
+      const laser = pairedLaser(workspace);
+      const given = [x, y, width, height];
+      if (given.some((value) => value !== undefined)) {
+        if (!given.every((value) => value !== undefined)) {
+          throw new DocumentError(
+            "Give the area by x, y, width and height together, or none of them.",
+          );
+        }
+      }
+      const area =
+        x === undefined
+          ? mosaicArea(null, workspace.history.document.bed?.zone)
+          : ({ x, y, width, height } as Area);
+      const made = await laser.captureMosaic(
+        area,
+        thicknessOf(thickness, material),
+        (plan) =>
+          workspace.confirmMove?.({
+            kind: "mosaic",
+            stops: plan.stops.length,
+            seconds: plan.seconds,
+          } satisfies HeadMove) ?? Promise.resolve(false),
+      );
+      if (made.result !== "taken") {
+        return {
+          taken: false,
+          why:
+            made.result === "declined"
+              ? "The user didn't let the head move: no detail photo."
+              : `The user cancelled it after ${made.done} of ${made.of} photos; the head went home, and the bed photo stays as it was.`,
+        };
+      }
+      const { capture } = made;
+      step(workspace, "Photograph the bed", [
+        {
+          type: "set-bed",
+          bed: photographedBed(
+            workspace.history.document.bed,
+            capture.photo,
+            capture.zone,
+          ),
+        },
+      ]);
+      const { photo } = capture;
+      return {
+        image: dataBytes(photo.src),
+        type: "image/jpeg",
+        text: `A detail photo by the close camera from ${made.stops} photos, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${foundText(capture)}`,
       } satisfies ToolImage;
     },
   }),

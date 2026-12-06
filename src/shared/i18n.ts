@@ -167,6 +167,7 @@ const EN = {
   "chat.tool.make_layered_picture": "Make a layered picture",
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
   "chat.tool.capture_bed": "Photograph the bed of the X1",
+  "chat.tool.capture_detail_photo": "Take a detail photo with the close camera",
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
@@ -954,8 +955,7 @@ const EN = {
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
-  "laser.problemLidOpen":
-    "The lid of the X1 is open: close it and measure again.",
+  "laser.problemLidOpen": "The lid of the X1 is open: close it and try again.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
@@ -1023,6 +1023,23 @@ const EN = {
   "laser.captureMeasuredHint":
     "Takes a photo with the overview camera, measures the largest piece with the red dot once you allow it, and makes the photo straight for that thickness. Not yet tested on an X1.",
   "laser.capturingMeasured": "Taking the photo and measuring …",
+  "laser.mosaicHint":
+    "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera. Not yet tested on an X1.",
+  "laser.captureMosaic": "Detail Photo (Close Camera)",
+  "laser.mosaicAsk": "Take a detail photo with the close camera?",
+  "laser.mosaicDetail":
+    "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
+  "laser.mosaicGo": "Take Photos",
+  "laser.mosaicStarting": "Planning the detail photo …",
+  "laser.mosaicProgress": "Detail photo: {done} of {of} photos …",
+  "laser.mosaicTaken": "Joined from {stops} photos of the close camera.",
+  "laser.mosaicDeclined": "The head stayed: no detail photo.",
+  "laser.mosaicCancelled":
+    "Cancelled after {done} of {of} photos; the head went home, and the bed photo stays as it was.",
+  "laser.mosaicCancel": "Cancel Detail Photo",
+  "laser.mosaicCancelling": "Stopping after the photo of the moment …",
+  "laser.mosaicOutside":
+    "The selection lies beyond the bed of the X1: select something on it, or nothing for the whole bed.",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
   "laser.alignedNone":
     "No cross found. Is the scored card under the camera, the lid closed?",
@@ -1467,6 +1484,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.make_layered_picture": "Schichtbild erstellen",
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
   "chat.tool.capture_bed": "Bett des X1 fotografieren",
+  "chat.tool.capture_detail_photo": "Detailfoto mit der Nahkamera aufnehmen",
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
@@ -2262,7 +2280,7 @@ const DE: Record<MessageKey, string> = {
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
   "laser.problemLidOpen":
-    "Der Deckel des X1 ist offen: Schließe ihn und miss noch einmal.",
+    "Der Deckel des X1 ist offen: Schließe ihn und versuche es noch einmal.",
   "laser.unpaired":
     "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
   "laser.search": "Suchen",
@@ -2329,6 +2347,23 @@ const DE: Record<MessageKey, string> = {
   "laser.captureMeasuredHint":
     "Nimmt ein Foto mit der Übersichtskamera auf, misst das größte Stück mit dem roten Punkt, sobald du es erlaubst, und entzerrt das Foto für diese Dicke. Noch nicht an einem X1 getestet.",
   "laser.capturingMeasured": "Nehme das Foto auf und messe …",
+  "laser.mosaicHint":
+    "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera. Noch nicht an einem X1 getestet.",
+  "laser.captureMosaic": "Detailfoto (Nahkamera)",
+  "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
+  "laser.mosaicDetail":
+    "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
+  "laser.mosaicGo": "Fotos aufnehmen",
+  "laser.mosaicStarting": "Plane das Detailfoto …",
+  "laser.mosaicProgress": "Detailfoto: {done} von {of} Fotos …",
+  "laser.mosaicTaken": "Aus {stops} Fotos der Nahkamera zusammengesetzt.",
+  "laser.mosaicDeclined": "Der Kopf blieb stehen: kein Detailfoto.",
+  "laser.mosaicCancelled":
+    "Nach {done} von {of} Fotos abgebrochen; der Kopf ist zurückgefahren, das Foto des Betts bleibt, wie es war.",
+  "laser.mosaicCancel": "Detailfoto abbrechen",
+  "laser.mosaicCancelling": "Halte nach dem laufenden Foto an …",
+  "laser.mosaicOutside":
+    "Die Auswahl liegt außerhalb des Betts des X1: Wähle etwas darauf aus, oder nichts für das ganze Bett.",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
   "laser.alignedNone":

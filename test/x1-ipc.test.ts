@@ -4,6 +4,7 @@ import type { FoundLaser } from "../src/main/x1/discovery.ts";
 import {
   addressesOf,
   answered,
+  areaIn,
   cameraIn,
   chosenOf,
   type LaserIpc,
@@ -30,7 +31,7 @@ function fakeIpc() {
     string,
     (event: unknown, ...args: unknown[]) => unknown
   >();
-  const sent: string[] = [];
+  const sent: unknown[] = [];
   const ipc: LaserIpc = {
     handle: (channel, run) => {
       handlers.set(channel, run as never);
@@ -40,7 +41,15 @@ function fakeIpc() {
     const run = handlers.get(channel);
     assert.ok(run, channel);
     return Promise.resolve(
-      run({ sender: { send: (name: string) => sent.push(name) } }, ...args),
+      run(
+        {
+          sender: {
+            send: (name: string, ...values: unknown[]) =>
+              sent.push(values.length > 0 ? [name, ...values] : name),
+          },
+        },
+        ...args,
+      ),
     );
   };
   return { ipc, invoke, sent, handlers };
@@ -56,6 +65,8 @@ function fakeLaser() {
     | "forget"
     | "capture"
     | "captureMeasured"
+    | "captureMosaic"
+    | "cancelMosaic"
     | "alignCamera"
     | "measureThickness"
   > = {
@@ -121,6 +132,35 @@ function fakeLaser() {
     measureThickness: async (point) => {
       calls.push(["measure", point]);
       return 3.2;
+    },
+    // Two photos where the user lets the head move, the second cancelled for 5 mm.
+    captureMosaic: async (area, thickness, ask, progress = () => {}) => {
+      calls.push(["captureMosaic", area, thickness]);
+      const allowed = await ask({
+        area: area ?? { x: 0, y: 0, width: 615, height: 320 },
+        stops: [
+          [100, 100],
+          [230, 100],
+        ],
+        scale: 8,
+        seconds: 15,
+      });
+      if (!allowed) {
+        return { result: "declined" };
+      }
+      progress(1, 2);
+      if (thickness === 5) {
+        return { result: "cancelled", done: 1, of: 2 };
+      }
+      progress(2, 2);
+      return {
+        result: "taken",
+        capture: await laser.capture("near", thickness),
+        stops: 2,
+      };
+    },
+    cancelMosaic: () => {
+      calls.push(["cancelMosaic"]);
     },
     // Straight for 3.2 mm where the user lets the head measure, else as given.
     captureMeasured: async (thickness, ask) => {
@@ -384,5 +424,106 @@ describe("the calls of the window to the X1", () => {
       ).value.measured.result,
       "declined",
     );
+  });
+});
+
+describe("the detail photo of the X1", () => {
+  it("asks how long the head moves, says how far it is, and puts the photo under the drawing", async () => {
+    const { ipc, invoke, sent } = fakeIpc();
+    const { laser, calls } = fakeLaser();
+    const history = new History(createDocument());
+    const asked: unknown[] = [];
+    let answer = false;
+    laserHandlers(
+      ipc,
+      laser,
+      history,
+      () => {},
+      async (move) => {
+        asked.push(move);
+        return answer;
+      },
+    );
+    assert.deepEqual(await invoke("laser-capture-mosaic", 3, null), {
+      ok: true,
+      value: { result: "declined" },
+    });
+    assert.deepEqual(asked, [{ kind: "mosaic", stops: 2, seconds: 15 }]);
+    answer = true;
+    const area = { x: 10, y: 20, width: 100, height: 50 };
+    assert.deepEqual(await invoke("laser-capture-mosaic", 3, area), {
+      ok: true,
+      value: {
+        result: "taken",
+        stops: 2,
+        pieces: [
+          {
+            box: { x: 0, y: 0, width: 10, height: 10 },
+            area: 100,
+            grey: 200,
+            holes: 0,
+          },
+        ],
+        loops: 1,
+        area: 100,
+        material: null,
+      },
+    });
+    assert.equal(history.document.bed?.photo?.camera, "near");
+    assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
+    assert.deepEqual(sent, [
+      ["laser-mosaic-progress", 1, 2],
+      ["laser-mosaic-progress", 2, 2],
+    ]);
+    // Cancelled, the bed photo stays.
+    const steps = history.steps.length;
+    assert.deepEqual(await invoke("laser-capture-mosaic", 5, undefined), {
+      ok: true,
+      value: { result: "cancelled", done: 1, of: 2 },
+    });
+    assert.equal(history.steps.length, steps);
+    await invoke("laser-cancel-mosaic");
+    // An area that isn't one is refused before anyone is asked.
+    assert.deepEqual(
+      await invoke("laser-capture-mosaic", 3, {
+        x: 1,
+        y: 2,
+        width: 0,
+        height: 4,
+      }),
+      {
+        ok: false,
+        problem: "input",
+        message: "The area is x, y, a width and a height in mm.",
+      },
+    );
+    assert.deepEqual(calls, [
+      ["captureMosaic", null, 3],
+      ["captureMosaic", area, 3],
+      ["capture", "near", 3],
+      ["captureMosaic", null, 5],
+      ["cancelMosaic"],
+    ]);
+    assert.equal(asked.length, 3);
+  });
+
+  it("takes an area of four numbers in mm, or none for the whole bed", () => {
+    assert.equal(areaIn(null), null);
+    assert.equal(areaIn(undefined), null);
+    assert.deepEqual(areaIn({ x: -5, y: 0, width: 10, height: 2.5 }), {
+      x: -5,
+      y: 0,
+      width: 10,
+      height: 2.5,
+    });
+    for (const odd of [
+      {},
+      { x: "1", y: 0, width: 10, height: 10 },
+      { x: 0, y: 0, width: Number.NaN, height: 10 },
+      { x: 0, y: 0, width: 10, height: -1 },
+      { x: 0, y: 0, width: 0, height: 10 },
+    ]) {
+      assert.throws(() => areaIn(odd), /The area is x, y/);
+    }
   });
 });

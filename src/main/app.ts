@@ -564,6 +564,7 @@ export function startApp(
       | "pair"
       | "forget"
       | "capture"
+      | "cancelMosaic"
       | "alignCamera"
       | "measureThickness"
     >,
@@ -880,7 +881,7 @@ export function startApp(
       saveSvg: (ids) => opened.export(ids),
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
-      confirmMove: () => dialogs.measure(),
+      confirmMove: (move) => dialogs.measure(move),
       cutter,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -1195,7 +1196,9 @@ export function startApp(
     );
     // The user's X1: found, paired by its button, and its photos of the bed.
     if (laser) {
-      laserHandlers(ipcMain, laser, history, changed, () => dialogs.measure());
+      laserHandlers(ipcMain, laser, history, changed, (move) =>
+        dialogs.measure(move),
+      );
     }
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
