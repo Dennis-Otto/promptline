@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.6.0](https://github.com/Dennis-Otto/promptline/compare/v0.5.0...v0.6.0) (2026-12-06)
+
+
+### Features
+
+* device profiles, a fabrication check for the machine, and dithering at its resolution ([#222](https://github.com/Dennis-Otto/promptline/issues/222)) ([5373ea8](https://github.com/Dennis-Otto/promptline/commit/5373ea8bf8873854803b33e6256cef1a82506eb7))
+
 ## [0.5.0](https://github.com/Dennis-Otto/promptline/compare/v0.4.0...v0.5.0) (2026-12-05)
 
 ### Features
