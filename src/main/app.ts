@@ -576,7 +576,10 @@ export function startApp(
   // The keys of other providers of pictures; without a keychain, none is kept.
   keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
   // The user's C1, for the scans of its mat.
-  cutter?: Pick<Cutter, "status" | "discover" | "pair" | "forget" | "lastScan">,
+  cutter?: Pick<
+    Cutter,
+    "status" | "discover" | "pair" | "forget" | "lastScan" | "picture"
+  >,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -1213,7 +1216,7 @@ export function startApp(
     }
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
-      cutterHandlers(ipcMain, cutter, history, changed);
+      cutterHandlers(ipcMain, cutter, history, changed, text);
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {

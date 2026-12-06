@@ -45,6 +45,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
 | `add_puzzle` | a jigsaw puzzle to cut over an area or a picture: pieces across and down, knob size, seed and frame; with `id`, changes one |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
+| `add_folding` | a folding box with a tuck at each end, a greeting card folded once, or an envelope for a card: its outline to cut, its folds to score |
+| `update_folding` | changes the numbers of such a box, card or envelope, whose outline and folds it draws again where they are |
 | `add_cake_topper` | a cake topper to cut: a name in a font, its capitals as high as given (30 mm unless given), welded into one piece on one stake or two, with their length, width and point, and a bar under the letters unless not; a group that keeps its numbers, with one path |
 | `update_cake_topper` | changes the numbers of such a topper, the name and the font included, whose path it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
@@ -60,14 +62,19 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
+| `add_weeding` | weeds vinyl: a frame at a margin (3 mm unless given) and lines across, down or both between its parts, stopping the margin before each part, on its cut layer |
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
 | `capture_detail_photo` | a sharp photo of an area of the X1's bed, joined from photos of the close camera as the head moves, once the user allows it |
 | `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and its red-dot thickness; the bed the document holds |
+| `set_material_zone` | where the material lies, which nesting fills: rectangles less a margin, outlines, or, with scan, what of a sheet on the scan of the C1 is still free |
+| `cut_scan` | cuts out print on paper: the last scan of the C1, or the one under the drawing, with a cut line around each printed shape at a margin |
+| `add_sticker_sheet` | a sheet full of copies of a sticker at a gap, cut out one by one with a peel tab, a peel border or none, or kiss cut on it |
+| `add_peel_tabs` | closed shapes cut through with a round peel tab and a kiss cut across its base, or kiss cut with a border cut through around them |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
-| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
+| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock, kerf for the export of SVG and DXF, or the kiss or die cut of the C1; its place |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |

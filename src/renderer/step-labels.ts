@@ -64,6 +64,8 @@ const EXACT: Record<string, string> = {
   "Add a QR code": "QR-Code hinzufügen",
   "Photograph the bed": "Bett fotografieren",
   "Fetch the scan of the C1": "Scan des C1 holen",
+  "Find the free material": "Freie Fläche finden",
+  "Cut around the print": "Druck ausschneiden",
   "Use the xTool X1": "xTool X1 verwenden",
   "Use the xTool C1": "xTool C1 verwenden",
   "Change the bed photo": "Bettfoto ändern",
@@ -190,6 +192,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Order the cuts inside out$/, () => "Schnittreihenfolge optimieren"],
   [/^Add the dimensions (.+)$/, (a) => `Maße ${a} hinzufügen`],
   [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],
+  [/^Weed (.+) with (.+)$/, (a, b) => `${a} entgittern, ${b}`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
   [/^Make a layered picture of (.+)$/, (a) => `Schichtbild aus ${a} erstellen`],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
@@ -206,6 +209,30 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,
   ],
   [/^Take the laser of (.+) away$/, (a) => `Laserwerte von ${a} entfernen`],
+  [
+    /^Set the cut of (.+) to a kiss cut$/,
+    (a) => `${a} im Halbschnitt schneiden`,
+  ],
+  [
+    /^Set the cut of (.+) to through the backing$/,
+    (a) => `${a} durchschneiden`,
+  ],
+  [
+    /^Cut (.+) as the material says$/,
+    (a) => `${a} schneiden, wie das Material sagt`,
+  ],
+  [
+    /^Fill a sticker sheet with (\d+) stickers?$/,
+    (a) => `Stickerbogen mit ${a} ${a === "1" ? "Sticker" : "Stickern"} füllen`,
+  ],
+  [
+    /^Add peel tabs to (\d+) shape\(s\)$/,
+    (a) => `Abziehlaschen an ${a} Form(en) anbringen`,
+  ],
+  [
+    /^Add a peel border to (\d+) shape\(s\)$/,
+    (a) => `Abziehrand um ${a} Form(en) legen`,
+  ],
   [/^Add (.+)$/, (a) => `${a} hinzufügen`],
   [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
   [/^Change the (.+)$/, (a) => `${field(a)} ändern`],
@@ -291,6 +318,7 @@ const COUNTS: readonly [RegExp, string][] = [
   [/\b(\d+) part\(s\)/g, "$1 Teil(e)"],
   [/\b(\d+) path\(s\)/g, "$1 Pfad(e)"],
   [/\b(\d+) corner\(s\)/g, "$1 Ecke(n)"],
+  [/\b(\d+) line\(s\)/g, "$1 Linie(n)"],
 ];
 
 /** The name of a step in the language of the window; as it is in English, or where none fits. */

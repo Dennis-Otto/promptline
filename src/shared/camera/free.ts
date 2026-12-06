@@ -1,0 +1,177 @@
+/**
+ * What of a sheet used before is still free, on a scan of the C1: the sheet is found
+ * as when the scan is fetched, and each of its pixels that isn't of its own colour is
+ * used, whether a hole of an earlier cut shows the mat there, a part was cut out and
+ * left in, or something is printed. The zone where a new design goes is the free
+ * sheet less a margin from its edges and from all of that. A speck smaller than a
+ * square mm is dust, which a margin around it would only waste the sheet for. Plain
+ * functions on pixels in RGBA, so that the tests run them without a window.
+ */
+import type { Bed, Point } from "../document/bed.ts";
+import type { Rgba } from "./lens.ts";
+import {
+  holesOf,
+  MATERIAL_SCALE,
+  type Mask,
+  materialOf,
+  piecesOf,
+  zoneOf,
+} from "./material.ts";
+import { matColour, withoutMat } from "./scan.ts";
+
+/** How far in RGB a pixel lies from the colour of its sheet and still is the sheet. */
+export const SHEET_LIKE = 40;
+/** The largest speck of another colour in mm² that is dust rather than a mark. */
+export const DUST = 1;
+
+/**
+ * The colour of each pixel of a grid of a width and a height at a scale of pixels per
+ * mm, MATERIAL_SCALE unless given, its red, green and blue in turn.
+ */
+export function coloursOf(
+  photo: Rgba,
+  scale: number,
+  width: number,
+  height: number,
+  to: number = MATERIAL_SCALE,
+): Float32Array {
+  const step = scale / to;
+  const sums = new Float32Array(width * height * 3);
+  const counts = new Uint32Array(width * height);
+  for (let y = 0; y < photo.height; y += 1) {
+    const row = Math.min(height - 1, Math.floor(y / step));
+    for (let x = 0; x < photo.width; x += 1) {
+      const to = row * width + Math.min(width - 1, Math.floor(x / step));
+      const at = (y * photo.width + x) * 4;
+      for (let channel = 0; channel < 3; channel += 1) {
+        sums[to * 3 + channel] =
+          (sums[to * 3 + channel] as number) +
+          (photo.data[at + channel] as number);
+      }
+      counts[to] = (counts[to] as number) + 1;
+    }
+  }
+  return sums.map(
+    (sum, at) => sum / Math.max(1, counts[Math.floor(at / 3)] as number),
+  );
+}
+
+/** The middle of numbers. */
+function median(values: number[]): number {
+  values.sort((one, two) => one - two);
+  return values[Math.floor(values.length / 2)] as number;
+}
+
+/** The free sheet on a scan, as a mask at MATERIAL_SCALE, and its colours there. */
+export interface FreeSheet {
+  readonly mask: Mask;
+  /** The sheet with what lies inside its outline, used or not. */
+  readonly sheet: Mask;
+  readonly colours: Float32Array;
+  /** The colour of each sheet: that of most of it. */
+  readonly paper: readonly (readonly [number, number, number])[];
+  /** For each pixel, the index of its sheet in paper; -1 off every sheet. */
+  readonly owner: Int32Array;
+  /** The scan with the bare mat clear. */
+  readonly seen: Rgba;
+}
+
+/** The pixels of a scan at a scale of pixels per mm that are free sheet. */
+export function freeSheet(photo: Rgba, scale: number): FreeSheet {
+  const mat = matColour(photo, scale);
+  const seen = mat ? withoutMat(photo, mat) : photo;
+  const found = materialOf(seen, scale);
+  const { width, height } = found.mask;
+  const colours = coloursOf(seen, scale, width, height);
+  // Each sheet with what lies inside its outline, used or not: its own colour is
+  // that of most of it, and its free pixels are of that colour.
+  const holes = holesOf(found.mask);
+  const sheet = Uint8Array.from(
+    found.mask.cells,
+    (on, at) => on | (holes[at] as number),
+  );
+  const free = new Uint8Array(width * height);
+  const paper: (readonly [number, number, number])[] = [];
+  const owner = new Int32Array(width * height).fill(-1);
+  for (const outline of piecesOf({ cells: sheet, width, height })) {
+    for (const at of outline) {
+      owner[at] = paper.length;
+    }
+    const own = outline.filter((at) => found.mask.cells[at]);
+    const colour = [0, 1, 2].map((channel) =>
+      median(own.map((at) => colours[at * 3 + channel] as number)),
+    ) as [number, number, number];
+    paper.push(colour);
+    for (const at of own) {
+      const distance = colour.reduce(
+        (sum, value, channel) =>
+          sum + ((colours[at * 3 + channel] as number) - value) ** 2,
+        0,
+      );
+      if (distance < SHEET_LIKE * SHEET_LIKE) {
+        free[at] = 1;
+      }
+    }
+  }
+  // A speck of another colour is dust, which stays free.
+  const marks = Uint8Array.from(
+    sheet,
+    (on, at) => on & (1 - (free[at] as number)),
+  );
+  for (const speck of piecesOf({ cells: marks, width, height })) {
+    if (speck.length <= DUST * MATERIAL_SCALE * MATERIAL_SCALE) {
+      for (const at of speck) {
+        free[at] = 1;
+      }
+    }
+  }
+  return {
+    mask: { cells: free, width, height },
+    sheet: { cells: sheet, width, height },
+    colours,
+    paper,
+    owner,
+    seen,
+  };
+}
+
+/**
+ * The zone of the free sheet on a scan, less a margin in mm from its edges and from
+ * everything used, as loops in mm from the corner of the scan, rounded to a hundredth.
+ */
+export function freeZone(
+  photo: Rgba,
+  scale: number,
+  margin: number,
+): Point[][] {
+  return zoneOf(freeSheet(photo, scale).mask, margin).map((loop) =>
+    loop.map(
+      ([x, y]): Point => [Math.round(x * 100) / 100, Math.round(y * 100) / 100],
+    ),
+  );
+}
+
+/**
+ * The zone of the free sheet on the scan of the C1 under the drawing, where the scan
+ * lies, from its pixels; null where the drawing has no scan, or its pixels can't be
+ * read.
+ */
+export function scanFreeZone(
+  bed: Bed | undefined,
+  pixels: (src: string) => Rgba | null,
+  margin: number,
+): Point[][] | null {
+  const photo = bed?.photo;
+  const image = photo?.camera === "scan" ? pixels(photo.src) : null;
+  if (!(photo && image)) {
+    return null;
+  }
+  return freeZone(image, image.width / photo.width, margin).map((loop) =>
+    loop.map(
+      ([x, y]): Point => [
+        Math.round((x + photo.x) * 100) / 100,
+        Math.round((y + photo.y) * 100) / 100,
+      ],
+    ),
+  );
+}

@@ -7,6 +7,15 @@
 
 import { z } from "zod";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
+import { scanFreeZone } from "../../shared/camera/free.ts";
+import type { Rgba } from "../../shared/camera/lens.ts";
+import {
+  CUT_MARGIN,
+  MAX_CUT_MARGIN,
+  SCAN_CUT_NAMES,
+  scanCutEdit,
+  scanLoops,
+} from "../../shared/camera/scan-cut.ts";
 import {
   ALIGNMENTS,
   alignEdit,
@@ -21,6 +30,7 @@ import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
+  type BedPhoto,
   type Point as BedPoint,
   photographedBed,
   zoneArea,
@@ -49,6 +59,16 @@ import {
   MAX_FIT_LINES,
 } from "../../shared/document/fit-text.ts";
 import { type Fits, fitSteps } from "../../shared/document/fits.ts";
+import {
+  CARD_FOLDS,
+  FOLDING_DEFAULTS,
+  FOLDING_KINDS,
+  type Folding,
+  foldingEdit,
+  foldingRebuild,
+  keptFolding,
+  MAX_FOLDING,
+} from "../../shared/document/folding.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
   type Generator,
@@ -101,6 +121,7 @@ import {
   materialOf,
 } from "../../shared/document/materials.ts";
 import {
+  CUT_MODES,
   DEFAULT_STYLE,
   type Document,
   DocumentError,
@@ -130,6 +151,18 @@ import {
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
+import {
+  DEFAULT_BORDER,
+  DEFAULT_TAB,
+  MAX_BORDER,
+  PEEL_NAMES,
+  PEELS,
+  type PeelHelp,
+  peelable,
+  peelEdit,
+  TAB_DEPTHS,
+  TAB_WIDTHS,
+} from "../../shared/document/peel.ts";
 import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   DEFAULT_RATES,
@@ -173,6 +206,16 @@ import {
 } from "../../shared/document/single-line.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
+import {
+  DEFAULT_STICKER_SHEET,
+  MAX_GAP,
+  printed,
+  SHEET_SIDES,
+  SHEET_SIZES,
+  STICKER_SHEET_NAMES,
+  stickerOf,
+  stickerSheetEdit,
+} from "../../shared/document/sticker-sheet.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   type Filled,
@@ -211,6 +254,12 @@ import {
   VARIANTS,
 } from "../../shared/document/variants.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import {
+  DEFAULT_WEEDING,
+  MAX_WEEDING_MARGIN,
+  WEEDING_LINES,
+  weedingEdit,
+} from "../../shared/document/weeding.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
@@ -551,6 +600,8 @@ export interface BedLaser {
 export interface BedCutter {
   status(): LaserStatus;
   lastScan(): Promise<MatScan>;
+  /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
+  picture(src: string): Rgba | null;
 }
 
 /** Whether a result of a tool is a picture. */
@@ -677,6 +728,41 @@ function parameterList(document: Document) {
     ...parameter,
     value: values?.get(parameter.name) ?? null,
   }));
+}
+
+/**
+ * The outline of each shape at a distance, as the window computes it, by its id: path
+ * data on the artboard. Throws a DocumentError without the window.
+ */
+async function outlinesAround(
+  workspace: Workspace,
+  ids: readonly string[],
+  distance: number,
+): Promise<Map<string, string>> {
+  if (!workspace.geometry) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which computes the geometry.",
+    );
+  }
+  const outlines = new Map<string, string>();
+  for (const id of ids) {
+    const answer = await workspace.geometry(
+      { kind: "contour", ids: [id], distance },
+      workspace.history.document,
+    );
+    if (answer && "unavailable" in answer) {
+      throw new DocumentError(
+        `The geometry can't be computed: ${answer.unavailable}.`,
+      );
+    }
+    const d = (answer?.operations ?? []).flatMap((operation) =>
+      operation.type === "add-object" ? [(operation.object as Path).d] : [],
+    )[0];
+    if (d) {
+      outlines.set(id, d);
+    }
+  }
+  return outlines;
 }
 
 /**
@@ -1789,6 +1875,178 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "add_weeding",
+    title: "Add weeding lines and a frame",
+    description:
+      "Weeds a design of vinyl, named by ids or names: a frame around it at the margin, and lines through the empty space between its parts, across, down or both, halfway between two parts that lie one above the other or side by side, which run from the frame to the frame but stop the margin before any part, so that the waste around the design peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else the first layer that cuts, else a new one. Returns the group, the frame and the lines.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      margin: mm(
+        "How far the frame and the lines keep from the parts, 3 unless given",
+      )
+        .positive()
+        .max(MAX_WEEDING_MARGIN)
+        .optional(),
+      lines: z
+        .enum(WEEDING_LINES)
+        .optional()
+        .describe(
+          "Which way the lines run: across (horizontal), down (vertical) or both, both unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, margin, lines }) => {
+      const document = workspace.history.document;
+      const made = weedingEdit(
+        document,
+        ids.map((ref) => objectId(document, ref)),
+        {
+          margin: margin ?? DEFAULT_WEEDING.margin,
+          lines: lines ?? DEFAULT_WEEDING.lines,
+        },
+      );
+      step(workspace, made.label, made.operations);
+      const [frame, path] = made.ids;
+      return { group: made.group, frame, lines: path ?? null };
+    },
+  }),
+  tool({
+    name: "add_sticker_sheet",
+    title: "Fill a sticker sheet",
+    description:
+      "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. Returns how many stickers, whether they turned, and the ids added.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      size: z
+        .enum(SHEET_SIZES)
+        .optional()
+        .describe(
+          "a4 (210 × 297 mm), a5 (148 × 210 mm), c1 (the mat of the C1, 304.8 mm square) or custom with width and height; a4 unless given",
+        ),
+      width: mm("The width of a custom sheet")
+        .min(SHEET_SIDES[0])
+        .max(SHEET_SIDES[1])
+        .optional(),
+      height: mm("The height of a custom sheet")
+        .min(SHEET_SIDES[0])
+        .max(SHEET_SIDES[1])
+        .optional(),
+      gap: mm("The space between the cuts of two stickers, 3 unless given")
+        .positive()
+        .max(MAX_GAP)
+        .optional(),
+      cut: z
+        .enum(CUT_MODES)
+        .optional()
+        .describe(
+          "through: each sticker cut out through its backing, through unless given; kiss: kiss cut on the sheet, whose border is cut through",
+        ),
+      peel: z
+        .enum(PEELS)
+        .optional()
+        .describe(
+          "How a sticker cut through peels: tab, a small round tab with a kiss cut across its base, tab unless given; border, cut through at a distance around it and kiss cut on its contour; or none",
+        ),
+      border: mm("The distance of a peel border, 1.5 unless given")
+        .positive()
+        .max(MAX_BORDER)
+        .optional(),
+      marks: z
+        .boolean()
+        .optional()
+        .describe(
+          "Registration marks at the corners of the sheet; where the sticker is printed unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, input) => {
+      const document = workspace.history.document;
+      const own = input.ids.map((ref) => objectId(document, ref));
+      if (
+        input.size === "custom" &&
+        (input.width === undefined || input.height === undefined)
+      ) {
+        throw new DocumentError(
+          "A sheet of its own takes a width and a height.",
+        );
+      }
+      const sticker = stickerOf(document, own);
+      const sheet = {
+        ...DEFAULT_STICKER_SHEET,
+        ...Object.fromEntries(
+          Object.entries(input).filter(
+            ([key, value]) => key !== "ids" && value !== undefined,
+          ),
+        ),
+        marks: input.marks ?? printed(document, sticker),
+      };
+      const borders =
+        sheet.cut === "through" && sheet.peel === "border"
+          ? await outlinesAround(workspace, sticker.contours, sheet.border)
+          : new Map<string, string>();
+      const made = stickerSheetEdit(
+        document,
+        own,
+        sheet,
+        STICKER_SHEET_NAMES,
+        borders,
+      );
+      step(workspace, made.label, made.operations);
+      return { stickers: made.count, turned: made.turned, ids: made.ids };
+    },
+  }),
+  tool({
+    name: "add_peel_tabs",
+    title: "Add peel tabs",
+    description:
+      "Helps closed shapes, named by ids or names, peel as die-cut stickers that the C1 cuts through their backing. kind tab: the outline cut through gets a small round tab at its sharpest corner under 120°, else at its point farthest to the lower right, and a kiss cut across the tab's base closes the shape's own contour; a tab keeps 1 mm from the other outlines that cut, or takes the next spot; a shape where none fits stays. kind border: the shape becomes the kiss cut, and its outline at the distance is cut through. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. One step. Returns the ids added or moved, and the names of the shapes without a tab.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      kind: z
+        .enum(["tab", "border"])
+        .optional()
+        .describe("A peel tab or a peel border, tab unless given"),
+      width: mm("The width of a tab across its base, 5 unless given")
+        .min(TAB_WIDTHS[0])
+        .max(TAB_WIDTHS[1])
+        .optional(),
+      depth: mm("How far a tab reaches out, 3 unless given")
+        .min(TAB_DEPTHS[0])
+        .max(TAB_DEPTHS[1])
+        .optional(),
+      border: mm("The distance of a peel border, 1.5 unless given")
+        .positive()
+        .max(MAX_BORDER)
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, kind, width, depth, border }) => {
+      const document = workspace.history.document;
+      const own = ids.map((ref) => objectId(document, ref));
+      const help: PeelHelp =
+        kind === "border"
+          ? { kind, border: border ?? DEFAULT_BORDER }
+          : {
+              kind: "tab",
+              tab: {
+                width: width ?? DEFAULT_TAB.width,
+                depth: depth ?? DEFAULT_TAB.depth,
+              },
+            };
+      const borders =
+        help.kind === "border"
+          ? await outlinesAround(
+              workspace,
+              peelable(document, own),
+              help.border,
+            )
+          : new Map<string, string>();
+      const made = peelEdit(document, own, help, PEEL_NAMES, borders);
+      step(workspace, made.label, made.operations);
+      return { ids: made.ids, without: made.without };
+    },
+  }),
+  tool({
     name: "estimate_price",
     title: "Estimate the price of the job",
     description:
@@ -2160,7 +2418,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked, or its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards; 0 takes the kerf away.",
+      "Changes the name, the process, whether a layer shows or is locked, its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it.",
     input: {
       id: z.string(),
       name: z.string().min(1).optional(),
@@ -2182,15 +2440,23 @@ export const TOOLS: readonly Tool[] = [
         .min(0)
         .max(2)
         .optional(),
+      cutMode: z
+        .enum(CUT_MODES)
+        .nullable()
+        .optional()
+        .describe(
+          "How deep the knife of the C1 cuts on a layer that cuts: kiss, through a sticker only, its backing left whole (xTool Studio's half cut), or through, both (its full cut); null leaves it to the material",
+        ),
     },
     readOnly: false,
-    run: (workspace, { id, kerf, laser, ...rest }) => {
+    run: (workspace, { id, kerf, laser, cutMode, ...rest }) => {
       const patch = {
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
         ...(laser === undefined ? {} : { laser: laser ?? undefined }),
+        ...(cutMode === undefined ? {} : { cutMode: cutMode ?? undefined }),
       };
       step(workspace, `Change the layer ${id}`, [
         { type: "update-layer", id, patch },
@@ -2752,7 +3018,7 @@ export const TOOLS: readonly Tool[] = [
     name: "fetch_c1_scan",
     title: "Fetch the scan of the C1",
     description:
-      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the C1 in the window first.",
+      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. For the rest of a sheet used before, set_material_zone with scan then finds what of it is still free. The user pairs the C1 in the window first.",
     input: {},
     readOnly: false,
     run: async (workspace) => {
@@ -2815,7 +3081,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_material_zone",
     title: "Set where the material lies",
     description:
-      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. nest_objects then places parts inside it.",
+      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
     input: {
       rectangles: z
         .array(
@@ -2850,9 +3116,15 @@ export const TOOLS: readonly Tool[] = [
           "The margin kept from each rectangle's edges in mm, 3 unless given",
         ),
       clear: z.boolean().optional().describe("Takes the zone away"),
+      scan: z
+        .boolean()
+        .optional()
+        .describe(
+          "Finds the free sheet on the scan of the C1 under the drawing, less the margin",
+        ),
     },
     readOnly: false,
-    run: (workspace, { rectangles, outlines, margin, clear }) => {
+    run: (workspace, { rectangles, outlines, margin, clear, scan }) => {
       const { zone: _zone, ...rest } = workspace.history.document.bed ?? {
         shown: true,
         kept: false,
@@ -2864,6 +3136,30 @@ export const TOOLS: readonly Tool[] = [
         return bedSummary(workspace.history.document.bed);
       }
       const by = margin ?? 3;
+      if (scan) {
+        const cutter = workspace.cutter;
+        const free = cutter
+          ? scanFreeZone(
+              workspace.history.document.bed,
+              (src) => cutter.picture(src),
+              by,
+            )
+          : null;
+        if (!free) {
+          throw new DocumentError(
+            "The drawing has no scan of the C1 under it: fetch_c1_scan fetches the last one.",
+          );
+        }
+        if (free.length === 0) {
+          throw new DocumentError(
+            "No free sheet of the colour of the sheet is left on the scan, the margin taken off.",
+          );
+        }
+        step(workspace, "Find the free material", [
+          { type: "set-bed", bed: { ...rest, zone: free } },
+        ]);
+        return bedSummary(workspace.history.document.bed);
+      }
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
           .filter(({ width, height }) => width > 2 * by && height > 2 * by)
@@ -2884,6 +3180,77 @@ export const TOOLS: readonly Tool[] = [
         { type: "set-bed", bed: { ...rest, zone } },
       ]);
       return bedSummary(workspace.history.document.bed);
+    },
+  }),
+  tool({
+    name: "cut_scan",
+    title: "Cut around the print on the scan",
+    description:
+      "Cuts out shapes printed on paper in one step: fetches the last scan of the user's xTool C1, puts it under the drawing, finds what is printed on the sheet, clearly darker or more colourful than the paper, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut. The scan lies in mm on the mat, so the lines lie on the print while the sheet stays on the mat. With fetch false, it uses the scan already under the drawing. Starts no new scan: the user scans at the C1 first. Returns the group and the ids of the lines.",
+    input: {
+      margin: z
+        .number()
+        .min(0)
+        .max(MAX_CUT_MARGIN)
+        .optional()
+        .describe(
+          "The margin in mm between the print and its cut line, 1.5 unless given",
+        ),
+      fetch: z
+        .boolean()
+        .optional()
+        .describe(
+          "false uses the scan under the drawing instead of fetching the last one",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { margin, fetch }) => {
+      const cutter = workspace.cutter;
+      if (!cutter) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which links to the C1.",
+        );
+      }
+      const document = workspace.history.document;
+      let photo: BedPhoto;
+      const before: Operation[] = [];
+      if (fetch === false) {
+        const under = document.bed?.photo;
+        if (under?.camera !== "scan") {
+          throw new DocumentError(
+            "The drawing has no scan of the C1 under it: leave fetch out to fetch the last one.",
+          );
+        }
+        photo = under;
+      } else {
+        if (!cutter.status().paired) {
+          throw new DocumentError(
+            "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
+          );
+        }
+        const scan = await cutter.lastScan();
+        photo = scan.photo;
+        before.push({
+          type: "set-bed",
+          bed: photographedBed(document.bed, scan.photo, scan.zone),
+        });
+      }
+      const edit = scanCutEdit(
+        document,
+        scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
+        SCAN_CUT_NAMES,
+        before,
+      );
+      if (edit.operations.length > 0) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return edit.group
+        ? { group: edit.group, lines: edit.ids }
+        : {
+            group: null,
+            lines: [],
+            note: "Nothing on the scan is printed clearly darker or more colourful than its paper, in shapes of 4 mm² or more. The scan lies under the drawing: look at it with read_bed.",
+          };
     },
   }),
   tool({
@@ -4759,6 +5126,110 @@ export const TOOLS: readonly Tool[] = [
           layer.objects.filter((id) => after.objects[id]?.group === group.id),
         ),
       };
+    },
+  }),
+  tool({
+    name: "add_folding",
+    title: "Add a folding box, card or envelope",
+    description:
+      "Adds a thing of paper or board that folds, as one closed outline to cut and the lines to fold along, with its top left corner at x, y: a box (kind box) with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap; a greeting card (kind card) folded once, by its size folded and whether it folds at its side or at its top; or an envelope (kind envelope) for a card of the width and height given, with 3 mm of room on each side. Numbers left out take those of a small carton of 0.4 mm board, 60 × 40 × 100 mm with a glue flap of 12 mm, or of a card of A6, 105 × 148 mm; numbers that the kind doesn't take are left out. The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where there is none: the C1 presses the folds with its scoring tool, the X1 engraves them lightly. The two come as a group that keeps the numbers, which update_folding changes. Returns the ids.",
+    input: {
+      kind: z.enum(FOLDING_KINDS),
+      length: mm("The length of a box inside")
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      width: mm(
+        "The width of a box inside, of a card folded, or of the card that goes into an envelope",
+      )
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      height: mm("The height, as the width")
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      thickness: mm("The thickness of the board of a box")
+        .nonnegative()
+        .optional(),
+      glue: mm("How wide the glue flap of a box is").positive().optional(),
+      fold: z.enum(CARD_FOLDS).optional().describe("Where a card folds"),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      name: z.string().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { kind, x, y, name, ...given }) => {
+      const document = workspace.history.document;
+      if (name !== undefined) {
+        checkFreeName(document, name, "");
+      }
+      const folding = keptFolding({
+        ...FOLDING_DEFAULTS[kind],
+        ...Object.fromEntries(
+          Object.entries(given).filter(([, value]) => value !== undefined),
+        ),
+      } as Folding);
+      let made: ReturnType<typeof foldingEdit>;
+      try {
+        made = foldingEdit(document, folding, {
+          x: x ?? 10,
+          y: y ?? 10,
+          ...(name === undefined ? {} : { name }),
+        });
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      return { group: made.group, outline: made.ids[0], folds: made.ids[1] };
+    },
+  }),
+  tool({
+    name: "update_folding",
+    title: "Change a folding box, card or envelope",
+    description:
+      "Changes the numbers of a folding box, card or envelope that add_folding made: those given, while the others stay. Its outline and its folds are drawn again where they are. Returns the ids.",
+    input: {
+      group: z.string().describe("The id or the unique name of the group"),
+      length: mm("The length of a box inside")
+        .positive()
+        .max(MAX_FOLDING)
+        .optional(),
+      width: mm("The width").positive().max(MAX_FOLDING).optional(),
+      height: mm("The height").positive().max(MAX_FOLDING).optional(),
+      thickness: mm("The thickness of the board of a box")
+        .nonnegative()
+        .optional(),
+      glue: mm("How wide the glue flap of a box is").positive().optional(),
+      fold: z.enum(CARD_FOLDS).optional().describe("Where a card folds"),
+    },
+    readOnly: false,
+    run: (workspace, { group: wanted, ...changes }) => {
+      const document = workspace.history.document;
+      const named = Object.values(document.groups ?? {}).filter(
+        (each) => each.name === wanted,
+      );
+      const group =
+        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+      if (!group?.folding) {
+        throw new DocumentError(
+          `The document has no folding box, card or envelope ${wanted}; add_folding makes one.`,
+        );
+      }
+      const folding = keptFolding({
+        ...group.folding,
+        ...Object.fromEntries(
+          Object.entries(changes).filter(([, value]) => value !== undefined),
+        ),
+      } as Folding);
+      let made: ReturnType<typeof foldingRebuild>;
+      try {
+        made = foldingRebuild(document, group.id, folding);
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      return { group: group.id, folding };
     },
   }),
   tool({

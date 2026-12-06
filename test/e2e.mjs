@@ -490,7 +490,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.cutter).sort().join(),
   );
   expect(
-    cutterCalls === "discover,forget,pair,scan,status",
+    cutterCalls === "cut,discover,forget,free,pair,scan,status",
     `The page reaches more of the C1 than its calls: ${cutterCalls}`,
   );
 
@@ -863,6 +863,449 @@ async function steps(page, app) {
   await laserStatus(unpaired);
   await page.evaluate(() => window.app.setSettings({ language: "en" }));
   await page.waitForFunction(() => document.documentElement.lang === "en");
+
+  // With a scan of the C1 under the drawing and the C1 paired, as the main process
+  // says it, Find free area makes the zone what of the card on the mat is still blank:
+  // without the hole of an earlier cut and a word printed on it, a margin taken off.
+  // The C1 has no part in it; undo takes the steps back.
+  const c1Unpaired = await page.evaluate(() => window.app.cutter.status());
+  const cutterStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("cutter-status");
+      ipcMain.handle("cutter-status", () => status);
+    }, status);
+  await cutterStatus({
+    paired: true,
+    ip: "192.0.2.30",
+    name: "xTool C1",
+    serial: null,
+    busy: false,
+  });
+  const bedBefore = await page.evaluate(
+    async () => (await window.app.document()).bed ?? null,
+  );
+  // A scan of 200 × 160 mm at 2 pixels per mm: the lavender mat with its grid each
+  // inch, a card from 20 to 180 mm across and 20 to 140 mm down, a hole from 30 to
+  // 60 mm, and a word printed dark from 100 to 120 mm across, 40 to 50 mm down.
+  const scanSrc = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 320;
+    const context = canvas.getContext("2d");
+    const fill = (colour, x, y, width, height) => {
+      context.fillStyle = colour;
+      context.fillRect(x, y, width, height);
+    };
+    fill("rgb(140,140,170)", 0, 0, 400, 320);
+    for (let mm = 25.4; mm < 200; mm += 25.4) {
+      fill("rgb(200,200,215)", Math.round(mm * 2), 0, 1, 320);
+      fill("rgb(200,200,215)", 0, Math.round(mm * 2), 400, 1);
+    }
+    fill("rgb(220,215,195)", 40, 40, 320, 240);
+    fill("rgb(140,140,170)", 60, 60, 60, 60);
+    fill("rgb(30,30,30)", 200, 80, 40, 20);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(
+    (src) =>
+      window.app.edit("Probe scan", [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src,
+              x: 0,
+              y: 0,
+              width: 200,
+              height: 160,
+              taken: "2026-12-06T08:00:00.000Z",
+              camera: "scan",
+              thickness: 0,
+            },
+          },
+        },
+      ]),
+    scanSrc,
+  );
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="use:c1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="free"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="free"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent.includes("cm² of the sheet are free"),
+    null,
+    { timeout: 15_000 },
+  );
+  // Whether a point lies in the zone, by the rule of even and odd.
+  const inZone = (zone, [x, y]) =>
+    zone.filter((loop) => {
+      let crossed = false;
+      for (let i = 0, j = loop.length - 1; i < loop.length; j = i, i += 1) {
+        const [[xi, yi], [xj, yj]] = [loop[i], loop[j]];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+          crossed = !crossed;
+        }
+      }
+      return crossed;
+    }).length %
+      2 ===
+    1;
+  const freeZone = await page.evaluate(
+    async () => (await window.app.document()).bed?.zone ?? [],
+  );
+  expect(
+    inZone(freeZone, [100, 120]) &&
+      !inZone(freeZone, [110, 45]) &&
+      !inZone(freeZone, [45, 45]) &&
+      !inZone(freeZone, [10, 10]),
+    `Find free area made the zone ${JSON.stringify(freeZone)}.`,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  for (let step = 0; step < 3; step += 1) {
+    await page.evaluate(() => window.app.undo());
+  }
+  const bedAfter = await page.evaluate(
+    async () => (await window.app.document()).bed ?? null,
+  );
+  expect(
+    JSON.stringify(bedAfter) === JSON.stringify(bedBefore),
+    `Undo left the bed ${JSON.stringify(bedAfter)?.slice(0, 200)}.`,
+  );
+
+  // Cut around print: with a sheet printed with two squares under the drawing, cut_scan
+  // without fetching draws a line around each on a layer that cuts, as one step. The
+  // button of the sheet of the C1 says what its call drew; there the main process
+  // answers for the C1, which the test never reaches.
+  const printedBefore = await page.evaluate(() => window.app.document());
+  // A scan of 120 × 100 mm at 4 pixels per mm: the mat with its grid, white paper from
+  // 10 to 110 mm across and 10 to 90 mm down, a black square at 25 mm and a red one at
+  // 60 mm across, both 10 mm wide.
+  const printSrc = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 400;
+    const context = canvas.getContext("2d");
+    const fill = (colour, x, y, width, height) => {
+      context.fillStyle = colour;
+      context.fillRect(x * 4, y * 4, width * 4, height * 4);
+    };
+    fill("rgb(140,140,170)", 0, 0, 120, 100);
+    for (let mm = 25.4; mm < 120; mm += 25.4) {
+      fill("rgb(200,200,215)", mm - 0.25, 0, 0.5, 100);
+      fill("rgb(200,200,215)", 0, mm - 0.25, 120, 0.5);
+    }
+    fill("rgb(245,245,240)", 10, 10, 100, 80);
+    fill("rgb(20,20,20)", 25, 25, 10, 10);
+    fill("rgb(220,40,40)", 60, 40, 10, 10);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(
+    (src) =>
+      window.app.edit("Probe print", [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src,
+              x: 0,
+              y: 0,
+              width: 120,
+              height: 100,
+              taken: "2026-12-06T09:00:00.000Z",
+              camera: "scan",
+              thickness: 0,
+            },
+          },
+        },
+      ]),
+    printSrc,
+  );
+  if (url !== null) {
+    const printer = await page.evaluate(() =>
+      window.app.allowMcpClient("Probe print"),
+    );
+    const cutClient = new Client({ name: "e2e-cut", version: "1.0.0" });
+    await cutClient.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${printer.token}` },
+        },
+      }),
+    );
+    const cutResult = await cutClient.callTool({
+      name: "cut_scan",
+      arguments: { fetch: false },
+    });
+    await cutClient.close();
+    await page.evaluate(
+      (id) => window.app.revokeMcpClient(id),
+      printer.client.id,
+    );
+    expect(!cutResult.isError, `cut_scan failed: ${JSON.stringify(cutResult)}`);
+    const made = JSON.parse(
+      cutResult.content.find((each) => each.type === "text")?.text ?? "{}",
+    );
+    const cutDocument = await page.evaluate(() => window.app.document());
+    const cutLayer = cutDocument.layers.find((layer) =>
+      layer.objects.includes(made.lines?.[0]),
+    );
+    expect(
+      made.lines?.length === 2 &&
+        cutLayer?.process === "cut" &&
+        cutDocument.groups?.[made.group]?.name === "Scan cut 1",
+      `cut_scan drew ${JSON.stringify(made)} on ${JSON.stringify(cutLayer)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  }
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("cutter-cut");
+    ipcMain.handle("cutter-cut", () => ({
+      ok: true,
+      value: {
+        width: 120,
+        height: 100,
+        taken: "2026-12-06T09:00:00.000Z",
+        shapes: 2,
+      },
+    }));
+  });
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="use:c1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="cut-scan"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="cut-scan"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent.includes("2 cut line(s) around the print"),
+    null,
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  // What the steps changed: the bed, the layers, the objects and the artboard.
+  const changedOf = (document) =>
+    JSON.stringify({
+      bed: document.bed ?? null,
+      layers: document.layers.map((layer) => [layer.id, layer.process]),
+      objects: Object.keys(document.objects).sort(),
+      artboard: document.artboard,
+    });
+  const printedState = changedOf(printedBefore);
+  for (let step = 0; step < 5; step += 1) {
+    if (
+      changedOf(await page.evaluate(() => window.app.document())) ===
+      printedState
+    ) {
+      break;
+    }
+    await page.evaluate(() => window.app.undo());
+  }
+  const printedAfter = changedOf(
+    await page.evaluate(() => window.app.document()),
+  );
+  expect(
+    printedAfter === printedState,
+    `Undo didn't take the print and its cut back: ${printedAfter.slice(0, 300)} is not ${printedState.slice(0, 300)}.`,
+  );
+  await cutterStatus(c1Unpaired);
+
+  // A sticker sheet on the mat of the C1: its sheet starts cut through with a peel tab
+  // and holds each German label on one line, the peel help closed for a kiss-cut
+  // sheet. Filled, each sticker is a group, the kiss cuts lie on a layer below the cuts
+  // through, and the sheet starts with that choice the next time. Undo takes it back.
+  // Add peel tabs, and the chat's sheet with a peel border that the window computes,
+  // do the same.
+  const stickerBefore = await page.evaluate(() => window.app.document());
+  const stickerPanel = await page.$eval(
+    '.segmented [aria-selected="true"]',
+    (tab) => tab.dataset.panel,
+  );
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.evaluate(
+    (index) =>
+      window.app.edit("Probe sticker", [
+        {
+          type: "set-artboard",
+          artboard: { width: 304.8, height: 304.8, machine: "c1" },
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object: {
+            id: "Probe",
+            kind: "ellipse",
+            name: "Probe",
+            transform: [1, 0, 0, 1, 60, 60],
+            style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+            process: null,
+            radiusX: 12,
+            radiusY: 12,
+          },
+        },
+      ]),
+    stickerBefore.layers.find((layer) => layer.id === "layer-1").objects.length,
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="Probe"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="sticker-sheet"]');
+  await page.waitForSelector("#sticker-sheet[open]");
+  const stickerForm = await page.evaluate(() => {
+    const form = document.querySelector("#sticker-sheet-form");
+    const sheet = form.getBoundingClientRect();
+    const peel = form.querySelector('select[name="peel"]');
+    return {
+      cut: form.querySelector('select[name="cut"]').value,
+      peel: peel.value,
+      open: !peel.disabled,
+      custom: form.querySelector('[data-part="custom"]').hidden,
+      crowded: [
+        ...document.querySelectorAll(
+          "#sticker-sheet button, #sticker-sheet label > span:first-child, #sticker-sheet select",
+        ),
+      ]
+        .filter(
+          (element) =>
+            (element.tagName !== "SELECT" &&
+              element.getClientRects().length > 1) ||
+            element.scrollWidth > element.clientWidth + 1 ||
+            element.getBoundingClientRect().right > sheet.right + 1,
+        )
+        .map((element) => element.textContent),
+    };
+  });
+  expect(
+    stickerForm.cut === "through" &&
+      stickerForm.peel === "tab" &&
+      stickerForm.open &&
+      stickerForm.custom &&
+      stickerForm.crowded.length === 0,
+    `The sheet of a sticker sheet starts as ${JSON.stringify(stickerForm)}.`,
+  );
+  await page.selectOption('#sticker-sheet-form select[name="cut"]', "kiss");
+  expect(
+    await page.$eval(
+      '#sticker-sheet-form select[name="peel"]',
+      (select) => select.disabled,
+    ),
+    "The peel help stays open for a sheet that is kiss cut.",
+  );
+  await page.selectOption('#sticker-sheet-form select[name="cut"]', "through");
+  await page.selectOption('#sticker-sheet-form select[name="size"]', "a5");
+  await page.click('#sticker-sheet-form button[type="submit"]');
+  await page.waitForSelector("#sticker-sheet[open]", { state: "detached" });
+  const sheetDocument = await page.evaluate(() => window.app.document());
+  const kissAt = sheetDocument.layers.findIndex(
+    (layer) => layer.cutMode === "kiss",
+  );
+  const throughAt = sheetDocument.layers.findIndex(
+    (layer) => layer.cutMode === "through",
+  );
+  const stickerCount = Object.values(sheetDocument.groups ?? {}).filter(
+    (group) => /^Sticker \d+$/.test(group.name),
+  ).length;
+  expect(
+    kissAt >= 0 &&
+      kissAt < throughAt &&
+      sheetDocument.layers[kissAt].name === "Halbschnitt" &&
+      sheetDocument.layers[kissAt].objects.length === stickerCount &&
+      stickerCount > 10 &&
+      sheetDocument.objects.Probe === undefined,
+    `The sticker sheet made ${stickerCount} stickers on ${JSON.stringify(sheetDocument.layers.map((layer) => [layer.name, layer.cutMode, layer.objects.length]))}.`,
+  );
+  // The next sheet starts with A5.
+  await page.click('#panel-inspector [data-act="sticker-sheet"]');
+  await page.waitForSelector("#sticker-sheet[open]");
+  expect(
+    (await page.inputValue('#sticker-sheet-form select[name="size"]')) === "a5",
+    "The sticker sheet forgot the size chosen last.",
+  );
+  await page.click('#sticker-sheet-form [data-sticker-sheet="cancel"]');
+  await page.waitForSelector("#sticker-sheet[open]", { state: "detached" });
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async () => Boolean((await window.app.document()).objects.Probe),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="Probe"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="peel-tabs"]');
+  await page.waitForFunction(
+    async () =>
+      (await window.app.document()).layers.some(
+        (layer) => layer.cutMode === "kiss" && layer.objects.length === 1,
+      ),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  if (url !== null) {
+    const stickerAgent = await page.evaluate(() =>
+      window.app.allowMcpClient("Probe sticker"),
+    );
+    const stickerClient = new Client({ name: "e2e-sticker", version: "1.0.0" });
+    await stickerClient.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${stickerAgent.token}` },
+        },
+      }),
+    );
+    const sheetResult = await stickerClient.callTool({
+      name: "add_sticker_sheet",
+      arguments: { ids: ["Probe"], size: "a5", peel: "border", marks: false },
+    });
+    await stickerClient.close();
+    await page.evaluate(
+      (id) => window.app.revokeMcpClient(id),
+      stickerAgent.client.id,
+    );
+    const bordered = await page.evaluate(() => window.app.document());
+    const borders = Object.values(bordered.objects).filter((object) =>
+      object.name.endsWith("peel border"),
+    );
+    expect(
+      !sheetResult.isError && borders.length > 10,
+      `add_sticker_sheet with a peel border made ${borders.length}: ${JSON.stringify(sheetResult).slice(0, 300)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  }
+  await page.evaluate(() => window.app.undo());
+  await page.click(`[data-panel="${stickerPanel}"]`);
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  const stickerAfter = changedOf(
+    await page.evaluate(() => window.app.document()),
+  );
+  expect(
+    stickerAfter === changedOf(stickerBefore),
+    `Undo didn't take the sticker sheet back: ${stickerAfter.slice(0, 300)}.`,
+  );
 
   // The layers, from the top, and the icons of Lucide in place of their placeholders.
   const layers = await page.$$eval("#layers .layer .name", (names) =>
@@ -1959,6 +2402,63 @@ async function steps(page, app) {
     shapesBefore,
     { timeout: 5_000 },
   );
+
+  // Weeding… opens its sheet, which in German holds each label on one line; its Add
+  // puts a frame around everything selected as one group on the layer that cuts, as
+  // one step that undo takes back.
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+a`);
+  await page.click('#panel-inspector [data-act="weeding"]');
+  await page.waitForSelector("#weeding-sheet[open]");
+  const weedingCrowded = await page.evaluate(() => {
+    const sheet = document
+      .querySelector("#weeding-form")
+      .getBoundingClientRect();
+    return [
+      ...document.querySelectorAll(
+        "#weeding-sheet button, #weeding-sheet label > span:first-child",
+      ),
+    ]
+      .filter(
+        (element) =>
+          element.getClientRects().length > 1 ||
+          element.scrollHeight > element.clientHeight + 1 ||
+          element.getBoundingClientRect().right > sheet.right + 1,
+      )
+      .map((element) => element.textContent);
+  });
+  expect(
+    weedingCrowded.length === 0,
+    `Labels of the sheet of weeding break or overflow: ${weedingCrowded.join(", ")}`,
+  );
+  await page.fill('#weeding-form input[name="margin"]', "2,5");
+  await page.click('#weeding-form button[type="submit"]');
+  await page.waitForSelector("#weeding-sheet[open]", { state: "detached" });
+  await page.waitForFunction(
+    (n) =>
+      Number(document.querySelector("#canvas").dataset.objects) > Number(n),
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+  const weeded = await page.evaluate(async () =>
+    Object.values((await window.app.document()).groups ?? {}).find(
+      (group) => group.weeding !== undefined,
+    ),
+  );
+  expect(
+    weeded?.name === "Entgittern" && weeded.weeding.margin === 2.5,
+    `The weeding made ${JSON.stringify(weeded)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    shapesBefore,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
 
   // The check in the status bar is green while all is ready; with the circle beyond
   // the artboard it counts an error, its list names it, and a click selects it.
@@ -3433,6 +3933,66 @@ async function steps(page, app) {
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
+  // The + of the tools adds a folding box from its sheet: its outline to cut and its
+  // folds to score, as a group whose numbers the inspector shows and changes, each
+  // a step that undo takes back.
+  await page.click('[data-command="add"]');
+  await page.click('#add-menu [data-add="folding-box"]');
+  await page.waitForSelector("#folding-sheet[open]");
+  await page.fill('#folding-form input[name="length"]', "70");
+  await page.click('#folding-form button[type="submit"]');
+  await page.waitForSelector("#folding-sheet[open]", { state: "detached" });
+  const folded = async () =>
+    page.evaluate(async () => {
+      const document = await window.app.document();
+      const group = Object.values(document.groups ?? {}).find(
+        (each) => each.folding !== undefined,
+      );
+      return {
+        folding: group?.folding,
+        layers: Object.values(document.objects)
+          .filter((object) => group && object.group === group.id)
+          .map(
+            (object) =>
+              document.layers.find((layer) => layer.objects.includes(object.id))
+                ?.process,
+          ),
+      };
+    });
+  let made = await folded();
+  expect(
+    made.folding?.kind === "box" &&
+      made.folding.length === 70 &&
+      made.layers.join() === "cut,score",
+    `The folding box made ${JSON.stringify(made)}.`,
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "Folding box",
+    null,
+    { timeout: 5_000 },
+  );
+  const foldHeight = '#panel-inspector input[name="foldHeight"]';
+  await page.fill(foldHeight, "90");
+  await page.press(foldHeight, "Enter");
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "90",
+    foldHeight,
+    { timeout: 5_000 },
+  );
+  made = await folded();
+  expect(
+    made.folding?.height === 90,
+    `The folding box kept ${JSON.stringify(made.folding)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  for (let tries = 0; tries < 50 && made.folding; tries += 1) {
+    await page.waitForTimeout(100);
+    made = await folded();
+  }
+  expect(!made.folding, "Undo left the folding box.");
   // Its Living Hinge puts the slits of a hinge where the pointer is, as one object;
   // undo takes it back.
   const menusBefore = await app.evaluate(() => globalThis.recordedMenus.length);

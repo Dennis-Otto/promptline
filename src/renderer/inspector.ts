@@ -42,6 +42,14 @@ import type { SideConstraint } from "../shared/document/constraints.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import { linesOf, RASTER_MODES } from "../shared/document/dither.ts";
 import { fitPair } from "../shared/document/fit-text.ts";
+import {
+  CARD_FOLDS,
+  type CardFold,
+  type Folding,
+  foldingProblem,
+  foldingRebuild,
+  selectedFolding,
+} from "../shared/document/folding.ts";
 import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
@@ -197,6 +205,13 @@ export type FieldKey =
   | "thickness"
   | "finger"
   | "kerf"
+  | "foldLength"
+  | "foldWidth"
+  | "foldHeight"
+  | "board"
+  | "glueFlap"
+  | "cardWidth"
+  | "cardHeight"
   | "artboardWidth"
   | "artboardHeight"
   | "machineName"
@@ -344,6 +359,8 @@ export interface Inspection {
   }[];
   /** Whether the layers that cut may be put in a better order: inside out, short moves. */
   readonly cutOrder?: boolean;
+  /** Whether the artboard is the C1's, whose contour section fills a sticker sheet and adds peel tabs. */
+  readonly cutter?: boolean;
   /** Whether the selection has a size, which dimension lines can show. */
   readonly dimension?: boolean;
   /** Whether dimension lines show its size already, which the button takes away. */
@@ -520,6 +537,13 @@ const LABELS: Record<FieldKey, string> = {
   thickness: "Thickness",
   finger: "Finger",
   kerf: "Kerf",
+  foldLength: "Length",
+  foldWidth: "Width",
+  foldHeight: "Height",
+  board: "Board",
+  glueFlap: "Glue flap",
+  cardWidth: "Card width",
+  cardHeight: "Card height",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
   machineName: "Machine",
@@ -769,14 +793,18 @@ export function inspect(
     whole && cutOrderEdit(document)
       ? { ...inspection, cutOrder: true }
       : inspection;
+  const cutting =
+    document.artboard.machine === "c1" && inspection.contour !== undefined
+      ? { ...ordered, cutter: true }
+      : ordered;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...ordered,
+          ...cutting,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : ordered;
+      : cutting;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -1025,6 +1053,48 @@ function inspectPlain(
           label: text("inspector.outer"),
           pressed: !!size.outer,
         },
+        { act: "nest", label: text("inspector.nest") },
+        // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+      ],
+    };
+  }
+  // A folding box, card or envelope: the numbers it is drawn from, and where it is.
+  const foldingGroup = selectedFolding(document, ids);
+  if (foldingGroup) {
+    const group = document.groups?.[foldingGroup] as Group;
+    const folding = group.folding as Folding;
+    const sizes =
+      folding.kind === "box"
+        ? [
+            field("foldLength", mm(folding.length), "mm", text),
+            field("foldWidth", mm(folding.width), "mm", text),
+            field("foldHeight", mm(folding.height), "mm", text),
+            field("board", mm(folding.thickness), "mm", text),
+            field("glueFlap", mm(folding.glue), "mm", text),
+          ]
+        : folding.kind === "card"
+          ? [
+              field("foldWidth", mm(folding.width), "mm", text),
+              field("foldHeight", mm(folding.height), "mm", text),
+            ]
+          : [
+              field("cardWidth", mm(folding.width), "mm", text),
+              field("cardHeight", mm(folding.height), "mm", text),
+            ];
+    return {
+      title: group.name,
+      detail: text(`folding.${folding.kind}`),
+      fields: [...sizes, ...position],
+      actions: [
+        ...(folding.kind === "card"
+          ? CARD_FOLDS.map((fold) => ({
+              act: `folding:${fold}`,
+              label: text(`folding.${fold}`),
+              pressed: folding.fold === fold,
+              hint: text(`folding.${fold}Hint`),
+            }))
+          : []),
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
@@ -1496,7 +1566,15 @@ export function inspectorHtml(
         `<button type="button" data-act="contour:out" title="${escapeHtml(text("hint.contourOut"))}">${escapeHtml(text("inspector.outside"))}</button>` +
         `<button type="button" data-act="contour:in" title="${escapeHtml(text("hint.contourIn"))}">${escapeHtml(text("inspector.inside"))}</button>` +
         // A sticker: printed, its contour at the distance cut.
-        `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>`;
+        `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>` +
+        // Vinyl: a frame and lines between the parts, so that the waste peels off.
+        `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button>` +
+        // The C1: a sheet full of the sticker, and peel tabs for die-cut stickers.
+        (inspection.cutter
+          ? `<button type="button" data-act="sticker-sheet" title="${escapeHtml(text("inspector.stickerSheetHint"))}">${escapeHtml(text("inspector.stickerSheet"))}</button>` +
+            `<button type="button" data-act="peel-tabs" title="${escapeHtml(text("inspector.peelTabsHint"))}">${escapeHtml(text("inspector.peelTabs"))}</button>`
+          : "") +
+        "</div>";
   // Letters held by bridges, or welded: the width of both, and their buttons.
   const lettersRow = inspection.letters
     ? `<div class="contour letters"><span class="title">${escapeHtml(text("inspector.letters"))}</span>` +
@@ -1827,6 +1905,39 @@ const BOX_KEYS = {
   kerf: "kerf",
 } as const;
 
+/** The numbers of a folding box, card or envelope that its fields change. */
+const FOLDING_KEYS = {
+  foldLength: "length",
+  foldWidth: "width",
+  foldHeight: "height",
+  board: "thickness",
+  glueFlap: "glue",
+  cardWidth: "width",
+  cardHeight: "height",
+} as const;
+
+/**
+ * The step of a button of a card, which folds it at its side or at its top; null
+ * without a card, or where it folds there already.
+ */
+export function foldingActionEdit(
+  document: Document,
+  selection: readonly Id[],
+  act: string,
+): Edit | null {
+  const group = selectedFolding(document, stillThere(document, selection));
+  const folding = group ? document.groups?.[group]?.folding : undefined;
+  const fold = act.slice("folding:".length) as CardFold;
+  if (
+    !(group && folding?.kind === "card") ||
+    !CARD_FOLDS.includes(fold) ||
+    folding.fold === fold
+  ) {
+    return null;
+  }
+  return foldingRebuild(document, group, { ...folding, fold });
+}
+
 /**
  * The step of a button of a box, which turns its lid or its outside sizes on or off;
  * why not where the box can't take that, and null without a box.
@@ -2082,6 +2193,23 @@ export function fieldEdit(
       return text("refused.box");
     }
     return boxRebuild(document, group, changed);
+  }
+  // The numbers of a folding box, card or envelope, whose outline and folds they draw again.
+  if (Object.hasOwn(FOLDING_KEYS, key)) {
+    const group = selectedFolding(document, stillThere(document, selection));
+    const folding = group ? document.groups?.[group]?.folding : undefined;
+    if (!(group && folding)) {
+      return null;
+    }
+    const value = parseMm(typed);
+    const changed = {
+      ...folding,
+      [FOLDING_KEYS[key as keyof typeof FOLDING_KEYS]]: value,
+    } as Folding;
+    if (value === null || foldingProblem(changed)) {
+      return text("refused.folding");
+    }
+    return foldingRebuild(document, group, changed);
   }
   // A formula in a field: kept by the object, its value computed from the parameters.
   const formulaKey = (FORMULA_KEYS as readonly string[]).includes(key)

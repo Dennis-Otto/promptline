@@ -622,6 +622,7 @@ function fakeCutter(paired = true, bare = false): BedCutter {
             },
           ],
     }),
+    picture: () => null,
   };
 }
 
