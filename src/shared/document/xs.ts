@@ -412,6 +412,9 @@ export function documentXs(
   // it engraves each picture.
   const lasers = new Map<string, Laser>();
   const modes = new Map<string, string>();
+  // How the knife of the C1 cuts each object, by its layer: a kiss cut is xTool
+  // Studio's half cut, through the backing its full cut.
+  const cuts = new Map<string, string>();
   const resources: Record<string, Uint8Array> = {};
   const skipped: string[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
@@ -461,6 +464,16 @@ export function documentXs(
         if (layer.laser) {
           lasers.set(made.id as string, layer.laser);
         }
+        if (
+          layer.cutMode &&
+          (made.customData as { processingType?: string }).processingType ===
+            "DQ_FINE_CUT"
+        ) {
+          cuts.set(
+            made.id as string,
+            layer.cutMode === "kiss" ? "halfCut" : "fullCut",
+          );
+        }
       } else {
         skipped.push(object.name);
       }
@@ -479,6 +492,7 @@ export function documentXs(
       type: string;
       laser: Laser | undefined;
       mode: string | undefined;
+      cut: string | undefined;
       ids: string[];
     }
   >();
@@ -488,20 +502,24 @@ export function documentXs(
     if (type) {
       const laser = lasers.get(each.id as string);
       const mode = modes.get(each.id as string);
-      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${mode ?? ""}`;
-      const known = byType.get(key) ?? { type, laser, mode, ids: [] };
+      const cut = cuts.get(each.id as string);
+      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${mode ?? ""} ${cut ?? ""}`;
+      const known = byType.get(key) ?? { type, laser, mode, cut, ids: [] };
       known.ids.push(each.id as string);
       byType.set(key, known);
     }
   }
-  const profiles = [...byType.values()].map(({ type, laser, mode, ids }) => ({
-    id: `profile:${id()}`,
-    binding: `binding:${id()}`,
-    type,
-    laser,
-    mode,
-    ids,
-  }));
+  const profiles = [...byType.values()].map(
+    ({ type, laser, mode, cut, ids }) => ({
+      id: `profile:${id()}`,
+      binding: `binding:${id()}`,
+      type,
+      laser,
+      mode,
+      cut,
+      ids,
+    }),
+  );
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
   const files: Record<string, Uint8Array> = {
     ".format": strToU8("v2"),
@@ -551,6 +569,8 @@ export function documentXs(
                 : {}),
               // How a picture is engraved, where Promptline engraves it already.
               ...(profile.mode ? { bitmapMode: profile.mode } : {}),
+              // How deep the knife of the C1 cuts, where the layer says it.
+              ...(profile.cut ? { cutMode: profile.cut } : {}),
             },
           },
         ]),

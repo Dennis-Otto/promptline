@@ -95,6 +95,7 @@ import {
   materialOf,
 } from "../../shared/document/materials.ts";
 import {
+  CUT_MODES,
   DEFAULT_STYLE,
   type Document,
   DocumentError,
@@ -123,6 +124,18 @@ import {
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
+import {
+  DEFAULT_BORDER,
+  DEFAULT_TAB,
+  MAX_BORDER,
+  PEEL_NAMES,
+  PEELS,
+  type PeelHelp,
+  peelable,
+  peelEdit,
+  TAB_DEPTHS,
+  TAB_WIDTHS,
+} from "../../shared/document/peel.ts";
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
@@ -158,6 +171,16 @@ import {
 } from "../../shared/document/single-line.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
+import {
+  DEFAULT_STICKER_SHEET,
+  MAX_GAP,
+  printed,
+  SHEET_SIDES,
+  SHEET_SIZES,
+  STICKER_SHEET_NAMES,
+  stickerOf,
+  stickerSheetEdit,
+} from "../../shared/document/sticker-sheet.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   type Filled,
@@ -546,6 +569,41 @@ function parameterList(document: Document) {
     ...parameter,
     value: values?.get(parameter.name) ?? null,
   }));
+}
+
+/**
+ * The outline of each shape at a distance, as the window computes it, by its id: path
+ * data on the artboard. Throws a DocumentError without the window.
+ */
+async function outlinesAround(
+  workspace: Workspace,
+  ids: readonly string[],
+  distance: number,
+): Promise<Map<string, string>> {
+  if (!workspace.geometry) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which computes the geometry.",
+    );
+  }
+  const outlines = new Map<string, string>();
+  for (const id of ids) {
+    const answer = await workspace.geometry(
+      { kind: "contour", ids: [id], distance },
+      workspace.history.document,
+    );
+    if (answer && "unavailable" in answer) {
+      throw new DocumentError(
+        `The geometry can't be computed: ${answer.unavailable}.`,
+      );
+    }
+    const d = (answer?.operations ?? []).flatMap((operation) =>
+      operation.type === "add-object" ? [(operation.object as Path).d] : [],
+    )[0];
+    if (d) {
+      outlines.set(id, d);
+    }
+  }
+  return outlines;
 }
 
 /**
@@ -1473,6 +1531,142 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "add_sticker_sheet",
+    title: "Fill a sticker sheet",
+    description:
+      "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. Returns how many stickers, whether they turned, and the ids added.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      size: z
+        .enum(SHEET_SIZES)
+        .optional()
+        .describe(
+          "a4 (210 × 297 mm), a5 (148 × 210 mm), c1 (the mat of the C1, 304.8 mm square) or custom with width and height; a4 unless given",
+        ),
+      width: mm("The width of a custom sheet")
+        .min(SHEET_SIDES[0])
+        .max(SHEET_SIDES[1])
+        .optional(),
+      height: mm("The height of a custom sheet")
+        .min(SHEET_SIDES[0])
+        .max(SHEET_SIDES[1])
+        .optional(),
+      gap: mm("The space between the cuts of two stickers, 3 unless given")
+        .positive()
+        .max(MAX_GAP)
+        .optional(),
+      cut: z
+        .enum(CUT_MODES)
+        .optional()
+        .describe(
+          "through: each sticker cut out through its backing, through unless given; kiss: kiss cut on the sheet, whose border is cut through",
+        ),
+      peel: z
+        .enum(PEELS)
+        .optional()
+        .describe(
+          "How a sticker cut through peels: tab, a small round tab with a kiss cut across its base, tab unless given; border, cut through at a distance around it and kiss cut on its contour; or none",
+        ),
+      border: mm("The distance of a peel border, 1.5 unless given")
+        .positive()
+        .max(MAX_BORDER)
+        .optional(),
+      marks: z
+        .boolean()
+        .optional()
+        .describe(
+          "Registration marks at the corners of the sheet; where the sticker is printed unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, input) => {
+      const document = workspace.history.document;
+      const own = input.ids.map((ref) => objectId(document, ref));
+      if (
+        input.size === "custom" &&
+        (input.width === undefined || input.height === undefined)
+      ) {
+        throw new DocumentError(
+          "A sheet of its own takes a width and a height.",
+        );
+      }
+      const sticker = stickerOf(document, own);
+      const sheet = {
+        ...DEFAULT_STICKER_SHEET,
+        ...Object.fromEntries(
+          Object.entries(input).filter(
+            ([key, value]) => key !== "ids" && value !== undefined,
+          ),
+        ),
+        marks: input.marks ?? printed(document, sticker),
+      };
+      const borders =
+        sheet.cut === "through" && sheet.peel === "border"
+          ? await outlinesAround(workspace, sticker.contours, sheet.border)
+          : new Map<string, string>();
+      const made = stickerSheetEdit(
+        document,
+        own,
+        sheet,
+        STICKER_SHEET_NAMES,
+        borders,
+      );
+      step(workspace, made.label, made.operations);
+      return { stickers: made.count, turned: made.turned, ids: made.ids };
+    },
+  }),
+  tool({
+    name: "add_peel_tabs",
+    title: "Add peel tabs",
+    description:
+      "Helps closed shapes, named by ids or names, peel as die-cut stickers that the C1 cuts through their backing. kind tab: the outline cut through gets a small round tab at its sharpest corner under 120°, else at its point farthest to the lower right, and a kiss cut across the tab's base closes the shape's own contour; a tab keeps 1 mm from the other outlines that cut, or takes the next spot; a shape where none fits stays. kind border: the shape becomes the kiss cut, and its outline at the distance is cut through. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. One step. Returns the ids added or moved, and the names of the shapes without a tab.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      kind: z
+        .enum(["tab", "border"])
+        .optional()
+        .describe("A peel tab or a peel border, tab unless given"),
+      width: mm("The width of a tab across its base, 5 unless given")
+        .min(TAB_WIDTHS[0])
+        .max(TAB_WIDTHS[1])
+        .optional(),
+      depth: mm("How far a tab reaches out, 3 unless given")
+        .min(TAB_DEPTHS[0])
+        .max(TAB_DEPTHS[1])
+        .optional(),
+      border: mm("The distance of a peel border, 1.5 unless given")
+        .positive()
+        .max(MAX_BORDER)
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, kind, width, depth, border }) => {
+      const document = workspace.history.document;
+      const own = ids.map((ref) => objectId(document, ref));
+      const help: PeelHelp =
+        kind === "border"
+          ? { kind, border: border ?? DEFAULT_BORDER }
+          : {
+              kind: "tab",
+              tab: {
+                width: width ?? DEFAULT_TAB.width,
+                depth: depth ?? DEFAULT_TAB.depth,
+              },
+            };
+      const borders =
+        help.kind === "border"
+          ? await outlinesAround(
+              workspace,
+              peelable(document, own),
+              help.border,
+            )
+          : new Map<string, string>();
+      const made = peelEdit(document, own, help, PEEL_NAMES, borders);
+      step(workspace, made.label, made.operations);
+      return { ids: made.ids, without: made.without };
+    },
+  }),
+  tool({
     name: "estimate_price",
     title: "Estimate the price of the job",
     description:
@@ -1732,7 +1926,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked, or its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards; 0 takes the kerf away.",
+      "Changes the name, the process, whether a layer shows or is locked, its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it.",
     input: {
       id: z.string(),
       name: z.string().min(1).optional(),
@@ -1754,15 +1948,23 @@ export const TOOLS: readonly Tool[] = [
         .min(0)
         .max(2)
         .optional(),
+      cutMode: z
+        .enum(CUT_MODES)
+        .nullable()
+        .optional()
+        .describe(
+          "How deep the knife of the C1 cuts on a layer that cuts: kiss, through a sticker only, its backing left whole (xTool Studio's half cut), or through, both (its full cut); null leaves it to the material",
+        ),
     },
     readOnly: false,
-    run: (workspace, { id, kerf, laser, ...rest }) => {
+    run: (workspace, { id, kerf, laser, cutMode, ...rest }) => {
       const patch = {
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
         ...(laser === undefined ? {} : { laser: laser ?? undefined }),
+        ...(cutMode === undefined ? {} : { cutMode: cutMode ?? undefined }),
       };
       step(workspace, `Change the layer ${id}`, [
         { type: "update-layer", id, patch },

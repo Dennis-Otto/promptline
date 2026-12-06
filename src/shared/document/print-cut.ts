@@ -30,16 +30,22 @@ export const DEFAULT_REGISTRATION: Registration = {
 export const REGISTRATION_LAYERS = ["Registration marks", "Passermarken"];
 
 /**
- * The step that adds registration marks at the corners of the artboard: filled
- * circles on a layer to print, the corner at the bottom right left free with three,
- * so that the camera knows which way the sheet lies; one group.
+ * The step that adds registration marks at the corners of the artboard, or of a sheet
+ * on it: filled circles on a layer to print, the corner at the bottom right left free
+ * with three, so that the camera knows which way the sheet lies; one group.
  */
 export function registrationEdit(
   document: Document,
   marks: Registration = DEFAULT_REGISTRATION,
   layerName: string = REGISTRATION_LAYERS[0] as string,
+  sheet: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } = { x: 0, y: 0, ...document.artboard },
 ): { label: string; operations: Operation[]; group: Id } {
-  const { width, height } = document.artboard;
+  const { width, height } = sheet;
   const radius = marks.size / 2;
   const inset = marks.margin + radius;
   if (
@@ -106,7 +112,10 @@ export function registrationEdit(
     ...(marks.count === 4
       ? [[width - inset, height - inset] as [number, number]]
       : []),
-  ];
+  ].map(([x, y]): [number, number] => [
+    (x as number) + sheet.x,
+    (y as number) + sheet.y,
+  ]);
   const start = existing?.objects.length ?? 0;
   corners.forEach(([x, y], at) => {
     const id = newId(working, "ellipse");

@@ -24,6 +24,7 @@ import {
   Type,
 } from "lucide";
 import {
+  CUT_MODES,
   type Document,
   type DrawObject,
   type Id,
@@ -174,10 +175,20 @@ export function layerRows(
           processOption(process, layer.process, text),
         ).join("") +
         "</select>" +
-        // The kerf of a layer that cuts, which the export makes up for.
-        (layer.process === "cut"
-          ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
-          : "") +
+        // How the knife of the C1 cuts a layer that cuts: a kiss cut or through the
+        // backing too; the kerf of a laser's, which the export makes up for.
+        (layer.process === "cut" && document.artboard.machine === "c1"
+          ? `<select class="cut-mode" data-act="cut-mode" aria-label="${escapeHtml(text("layers.cutModeOf", { name: layer.name }))}" title="${escapeHtml(text("layers.cutModeHint"))}">` +
+            ([undefined, ...CUT_MODES] as const)
+              .map(
+                (mode) =>
+                  `<option value="${mode ?? ""}"${mode === layer.cutMode ? " selected" : ""}>${escapeHtml(text(`layers.cutMode.${mode ?? "material"}`))}</option>`,
+              )
+              .join("") +
+            "</select>"
+          : layer.process === "cut"
+            ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
+            : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         // What the laser does on it: power, speed and passes, which go to xTool Studio.
         (layer.process === "none"
@@ -230,6 +241,9 @@ export function layerPatchEdit(
     laser: patch.laser
       ? `Set the laser of ${layer.name} to ${patch.laser.power} % at ${patch.laser.speed} mm/s`
       : `Take the laser of ${layer.name} away`,
+    cutMode: patch.cutMode
+      ? `Set the cut of ${layer.name} to ${patch.cutMode === "kiss" ? "a kiss cut" : "through the backing"}`
+      : `Cut ${layer.name} as the material says`,
   };
   return {
     label: labels[key as keyof LayerPatch],

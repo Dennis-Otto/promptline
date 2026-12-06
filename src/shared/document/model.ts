@@ -323,9 +323,19 @@ export interface Layer {
   readonly kerf?: number | undefined;
   /** What the laser does on the layer: its power, its speed and how often it runs. */
   readonly laser?: Laser | undefined;
+  /**
+   * How the knife of the C1 cuts on the layer: through a sticker only, its backing left
+   * whole (kiss), or through both (through); as the material in xTool Studio says
+   * unless given.
+   */
+  readonly cutMode?: CutMode | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
+
+/** How the knife of the C1 cuts: through a sticker only, or through its backing too. */
+export const CUT_MODES = ["kiss", "through"] as const;
+export type CutMode = (typeof CUT_MODES)[number];
 
 /** The widest kerf that a layer takes, in mm. */
 export const MAX_KERF = 2;
@@ -746,6 +756,14 @@ export function checkLayer(layer: Layer): void {
   const laser = layer.laser === undefined ? null : laserProblem(layer.laser);
   if (laser) {
     throw new DocumentError(`The laser of the layer ${layer.id}: ${laser}.`);
+  }
+  if (
+    layer.cutMode !== undefined &&
+    !CUT_MODES.includes(layer.cutMode as CutMode)
+  ) {
+    throw new DocumentError(
+      `The cut mode of the layer ${layer.id} is kiss or through.`,
+    );
   }
 }
 

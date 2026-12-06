@@ -77,7 +77,7 @@ export interface WeedingCuts {
 }
 
 /** Whether a point lies inside a closed outline, by the rule of even and odd. */
-function inside(outline: readonly Point[], [x, y]: Point): boolean {
+export function inside(outline: readonly Point[], [x, y]: Point): boolean {
   let within = false;
   for (
     let at = 0, before = outline.length - 1;

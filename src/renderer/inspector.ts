@@ -328,6 +328,8 @@ export interface Inspection {
   }[];
   /** Whether the layers that cut may be put in a better order: inside out, short moves. */
   readonly cutOrder?: boolean;
+  /** Whether the artboard is the C1's, whose contour section fills a sticker sheet and adds peel tabs. */
+  readonly cutter?: boolean;
   /** Whether the selection has a size, which dimension lines can show. */
   readonly dimension?: boolean;
   /** Whether dimension lines show its size already, which the button takes away. */
@@ -741,14 +743,18 @@ export function inspect(
     whole && cutOrderEdit(document)
       ? { ...inspection, cutOrder: true }
       : inspection;
+  const cutting =
+    document.artboard.machine === "c1" && inspection.contour !== undefined
+      ? { ...ordered, cutter: true }
+      : ordered;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...ordered,
+          ...cutting,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : ordered;
+      : cutting;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -1453,7 +1459,13 @@ export function inspectorHtml(
         // A sticker: printed, its contour at the distance cut.
         `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>` +
         // Vinyl: a frame and lines between the parts, so that the waste peels off.
-        `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button></div>`;
+        `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button>` +
+        // The C1: a sheet full of the sticker, and peel tabs for die-cut stickers.
+        (inspection.cutter
+          ? `<button type="button" data-act="sticker-sheet" title="${escapeHtml(text("inspector.stickerSheetHint"))}">${escapeHtml(text("inspector.stickerSheet"))}</button>` +
+            `<button type="button" data-act="peel-tabs" title="${escapeHtml(text("inspector.peelTabsHint"))}">${escapeHtml(text("inspector.peelTabs"))}</button>`
+          : "") +
+        "</div>";
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";

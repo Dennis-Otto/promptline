@@ -31,6 +31,7 @@ export const MENU_COMMANDS = [
   "edit-points",
   "break-apart",
   "join",
+  "peel-tabs",
   "finger-box",
   "folding-box",
   "card",
@@ -113,6 +114,8 @@ export interface MenuState {
   readonly breakable?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
   readonly joinable?: boolean;
+  /** Whether the selection has closed shapes on the artboard of the C1, which peel tabs help peel. */
+  readonly peelable?: boolean;
 }
 
 /**
@@ -196,7 +199,7 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
-      ...(state.editable || state.breakable || state.joinable
+      ...(state.editable || state.breakable || state.joinable || state.peelable
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
@@ -212,6 +215,9 @@ export function contextMenu(
                     accelerator: "CmdOrCtrl+J",
                   } as const,
                 ]
+              : []),
+            ...(state.peelable
+              ? [{ id: "peel-tabs", label: text("menu.peelTabs") } as const]
               : []),
             SEPARATOR,
           ]

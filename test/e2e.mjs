@@ -858,6 +858,183 @@ async function steps(page, app) {
   );
   await cutterStatus(c1Unpaired);
 
+  // A sticker sheet on the mat of the C1: its sheet starts cut through with a peel tab
+  // and holds each German label on one line, the peel help closed for a kiss-cut
+  // sheet. Filled, each sticker is a group, the kiss cuts lie on a layer below the cuts
+  // through, and the sheet starts with that choice the next time. Undo takes it back.
+  // Add peel tabs, and the chat's sheet with a peel border that the window computes,
+  // do the same.
+  const stickerBefore = await page.evaluate(() => window.app.document());
+  const stickerPanel = await page.$eval(
+    '.segmented [aria-selected="true"]',
+    (tab) => tab.dataset.panel,
+  );
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.evaluate(
+    (index) =>
+      window.app.edit("Probe sticker", [
+        {
+          type: "set-artboard",
+          artboard: { width: 304.8, height: 304.8, machine: "c1" },
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object: {
+            id: "Probe",
+            kind: "ellipse",
+            name: "Probe",
+            transform: [1, 0, 0, 1, 60, 60],
+            style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+            process: null,
+            radiusX: 12,
+            radiusY: 12,
+          },
+        },
+      ]),
+    stickerBefore.layers.find((layer) => layer.id === "layer-1").objects.length,
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="Probe"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="sticker-sheet"]');
+  await page.waitForSelector("#sticker-sheet[open]");
+  const stickerForm = await page.evaluate(() => {
+    const form = document.querySelector("#sticker-sheet-form");
+    const sheet = form.getBoundingClientRect();
+    const peel = form.querySelector('select[name="peel"]');
+    return {
+      cut: form.querySelector('select[name="cut"]').value,
+      peel: peel.value,
+      open: !peel.disabled,
+      custom: form.querySelector('[data-part="custom"]').hidden,
+      crowded: [
+        ...document.querySelectorAll(
+          "#sticker-sheet button, #sticker-sheet label > span:first-child, #sticker-sheet select",
+        ),
+      ]
+        .filter(
+          (element) =>
+            (element.tagName !== "SELECT" &&
+              element.getClientRects().length > 1) ||
+            element.scrollWidth > element.clientWidth + 1 ||
+            element.getBoundingClientRect().right > sheet.right + 1,
+        )
+        .map((element) => element.textContent),
+    };
+  });
+  expect(
+    stickerForm.cut === "through" &&
+      stickerForm.peel === "tab" &&
+      stickerForm.open &&
+      stickerForm.custom &&
+      stickerForm.crowded.length === 0,
+    `The sheet of a sticker sheet starts as ${JSON.stringify(stickerForm)}.`,
+  );
+  await page.selectOption('#sticker-sheet-form select[name="cut"]', "kiss");
+  expect(
+    await page.$eval(
+      '#sticker-sheet-form select[name="peel"]',
+      (select) => select.disabled,
+    ),
+    "The peel help stays open for a sheet that is kiss cut.",
+  );
+  await page.selectOption('#sticker-sheet-form select[name="cut"]', "through");
+  await page.selectOption('#sticker-sheet-form select[name="size"]', "a5");
+  await page.click('#sticker-sheet-form button[type="submit"]');
+  await page.waitForSelector("#sticker-sheet[open]", { state: "detached" });
+  const sheetDocument = await page.evaluate(() => window.app.document());
+  const kissAt = sheetDocument.layers.findIndex(
+    (layer) => layer.cutMode === "kiss",
+  );
+  const throughAt = sheetDocument.layers.findIndex(
+    (layer) => layer.cutMode === "through",
+  );
+  const stickerCount = Object.values(sheetDocument.groups ?? {}).filter(
+    (group) => /^Sticker \d+$/.test(group.name),
+  ).length;
+  expect(
+    kissAt >= 0 &&
+      kissAt < throughAt &&
+      sheetDocument.layers[kissAt].name === "Halbschnitt" &&
+      sheetDocument.layers[kissAt].objects.length === stickerCount &&
+      stickerCount > 10 &&
+      sheetDocument.objects.Probe === undefined,
+    `The sticker sheet made ${stickerCount} stickers on ${JSON.stringify(sheetDocument.layers.map((layer) => [layer.name, layer.cutMode, layer.objects.length]))}.`,
+  );
+  // The next sheet starts with A5.
+  await page.click('#panel-inspector [data-act="sticker-sheet"]');
+  await page.waitForSelector("#sticker-sheet[open]");
+  expect(
+    (await page.inputValue('#sticker-sheet-form select[name="size"]')) === "a5",
+    "The sticker sheet forgot the size chosen last.",
+  );
+  await page.click('#sticker-sheet-form [data-sticker-sheet="cancel"]');
+  await page.waitForSelector("#sticker-sheet[open]", { state: "detached" });
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async () => Boolean((await window.app.document()).objects.Probe),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="Probe"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="peel-tabs"]');
+  await page.waitForFunction(
+    async () =>
+      (await window.app.document()).layers.some(
+        (layer) => layer.cutMode === "kiss" && layer.objects.length === 1,
+      ),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  if (url !== null) {
+    const stickerAgent = await page.evaluate(() =>
+      window.app.allowMcpClient("Probe sticker"),
+    );
+    const stickerClient = new Client({ name: "e2e-sticker", version: "1.0.0" });
+    await stickerClient.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${stickerAgent.token}` },
+        },
+      }),
+    );
+    const sheetResult = await stickerClient.callTool({
+      name: "add_sticker_sheet",
+      arguments: { ids: ["Probe"], size: "a5", peel: "border", marks: false },
+    });
+    await stickerClient.close();
+    await page.evaluate(
+      (id) => window.app.revokeMcpClient(id),
+      stickerAgent.client.id,
+    );
+    const bordered = await page.evaluate(() => window.app.document());
+    const borders = Object.values(bordered.objects).filter((object) =>
+      object.name.endsWith("peel border"),
+    );
+    expect(
+      !sheetResult.isError && borders.length > 10,
+      `add_sticker_sheet with a peel border made ${borders.length}: ${JSON.stringify(sheetResult).slice(0, 300)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  }
+  await page.evaluate(() => window.app.undo());
+  await page.click(`[data-panel="${stickerPanel}"]`);
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  const stickerAfter = changedOf(
+    await page.evaluate(() => window.app.document()),
+  );
+  expect(
+    stickerAfter === changedOf(stickerBefore),
+    `Undo didn't take the sticker sheet back: ${stickerAfter.slice(0, 300)}.`,
+  );
+
   // The layers, from the top, and the icons of Lucide in place of their placeholders.
   const layers = await page.$$eval("#layers .layer .name", (names) =>
     names.map((name) => name.textContent),

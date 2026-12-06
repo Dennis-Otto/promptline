@@ -52,8 +52,10 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `capture_bed`, `fetch_c1_scan`, `read_bed` | a photo of the bed of the X1, or the last scan of the mat of the C1, under the drawing in mm, with the material found on it; what the document knows of it |
 | `set_material_zone` | where the material lies, which nesting fills: rectangles less a margin, outlines, or, with scan, what of a sheet on the scan of the C1 is still free |
 | `cut_scan` | cuts out print on paper: the last scan of the C1, or the one under the drawing, with a cut line around each printed shape at a margin |
+| `add_sticker_sheet` | a sheet full of copies of a sticker at a gap, cut out one by one with a peel tab, a peel border or none, or kiss cut on it |
+| `add_peel_tabs` | closed shapes cut through with a round peel tab and a kiss cut across its base, or kiss cut with a border cut through around them |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
-| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
+| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock, kerf for the export of SVG and DXF, or the kiss or die cut of the C1; its place |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |

@@ -75,6 +75,37 @@ Print shapes on paper with any printer, lay the sheet on the mat and scan it at 
 
 The scan lies in mm on the mat, so the lines lie where the print does: leave the sheet on the mat as it was scanned, and cut it from xTool Studio. Leave a mm of paper around the print, and print in colours other than the mat's, which the scan leaves out. `cut_scan` does the same in the chat, with another margin where wanted, or on the scan already under the drawing.
 
+### Kiss cuts and die cuts
+
+On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser:
+
+- **Kiss cut** cuts through a sticker only and leaves its backing whole: xTool Studio's half cut (`halfCut`).
+- **Die cut** cuts through the sticker and its backing: xTool Studio's full cut (`fullCut`).
+- **Material** leaves it to the material chosen in xTool Studio, which cuts through.
+
+The export writes it into the settings of the layer in the project of xTool Studio, which has no kiss cut of its own beside them. A sheet that needs both has two layers: *Kiss cut* in orange, below *Die cut* in red. The layer below is the first in the project, so that the C1 runs the kiss cuts while the backing still holds each piece whole. `update_layer` with `cutMode` sets it in the chat.
+
+### Sticker sheets
+
+Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *Make*. The sheet asks for:
+
+- the size: A4, A5, the mat of the C1, or a custom size;
+- the gap between the cuts of two stickers, 3 mm unless set;
+- the cut: *Through, one by one*, the default, cuts each sticker out through its backing, a loose piece to peel when it's needed; *Kiss cut on the sheet* kiss cuts the stickers and cuts the border of the sheet through around them;
+- the peel help of a sticker cut through: a peel tab, the default, a peel border, or none;
+- registration marks at the corners of the sheet, on where the sticker is printed.
+
+It starts with what was chosen the last time. The sheet lies at the top left of the artboard, as a helper line that no export takes. As many copies as fit go within 5 mm of its edges, 15 mm with marks, in rows that shift against each other where that brings them closer, as circles sit in a honeycomb, and turned a quarter where that fits more. Each copy is a group, and the sticker gives way to them, as one step that undo takes back. `add_sticker_sheet` does the same in the chat.
+
+### Peel tabs and peel borders
+
+A die-cut sticker peels more easily with a help:
+
+- **Peel tab:** the outline cut through bulges into a round tab, 5 mm wide and 3 mm deep, at the sharpest corner under 120°, else at the point farthest to the lower right. A kiss cut across the tab's base closes the sticker's own contour, so that bending the tab lifts the sticker off its backing; the check of the machine leaves that open line alone. A tab keeps 1 mm from the other outlines that cut, or takes the next corner.
+- **Peel border:** the sticker is kiss cut on its contour and cut through 1.5 mm around it. Weeding the rim first is easiest.
+
+*Add peel tabs* in the inspector, or in the context menu of closed shapes, gives each its tab as one step; `add_peel_tabs` does the same in the chat, with another size, or a border instead. How deep each cut goes depends on the sticker paper: test both depths with a test cut on the C1 before a whole sheet.
+
 ### Folding boxes, cards and envelopes
 
 The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
@@ -91,3 +122,4 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
 - How the O1 answers, which hasn't been tested yet.
+- Whether xTool Studio runs the kiss cuts of a sticker sheet first, as the first layer of its project, and how deep a half and a full cut of the C1 go into sticker paper: none has been cut yet.

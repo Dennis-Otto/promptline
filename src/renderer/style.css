@@ -1439,6 +1439,11 @@ body[data-guide-drag="x"] {
   border-radius: var(--radius-control);
 }
 
+/* A setting that doesn't count for the values chosen leaves its place. */
+.setting[hidden] {
+  display: none;
+}
+
 .setting + .setting {
   border-top: 0.5px solid var(--separator);
 }
@@ -1954,12 +1959,13 @@ body[data-guide-drag="x"] {
 }
 
 /* The sheet of a box with finger joints, laid out as the settings are, and the sheets
-   of weeding and folding the same. */
+   of weeding, folding and a sticker sheet the same. */
 #box-sheet,
 #qr-sheet,
 #grid-sheet,
 #weeding-sheet,
-#folding-sheet {
+#folding-sheet,
+#sticker-sheet {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
   color: inherit;
@@ -1969,7 +1975,8 @@ body[data-guide-drag="x"] {
 #qr-sheet::backdrop,
 #grid-sheet::backdrop,
 #weeding-sheet::backdrop,
-#folding-sheet::backdrop {
+#folding-sheet::backdrop,
+#sticker-sheet::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
@@ -1977,7 +1984,8 @@ body[data-guide-drag="x"] {
 #qr-sheet header,
 #grid-sheet header,
 #weeding-sheet header,
-#folding-sheet header {
+#folding-sheet header,
+#sticker-sheet header {
   padding: 16px 0 6px;
 }
 
@@ -1985,7 +1993,8 @@ body[data-guide-drag="x"] {
 #qr-sheet h2,
 #grid-sheet h2,
 #weeding-sheet h2,
-#folding-sheet h2 {
+#folding-sheet h2,
+#sticker-sheet h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -1993,7 +2002,8 @@ body[data-guide-drag="x"] {
 
 #box-sheet .refusal,
 #weeding-sheet .refusal,
-#folding-sheet .refusal {
+#folding-sheet .refusal,
+#sticker-sheet .refusal {
   margin: 10px 0 0;
   color: #e03131;
   font-size: 12px;
@@ -2003,7 +2013,8 @@ body[data-guide-drag="x"] {
 #qr-sheet .alert-buttons button,
 #grid-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
-#folding-sheet .alert-buttons button {
+#folding-sheet .alert-buttons button,
+#sticker-sheet .alert-buttons button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
@@ -2014,13 +2025,16 @@ body[data-guide-drag="x"] {
 #qr-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default,
 #weeding-sheet .alert-buttons button.default,
-#folding-sheet .alert-buttons button.default {
+#folding-sheet .alert-buttons button.default,
+#sticker-sheet .alert-buttons button.default {
   background: var(--accent);
   color: white;
 }
 
-/* The lines of weeding have long names: their menu takes the room of the sheet. */
-#weeding-sheet .setting select {
+/* The lines of weeding and the cuts of a sticker sheet have long names: their menus
+   take the room of the sheet. */
+#weeding-sheet .setting select,
+#sticker-sheet .setting select {
   width: 230px;
 }
 

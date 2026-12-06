@@ -191,6 +191,30 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,
   ],
   [/^Take the laser of (.+) away$/, (a) => `Laserwerte von ${a} entfernen`],
+  [
+    /^Set the cut of (.+) to a kiss cut$/,
+    (a) => `${a} im Halbschnitt schneiden`,
+  ],
+  [
+    /^Set the cut of (.+) to through the backing$/,
+    (a) => `${a} durchschneiden`,
+  ],
+  [
+    /^Cut (.+) as the material says$/,
+    (a) => `${a} schneiden, wie das Material sagt`,
+  ],
+  [
+    /^Fill a sticker sheet with (\d+) stickers?$/,
+    (a) => `Stickerbogen mit ${a} ${a === "1" ? "Sticker" : "Stickern"} füllen`,
+  ],
+  [
+    /^Add peel tabs to (\d+) shape\(s\)$/,
+    (a) => `Abziehlaschen an ${a} Form(en) anbringen`,
+  ],
+  [
+    /^Add a peel border to (\d+) shape\(s\)$/,
+    (a) => `Abziehrand um ${a} Form(en) legen`,
+  ],
   [/^Add (.+)$/, (a) => `${a} hinzufügen`],
   [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
   [/^Change the (.+)$/, (a) => `${field(a)} ändern`],
