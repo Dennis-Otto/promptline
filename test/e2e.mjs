@@ -392,6 +392,38 @@ async function steps(page, app) {
       `The bar of the nesting didn't go: ${JSON.stringify(bar)}`,
     );
     await page.evaluate(() => window.app.undo());
+
+    // An agent finds the heart by its German word and puts it in, centred on the
+    // artboard, as the window computes its outline; undo takes it back.
+    const iconAgent = new Client({ name: "e2e-icons", version: "1.0.0" });
+    await iconAgent.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const found = await iconAgent.callTool({
+      name: "search_icons",
+      arguments: { query: "Herz", limit: 3 },
+    });
+    const added = await iconAgent.callTool({
+      name: "add_icon",
+      arguments: { name: "Herz", size: 40 },
+    });
+    await iconAgent.close();
+    const foundIcons = JSON.parse(found.content[0].text).icons;
+    const addedIcon = JSON.parse(added.content[0].text);
+    const withIcon = await page.evaluate(() => window.app.document());
+    const heart = withIcon.objects[addedIcon.id];
+    expect(
+      foundIcons[0]?.name === "heart" &&
+        addedIcon.icon === "heart" &&
+        heart?.kind === "path" &&
+        heart.style.fill === "#000000",
+      `The agent's heart didn't come in: ${JSON.stringify({ foundIcons, addedIcon })}`,
+    );
+    await page.evaluate(() => window.app.undo());
   }
   await page.evaluate(
     (id) => window.app.revokeMcpClient(id),
@@ -1712,6 +1744,72 @@ async function steps(page, app) {
       answered.answer?.label === "Unite 2 objects" &&
       answered.answer.operations.length === 3,
     `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
+  );
+
+  // The "+" of the tools offers the icons of the library, which the page reads only
+  // now: a search for Herz shows the heart first, and a click puts it into the
+  // drawing as one filled path, selected, as one step that undo takes back.
+  const countBeforeIcon = await page.evaluate(() =>
+    [...document.querySelectorAll("#layers .layer .count")].reduce(
+      (sum, cell) => sum + Number(cell.textContent),
+      0,
+    ),
+  );
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="icon"]');
+  await page.waitForSelector("#icon-sheet[open] .icon-grid [data-icon]", {
+    timeout: 10_000,
+  });
+  await page.fill('#icon-form input[name="query"]', "Herz");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#icon-form .icon-grid [data-icon]")?.dataset
+        .icon === "heart",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#icon-form [data-icon="heart"]');
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    countBeforeIcon,
+    { timeout: 5_000 },
+  );
+  const placedIcon = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const id = document.querySelector("#canvas")?.dataset.selected ?? "";
+    const object = shown.objects[id];
+    return {
+      open: document.querySelector("#icon-sheet").open,
+      kind: object?.kind,
+      name: object?.name,
+      fill: object?.style.fill,
+      stroke: object?.style.stroke,
+      parts: (object?.d?.match(/M/g) ?? []).length,
+    };
+  });
+  expect(
+    placedIcon.open === false &&
+      placedIcon.kind === "path" &&
+      placedIcon.name === "heart" &&
+      placedIcon.fill === "#000000" &&
+      placedIcon.stroke === null &&
+      placedIcon.parts >= 2,
+    `The heart didn't come in as a filled outline: ${JSON.stringify(placedIcon)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    countBeforeIcon,
+    { timeout: 5_000 },
   );
 
   // The text tool: a click writes "Text" there and gives its words to the inspector,

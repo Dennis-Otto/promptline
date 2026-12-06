@@ -32,8 +32,11 @@ export interface Geometry {
   combine(a: string, b: string, op: BooleanOp): string | null;
   /** The outline at a distance: outside where positive, inside where negative; null where nothing is left. */
   offset(d: string, distance: number): string | null;
-  /** The area that a stroke of a width along an outline covers, as a filled outline. */
-  stroke(d: string, width: number): string | null;
+  /**
+   * The area that a stroke of a width along an outline covers, as a filled outline:
+   * with sharp corners and flat ends as the canvas draws a stroke, or round ones.
+   */
+  stroke(d: string, width: number, round?: boolean): string | null;
 }
 
 /** The labels of the steps, which stay English as those of the history. */

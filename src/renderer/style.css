@@ -2004,6 +2004,136 @@ body[data-guide-drag="x"] {
   color: white;
 }
 
+/* The sheet of the icons: the search with the size and the layer in a row, and the
+   icons in a grid that scrolls, each a button that puts it into the drawing. */
+#icon-sheet {
+  width: min(560px, calc(100vw - 48px));
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#icon-sheet::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#icon-sheet header {
+  padding: 16px 0 6px;
+}
+
+#icon-sheet h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#icon-sheet .icon-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+#icon-sheet .icon-bar input,
+#icon-sheet .icon-bar select {
+  height: 28px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+
+#icon-sheet input[type="search"] {
+  flex: 1;
+  min-width: 0;
+}
+
+#icon-sheet .icon-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#icon-sheet .icon-field .with-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#icon-sheet .icon-field input {
+  width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#icon-sheet .icon-field select {
+  max-width: 140px;
+}
+
+#icon-sheet .icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  align-content: start;
+  gap: 4px;
+  height: 300px;
+  margin-top: 12px;
+  padding: 6px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#icon-sheet .icon-grid button {
+  display: grid;
+  place-items: center;
+  height: 46px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+}
+
+#icon-sheet .icon-grid button:hover,
+#icon-sheet .icon-grid button:focus-visible {
+  background: var(--accent);
+  color: white;
+}
+
+#icon-sheet .icon-note {
+  grid-column: 1 / -1;
+  margin: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#icon-sheet .refusal {
+  margin: 10px 0 0;
+  color: #e03131;
+  font-size: 12px;
+}
+
+#icon-sheet .alert-buttons {
+  align-items: center;
+}
+
+#icon-sheet .icon-credit {
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#icon-sheet .alert-buttons button {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  background: var(--fill);
+}
+
 /* The buttons that align or distribute the selection: icons in a row, as in a toolbar. */
 #panel-inspector .align {
   display: flex;

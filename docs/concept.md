@@ -42,6 +42,8 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 
 Selection, moving, scaling and rotating with exact values, the pen tool for paths, rectangles, ellipses, polygons and stars, text, boolean operations, offsets, alignment, layers and groups, guides and snapping, undo and redo of every step.
 
+The library of the "+" holds the icons of Lucide, free under the ISC licence: a word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover, a filled outline to cut or engrave.
+
 ### Parametric design
 
 Everything is parametric, as in a program of CAD and as [decision 0040](decisions/0040-everything-is-parametric.md) decides; [Parametric design](parametric.md) shows how it works today:

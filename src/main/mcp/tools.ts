@@ -55,6 +55,11 @@ import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
+  ICON_SIZE,
+  type Icon,
+  searchIcons,
+} from "../../shared/document/icons.ts";
+import {
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -270,6 +275,19 @@ export interface Workspace {
    * lays it; null when it ends. Without it, the search shows nothing.
    */
   readonly progress?: ((look: NestLook | null) => void) | undefined;
+  /** The icons of the library, read once they are first asked for; without them, the client finds none. */
+  readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
+}
+
+/** The icons of the workspace; a DocumentError where there are none. */
+async function iconsOf(workspace: Workspace): Promise<readonly Icon[]> {
+  const icons = (await workspace.icons?.()) ?? [];
+  if (icons.length === 0) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which brings the icons.",
+    );
+  }
+  return icons;
 }
 
 /** The X1 of the workspace, paired; a DocumentError says what is missing. */
@@ -3524,6 +3542,74 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids }) =>
       geometryStep(workspace, { kind: "stroke", ids }),
+  }),
+  tool({
+    name: "search_icons",
+    title: "Search the icons",
+    description:
+      "Finds icons of the library of Promptline, the free icons of Lucide, by words in English or German, such as heart, Herz, tree or arrow down; without words, the popular ones. Returns their names, the best first, with the words they are found by; add_icon puts one into the drawing.",
+    input: {
+      query: z
+        .string()
+        .describe("Words, such as heart or Herz; empty for the popular ones"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("How many at most, 20 unless given"),
+    },
+    readOnly: true,
+    run: async (workspace, { query, limit }) => ({
+      icons: searchIcons(await iconsOf(workspace), query, limit ?? 20).map(
+        ({ name, tags }) => ({ name, tags }),
+      ),
+    }),
+  }),
+  tool({
+    name: "add_icon",
+    title: "Add an icon",
+    description:
+      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id and the name of the icon.",
+    input: {
+      name: z.string().min(1).describe("The name of the icon, or a word"),
+      x: mm("The horizontal position").optional(),
+      y: mm("The vertical position").optional(),
+      size: mm("The width and the height").positive().max(1000).optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: async (workspace, args) => {
+      const icons = await iconsOf(workspace);
+      const wanted = args.name.trim().toLowerCase();
+      const icon =
+        icons.find((each) => each.name === wanted) ??
+        searchIcons(icons, wanted, 1)[0];
+      if (!icon) {
+        throw new DocumentError(
+          `No icon fits "${args.name}"; search_icons finds them by other words.`,
+        );
+      }
+      const document = workspace.history.document;
+      const layer = targetLayer(document, args.layer);
+      if (!document.layers.some((each) => each.id === layer)) {
+        throw new DocumentError(`The document has no layer ${layer}.`);
+      }
+      const size = args.size ?? ICON_SIZE;
+      const { added } = await geometryStep(workspace, {
+        kind: "icon",
+        ids: [],
+        icon: { name: icon.name, nodes: icon.nodes },
+        place: {
+          x: args.x ?? (document.artboard.width - size) / 2,
+          y: args.y ?? (document.artboard.height - size) / 2,
+          size,
+          layer,
+        },
+      });
+      return { id: added[0], icon: icon.name };
+    },
   }),
   tool({
     name: "list_fonts",

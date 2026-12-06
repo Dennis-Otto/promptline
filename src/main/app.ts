@@ -82,6 +82,7 @@ import {
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
+import { iconLibrary } from "./icons.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
@@ -852,6 +853,7 @@ export function startApp(
       picture: askPicture,
       attachment: attached.read,
       origin: attached.origin,
+      icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       // Each window shows what a nesting tries, until its step comes.
       progress: (look) => {
         for (const window of BrowserWindow.getAllWindows()) {

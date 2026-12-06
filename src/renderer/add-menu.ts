@@ -30,6 +30,7 @@ export const ADD_GROUPS: readonly {
     title: "add.workshop",
     commands: ["test-grid", "comb", "registration"],
   },
+  { title: "add.library", commands: ["icon"] },
   { title: "add.pictures", commands: ["import"] },
 ];
 

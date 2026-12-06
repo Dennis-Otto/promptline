@@ -151,6 +151,8 @@ const EN = {
   "chat.tool.group_objects": "Group objects",
   "chat.tool.ungroup": "Ungroup",
   "chat.tool.add_qr_code": "Add a QR code",
+  "chat.tool.search_icons": "Search the icons",
+  "chat.tool.add_icon": "Add an icon",
   "chat.tool.constrain_side": "Constrain a side",
   "chat.tool.unconstrain_side": "Free a side",
   "chat.tool.spread_along_side": "Spread along a side",
@@ -379,6 +381,7 @@ const EN = {
   "menu.join": "Join Paths",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.qrCode": "QR Code…",
+  "menu.icon": "Icon…",
   "menu.testGrid": "Material Test Grid…",
   "series.title": "Series",
   "series.make": "Make the Series",
@@ -396,6 +399,7 @@ const EN = {
   "add.parts": "Parts to cut",
   "add.workshop": "Workshop",
   "add.pictures": "Pictures",
+  "add.library": "Library",
   "add.hint.polygon":
     "A regular shape with as many corners as you like; the inspector changes them.",
   "add.hint.star":
@@ -422,6 +426,19 @@ const EN = {
     "Dots in the corners that the camera finds to lay the cut onto a print, for stickers.",
   "add.hint.import":
     "A photo or a picture from your computer, to engrave or to trace.",
+  "add.hint.icon":
+    "A free icon, such as a heart or a tree, found by its name, to cut or engrave.",
+  "icons.title": "Icons",
+  "icons.search": "Search the icons",
+  "icons.placeholder": "Heart, tree, star…",
+  "icons.size": "Size",
+  "icons.layer": "Layer",
+  "icons.loading": "Loading the icons…",
+  "icons.failed": "The icons didn't load.",
+  "icons.none": "No icon fits “{query}”.",
+  "icons.credit": "Icons of Lucide, ISC licence",
+  "icons.refusedSize": "The size takes a number above 0 mm, at most {max} mm.",
+  "icons.locked": "Every layer is locked; unlock one first.",
   "grid.title": "Material test",
   "grid.hint":
     "A square for each power and speed, each on a layer of its own with its values. Laser it once on a rest of the material: the best square shows the values, and its layer keeps them.",
@@ -1399,6 +1416,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.group_objects": "Objekte gruppieren",
   "chat.tool.ungroup": "Gruppierung aufheben",
   "chat.tool.add_qr_code": "QR-Code hinzufügen",
+  "chat.tool.search_icons": "Icons suchen",
+  "chat.tool.add_icon": "Icon hinzufügen",
   "chat.tool.constrain_side": "Seite festlegen",
   "chat.tool.unconstrain_side": "Seite freigeben",
   "chat.tool.spread_along_side": "Entlang einer Seite verteilen",
@@ -1626,6 +1645,7 @@ const DE: Record<MessageKey, string> = {
   "menu.join": "Pfade verbinden",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.qrCode": "QR-Code …",
+  "menu.icon": "Icon …",
   "menu.testGrid": "Materialtest …",
   "series.title": "Serie",
   "series.make": "Serie erstellen",
@@ -1643,6 +1663,7 @@ const DE: Record<MessageKey, string> = {
   "add.parts": "Teile zum Schneiden",
   "add.workshop": "Werkstatt",
   "add.pictures": "Bilder",
+  "add.library": "Bibliothek",
   "add.hint.polygon":
     "Eine gleichmäßige Form mit beliebig vielen Ecken; der Inspektor ändert sie.",
   "add.hint.star":
@@ -1671,6 +1692,20 @@ const DE: Record<MessageKey, string> = {
     "Punkte in den Ecken, die die Kamera findet, um den Schnitt genau auf einen Druck zu legen, für Sticker.",
   "add.hint.import":
     "Ein Foto oder Bild von deinem Computer, zum Gravieren oder Nachzeichnen.",
+  "add.hint.icon":
+    "Ein freies Icon, etwa ein Herz oder ein Baum, nach Namen gesucht, zum Schneiden oder Gravieren.",
+  "icons.title": "Icons",
+  "icons.search": "Icons suchen",
+  "icons.placeholder": "Herz, Baum, Stern …",
+  "icons.size": "Größe",
+  "icons.layer": "Ebene",
+  "icons.loading": "Die Icons werden geladen …",
+  "icons.failed": "Die Icons konnten nicht geladen werden.",
+  "icons.none": "Kein Icon passt zu „{query}“.",
+  "icons.credit": "Icons von Lucide, ISC-Lizenz",
+  "icons.refusedSize":
+    "Die Größe braucht eine Zahl über 0 mm, höchstens {max} mm.",
+  "icons.locked": "Jede Ebene ist gesperrt; entsperre zuerst eine.",
   "grid.title": "Materialtest",
   "grid.hint":
     "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal auf einem Rest des Materials: Das schönste Feld zeigt die Werte, und seine Ebene behält sie.",

@@ -5,6 +5,7 @@
  * the document with the request, and the page answers with the step to commit.
  */
 import type { Raster } from "./document/dither.ts";
+import type { IconNode, IconPlace } from "./document/icons.ts";
 import type { Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
@@ -68,6 +69,17 @@ export type GeometryRequest =
       /** The cuts of the layers with a kerf, made up for in a copy for the export. */
       readonly kind: "kerf";
       readonly ids: readonly string[];
+    }
+  | {
+      /** An icon of the library, put into the drawing as the area that its lines cover. */
+      readonly kind: "icon";
+      /** None: the icon is new. */
+      readonly ids: readonly string[];
+      readonly icon: {
+        readonly name: string;
+        readonly nodes: readonly IconNode[];
+      };
+      readonly place: IconPlace;
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */

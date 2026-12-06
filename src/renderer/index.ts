@@ -102,6 +102,13 @@ import { featureTree } from "../shared/document/features.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
+import {
+  type Icon,
+  type IconGeometry,
+  iconEdit,
+  iconsFrom,
+  searchIcons,
+} from "../shared/document/icons.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
@@ -270,6 +277,7 @@ import {
 } from "./gradient-editor.ts";
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
+import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -4028,6 +4036,9 @@ async function run(command: MenuCommand) {
     case "qr-code":
       openQrSheet();
       return;
+    case "icon":
+      void openIconSheet();
+      return;
     case "tab-close":
       void window.app.closeTab(menuTab ?? shownTab ?? 0);
       return;
@@ -6111,13 +6122,14 @@ const geometry: Geometry = {
     path.delete();
     return dataOf(grown);
   },
-  stroke(d, width) {
+  stroke(d, width, round = false) {
     const path = kit.Path.MakeFromSVGString(d);
-    // As the canvas draws a stroke: sharp corners and flat ends, its overlaps united.
+    // As the canvas draws a stroke: sharp corners and flat ends, or round ones as an
+    // icon has them; its overlaps united.
     const stroked = path?.makeStroked({
       width,
-      join: kit.StrokeJoin.Miter,
-      cap: kit.StrokeCap.Butt,
+      join: round ? kit.StrokeJoin.Round : kit.StrokeJoin.Miter,
+      cap: round ? kit.StrokeCap.Round : kit.StrokeCap.Butt,
     });
     const area = stroked
       ? kit.Path.MakeFromOp(stroked, stroked, kit.PathOp.Union)
@@ -6126,6 +6138,12 @@ const geometry: Geometry = {
     path?.delete();
     return dataOf(area);
   },
+};
+
+/** The geometry of an icon: its lines with round ends and corners, its filled parts united with them. */
+const iconGeometry: IconGeometry = {
+  stroke: (d, width) => geometry.stroke(d, width, true),
+  unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
 /** The geometry in which a picture's outline is what it shows, traced from its pixels. */
@@ -6913,6 +6931,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
     edit = kerfEdit(asked, geometry);
+  } else if (request.kind === "icon") {
+    edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "trace" && request.colors) {
@@ -7933,6 +7953,116 @@ qrForm.addEventListener("submit", (event) => {
       },
     ],
   });
+});
+
+// The sheet of the icons: a search of the icons of Lucide, which the page reads once
+// it first opens, and a click that puts one into the drawing, centred where the
+// pointer was or on the artboard, on the layer chosen, in one step.
+const iconSheet = document.querySelector("#icon-sheet") as HTMLDialogElement;
+const iconForm = document.querySelector("#icon-form") as HTMLFormElement;
+let iconLibrary: Promise<Icon[]> | null = null;
+/** The icons, read once from icons.json beside the page; none where they didn't load. */
+function loadIcons(): Promise<Icon[]> {
+  iconLibrary ??= fetch("icons.json")
+    .then((response) => response.json())
+    .then(iconsFrom)
+    .catch((error: Error) => {
+      console.warn("The icons didn't load:", error);
+      iconLibrary = null;
+      return [];
+    });
+  return iconLibrary;
+}
+/** The icons that the sheet shows now, the best first. */
+let iconsShown: Icon[] = [];
+let iconAt: [number, number] | null = null;
+async function openIconSheet() {
+  if (!current) {
+    return;
+  }
+  iconAt = pointer;
+  const open = current.layers.filter((layer) => !layer.locked);
+  iconForm.innerHTML = iconSheetHtml(locale, open, topOpenLayer(current)?.id);
+  iconSheet.showModal();
+  iconForm.querySelector<HTMLInputElement>('input[name="query"]')?.focus();
+  await showIcons();
+}
+async function showIcons() {
+  const icons = await loadIcons();
+  const query =
+    iconForm.querySelector<HTMLInputElement>('input[name="query"]')?.value ??
+    "";
+  const grid = iconForm.querySelector<HTMLElement>(".icon-grid");
+  if (!grid) {
+    return;
+  }
+  iconsShown = searchIcons(icons, query);
+  grid.innerHTML =
+    icons.length === 0
+      ? `<p class="icon-note">${escapeHtml(text("icons.failed"))}</p>`
+      : iconGridHtml(iconsShown, query, locale);
+}
+/** Puts the icon into the drawing at the size and on the layer of the sheet, and closes it. */
+function insertIcon(name: string) {
+  const icon = iconsShown.find((each) => each.name === name);
+  const refusal = iconForm.querySelector<HTMLElement>(
+    ".refusal",
+  ) as HTMLElement;
+  if (!(current && icon)) {
+    return;
+  }
+  const values = new FormData(iconForm);
+  const size = readIconSize(String(values.get("size") ?? ""), locale);
+  const layer = String(values.get("layer") ?? "") || undefined;
+  if (typeof size === "string" || !layer) {
+    refusal.textContent =
+      typeof size === "string" ? size : text("icons.locked");
+    refusal.hidden = false;
+    return;
+  }
+  const [x, y] = iconAt ?? [
+    current.artboard.width / 2,
+    current.artboard.height / 2,
+  ];
+  const edit = iconEdit(
+    current,
+    icon,
+    { x: x - size / 2, y: y - size / 2, size, layer },
+    iconGeometry,
+  );
+  iconSheet.close();
+  if (edit) {
+    selection = [edit.id];
+    void commit(edit);
+  }
+}
+iconForm.addEventListener("input", (event) => {
+  if ((event.target as HTMLInputElement).name === "query") {
+    void showIcons();
+  }
+});
+iconForm.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('[data-icon-sheet="cancel"]')) {
+    iconSheet.close();
+  }
+  const chosen = target.closest<HTMLElement>("[data-icon]");
+  if (chosen) {
+    insertIcon(chosen.dataset.icon as string);
+  }
+});
+// Enter in the search puts the best icon in; the form itself never submits.
+iconForm.addEventListener("submit", (event) => event.preventDefault());
+iconForm.addEventListener("keydown", (event) => {
+  const best = iconsShown[0];
+  if (
+    event.key === "Enter" &&
+    (event.target as HTMLInputElement).name === "query" &&
+    best
+  ) {
+    event.preventDefault();
+    insertIcon(best.name);
+  }
 });
 
 // The sheet of a box with finger joints: its panels come where the context menu

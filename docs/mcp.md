@@ -19,6 +19,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, or as high as its capitals are to be (`capHeight`), which goes out as its outline; in a single-line font as strokes on a layer that scores |
 | `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
+| `search_icons` | the icons of the library, the free icons of Lucide, that fit words in English or German, such as `heart` or `Herz`, the best first; the popular ones without words |
+| `add_icon` | an icon by its name or a word, as the area that its lines cover: a filled path to cut or engrave, 30 mm unless given, on a layer |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |
@@ -53,7 +55,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 
