@@ -52,6 +52,7 @@ import {
   PART_TYPES,
 } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
+import { gatherMoves } from "../../shared/document/group.ts";
 import type { History } from "../../shared/document/history.ts";
 import {
   type PictureSize,
@@ -127,6 +128,13 @@ import {
   seriesRows,
 } from "../../shared/document/series.ts";
 import { shapeNestEdit } from "../../shared/document/shape-nest.ts";
+import {
+  isSingleLine,
+  paintFor,
+  SINGLE_LINE_FAMILIES,
+  SINGLE_LINE_STROKE,
+  singleLineFont,
+} from "../../shared/document/single-line.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
@@ -138,6 +146,7 @@ import {
   FONT_FAMILY,
   layoutOf,
   type OutlineFont,
+  sizeForCaps,
   TEXT_ALIGNS,
   type TextLayout,
   textOutline,
@@ -376,7 +385,7 @@ const fontFamily = z
   .min(1)
   .optional()
   .describe(
-    "The font of a text: Inter, which Promptline brings, a font of the document or one of this computer, as list_fonts names them",
+    "The font of a text: Inter or a single-line font, which Promptline brings, a font of the document or one of this computer, as list_fonts names them",
   );
 
 export interface Tool<Shape extends z.ZodRawShape = z.ZodRawShape> {
@@ -394,6 +403,13 @@ function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
 }
 
 const mm = (what: string) => z.number().describe(`${what}, in mm`);
+
+/** The height of the capitals of a text, which sets its size of font in its font. */
+const capHeight = mm(
+  "How high the capitals of a text are, as letters 12 mm high on a sign mean: sets the size of the font that gives it in the font, in place of fontSize",
+)
+  .positive()
+  .optional();
 const color = z
   .string()
   .regex(/^#[0-9a-f]{6}$/)
@@ -844,6 +860,7 @@ export const TOOLS: readonly Tool[] = [
           'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, and the numbers of a parametric shape or part (sides, radius, points, outer, inner, slotLength, slotWidth, teeth, module, diameter and the others of add_part; a count is rounded), which draw its outline again, such as {"width": "length - 2*thickness"} or {"slotLength": "travel + 6"}; null takes a formula away',
         ),
       fontSize: mm("The size of the font of a text").positive().optional(),
+      capHeight,
       fontFamily,
       ...textLayout,
       locked: z
@@ -883,11 +900,17 @@ export const TOOLS: readonly Tool[] = [
         stroke,
         strokeWidth,
         gradient: shade,
+        capHeight: caps,
         ...rest
       },
     ) => {
       const document = workspace.history.document;
       const object = document.objects[objectId(document, id)] as DrawObject;
+      if (caps !== undefined && object.kind !== "text") {
+        throw new DocumentError(
+          `${object.name} is no text: only a text has capitals.`,
+        );
+      }
       // A picture given one side keeps its proportions.
       if (
         object.kind === "image" &&
@@ -1006,6 +1029,7 @@ export const TOOLS: readonly Tool[] = [
         object.kind === "text" &&
         (rest.text !== undefined ||
           rest.fontSize !== undefined ||
+          caps !== undefined ||
           rest.letterSpacing !== undefined ||
           rest.lineHeight !== undefined ||
           rest.align !== undefined ||
@@ -1016,10 +1040,21 @@ export const TOOLS: readonly Tool[] = [
         return then(
           fontFor(workspace, document, rest.fontFamily ?? text.fontFamily),
           (font) => {
+            if (caps !== undefined) {
+              patch.fontSize = sizeForCaps(font, caps);
+            }
+            // Into a single-line font or out of one, the text is stroked or filled.
+            const paint =
+              rest.fontFamily === undefined
+                ? null
+                : paintFor(text.style, text.fontFamily, rest.fontFamily);
+            if (paint) {
+              patch.style = paint;
+            }
             patch.d = outlineOf(
               font,
               rest.text ?? text.text,
-              rest.fontSize ?? text.fontSize,
+              (patch.fontSize as number | undefined) ?? text.fontSize,
               { ...layoutOf(text), ...layoutOf(rest) },
             );
             return finish();
@@ -1050,7 +1085,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets what the laser does on each layer for a material, by the process of the layer: the power, the speed and the passes, as the X1 of 55 W of CO2 starts on it; the export to xTool Studio gives them its objects. The materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}. They are starting values: a test grid of the material tells the best. Returns the layers set.`,
+    description: `Sets what the laser does on each layer for a material, by the process of the layer: the power, the speed and the passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. The materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}. They are starting values: a test grid of the material tells the best. Returns the layers set.`,
     input: {
       material: z.enum(
         MATERIALS.map((each) => each.id) as [string, ...string[]],
@@ -1591,10 +1626,13 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects on the artboard",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, unless it is the only one, whose parts are nested then, as the panels of a box. Parts that don't fit stay where they are. Where the bed has a material zone, from capture_bed or set_material_zone, the parts go only inside it, on the material, clear of its edges, holes and burns. Returns the ids that moved, how many parts didn't fit and how many turned.",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. Parts that don't fit stay where they are. Where the bed has a material zone, from capture_bed or set_material_zone, the parts go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count. Returns the ids that moved, how many parts didn't fit and how many turned.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       gap: mm("The space between the parts").nonnegative().optional(),
+      margin: mm("The space from the edges of the artboard, 3 mm unless given")
+        .nonnegative()
+        .optional(),
       turn: z
         .boolean()
         .optional()
@@ -1603,10 +1641,18 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, { ids, gap, turn }) => {
+    run: (workspace, { ids, gap, margin, turn }) => {
       const document = workspace.history.document;
       const found = ids.map((ref) => objectId(document, ref));
-      const made = shapeNestEdit(document, found, boxOf, gap, turn);
+      const made = shapeNestEdit(
+        document,
+        found,
+        boxOf,
+        gap,
+        turn,
+        undefined,
+        margin,
+      );
       if (!made) {
         throw new DocumentError("None of the objects has a size to nest.");
       }
@@ -1874,7 +1920,7 @@ export const TOOLS: readonly Tool[] = [
     name: "group_objects",
     title: "Group objects",
     description:
-      "Groups objects, named by ids or names, under a name that no other object or group has: they come together on the layer of the top one, and the canvas selects them as one. Returns the id of the group.",
+      "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group.",
     input: {
       ids: z.array(z.string()).min(2).describe("Ids or names"),
       name: z.string().min(1),
@@ -1887,12 +1933,6 @@ export const TOOLS: readonly Tool[] = [
       const order = document.layers.flatMap((layer) =>
         layer.objects.filter((id) => ids.includes(id)),
       );
-      const top = order.at(-1) as string;
-      const layer = (
-        document.layers.find((each) =>
-          each.objects.includes(top),
-        ) as Document["layers"][number]
-      ).id;
       const id = newId(document, "group");
       const operations: Operation[] = [];
       const run = (operation: Operation) => {
@@ -1900,20 +1940,10 @@ export const TOOLS: readonly Tool[] = [
         operations.push(operation);
       };
       run({ type: "add-group", group: { id, name } });
+      for (const move of gatherMoves(document, order)) {
+        run(move);
+      }
       for (const member of order) {
-        if (member !== top) {
-          const target = document.layers.find(
-            (each) => each.id === layer,
-          ) as Document["layers"][number];
-          run({
-            type: "move-object",
-            id: member,
-            layer,
-            index: target.objects
-              .filter((each) => each !== member)
-              .indexOf(top),
-          });
-        }
         run({ type: "update-object", id: member, patch: { group: id } });
       }
       // Groups that the objects left, and that hold nothing now, go.
@@ -3130,11 +3160,12 @@ export const TOOLS: readonly Tool[] = [
     name: "list_fonts",
     title: "List the fonts",
     description:
-      'Names the fonts that a text can take: Inter, which Promptline brings, those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold".',
+      'Names the fonts that a text can take: Inter, which Promptline brings, its single-line fonts, whose letters are single strokes that the laser engraves as lines on a layer that scores (fast, and fine on metal, glass or small letters), those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold".',
     input: {},
     readOnly: true,
     run: async (workspace) => ({
       promptline: [FONT_FAMILY],
+      singleLine: SINGLE_LINE_FAMILIES,
       document: Object.keys(workspace.history.document.fonts ?? {}),
       computer: ((await workspace.fonts?.families()) ?? []).map(
         (each) => each.family,
@@ -3145,12 +3176,13 @@ export const TOOLS: readonly Tool[] = [
     name: "add_text",
     title: "Write a text",
     description:
-      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), filled black unless a fill is given. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
+      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
     input: {
       text: z.string().min(1).describe("The words; a new line starts a line"),
       x: mm("The horizontal position"),
       y: mm("The vertical position"),
       fontSize: mm("The size of the font").positive().optional(),
+      capHeight,
       fontFamily,
       ...textLayout,
       name: z.string().optional(),
@@ -3166,7 +3198,11 @@ export const TOOLS: readonly Tool[] = [
           const document = workspace.history.document;
           const id = newId(document, "text");
           const layout = layoutOf(args);
-          const fontSize = args.fontSize ?? 10;
+          const single = isSingleLine(family);
+          const fontSize =
+            args.capHeight === undefined
+              ? (args.fontSize ?? 10)
+              : sizeForCaps(font, args.capHeight);
           if (args.name !== undefined) {
             checkFreeName(document, args.name, id);
           }
@@ -3175,11 +3211,20 @@ export const TOOLS: readonly Tool[] = [
             kind: "text",
             name: args.name ?? id,
             transform: [1, 0, 0, 1, args.x, args.y],
-            style: {
-              fill: args.fill === undefined ? "#000000" : args.fill,
-              stroke: args.stroke ?? null,
-              strokeWidth: args.strokeWidth ?? 0,
-            },
+            style: single
+              ? {
+                  fill: null,
+                  stroke: args.stroke ?? args.fill ?? "#000000",
+                  strokeWidth:
+                    args.strokeWidth && args.strokeWidth > 0
+                      ? args.strokeWidth
+                      : SINGLE_LINE_STROKE,
+                }
+              : {
+                  fill: args.fill === undefined ? "#000000" : args.fill,
+                  stroke: args.stroke ?? null,
+                  strokeWidth: args.strokeWidth ?? 0,
+                },
             process: null,
             text: args.text,
             fontFamily: family,
@@ -3187,14 +3232,46 @@ export const TOOLS: readonly Tool[] = [
             ...layout,
             d: outlineOf(font, args.text, fontSize, layout),
           };
-          const layer = targetLayer(document, args.layer);
+          // A text of single strokes goes on a layer that scores, a new one where
+          // there is none open.
+          const scoring =
+            single && !args.layer
+              ? document.layers.find(
+                  (each) =>
+                    each.process === "score" && each.visible && !each.locked,
+                )
+              : undefined;
+          const layer =
+            single && !args.layer
+              ? (scoring?.id ?? newId(document, "layer"))
+              : targetLayer(document, args.layer);
           const index =
             document.layers.find((each) => each.id === layer)?.objects.length ??
             0;
           step(workspace, `Write ${object.name}`, [
+            ...(single && !args.layer && !scoring
+              ? [
+                  {
+                    type: "add-layer" as const,
+                    layer: {
+                      id: layer,
+                      name: "Score",
+                      visible: true,
+                      locked: false,
+                      process: "score" as const,
+                      objects: [],
+                    },
+                    index: document.layers.length,
+                  },
+                ]
+              : []),
             { type: "add-object", object, layer, index },
           ]);
-          return { id, layer };
+          return {
+            id,
+            layer,
+            ...(args.capHeight === undefined ? {} : { fontSize }),
+          };
         },
       );
     },
@@ -3238,7 +3315,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_finger_box",
     title: "Add a box with finger joints",
     description:
-      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given; the outlines grow by half the kerf so that the joints sit tight. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
+      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
     input: {
       width: mm("The width"),
       depth: mm("The depth"),
@@ -3467,6 +3544,10 @@ function fontFor(
 ): OutlineFont | Promise<OutlineFont> {
   if (family === FONT_FAMILY) {
     return mainFont();
+  }
+  const single = singleLineFont(family);
+  if (single) {
+    return single;
   }
   const kept = document.fonts?.[family];
   if (kept) {

@@ -120,7 +120,8 @@ describe("nesting by shape", () => {
       Array.from({ length: 10 }, () => ({ d: star(90) })),
     );
     const ids = Object.keys(stars.objects);
-    const made = shapeNestEdit(stars, ids, boxOf, 2);
+    // Without a margin, to set them against the boxes from the corner.
+    const made = shapeNestEdit(stars, ids, boxOf, 2, false, undefined, 0);
     assert.ok(made);
     assert.equal(made.label, "Nest 10 part(s)");
     assert.equal(made.left, 0);
@@ -242,5 +243,77 @@ describe("nesting by shape", () => {
     ]);
     const made = shapeNestEdit(parts, Object.keys(parts.objects), boxOf, 2);
     assert.equal(made?.left, 0);
+  });
+
+  it("keeps a margin from the edges, and nests the panels of a box apart in their group", () => {
+    const panel = "M0 0 L60 0 L60 40 L0 40 Z";
+    const parts = applyAll(
+      sheet(200, 150, [
+        { d: panel },
+        { d: panel },
+        { d: panel },
+        { d: "M0 0 L30 0 L30 20 L0 20 Z" },
+        { d: "M0 0 L10 0 L10 10 L0 10 Z" },
+      ]),
+      [
+        {
+          type: "add-group",
+          group: {
+            id: "box",
+            name: "Box",
+            box: { width: 60, depth: 40, height: 40, thickness: 3 },
+          },
+        },
+        // The panels in a row too long for the sheet, as a box comes.
+        ...[0, 1, 2].map(
+          (at): Operation => ({
+            type: "update-object",
+            id: `p${at}`,
+            patch: { group: "box", transform: [1, 0, 0, 1, at * 70, 0] },
+          }),
+        ),
+        { type: "add-group", group: { id: "sign", name: "Sign" } },
+        { type: "update-object", id: "p3", patch: { group: "sign" } },
+        {
+          type: "update-object",
+          id: "p4",
+          patch: { group: "sign", transform: [1, 0, 0, 1, 1010, 1005] },
+        },
+      ],
+    ).document;
+    const ids = ["p0", "p1", "p2", "p3", "p4"];
+    const made = shapeNestEdit(parts, ids, boxOf);
+    assert.equal(made?.left, 0);
+    const done = applyAll(parts, made?.operations ?? []).document;
+    const boxes = ids.map(
+      (id) =>
+        boxOf(done.objects[id] as DrawObject) as NonNullable<
+          ReturnType<typeof boxOf>
+        >,
+    );
+    // 3 mm clear of every edge, or a little more.
+    for (const box of boxes) {
+      assert.ok(box.x >= 3 - 1e-6 && box.y >= 3 - 1e-6);
+      assert.ok(box.x + box.width <= 197 + 1e-6);
+      assert.ok(box.y + box.height <= 147 + 1e-6);
+    }
+    // At least the margin, on cells of half a millimetre.
+    assert.ok(Math.min(...boxes.map((box) => box.x)) <= 5);
+    // The panels left their row, still in the group of the box; the sign kept its text.
+    assert.ok(new Set(boxes.slice(0, 3).map((box) => box.y)).size > 1);
+    assert.ok(
+      ["p0", "p1", "p2"].every((id) => done.objects[id]?.group === "box"),
+    );
+    const sign = boxes[3] as (typeof boxes)[number];
+    const text = boxes[4] as (typeof boxes)[number];
+    assert.ok(Math.abs(text.x - sign.x - 10) < 1e-6);
+    assert.ok(Math.abs(text.y - sign.y - 5) < 1e-6);
+    // No margin where it would leave no room.
+    const tiny = sheet(5, 5, [{ d: "M0 0 L2 0 L2 2 L0 2 Z" }]);
+    const corner = applyAll(
+      tiny,
+      shapeNestEdit(tiny, ["p0"], boxOf)?.operations ?? [],
+    ).document;
+    assert.ok((boxOf(corner.objects.p0 as DrawObject)?.x ?? 1) < 1e-6);
   });
 });

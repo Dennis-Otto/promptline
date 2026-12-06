@@ -81,6 +81,10 @@ import {
 import type { Price } from "../shared/document/price.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { placeholders } from "../shared/document/series.ts";
+import {
+  isSingleLine,
+  SINGLE_LINE_FAMILIES,
+} from "../shared/document/single-line.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
@@ -128,6 +132,7 @@ export type FieldKey =
   | "pointY"
   | "text"
   | "fontSize"
+  | "capHeight"
   | "letterSpacing"
   | "lineHeight"
   | "arc"
@@ -428,6 +433,7 @@ const LABELS: Record<FieldKey, string> = {
   pointY: "Point Y",
   text: "Text",
   fontSize: "Size",
+  capHeight: "Cap height",
   letterSpacing: "Letter spacing",
   lineHeight: "Line height",
   arc: "Arc",
@@ -675,6 +681,7 @@ export function inspect(
   corners = "2",
   widthOf: (object: DrawObject) => number | null = () => null,
   own: readonly Machine[] = [],
+  capOf: (object: DrawObject) => number | null = () => null,
 ): Inspection {
   const plain = inspectPlain(
     document,
@@ -781,12 +788,33 @@ export function inspect(
           },
         }
       : counted;
-  // Any selection lines up, alone on the artboard; three or more also spread out.
-  const aligned =
-    ids.length === 0
+  // The height of the capitals of one text, below its size, in a font the page has read.
+  const cap = alone?.kind === "text" ? capOf(alone) : null;
+  const capped =
+    cap === null
       ? measured
       : {
           ...measured,
+          fields: measured.fields.flatMap((each) =>
+            each.key === "fontSize"
+              ? [
+                  each,
+                  field(
+                    "capHeight",
+                    formatNumber(locale, formatMm(cap)),
+                    "mm",
+                    text,
+                  ),
+                ]
+              : [each],
+          ),
+        };
+  // Any selection lines up, alone on the artboard; three or more also spread out.
+  const aligned =
+    ids.length === 0
+      ? capped
+      : {
+          ...capped,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
           alignTitle: text(
@@ -2008,6 +2036,7 @@ export function fieldEdit(
   if (
     key === "text" ||
     key === "fontSize" ||
+    key === "capHeight" ||
     key === "letterSpacing" ||
     key === "lineHeight" ||
     key === "arc" ||
@@ -2540,13 +2569,16 @@ export function fontMenuHtml(
     `<button type="button" class="load" data-load-font>${escapeHtml(text("fonts.load"))}</button>` +
     group(text("fonts.document"), groups.document) +
     group(text("fonts.app"), [FONT_FAMILY]) +
+    group(text("fonts.singleLine"), SINGLE_LINE_FAMILIES) +
     (groups.system === null
       ? `<p class="hint">${escapeHtml(text("fonts.reading"))}</p>`
       : group(
           text("fonts.system"),
           groups.system.filter(
             (family) =>
-              family !== FONT_FAMILY && !groups.document.includes(family),
+              family !== FONT_FAMILY &&
+              !isSingleLine(family) &&
+              !groups.document.includes(family),
           ),
         ))
   );
@@ -2559,6 +2591,7 @@ export function fontMenuHtml(
 export function fontPreviewSvg(
   d: string | null,
   bounds: readonly [number, number, number, number] | null,
+  strokes = false,
 ): string {
   if (!(d && bounds)) {
     return "";
@@ -2569,7 +2602,7 @@ export function fontPreviewSvg(
   const box = [left, top, width, height]
     .map((value) => Math.round(value * 100) / 100)
     .join(" ");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="${escapeHtml(d)}" fill="currentColor"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="${escapeHtml(d)}" ${strokes ? 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"' : 'fill="currentColor"'}/></svg>`;
 }
 
 /** The providers of pictures whose names the interface knows. */

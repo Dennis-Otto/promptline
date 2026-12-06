@@ -597,9 +597,15 @@ async function steps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press(`${ctrl}+a`);
   await page.keyboard.press(`${ctrl}+g`);
+  // The group shows on each layer of its objects, which keep their layers.
   await page.waitForSelector("#layers .node.group");
-  const members = await page.textContent("#layers .node.group .count");
-  expect(members === "4", `The group holds ${members} objects, not 4.`);
+  const members = await page.$$eval("#layers .node.group .count", (all) =>
+    all.map((each) => each.textContent).join("+"),
+  );
+  expect(
+    members === "3+1",
+    `The group holds ${members} objects on its layers, not 3+1.`,
+  );
   await page.dblclick("#layers .node.group .name");
   await page.fill("#layers .node input.rename", "Parts");
   await page.press("#layers .node input.rename", "Enter");

@@ -16,6 +16,9 @@ import type { Operation } from "./operations.ts";
 /** The space between the parts, in mm, unless asked otherwise. */
 export const NEST_GAP = 2;
 
+/** The space between the parts and the edges of the artboard, in mm, unless asked otherwise. */
+export const NEST_MARGIN = 3;
+
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
 interface Unit {

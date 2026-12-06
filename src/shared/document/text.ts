@@ -10,6 +10,8 @@
 export interface OutlineFont {
   readonly unitsPerEm: number;
   readonly ascender: number;
+  /** The tables of the font, of which the height of the capitals is read. */
+  readonly tables?: { readonly os2?: { readonly sCapHeight?: number } };
   charToGlyph(character: string): OutlineGlyph;
   getKerningValue(left: OutlineGlyph, right: OutlineGlyph): number;
 }
@@ -25,6 +27,27 @@ export interface OutlineGlyph {
 
 /** The font that Promptline brings, and the name that the document gives it. */
 export const FONT_FAMILY = "Inter";
+
+/**
+ * The height of the capitals as a share of the size of the font, for a font that
+ * doesn't say it: that of most fonts of signs.
+ */
+export const CAP_HEIGHT = 0.7;
+
+/**
+ * The height of the capitals of a font as a share of its size, as its table OS/2 says
+ * it: a sign with letters 12 mm high means capitals of 12 mm, which a size of font of
+ * about 16.5 mm gives in Inter.
+ */
+export function capShare(font: OutlineFont): number {
+  const cap = font.tables?.os2?.sCapHeight ?? 0;
+  return cap > 0 && font.unitsPerEm > 0 ? cap / font.unitsPerEm : CAP_HEIGHT;
+}
+
+/** The size of a font in mm whose capitals are as high as given, to the hundredth. */
+export function sizeForCaps(font: OutlineFont, capHeight: number): number {
+  return Math.round((capHeight / capShare(font)) * 100) / 100;
+}
 
 /** The distance of the lines, as a share of the size of the font. */
 export const LINE_HEIGHT = 1.2;

@@ -10,6 +10,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import { DocumentError } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
+import { SINGLE_LINE_FAMILIES } from "../src/shared/document/single-line.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const resolve = createRequire(import.meta.url).resolve;
@@ -66,11 +67,13 @@ describe("the fonts of the chat", () => {
   it("are listed: Inter, those of the document and those of the computer", async () => {
     assert.deepEqual(await workspace(computer()).call("list_fonts", {}), {
       promptline: ["Inter"],
+      singleLine: SINGLE_LINE_FAMILIES,
       document: ["Mine"],
       computer: ["Heavy"],
     });
     assert.deepEqual(await workspace().call("list_fonts", {}), {
       promptline: ["Inter"],
+      singleLine: SINGLE_LINE_FAMILIES,
       document: ["Mine"],
       computer: [],
     });
@@ -85,6 +88,7 @@ describe("the fonts of the chat", () => {
     );
     assert.deepEqual((await plain) as { document: string[] }, {
       promptline: ["Inter"],
+      singleLine: SINGLE_LINE_FAMILIES,
       document: [],
       computer: [],
     });

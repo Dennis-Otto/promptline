@@ -387,6 +387,17 @@ describe("the tools", () => {
       ungrouped: ["frame", "star", "circle"],
     });
     assert.deepEqual(document().groups, {});
+    // A sign of a cut frame and an engraved star and title: each keeps its layer,
+    // and the star comes up to the title, past the circle between them.
+    const sign = workspace();
+    sign.call("group_objects", {
+      ids: ["frame", "star", "title"],
+      name: "Sign",
+    });
+    assert.deepEqual(
+      sign.space.history.document.layers.map((layer) => layer.objects),
+      [["frame"], ["circle", "star", "title"]],
+    );
     assert.throws(() => call("ungroup", { group: "None" }), /no group None/);
     assert.throws(
       () => workspace().call("ungroup", { group: "None" }),

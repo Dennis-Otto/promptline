@@ -145,13 +145,19 @@ import {
   seriesRows,
 } from "../shared/document/series.ts";
 import { shapeNestEdit } from "../shared/document/shape-nest.ts";
+import {
+  isSingleLine,
+  singleLineFont,
+} from "../shared/document/single-line.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { testGridEdit } from "../shared/document/test-grid.ts";
 import {
+  capShare,
   FONT_FAMILY,
   type OutlineFont,
+  sizeForCaps,
   type TextAlign,
   type TextLayout,
   textOutline,
@@ -1087,6 +1093,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     roundRadius,
     widthOf,
     settings.machines,
+    capOf,
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -3515,6 +3522,7 @@ inspector.addEventListener("change", (event) => {
   if (
     input.name === "text" ||
     input.name === "fontSize" ||
+    input.name === "capHeight" ||
     input.name === "letterSpacing" ||
     input.name === "lineHeight" ||
     input.name === "arc"
@@ -3527,7 +3535,9 @@ inspector.addEventListener("change", (event) => {
           id,
           input.name === "text"
             ? { text: input.value }
-            : { [input.name]: number },
+            : input.name === "capHeight"
+              ? { fontSize: sizeOfCaps(current.objects[id], number) }
+              : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
@@ -6766,8 +6776,9 @@ function bytesOfUrl(url: string): ArrayBuffer {
  * computer; null for one that neither has.
  */
 async function fontFor(family: string): Promise<OutlineFont | null> {
-  const known = fonts.get(family);
+  const known = fonts.get(family) ?? singleLineFont(family);
   if (known) {
+    fonts.set(family, known);
     return known;
   }
   const own = current?.fonts?.[family];
@@ -6867,6 +6878,23 @@ function unbent(document: Document, id: string) {
         ],
       }
     : null;
+}
+
+/** The height of the capitals of a text, in a font that the page has read. */
+function capOf(object: DrawObject): number | null {
+  const font = object.kind === "text" ? fonts.get(object.fontFamily) : null;
+  return object.kind === "text" && font
+    ? object.fontSize * capShare(font)
+    : null;
+}
+
+/**
+ * The size of font that gives a text capitals as high, in its font that the page has
+ * read; not a number before it has, which the field refuses.
+ */
+function sizeOfCaps(object: DrawObject | undefined, height: number): number {
+  const font = object?.kind === "text" ? fonts.get(object.fontFamily) : null;
+  return font && height > 0 ? sizeForCaps(font, height) : Number.NaN;
 }
 
 /** The width of the widest line of a text, straight, in a font that the page has read. */
@@ -7010,7 +7038,11 @@ function showFonts(button: HTMLElement) {
           watcher.unobserve(place);
           void fontFor(place.dataset.preview as string).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
-            place.innerHTML = fontPreviewSvg(d, d ? measure(d) : null);
+            place.innerHTML = fontPreviewSvg(
+              d,
+              d ? measure(d) : null,
+              isSingleLine(place.dataset.preview as string),
+            );
           });
         }
       },

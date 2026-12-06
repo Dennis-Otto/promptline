@@ -170,6 +170,31 @@ describe("the kerf of a layer that cuts", () => {
     assert.equal(kept.objects.ring?.style.stroke, "#ff0000");
     assert.equal(kept.objects.ring?.style.strokeWidth, 0.3);
     assert.equal(kerfEdit(createDocument(), geometry), null);
+    // A box whose outlines make up for the kerf themselves isn't made up for twice;
+    // one without a kerf of its own is.
+    const boxed = (kerf: number) =>
+      apply(document, {
+        type: "update-group",
+        id: "g",
+        patch: {
+          box: { width: 50, depth: 40, height: 30, thickness: 3, kerf },
+        },
+      }).document;
+    const own = boxed(0.1);
+    const twice = applyAll(
+      own,
+      kerfEdit(own, geometry)?.operations ?? [],
+    ).document;
+    assert.deepEqual(twice.objects.square, own.objects.square);
+    const none = boxed(0);
+    const once = applyAll(
+      none,
+      kerfEdit(none, geometry)?.operations ?? [],
+    ).document;
+    assert.equal(
+      (once.objects.square as { d?: string }).d,
+      "M0.1 0.1 L1 0 L1 1 Z",
+    );
   });
 
   it("is a width above 0 and at most 2 mm, which the chat sets and takes away", () => {

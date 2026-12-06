@@ -100,7 +100,8 @@ function objectNode(object: DrawObject, state: TreeState, text: Text): string {
 /**
  * The tree of the objects of a layer, the top first: each object with the icon of
  * its kind and its name, and each group once, where its top member is, as a folder
- * with its members below it unless it is folded.
+ * with its members of this layer below it unless it is folded; a group whose objects
+ * lie on several layers shows on each of them.
  */
 export function treeOf(
   document: Document,
