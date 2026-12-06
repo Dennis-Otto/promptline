@@ -36,6 +36,7 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 - The agent draws and changes the document through the tools of Promptline: it creates and edits shapes, paths, text and layers, sets the operation of a layer, traces an image, generates one, checks the design for the machine and exports it.
 - It sees the canvas when it asks to: the tool `render_preview` gives it a picture of the canvas or of a part of it.
 - **Live or proposed:** by default the agent changes the canvas live, and every change can be undone like one by hand. In the proposal mode it shows the change before and after, and you take it or leave it.
+- **Variants side by side:** asked for variants, the agent lays two or three drafts side by side, A on the artboard and B and C each on a sheet like it to its right, and the view shows them all. A button above each, *Take Variant B*, keeps that one on the artboard and removes the others, in one step that undo takes back; "take B" in the chat does the same. Until then the export, the check and the price go by A alone.
 - The chats are saved in the project file, so the agent knows the history of a design when you open it again.
 
 ### Working by hand

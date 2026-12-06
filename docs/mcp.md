@@ -24,6 +24,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_templates` | the user's own templates of the library, each with its fields: the placeholders of its texts, such as `{Name}`, and its parameters that are numbers, with their values |
 | `insert_template` | a template by its name, as one step: its texts with the words given for their placeholders, its parameters with the numbers given, onto the open layers of its processes as a group named after it, where it was or at `x`, `y` |
 | `save_template` | objects, or the whole drawing, kept as a template of the library under a name, in place of one of the same name; for every project |
+| `start_variants` | two or three variants of a design side by side, as one step: the objects named, or all, are A on the artboard, and a copy of them each of B and C to its right, named with its letter, such as `Frame B`; the user picks one with a click |
+| `put_in_variant` | objects moved into the place of a variant, from the artboard or another variant |
+| `pick_variant` | keeps the variant that the user chose, such as "take B", on the artboard, and removes the others, as one step |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |

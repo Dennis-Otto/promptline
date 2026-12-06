@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { documentSvg } from "../src/shared/document/svg.ts";
+import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 
@@ -1912,6 +1913,74 @@ async function steps(page, app) {
   );
   await page.click('#template-form [data-template-act="cancel"]');
   await page.evaluate(() => window.app.undo());
+
+  // Variants side by side: started as the agent starts them, B beside the artboard
+  // with a button above it; the view glides to show both, and a click on "Take
+  // Variant B" keeps B on the artboard and removes A, as one step that undo takes back.
+  const beforeVariants = await page.evaluate(() => window.app.document());
+  const startedVariants = startVariantsEdit(beforeVariants, [], 2);
+  await page.evaluate(
+    ({ label, operations }) => window.app.edit(label, operations),
+    startedVariants,
+  );
+  await page.waitForSelector(
+    '#variant-picks:not([hidden]) [data-variant="B"]',
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(400);
+  const picks = await page.evaluate(() => {
+    const box = document.querySelector("#canvas").getBoundingClientRect();
+    return [...document.querySelectorAll("#variant-picks [data-variant]")].map(
+      (button) => {
+        const at = button.getBoundingClientRect();
+        return {
+          text: button.textContent,
+          inside:
+            at.left >= box.left &&
+            at.right <= box.right &&
+            at.top >= box.top &&
+            at.bottom <= box.bottom,
+        };
+      },
+    );
+  });
+  expect(
+    picks.length === 2 &&
+      picks[1].text === "Take Variant B" &&
+      picks.every((pick) => pick.inside),
+    `The view doesn't show a button above each variant: ${JSON.stringify(picks)}`,
+  );
+  await page.click('#variant-picks [data-variant="B"]');
+  await page.waitForSelector("#variant-picks[hidden]", {
+    state: "attached",
+    timeout: 5_000,
+  });
+  const pickedVariant = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return {
+      objects: Object.values(shown.objects).map(
+        (object) => `${object.name}:${object.variant ?? "-"}`,
+      ),
+      step: (await window.app.history()).done.at(-1)?.label,
+    };
+  });
+  const namesBefore = Object.values(beforeVariants.objects).map(
+    (object) => `${object.name}:-`,
+  );
+  expect(
+    pickedVariant.objects.sort().join() === namesBefore.sort().join() &&
+      pickedVariant.step === "Take variant B",
+    `Variant B didn't take the place of A: ${JSON.stringify(pickedVariant)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector("#variant-picks:not([hidden])", {
+    timeout: 5_000,
+  });
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector("#variant-picks[hidden]", {
+    state: "attached",
+    timeout: 5_000,
+  });
 
   // The text tool: a click writes "Text" there and gives its words to the inspector,
   // selected to type over; Enter takes new words, and the canvas draws one more

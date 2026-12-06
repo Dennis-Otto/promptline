@@ -175,6 +175,12 @@ import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
+import {
+  pickVariantEdit,
+  putInVariantEdit,
+  startVariantsEdit,
+  VARIANTS,
+} from "../../shared/document/variants.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
@@ -1447,6 +1453,69 @@ export const TOOLS: readonly Tool[] = [
         ),
       );
       return { name: saved.name, ...templateFields(saved.document) };
+    },
+  }),
+  tool({
+    name: "start_variants",
+    title: "Start variants side by side",
+    description:
+      "Starts two or three variants of a design side by side, for the user to choose from, as one step: the objects named, else all of them, become variant A where they are on the artboard, and a copy of them each other variant beside it to the right, its place as far further as the artboard is wide and 20 mm more, its objects named with its letter, such as Frame B. Change each variant with the other tools, by the ids returned; put_in_variant moves objects drawn on the artboard into one. In a drawing without objects, the variants start empty. The user picks one with a click on the canvas, or pick_variant keeps the one they name. Returns the variants, each with the x where its place begins and the ids of its objects.",
+    input: {
+      count: z.number().int().min(2).max(3).describe("How many variants"),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe("Ids or names of the design, else all objects"),
+    },
+    readOnly: false,
+    run: (workspace, { count, ids }) => {
+      const document = workspace.history.document;
+      const made = startVariantsEdit(
+        document,
+        (ids ?? []).map((ref) => objectId(document, ref)),
+        count as 2 | 3,
+      );
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      if (made.operations.length > 0) {
+        step(workspace, made.label, made.operations);
+      }
+      return { variants: made.variants };
+    },
+  }),
+  tool({
+    name: "put_in_variant",
+    title: "Put objects into a variant",
+    description:
+      "Puts objects into a variant as one step, each moved across by as far as the place of the variant lies from where it is: objects drawn on the artboard into the place of B or C beside it, or from one variant into another. Returns their ids.",
+    input: {
+      variant: z.enum(VARIANTS),
+      ids: z.array(z.string()).min(1).describe("Ids or names"),
+    },
+    readOnly: false,
+    run: (workspace, { variant, ids }) => {
+      const document = workspace.history.document;
+      const found = ids.map((ref) => objectId(document, ref));
+      const made = putInVariantEdit(document, found, variant);
+      step(workspace, made.label, made.operations);
+      return { ids: found };
+    },
+  }),
+  tool({
+    name: "pick_variant",
+    title: "Take a variant",
+    description:
+      'Keeps the variant that the user chose, such as "take B", as one step that undo takes back: its objects move onto the artboard and lose their letter, and the objects of the other variants go. Returns the ids kept.',
+    input: { variant: z.enum(VARIANTS) },
+    readOnly: false,
+    run: (workspace, { variant }) => {
+      const made = pickVariantEdit(workspace.history.document, variant);
+      if (typeof made === "string") {
+        throw new DocumentError(made);
+      }
+      step(workspace, made.label, made.operations);
+      return { kept: made.ids };
     },
   }),
   tool({

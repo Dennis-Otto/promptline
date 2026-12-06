@@ -2134,6 +2134,33 @@ body[data-guide-drag="x"] {
   background: var(--fill);
 }
 
+/* The variants of a design beside the artboard: above the place of each, the button
+   that keeps it, in the accent, as the canvas moves and zooms. */
+#variant-picks {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#variant-picks .variant-pick {
+  position: absolute;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--accent);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  color: white;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: auto;
+  translate: -50% calc(-100% - 10px);
+}
+
+#variant-picks .variant-pick:hover {
+  filter: brightness(1.08);
+}
+
 /* The sheet of the user's templates: the name and the button that keeps one in a row,
    the templates as tiles with their pictures, which scroll, and the fields of the one
    chosen below them. */

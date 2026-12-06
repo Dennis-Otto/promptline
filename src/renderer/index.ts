@@ -177,6 +177,12 @@ import {
 } from "../shared/document/text.ts";
 import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
 import {
+  pickVariantEdit,
+  type VariantName,
+  variantShift,
+  variantsOf,
+} from "../shared/document/variants.ts";
+import {
   type Smoothness,
   type VectorizeMode,
   vectorizedEdit,
@@ -506,6 +512,7 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
   vectorizeAsk,
@@ -780,6 +787,66 @@ let guides: Guide[] = [];
 /** The distances of the selection being moved to its nearest neighbours, with their lengths. */
 let distances: Spacing[] = [];
 const distanceTags = document.querySelector("#distance-tags") as HTMLElement;
+// The variants of a design side by side: a button above the place of each keeps it,
+// its objects onto the artboard, and removes the others, in one step. When one more
+// comes, the view glides to show them all, and back to the artboard when none is left.
+const variantPicks = document.querySelector("#variant-picks") as HTMLElement;
+/** How many variants the drawing of the tab had; null for a tab chosen again, which keeps its view. */
+let variantsSeen: number | null = 0;
+function showVariantPicks(at: View, shown: Document) {
+  const names = variantsOf(shown).map((each) => each.name);
+  variantPicks.hidden = names.length === 0;
+  if (variantPicks.dataset.shown !== `${locale}:${names.join()}`) {
+    variantPicks.innerHTML = variantPicksHtml(names, locale);
+    variantPicks.dataset.shown = `${locale}:${names.join()}`;
+  }
+  const box = canvas.getBoundingClientRect();
+  const across = box.width / canvas.width;
+  const down = box.height / canvas.height;
+  for (const button of variantPicks.querySelectorAll<HTMLElement>(
+    "[data-variant]",
+  )) {
+    const [x, y] = variantPickAt(shown, button.dataset.variant as VariantName);
+    button.style.left = `${box.left + (x * at.scale + at.offsetX) * across}px`;
+    button.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
+  }
+}
+function seeVariants(shown: Document) {
+  const variants = variantsOf(shown);
+  const last = variants.at(-1);
+  const seen = variantsSeen ?? variants.length;
+  const [more, gone] = [
+    variants.length > seen,
+    variants.length === 0 && seen > 0,
+  ];
+  variantsSeen = variants.length;
+  if (gone) {
+    fitArtboard();
+  } else if (more && last && last.name !== "A") {
+    glide(
+      fitBox(
+        {
+          x: 0,
+          y: 0,
+          width: variantShift(shown, last.name) + shown.artboard.width,
+          height: shown.artboard.height,
+        },
+        canvas.width,
+        canvas.height,
+        insets(),
+      ),
+    );
+  }
+}
+variantPicks.addEventListener("click", (event) => {
+  const name = (event.target as Element).closest<HTMLElement>("[data-variant]")
+    ?.dataset.variant;
+  const made = current && name && pickVariantEdit(current, name as VariantName);
+  if (made && typeof made !== "string") {
+    selection = made.ids;
+    void commit(made);
+  }
+});
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
   shown: Document,
@@ -1022,6 +1089,7 @@ function draw(shown: Document) {
     );
   }
   showDistanceTags(view);
+  showVariantPicks(view, shown);
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
@@ -1083,6 +1151,7 @@ function draw(shown: Document) {
 
 function paint(shown: Document) {
   current = shown;
+  seeVariants(shown);
   showDeviceButton();
   if (pendingText && shown.objects[pendingText]) {
     selection = [pendingText];
@@ -1304,6 +1373,8 @@ function showTabs(list: TabList) {
   }
   const kept = tabViews.get(list.active);
   selection = kept?.selection ?? [];
+  // A tab with a view of its own keeps it; a new one shows all its variants.
+  variantsSeen = kept?.view ? null : 0;
   if (kept?.view) {
     glide(kept.view);
   } else if (!first) {
