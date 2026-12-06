@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.10.0](https://github.com/Dennis-Otto/promptline/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+
+### Features
+
+* a quicker chat: one Claude Code process, Automatic, pictures in the background ([#240](https://github.com/Dennis-Otto/promptline/issues/240)) ([7a583e3](https://github.com/Dennis-Otto/promptline/commit/7a583e3824f3c6a885426f44bd910d02cd099c42))
+* groups keep their layers, a box nests as a box, poplar plywood, cap height and single-line fonts ([#238](https://github.com/Dennis-Otto/promptline/issues/238)) ([7144397](https://github.com/Dennis-Otto/promptline/commit/7144397c6d6aaab467e2d3bf7085620c29f996af))
+
 ## [0.9.0](https://github.com/Dennis-Otto/promptline/compare/v0.8.0...v0.9.0) (2026-12-06)
 
 ### Features
