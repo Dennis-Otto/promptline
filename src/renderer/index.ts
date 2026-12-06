@@ -303,6 +303,7 @@ import {
 import {
   alignedText,
   bedToggled,
+  cutText,
   DEVICE_NAMES,
   type DeviceStatuses,
   deviceButtonText,
@@ -7761,6 +7762,17 @@ laserForm.addEventListener("click", (event) => {
       (scanned) => scannedText(scanned, locale),
     ).then((scanned) => {
       if (scanned) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "cut-scan") {
+    // The scan with its cut lines: the view shows all of the mat.
+    void laserCall(
+      "laser.cutting",
+      () => window.app.cutter.cut(),
+      (cut) => cutText(cut, locale),
+    ).then((cut) => {
+      if (cut) {
         fitArtboard();
       }
     });

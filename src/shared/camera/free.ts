@@ -24,14 +24,18 @@ export const SHEET_LIKE = 40;
 /** The largest speck of another colour in mm² that is dust rather than a mark. */
 export const DUST = 1;
 
-/** The colour of each pixel at MATERIAL_SCALE, its red, green and blue in turn. */
+/**
+ * The colour of each pixel of a grid of a width and a height at a scale of pixels per
+ * mm, MATERIAL_SCALE unless given, its red, green and blue in turn.
+ */
 export function coloursOf(
   photo: Rgba,
   scale: number,
   width: number,
   height: number,
+  to: number = MATERIAL_SCALE,
 ): Float32Array {
-  const step = scale / MATERIAL_SCALE;
+  const step = scale / to;
   const sums = new Float32Array(width * height * 3);
   const counts = new Uint32Array(width * height);
   for (let y = 0; y < photo.height; y += 1) {
@@ -66,6 +70,10 @@ export interface FreeSheet {
   readonly colours: Float32Array;
   /** The colour of each sheet: that of most of it. */
   readonly paper: readonly (readonly [number, number, number])[];
+  /** For each pixel, the index of its sheet in paper; -1 off every sheet. */
+  readonly owner: Int32Array;
+  /** The scan with the bare mat clear. */
+  readonly seen: Rgba;
 }
 
 /** The pixels of a scan at a scale of pixels per mm that are free sheet. */
@@ -84,7 +92,11 @@ export function freeSheet(photo: Rgba, scale: number): FreeSheet {
   );
   const free = new Uint8Array(width * height);
   const paper: (readonly [number, number, number])[] = [];
+  const owner = new Int32Array(width * height).fill(-1);
   for (const outline of piecesOf({ cells: sheet, width, height })) {
+    for (const at of outline) {
+      owner[at] = paper.length;
+    }
     const own = outline.filter((at) => found.mask.cells[at]);
     const colour = [0, 1, 2].map((channel) =>
       median(own.map((at) => colours[at * 3 + channel] as number)),
@@ -118,6 +130,8 @@ export function freeSheet(photo: Rgba, scale: number): FreeSheet {
     sheet: { cells: sheet, width, height },
     colours,
     paper,
+    owner,
+    seen,
   };
 }
 

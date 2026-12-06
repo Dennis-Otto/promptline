@@ -425,7 +425,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.cutter).sort().join(),
   );
   expect(
-    cutterCalls === "discover,forget,free,pair,scan,status",
+    cutterCalls === "cut,discover,forget,free,pair,scan,status",
     `The page reaches more of the C1 than its calls: ${cutterCalls}`,
   );
 
@@ -710,6 +710,151 @@ async function steps(page, app) {
   expect(
     JSON.stringify(bedAfter) === JSON.stringify(bedBefore),
     `Undo left the bed ${JSON.stringify(bedAfter)?.slice(0, 200)}.`,
+  );
+
+  // Cut around print: with a sheet printed with two squares under the drawing, cut_scan
+  // without fetching draws a line around each on a layer that cuts, as one step. The
+  // button of the sheet of the C1 says what its call drew; there the main process
+  // answers for the C1, which the test never reaches.
+  const printedBefore = await page.evaluate(() => window.app.document());
+  // A scan of 120 × 100 mm at 4 pixels per mm: the mat with its grid, white paper from
+  // 10 to 110 mm across and 10 to 90 mm down, a black square at 25 mm and a red one at
+  // 60 mm across, both 10 mm wide.
+  const printSrc = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 400;
+    const context = canvas.getContext("2d");
+    const fill = (colour, x, y, width, height) => {
+      context.fillStyle = colour;
+      context.fillRect(x * 4, y * 4, width * 4, height * 4);
+    };
+    fill("rgb(140,140,170)", 0, 0, 120, 100);
+    for (let mm = 25.4; mm < 120; mm += 25.4) {
+      fill("rgb(200,200,215)", mm - 0.25, 0, 0.5, 100);
+      fill("rgb(200,200,215)", 0, mm - 0.25, 120, 0.5);
+    }
+    fill("rgb(245,245,240)", 10, 10, 100, 80);
+    fill("rgb(20,20,20)", 25, 25, 10, 10);
+    fill("rgb(220,40,40)", 60, 40, 10, 10);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(
+    (src) =>
+      window.app.edit("Probe print", [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src,
+              x: 0,
+              y: 0,
+              width: 120,
+              height: 100,
+              taken: "2026-12-06T09:00:00.000Z",
+              camera: "scan",
+              thickness: 0,
+            },
+          },
+        },
+      ]),
+    printSrc,
+  );
+  if (url !== null) {
+    const printer = await page.evaluate(() =>
+      window.app.allowMcpClient("Probe print"),
+    );
+    const cutClient = new Client({ name: "e2e-cut", version: "1.0.0" });
+    await cutClient.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${printer.token}` },
+        },
+      }),
+    );
+    const cutResult = await cutClient.callTool({
+      name: "cut_scan",
+      arguments: { fetch: false },
+    });
+    await cutClient.close();
+    await page.evaluate(
+      (id) => window.app.revokeMcpClient(id),
+      printer.client.id,
+    );
+    expect(!cutResult.isError, `cut_scan failed: ${JSON.stringify(cutResult)}`);
+    const made = JSON.parse(
+      cutResult.content.find((each) => each.type === "text")?.text ?? "{}",
+    );
+    const cutDocument = await page.evaluate(() => window.app.document());
+    const cutLayer = cutDocument.layers.find((layer) =>
+      layer.objects.includes(made.lines?.[0]),
+    );
+    expect(
+      made.lines?.length === 2 &&
+        cutLayer?.process === "cut" &&
+        cutDocument.groups?.[made.group]?.name === "Scan cut 1",
+      `cut_scan drew ${JSON.stringify(made)} on ${JSON.stringify(cutLayer)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  }
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("cutter-cut");
+    ipcMain.handle("cutter-cut", () => ({
+      ok: true,
+      value: {
+        width: 120,
+        height: 100,
+        taken: "2026-12-06T09:00:00.000Z",
+        shapes: 2,
+      },
+    }));
+  });
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="use:c1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="cut-scan"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="cut-scan"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent.includes("2 cut line(s) around the print"),
+    null,
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  // What the steps changed: the bed, the layers, the objects and the artboard.
+  const changedOf = (document) =>
+    JSON.stringify({
+      bed: document.bed ?? null,
+      layers: document.layers.map((layer) => [layer.id, layer.process]),
+      objects: Object.keys(document.objects).sort(),
+      artboard: document.artboard,
+    });
+  const printedState = changedOf(printedBefore);
+  for (let step = 0; step < 5; step += 1) {
+    if (
+      changedOf(await page.evaluate(() => window.app.document())) ===
+      printedState
+    ) {
+      break;
+    }
+    await page.evaluate(() => window.app.undo());
+  }
+  const printedAfter = changedOf(
+    await page.evaluate(() => window.app.document()),
+  );
+  expect(
+    printedAfter === printedState,
+    `Undo didn't take the print and its cut back: ${printedAfter.slice(0, 300)} is not ${printedState.slice(0, 300)}.`,
   );
   await cutterStatus(c1Unpaired);
 

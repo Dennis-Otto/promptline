@@ -1266,6 +1266,11 @@ describe("mount", () => {
         problem: "no-scan" as const,
         message: "",
       }),
+      cut: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
     },
     onCutterButton: () => {},
     readClipboard: async () => ({ svg: null, picture: null }),

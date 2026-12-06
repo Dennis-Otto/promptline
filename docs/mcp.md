@@ -51,6 +51,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `capture_bed`, `fetch_c1_scan`, `read_bed` | a photo of the bed of the X1, or the last scan of the mat of the C1, under the drawing in mm, with the material found on it; what the document knows of it |
 | `set_material_zone` | where the material lies, which nesting fills: rectangles less a margin, outlines, or, with scan, what of a sheet on the scan of the C1 is still free |
+| `cut_scan` | cuts out print on paper: the last scan of the C1, or the one under the drawing, with a cut line around each printed shape at a margin |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |

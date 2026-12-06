@@ -397,7 +397,8 @@ export function foldingNames(kind: FoldingKind): FoldingNames {
   };
 }
 
-const CUT_STYLE = { fill: null, stroke: "#e03131", strokeWidth: 0.1 };
+/** The style of a line that cuts: thin and red, as the layers that cut show. */
+export const CUT_STYLE = { fill: null, stroke: "#e03131", strokeWidth: 0.1 };
 const SCORE_STYLE = { fill: null, stroke: "#1c7ed6", strokeWidth: 0.1 };
 
 /**

@@ -10,6 +10,13 @@ import { testCrossEdit } from "../../shared/camera/cross.ts";
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
+  CUT_MARGIN,
+  MAX_CUT_MARGIN,
+  SCAN_CUT_NAMES,
+  scanCutEdit,
+  scanLoops,
+} from "../../shared/camera/scan-cut.ts";
+import {
   ALIGNMENTS,
   alignEdit,
   DISTRIBUTIONS,
@@ -23,6 +30,7 @@ import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
+  type BedPhoto,
   type Point as BedPoint,
   photographedBed,
   zoneArea,
@@ -2142,6 +2150,77 @@ export const TOOLS: readonly Tool[] = [
         { type: "set-bed", bed: { ...rest, zone } },
       ]);
       return bedSummary(workspace.history.document.bed);
+    },
+  }),
+  tool({
+    name: "cut_scan",
+    title: "Cut around the print on the scan",
+    description:
+      "Cuts out shapes printed on paper in one step: fetches the last scan of the user's xTool C1, puts it under the drawing, finds what is printed on the sheet, clearly darker or more colourful than the paper, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut. The scan lies in mm on the mat, so the lines lie on the print while the sheet stays on the mat. With fetch false, it uses the scan already under the drawing. Starts no new scan: the user scans at the C1 first. Returns the group and the ids of the lines.",
+    input: {
+      margin: z
+        .number()
+        .min(0)
+        .max(MAX_CUT_MARGIN)
+        .optional()
+        .describe(
+          "The margin in mm between the print and its cut line, 1.5 unless given",
+        ),
+      fetch: z
+        .boolean()
+        .optional()
+        .describe(
+          "false uses the scan under the drawing instead of fetching the last one",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { margin, fetch }) => {
+      const cutter = workspace.cutter;
+      if (!cutter) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which links to the C1.",
+        );
+      }
+      const document = workspace.history.document;
+      let photo: BedPhoto;
+      const before: Operation[] = [];
+      if (fetch === false) {
+        const under = document.bed?.photo;
+        if (under?.camera !== "scan") {
+          throw new DocumentError(
+            "The drawing has no scan of the C1 under it: leave fetch out to fetch the last one.",
+          );
+        }
+        photo = under;
+      } else {
+        if (!cutter.status().paired) {
+          throw new DocumentError(
+            "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
+          );
+        }
+        const scan = await cutter.lastScan();
+        photo = scan.photo;
+        before.push({
+          type: "set-bed",
+          bed: photographedBed(document.bed, scan.photo, scan.zone),
+        });
+      }
+      const edit = scanCutEdit(
+        document,
+        scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
+        SCAN_CUT_NAMES,
+        before,
+      );
+      if (edit.operations.length > 0) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return edit.group
+        ? { group: edit.group, lines: edit.ids }
+        : {
+            group: null,
+            lines: [],
+            note: "Nothing on the scan is printed clearly darker or more colourful than its paper, in shapes of 4 mm² or more. The scan lies under the drawing: look at it with read_bed.",
+          };
     },
   }),
   tool({

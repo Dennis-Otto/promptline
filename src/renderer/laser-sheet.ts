@@ -224,6 +224,17 @@ export function scannedText(
   );
 }
 
+/** What cutting around the print of the last scan drew, in a line. */
+export function cutText(
+  cut: { readonly shapes: number },
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return cut.shapes === 0
+    ? text("laser.cutNone")
+    : text("laser.cutDone", { count: cut.shapes });
+}
+
 /** What of the sheet on the scan is still free, in a line. */
 export function freedText(
   freed: { readonly areas: number; readonly area: number },
@@ -361,6 +372,11 @@ export function laserSheetHtml(
     );
   }
   if (state.device === "c1") {
+    // Print on paper and scan it: the last scan with cut lines around the print.
+    const cut = step(
+      "laser.cutHint",
+      button("cut-scan", say("laser.cut"), "laser-step-button"),
+    );
     // With a scan under the drawing: what of a sheet used before is still free.
     const scanned =
       bed?.photo?.camera === "scan"
@@ -372,6 +388,7 @@ export function laserSheetHtml(
     return (
       list +
       `<p class="hint">${say("laser.scanHint")}</p>` +
+      cut +
       scanned +
       shown +
       message +

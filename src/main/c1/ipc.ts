@@ -1,15 +1,18 @@
 /**
  * The calls of the window to the user's C1: its status, the C1s in the network, the
  * pairing by its button, and its last scan, which becomes the photo of the bed under
- * the drawing as one step of the history, with the zone of the material found on it. Each call that can fail answers why, as the
- * calls of the X1 do.
+ * the drawing as one step of the history, with the zone of the material found on it,
+ * or with cut lines around what is printed on it. Each call that can fail answers
+ * why, as the calls of the X1 do.
  */
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import { MATERIAL_MARGIN } from "../../shared/camera/material.ts";
+import { scanCutEdit, scanLoops } from "../../shared/camera/scan-cut.ts";
 import { photographedBed, zoneArea } from "../../shared/document/bed.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Document } from "../../shared/document/model.ts";
 import { turning } from "../../shared/document/trace.ts";
+import { type Text, textOf } from "../../shared/i18n.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
 import {
   addressesOf,
@@ -38,6 +41,15 @@ export interface Freed {
   readonly area: number;
 }
 
+/** What cutting around the print of the last scan drew, as the window says it. */
+export interface ScanCut {
+  readonly width: number;
+  readonly height: number;
+  readonly taken: string;
+  /** The cut lines drawn, one around each printed shape. */
+  readonly shapes: number;
+}
+
 /** The window's calls of the C1, as the preload gives them the page. */
 export interface CutterCalls {
   status(): Promise<LaserStatus>;
@@ -46,6 +58,7 @@ export interface CutterCalls {
   forget(): Promise<LaserStatus>;
   scan(): Promise<LaserAnswer<Scanned>>;
   free(): Promise<LaserAnswer<Freed>>;
+  cut(): Promise<LaserAnswer<ScanCut>>;
 }
 
 /** The calls of the window to the C1, each on its channel of ipcMain. */
@@ -57,6 +70,7 @@ export function cutterHandlers(
   >,
   history: History,
   changed: (document: Document) => void,
+  text: Text = textOf("en"),
 ): void {
   ipcMain.handle("cutter-status", () => cutter.status());
   ipcMain.handle("cutter-discover", (_event, addresses) =>
@@ -96,6 +110,41 @@ export function cutterHandlers(
         pieces,
         loops: zone.length,
         area: Math.round(zoneArea(zone)),
+      };
+    }),
+  );
+  // Print on paper, scan it at the C1, and one step puts the last scan under the
+  // drawing with a cut line around each printed shape, where it lies on the mat.
+  ipcMain.handle("cutter-cut", () =>
+    answered(async (): Promise<ScanCut> => {
+      const { photo, zone } = await cutter.lastScan();
+      const edit = scanCutEdit(
+        history.document,
+        scanLoops(photo, (src) => cutter.picture(src)),
+        {
+          title: text("scanCut.title"),
+          line: text("scanCut.line"),
+          cutLayer: text("sticker.layer"),
+        },
+        [
+          {
+            type: "set-bed",
+            bed: photographedBed(history.document.bed, photo, zone),
+          },
+        ],
+      );
+      changed(
+        history.commit({
+          label: edit.label,
+          author: { kind: "user" },
+          operations: edit.operations,
+        }),
+      );
+      return {
+        width: photo.width,
+        height: photo.height,
+        taken: photo.taken,
+        shapes: edit.ids.length,
       };
     }),
   );

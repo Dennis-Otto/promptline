@@ -169,6 +169,7 @@ const EN = {
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
+  "chat.tool.cut_scan": "Cut around the print on the scan",
   "chat.tool.set_bed_photo": "Show, keep or remove the bed photo",
   "chat.tool.add_test_cross": "Add the test cross",
   "chat.tool.align_camera": "Align the camera with the laser",
@@ -265,6 +266,8 @@ const EN = {
   "inspector.stickerHint":
     "Prints the selection and cuts its contour at the distance, for the C1 or a printer with registration marks",
   "sticker.layer": "Cut",
+  "scanCut.title": "Scan cut",
+  "scanCut.line": "line",
   "inspector.weeding": "Weeding…",
   "inspector.weedingHint":
     "A frame around the selection and lines between its parts, on the layer that cuts it, so that the vinyl around it peels off in pieces",
@@ -996,6 +999,14 @@ const EN = {
     "{area} cm² of the sheet are free, in {count} area(s): Nest on the artboard fills them.",
   "laser.freedNone":
     "No free area is left on the sheet, the margin taken off: the zone stays as it was.",
+  "laser.cutHint":
+    "Shapes printed on paper: scan the sheet at the C1, then this fetches the scan and draws a cut line around each shape, 1.5 mm away, in one step.",
+  "laser.cut": "Cut around print",
+  "laser.cutting": "Fetching the scan and finding the print …",
+  "laser.cutDone":
+    "{count} cut line(s) around the print, on the layer that cuts. Leave the sheet on the mat as it was scanned.",
+  "laser.cutNone":
+    "The scan lies under the drawing, but nothing on it is printed clearly darker or more colourful than the paper.",
   "laser.problemNoScan":
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.problemOutOfReach":
@@ -1490,6 +1501,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
+  "chat.tool.cut_scan": "Um den Druck des Scans schneiden",
   "chat.tool.set_bed_photo": "Bettfoto zeigen, behalten oder entfernen",
   "chat.tool.add_test_cross": "Testkreuz hinzufügen",
   "chat.tool.align_camera": "Kamera am Laser ausrichten",
@@ -1587,6 +1599,8 @@ const DE: Record<MessageKey, string> = {
   "inspector.stickerHint":
     "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
   "sticker.layer": "Schnitt",
+  "scanCut.title": "Scan-Schnitt",
+  "scanCut.line": "Linie",
   "inspector.weeding": "Entgittern …",
   "inspector.weedingHint":
     "Ein Rahmen um die Auswahl und Linien zwischen ihren Teilen, auf der Ebene, die sie schneidet, damit sich die Folie drumherum in Stücken abziehen lässt",
@@ -2325,6 +2339,14 @@ const DE: Record<MessageKey, string> = {
     "{area} cm² des Bogens sind frei, in {count} Fläche(n): „Auf der Arbeitsfläche verschachteln“ füllt sie.",
   "laser.freedNone":
     "Auf dem Bogen ist ohne den Abstand keine freie Fläche mehr: Die Zone bleibt, wie sie war.",
+  "laser.cutHint":
+    "Auf Papier gedruckte Formen: Scanne den Bogen am C1, dann holt dies den Scan und zieht um jede Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt.",
+  "laser.cut": "Druck ausschneiden",
+  "laser.cutting": "Hole den Scan und suche den Druck …",
+  "laser.cutDone":
+    "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",
+  "laser.cutNone":
+    "Der Scan liegt unter der Zeichnung, aber nichts darauf ist deutlich dunkler oder bunter als das Papier gedruckt.",
   "laser.problemNoScan":
     "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
   "laser.problemOutOfReach":

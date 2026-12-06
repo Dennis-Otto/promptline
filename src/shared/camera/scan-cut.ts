@@ -1,0 +1,255 @@
+/**
+ * Cut lines around the shapes printed on a sheet, from a scan of the C1: the sheet is
+ * what the mat doesn't show, less what is too thin to be one, as the lines of the
+ * mat's grid are, and less a band along its edges, where the scan blends it with the
+ * mat; only a sheet that is found as material counts, not a stain on the mat. Each of
+ * its pixels clearly darker or more colourful than its paper is printed; a hole of an
+ * earlier cut, where the mat shows, is not. Dust goes, the rest grows by a margin,
+ * which joins shapes closer than twice it into one, a shape with less print than a
+ * few mm² goes too, and the outer outline of each is cut, its holes left in, as a
+ * sticker is. The scan lies in mm on the mat, so the lines lie where the print does.
+ * Plain functions on pixels in RGBA, so that the tests run them without a window.
+ */
+import type { BedPhoto, Point } from "../document/bed.ts";
+import { CUT_STYLE } from "../document/folding.ts";
+import { type Document, type Id, newId } from "../document/model.ts";
+import { apply, type Operation } from "../document/operations.ts";
+import { CUT_LAYERS } from "../document/print-cut.ts";
+import { loopsOf, simplified, smoothLoop, turning } from "../document/trace.ts";
+import { coloursOf, DUST, freeSheet } from "./free.ts";
+import type { Rgba } from "./lens.ts";
+import { grownMask, MATERIAL_SCALE, piecesOf, shrunk } from "./material.ts";
+
+/** How far in RGB a pixel lies from its paper at least to be printed. */
+export const PRINT_LIKE = 50;
+/** The least print in mm² that a shape has to be cut around. */
+export const MIN_PRINT = 4;
+/**
+ * The band in mm along the edges of a sheet where nothing is print, as the scan blends
+ * the sheet with the mat there; also half of what is too thin to be a sheet.
+ */
+export const EDGE_BAND = 1;
+/** The pixels per mm that the print is looked for on, where the scan has as many. */
+export const CUT_SCALE = 4;
+/** The margin in mm between the print and its cut line, unless another is asked for. */
+export const CUT_MARGIN = 1.5;
+/** The widest margin in mm. */
+export const MAX_CUT_MARGIN = 10;
+
+/**
+ * The outlines to cut around the print on a scan at a scale of pixels per mm, a
+ * margin in mm away, in mm from the corner of the scan, each turning clockwise.
+ */
+export function printLoops(
+  photo: Rgba,
+  scale: number,
+  margin: number = CUT_MARGIN,
+): Point[][] {
+  const found = freeSheet(photo, scale);
+  const perMm = Math.min(CUT_SCALE, scale);
+  const step = scale / perMm;
+  const width = Math.max(1, Math.floor(photo.width / step));
+  const height = Math.max(1, Math.floor(photo.height / step));
+  const colours = coloursOf(found.seen, scale, width, height, perMm);
+  // The pixels that the mat leaves clear for the most part aren't of a sheet.
+  const clear = new Int32Array(width * height);
+  for (let y = 0; y < photo.height; y += 1) {
+    const row = Math.min(height - 1, Math.floor(y / step));
+    for (let x = 0; x < photo.width; x += 1) {
+      const to = row * width + Math.min(width - 1, Math.floor(x / step));
+      clear[to] =
+        (clear[to] as number) +
+        (found.seen.data[(y * photo.width + x) * 4 + 3] === 0 ? 1 : -1);
+    }
+  }
+  const band = EDGE_BAND * perMm;
+  const sheets = shrunk(
+    grownMask(
+      shrunk(
+        {
+          cells: Uint8Array.from(clear, (more) => (more < 0 ? 1 : 0)),
+          width,
+          height,
+        },
+        band,
+      ),
+      band,
+    ),
+    band,
+  );
+  const { sheet, owner } = found;
+  const printed = new Uint8Array(width * height);
+  for (const piece of piecesOf(sheets)) {
+    // The paper of the sheet that the material found here; a stain has none.
+    const paper =
+      found.paper[
+        piece
+          .map(
+            (at) =>
+              owner[
+                Math.min(
+                  sheet.height - 1,
+                  Math.floor((Math.floor(at / width) * MATERIAL_SCALE) / perMm),
+                ) *
+                  sheet.width +
+                  Math.min(
+                    sheet.width - 1,
+                    Math.floor(((at % width) * MATERIAL_SCALE) / perMm),
+                  )
+              ] as number,
+          )
+          .find((each) => each >= 0) ?? -1
+      ];
+    for (const at of paper ? piece : []) {
+      const distance = (paper as readonly number[]).reduce(
+        (sum, value, channel) =>
+          sum + ((colours[at * 3 + channel] as number) - value) ** 2,
+        0,
+      );
+      if (distance > PRINT_LIKE * PRINT_LIKE) {
+        printed[at] = 1;
+      }
+    }
+  }
+  // Dust goes first, which would make a line bulge where it lies near a shape.
+  for (const speck of piecesOf({ cells: printed, width, height })) {
+    if (speck.length <= DUST * perMm * perMm) {
+      for (const at of speck) {
+        printed[at] = 0;
+      }
+    }
+  }
+  // Shapes closer than twice the margin grow into one; one with too little print goes.
+  const grown = grownMask({ cells: printed, width, height }, margin * perMm);
+  for (const shape of piecesOf(grown)) {
+    if (shape.filter((at) => printed[at]).length < MIN_PRINT * perMm * perMm) {
+      for (const at of shape) {
+        grown.cells[at] = 0;
+      }
+    }
+  }
+  return loopsOf(grown.cells, width, height)
+    .filter((loop) => turning(loop) > 0)
+    .map((loop) =>
+      simplified([...loop, loop[0] as Point], 0.7)
+        .slice(0, -1)
+        .map(([x, y]): Point => [x / perMm, y / perMm]),
+    );
+}
+
+/**
+ * The outlines to cut around the print on a scan under the drawing, a margin in mm
+ * away, in mm on the artboard; none where its pixels can't be read.
+ */
+export function scanLoops(
+  photo: BedPhoto,
+  pixels: (src: string) => Rgba | null,
+  margin: number = CUT_MARGIN,
+): Point[][] {
+  const image = pixels(photo.src);
+  return image
+    ? printLoops(image, image.width / photo.width, margin).map((loop) =>
+        loop.map(([x, y]): Point => [x + photo.x, y + photo.y]),
+      )
+    : [];
+}
+
+/** The names of what the step adds, in the language of the window; English unless given. */
+export interface ScanCutNames {
+  /** The name of the group, numbered: Scan cut 1, Scan cut 2, … */
+  readonly title: string;
+  /** The name of each line after the group's, numbered: Scan cut 1 line 2. */
+  readonly line: string;
+  /** The name of a new layer, where the document has none that cuts. */
+  readonly cutLayer: string;
+}
+
+/** The names in English. */
+export const SCAN_CUT_NAMES: ScanCutNames = {
+  title: "Scan cut",
+  line: "line",
+  cutLayer: CUT_LAYERS[0] as string,
+};
+
+/**
+ * The step that cuts around the print: the operations before it, such as the scan put
+ * under the drawing, then each outline in mm on the artboard as a path on the first
+ * layer that cuts, or a new one on top, in a group under a name that no other group
+ * has. Without outlines, only the operations before, and no group.
+ */
+export function scanCutEdit(
+  document: Document,
+  loops: readonly (readonly Point[])[],
+  names: ScanCutNames = SCAN_CUT_NAMES,
+  before: readonly Operation[] = [],
+): { label: string; operations: Operation[]; group: Id | null; ids: Id[] } {
+  let running = document;
+  const operations: Operation[] = [];
+  const run = (operation: Operation) => {
+    running = apply(running, operation).document;
+    operations.push(operation);
+  };
+  for (const operation of before) {
+    run(operation);
+  }
+  if (loops.length === 0) {
+    return {
+      label: "Fetch the scan of the C1",
+      operations,
+      group: null,
+      ids: [],
+    };
+  }
+  let layer = running.layers.find((each) => each.process === "cut")?.id;
+  if (!layer) {
+    layer = newId(running, "layer");
+    run({
+      type: "add-layer",
+      layer: {
+        id: layer,
+        name: names.cutLayer,
+        visible: true,
+        locked: false,
+        process: "cut",
+        objects: [],
+      },
+      index: running.layers.length,
+    });
+  }
+  let number = 1;
+  while (
+    Object.values(running.groups ?? {}).some(
+      (each) => each.name === `${names.title} ${number}`,
+    )
+  ) {
+    number += 1;
+  }
+  const title = `${names.title} ${number}`;
+  const group = newId(running, "group");
+  run({ type: "add-group", group: { id: group, name: title } });
+  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  const ids = loops.map((loop, index) => {
+    const id = newId(running, "path");
+    run({
+      type: "add-object",
+      layer: layer as Id,
+      index: (
+        running.layers.find((each) => each.id === layer) as {
+          objects: readonly Id[];
+        }
+      ).objects.length,
+      object: {
+        id,
+        kind: "path",
+        name: `${title} ${names.line} ${index + 1}`,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: CUT_STYLE,
+        process: null,
+        group,
+        d: smoothLoop(loop, tidy),
+      },
+    });
+    return id;
+  });
+  return { label: "Cut around the print", operations, group, ids };
+}

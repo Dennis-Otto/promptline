@@ -64,6 +64,17 @@ Once the last scan lies under the drawing, *Find free area* in the sheet of the 
 
 *Nest on the artboard* then fills that zone, as one step that undo takes back. The C1 has no part in it: Promptline reads the scan that the drawing already has. `set_material_zone` with `scan` does the same in the chat, with another margin where wanted. Where nothing is left, the zone stays as it was.
 
+### Cutting out what is printed
+
+Print shapes on paper with any printer, lay the sheet on the mat and scan it at the C1. *Cut around print* in the sheet of the C1 does the rest as one step, which undo takes back:
+
+- it fetches the last scan and puts it under the drawing, as *Fetch last scan* does;
+- what on the sheet is clearly darker or more colourful than the paper is print; the paper's colour is that of most of the sheet, and a hole of an earlier cut, where the mat shows, is no print;
+- each printed shape gets a cut line 1.5 mm around it, on the first layer that cuts, else on a new *Cut* layer, as a group;
+- shapes closer than 3 mm share one line, holes inside a shape stay uncut, as on a sticker, and dust and dots under 4 mm² are left out.
+
+The scan lies in mm on the mat, so the lines lie where the print does: leave the sheet on the mat as it was scanned, and cut it from xTool Studio. Leave a mm of paper around the print, and print in colours other than the mat's, which the scan leaves out. `cut_scan` does the same in the chat, with another margin where wanted, or on the scan already under the drawing.
+
 ### Folding boxes, cards and envelopes
 
 The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
