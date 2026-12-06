@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.16.0](https://github.com/Dennis-Otto/promptline/compare/v0.15.3...v0.16.0) (2026-12-06)
+
+
+### Features
+
+* material from the photo, photo with thickness, puzzle, layered picture and detail photo of the X1 ([#287](https://github.com/Dennis-Otto/promptline/issues/287)) ([1bb7d07](https://github.com/Dennis-Otto/promptline/commit/1bb7d0712527e2282a0294267fbd3a4701c2e8bb))
+
 ## [0.15.3](https://github.com/Dennis-Otto/promptline/compare/v0.15.2...v0.15.3) (2026-12-06)
 
 ### Bug fixes
