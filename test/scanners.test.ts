@@ -12,7 +12,6 @@ import {
   UcpClient,
   type UcpTransport,
 } from "../src/main/c1/ucp.ts";
-import { lastO1Scan, O1_CODE, O1_SCAN } from "../src/main/x1/o1.ts";
 import {
   type Affine,
   C1_LONG_MAT,
@@ -515,24 +514,6 @@ describe("the calibration of a C1", () => {
       }).client.calibration(SESSION, "d"),
       /refused \/ucp\.v1\.OrchestratorService\/InvokeSync: busy/,
     );
-  });
-});
-
-describe("the last scan of an O1", () => {
-  it("is the file that the O1 keeps, which moves nothing", async () => {
-    const asked: [number, string][] = [];
-    const bytes = new Uint8Array([1, 2]);
-    assert.equal(
-      await lastO1Scan({
-        download: async (type, name) => {
-          asked.push([type, name]);
-          return bytes;
-        },
-      }),
-      bytes,
-    );
-    assert.deepEqual(asked, [[3, O1_SCAN]]);
-    assert.equal(O1_CODE, "DT002");
   });
 });
 

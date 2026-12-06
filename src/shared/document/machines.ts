@@ -1,5 +1,5 @@
 /**
- * The machines that a design is made for: the X1, the O1 and the C1 of xTool, which
+ * The machines that a design is made for: the X1 and the C1 of xTool, which
  * Promptline knows, and those of the user's own, which the settings keep. Each has its
  * working area, the finest detail that it makes and the lines per mm at which it
  * engraves a picture. An artboard names the machine whose working area it is, so that
@@ -9,7 +9,7 @@
 import type { Artboard, Process } from "./model.ts";
 
 export interface Machine {
-  /** "x1", "o1" and "c1" for those of xTool, "own-…" for one of the user's own. */
+  /** "x1" and "c1" for those of xTool, "own-…" for one of the user's own. */
   readonly id: string;
   readonly name: string;
   /** The working area, in mm, as the machine lies before the user: its width from left to right. */
@@ -38,10 +38,9 @@ export const ALL_PROCESSES: readonly Process[] = [
 
 /**
  * The machines of xTool that Promptline is made for, with their working areas as
- * xTool gives them: the X1's, the print area of the O1 on its standard baseplate, and
- * the 12-inch mat of the C1. The finest details are starting values: the kerf of the
- * X1's CO2 laser and the O1's laser of about 0.1 mm, and about 0.5 mm that the C1's
- * blade still cuts cleanly. A test of the material tells better.
+ * xTool gives them: the X1's and the 12-inch mat of the C1. The finest details are
+ * starting values: the kerf of the X1's CO2 laser of about 0.1 mm, and about 0.5 mm
+ * that the C1's blade still cuts cleanly. A test of the material tells better.
  */
 export const MACHINES: readonly Machine[] = [
   {
@@ -53,16 +52,6 @@ export const MACHINES: readonly Machine[] = [
     linesPerMm: 10,
     // A laser alone: nothing printed.
     processes: ["cut", "score", "engrave-vector", "engrave-raster"],
-  },
-  {
-    id: "o1",
-    name: "xTool O1",
-    width: 330,
-    height: 420,
-    finest: 0.1,
-    linesPerMm: 10,
-    // A printer with a laser that marks, but cuts nothing out.
-    processes: ["score", "engrave-vector", "engrave-raster", "print-and-cut"],
   },
   {
     id: "c1",

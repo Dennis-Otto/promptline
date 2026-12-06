@@ -1,5 +1,5 @@
 ---
-description: "How Promptline reaches the X1, the O1 and the C1 of xTool: what it asks each one for, what moves, and what has been tested."
+description: "How Promptline reaches the X1 and the C1 of xTool: what it asks each one for, what moves, and what has been tested."
 ---
 
 # The xTool devices
@@ -9,7 +9,6 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 | Device | Picture of the bed | Thickness | What moves | Tested |
 | --- | --- | --- | --- | --- |
 | X1 | A photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm | The red dot measures where the user clicks on the picture, after a message box of the system asks | Only the measurement by the red dot moves the head, and the bed where the material lies low | The photos on an X1; the red dot not yet |
-| O1 | The last scan of its line scanner, as the O1 keeps it | Not yet: the O1 lowers its Z axis to measure | Nothing: Promptline starts no scan | Not yet |
 | C1 | The last scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps | The C1 measures no thickness | Nothing: Promptline starts no scan | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio |
 
 ## The sheet *xTool devices*
@@ -20,8 +19,6 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **Pairing.** *Pair a device* searches the network for both kinds at once, the X1 by its broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 there first, then an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 
-The O1 isn't in the list yet: its link is written but hasn't been tested on an O1.
-
 ## X1
 
 The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which Promptline checks against xTool's root and pins at the pairing ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md)). The sheet of the laser takes a photo with the fill light on, finds the material and the zone where objects belong, and aligns the camera with a test cross. Before the photo the camera measures the light that went on, as long as xTool Studio lets it: 3 s when the light goes on in the dark, 2 s when it gets brighter. A photo that still comes out more than 3 % blown to white is taken again, a second later, up to three times, and the least bright of them is kept.
@@ -29,10 +26,6 @@ The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which
 The thickness comes from the red dot, as in xTool Studio ([decision 0253](decisions/0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md)): *Measure Thickness*, then a click on the material in the picture, away from its edges; Escape or *Cancel* gives the click up. After the message box of the system asks, the bed goes down, the dot measures a block of the X1 as its reference, and the head moves the dot to the point. Where the material lies far below the dot, the head goes home, the bed rises, and the dot measures again. Then the head goes home, a risen bed goes back down, and the field of the sheet takes the thickness. Points the dot can't reach and an open lid are refused before anything moves. The protocol follows xTool Studio and hasn't been checked on an X1 yet; the sheet says so.
 
 The photo lies where xTool Studio puts its own. xTool Studio's canvas of the X1 is the frame of the overview camera, 782 × 360 mm with the photo from its corner, and the laser's origin lies in it at 92 mm across and 13 mm down, its co2Origin; so the photo lies 92 mm left of and 13 mm above the artboard, and *Open in xTool Studio* moves the objects back by as much, or by where the document's photo lies, so that they lie on the same material there. The photo is made straight for the top of the material: the red dot counts from a zero at the depth of 34.5 mm in the camera's frame, just below its calibration board, as xTool Studio's thick_offset says, and the honeycomb's top lies 56 mm above it, where xTool Studio measures 3 mm plywood at 59 mm. Promptline's thickness counts from the honeycomb, 3 mm for that plywood; material that the dot finds lower lies without the honeycomb, and the photo is then made straight where the dot found it. On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs.
-
-## O1
-
-The O1 speaks as the X1 does, over the same link, and pairs by its button. It has no camera: its line scanner rides on the gantry and sweeps over the plate, after the O1 has measured the height of the material by lowering its Z axis. Promptline reads only the file of the last scan, which moves nothing ([decision 0231](decisions/0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md)). That file holds the last single strip, not the stitched picture of a large plate.
 
 ## C1
 
@@ -51,4 +44,3 @@ The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and how far its distance lies from the thickness.
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
-- How the O1 answers, which hasn't been tested yet.
