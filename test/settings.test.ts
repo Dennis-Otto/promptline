@@ -39,6 +39,16 @@ describe("the checks of the settings", () => {
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
       selfCheck: false,
+      machines: [
+        {
+          id: "own-1",
+          name: "  Shop laser ",
+          width: 400,
+          height: 300,
+          finest: 0.15,
+          linesPerMm: 12,
+        },
+      ],
     });
     assert.deepEqual(refused, []);
     assert.deepEqual(settings, {
@@ -63,6 +73,23 @@ describe("the checks of the settings", () => {
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
       selfCheck: false,
+      machines: [
+        {
+          id: "own-1",
+          name: "Shop laser",
+          width: 400,
+          height: 300,
+          finest: 0.15,
+          linesPerMm: 12,
+          processes: [
+            "cut",
+            "score",
+            "engrave-vector",
+            "engrave-raster",
+            "print-and-cut",
+          ],
+        },
+      ],
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));

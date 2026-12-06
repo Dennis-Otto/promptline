@@ -41,6 +41,8 @@ export interface McpOptions {
   readonly generate?: Workspace["generate"];
   /** The rates of the settings, for estimate_price. */
   readonly rates?: Workspace["rates"];
+  /** The user's own machines, for set_artboard, list_machines and check_document. */
+  readonly machines?: Workspace["machines"];
   /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
   readonly saveSvg?: Workspace["saveSvg"];
   /** The user's X1, for capture_bed and align_camera. */
@@ -173,6 +175,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       generate: options.generate,
       rates: options.rates,
+      machines: options.machines,
       saveSvg: options.saveSvg,
       laser: options.laser,
     });

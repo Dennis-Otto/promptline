@@ -6,6 +6,7 @@
  */
 
 import { CHAT_AGENTS, type ChatAgent } from "./chat-log.ts";
+import { type Machine, ownMachines } from "./document/machines.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -60,6 +61,8 @@ export interface Settings {
   readonly setupCost: number;
   readonly materialPrice: number;
   readonly margin: number;
+  /** The machines of the user's own, beside those of xTool, with their working areas. */
+  readonly machines: readonly Machine[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -84,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   setupCost: 5,
   materialPrice: 25,
   margin: 30,
+  machines: [],
 };
 
 /** The models that the chat offers, by the names of Claude Code; "" is its own default. */
@@ -97,6 +101,9 @@ export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
   "codexModel",
   "pictureModel",
 ];
+
+/** The settings that the inspector keeps with the artboard, which the sheet of the settings leaves out too. */
+export const INSPECTOR_SETTINGS: readonly (keyof Settings)[] = ["machines"];
 
 /** What can make the pictures of the chat: the model of ChatGPT through Codex, or nothing. */
 export const PICTURE_MODELS = ["chatgpt", "off"] as const;
@@ -195,6 +202,7 @@ const CHECKS: {
   setupCost: (value) => amount(value, 10_000),
   materialPrice: (value) => amount(value, 10_000),
   margin: (value) => amount(value, 1000),
+  machines: ownMachines,
 };
 
 /**

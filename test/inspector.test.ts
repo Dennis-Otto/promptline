@@ -9,12 +9,15 @@ import {
   formatMm,
   inspect,
   inspectorHtml,
+  ownMachineChange,
+  ownMachineField,
   PALETTE,
   parseColor,
   parseMm,
 } from "../src/renderer/inspector.ts";
 import type { PathBounds } from "../src/renderer/tools/select.ts";
 import type { Edit } from "../src/renderer/tools/shapes.ts";
+import type { Machine } from "../src/shared/document/machines.ts";
 import {
   createDocument,
   type Document,
@@ -285,9 +288,10 @@ describe("a value typed into the inspector", () => {
         ["preset:A4", false],
         ["preset:A3", false],
         ["preset:300 × 200", true],
-        ["preset:X1", false],
-        ["preset:O1", false],
-        ["preset:C1", false],
+        ["machine:x1", false],
+        ["machine:o1", false],
+        ["machine:c1", false],
+        ["save-machine", undefined],
         ["swap", undefined],
         ["fit", undefined],
       ],
@@ -351,6 +355,153 @@ describe("a value typed into the inspector", () => {
     assert.deepEqual(set("swap"), { width: 200, height: 300 });
     assert.equal(actionEdit(welcome, "preset:300 × 200", bounds), null);
     assert.equal(actionEdit(welcome, "nothing", bounds), null);
+  });
+
+  it("makes the artboard the working area of a machine, and keeps the user's own", () => {
+    const set = (act: string, document: Document = welcome) =>
+      applyAll(document, actionEdit(document, act, bounds)?.operations ?? [])
+        .document;
+    // A machine's area lies as the machine does; a paper size drops the machine.
+    const x1 = set("machine:x1");
+    assert.deepEqual(x1.artboard, { width: 615, height: 320, machine: "x1" });
+    assert.equal(actionEdit(x1, "machine:x1", bounds), null);
+    assert.deepEqual(set("swap", x1).artboard, {
+      width: 320,
+      height: 615,
+      machine: "x1",
+    });
+    assert.deepEqual(set("preset:A4", x1).artboard, {
+      width: 297,
+      height: 210,
+    });
+    const shown = inspect(x1, [], bounds, "de");
+    assert.equal(shown.detail, "615 × 320 mm · xTool X1");
+    assert.deepEqual(
+      shown.actions
+        ?.filter((action) => action.pressed !== undefined)
+        .map((action) => [action.act, action.pressed]),
+      [
+        ["preset:A4", false],
+        ["preset:A3", false],
+        ["preset:300 × 200", false],
+        ["machine:x1", true],
+        ["machine:o1", false],
+        ["machine:c1", false],
+      ],
+    );
+    assert.ok(!shown.actions?.some((action) => action.act === "save-machine"));
+    // Saved as the user's own, with its name, finest detail and lines to change.
+    const saved = ownMachineChange(welcome, "save-machine", [], "Mine");
+    assert.ok(saved);
+    const [mine] = saved.machines;
+    assert.equal(mine?.id, "own-1");
+    const named = applyAll(welcome, saved.edit?.operations ?? []).document;
+    assert.deepEqual(named.artboard, {
+      width: 300,
+      height: 200,
+      machine: "own-1",
+    });
+    const own = inspect(
+      named,
+      [],
+      bounds,
+      "en",
+      "2",
+      undefined,
+      "5",
+      "2",
+      undefined,
+      saved.machines,
+    );
+    assert.deepEqual(
+      own.fields.map((each) => [each.key, each.value]),
+      [
+        ["artboardWidth", "300"],
+        ["artboardHeight", "200"],
+        ["machineName", "Mine"],
+        ["machineFinest", "0.1"],
+        ["machineLines", "10"],
+      ],
+    );
+    assert.deepEqual(
+      own.actions?.slice(3).map((action) => [action.act, action.pressed]),
+      [
+        ["machine:x1", false],
+        ["machine:o1", false],
+        ["machine:c1", false],
+        ["machine:own-1", true],
+        ["remove-machine", undefined],
+        ["swap", undefined],
+        ["fit", undefined],
+      ],
+    );
+    assert.deepEqual(
+      applyAll(
+        welcome,
+        actionEdit(welcome, "machine:own-1", bounds, saved.machines)
+          ?.operations ?? [],
+      ).document.artboard,
+      { width: 300, height: 200, machine: "own-1" },
+    );
+    const field = (
+      key: "machineName" | "machineFinest" | "machineLines",
+      value: string,
+    ) => ownMachineField(named, saved.machines, key, value, "de");
+    assert.equal(
+      (field("machineName", " Werkstatt ") as Machine[])[0]?.name,
+      "Werkstatt",
+    );
+    assert.equal(
+      (field("machineFinest", "0,15") as Machine[])[0]?.finest,
+      0.15,
+    );
+    assert.equal((field("machineLines", "12") as Machine[])[0]?.linesPerMm, 12);
+    assert.match(String(field("machineName", " ")), /1 bis 60 Zeichen/);
+    assert.match(
+      String(field("machineName", "x".repeat(61))),
+      /1 bis 60 Zeichen/,
+    );
+    assert.match(String(field("machineFinest", "20")), /0,01 bis 10/);
+    assert.match(String(field("machineLines", "viele")), /1 bis 50/);
+    // Another machine of the user's own stays as it is.
+    const other = {
+      ...(mine as NonNullable<typeof mine>),
+      id: "own-2",
+      name: "Other",
+    };
+    assert.deepEqual(
+      (
+        ownMachineField(
+          named,
+          [...saved.machines, other],
+          "machineLines",
+          "20",
+          "en",
+        ) as { id: string; linesPerMm: number }[]
+      ).map((each) => [each.id, each.linesPerMm]),
+      [
+        ["own-1", 20],
+        ["own-2", 10],
+      ],
+    );
+    // Removed, the artboard names none; the most machines kept, no more are saved.
+    const removed = ownMachineChange(
+      named,
+      "remove-machine",
+      saved.machines,
+      "",
+    );
+    assert.deepEqual(removed?.machines, []);
+    assert.deepEqual(
+      applyAll(named, removed?.edit?.operations ?? []).document.artboard,
+      { width: 300, height: 200 },
+    );
+    const many = Array.from({ length: 20 }, (_, at) => ({
+      ...other,
+      id: `own-${at + 1}`,
+    }));
+    assert.equal(ownMachineChange(welcome, "save-machine", many, "More"), null);
+    assert.equal(ownMachineChange(welcome, "swap", [], ""), null);
   });
 
   it("fits the artboard around every object with a margin, moving them in", () => {

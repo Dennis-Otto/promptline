@@ -205,6 +205,67 @@ describe("the tools", () => {
     assert.deepEqual(fresh.call("redo"), { redone: null });
   });
 
+  it("set the artboard to the working area of a machine, and list the machines", () => {
+    const { space, call } = workspace();
+    assert.deepEqual(call("list_machines").artboard, null);
+    assert.deepEqual(call("set_artboard", { machine: "x1" }), {
+      artboard: { width: 615, height: 320, machine: "x1" },
+    });
+    assert.deepEqual(
+      call("set_artboard", { width: 320, height: 615, machine: "x1" }),
+      {
+        artboard: { width: 320, height: 615, machine: "x1" },
+      },
+    );
+    assert.equal(call("list_machines").artboard, "x1");
+    assert.throws(
+      () => call("set_artboard", { machine: "own-1" }),
+      /There is no machine own-1; list_machines names those there are: x1, o1, c1[.]/,
+    );
+    assert.throws(
+      () => call("set_artboard", { width: 100 }),
+      /Give the width and the height/,
+    );
+    assert.throws(
+      () => call("set_artboard", { machine: "c1", width: 100 }),
+      /Give the width and the height/,
+    );
+    const own = {
+      id: "own-1",
+      name: "Shop laser",
+      width: 400,
+      height: 300,
+      finest: 0.2,
+      linesPerMm: 12,
+      processes: ["cut"] as const,
+    };
+    Object.assign(space, { machines: () => [own] });
+    call("set_artboard", { machine: "own-1" });
+    const listed = call("list_machines") as {
+      machines: { id: string }[];
+      artboard: string | null;
+    };
+    assert.deepEqual(
+      listed.machines.map((each) => each.id),
+      ["x1", "o1", "c1", "own-1"],
+    );
+    assert.equal(listed.artboard, "own-1");
+    // The welcome engraves, which the user's own machine here doesn't offer.
+    assert.deepEqual(
+      (
+        call("check_document") as {
+          findings: { kind: string; machine: string; process: string }[];
+        }
+      ).findings.map(({ kind, machine, process }) => [kind, machine, process]),
+      [["not-offered", "Shop laser", "engrave-vector"]],
+    );
+    assert.deepEqual(space.history.document.artboard, {
+      width: 400,
+      height: 300,
+      machine: "own-1",
+    });
+  });
+
   it("move a layer in the order from the top, and objects between layers", () => {
     const { space, call } = workspace();
     const ids = () => space.history.document.layers.map((layer) => layer.id);

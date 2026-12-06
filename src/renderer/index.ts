@@ -100,6 +100,7 @@ import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import { documentMaterial, lookOf } from "../shared/document/look.ts";
+import { type Machine, machineOf } from "../shared/document/machines.ts";
 import {
   laserProblem,
   MATERIALS,
@@ -177,6 +178,7 @@ import { addMenuHtml } from "./add-menu.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
+import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
   DISTANCE_COLOR,
   drawDocument,
@@ -195,6 +197,7 @@ import {
 import {
   croppedPicture,
   engravePicture,
+  engravePictureBy,
   pictureColors,
   pictureDrawing,
   pictureOutline,
@@ -265,6 +268,8 @@ import {
   inspect,
   inspectorHtml,
   matchingVariables,
+  ownMachineChange,
+  ownMachineField,
   parseMm,
   pointHtml,
   type RepeatFields,
@@ -515,6 +520,10 @@ addEventListener("unhandledrejection", (event) =>
 );
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+// The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
+const dither = ditherer(
+  () => new Worker("dither.js") as unknown as DitherWorker,
+);
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
 const drawing = surfaces(kit, () => {
@@ -1054,6 +1063,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     spacingGap,
     roundRadius,
     widthOf,
+    settings.machines,
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -1899,6 +1909,7 @@ function cropStep(shown: Document, id: string, area: CropArea): Edit | null {
           height: area.height,
         }))(picture),
         picture.raster,
+        machineLines(shown),
       )
     : null;
   return cropEdit(shown, id, area, cropped, engraved);
@@ -3323,7 +3334,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "brightness" ||
     input.name === "contrast" ||
     input.name === "gamma" ||
-    input.name === "sharpen"
+    input.name === "sharpen" ||
+    input.name === "linesPerMm"
   ) {
     const id = stillThere(current, selection)[0] as string;
     const picture = current.objects[id];
@@ -3338,7 +3350,7 @@ inspector.addEventListener("change", (event) => {
       return;
     }
     input.removeAttribute("aria-invalid");
-    engraveAs(id, raster);
+    void engraveAs(id, raster);
     return;
   }
   // How much more the radius of a text is than that of the object it takes it from.
@@ -3528,6 +3540,29 @@ inspector.addEventListener("change", (event) => {
       picker.dataset.for as "fill" | "stroke" | "stop",
       input.value,
     );
+    return;
+  }
+  // A field of the user's own machine changes the settings, not the drawing.
+  if (
+    input.name === "machineName" ||
+    input.name === "machineFinest" ||
+    input.name === "machineLines"
+  ) {
+    const machines = ownMachineField(
+      current,
+      settings.machines,
+      input.name,
+      input.value,
+      locale,
+    );
+    if (typeof machines === "string") {
+      input.setAttribute("aria-invalid", "true");
+      input.title = machines;
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    input.defaultValue = input.value;
+    void keepOwnMachines(machines, null);
     return;
   }
   const edit = fieldEdit(
@@ -4669,14 +4704,20 @@ inspector.addEventListener("click", (event) => {
         mode === "none"
           ? null
           : mode === "optimize"
-            ? // What suits a laser, on a dark material where it was inverted.
-              engravingRaster(before?.invert ? "dark" : "light")
+            ? // What suits a laser, on a dark material where it was inverted, at
+              // the lines that it had.
+              {
+                ...engravingRaster(before?.invert ? "dark" : "light"),
+                ...(before?.linesPerMm
+                  ? { linesPerMm: before.linesPerMm }
+                  : {}),
+              }
             : mode === "invert" || mode === "levels"
               ? before
                 ? { ...before, [mode]: !before[mode] }
                 : null
               : ({ ...before, mode } as Raster);
-      engraveAs(id, raster);
+      void engraveAs(id, raster);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
       const edit = textEdit(
@@ -4738,8 +4779,22 @@ inspector.addEventListener("click", (event) => {
           (name) => text("inspector.contourOf", { name }),
         ),
       );
+    } else if (what === "save-machine" || what === "remove-machine") {
+      const mm = (value: number) => formatNumber(locale, formatMm(value));
+      const change = ownMachineChange(
+        current,
+        what,
+        settings.machines,
+        text("machine.ownName", {
+          width: mm(current.artboard.width),
+          height: mm(current.artboard.height),
+        }),
+      );
+      if (change) {
+        void keepOwnMachines(change.machines, change.edit);
+      }
     } else {
-      void commit(actionEdit(current, what, measure));
+      void commit(actionEdit(current, what, measure, settings.machines));
     }
     return;
   }
@@ -4873,6 +4928,20 @@ grip.addEventListener("keydown", (event) => {
     );
   }
 });
+/** Keeps the user's own machines in the settings, then takes the step, and shows both. */
+async function keepOwnMachines(
+  machines: readonly Machine[],
+  edit: Edit | null,
+) {
+  await window.app.setSettings({ machines });
+  settings = { ...settings, machines };
+  if (edit) {
+    await commit(edit);
+  } else if (current) {
+    showInspector(current, selection);
+    showCheck(current);
+  }
+}
 function applySettings(next: Settings) {
   settings = next;
   // A new language takes effect at once: the page, its lists, and an open sheet.
@@ -5518,17 +5587,32 @@ let spacingGap = "5";
 let spreadCount = "3";
 /** The radius that Round rounds the corners of paths by, as typed. */
 let roundRadius = "2";
-/** Engraves a picture as the raster says, or brings it back as it came, as one step. */
-function engraveAs(id: string, raster: Raster | null) {
+/** The lines per mm of the machine whose working area the artboard is, where it is one. */
+function machineLines(document: Document): number | undefined {
+  return machineOf(document.artboard, settings.machines)?.linesPerMm;
+}
+/**
+ * Engraves a picture as the raster says, its dots made off the page, or brings it back
+ * as it came, as one step; nothing where the picture changed meanwhile.
+ */
+async function engraveAs(id: string, raster: Raster | null) {
   if (!current) {
     return;
   }
   const picture = current.objects[id];
   const src =
     raster && picture?.kind === "image"
-      ? engravePicture(kit, picture, raster)
+      ? await engravePictureBy(
+          dither,
+          kit,
+          picture,
+          raster,
+          machineLines(current),
+        )
       : null;
-  void commit(rasterEdit(current, id, raster, src));
+  if (current?.objects[id] === picture) {
+    void commit(rasterEdit(current, id, raster, src));
+  }
 }
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
 const PATH_OPS = {
@@ -5666,14 +5750,14 @@ async function combine(op: BooleanOp) {
 // colour of the worst, and opens the list, where a finding selects its objects.
 function showCheck(shown: Document) {
   checked = shown;
-  findings = checkDocument(shown);
+  findings = checkDocument(shown, settings.machines);
   const count = countOf(findings);
   checkButton.className = worstOf(findings);
   (checkButton.querySelector(".count") as HTMLElement).textContent = count
     ? String(count)
     : "";
   if (!checkList.hidden) {
-    checkList.innerHTML = checkListHtml(findings, shown, text);
+    checkList.innerHTML = checkListHtml(findings, shown, text, locale);
   }
 }
 function closeCheck() {
@@ -5687,7 +5771,7 @@ checkButton.addEventListener("click", (event) => {
     return;
   }
   if (current) {
-    checkList.innerHTML = checkListHtml(findings, current, text);
+    checkList.innerHTML = checkListHtml(findings, current, text, locale);
   }
   checkList.hidden = false;
   checkButton.setAttribute("aria-expanded", "true");
@@ -6356,10 +6440,12 @@ function vectorizeStep(
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  window.app.answerGeometry(id, answerOf(asked, request));
+  void answerOf(asked, request).then((answer) =>
+    window.app.answerGeometry(id, answer),
+  );
 });
 /** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
-function answerOf(asked: Document, request: GeometryRequest) {
+async function answerOf(asked: Document, request: GeometryRequest) {
   let edit: Edit | null;
   if (request.kind === "combine") {
     edit = booleanEdit(asked, request.ids, request.op, geometry);
@@ -6407,7 +6493,13 @@ function answerOf(asked: Document, request: GeometryRequest) {
     const picture = asked.objects[request.ids[0] as string];
     const src =
       request.raster && picture?.kind === "image"
-        ? engravePicture(kit, picture, request.raster)
+        ? await engravePictureBy(
+            dither,
+            kit,
+            picture,
+            request.raster,
+            machineLines(asked),
+          )
         : null;
     edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
   }

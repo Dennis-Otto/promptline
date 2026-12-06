@@ -8,6 +8,8 @@
 
 import { inZone, type Point } from "./bed.ts";
 import { polylines } from "./dxf.ts";
+import { crossings, doubleLines, finerThan, type Line } from "./fabrication.ts";
+import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import { withoutHelpers } from "./model.ts";
 
@@ -15,9 +17,14 @@ export type Severity = "error" | "warning" | "info";
 
 export const FINDINGS = [
   "outside",
+  "beyond-machine",
+  "not-offered",
   "off-material",
   "open-cut",
   "duplicate",
+  "double-line",
+  "crossing",
+  "too-fine",
   "tiny",
   "text",
   "no-process",
@@ -32,13 +39,24 @@ export interface Finding {
   readonly ids: readonly Id[];
   /** The layer that it is about, where it is about one. */
   readonly layer?: Id;
+  /** The name of the machine that it is about, where it is about one. */
+  readonly machine?: string;
+  /** The process that the machine doesn't offer. */
+  readonly process?: Process;
+  /** The width in mm that a detail is finer than. */
+  readonly size?: number;
 }
 
 const SEVERITY: Record<FindingKind, Severity> = {
   outside: "error",
+  "beyond-machine": "error",
+  "not-offered": "error",
   "off-material": "warning",
   "open-cut": "warning",
   duplicate: "warning",
+  "double-line": "warning",
+  crossing: "warning",
+  "too-fine": "warning",
   tiny: "warning",
   text: "warning",
   "no-process": "info",
@@ -50,6 +68,27 @@ export const TINY = 0.5;
 
 /** The processes that follow the lines of a shape, where a shape that isn't closed matters. */
 const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
+
+/** The processes whose machine follows the lines once each, so that a shared line runs twice. */
+const FOLLOWING: readonly Process[] = ["cut", "score", "print-and-cut"];
+
+/**
+ * The narrowest detail, in mm, that the check holds a design to where neither its layer
+ * nor its machine names one: the kerf of a laser of about 0.1 mm.
+ */
+export const FINEST = 0.1;
+
+/** The outlines of an object on the artboard, as polylines in mm. */
+function placedLines(object: DrawObject): Line[] {
+  const [a, b, c, d, e, f] = object.transform;
+  return (polylines(object) ?? []).map(({ points, closed }) => ({
+    id: object.id,
+    points: points.map(
+      ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
+    ),
+    closed,
+  }));
+}
 
 /** The numbers of the commands of path data, and how many numbers each takes. */
 const ARGUMENTS: Record<string, number> = {
@@ -271,22 +310,43 @@ function geometryKey(object: DrawObject): string {
   return JSON.stringify(shape);
 }
 
-/** The findings of the check, the errors first. */
-export function checkDocument(drawn: Document): Finding[] {
+/**
+ * The findings of the check, the errors first; `own` are the user's own machines,
+ * which an artboard may name.
+ */
+export function checkDocument(
+  drawn: Document,
+  own: readonly Machine[] = [],
+): Finding[] {
   // Helpers aren't made.
   const document = withoutHelpers(drawn);
   const findings: Finding[] = [];
-  const add = (kind: FindingKind, ids: readonly Id[], layer?: Id) => {
+  const add = (
+    kind: FindingKind,
+    ids: readonly Id[],
+    layer?: Id,
+    more: Partial<Finding> = {},
+  ) => {
     if (ids.length > 0) {
       findings.push({
         kind,
         severity: SEVERITY[kind],
         ids,
         ...(layer ? { layer } : {}),
+        ...more,
       });
     }
   };
   const { width, height } = document.artboard;
+  // The machine whose working area the artboard is, which lies as xTool Studio places
+  // the design on its bed, unturned.
+  const machine = machineOf(document.artboard, own);
+  const beyond: Id[] = [];
+  const notOffered = new Map<Process, Id[]>();
+  // The outlines that the machine follows, and those that it cuts out, by the width of
+  // the finest detail of their layer.
+  const following: Line[] = [];
+  const cutting = new Map<number, Line[]>();
   const outside: Id[] = [];
   const offMaterial: Id[] = [];
   const zone = document.bed?.zone;
@@ -332,6 +392,29 @@ export function checkDocument(drawn: Document): Finding[] {
           box.y + box.height > height + 1e-6)
       ) {
         outside.push(object.id);
+      } else if (
+        box &&
+        machine &&
+        (box.x + box.width > machine.width + 1e-6 ||
+          box.y + box.height > machine.height + 1e-6)
+      ) {
+        beyond.push(object.id);
+      }
+      if (machine && !machine.processes.includes(process)) {
+        notOffered.set(process, [
+          ...(notOffered.get(process) ?? []),
+          object.id,
+        ]);
+      }
+      if (FOLLOWING.includes(process)) {
+        following.push(...placedLines(object));
+      }
+      if (CUTTING.includes(process)) {
+        const finest = layer.kerf ?? machine?.finest ?? FINEST;
+        cutting.set(finest, [
+          ...(cutting.get(finest) ?? []),
+          ...placedLines(object),
+        ]);
       }
       if (zone && offZone(object, zone)) {
         offMaterial.push(object.id);
@@ -362,9 +445,29 @@ export function checkDocument(drawn: Document): Finding[] {
     }
   }
   add("outside", outside);
+  const named = machine ? { machine: machine.name } : {};
+  add("beyond-machine", beyond, undefined, named);
+  for (const [process, ids] of notOffered) {
+    add("not-offered", ids, undefined, { ...named, process });
+  }
   add("off-material", offMaterial);
   add("open-cut", open);
   add("duplicate", [...duplicates]);
+  // Lines that two objects share, other than those of objects that lie on each other.
+  const shared = new Set<Id>();
+  for (const pair of doubleLines(following)) {
+    if (!pair.every((id) => duplicates.has(id))) {
+      for (const id of pair) {
+        shared.add(id);
+      }
+    }
+  }
+  add("double-line", [...shared]);
+  // Outlines that cross, whatever the layers that they lie on.
+  add("crossing", [...new Set(crossings([...cutting.values()].flat()).flat())]);
+  for (const [finest, lines] of cutting) {
+    add("too-fine", finerThan(lines, finest), undefined, { size: finest });
+  }
   add("tiny", tiny);
   add("text", texts);
   const order: Severity[] = ["error", "warning", "info"];

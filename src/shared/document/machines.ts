@@ -1,0 +1,198 @@
+/**
+ * The machines that a design is made for: the X1, the O1 and the C1 of xTool, which
+ * Promptline knows, and those of the user's own, which the settings keep. Each has its
+ * working area, the finest detail that it makes and the lines per mm at which it
+ * engraves a picture. An artboard names the machine whose working area it is, so that
+ * the export and the check of the design know it.
+ */
+
+import type { Artboard, Process } from "./model.ts";
+
+export interface Machine {
+  /** "x1", "o1" and "c1" for those of xTool, "own-…" for one of the user's own. */
+  readonly id: string;
+  readonly name: string;
+  /** The working area, in mm, as the machine lies before the user: its width from left to right. */
+  readonly width: number;
+  readonly height: number;
+  /**
+   * The narrowest detail that it makes, in mm: the kerf of its laser, which burns away
+   * what is narrower, or what its blade still cuts. The check of a design warns of
+   * anything finer, where its layer names no kerf of its own.
+   */
+  readonly finest: number;
+  /** The lines per mm at which it engraves a picture, unless the picture says otherwise. */
+  readonly linesPerMm: number;
+  /** What it does: the processes that it offers, as xTool Studio maps them for it. */
+  readonly processes: readonly Process[];
+}
+
+/** Every process that a machine of the user's own offers: all, as Promptline can't tell. */
+export const ALL_PROCESSES: readonly Process[] = [
+  "cut",
+  "score",
+  "engrave-vector",
+  "engrave-raster",
+  "print-and-cut",
+];
+
+/**
+ * The machines of xTool that Promptline is made for, with their working areas as
+ * xTool gives them: the X1's, the print area of the O1 on its standard baseplate, and
+ * the 12-inch mat of the C1. The finest details are starting values: the kerf of the
+ * X1's CO2 laser and the O1's laser of about 0.1 mm, and about 0.5 mm that the C1's
+ * blade still cuts cleanly. A test of the material tells better.
+ */
+export const MACHINES: readonly Machine[] = [
+  {
+    id: "x1",
+    name: "xTool X1",
+    width: 615,
+    height: 320,
+    finest: 0.1,
+    linesPerMm: 10,
+    // A laser alone: nothing printed.
+    processes: ["cut", "score", "engrave-vector", "engrave-raster"],
+  },
+  {
+    id: "o1",
+    name: "xTool O1",
+    width: 330,
+    height: 420,
+    finest: 0.1,
+    linesPerMm: 10,
+    // A printer with a laser that marks, but cuts nothing out.
+    processes: ["score", "engrave-vector", "engrave-raster", "print-and-cut"],
+  },
+  {
+    id: "c1",
+    name: "xTool C1",
+    width: 304.8,
+    height: 304.8,
+    finest: 0.5,
+    linesPerMm: 10,
+    // A blade, a pen that presses a line, and ink.
+    processes: ALL_PROCESSES,
+  },
+];
+
+/** The most machines of the user's own that the settings keep. */
+export const MAX_OWN_MACHINES = 20;
+
+/** The ranges of the numbers of a machine. */
+export const MACHINE_RANGES = {
+  width: [1, 5000],
+  height: [1, 5000],
+  finest: [0.01, 10],
+  linesPerMm: [1, 50],
+} as const;
+
+/** What an id of a machine looks like: lower case letters, digits and dashes. */
+const MACHINE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** What an id of one of the user's own machines looks like. */
+const OWN_ID = /^own-[a-z0-9-]{1,60}$/;
+
+/** Why the id of a machine that an artboard names is wrong, or null where it is right. */
+export function machineIdProblem(id: unknown): string | null {
+  return typeof id === "string" && MACHINE_ID.test(id)
+    ? null
+    : "it is the id of a machine, such as x1, of lower case letters, digits and dashes";
+}
+
+/** Why one of the user's own machines is wrong, or null where it is right. */
+export function machineProblem(raw: unknown): string | null {
+  const machine = (raw ?? {}) as Record<string, unknown>;
+  if (typeof machine.id !== "string" || !OWN_ID.test(machine.id)) {
+    return "its id begins with own-, then lower case letters, digits and dashes";
+  }
+  if (
+    typeof machine.name !== "string" ||
+    machine.name.trim() === "" ||
+    machine.name.length > 60
+  ) {
+    return "its name has 1 to 60 characters";
+  }
+  for (const [key, [low, high]] of Object.entries(MACHINE_RANGES)) {
+    const value = machine[key];
+    if (!(typeof value === "number" && value >= low && value <= high)) {
+      return `its ${key} is ${low} to ${high}`;
+    }
+  }
+  return null;
+}
+
+/** The machines of the user's own as the settings keep them: the right ones, at most so many. */
+export function ownMachines(raw: unknown): Machine[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_OWN_MACHINES) {
+    return null;
+  }
+  const ids = new Set<string>();
+  const machines: Machine[] = [];
+  for (const each of raw) {
+    if (machineProblem(each) !== null) {
+      return null;
+    }
+    const machine = each as Machine;
+    if (ids.has(machine.id)) {
+      return null;
+    }
+    ids.add(machine.id);
+    machines.push({
+      id: machine.id,
+      name: machine.name.trim(),
+      width: machine.width,
+      height: machine.height,
+      finest: machine.finest,
+      linesPerMm: machine.linesPerMm,
+      processes: ALL_PROCESSES,
+    });
+  }
+  return machines;
+}
+
+/** Every machine to choose: those of xTool, then those of the user's own. */
+export function allMachines(own: readonly Machine[] = []): Machine[] {
+  return [...MACHINES, ...own];
+}
+
+/**
+ * The machine whose working area the artboard is: the one that it names, or, for an
+ * artboard of an older Promptline that names none, the machine of xTool whose working
+ * area it is, as the export to xTool Studio takes it; undefined for any other.
+ */
+export function machineOf(
+  artboard: Artboard,
+  own: readonly Machine[] = [],
+): Machine | undefined {
+  if (artboard.machine !== undefined) {
+    return allMachines(own).find((each) => each.id === artboard.machine);
+  }
+  return MACHINES.find(
+    (each) => each.width === artboard.width && each.height === artboard.height,
+  );
+}
+
+/**
+ * A new machine of the user's own with the size of the artboard: its id the next
+ * that is free, its name from the size, and the finest detail and the lines of a laser.
+ */
+export function newOwnMachine(
+  artboard: Artboard,
+  own: readonly Machine[],
+  name: string,
+): Machine {
+  let number = own.length + 1;
+  while (own.some((each) => each.id === `own-${number}`)) {
+    number += 1;
+  }
+  return {
+    id: `own-${number}`,
+    name: name.trim().slice(0, 60),
+    width: Math.min(MACHINE_RANGES.width[1], artboard.width),
+    height: Math.min(MACHINE_RANGES.height[1], artboard.height),
+    finest: 0.1,
+    linesPerMm: 10,
+    processes: ALL_PROCESSES,
+  };
+}

@@ -201,6 +201,7 @@ const EN = {
   "chat.tool.add_layer": "Add a layer",
   "chat.tool.update_layer": "Change a layer",
   "chat.tool.set_artboard": "Set the artboard",
+  "chat.tool.list_machines": "List the machines",
   "chat.tool.undo": "Undo",
   "chat.tool.redo": "Redo",
   "layers.objects": "{count} objects",
@@ -252,6 +253,10 @@ const EN = {
   "inspector.hint": "Select an object to see its properties.",
   "inspector.objects": "{count} objects",
   "inspector.size": "{width} × {height} mm",
+  "inspector.sizeOn": "{width} × {height} mm · {machine}",
+  "inspector.saveMachine": "Save as my machine",
+  "inspector.removeMachine": "Remove my machine",
+  "machine.ownName": "My machine {width} × {height}",
   "inspector.artboard": "Artboard",
   "inspector.artboardHint":
     "The artboard is the material, and the page of the export. The canvas around it has no end.",
@@ -259,6 +264,9 @@ const EN = {
   "inspector.fit": "Fit to content ({margin} mm margin)",
   "field.artboardWidth": "W",
   "field.artboardHeight": "H",
+  "field.machineName": "Machine",
+  "field.machineFinest": "Finest detail",
+  "field.machineLines": "Lines per mm",
   "kind.rect": "Rectangle",
   "kind.ellipse": "Ellipse",
   "kind.path": "Path",
@@ -315,6 +323,16 @@ const EN = {
   "check.no-process": "The layer {layer} has no process for {count} object(s).",
   "check.hidden":
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
+  "check.beyond-machine":
+    "{count} object(s) reach beyond the working area of the {machine}.",
+  "check.not-offered":
+    "{count} object(s) have the process {process}, which the {machine} doesn't offer.",
+  "check.double-line":
+    "{count} objects share a line: the machine would follow it twice.",
+  "check.crossing":
+    "{count} parts to cut cross each other: they come out in pieces.",
+  "check.too-fine":
+    "{count} part(s) to cut have details or gaps narrower than {size} mm, which the laser burns away.",
   "gradient.title": "Gradient",
   "gradient.none": "None",
   "gradient.solid": "Colour",
@@ -474,6 +492,8 @@ const EN = {
   "raster.threshold": "Threshold",
   "raster.floyd-steinberg": "Floyd–Steinberg",
   "raster.atkinson": "Atkinson",
+  "raster.jarvis": "Jarvis",
+  "raster.stucki": "Stucki",
   "raster.ordered": "Ordered",
   "field.letterSpacing": "Letter spacing",
   "field.lineHeight": "Line height",
@@ -515,6 +535,7 @@ const EN = {
   "raster.levels": "Auto Levels",
   "raster.optimize": "Optimise for Engraving",
   "field.sharpen": "Sharpen",
+  "field.linesPerMm": "Lines/mm",
   "field.threshold": "Threshold",
   "field.brightness": "Brightness",
   "field.contrast": "Contrast",
@@ -549,6 +570,10 @@ const EN = {
   "group.hint.laser":
     "How the laser treats it: helper lines, tabs and the lengths it cuts",
   "hint.preset": "Set the artboard to {name}: {width} × {height} mm",
+  "hint.machine":
+    "Make the artboard the working area of the {name}: {width} × {height} mm, which the export and the check go by",
+  "hint.saveMachine":
+    "Keep this size as a machine of your own, beside those of xTool, with its finest detail and lines per mm",
   "hint.swap": "Swap width and height: portrait or landscape",
   "hint.fit":
     "Shrink or grow the artboard to the drawing, with {margin} mm around it",
@@ -559,6 +584,10 @@ const EN = {
   "hint.rasterFloyd": "Dots spread finely, for photos: the smoothest result",
   "hint.rasterAtkinson":
     "Dots with more contrast, for drawings and bright pictures",
+  "hint.rasterJarvis":
+    "Dots spread over two rows (Jarvis, Judice and Ninke): calm in even greys",
+  "hint.rasterStucki":
+    "Dots spread over two rows (Stucki): calm and a little sharper",
   "hint.rasterOrdered": "Dots in a regular pattern, like a newspaper print",
   "hint.rasterInvert":
     "Swap light and dark, e.g. for dark materials such as slate",
@@ -601,6 +630,8 @@ const EN = {
   "field.repeat.gap": "Gap",
   "field.repeat.count": "Count",
   "field.repeat.radius": "Radius",
+  "refused.machineName": "A machine has a name of 1 to 60 characters.",
+  "refused.machineNumber": "Takes a number from {low} to {high}.",
   "refused.repeat":
     "A repeat takes whole numbers of 1 or more that make at least one copy, a gap in mm and a radius of more than 0 mm.",
   "align.left": "Align left edges",
@@ -925,6 +956,9 @@ const EN = {
   "settings.materialPrice.hint":
     "Of the box around the parts. The inspector reckons the price with nothing selected.",
   "settings.margin": "Markup",
+  "settings.machines": "Own machines",
+  "takes.machines":
+    "Takes up to 20 machines, each with a name and its sizes within their ranges.",
   "price.title": "Price",
   "price.quantity": "Quantity",
   "price.material": "Material",
@@ -1272,6 +1306,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.add_layer": "Ebene hinzufügen",
   "chat.tool.update_layer": "Ebene ändern",
   "chat.tool.set_artboard": "Zeichenfläche festlegen",
+  "chat.tool.list_machines": "Maschinen auflisten",
   "chat.tool.undo": "Rückgängig",
   "chat.tool.redo": "Wiederholen",
   "layers.objects": "{count} Objekte",
@@ -1322,6 +1357,10 @@ const DE: Record<MessageKey, string> = {
   "inspector.hint": "Wähle ein Objekt aus, um seine Eigenschaften zu sehen.",
   "inspector.objects": "{count} Objekte",
   "inspector.size": "{width} × {height} mm",
+  "inspector.sizeOn": "{width} × {height} mm · {machine}",
+  "inspector.saveMachine": "Als meine Maschine sichern",
+  "inspector.removeMachine": "Meine Maschine entfernen",
+  "machine.ownName": "Meine Maschine {width} × {height}",
   "inspector.artboard": "Arbeitsfläche",
   "inspector.artboardHint":
     "Die Arbeitsfläche ist das Material und die Seite des Exports. Die Fläche drumherum ist unbegrenzt.",
@@ -1329,6 +1368,9 @@ const DE: Record<MessageKey, string> = {
   "inspector.fit": "An Inhalt anpassen ({margin} mm Rand)",
   "field.artboardWidth": "B",
   "field.artboardHeight": "H",
+  "field.machineName": "Maschine",
+  "field.machineFinest": "Feinstes Detail",
+  "field.machineLines": "Linien je mm",
   "kind.rect": "Rechteck",
   "kind.ellipse": "Ellipse",
   "kind.path": "Pfad",
@@ -1385,6 +1427,16 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ hat für {count} Objekt(e) keinen Prozess.",
   "check.hidden":
     "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
+  "check.beyond-machine":
+    "{count} Objekt(e) ragen über den Arbeitsbereich des {machine} hinaus.",
+  "check.not-offered":
+    "{count} Objekt(e) haben den Prozess „{process}“, den der {machine} nicht bietet.",
+  "check.double-line":
+    "{count} Objekte teilen sich eine Linie: Die Maschine fährt sie doppelt ab.",
+  "check.crossing":
+    "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
+  "check.too-fine":
+    "{count} Teil(e) zum Schneiden haben Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
   "gradient.title": "Farbverlauf",
   "gradient.none": "Keiner",
   "gradient.solid": "Farbe",
@@ -1550,6 +1602,8 @@ const DE: Record<MessageKey, string> = {
   "raster.threshold": "Schwellwert",
   "raster.floyd-steinberg": "Floyd–Steinberg",
   "raster.atkinson": "Atkinson",
+  "raster.jarvis": "Jarvis",
+  "raster.stucki": "Stucki",
   "raster.ordered": "Geordnet",
   "field.letterSpacing": "Zeichenabstand",
   "field.lineHeight": "Zeilenhöhe",
@@ -1591,6 +1645,7 @@ const DE: Record<MessageKey, string> = {
   "raster.levels": "Tonwerte automatisch",
   "raster.optimize": "Für Gravur optimieren",
   "field.sharpen": "Schärfe",
+  "field.linesPerMm": "Linien/mm",
   "field.threshold": "Schwellwert",
   "field.brightness": "Helligkeit",
   "field.contrast": "Kontrast",
@@ -1625,6 +1680,10 @@ const DE: Record<MessageKey, string> = {
   "group.hint.laser":
     "Wie der Laser es behandelt: Hilfslinien, Stege und die Schnittlängen",
   "hint.preset": "Die Zeichenfläche auf {name} setzen: {width} × {height} mm",
+  "hint.machine":
+    "Die Zeichenfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
+  "hint.saveMachine":
+    "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
   "hint.fit":
     "Die Zeichenfläche an die Zeichnung anpassen, mit {margin} mm Rand",
@@ -1635,6 +1694,10 @@ const DE: Record<MessageKey, string> = {
   "hint.rasterFloyd": "Fein verteilte Punkte, für Fotos: das weichste Ergebnis",
   "hint.rasterAtkinson":
     "Punkte mit mehr Kontrast, für Zeichnungen und helle Bilder",
+  "hint.rasterJarvis":
+    "Punkte über zwei Zeilen verteilt (Jarvis, Judice und Ninke): ruhig in gleichmäßigen Grautönen",
+  "hint.rasterStucki":
+    "Punkte über zwei Zeilen verteilt (Stucki): ruhig und etwas schärfer",
   "hint.rasterOrdered":
     "Punkte in einem regelmäßigen Raster, wie ein Zeitungsdruck",
   "hint.rasterInvert":
@@ -1680,6 +1743,8 @@ const DE: Record<MessageKey, string> = {
   "field.repeat.gap": "Abstand",
   "field.repeat.count": "Anzahl",
   "field.repeat.radius": "Radius",
+  "refused.machineName": "Eine Maschine hat einen Namen mit 1 bis 60 Zeichen.",
+  "refused.machineNumber": "Erlaubt ist eine Zahl von {low} bis {high}.",
   "refused.repeat":
     "Wiederholen nimmt ganze Zahlen ab 1, die mindestens eine Kopie ergeben, einen Abstand in mm und einen Radius über 0 mm.",
   "align.left": "Linksbündig ausrichten",
@@ -2007,6 +2072,9 @@ const DE: Record<MessageKey, string> = {
   "settings.materialPrice.hint":
     "Für das Rechteck um alle Teile. Der Inspektor rechnet den Preis, wenn nichts ausgewählt ist.",
   "settings.margin": "Aufschlag",
+  "settings.machines": "Eigene Maschinen",
+  "takes.machines":
+    "Erlaubt sind bis zu 20 Maschinen, jede mit Namen und Maßen in ihren Bereichen.",
   "price.title": "Preis",
   "price.quantity": "Stückzahl",
   "price.material": "Material",

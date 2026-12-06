@@ -62,6 +62,11 @@ import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
+  allMachines,
+  type Machine,
+  machineOf,
+} from "../../shared/document/machines.ts";
+import {
   MATERIALS,
   type Material,
   materialEdit,
@@ -202,6 +207,8 @@ export interface Workspace {
   readonly saveSvg?: ((ids: readonly string[]) => Promise<boolean>) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
+  /** The user's own machines, which an artboard may name; none without it. */
+  readonly machines?: (() => readonly Machine[]) | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
@@ -577,11 +584,14 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard (error), open paths to cut, objects that lie on each other and would be cut twice, parts to cut smaller than 0.5 mm, text that stays out of the export (warnings), layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong: objects beyond the artboard or beyond the working area of the machine that the artboard names, and processes that the machine doesn't offer (errors); open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export (warnings); layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {},
     readOnly: true,
     run: (workspace) => ({
-      findings: checkDocument(workspace.history.document),
+      findings: checkDocument(
+        workspace.history.document,
+        workspace.machines?.() ?? [],
+      ),
       lengths: processLengths(workspace.history.document).map(
         ({ process, length }) => ({
           process,
@@ -2975,7 +2985,7 @@ export const TOOLS: readonly Tool[] = [
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
-      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg, atkinson), by an ordered pattern or at a threshold, 10 dots per mm. optimize sets what suits most pictures for a laser at once — Atkinson's dots, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
+      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg; atkinson, which keeps light parts light; jarvis and stucki, calmer in even greys), by an ordered pattern or at a threshold, at linesPerMm lines per mm (1 to 50), else those of the machine of the artboard (list_machines), else 10. optimize sets what suits most pictures for a laser at once — the dots of Floyd and Steinberg, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
     input: {
       id: z.string(),
       mode: z.enum([...RASTER_MODES, "none"]).optional(),
@@ -2996,6 +3006,14 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe(
           "For the mode threshold: the grey from 0 (black) to 255 (white) under which a dot is black",
+        ),
+      linesPerMm: z
+        .number()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe(
+          "The lines per mm, as the machine engraves them; those of the machine of the artboard otherwise",
         ),
     },
     readOnly: false,
@@ -3023,14 +3041,14 @@ export const TOOLS: readonly Tool[] = [
                       ([, value]) => value !== undefined,
                     ),
                   ),
-                  mode: mode ?? (optimize ? "atkinson" : "floyd-steinberg"),
+                  mode: mode ?? "floyd-steinberg",
                 },
         },
         `Nothing would change: ${picture.name} shows its picture as it came already.`,
       );
       return {
         id: picture.id,
-        mode: mode ?? (optimize ? "atkinson" : "floyd-steinberg"),
+        mode: mode ?? "floyd-steinberg",
       };
     },
   }),
@@ -3245,15 +3263,54 @@ export const TOOLS: readonly Tool[] = [
     name: "set_artboard",
     title: "Set the artboard",
     description:
-      "Sets the size of the artboard, such as the working area of a machine: the xTool X1 takes 615 × 320 mm, the O1 330 × 420 mm on its standard baseplate, and the C1 its mat of 304.8 × 304.8 mm.",
+      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), o1 (the O1, 330 × 420 mm on its standard baseplate), c1 (the C1, its mat of 304.8 × 304.8 mm), or one of the user's own that list_machines names. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
     input: {
-      width: mm("The width").positive(),
-      height: mm("The height").positive(),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+      machine: z
+        .string()
+        .optional()
+        .describe("The id of the machine, such as x1, from list_machines"),
     },
     readOnly: false,
-    run: (workspace, artboard) => {
+    run: (workspace, { width, height, machine }) => {
+      const machines = allMachines(workspace.machines?.() ?? []);
+      const named = machines.find((each) => each.id === machine);
+      if (machine !== undefined && !named) {
+        throw new DocumentError(
+          `There is no machine ${machine}; list_machines names those there are: ${machines.map((each) => each.id).join(", ")}.`,
+        );
+      }
+      const size =
+        width !== undefined && height !== undefined
+          ? { width, height }
+          : named && width === undefined && height === undefined
+            ? { width: named.width, height: named.height }
+            : null;
+      if (!size) {
+        throw new DocumentError(
+          "Give the width and the height of the artboard, or a machine, or both.",
+        );
+      }
+      const artboard = { ...size, ...(named ? { machine: named.id } : {}) };
       step(workspace, "Set the artboard", [{ type: "set-artboard", artboard }]);
       return { artboard };
+    },
+  }),
+  tool({
+    name: "list_machines",
+    title: "List the machines",
+    description:
+      "The machines that a design can be made for: those of xTool and the user's own, each with its id, name, working area in mm, the finest detail that it makes in mm, the lines per mm at which it engraves a picture and the processes that it offers; and the id of the one whose working area the artboard is, or null. set_artboard takes an id.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const own = workspace.machines?.() ?? [];
+      return {
+        machines: allMachines(own),
+        artboard:
+          machineOf(workspace.history.document.artboard, own)?.id ?? null,
+      };
     },
   }),
   tool({

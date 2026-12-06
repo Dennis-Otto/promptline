@@ -1,7 +1,8 @@
 /**
  * Raster engraving, as milestone 5 of the concept wants it: a photo in grey, or in
  * dots of black and white that a laser burns or leaves, by error diffusion (Floyd and
- * Steinberg, Atkinson), by an ordered pattern (Bayer) or at a threshold. On pixels in
+ * Steinberg, Atkinson, Jarvis, Judice and Ninke, Stucki), by an ordered pattern (Bayer)
+ * or at a threshold, at the lines per mm of the machine. On pixels in
  * RGBA, as CanvasKit reads them, so that the tests run without a page; what is clear
  * counts as white, the colour of the material that the laser leaves.
  */
@@ -11,6 +12,8 @@ export const RASTER_MODES = [
   "threshold",
   "floyd-steinberg",
   "atkinson",
+  "jarvis",
+  "stucki",
   "ordered",
 ] as const;
 export type RasterMode = (typeof RASTER_MODES)[number];
@@ -35,11 +38,16 @@ export interface Raster {
   readonly levels?: boolean;
   /** How much the edges and the fine details are sharpened, from 0 to 3, which dots blur. */
   readonly sharpen?: number;
+  /**
+   * The lines per mm at which it is engraved, from 1 to 50, each line a row of dots;
+   * those of the machine of the artboard where it names none.
+   */
+  readonly linesPerMm?: number;
 }
 
 /**
- * The raster that suits most pictures for a laser: dots by Atkinson, which keep the
- * light parts light, the greys stretched to their whole range, sharpened, a little
+ * The raster that suits most pictures for a laser: dots by Floyd and Steinberg, which
+ * keep every tone, the greys stretched to their whole range, sharpened, a little
  * harder and lighter in the middle greys, as wood burns darker than it shows; swapped
  * on a dark material, which the laser lightens.
  */
@@ -63,10 +71,22 @@ const RANGES = {
   contrast: [-100, 100],
   gamma: [0.1, 10],
   sharpen: [0, 3],
+  linesPerMm: [1, 50],
 } as const;
 
-/** The dots per mm that a picture takes for engraving: 10, a line every 0.1 mm. */
+/** The dots per mm that a picture takes for engraving where nothing names any: 10, a line every 0.1 mm. */
 export const DOTS_PER_MM = 10;
+
+/**
+ * The lines per mm that a picture is engraved at: those that its raster names, else
+ * those of the machine of the artboard, else 10.
+ */
+export function linesOf(
+  raster: Raster,
+  machine?: { readonly linesPerMm: number },
+): number {
+  return raster.linesPerMm ?? machine?.linesPerMm ?? DOTS_PER_MM;
+}
 
 /** The most pixels a picture takes, so that a large one can't freeze the window. */
 export const MAX_RASTER_PIXELS = 25_000_000;
@@ -209,9 +229,24 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
   (value) => ((value + 0.5) * 255) / 16,
 );
 
+/** The neighbours of the two rows below, by their share of the error, out of a whole. */
+function spread(
+  whole: number,
+  right: readonly [number, number],
+  below: readonly [number, number, number, number, number],
+  further: readonly [number, number, number, number, number],
+): (readonly [number, number, number])[] {
+  return [
+    [1, 0, right[0] / whole],
+    [2, 0, right[1] / whole],
+    ...below.map((share, at) => [at - 2, 1, share / whole] as const),
+    ...further.map((share, at) => [at - 2, 2, share / whole] as const),
+  ];
+}
+
 /** The neighbours that error diffusion hands the error of a pixel to, with their shares. */
 const DIFFUSION: Record<
-  "floyd-steinberg" | "atkinson",
+  "floyd-steinberg" | "atkinson" | "jarvis" | "stucki",
   readonly (readonly [number, number, number])[]
 > = {
   "floyd-steinberg": [
@@ -229,6 +264,10 @@ const DIFFUSION: Record<
     [1, 1, 1 / 8],
     [0, 2, 1 / 8],
   ],
+  // Jarvis, Judice and Ninke, and Stucki, hand it over two rows, which makes the dots
+  // calmer than those of Floyd and Steinberg in the even greys of a photo.
+  jarvis: spread(48, [7, 5], [3, 5, 7, 5, 3], [1, 3, 5, 3, 1]),
+  stucki: spread(42, [8, 4], [2, 4, 8, 4, 2], [1, 2, 4, 2, 1]),
 };
 
 /** The pixels engraved as the raster says: black as deep as the laser burns, clear where it leaves the material. */
@@ -290,13 +329,17 @@ export function engrave(
   return out;
 }
 
-/** The size in pixels that a picture of a size in mm takes for engraving, within the limit. */
+/**
+ * The size in pixels that a picture of a size in mm takes for engraving at so many
+ * lines per mm, within the limit.
+ */
 export function engravingSize(
   widthMm: number,
   heightMm: number,
+  linesPerMm = DOTS_PER_MM,
 ): { width: number; height: number } {
-  let width = Math.max(1, Math.round(widthMm * DOTS_PER_MM));
-  let height = Math.max(1, Math.round(heightMm * DOTS_PER_MM));
+  let width = Math.max(1, Math.round(widthMm * linesPerMm));
+  let height = Math.max(1, Math.round(heightMm * linesPerMm));
   if (width * height > MAX_RASTER_PIXELS) {
     const shrink = Math.sqrt(MAX_RASTER_PIXELS / (width * height));
     width = Math.max(1, Math.floor(width * shrink));

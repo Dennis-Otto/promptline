@@ -76,6 +76,8 @@ export const XS_VALUES: Readonly<Record<string, Record<string, unknown>>> = {
 };
 
 export const XS_MACHINES: readonly {
+  /** The id of the machine in Promptline, as an artboard names it. */
+  readonly machine: string;
   readonly width: number;
   readonly height: number;
   readonly code: string;
@@ -84,6 +86,7 @@ export const XS_MACHINES: readonly {
   readonly processing: Partial<Record<Process, string>>;
 }[] = [
   {
+    machine: "x1",
     width: 615,
     height: 320,
     code: "JS001",
@@ -92,6 +95,7 @@ export const XS_MACHINES: readonly {
     processing: XS_PROCESSING,
   },
   {
+    machine: "o1",
     width: 330,
     height: 420,
     code: "DT002",
@@ -105,6 +109,7 @@ export const XS_MACHINES: readonly {
     },
   },
   {
+    machine: "c1",
     width: 304.8,
     height: 304.8,
     code: "DQ003",
@@ -377,15 +382,17 @@ export function documentXs(
   id: () => string,
 ): { bytes: Uint8Array; skipped: string[] } {
   const canvasId = id();
-  // The machine whose working area the artboard is; on an artboard of another size, the
+  // The machine that the artboard names, or whose working area it is; otherwise the
   // X1 where a layer has the values of a laser, as xTool Studio takes the values of the
   // objects only with a machine.
+  const { artboard } = document;
   const machine =
-    XS_MACHINES.find(
-      (each) =>
-        each.width === document.artboard.width &&
-        each.height === document.artboard.height,
-    ) ??
+    (artboard.machine === undefined
+      ? XS_MACHINES.find(
+          (each) =>
+            each.width === artboard.width && each.height === artboard.height,
+        )
+      : XS_MACHINES.find((each) => each.machine === artboard.machine)) ??
     (document.layers.some((layer) => layer.visible && layer.laser)
       ? XS_MACHINES[0]
       : undefined);

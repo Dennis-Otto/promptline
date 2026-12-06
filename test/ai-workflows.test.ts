@@ -412,6 +412,31 @@ describe("the check of an agent's work", () => {
       ),
       /- gone is a part smaller than 0\.5 mm/,
     );
+    const said = (problem: Record<string, unknown>) =>
+      reviewPrompt(
+        [{ severity: "warning", ids: ["gone"], ...problem } as never],
+        after,
+      ).split("\n")[1];
+    assert.deepEqual(
+      [
+        said({ kind: "open-cut" }),
+        said({ kind: "duplicate" }),
+        said({ kind: "beyond-machine", machine: "xTool X1" }),
+        said({ kind: "not-offered", machine: "xTool O1", process: "cut" }),
+        said({ kind: "double-line" }),
+        said({ kind: "crossing" }),
+        said({ kind: "too-fine", size: 0.1 }),
+      ],
+      [
+        "- gone is an open line on a layer that cuts",
+        "- gone lies exactly on another one and would be cut twice",
+        "- gone reaches beyond the working area of the xTool X1",
+        "- gone has the process cut, which the xTool O1 doesn't offer",
+        "- gone shares a line with another object, which the machine would follow twice",
+        "- gone crosses another part to cut, so that both come out in pieces",
+        "- gone has a detail or a gap narrower than 0.1 mm, which the laser burns away",
+      ],
+    );
     assert.equal(
       chatEventHtml({ type: "review", count: 2 }, textOf("de")),
       '<li class="message note">Die Prüfung von Promptline fand 2 neue(s) Problem(e); der Assistent behebt sie.</li>',

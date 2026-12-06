@@ -19,6 +19,16 @@ await build({
   alias: { canvaskit: "canvaskit-wasm" },
   logLevel: "warning",
 });
+// The worker that engraves the dots of a picture off the page, a script of its own.
+await build({
+  entryPoints: ["src/renderer/dither/index.ts"],
+  outfile: "dist/renderer/dither.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  logLevel: "warning",
+});
 copyFileSync(
   "node_modules/canvaskit-wasm/bin/canvaskit.wasm",
   "dist/renderer/canvaskit.wasm",

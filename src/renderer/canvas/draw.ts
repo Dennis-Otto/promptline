@@ -156,7 +156,8 @@ export const PICTURES = 16;
 function drawPicture(
   kit: Kit,
   canvas: Canvas,
-  picture: Pick<Picture, "src" | "width" | "height">,
+  picture: Pick<Picture, "src" | "width" | "height"> &
+    Partial<Pick<Picture, "raster">>,
   burnt = false,
 ): boolean {
   let image = pictures.get(picture.src);
@@ -193,6 +194,8 @@ function drawPicture(
     kit.XYWHRect(0, 0, image.width(), image.height()),
     kit.XYWHRect(0, 0, picture.width, picture.height),
     smooth,
+    // An engraving shows its dots, one for each dot of the machine.
+    picture.raster !== undefined,
   );
   smooth.delete();
   return true;
