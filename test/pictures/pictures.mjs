@@ -317,7 +317,6 @@ async function clockAndSample(page, sync, suffix) {
     );
     await still(page, "clock-look", suffix);
     await page.locator("#toggle-look").click();
-    await still(page, "clock-chat", suffix);
   }
   // The sample project, as the laser makes it: the material preview, with the layers
   // and their processes beside it.

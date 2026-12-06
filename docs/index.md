@@ -144,6 +144,12 @@ Ctrl+K, or ⌘K on a Mac, sends what you type to the chat, or finds any command,
 1. Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest); [Releases and installers](releases.md) says what each file is for.
 2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) and sign in with your own plan.
 3. Start Promptline. A new tab asks *What do you want to make?*, and the sample project in the first tab shows what a finished design looks like.
+
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/start.dark.png">
+      <img src="images/screenshots/start.png" alt="A new tab of Promptline on the working area of the X1: the start page asks What do you want to make?, with a field for the message, ideas such as Name plate, Coasters, Box, Sticker from a photo, Key rings and Christmas ornament, and buttons that open the sample project or start empty; the chat waits on the right." width="1280">
+    </picture>
+
 4. When the design is ready, the button *Open in xTool Studio* in the title bar takes it over to xTool Studio.
 
 xTool, xTool Studio, X1, O1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.

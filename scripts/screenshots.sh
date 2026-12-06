@@ -18,8 +18,8 @@
 #   its chat drawn by a stand-in for Claude Code that calls the real tools: the GIFs
 #   clock (the kit of a clock, drawn from the start page, then in the material
 #   preview), box (a box with finger joints, then for thicker plywood) and series (key
-#   rings for a list of names, nested, with their price), and the pictures start,
-#   clock-look, clock-chat, look, features, price, devices, palette and material-test;
+#   rings for a list of names, with their price), and the pictures start, clock-look,
+#   look, features, price, devices, palette and material-test;
 #
 # and last the social preview, .github/social-preview.png, from
 # .github/social-preview.html, which shows one of them.
