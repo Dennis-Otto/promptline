@@ -16,7 +16,7 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 
 The button with the camera in the toolbar opens a list of the X1 and the C1. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
 
-- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 or the 304.8 mm mat of the C1, and a picture of the bed from the other device goes. This is one step, which undo takes back ([decision 0246](decisions/0246-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
+- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 or the 304.8 mm mat of the C1, and a picture of the bed from the other device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
 - **Pairing.** *Pair a device* searches the network for both kinds at once, the X1 by its broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 there first, then an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 
