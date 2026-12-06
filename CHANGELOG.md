@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.18.0](https://github.com/Dennis-Otto/promptline/compare/v0.17.0...v0.18.0) (2026-12-06)
+
+
+### Features
+
+* how many more fit, text fitted into a shape, stencil bridges and cake topper, and names on the pieces found ([#296](https://github.com/Dennis-Otto/promptline/issues/296)) ([8cd7e7a](https://github.com/Dennis-Otto/promptline/commit/8cd7e7acb98783b1857ee511ee995821ab218cbc))
+
 ## [0.17.0](https://github.com/Dennis-Otto/promptline/compare/v0.16.0...v0.17.0) (2026-12-06)
 
 ### Features
