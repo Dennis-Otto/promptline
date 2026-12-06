@@ -117,6 +117,13 @@ describe("the points of path data", () => {
     const circle = parsePath("M10 0 A10 10 0 1 1 -10 0 A10 10 0 1 1 10 0 Z");
     assert.equal(circle?.[0]?.anchors.length, 4);
     assert.ok(circle?.[0]?.anchors[0]?.in);
+    // The flags of an arc may stand together, and the end may follow them, as Lucide
+    // writes them.
+    const packed = parsePath("M4 2 a2 2 0 00-2 2 A2 2 0 01.5 6 l1 1")?.[0];
+    assert.deepEqual(
+      packed?.anchors.map((anchor) => anchor.at.map(round).join(" ")),
+      ["4 2", "2 4", "0.5 6", "1.5 7"],
+    );
   });
 
   it("refuses data that isn't a path", () => {

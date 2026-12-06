@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -26,6 +32,8 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { MAX_XS } from "../src/shared/document/xs-import.ts";
+import { textOf } from "../src/shared/i18n.ts";
 
 const welcome = welcomeDocument();
 const zip = (files: Record<string, string>) =>
@@ -515,6 +523,92 @@ describe("the project of the window", () => {
     assert.equal(clean.history.canUndo, false);
     assert.deepEqual(clean.shown.at(-1), createDocument());
     assert.equal(shown.length, 0);
+  });
+
+  /** A project of xTool Studio for the X1 with a path to cut and a display of another kind. */
+  const xs = (name: string, displays = 2) => {
+    const file = path.join(folder, name);
+    writeFileSync(
+      file,
+      zip({
+        "devices/device-X1-1.json": JSON.stringify({ extId: "X1" }),
+        "canvases/c1/displays-0.json": JSON.stringify({
+          displays: [
+            {
+              id: "a",
+              type: "PATH",
+              dPath: "M0 0 L10 0 L10 10 Z",
+              transform: [1, 0, 0, 1, 100, 20],
+              customData: { processingType: "VECTOR_CUTTING" },
+            },
+            { id: "b", type: "STAR" },
+          ].slice(2 - displays),
+        }),
+      }),
+    );
+    return file;
+  };
+
+  it("opens a project of xTool Studio as a document without a file, named after it, and says what it left out", async () => {
+    const file = xs("Muster.xs");
+    const { history, opened, asked } = project({ open: file });
+    assert.equal(await opened.run("open"), true);
+    assert.equal(opened.title, "Muster");
+    assert.equal(opened.file, null);
+    assert.equal(opened.pristine, false);
+    assert.equal(history.document.artboard.machine, "x1");
+    assert.deepEqual(
+      history.document.layers.map((layer) => [layer.name, layer.process]),
+      [["Cut", "cut"]],
+    );
+    assert.deepEqual(asked, [
+      "open",
+      "warned Muster.xs came in without some of its elements. Promptline doesn't draw these yet: STAR.",
+    ]);
+    // Parked in a tab, it keeps its name; saving asks where, as Promptline.
+    assert.equal(opened.describe(opened.park(), 0).name, "Muster");
+    const german = new Project(
+      new History(createDocument()),
+      dialogs({}).fake,
+      "0.1.0",
+      () => {},
+      textOf("de"),
+    );
+    assert.equal(await german.open(xs("Probe.xs", 1)), true);
+    assert.equal(german.title, "Probe");
+  });
+
+  it("says why a project of xTool Studio doesn't open, and leaves one too large unread", async () => {
+    const broken = path.join(folder, "Broken.xs");
+    writeFileSync(broken, "Probe");
+    const huge = path.join(folder, "Huge.xs");
+    writeFileSync(huge, "");
+    truncateSync(huge, MAX_XS + 1);
+    for (const file of [broken, huge, path.join(folder, "Gone.xs")]) {
+      const failing = project({ open: file });
+      assert.equal(await failing.opened.run("open"), false);
+      assert.equal(
+        failing.asked.at(-1),
+        `failed ${path.basename(file)} couldn't be opened.`,
+      );
+      assert.equal(failing.opened.title, "Untitled");
+    }
+  });
+
+  it("imports a project of xTool Studio onto layers of its own as one step, and refuses one without objects", async () => {
+    const { history, opened, asked } = project({ importFrom: xs("Muster.xs") });
+    assert.equal(await opened.run("import"), true);
+    assert.deepEqual(history.document.layers.at(-1)?.name, "Muster");
+    assert.equal(history.steps.at(-1)?.label, "Import Muster");
+    assert.equal(history.document.artboard.width, 300);
+    assert.equal(asked.length, 2);
+    const empty = project({ importFrom: xs("Empty.xs", 1) });
+    assert.equal(await empty.opened.import(), false);
+    assert.equal(empty.asked.at(-1), "failed Empty.xs couldn't be imported.");
+    assert.equal(empty.history.canUndo, false);
+    const broken = path.join(folder, "Broken.XS");
+    writeFileSync(broken, "Probe");
+    assert.equal(await project({}).opened.import(broken), false);
   });
 
   it("saves its chat with the document, and opening or a new one replaces the chat", async () => {

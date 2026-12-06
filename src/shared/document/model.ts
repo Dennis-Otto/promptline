@@ -82,6 +82,11 @@ interface Common {
   readonly follows?: Follow | undefined;
   /** Another object whose centre the object keeps its centre on, as the history moves it. */
   readonly centres?: Centre | undefined;
+  /**
+   * The variant of a design that the object is a draft of, A on the artboard and B and C
+   * beside it, until the user picks one; none for an object of the design itself.
+   */
+  readonly variant?: "A" | "B" | "C" | undefined;
 }
 
 /** A point on a side of a path: the path, the point where the side starts, and a share of its length. */
@@ -631,6 +636,12 @@ export function checkObject(object: DrawObject): void {
   if (object.helper !== undefined && typeof object.helper !== "boolean") {
     throw new DocumentError(`Whether ${what} only helps is true or false.`);
   }
+  if (
+    object.variant !== undefined &&
+    !["A", "B", "C"].includes(object.variant)
+  ) {
+    throw new DocumentError(`The variant of ${what} is A, B or C.`);
+  }
   if (object.tabs !== undefined) {
     const problem = tabsProblem(object.tabs);
     if (problem) {
@@ -778,12 +789,16 @@ export function stacked(document: Document, ids: readonly Id[]): Id[] {
 }
 
 /**
- * The document without the objects that only help to draw, as an export to another
+ * The document without the objects that only help to draw, and without the variants
+ * beside the artboard that wait for the user to pick one, as an export to another
  * format, the lengths of the cuts and the check of the fabrication take it.
  */
 export function withoutHelpers(document: Document): Document {
   const helpers = Object.values(document.objects).filter(
-    (object) => object.helper === true,
+    (object) =>
+      object.helper === true ||
+      object.variant === "B" ||
+      object.variant === "C",
   );
   if (helpers.length === 0) {
     return document;

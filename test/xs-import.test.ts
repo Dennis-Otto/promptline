@@ -1,0 +1,931 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { strToU8, zipSync } from "fflate";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { X1_ORIGIN } from "../src/shared/document/bed.ts";
+import { boxOf } from "../src/shared/document/check.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  DocumentError,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import {
+  documentXs,
+  XS_MACHINES,
+  XS_PROCESSING,
+} from "../src/shared/document/xs.ts";
+import {
+  readXs,
+  XS_NAMES,
+  XS_PROCESSES,
+  xsImportEdit,
+  xsMatrix,
+} from "../src/shared/document/xs-import.ts";
+
+/** A picture of one pixel as PNG. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** A project of xTool Studio made by hand: its files of JSON, and the others as they are. */
+function project(
+  files: Record<string, unknown>,
+  others: Record<string, Uint8Array> = {},
+): Uint8Array {
+  return zipSync({
+    ...Object.fromEntries(
+      Object.entries(files).map(([name, value]) => [
+        name,
+        strToU8(typeof value === "string" ? value : JSON.stringify(value)),
+      ]),
+    ),
+    ...others,
+  });
+}
+
+/** A project of one canvas with the displays, and the other files. */
+function canvas(
+  displays: readonly Record<string, unknown>[],
+  files: Record<string, unknown> = {},
+  others: Record<string, Uint8Array> = {},
+): Uint8Array {
+  return project(
+    {
+      "project.json": { activeCanvasId: "c1" },
+      "canvases/c1.json": { id: "c1", groupData: {} },
+      "canvases/c1/displays-0.json": { canvasId: "c1", displays },
+      ...files,
+    },
+    others,
+  );
+}
+
+const path = (fields: Record<string, unknown> = {}) => ({
+  id: "d1",
+  type: "PATH",
+  transform: [1, 0, 0, 1, 10, 20],
+  dPath: "M0 0 L10 0 L10 5 Z",
+  layerColor: "#FF0000",
+  ...fields,
+});
+
+/** The box of an object in mm, rounded to a thousandth. */
+function box(object: DrawObject | undefined): number[] {
+  const found = object && boxOf(object);
+  assert.ok(found);
+  return [found.x, found.y, found.width, found.height].map(
+    (value) => Math.round(value * 1000) / 1000 + 0,
+  );
+}
+
+/** The only object of a document read. */
+function only(document: Document): DrawObject {
+  const objects = Object.values(document.objects);
+  assert.equal(objects.length, 1);
+  return objects[0] as DrawObject;
+}
+
+describe("reading a project of xTool Studio", () => {
+  it("reads a path where its transform puts it, in the colour of its layer", () => {
+    const read = readXs(canvas([path({ name: "Deckel" })]));
+    assert.deepEqual(read.skipped, []);
+    const object = only(read.document);
+    assert.equal(object.kind, "path");
+    assert.equal(object.name, "Deckel");
+    assert.deepEqual(object.style, {
+      fill: null,
+      stroke: "#ff0000",
+      strokeWidth: 0.1,
+    });
+    assert.deepEqual(box(object), [10, 20, 10, 5]);
+    // Without a machine, the artboard reaches from 0, 0 around the objects.
+    assert.deepEqual(read.document.artboard, { width: 20, height: 25 });
+  });
+
+  it("fills a display that xTool Studio fills, by either of the ways it says so", () => {
+    for (const fields of [{ isFill: true }, { fill: { visible: true } }]) {
+      const object = only(readXs(canvas([path(fields)])).document);
+      assert.deepEqual(object.style, {
+        fill: "#ff0000",
+        stroke: null,
+        strokeWidth: 0,
+      });
+    }
+  });
+
+  it("paints a display without a colour it reads in black, and names an object without a name by its id", () => {
+    const object = only(
+      readXs(canvas([path({ layerColor: "red", name: " " })])).document,
+    );
+    assert.equal(object.style.stroke, "#000000");
+    assert.equal(object.name, "path-1");
+  });
+
+  it("composes the place of a display from its offset, its turn, its scale and its skew where it has no transform", () => {
+    assert.deepEqual(
+      xsMatrix({ offsetX: 5, offsetY: 6, angle: 90 }).map(
+        (value) => Math.round(value * 1000) / 1000 + 0,
+      ),
+      [0, 1, -1, 0, 5, 6],
+    );
+    assert.deepEqual(
+      xsMatrix({
+        scale: { x: 2, y: 3 },
+        skew: { x: Math.PI / 4, y: 0 },
+        transform: [1, 2, 3],
+      }).map((value) => Math.round(value * 1000) / 1000 + 0),
+      [2, 0, 2.121, 2.121, 0, 0],
+    );
+    assert.deepEqual(
+      xsMatrix({ transform: [2, 0, 0, 2, 1, 1] }),
+      [2, 0, 0, 2, 1, 1],
+    );
+  });
+
+  it("reads a rectangle and a circle as shapes of Promptline, turned as they are", () => {
+    const read = readXs(
+      canvas([
+        {
+          id: "r",
+          type: "RECT",
+          offsetX: 50,
+          offsetY: 10,
+          angle: 90,
+          width: 20,
+          height: 10,
+          radius: 30,
+        },
+        {
+          id: "c",
+          type: "CIRCLE",
+          transform: [2, 0, 0, 1, 0, 0],
+          width: 20,
+          height: 10,
+          isFill: true,
+        },
+      ]),
+    );
+    const rect = read.document.objects["rect-1"];
+    assert.equal(rect?.kind, "rect");
+    assert.equal(rect.width, 20);
+    assert.equal(rect.height, 10);
+    // A radius larger than the rectangle takes is as large as it can be.
+    assert.equal(rect.cornerRadius, 5);
+    assert.deepEqual(box(rect), [40, 10, 10, 20]);
+    const ellipse = read.document.objects["ellipse-1"];
+    assert.equal(ellipse?.kind, "ellipse");
+    assert.equal(ellipse.radiusX, 10);
+    assert.equal(ellipse.radiusY, 5);
+    assert.deepEqual(box(ellipse), [0, 0, 20, 10]);
+  });
+
+  it("reads a skewed rectangle and a skewed circle as paths", () => {
+    const skewed = [1, 0, 1, 1, 0, 0];
+    const read = readXs(
+      canvas([
+        {
+          id: "r",
+          type: "RECT",
+          transform: skewed,
+          width: 10,
+          height: 10 * Math.SQRT2,
+        },
+        {
+          id: "c",
+          type: "CIRCLE",
+          transform: skewed,
+          width: 10,
+          height: 10 * Math.SQRT2,
+        },
+      ]),
+    );
+    assert.deepEqual(
+      Object.values(read.document.objects).map((each) => each.kind),
+      ["path", "path"],
+    );
+    assert.deepEqual(box(read.document.objects["path-1"]), [0, 0, 20, 10]);
+  });
+
+  it("reads a line, and the points of a polygon as numbers or as points", () => {
+    const read = readXs(
+      canvas([
+        {
+          id: "l",
+          type: "LINE",
+          transform: [1, 0, 0, 1, 5, 5],
+          endPoint: { x: 10, y: 0 },
+        },
+        { id: "p", type: "POLYGON", points: [0, 0, 10, 0, 5, 8, 9] },
+        {
+          id: "q",
+          type: "PEN",
+          points: [{ x: 1, y: 1 }, { x: 4 }],
+          isClosePath: false,
+        },
+        { id: "e", type: "POLYGON", points: [3, 3] },
+      ]),
+    );
+    const [line, polygon, open] = Object.values(read.document.objects) as {
+      d: string;
+    }[];
+    assert.equal(line?.d, "M5 5 L15 5");
+    assert.match(polygon?.d ?? "", /^M 0 0 L 10 0 L 5 8 .*Z$/);
+    assert.doesNotMatch(open?.d ?? "", /Z/);
+    // A polygon of one point is none.
+    assert.deepEqual(read.skipped, ["POLYGON"]);
+  });
+
+  it("reads a text by the outlines of its letters, named by its first line, and names a text without them", () => {
+    const read = readXs(
+      canvas([
+        {
+          id: "t",
+          type: "TEXT",
+          text: "Probe\nzwei",
+          charJSONs: [
+            { dPath: "M0 0 L1 0 L1 1 Z", transform: [1, 0, 0, 1, 30, 30] },
+            { dPath: "M0 0 L1 0 L1 1 Z", offsetX: 32, offsetY: 30 },
+            { text: " " },
+          ],
+        },
+        { id: "u", type: "TEXT", text: "Muster\nzwei" },
+        { id: "v", type: "TEXT", charJSONs: [{ dPath: "M" }] },
+      ]),
+    );
+    const text = only(read.document);
+    assert.equal(text.name, "Probe");
+    assert.deepEqual(box(text), [30, 30, 3, 1]);
+    assert.deepEqual(read.skipped, ['TEXT "Muster"', "TEXT"]);
+  });
+
+  it("reads a picture from its file in the size that its transform gives its pixels", () => {
+    const read = readXs(
+      canvas(
+        [
+          {
+            id: "b",
+            type: "BITMAP",
+            transform: [0.5, 0, 0, 0.25, 1, 2],
+            resourcePath: "resources/b.png",
+            customData: { processingType: "FILL_VECTOR_ENGRAVING" },
+          },
+          { id: "m", type: "BITMAP", resourcePath: "resources/missing.png" },
+          {
+            id: "z",
+            type: "BITMAP",
+            transform: [0, 0, 0, 1, 0, 0],
+            resourcePath: "resources/b.png",
+          },
+        ],
+        {},
+        { "resources/b.png": PNG },
+      ),
+    );
+    const picture = only(read.document);
+    assert.equal(picture.kind, "image");
+    assert.equal(picture.width, 0.5);
+    assert.equal(picture.height, 0.25);
+    assert.deepEqual(picture.transform, [1, 0, 0, 1, 1, 2]);
+    assert.equal(
+      picture.src,
+      `data:image/png;base64,${PNG.toString("base64")}`,
+    );
+    assert.deepEqual(picture.style, {
+      fill: null,
+      stroke: null,
+      strokeWidth: 0,
+    });
+    // A picture is engraved as a picture, though the engraving of its type is filled.
+    assert.equal(read.document.layers[0]?.process, "engrave-raster");
+    assert.deepEqual(read.skipped, ["2 × BITMAP"]);
+  });
+
+  it("reads the displays inside another one, and names each kind that it can't read once with its count", () => {
+    const read = readXs(
+      canvas([
+        { id: "g", type: "GROUP", children: [path({ id: "inner" })] },
+        { id: "s1", type: "STAR" },
+        { id: "s2", type: "STAR" },
+        { id: "r", type: "RECT", width: 0, height: 5 },
+      ]),
+    );
+    assert.equal(only(read.document).kind, "path");
+    assert.deepEqual(read.skipped, ["2 × STAR", "RECT"]);
+  });
+
+  it("leaves out an object whose numbers are out of reach of a document", () => {
+    const read = readXs(
+      canvas([
+        path(),
+        {
+          id: "far",
+          type: "CIRCLE",
+          transform: [1e308, 0, 0, 1e308, 1.7e308, 0],
+          width: 1e308,
+          height: 1e308,
+        },
+      ]),
+    );
+    assert.equal(only(read.document).kind, "path");
+    assert.deepEqual(read.skipped, ["CIRCLE"]);
+  });
+
+  it("reads the displays of every part of the canvas in the order of their zOrder", () => {
+    const read = readXs(
+      project({
+        "project.json": { activeCanvasId: "elsewhere" },
+        "canvases/c1/displays-1.json": {
+          displays: [path({ id: "late", name: "B", zOrder: 1 })],
+        },
+        "canvases/c1/displays-0.json": {
+          displays: [
+            path({ id: "top", name: "C", zOrder: 5 }),
+            path({ id: "bottom", name: "A" }),
+            "no display",
+          ],
+        },
+        "canvases/c1/notes.json": {},
+      }),
+    );
+    assert.deepEqual(
+      read.document.layers[0]?.objects.map(
+        (id) => read.document.objects[id]?.name,
+      ),
+      ["A", "B", "C"],
+    );
+    assert.deepEqual(read.skipped, ["undefined"]);
+  });
+
+  it("reads a project without its file project.json, and names a text without words by its id", () => {
+    const read = readXs(
+      project({
+        "canvases/c1/displays-0.json": {
+          displays: [{ type: "TEXT", charJSONs: [{ dPath: "M0 0 L1 1" }] }],
+        },
+      }),
+    );
+    assert.equal(only(read.document).name, "path-1");
+  });
+
+  it("refuses a file that is no zip, a broken file of JSON and a project without a canvas", () => {
+    assert.throws(
+      () => readXs(strToU8("Probe")),
+      (error: Error) =>
+        error instanceof DocumentError && /is a zip/.test(error.message),
+    );
+    assert.throws(
+      () => readXs(project({ "project.json": "{" })),
+      /a broken file project\.json/,
+    );
+    assert.throws(
+      () => readXs(project({ "project.json": [] })),
+      /it has no canvas/,
+    );
+  });
+
+  it("gives each object the process of its type, and puts the objects of each process into a layer of its own", () => {
+    const read = readXs(
+      canvas([
+        path({ id: "a", customData: { processingType: "VECTOR_CUTTING" } }),
+        path({ id: "b", processingType: "VECTOR_ENGRAVING" }),
+        path({ id: "c", customData: { processingType: "VECTOR_CUTTING" } }),
+        path({ id: "d", customData: { processingType: "UNKNOWN" } }),
+        path({ id: "e" }),
+      ]),
+    );
+    assert.deepEqual(
+      read.document.layers.map((layer) => [
+        layer.id,
+        layer.name,
+        layer.process,
+        layer.objects.length,
+      ]),
+      [
+        ["layer-1", "Cut", "cut", 2],
+        ["layer-2", "Score", "score", 1],
+        ["layer-3", "Layer", "none", 2],
+      ],
+    );
+    assert.equal(read.document.layers[0]?.laser, undefined);
+  });
+
+  it("names each layer in the language given", () => {
+    const names = {
+      group: "Gruppe",
+      layer: { ...XS_NAMES.layer, none: "Ebene" },
+    };
+    assert.equal(
+      readXs(canvas([path()]), names).document.layers[0]?.name,
+      "Ebene",
+    );
+  });
+
+  it("gives an empty project the layer of an empty document", () => {
+    const read = readXs(canvas([]));
+    assert.deepEqual(
+      read.document.layers,
+      createDocument({ width: 10, height: 10 }).layers,
+    );
+    assert.deepEqual(read.document.artboard, { width: 10, height: 10 });
+    assert.equal(read.document.groups, undefined);
+  });
+
+  it("takes the groups from their outermost tag, by the name that the project gives them", () => {
+    const read = readXs(
+      canvas(
+        [
+          path({ id: "a", groupTags: ["inner", "outer"], groupTag: "inner" }),
+          path({ id: "b", groupTags: [], groupTag: "inner" }),
+          path({ id: "c", groupTag: "self" }),
+          path({ id: "d", groupTag: "loose" }),
+        ],
+        {
+          "canvases/c1.json": {
+            groupData: {
+              outer: { groupName: "Deckel" },
+              inner: {},
+              loose: {},
+            },
+          },
+        },
+      ),
+    );
+    assert.deepEqual(read.document.groups, {
+      "group-1": { id: "group-1", name: "Deckel" },
+      "group-2": { id: "group-2", name: "Group 2" },
+      "group-3": { id: "group-3", name: "Group 3" },
+    });
+    assert.deepEqual(
+      Object.values(read.document.objects).map((each) => each.group),
+      ["group-1", "group-2", undefined, "group-3"],
+    );
+  });
+});
+
+describe("the settings of a project of xTool Studio", () => {
+  /** A project for a device with the displays and the mode of its canvas. */
+  function onDevice(
+    device: Record<string, unknown>,
+    mode: Record<string, unknown>,
+    displays: readonly Record<string, unknown>[],
+    files: Record<string, unknown> = {},
+  ): Uint8Array {
+    return canvas(displays, {
+      "project.json": { activeCanvasId: "c1", activeDeviceId: "X1-1" },
+      "devices/device-X1-1.json": {
+        ...device,
+        processing: {
+          c1: { activeMode: "LASER_PLANE", modes: { LASER_PLANE: mode } },
+        },
+      },
+      ...files,
+    });
+  }
+
+  it("takes the process and the values of the laser of a profile, and the working area of the X1 where its frame begins", () => {
+    const [ox, oy] = X1_ORIGIN;
+    const read = readXs(
+      onDevice(
+        { extId: "X1" },
+        {
+          bindings: [
+            { baseProfileId: "p1", displayIds: ["a", "b"] },
+            { baseProfileId: "p2", displayIds: ["c"] },
+            { baseProfileId: "p3", displayIds: ["d"] },
+            { baseProfileId: "p4", displayIds: ["e"] },
+          ],
+        },
+        [
+          path({ id: "a", transform: [1, 0, 0, 1, ox + 1, oy + 2] }),
+          path({ id: "b" }),
+          path({ id: "c" }),
+          path({ id: "d" }),
+          path({ id: "e" }),
+        ],
+        {
+          "profiles.json": {
+            profiles: {
+              p1: {
+                processingType: "VECTOR_CUTTING",
+                values: {
+                  power: 80,
+                  speed: 15,
+                  repeat: 2,
+                  processHead: "LASER",
+                },
+              },
+              // The values that xTool Studio gives every new object say nothing.
+              p2: {
+                processingType: "VECTOR_CUTTING",
+                values: { power: 1, speed: 20, repeat: 1 },
+              },
+              p3: {
+                processingType: "VECTOR_CUTTING",
+                values: { power: 80, speed: 15, processHead: "BLADE" },
+              },
+              p4: {
+                processingType: "VECTOR_CUTTING",
+                values: { power: 300, speed: 15 },
+              },
+            },
+          },
+        },
+      ),
+    );
+    assert.deepEqual(read.document.artboard, {
+      width: 615,
+      height: 320,
+      machine: "x1",
+    });
+    const [first, second] = read.document.layers;
+    assert.deepEqual(first?.laser, { power: 80, speed: 15, passes: 2 });
+    assert.equal(first?.name, "Cut 1");
+    assert.equal(second?.name, "Cut 2");
+    assert.equal(second?.laser, undefined);
+    assert.equal(second?.objects.length, 3);
+    assert.deepEqual(box(read.document.objects["path-1"]), [1, 2, 10, 5]);
+  });
+
+  it("takes the profiles of an older project from its mode, the patches of a binding on top, and leaves out the processing of an ignored display", () => {
+    const read = readXs(
+      canvas([path({ id: "a" }), path({ id: "b" })], {
+        "project.json": { activeCanvasId: "c1", activeDeviceId: "none" },
+        "devices/device-DQ003-1.json": {
+          deviceCode: "DQ003",
+          processing: {
+            c1: {
+              activeMode: "gone",
+              modes: {
+                MULTI_MATERIAL: {
+                  profiles: {
+                    p1: { processingType: "DQ_FINE_CUT", values: {} },
+                  },
+                  patches: {
+                    x: {
+                      overrides: {
+                        processingType: "DQ_PRESS_LINE",
+                        power: 30,
+                      },
+                    },
+                    y: {},
+                  },
+                  bindings: [
+                    {
+                      baseProfileId: "p1",
+                      patchIds: ["x", "y"],
+                      displayIds: ["a", "b"],
+                    },
+                  ],
+                  ignoredDisplayIds: ["b"],
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    assert.equal(read.document.artboard.machine, "c1");
+    assert.deepEqual(
+      read.document.layers.map((layer) => [layer.process, layer.laser]),
+      [
+        ["score", undefined],
+        ["none", undefined],
+      ],
+    );
+  });
+
+  it("reads a project for a machine that Promptline doesn't know as one without", () => {
+    const read = readXs(
+      onDevice({ extId: "MF1" }, { bindings: "none" }, [path()]),
+    );
+    assert.equal(read.document.artboard.machine, undefined);
+  });
+
+  it("reads every processing type that Promptline writes for a machine back as a process that it writes the same way", () => {
+    for (const processing of [
+      XS_PROCESSING,
+      ...XS_MACHINES.map((machine) => machine.processing),
+    ]) {
+      for (const type of Object.values(processing)) {
+        const back = XS_PROCESSES[type as string];
+        assert.ok(back, `${type} has a process`);
+        assert.equal(processing[back], type, `${type} reads back as ${back}`);
+      }
+    }
+  });
+});
+
+describe("a project that Promptline wrote, read back", () => {
+  let counter = 0;
+  const ids = () => {
+    counter += 1;
+    return `id-${counter}`;
+  };
+
+  /** A document on the X1 with a layer of each process, a group and a picture. */
+  function made(): Document {
+    const square = (id: string, x: number, group?: string): DrawObject => ({
+      id,
+      kind: "path",
+      name: id,
+      transform: [1, 0, 0, 1, x, 30],
+      d: "M0 0 L20 0 L20 10 L0 10 Z",
+      style: DEFAULT_STYLE,
+      process: null,
+      ...(group ? { group } : {}),
+    });
+    return applyAll(
+      createDocument({ width: 615, height: 320, machine: "x1" }),
+      [
+        { type: "add-group", group: { id: "lid", name: "Deckel" } },
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: {
+            name: "Cut",
+            process: "cut",
+            laser: { power: 90, speed: 12, passes: 2 },
+          },
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: square("a", 10, "lid"),
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 1,
+          object: square("b", 40, "lid"),
+        },
+        {
+          type: "add-layer",
+          index: 1,
+          layer: {
+            id: "score",
+            name: "Score",
+            visible: true,
+            locked: false,
+            process: "score",
+            laser: { power: 20, speed: 200, passes: 1 },
+            objects: [],
+          },
+        },
+        {
+          type: "add-object",
+          layer: "score",
+          index: 0,
+          object: square("c", 70),
+        },
+        {
+          type: "add-layer",
+          index: 2,
+          layer: {
+            id: "engrave",
+            name: "Engrave",
+            visible: true,
+            locked: false,
+            process: "engrave-vector",
+            objects: [],
+          },
+        },
+        {
+          type: "add-object",
+          layer: "engrave",
+          index: 0,
+          object: {
+            ...square("d", 100),
+            style: { fill: "#00ff00", stroke: null, strokeWidth: 0 },
+          },
+        },
+        {
+          type: "add-object",
+          layer: "engrave",
+          index: 1,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Foto",
+            transform: [1, 0, 0, 1, 130, 30],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 8,
+            height: 8,
+            src: `data:image/png;base64,${PNG.toString("base64")}`,
+          },
+        },
+      ] as never,
+    ).document;
+  }
+
+  it("has the geometry, the processes, the values of the laser and the groups of the document", () => {
+    const document = made();
+    const { bytes } = documentXs(document, "Muster", 0, ids);
+    const read = readXs(bytes);
+    assert.deepEqual(read.skipped, []);
+    assert.deepEqual(read.document.artboard, document.artboard);
+    assert.deepEqual(
+      read.document.layers.map((layer) => [
+        layer.process,
+        layer.laser,
+        layer.objects.map((id) => read.document.objects[id]?.name),
+      ]),
+      [
+        ["cut", { power: 90, speed: 12, passes: 2 }, ["a", "b"]],
+        ["score", { power: 20, speed: 200, passes: 1 }, ["c"]],
+        ["engrave-vector", undefined, ["d"]],
+        ["engrave-raster", undefined, ["Foto"]],
+      ],
+    );
+    for (const object of Object.values(read.document.objects)) {
+      const before = Object.values(document.objects).find(
+        (each) => each.name === object.name,
+      );
+      assert.deepEqual(box(object), box(before), object.name);
+    }
+    const d = Object.values(read.document.objects).find(
+      (each) => each.name === "d",
+    );
+    assert.equal(d?.style.fill, "#00ff00");
+    // The groups of Promptline aren't in the file, which only xTool Studio's have.
+    assert.equal(read.document.groups, undefined);
+  });
+});
+
+describe("importing a project of xTool Studio", () => {
+  const read = () =>
+    readXs(
+      canvas(
+        [
+          path({ id: "a", groupTag: "g", processingType: "VECTOR_CUTTING" }),
+          path({ id: "b", processingType: "VECTOR_ENGRAVING" }),
+        ],
+        {
+          "canvases/c1.json": { groupData: { g: { groupName: "Deckel" } } },
+          "devices/device-X1-1.json": { extId: "X1" },
+        },
+      ),
+    ).document;
+
+  it("takes the place of an empty document with its layers and its working area, as one step", () => {
+    const target = createDocument();
+    const edit = xsImportEdit(target, read(), "Probe");
+    assert.equal(edit.label, "Import Probe");
+    const document = applyAll(target, edit.operations).document;
+    assert.deepEqual(
+      document.layers.map((layer) => [layer.id, layer.name]),
+      [
+        ["layer-2", "Cut"],
+        ["layer-3", "Score"],
+      ],
+    );
+    assert.deepEqual(edit.layers, ["layer-2", "layer-3"]);
+    assert.equal(document.artboard.machine, "x1");
+    assert.equal(document.objects["path-1"]?.group, "group-1");
+  });
+
+  it("goes on top of a drawing with ids of its own, its layers named after the project", () => {
+    const target = applyAll(createDocument(), [
+      { type: "add-group", group: { id: "group-1", name: "Alt" } },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "path-1",
+          kind: "path",
+          name: "Probe",
+          transform: [1, 0, 0, 1, 0, 0],
+          d: "M0 0 L1 1",
+          style: DEFAULT_STYLE,
+          process: null,
+          group: "group-1",
+        },
+      },
+    ] as never).document;
+    const edit = xsImportEdit(target, read(), "Muster");
+    const document = applyAll(target, edit.operations).document;
+    assert.deepEqual(
+      document.layers.map((layer) => [layer.id, layer.name, layer.objects]),
+      [
+        ["layer-1", "Layer 1", ["path-1"]],
+        ["layer-2", "Muster – Cut", ["path-2"]],
+        ["layer-3", "Muster – Score", ["path-3"]],
+      ],
+    );
+    assert.equal(document.objects["path-2"]?.group, "group-2");
+    assert.equal(document.objects["path-3"]?.group, undefined);
+    assert.deepEqual(document.artboard, target.artboard);
+  });
+
+  it("names a single layer after the project", () => {
+    const target = applyAll(createDocument(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "x",
+          kind: "path",
+          name: "x",
+          transform: [1, 0, 0, 1, 0, 0],
+          d: "M0 0 L1 1",
+          style: DEFAULT_STYLE,
+          process: null,
+        },
+      },
+    ] as never).document;
+    const edit = xsImportEdit(
+      target,
+      readXs(canvas([path()])).document,
+      "Probe",
+    );
+    assert.equal(
+      applyAll(target, edit.operations).document.layers[1]?.name,
+      "Probe",
+    );
+  });
+});
+
+describe("the tool import_xs", () => {
+  /** The tool with the files of the chat, by their paths. */
+  function importing(files: Record<string, Uint8Array>, chat = true) {
+    const space: Workspace = {
+      history: new History(createDocument()),
+      client: "Claude Code",
+      changed: () => {},
+      attachment: chat
+        ? (file) => {
+            const bytes = files[file];
+            if (!bytes) {
+              throw new DocumentError(`${file} is no file of the chat.`);
+            }
+            return bytes;
+          }
+        : undefined,
+    };
+    const tool = TOOLS.find((each) => each.name === "import_xs");
+    assert.ok(tool);
+    return {
+      space,
+      call: async (file: string) =>
+        (await tool.run(space, { file } as never)) as {
+          layers: string[];
+          objects: number;
+          skipped: string[];
+        },
+    };
+  }
+
+  it("imports a project of the chat as one step of the agent, and says what it left out", async () => {
+    const { space, call } = importing({
+      "/chat/1/Probe.xs": canvas([
+        path({ customData: { processingType: "VECTOR_CUTTING" } }),
+        { id: "s", type: "STAR" },
+      ]),
+    });
+    assert.deepEqual(await call("/chat/1/Probe.xs"), {
+      layers: ["layer-2"],
+      objects: 1,
+      skipped: ["STAR"],
+    });
+    const document = space.history.document;
+    assert.deepEqual(
+      document.layers.map((layer) => [layer.name, layer.process]),
+      [["Cut", "cut"]],
+    );
+    assert.equal(space.history.steps.at(-1)?.label, "Import Probe");
+    assert.deepEqual(space.history.steps.at(-1)?.author, {
+      kind: "agent",
+      client: "Claude Code",
+    });
+  });
+
+  it("refuses a file that isn't of the chat, isn't a project of xTool Studio, or has nothing to import", async () => {
+    await assert.rejects(
+      importing({}, false).call("/chat/1/Probe.xs"),
+      /only the chat of Promptline sends them/,
+    );
+    const { call } = importing({
+      "/chat/1/Probe.svg": strToU8("<svg/>"),
+      "/chat/1/Leer.xs": canvas([]),
+      "/chat/1/Stern.xs": canvas([{ id: "s", type: "STAR" }]),
+    });
+    await assert.rejects(call("/chat/1/Probe.svg"), /ends in \.xs/);
+    await assert.rejects(call("/chat/1/Gone.xs"), /no file of the chat/);
+    await assert.rejects(
+      call("/chat/1/Leer.xs"),
+      /^DocumentError: Leer\.xs has no objects that Promptline reads\.$/,
+    );
+    await assert.rejects(
+      call("/chat/1/Stern.xs"),
+      /has no objects that Promptline reads; it left out STAR\./,
+    );
+  });
+});

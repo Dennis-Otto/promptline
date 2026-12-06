@@ -1,7 +1,7 @@
 // Bundles the page with esbuild after tsc: dist/renderer/index.js with the packages that
 // it imports, such as CanvasKit, which a page can't load from node_modules, and the
 // WebAssembly of CanvasKit beside it, which app://bundle/ serves.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
 await build({
@@ -47,4 +47,24 @@ copyFileSync(
 copyFileSync(
   "node_modules/@fontsource/inter/LICENSE",
   "dist/renderer/fonts/LICENSE.txt",
+);
+// The icons of Lucide, which the sheet of the icons and the chat search: one file of
+// [name, tags, elements] each, which the page and the main process read only once
+// they first look for an icon, and the license of Lucide, ISC, beside it.
+const lucide = (file) =>
+  JSON.parse(readFileSync(`node_modules/lucide-static/${file}`, "utf8"));
+const tags = lucide("tags.json");
+writeFileSync(
+  "dist/renderer/icons.json",
+  JSON.stringify(
+    Object.entries(lucide("icon-nodes.json")).map(([name, nodes]) => [
+      name,
+      tags[name] ?? [],
+      nodes,
+    ]),
+  ),
+);
+copyFileSync(
+  "node_modules/lucide-static/LICENSE",
+  "dist/renderer/icons-LICENSE.txt",
 );

@@ -315,6 +315,7 @@ export function apply(document: Document, operation: Operation): Applied {
           key !== "group" &&
           key !== "locked" &&
           key !== "helper" &&
+          key !== "variant" &&
           key !== "tabs" &&
           key !== "formulas" &&
           key !== "follows" &&

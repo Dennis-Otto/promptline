@@ -5,7 +5,13 @@
  * fakes in the tests.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  open as openFile,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
@@ -33,6 +39,13 @@ import type { Operation } from "../shared/document/operations.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { documentXs } from "../shared/document/xs.ts";
+import {
+  MAX_XS,
+  readXs,
+  type XsNames,
+  type XsRead,
+  xsImportEdit,
+} from "../shared/document/xs-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { AskPicture } from "./geometry.ts";
 
@@ -58,8 +71,17 @@ export interface Dialogs {
   recover(): Promise<boolean>;
 }
 
-/** The largest file that an import reads, in bytes. */
+/** The largest file that an import reads, in bytes; a project of xTool Studio may have more, MAX_XS. */
 export const MAX_IMPORT = 20 * 1024 * 1024;
+
+/** A project of xTool Studio, by the ending of its file. */
+const XS_FILE = /\.xs$/i;
+
+/**
+ * How a project without a file is named: the sample, in the language of the window,
+ * or a project of xTool Studio that it was opened from, by the name of its file.
+ */
+export type ProjectName = "sample" | { readonly title: string } | null;
 
 /** The density of an exported picture, in dots per inch, as raster engraving takes it. */
 export const PICTURE_DPI = 300;
@@ -91,8 +113,8 @@ export type MakeUpForKerf = (
 /** The file, the name and the revision of the last save of a project, while it is parked. */
 export interface ProjectState {
   readonly file: string | null;
-  /** Whether it is the sample, named in the language of the window. */
-  readonly named: "sample" | null;
+  /** Whether it is the sample or a project of xTool Studio, which have no file. */
+  readonly named: ProjectName;
   readonly saved: number;
 }
 
@@ -104,8 +126,8 @@ export interface ChatHolder {
 
 export class Project {
   #file: string | null = null;
-  /** Whether a project without a file is the sample, which is named in the language of the window. */
-  #named: "sample" | null = null;
+  /** Whether a project without a file is the sample or a project of xTool Studio, and so its name. */
+  #named: ProjectName = null;
   #saved: number;
   readonly #history: History;
   readonly #dialogs: Dialogs;
@@ -159,10 +181,12 @@ export class Project {
     return this.#nameOf(this.#file, this.#named);
   }
 
-  #nameOf(file: string | null, named: "sample" | null): string {
+  #nameOf(file: string | null, named: ProjectName): string {
     return file
       ? path.basename(file).replace(new RegExp(`\\.${EXTENSION}$`), "")
-      : this.#text(named === "sample" ? "file.sampleName" : "window.untitled");
+      : named === "sample"
+        ? this.#text("file.sampleName")
+        : (named?.title ?? this.#text("window.untitled"));
   }
 
   /** Whether it is a new document as it began: no file, no name, no steps to save. */
@@ -281,10 +305,12 @@ export class Project {
   /**
    * Imports the shapes of an SVG file onto a new layer on top, named after the file,
    * as one step that undo takes back; says what the file had that Promptline can't
-   * draw yet.
+   * draw yet. A picture comes onto a layer of its own, a project of xTool Studio with
+   * its layers. The file given, such as one dropped onto the window, or one that the
+   * user chooses.
    */
-  async import(): Promise<boolean> {
-    const file = await this.#dialogs.importFrom();
+  async import(given?: string): Promise<boolean> {
+    const file = given ?? (await this.#dialogs.importFrom());
     if (!file) {
       return false;
     }
@@ -296,6 +322,10 @@ export class Project {
       );
       return false;
     };
+    if (XS_FILE.test(name)) {
+      const read = await this.#readXs(file, fail);
+      return read !== null && this.#importXs(name, read, fail);
+    }
     let imported: ReturnType<typeof importSvg>;
     let data: Buffer;
     try {
@@ -366,6 +396,84 @@ export class Project {
         this.#text("file.importWhy", { kinds: imported.skipped.join(", ") }),
       );
     }
+    return true;
+  }
+
+  /** The names of the layers and the groups of a project of xTool Studio, in the language of the window. */
+  #xsNames(): XsNames {
+    const text = this.#text;
+    return {
+      group: text("xs.group"),
+      layer: {
+        cut: text("process.cut"),
+        score: text("process.score"),
+        "engrave-vector": text("process.engrave-vector"),
+        "engrave-raster": text("process.engrave-raster"),
+        "print-and-cut": text("process.print-and-cut"),
+        none: text("xs.layer"),
+      },
+    };
+  }
+
+  /** A project of xTool Studio read from its file; null where it can't be, which `fail` says. */
+  async #readXs(
+    file: string,
+    fail: (why: string) => Promise<boolean>,
+  ): Promise<XsRead | null> {
+    try {
+      // Its size first, so that a large file isn't read for nothing; by one handle,
+      // so that what is read is the file whose size was looked at.
+      const handle = await openFile(file, "r");
+      try {
+        const { size } = await handle.stat();
+        if (size > MAX_XS) {
+          await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
+          return null;
+        }
+        return readXs(new Uint8Array(await handle.readFile()), this.#xsNames());
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      await fail((error as Error).message);
+      return null;
+    }
+  }
+
+  /** Says which objects of a project of xTool Studio stayed out, where any did. */
+  async #leftOut(name: string, skipped: readonly string[]): Promise<void> {
+    if (skipped.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("file.importLeft", { file: name }),
+        this.#text("file.importWhy", { kinds: skipped.join(", ") }),
+      );
+    }
+  }
+
+  /**
+   * Puts the layers and the objects of a project of xTool Studio into the document as
+   * one step, as the layers on top, or in its place where it has no objects yet.
+   */
+  async #importXs(
+    name: string,
+    read: XsRead,
+    fail: (why: string) => Promise<boolean>,
+  ): Promise<boolean> {
+    if (Object.keys(read.document.objects).length === 0) {
+      return fail(this.#text("file.importEmpty"));
+    }
+    const edit = xsImportEdit(
+      this.#history.document,
+      read.document,
+      name.replace(XS_FILE, ""),
+    );
+    this.#history.commit({
+      label: edit.label,
+      author: { kind: "user" },
+      operations: edit.operations,
+    });
+    this.#changed(this.#history.document);
+    await this.#leftOut(name, read.skipped);
     return true;
   }
 
@@ -556,11 +664,38 @@ export class Project {
     if (!file) {
       return false;
     }
+    if (XS_FILE.test(file)) {
+      return this.#openXs(file);
+    }
     const opened = await this.#read(file);
     if (!opened) {
       return false;
     }
     this.#replace(opened.document, file, opened.chat);
+    return true;
+  }
+
+  /**
+   * Opens a project of xTool Studio as a document without a file, named after it, so
+   * that saving asks where the project of Promptline goes and the file stays as xTool
+   * Studio wrote it; says what it left out.
+   */
+  async #openXs(file: string): Promise<boolean> {
+    const name = path.basename(file);
+    const read = await this.#readXs(file, async (why) => {
+      await this.#dialogs.failed(
+        this.#text("file.notOpened", { file: name }),
+        why,
+      );
+      return false;
+    });
+    if (!read) {
+      return false;
+    }
+    this.#replace(read.document, null, EMPTY_CHAT, {
+      title: name.replace(XS_FILE, ""),
+    });
+    await this.#leftOut(name, read.skipped);
     return true;
   }
 
@@ -637,7 +772,7 @@ export class Project {
     document: Document,
     file: string | null,
     chat: ChatLog = EMPTY_CHAT,
-    named: "sample" | null = null,
+    named: ProjectName = null,
   ): void {
     this.#chat.set(chat);
     this.#history.reset(document);

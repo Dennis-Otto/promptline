@@ -1,7 +1,7 @@
 // The preload script, which a sandboxed renderer runs before its page: it gives the
 // page only the calls of window.app and nothing of Node. A sandboxed preload can
 // require nothing but electron, so it stays one file; the E2E test covers it.
-const { contextBridge, ipcRenderer } =
+const { contextBridge, ipcRenderer, webUtils } =
     require("electron") as typeof import("electron");
 
 contextBridge.exposeInMainWorld("app", {
@@ -85,12 +85,25 @@ contextBridge.exposeInMainWorld("app", {
     recentFiles: (): Promise<unknown> => ipcRenderer.invoke("recent-files"),
     openRecent: (file: string): Promise<void> =>
         ipcRenderer.invoke("open-recent", file),
+    // A file dropped onto the window, by its path, which only the preload knows: a
+    // project opens, a drawing or a picture comes into the document.
+    dropFile: (file: File): Promise<boolean> =>
+        ipcRenderer.invoke("drop-file", webUtils.getPathForFile(file)),
     // The recipes of the chat: listed, saved and deleted.
     recipes: (): Promise<unknown> => ipcRenderer.invoke("recipes"),
     saveRecipe: (recipe: unknown): Promise<unknown> =>
         ipcRenderer.invoke("recipe-save", recipe),
     deleteRecipe: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("recipe-delete", id),
+    // The user's templates: listed, the selection or the drawing saved as one,
+    // renamed and deleted.
+    templates: (): Promise<unknown> => ipcRenderer.invoke("templates"),
+    saveTemplate: (name: string, ids: readonly string[]): Promise<unknown> =>
+        ipcRenderer.invoke("template-save", name, ids),
+    renameTemplate: (id: string, name: string): Promise<unknown> =>
+        ipcRenderer.invoke("template-rename", id, name),
+    deleteTemplate: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("template-delete", id),
     // The updates of an installed app: what is known, looked for, downloaded, installed.
     updateState: (): Promise<unknown> => ipcRenderer.invoke("update-state"),
     checkUpdates: (): Promise<unknown> => ipcRenderer.invoke("update-check"),

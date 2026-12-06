@@ -30,7 +30,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    The working area of the X1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, and a project of xTool Studio at one click.
+    The working area of the X1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, and a project of xTool Studio at one click, which opens in Promptline as well.
 
 - :material-chat-processing-outline:{ .lg .middle } **The chat draws, you decide**
 
