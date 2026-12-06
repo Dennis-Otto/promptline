@@ -887,11 +887,22 @@ const EN = {
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
-  "laser.open": "X1 camera and C1 scanner",
+  "laser.open": "xTool devices",
   "laser.title": "xTool devices",
-  "laser.device": "Device",
-  "laser.deviceX1": "X1 camera",
-  "laser.deviceC1": "C1 scanner",
+  "laser.devices": "Devices",
+  "laser.deviceNamed": "xTool {device}",
+  "laser.area": "{width} × {height} mm",
+  "laser.notPaired": "Not paired",
+  "laser.inUse": "The drawing is set up for this device",
+  "laser.forgetDevice": "Remove the pairing of the {device}",
+  "laser.addDevice": "Pair a device",
+  "laser.addHint":
+    "Promptline looks for an X1 or a C1 in your network. Pair it, then press the button on it.",
+  "laser.addressHintAny":
+    "Where the search finds nothing, the address that the device shows in its settings",
+  "laser.noneFoundAny":
+    "No X1 or C1 found. Is it on, in the same network? Or enter its IP address.",
+  "laser.back": "Back",
   "laser.c1Unpaired":
     "Pair your C1 to fetch its last scan of the mat: the chat then places your parts on the material that lies on it.",
   "laser.scanHint":
@@ -909,16 +920,11 @@ const EN = {
   "laser.search": "Search",
   "laser.searching": "Searching the network …",
   "laser.address": "IP address",
-  "laser.addressHint":
-    "Where the search finds nothing, the address that the {device} shows in its settings",
-  "laser.noneFound":
-    "No {device} found. Is it on, in the same network? Or enter its IP address.",
   "laser.pair": "Pair",
   "laser.pairAddress": "Pair by IP",
   "laser.pressButton":
     "Press the button on the {device} now to allow Promptline.",
   "laser.paired": "Paired with {name} at {ip}.",
-  "laser.forget": "Forget",
   "laser.camera": "Camera",
   "laser.cameraFar": "Overview (lid)",
   "laser.cameraNear": "Close-up (head)",
@@ -2126,11 +2132,22 @@ const DE: Record<MessageKey, string> = {
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
-  "laser.open": "X1-Kamera und C1-Scanner",
+  "laser.open": "xTool-Geräte",
   "laser.title": "xTool-Geräte",
-  "laser.device": "Gerät",
-  "laser.deviceX1": "X1-Kamera",
-  "laser.deviceC1": "C1-Scanner",
+  "laser.devices": "Geräte",
+  "laser.deviceNamed": "xTool {device}",
+  "laser.area": "{width} × {height} mm",
+  "laser.notPaired": "Nicht gekoppelt",
+  "laser.inUse": "Die Zeichnung ist für dieses Gerät eingerichtet",
+  "laser.forgetDevice": "Kopplung des {device} entfernen",
+  "laser.addDevice": "Gerät koppeln",
+  "laser.addHint":
+    "Promptline sucht einen X1 oder C1 in deinem Netzwerk. Kopple ihn und drücke dann die Taste daran.",
+  "laser.addressHintAny":
+    "Wo die Suche nichts findet: die Adresse, die das Gerät in seinen Einstellungen zeigt",
+  "laser.noneFoundAny":
+    "Kein X1 und kein C1 gefunden. Ist das Gerät an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
+  "laser.back": "Zurück",
   "laser.c1Unpaired":
     "Kopple deinen C1, um seinen letzten Scan der Matte zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",
   "laser.scanHint":
@@ -2148,16 +2165,11 @@ const DE: Record<MessageKey, string> = {
   "laser.search": "Suchen",
   "laser.searching": "Durchsuche das Netzwerk …",
   "laser.address": "IP-Adresse",
-  "laser.addressHint":
-    "Wo die Suche nichts findet: die Adresse, die der {device} in seinen Einstellungen zeigt",
-  "laser.noneFound":
-    "Kein {device} gefunden. Ist er an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
   "laser.pair": "Koppeln",
   "laser.pairAddress": "Per IP koppeln",
   "laser.pressButton":
     "Drücke jetzt die Taste am {device}, um Promptline zu erlauben.",
   "laser.paired": "Gekoppelt mit {name} unter {ip}.",
-  "laser.forget": "Vergessen",
   "laser.camera": "Kamera",
   "laser.cameraFar": "Übersicht (Deckel)",
   "laser.cameraNear": "Nah (Laserkopf)",

@@ -379,26 +379,38 @@ async function steps(page, app) {
     `The page reaches more of the C1 than its calls: ${cutterCalls}`,
   );
 
-  // The sheet of the X1 opens from the title bar, unpaired, and searches the network;
-  // the C1 beside it, unpaired too, searches for a C1.
+  // The sheet of the xTool devices opens from the title bar: with no device paired, it
+  // searches the network for the X1 and the C1 at once.
   await page.click('[data-command="laser"]');
   await page.waitForSelector(
-    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
     { timeout: 15_000 },
   );
-  await page.click('#laser-sheet [data-laser="device:c1"]');
+  await page.click('#laser-sheet [data-laser="back"]');
+  // The C1 chosen in the list sets the artboard to its mat as one step, which undo
+  // takes back.
+  const artboard = await page.evaluate(
+    async () => (await window.app.document()).artboard,
+  );
+  await page.click('#laser-sheet [data-laser="use:c1"]');
   await page.waitForSelector(
-    '#laser-sheet [data-laser="device:c1"][aria-selected="true"]',
+    '#laser-sheet [data-laser="use:c1"][aria-current="true"] .device-used',
     { timeout: 15_000 },
   );
-  await page.waitForSelector(
-    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
-    { timeout: 15_000 },
+  const used = await page.evaluate(
+    async () => (await window.app.document()).artboard,
   );
-  await page.click('#laser-sheet [data-laser="device:x1"]');
-  await page.waitForSelector(
-    '#laser-sheet [data-laser="device:x1"][aria-selected="true"]',
-    { timeout: 15_000 },
+  expect(
+    used.machine === "c1" && used.width === 304.8 && used.height === 304.8,
+    `Choosing the C1 made the artboard ${JSON.stringify(used)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  const undone = await page.evaluate(
+    async () => (await window.app.document()).artboard,
+  );
+  expect(
+    JSON.stringify(undone) === JSON.stringify(artboard),
+    `Undo left the artboard ${JSON.stringify(undone)}, not ${JSON.stringify(artboard)}.`,
   );
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="close"]:not([disabled])',
@@ -407,7 +419,7 @@ async function steps(page, app) {
   await page.click('#laser-sheet [data-laser="close"]');
   expect(
     !(await page.evaluate(() => document.querySelector("#laser-sheet").open)),
-    "The sheet of the X1 didn't close.",
+    "The sheet of the xTool devices didn't close.",
   );
 
   // The layers, from the top, and the icons of Lucide in place of their placeholders.

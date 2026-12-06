@@ -27,3 +27,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md) | Promptline moves an xTool device only after the user confirms, and reads the last scans of the O1 and the C1 | accepted; the certificate of the C1 settled by [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md) |
 | [0240](0240-pictures-are-made-in-the-background.md) | Pictures are made in the background, and the agent holds their place | accepted |
 | [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md) | Promptline trusts the C1 by the name in its certificate | accepted |
+| [0247](0247-the-device-chosen-in-the-sheet-sets-the-artboard.md) | The device chosen in the sheet sets the artboard | accepted |
