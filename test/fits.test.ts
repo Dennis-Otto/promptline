@@ -201,8 +201,36 @@ describe("how many more fit", () => {
       counts.push(next.value.count);
       next = steps.next();
     }
-    assert.deepEqual(counts, [1, 2, 3, 4, 5]);
+    // A 0 after the square keeps its room and after each of the two ways it lies,
+    // then each copy.
+    assert.deepEqual(counts, [0, 0, 0, 1, 2, 3, 4, 5]);
     assert.equal(next.value?.count, 5);
+  });
+
+  it("counts again from the silhouettes it made, and makes them anew at another size of cell", () => {
+    // A point alone, without a box, keeps no room.
+    const document = board([
+      square("sq", 90, 3, 3),
+      square("other", 20, 200, 150),
+      { ...square("dot", 5, 100, 100), kind: "path", d: "M5 5" } as DrawObject,
+    ]);
+    const measured = (object: DrawObject) =>
+      object.id === "dot" ? null : boxOf(object);
+    const first = countFits(document, ["sq"], measured);
+    assert.deepEqual(countFits(document, ["sq"], measured), first);
+    // Turned, the cells are coarser.
+    const turned = countFits(document, ["sq"], measured, { turn: true });
+    assert.ok((turned?.count ?? 0) >= (first?.count ?? 0));
+  });
+
+  it("turns in all its ways, each a step of the setting up", () => {
+    const document = board([square("sq", 90, 3, 3)]);
+    const steps = fitSteps(document, ["sq"], boxOf, { turn: true });
+    let zeros = 0;
+    for (let next = steps.next(); !next.done; next = steps.next()) {
+      zeros += next.value.count === 0 ? 1 : 0;
+    }
+    assert.ok(zeros > 3);
   });
 
   it("copies a group as a group of its own, numbered after the copies there are", () => {

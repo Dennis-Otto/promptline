@@ -2705,7 +2705,15 @@ async function steps(page, app) {
   await page.waitForFunction(() => document.documentElement.lang === "en");
 
   // The check in the status bar is green while all is ready; with the circle beyond
-  // the artboard it counts an error, its list names it, and a click selects it.
+  // the artboard it counts an error, its list names it, and a click selects it. It
+  // comes from a worker, a moment after the last change.
+  await page
+    .waitForFunction(
+      () => document.querySelector("#check")?.className === "ok",
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
   expect(
     (await page.getAttribute("#check", "class")) === "ok" &&
       (await page.textContent("#check .count")) === "",
@@ -4680,6 +4688,40 @@ async function steps(page, app) {
       document.querySelector("#title")?.textContent === "Sample Project" &&
       document.querySelectorAll("#doc-tabs [data-tab]").length === count,
     tabsBefore + 1,
+    { timeout: 10_000 },
+  );
+
+  // A step on all of the sample comes within a moment: the check for the machine
+  // runs off the page, and what the inspector measures is kept. Before, a nudge of
+  // everything took half a second here, and seconds in a larger design.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Control+a");
+  const settled = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => done(performance.now())),
+          ),
+        ),
+    );
+  await settled();
+  const nudged = await page.evaluate(() => performance.now());
+  await page.keyboard.press("ArrowRight");
+  const nudge = (await settled()) - nudged;
+  await page.keyboard.press("Control+z");
+  await settled();
+  expect(
+    nudge < 1_000,
+    `A nudge of the whole sample took ${Math.round(nudge)} ms.`,
+  );
+  // And the check still comes, a moment later.
+  await page.waitForFunction(
+    () => {
+      const check = document.querySelector("#check");
+      return check && !("checking" in check.dataset);
+    },
+    null,
     { timeout: 10_000 },
   );
 }

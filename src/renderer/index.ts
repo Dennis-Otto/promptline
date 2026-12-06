@@ -66,7 +66,7 @@ import {
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
-import { checkDocument, type Finding } from "../shared/document/check.ts";
+import type { Finding } from "../shared/document/check.ts";
 import {
   type ConstraintKind,
   constrainEdit,
@@ -299,6 +299,7 @@ import {
   workingText,
 } from "./chat-models.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
+import { type CheckWorker, checker } from "./checker.ts";
 import {
   dropIndex,
   type TabList,
@@ -648,6 +649,11 @@ const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
 );
+// The check for the machine, by a worker off the page a moment after the last change,
+// so that a large design edits as fast as a small one.
+const checkSoon = checker(
+  () => new Worker("check.js") as unknown as CheckWorker,
+);
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
 const drawing = surfaces(kit, () => {
@@ -817,6 +823,8 @@ const pen: { draft: Draft | null; dragging: boolean; hover: Point | null } = {
   hover: null,
 };
 const measure = (d: string) => pathBounds(kit, d);
+/** The box of an object on the artboard as the canvas measures it, one function for the counts to keep their silhouettes by. */
+const measuredBox = (object: DrawObject) => boundsOf(object, measure);
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
 locale = resolveLocale(settings.language, navigator.language);
@@ -1377,7 +1385,7 @@ function startFitting(start: Document, part: string[], key: string) {
     made: null,
   };
   fitting = job;
-  const steps = fitSteps(start, part, (object) => boundsOf(object, measure));
+  const steps = fitSteps(start, part, measuredBox);
   void (async () => {
     while (!job.done) {
       await painted();
@@ -6724,10 +6732,20 @@ async function combine(op: BooleanOp) {
 }
 
 // The check for the machine, in the status bar: its button counts what to fix, in the
-// colour of the worst, and opens the list, where a finding selects its objects.
+// colour of the worst, and opens the list, where a finding selects its objects. The
+// worker answers a moment later; an answer for a document since changed doesn't count.
 function showCheck(shown: Document) {
   checked = shown;
-  findings = checkDocument(shown, settings.machines);
+  checkButton.dataset.checking = "";
+  checkSoon(shown, settings.machines, (found) => {
+    if (checked === shown) {
+      showFindings(shown, found);
+    }
+  });
+}
+function showFindings(shown: Document, found: Finding[]) {
+  findings = found;
+  delete checkButton.dataset.checking;
   const count = countOf(findings);
   checkButton.className = worstOf(findings);
   (checkButton.querySelector(".count") as HTMLElement).textContent = count

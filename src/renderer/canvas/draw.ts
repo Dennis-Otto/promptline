@@ -567,20 +567,40 @@ export function drawDocument(
   return { objects, skipped };
 }
 
-/** The bounds of SVG path data, as CanvasKit measures them; null for data it can't read. */
-export function pathBounds(
-  kit: Kit,
-  d: string,
-): readonly [number, number, number, number] | null {
-  const path = kit.Path.MakeFromSVGString(d);
-  if (!path) {
-    return null;
+type Bounds = readonly [number, number, number, number];
+
+/** The bounds of the path data measured last, by its data, for each CanvasKit. */
+const measuredBounds = new WeakMap<Kit, Map<string, Bounds | null>>();
+
+/**
+ * The bounds of SVG path data, as CanvasKit measures them; null for data it can't read.
+ * Kept for the data, as the inspector, the snapping and the selection ask for the
+ * same paths at each paint, and a move changes an object's place, not its data.
+ */
+export function pathBounds(kit: Kit, d: string): Bounds | null {
+  let kept = measuredBounds.get(kit);
+  if (!kept) {
+    kept = new Map();
+    measuredBounds.set(kit, kept);
   }
-  const [left = 0, top = 0, right = 0, bottom = 0] = Array.from(
-    path.computeTightBounds(),
-  );
-  path.delete();
-  return [left, top, right, bottom];
+  const known = kept.get(d);
+  if (known !== undefined) {
+    return known;
+  }
+  const path = kit.Path.MakeFromSVGString(d);
+  let bounds: Bounds | null = null;
+  if (path) {
+    const [left = 0, top = 0, right = 0, bottom = 0] = Array.from(
+      path.computeTightBounds(),
+    );
+    path.delete();
+    bounds = [left, top, right, bottom];
+  }
+  if (kept.size >= KEPT_PATHS) {
+    kept.clear();
+  }
+  kept.set(d, bounds);
+  return bounds;
 }
 
 /** The size of the squares at the corners of a selection, in pixels of the canvas. */

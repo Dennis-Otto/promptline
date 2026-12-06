@@ -6,6 +6,7 @@
  * texts without an outline stay out, and the export says which.
  */
 
+import { kept } from "../kept.ts";
 import type { Document, DrawObject, Matrix, Process } from "./model.ts";
 import { parsePath } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
@@ -125,7 +126,29 @@ export function polylines(
   }
   const d =
     object.kind === "path" || object.kind === "text" ? object.d : undefined;
-  const parts = d ? parsePath(d) : null;
+  return d ? keptLines(d) : null;
+}
+
+/**
+ * How many outlines of path data polylines keeps, by their data: the inspector, the
+ * check and the nesting ask for the same paths again and again, and a move or a turn
+ * of an object leaves its data as it was. Kept frozen, as each caller shares them.
+ */
+const KEPT_LINES = 4000;
+const keptLines = kept((d) => {
+  const lines = pathLines(d);
+  return lines
+    ? (Object.freeze(
+        lines.map((line) =>
+          Object.freeze({ ...line, points: Object.freeze(line.points) }),
+        ),
+      ) as unknown as { points: Point[]; closed: boolean }[])
+    : null;
+}, KEPT_LINES);
+
+/** The polylines of path data; null for data that isn't a path of SVG. */
+function pathLines(d: string): { points: Point[]; closed: boolean }[] | null {
+  const parts = parsePath(d);
   if (!parts) {
     return null;
   }

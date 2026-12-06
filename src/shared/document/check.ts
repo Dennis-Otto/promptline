@@ -6,6 +6,7 @@
  * process checks for the chat as the window does for the user.
  */
 
+import { kept } from "../kept.ts";
 import { inZone, type Point } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { crossings, doubleLines, finerThan, type Line } from "./fabrication.ts";
@@ -77,6 +78,15 @@ const FOLLOWING: readonly Process[] = ["cut", "score", "print-and-cut"];
  * nor its machine names one: the kerf of a laser of about 0.1 mm.
  */
 export const FINEST = 0.1;
+
+/**
+ * How many outlines of path data the check keeps for the next check, which meets most
+ * of them again: a move or a turn changes an object's place, not its data.
+ */
+const KEPT = 4000;
+
+/** The outline of path data, kept for the next check. */
+const keptOutline = kept((d) => outlineOf(d), KEPT);
 
 /** The outlines of an object on the artboard, as polylines in mm. */
 function placedLines(object: DrawObject): Line[] {
@@ -225,7 +235,7 @@ export function boxOf(
       break;
     case "path":
     case "text": {
-      const outline = object.d ? outlineOf(object.d) : null;
+      const outline = object.d ? keptOutline(object.d) : null;
       if (!outline || outline.points.length === 0) {
         return null;
       }
@@ -429,7 +439,7 @@ export function checkDocument(
           object.generator?.type !== "puzzle" &&
           !(object.group && document.groups?.[object.group]?.weeding) &&
           layer.cutMode !== "kiss" &&
-          outlineOf(object.d)?.closed === false
+          keptOutline(object.d)?.closed === false
         ) {
           open.push(object.id);
         }

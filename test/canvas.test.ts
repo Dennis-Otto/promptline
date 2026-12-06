@@ -16,6 +16,7 @@ import {
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
+  KEPT_PATHS,
   LIGHT,
   PICTURES,
   pathBounds,
@@ -1071,7 +1072,22 @@ describe("the selection on the canvas", () => {
     const fake = fakeKit();
     assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
     assert.deepEqual(fake.calls, ["path.delete"]);
-    assert.equal(pathBounds(fakeKit(false).kit, "x"), null);
+    const unread = fakeKit(false).kit;
+    assert.equal(pathBounds(unread, "x"), null);
+    // Kept for its data: the same data again takes no new path, nor does data unread.
+    assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
+    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.equal(pathBounds(unread, "x"), null);
+  });
+
+  it("keeps the bounds of so many paths, then starts afresh", () => {
+    const fake = fakeKit();
+    for (let at = 0; at <= KEPT_PATHS; at += 1) {
+      pathBounds(fake.kit, `M${at} 0 L1 1`);
+    }
+    const made = fake.calls.length;
+    pathBounds(fake.kit, "M0 0 L1 1");
+    assert.equal(fake.calls.length, made + 1);
   });
 
   it("outlines each box, and frames them all with eight squares and a circle that turns them", () => {
