@@ -3849,27 +3849,130 @@ body.thinking .quick-actions {
   text-align: right;
 }
 
-/* The sheet of the xTool devices: which one it is about, as a segmented control. */
-#laser-sheet .device-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px;
-  margin: 0 0 12px;
-  padding: 2px;
+/* The list of the xTool devices, as a grouped list: each row chooses its device, with
+   its icon, name, working area and address, a check where the drawing is set up for
+   it, and the button that removes its pairing. */
+#laser-sheet .device-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   border-radius: var(--radius-control);
   background: var(--fill);
+  list-style: none;
 }
 
-#laser-sheet .device-switch [role="tab"] {
+#laser-sheet .device-row {
+  display: flex;
+  align-items: center;
+}
+
+#laser-sheet .device-row + .device-row {
+  border-top: 0.5px solid var(--separator);
+}
+
+#laser-sheet .device-row.chosen {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+#laser-sheet .device-use {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 0;
+  text-align: left;
+}
+
+#laser-sheet .device-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--material-solid);
+  color: var(--text-secondary);
+}
+
+#laser-sheet .device-row.paired .device-icon {
+  color: var(--accent);
+}
+
+#laser-sheet .device-icon .lucide {
+  width: 17px;
+  height: 17px;
+}
+
+#laser-sheet .device-text {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+#laser-sheet .device-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#laser-sheet .device-detail {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#laser-sheet .device-used {
+  display: grid;
+  flex: none;
+  color: var(--accent);
+}
+
+#laser-sheet .device-used .lucide {
+  width: 16px;
+  height: 16px;
+}
+
+#laser-sheet .device-forget {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 8px;
+  color: var(--text-secondary);
+}
+
+#laser-sheet .device-forget:hover:not(:disabled) {
+  color: #ff3b30;
+}
+
+#laser-sheet .device-forget .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+#laser-sheet .device-add {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
   height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
+  margin: 6px 0 2px;
+  padding: 0 6px;
+  color: var(--accent);
   font-weight: 500;
 }
 
-#laser-sheet .device-switch [role="tab"][aria-selected="true"] {
-  background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+#laser-sheet .device-add .lucide {
+  width: 14px;
+  height: 14px;
+}
+
+#laser-sheet .device-heading {
+  margin: 14px 0 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* The devices found, each with its button to pair. */
@@ -3896,15 +3999,6 @@ body.thinking .quick-actions {
   color: white;
   font-size: 13px;
   font-weight: 500;
-}
-
-#laser-sheet .laser-forget {
-  height: 22px;
-  margin-left: 6px;
-  padding: 0 10px;
-  border-radius: var(--radius-control);
-  background: var(--fill);
-  font-size: 12px;
 }
 
 /* The sheet of an update: what it found, the bar of its download, what is new. */

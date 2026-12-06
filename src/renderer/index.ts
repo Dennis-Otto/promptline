@@ -299,11 +299,16 @@ import {
   alignedText,
   bedToggled,
   DEVICE_NAMES,
+  type DeviceStatuses,
+  deviceEdit,
+  deviceOf,
+  foundDevices,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
   measuredChanges,
+  openingDevice,
   presetThickness,
   readThickness,
   type SheetDevice,
@@ -7332,37 +7337,50 @@ gridForm.addEventListener("submit", (event) => {
     testGridEdit(current, read, (words, size) => outline(words, size)),
   );
 });
-// The sheet of the user's xTool devices. The X1: found and paired by its button, then
-// its photo of the bed under the drawing as one step, and the test cross that aligns
-// its camera. The C1: found and paired by its button, then its last scan of the mat.
+// The sheet of the user's xTool devices: the list of the X1 and the C1, each chosen to
+// set the drawing up for it, paired by its button or removed. Below it, what the device
+// chosen does. The X1: its photo of the bed under the drawing as one step, and the test
+// cross that aligns its camera. The C1: its last scan of the mat.
 const laserSheet = document.querySelector("#laser-sheet") as HTMLDialogElement;
 const laserForm = document.querySelector("#laser-form") as HTMLFormElement;
 let laserState: LaserSheetState | null = null;
-/** The calls of the device that the sheet is about. */
+/** The calls of a device, by default of the one chosen. */
 function deviceCalls(device: SheetDevice = laserState?.device ?? "x1") {
   return device === "c1" ? window.app.cutter : window.app.laser;
+}
+/** The status of each device, as the main process says it now. */
+async function deviceStatuses(): Promise<DeviceStatuses> {
+  const [x1, c1] = await Promise.all([
+    window.app.laser.status(),
+    window.app.cutter.status(),
+  ]);
+  return { x1, c1 };
+}
+/** The machine whose working area the artboard of the document is. */
+function documentMachine(): string | undefined {
+  return current
+    ? machineOf(current.artboard, settings.machines)?.id
+    : undefined;
 }
 function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
     return;
   }
   laserState = { ...laserState, ...changes };
-  laserForm.innerHTML = laserSheetHtml(laserState, current?.bed, locale);
+  laserForm.innerHTML = laserSheetHtml(
+    laserState,
+    current?.bed,
+    locale,
+    documentMachine(),
+  );
 }
-async function openLaserSheet(device?: SheetDevice) {
-  // The sheet opens on the device it showed last, else on the C1 for its mat.
-  const shown: SheetDevice =
-    device ??
-    laserState?.device ??
-    (current && machineOf(current.artboard, settings.machines)?.id === "c1"
-      ? "c1"
-      : "x1");
-  const status = await deviceCalls(shown).status();
+async function openLaserSheet() {
+  const statuses = await deviceStatuses();
   laserState = {
     ...laserSheetState(
-      status,
+      statuses,
       current ? documentMaterial(current) : null,
-      shown,
+      openingDevice(documentMachine(), statuses, laserState?.device),
     ),
     // The bed measured before stays its reference while the app runs.
     bedDistance: laserState?.bedDistance ?? null,
@@ -7371,8 +7389,8 @@ async function openLaserSheet(device?: SheetDevice) {
   if (!laserSheet.open) {
     laserSheet.showModal();
   }
-  if (!status.paired) {
-    void searchLasers();
+  if (laserState.adding) {
+    void searchDevices();
   }
 }
 /** What the fields of the sheet say now, kept when it draws again. */
@@ -7385,65 +7403,93 @@ function laserFields(): Partial<LaserSheetState> {
   }
   return sheetFields(values);
 }
-/** Runs a call of the device while the sheet says what it does, and shows its answer. */
+/** Runs a call of a device while the sheet says what it does, and shows its answer. */
 async function laserCall<T>(
   doing: MessageKey,
   call: () => Promise<LaserAnswer<T>>,
   done: (value: T) => string,
   values: Record<string, string> = {},
+  device: SheetDevice = laserState?.device ?? "x1",
 ): Promise<T | null> {
   if (!laserState) {
     return null;
   }
   showLaser({
     ...laserFields(),
-    status: { ...laserState.status, busy: true },
+    busy: true,
     message: text(doing, values),
     failed: false,
   });
-  const answer = await call();
-  const status = await deviceCalls().status();
+  const answer = await call().finally(() => {
+    if (laserState) {
+      laserState = { ...laserState, busy: false };
+    }
+  });
+  const statuses = await deviceStatuses();
   showLaser(
     answer.ok
-      ? { status, message: done(answer.value), failed: false }
+      ? { statuses, message: done(answer.value), failed: false }
       : {
-          status,
-          message: laserProblemText(answer, locale, laserState.device),
+          statuses,
+          message: laserProblemText(answer, locale, device),
           failed: true,
         },
   );
   return answer.ok ? answer.value : null;
 }
-async function searchLasers() {
+/** Both devices searched for in the network, and at the address typed. */
+async function searchDevices() {
   const address = laserFields().address?.trim();
+  const addresses = address ? [address] : [];
   const found = await laserCall(
     "laser.searching",
-    () => deviceCalls().discover(address ? [address] : []),
-    (lasers) =>
-      lasers.length === 0
-        ? text("laser.noneFound", { device: deviceName() })
-        : "",
+    async () =>
+      foundDevices(
+        await Promise.all([
+          window.app.laser.discover(addresses),
+          window.app.cutter.discover(addresses),
+        ]),
+      ),
+    (devices) => (devices.length === 0 ? text("laser.noneFoundAny") : ""),
   );
   if (found) {
     showLaser({ found });
   }
 }
-async function pairLaser(laser: FoundLaser) {
-  await laserCall(
+/** Sets the drawing up for a device, as one step, and shows what it does. */
+function useDevice(device: SheetDevice) {
+  const edit = current ? deviceEdit(current, device) : null;
+  if (edit) {
+    // The view shows all of the new artboard.
+    void commit(edit).then(fitArtboard);
+  }
+  showLaser({ device, adding: false, message: "", failed: false });
+}
+/** Pairs a device by its button; once paired, the drawing is set up for it. */
+async function pairDevice(found: FoundLaser, device: SheetDevice) {
+  const status = await laserCall(
     "laser.pressButton",
-    () => deviceCalls().pair(laser),
-    () => "",
-    { device: deviceName() },
+    () => deviceCalls(device).pair(found),
+    (paired) =>
+      text("laser.paired", {
+        name: paired.name ?? found.name,
+        ip: paired.ip ?? found.ip,
+      }),
+    { device: DEVICE_NAMES[device] },
+    device,
   );
+  if (status && laserState) {
+    const { message } = laserState;
+    useDevice(device);
+    showLaser({ message, found: [] });
+  }
 }
-/** The name of the device that the sheet is about, as its texts say it. */
-function deviceName(): string {
-  return DEVICE_NAMES[laserState?.device ?? "x1"];
-}
-const pressButton = () =>
-  showLaser({ message: text("laser.pressButton", { device: deviceName() }) });
-window.app.onLaserButton(pressButton);
-window.app.onCutterButton(pressButton);
+window.app.onLaserButton(() =>
+  showLaser({ message: text("laser.pressButton", { device: "X1" }) }),
+);
+window.app.onCutterButton(() =>
+  showLaser({ message: text("laser.pressButton", { device: "C1" }) }),
+);
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
@@ -7476,11 +7522,21 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
-  } else if (action.startsWith("device:")) {
+  } else if (action.startsWith("use:")) {
+    useDevice(action.slice(4) as SheetDevice);
+  } else if (action.startsWith("forget:")) {
     const device = action.slice(7) as SheetDevice;
-    if (device !== laserState.device) {
-      void openLaserSheet(device);
-    }
+    void deviceCalls(device)
+      .forget()
+      .then(deviceStatuses)
+      .then((statuses) =>
+        showLaser({ statuses, found: [], message: "", failed: false }),
+      );
+  } else if (action === "add") {
+    showLaser({ adding: true, found: [], message: "", failed: false });
+    void searchDevices();
+  } else if (action === "back") {
+    showLaser({ adding: false, message: "", failed: false });
   } else if (action === "scan") {
     // The scan fetched: the view shows all of the mat.
     void laserCall(
@@ -7493,25 +7549,39 @@ laserForm.addEventListener("click", (event) => {
       }
     });
   } else if (action === "search") {
-    void searchLasers();
+    void searchDevices();
   } else if (action.startsWith("pair:")) {
-    const laser = laserState.found[Number(action.slice(5))];
-    if (laser) {
-      void pairLaser(laser);
+    const found = laserState.found[Number(action.slice(5))];
+    if (found) {
+      void pairDevice(found, deviceOf(found));
     }
   } else if (action === "pair-address") {
+    // A C1 confirms itself at the address; otherwise it is an X1, as before.
     const ip = laserFields().address?.trim() ?? "";
-    void pairLaser({
-      ip,
-      name: `xTool ${deviceName()}`,
-      serial: "",
-      firmware: "",
-      code: "",
+    if (!ip) {
+      // Without an address, the field asks for one.
+      laserForm.querySelector<HTMLInputElement>('[name="address"]')?.focus();
+      return;
+    }
+    void laserCall(
+      "laser.searching",
+      () => window.app.cutter.discover([ip]),
+      () => "",
+      {},
+      "c1",
+    ).then((c1s) => {
+      const device = c1s?.[0] ? "c1" : "x1";
+      void pairDevice(
+        c1s?.[0] ?? {
+          ip,
+          name: "xTool X1",
+          serial: "",
+          firmware: "",
+          code: "",
+        },
+        device,
+      );
     });
-  } else if (action === "forget") {
-    void deviceCalls()
-      .forget()
-      .then((status) => showLaser({ status, found: [], message: "" }));
   } else if (action === "measure-bed" || action === "measure-material") {
     const what = action === "measure-bed" ? "bed" : "material";
     if (what === "material" && laserState.bedDistance === null) {

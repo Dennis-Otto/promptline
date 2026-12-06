@@ -12,6 +12,16 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 | O1 | The last scan of its line scanner, as the O1 keeps it | Not yet: the O1 lowers its Z axis to measure | Nothing: Promptline starts no scan | Not yet |
 | C1 | The last scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps | The C1 measures no thickness | Nothing: Promptline starts no scan | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio |
 
+## The sheet *xTool devices*
+
+The button with the camera in the toolbar opens a list of the X1 and the C1. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
+
+- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 or the 304.8 mm mat of the C1, and a picture of the bed from the other device goes. This is one step, which undo takes back ([decision 0246](decisions/0246-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
+- **Pairing.** *Pair a device* searches the network for both kinds at once, the X1 by its broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 there first, then an X1. The device then waits for its button, and once paired, the drawing uses it.
+- **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
+
+The O1 isn't in the list yet: its link is written but hasn't been tested on an O1.
+
 ## X1
 
 The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which Promptline checks against xTool's root and pins at the pairing ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md)). The sheet of the laser takes a photo with the fill light on, finds the material and the zone where objects belong, and aligns the camera with a test cross.
