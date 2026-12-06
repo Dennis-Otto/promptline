@@ -684,7 +684,8 @@ describe("a measurement of the thickness by the red dot", () => {
   it("measures 3 mm at a point as xTool Studio does: the reference, the bed raised, the dot again, and home", async () => {
     const { x1, laser, state, moves, measured } = bench();
     assert.equal(await laser.measureThickness([150, 100]), 3);
-    // The bed down first, the block, the point, home, the bed up, the point, home.
+    // The bed down first, the block, the point, home, the bed up, the point, home, and
+    // the bed down again for the camera.
     assert.deepEqual(moves, [
       { v: 0 },
       { x: 43.3, y: 0.8 },
@@ -693,9 +694,10 @@ describe("a measurement of the thickness by the red dot", () => {
       { v: 143 },
       { x: 226.6, y: 150.3 },
       { x: 0, y: 0 },
+      { v: 0 },
     ]);
     assert.deepEqual(measured, [30, 176.845, 33.845]);
-    assert.deepEqual([state.x, state.y], [0, 0]);
+    assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
     assert.deepEqual(
       x1.requests
         .filter((request) => request.url === MEASURE_MODE)
@@ -775,6 +777,8 @@ describe("a measurement of the thickness by the red dot", () => {
       strange.laser.measureThickness([150, 100]),
       /can't be/,
     );
+    // The bed it raised goes down all the same, beneath the head at home.
+    assert.deepEqual(strange.moves.slice(-2), [{ x: 0, y: 0 }, { v: 0 }]);
     // Nor does anything move while the lid is open.
     const open = bench();
     open.x1.answers.set(LID, { code: 0, data: { lidStatus: 1 } });

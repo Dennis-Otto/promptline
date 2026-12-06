@@ -17,12 +17,12 @@ Read in its code, xTool Studio measures like this. The bed goes down to zero fir
 
 ## Decision
 
-Option 2. *Measure Thickness* in the sheet of the X1 gives the click to the picture, where the cursor becomes a cross and a hint says what to click; Escape or *Cancel* gives it up. The main process asks in its message box, as in 0231, and then measures as xTool Studio does: the same requests, speeds, places and constants, the bed rising only while the head is home, and measure mode off and the head home whatever happens. A point beyond the reach of the dot is refused before anything moves, and so is any measurement while the lid is open, as far as the X1 says.
+Option 2. *Measure Thickness* in the sheet of the X1 gives the click to the picture, where the cursor becomes a cross and a hint says what to click; Escape or *Cancel* gives it up. The main process asks in its message box, as in 0231, and then measures as xTool Studio does: the same requests, speeds, places and constants, the bed rising only while the head is home, and measure mode off and the head home whatever happens. Unlike xTool Studio, Promptline then lowers a risen bed again, beneath the head at home. A point beyond the reach of the dot is refused before anything moves, and so is any measurement while the lid is open, as far as the X1 says.
 
 ## Consequences
 
 - One click on the material measures it, as in xTool Studio; the field of the sheet takes the thickness.
 - Promptline now sends moves of the head and of the bed, which 0231 left out. They stay within what xTool Studio sends for the same measurement, and none fires the laser or starts a job.
-- The bed stays where the measurement left it, as in xTool Studio.
+- A photo after a measurement sees the bed where its camera expects it, as the bed goes back down; the message box says that nothing on the bed may stand higher than the material at the point, since the head passes over it with the bed raised.
 - Option 3 would fail on thin material, which lies far below the dot unless the bed rises.
 - None of this has run on an X1 yet. Tests on a simulated X1 check the order: the bed rises only with the head home, and the material never comes closer to the dot than the block of the reference.

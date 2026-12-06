@@ -918,7 +918,8 @@ const EN = {
     "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
-  "laser.problemLidOpen": "The lid of the X1 is open: close it and measure again.",
+  "laser.problemLidOpen":
+    "The lid of the X1 is open: close it and measure again.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
@@ -956,7 +957,7 @@ const EN = {
   "laser.measuring": "Measuring with the red dot …",
   "laser.measureAsk": "Measure with the red dot?",
   "laser.measureDetail":
-    "The X1 moves its laser head to the point and back, and may raise its bed for this. Close the lid and keep your hands out.",
+    "The X1 moves its laser head to the point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
   "laser.measureGo": "Measure",
   "laser.measuredMaterial":
     "The material is {thickness} mm thick, which the field now says.",
@@ -2201,7 +2202,7 @@ const DE: Record<MessageKey, string> = {
   "laser.measuring": "Messe mit dem roten Punkt …",
   "laser.measureAsk": "Mit dem roten Punkt messen?",
   "laser.measureDetail":
-    "Der X1 fährt dafür seinen Laserkopf zur Stelle und zurück und hebt dabei vielleicht sein Bett. Schließe den Deckel und halte die Hände fern.",
+    "Der X1 fährt dafür seinen Laserkopf zur Stelle und zurück, hebt dabei vielleicht kurz sein Bett und senkt es danach wieder. Schließe den Deckel, halte die Hände fern und lass nichts auf dem Bett, das höher ist als das Material an der Stelle.",
   "laser.measureGo": "Messen",
   "laser.measuredMaterial":
     "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt.",

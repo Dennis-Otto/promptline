@@ -113,6 +113,11 @@ async function move(
   await arrived;
 }
 
+/** Runs a step of tidying up, whose failure changes nothing of what came before. */
+async function quietly(step: () => Promise<void>): Promise<void> {
+  await step().catch(() => {});
+}
+
 /** How high the bed of the X1 stands, in mm. */
 async function bedHeight(link: X1Link): Promise<number> {
   const place = await link.request("GET", COORDINATE);
@@ -646,8 +651,9 @@ export class Laser {
    * The thickness of the material at a point of the bed, in mm from the laser's
    * origin, as xTool Studio measures it with the red dot: the bed down, the dot on the
    * block of the X1 as the reference, then on the point; where that lies far below the
-   * dot, the head goes home and the bed rises, and the dot measures again. Measure mode
-   * goes off and the head home whatever happens. The window asks the user before the
+   * dot, the head goes home and the bed rises, and the dot measures again. Whatever
+   * happens, measure mode goes off, the head home and a risen bed back down, so that a
+   * photo sees the bed where its camera expects it. The window asks the user before the
    * head moves (decisions 0231 and 0253).
    */
   measureThickness(point: Point): Promise<number> {
@@ -667,6 +673,7 @@ export class Laser {
           bed = await bedHeight(link);
         }
         let measuring = false;
+        let lifted = false;
         try {
           await move(link, {
             x: CALIBRATION_BLOCK[0],
@@ -690,6 +697,7 @@ export class Laser {
                 "The bed can't rise far enough for the red dot to measure.",
               );
             }
+            lifted = true;
             await move(link, { v: lift });
             bed = Math.max(0, lift);
             await move(link, { x: target[0], y: target[1] });
@@ -705,9 +713,13 @@ export class Laser {
           return Math.max(0, thickness);
         } finally {
           if (measuring) {
-            await measureMode(link, "off").catch(() => {});
+            await quietly(() => measureMode(link, "off"));
           }
-          await move(link, { x: 0, y: 0 }).catch(() => {});
+          // The head home first: the bed goes down only beneath it.
+          await quietly(() => move(link, { x: 0, y: 0 }));
+          if (lifted) {
+            await quietly(() => move(link, { v: 0 }));
+          }
         }
       }),
     );
