@@ -67,7 +67,12 @@ import {
   type DrawObject,
   IDENTITY,
 } from "../src/shared/document/model.ts";
-import { apply, applyAll } from "../src/shared/document/operations.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../src/shared/document/operations.ts";
+import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
@@ -600,6 +605,26 @@ describe("drawDocument", () => {
         (call) => call.startsWith("oval") && call.includes("fill:"),
       ),
       false,
+    );
+  });
+
+  it("draws the place of each variant beside the artboard as a sheet like it, with its edge", () => {
+    const document = applyAll(
+      welcomeDocument(),
+      (
+        startVariantsEdit(welcomeDocument(), [], 3) as {
+          operations: Operation[];
+        }
+      ).operations,
+    ).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, document, view);
+    const sheets = fake.calls.filter((call) =>
+      call.startsWith("rect [320,0,300,200]"),
+    );
+    assert.equal(sheets.length, 2);
+    assert.ok(
+      fake.calls.some((call) => call.startsWith("rect [640,0,300,200]")),
     );
   });
 
@@ -1183,6 +1208,11 @@ describe("mount", () => {
     onUpdate: () => {},
     onUpdateOpen: () => {},
     openRecent: async () => {},
+    dropFile: async () => false,
+    templates: async () => [],
+    saveTemplate: async () => [],
+    renameTemplate: async () => [],
+    deleteTemplate: async () => [],
     recipes: async () => [],
     saveRecipe: async () => [],
     deleteRecipe: async () => [],

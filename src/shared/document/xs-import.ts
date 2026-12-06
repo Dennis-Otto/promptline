@@ -1,0 +1,734 @@
+/**
+ * A project of xTool Studio, a file .xs, read into a document of Promptline: the
+ * objects of its canvas in mm, each where xTool Studio draws it, the paths, lines,
+ * rectangles, circles, pictures and the outlines of its texts; a layer for each process
+ * with the power, the speed and the passes that the project gives it; its groups; and
+ * the working area of its machine. What it can't read, it names. The reverse of
+ * documentXs, as far as xTool Studio writes what Promptline knows. Plain functions,
+ * for the main process and the tests.
+ */
+import { strFromU8, unzipSync } from "fflate";
+import { X1_ORIGIN } from "./bed.ts";
+import { boxOf } from "./check.ts";
+import { pictureSize } from "./image.ts";
+import { type Laser, laserProblem } from "./materials.ts";
+import {
+  type Artboard,
+  checkObject,
+  createDocument,
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Group,
+  type Id,
+  type Matrix,
+  type Process,
+  type Style,
+} from "./model.ts";
+import type { Operation } from "./operations.ts";
+import { transformedPath } from "./path-data.ts";
+import { XS_MACHINES } from "./xs.ts";
+
+/**
+ * The process of Promptline of each processing type of xTool Studio: those that
+ * documentXs writes for the X1 and the C1, back to what they came from. A
+ * print of the C1 is an engraving of Promptline, as documentXs makes it.
+ */
+export const XS_PROCESSES: Readonly<Record<string, Process>> = {
+  VECTOR_CUTTING: "cut",
+  VECTOR_ENGRAVING: "score",
+  FILL_VECTOR_ENGRAVING: "engrave-vector",
+  BITMAP_ENGRAVING: "engrave-raster",
+  VECTOR_PRINT: "engrave-vector",
+  BITMAP_PRINT: "engrave-raster",
+  DQ_FINE_CUT: "cut",
+  DQ_PRESS_LINE: "score",
+  INK_PRINT: "engrave-vector",
+};
+
+/** The names of what the import makes, in the language of the window. */
+export interface XsNames {
+  /** A group without a name of its own, numbered. */
+  readonly group: string;
+  /** A layer by its process, numbered where two have the same. */
+  readonly layer: Readonly<Record<Process, string>>;
+}
+
+export const XS_NAMES: XsNames = {
+  group: "Group",
+  layer: {
+    cut: "Cut",
+    score: "Score",
+    "engrave-vector": "Engrave",
+    "engrave-raster": "Engrave picture",
+    "print-and-cut": "Print and cut",
+    none: "Layer",
+  },
+};
+
+/** The largest project that Promptline reads, in bytes: 100 MB, its pictures with it. */
+export const MAX_XS = 100 * 1024 * 1024;
+
+/** A project of xTool Studio as a document of Promptline. */
+export interface XsRead {
+  readonly document: Document;
+  /** What it left out, each kind of object once, such as "2 × STAR". */
+  readonly skipped: readonly string[];
+}
+
+type Json = Readonly<Record<string, unknown>>;
+
+/** A value as an object of JSON; an empty one for anything else. */
+function record(value: unknown): Json {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Json)
+    : {};
+}
+
+/** A value as a list; an empty one for anything else. */
+function list(value: unknown): readonly unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** A finite number, or the fallback for anything else. */
+function number(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/** A string that isn't empty, or undefined. */
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+/** The files of the zip; a DocumentError for anything else. */
+function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
+  try {
+    return unzipSync(bytes);
+  } catch {
+    throw new DocumentError(
+      "This is no project of xTool Studio: a file .xs is a zip, and this one isn't.",
+    );
+  }
+}
+
+/** A file of JSON of the project; null where it has none, a DocumentError where it is broken. */
+function read(files: Record<string, Uint8Array>, name: string): Json | null {
+  const data = files[name];
+  if (!data) {
+    return null;
+  }
+  try {
+    return record(JSON.parse(strFromU8(data)));
+  } catch {
+    throw new DocumentError(
+      `The project of xTool Studio has a broken file ${name}.`,
+    );
+  }
+}
+
+/**
+ * Where a display of xTool Studio lies: its transform, or the one that its place, its
+ * turn in degrees, its scale and its skew make, as xTool Studio's canvas composes it.
+ */
+export function xsMatrix(display: Json): Matrix {
+  const given = display.transform;
+  if (
+    Array.isArray(given) &&
+    given.length === 6 &&
+    given.every((each) => typeof each === "number" && Number.isFinite(each))
+  ) {
+    return given as unknown as Matrix;
+  }
+  const turn = (number(display.angle) * Math.PI) / 180;
+  const scale = record(display.scale);
+  const skew = record(display.skew);
+  const [sx, sy] = [number(scale.x, 1), number(scale.y, 1)];
+  const [kx, ky] = [number(skew.x), number(skew.y)];
+  return [
+    Math.cos(turn + ky) * sx,
+    Math.sin(turn + ky) * sx,
+    -Math.sin(turn - kx) * sy,
+    Math.cos(turn - kx) * sy,
+    number(display.offsetX),
+    number(display.offsetY),
+  ];
+}
+
+const apply = ([a, b, c, d, e, f]: Matrix, x: number, y: number) =>
+  [a * x + c * y + e, b * x + d * y + f] as const;
+
+/**
+ * A matrix taken apart into its turn, which a shape of Promptline keeps in its
+ * transform, and the lengths of its axes, which go into its size; null for a skewed
+ * one, which only a path keeps.
+ */
+function turnOf([a, b, c, d, e, f]: Matrix): {
+  transform: Matrix;
+  kx: number;
+  ky: number;
+} | null {
+  const [kx, ky] = [Math.hypot(a, b), Math.hypot(c, d)];
+  if (kx === 0 || ky === 0 || Math.abs(a * c + b * d) > 1e-6 * kx * ky) {
+    return null;
+  }
+  return { transform: [a / kx, b / kx, c / ky, d / ky, e, f], kx, ky };
+}
+
+/** A colour of xTool Studio as #rrggbb, black where it is none. */
+function colorOf(value: unknown): string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
+    ? value.toLowerCase()
+    : "#000000";
+}
+
+/** The path data of the points of a polygon, as numbers in a row or as points. */
+function pointsData(points: readonly unknown[], closed: boolean): string {
+  const pairs: [number, number][] = [];
+  if (points.every((each) => typeof each === "number")) {
+    for (let at = 0; at + 1 < points.length; at += 2) {
+      pairs.push([points[at] as number, points[at + 1] as number]);
+    }
+  } else {
+    for (const each of points) {
+      const point = record(each);
+      pairs.push([number(point.x), number(point.y)]);
+    }
+  }
+  return pairs.length < 2
+    ? ""
+    : `M${pairs.map(([x, y]) => `${x} ${y}`).join(" L")}${closed ? " Z" : ""}`;
+}
+
+/** The bytes as base64, in pieces, so that a large picture fits. */
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** What the project says of a display: how it is processed and with which values. */
+interface Setting {
+  readonly type: string | undefined;
+  readonly values: Json;
+}
+
+/** The settings of the displays of a canvas, by their ids, from the device's bindings. */
+function settingsOf(
+  files: Record<string, Uint8Array>,
+  device: Json,
+  canvasId: string,
+): { settings: Map<string, Setting>; ignored: Set<string> } {
+  const processing = record(record(device.processing)[canvasId]);
+  const modes = record(processing.modes);
+  const mode = record(
+    modes[String(processing.activeMode)] ?? Object.values(modes)[0],
+  );
+  // The profiles are in a file of their own, or in the mode in older projects.
+  const profiles = {
+    ...record(mode.profiles),
+    ...record(read(files, "profiles.json")?.profiles),
+  };
+  const patches = record(mode.patches);
+  const settings = new Map<string, Setting>();
+  for (const each of list(mode.bindings)) {
+    const binding = record(each);
+    const profile = record(profiles[String(binding.baseProfileId)]);
+    let type = text(profile.processingType);
+    let values: Json = record(profile.values);
+    // The patches of a binding, such as the values of a material, come on top.
+    for (const id of list(binding.patchIds)) {
+      const overrides = record(record(patches[String(id)]).overrides);
+      values = { ...values, ...overrides };
+      type = text(overrides.processingType) ?? type;
+    }
+    for (const id of list(binding.displayIds)) {
+      settings.set(String(id), { type, values });
+    }
+  }
+  return {
+    settings,
+    ignored: new Set(list(mode.ignoredDisplayIds).map(String)),
+  };
+}
+
+/**
+ * The values of a laser in a profile, or none: where the profile isn't one of a
+ * laser, its values are wrong, or they are those that xTool Studio gives every new
+ * object, 1 % at 20 mm/s once, which say nothing of the material.
+ */
+function laserOf(values: Json): Laser | undefined {
+  const laser = {
+    power: number(values.power, Number.NaN),
+    speed: number(values.speed, Number.NaN),
+    passes: number(values.repeat, 1),
+  };
+  const head = values.processHead;
+  const placeholder =
+    laser.power === 1 && laser.speed === 20 && laser.passes === 1;
+  return (head === undefined || head === "LASER") &&
+    !placeholder &&
+    laserProblem(laser) === null
+    ? laser
+    : undefined;
+}
+
+/** An object of any kind without its id, which it gets with its place in a document. */
+type Unplaced = DrawObject extends infer Each
+  ? Each extends DrawObject
+    ? Omit<Each, "id">
+    : never
+  : never;
+
+/** Whether an object read is one that a document takes, its numbers within reach. */
+function valid(object: Unplaced): boolean {
+  try {
+    checkObject({ ...object, id: "read" } as DrawObject);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** An object read from a display, before it has its id and its layer. */
+interface Read {
+  readonly object: Unplaced;
+  readonly process: Process;
+  readonly laser: Laser | undefined;
+  /** The group of xTool Studio that it belongs to, by its tag. */
+  readonly tag: string | undefined;
+}
+
+/**
+ * Reads a project of xTool Studio, its active canvas, into a document of Promptline;
+ * a DocumentError for a file that is none.
+ */
+export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
+  const files = unzipped(bytes);
+  const project = read(files, "project.json") ?? {};
+  const chunks = (id: string) =>
+    Object.keys(files)
+      .map((name) => ({
+        name,
+        at: new RegExp(
+          `^canvases/${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/displays-(\\d+)\\.json$`,
+        ).exec(name)?.[1],
+      }))
+      .filter((each) => each.at !== undefined)
+      .sort((one, two) => Number(one.at) - Number(two.at))
+      .map((each) => each.name);
+  // The active canvas, or the first one where it names none that the file has.
+  const named = text(project.activeCanvasId);
+  const canvasId =
+    named && chunks(named).length > 0
+      ? named
+      : /^canvases\/([^/]+)\/displays-\d+\.json$/.exec(
+          Object.keys(files).find((name) =>
+            /^canvases\/[^/]+\/displays-\d+\.json$/.test(name),
+          ) ?? "",
+        )?.[1];
+  if (!canvasId) {
+    throw new DocumentError(
+      "This is no project of xTool Studio that Promptline reads: it has no canvas.",
+    );
+  }
+  const canvas = read(files, `canvases/${canvasId}.json`) ?? {};
+  const displays = chunks(canvasId)
+    .flatMap((name) => list(read(files, name)?.displays))
+    .map(record)
+    .map((display, at) => ({ display, at }))
+    .sort(
+      (one, two) =>
+        number(one.display.zOrder, one.at) -
+          number(two.display.zOrder, two.at) || one.at - two.at,
+    )
+    .map(({ display }) => display);
+  // The machine of the project, by its device.
+  const deviceName =
+    `devices/device-${String(project.activeDeviceId)}.json` in files
+      ? `devices/device-${String(project.activeDeviceId)}.json`
+      : Object.keys(files).find((name) =>
+          /^devices\/device-.+\.json$/.test(name),
+        );
+  const device = (deviceName && read(files, deviceName)) || {};
+  const machine = XS_MACHINES.find(
+    (each) => each.extId === device.extId || each.code === device.deviceCode,
+  );
+  const { settings, ignored } = settingsOf(files, device, canvasId);
+  // xTool Studio's canvas of the X1 begins where its overview camera's frame does.
+  const [ox, oy] = machine?.machine === "x1" ? X1_ORIGIN : [0, 0];
+  const placed = (display: Json): Matrix => {
+    const [a, b, c, d, e, f] = xsMatrix(display);
+    return [a, b, c, d, e - ox, f - oy];
+  };
+  const groups = new Set(Object.keys(record(canvas.groupData)));
+  const reads: Read[] = [];
+  const skipped: string[] = [];
+  const take = (display: Json) => {
+    const kind = String(display.type);
+    const made = objectOf(display, placed(display), files, placed);
+    if (made === "children") {
+      for (const child of list(display.children)) {
+        take(record(child));
+      }
+      return;
+    }
+    if (!(made && valid(made))) {
+      const words = kind === "TEXT" ? text(display.text) : undefined;
+      skipped.push(words ? `TEXT "${words.split("\n")[0]}"` : kind);
+      return;
+    }
+    const id = String(display.id);
+    const setting = settings.get(id);
+    const type =
+      text(record(display.customData).processingType) ??
+      setting?.type ??
+      text(display.processingType);
+    let process: Process = ignored.has(id)
+      ? "none"
+      : (XS_PROCESSES[type ?? ""] ?? "none");
+    // A picture is engraved in raster wherever it is engraved.
+    if (made.kind === "image" && process === "engrave-vector") {
+      process = "engrave-raster";
+    }
+    reads.push({
+      object: made,
+      process,
+      laser: process === "none" ? undefined : laserOf(setting?.values ?? {}),
+      // The outermost group, as its tags go from the inside out.
+      tag: [
+        ...list(display.groupTags).map(String).reverse(),
+        String(display.groupTag),
+      ].find((tag) => groups.has(tag)),
+    });
+  };
+  for (const display of displays) {
+    take(display);
+  }
+  return {
+    document: documentOf(reads, canvas, machine, names),
+    skipped: [...new Set(skipped)].map((kind) => {
+      const count = skipped.filter((each) => each === kind).length;
+      return count > 1 ? `${count} × ${kind}` : kind;
+    }),
+  };
+}
+
+/**
+ * The object of Promptline that a display becomes, without its id: a path, a
+ * rectangle, an ellipse or a picture, at `matrix`; "children" for a display that only
+ * holds others, null for one that it can't read.
+ */
+function objectOf(
+  display: Json,
+  matrix: Matrix,
+  files: Record<string, Uint8Array>,
+  placed: (display: Json) => Matrix,
+): Unplaced | "children" | null {
+  const kind = String(display.type);
+  const color = colorOf(display.layerColor);
+  const filled =
+    display.isFill === true || record(display.fill).visible === true;
+  const style: Style = filled
+    ? { fill: color, stroke: null, strokeWidth: 0 }
+    : { fill: null, stroke: color, strokeWidth: 0.1 };
+  const base = {
+    name: text(display.name) ?? "",
+    transform: [1, 0, 0, 1, 0, 0] as Matrix,
+    style,
+    process: null,
+  };
+  const path = (d: string | null) =>
+    d ? { ...base, kind: "path" as const, d } : null;
+  const turn = turnOf(matrix);
+  const [width, height] = [number(display.width), number(display.height)];
+  if (kind === "TEXT") {
+    // The outline of each letter, which xTool Studio keeps with the text.
+    const letters = list(display.charJSONs)
+      .map(record)
+      .map((letter) =>
+        text(letter.dPath)
+          ? transformedPath(String(letter.dPath), placed(letter))
+          : null,
+      )
+      .filter((each): each is string => Boolean(each));
+    return letters.length > 0
+      ? {
+          ...base,
+          name:
+            base.name || ((text(display.text) ?? "").split("\n")[0] as string),
+          kind: "path",
+          d: letters.join(" "),
+        }
+      : null;
+  }
+  if (kind === "BITMAP") {
+    const bytes = files[String(display.resourcePath)];
+    const size = bytes ? pictureSize(bytes) : null;
+    const [a, b, c, d, e, f] = matrix;
+    const [kx, ky] = [Math.hypot(a, b), Math.hypot(c, d)];
+    if (!(bytes && size && kx > 0 && ky > 0)) {
+      return null;
+    }
+    return {
+      ...base,
+      kind: "image",
+      transform: [a / kx, b / kx, c / ky, d / ky, e, f],
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      width: size.width * kx,
+      height: size.height * ky,
+      src: `data:image/${size.type};base64,${base64(bytes)}`,
+    };
+  }
+  if (text(display.dPath)) {
+    return path(transformedPath(String(display.dPath), matrix));
+  }
+  if (list(display.points).length > 0) {
+    return path(
+      transformedPath(
+        pointsData(list(display.points), display.isClosePath !== false),
+        matrix,
+      ) || null,
+    );
+  }
+  if (list(display.children).length > 0) {
+    return "children";
+  }
+  if (kind === "LINE") {
+    const end = record(display.endPoint);
+    const [x0, y0] = apply(matrix, 0, 0);
+    const [x1, y1] = apply(matrix, number(end.x), number(end.y));
+    return path(`M${x0} ${y0} L${x1} ${y1}`);
+  }
+  if ((kind === "RECT" || kind === "CIRCLE") && width > 0 && height > 0) {
+    if (!turn) {
+      // A skewed one, as a path of its corners or its curve.
+      const [w, h] = [
+        width / Math.hypot(matrix[0], matrix[1]),
+        height / Math.hypot(matrix[2], matrix[3]),
+      ];
+      const local =
+        kind === "RECT"
+          ? `M0 0 H${w} V${h} H0 Z`
+          : `M0 ${h / 2} A${w / 2} ${h / 2} 0 1 0 ${w} ${h / 2} A${w / 2} ${h / 2} 0 1 0 0 ${h / 2} Z`;
+      return path(transformedPath(local, matrix));
+    }
+    if (kind === "RECT") {
+      return {
+        ...base,
+        kind: "rect",
+        transform: turn.transform,
+        width,
+        height,
+        cornerRadius: Math.min(
+          Math.max(0, number(display.radius)),
+          width / 2,
+          height / 2,
+        ),
+      };
+    }
+    // A circle or an ellipse fills its box, and Promptline's has its centre at 0, 0.
+    const [cx, cy] = apply(matrix, width / turn.kx / 2, height / turn.ky / 2);
+    const [a, b, c, d] = turn.transform;
+    return {
+      ...base,
+      kind: "ellipse",
+      transform: [a, b, c, d, cx, cy],
+      radiusX: width / 2,
+      radiusY: height / 2,
+    };
+  }
+  return null;
+}
+
+/**
+ * The document of the objects read: a layer for each process with its values, from
+ * the bottom up in the order that the objects come; the groups; the artboard of the
+ * machine, or one around the objects.
+ */
+function documentOf(
+  reads: readonly Read[],
+  canvas: Json,
+  machine: (typeof XS_MACHINES)[number] | undefined,
+  names: XsNames,
+): Document {
+  const objects: Record<Id, DrawObject> = {};
+  const layers: {
+    key: string;
+    process: Process;
+    laser?: Laser;
+    objects: Id[];
+  }[] = [];
+  const groupIds = new Map<string, Id>();
+  const groups: Record<Id, Group> = {};
+  const groupData = record(canvas.groupData);
+  const counts = new Map<string, number>();
+  const next = (prefix: string) => {
+    const count = (counts.get(prefix) ?? 0) + 1;
+    counts.set(prefix, count);
+    return `${prefix}-${count}`;
+  };
+  for (const { object, process, laser, tag } of reads) {
+    const key = `${process} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""}`;
+    let layer = layers.find((each) => each.key === key);
+    if (!layer) {
+      layer = { key, process, objects: [], ...(laser ? { laser } : {}) };
+      layers.push(layer);
+    }
+    const id = next(object.kind);
+    let group: Id | undefined;
+    if (tag) {
+      group = groupIds.get(tag);
+      if (!group) {
+        group = next("group");
+        groupIds.set(tag, group);
+        groups[group] = {
+          id: group,
+          name:
+            text(record(groupData[tag]).groupName) ??
+            `${names.group} ${groupIds.size}`,
+        };
+      }
+    }
+    objects[id] = {
+      ...object,
+      id,
+      name: object.name || id,
+      ...(group ? { group } : {}),
+    } as DrawObject;
+    layer.objects.push(id);
+  }
+  // Each process by its name, numbered where several layers have it.
+  const named = new Map<Process, number>();
+  const documentLayers = layers.map((layer, at) => {
+    const many = layers.filter((each) => each.process === layer.process).length;
+    const count = (named.get(layer.process) ?? 0) + 1;
+    named.set(layer.process, count);
+    return {
+      id: `layer-${at + 1}`,
+      name:
+        many > 1
+          ? `${names.layer[layer.process]} ${count}`
+          : names.layer[layer.process],
+      visible: true,
+      locked: false,
+      process: layer.process,
+      ...(layer.laser ? { laser: layer.laser } : {}),
+      objects: layer.objects,
+    };
+  });
+  let artboard: Artboard;
+  if (machine) {
+    artboard = {
+      width: machine.width,
+      height: machine.height,
+      machine: machine.machine,
+    };
+  } else {
+    // An artboard from 0, 0 around every object, at least 10 mm.
+    const boxes = Object.values(objects)
+      .map(boxOf)
+      .filter((box) => box !== null);
+    artboard = {
+      width: Math.max(
+        10,
+        Math.ceil(Math.max(0, ...boxes.map((box) => box.x + box.width))),
+      ),
+      height: Math.max(
+        10,
+        Math.ceil(Math.max(0, ...boxes.map((box) => box.y + box.height))),
+      ),
+    };
+  }
+  const empty = createDocument(artboard);
+  return {
+    ...empty,
+    layers: documentLayers.length > 0 ? documentLayers : empty.layers,
+    objects,
+    ...(Object.keys(groups).length > 0 ? { groups } : {}),
+  };
+}
+
+/**
+ * The step that puts the layers, the groups and the objects of a project read into
+ * another document, each with an id of its own, the layers on top, named after the
+ * project where it has several; into a document without objects, the project takes
+ * its place with its artboard, as opening it does.
+ */
+export function xsImportEdit(
+  target: Document,
+  project: Document,
+  title: string,
+): { label: string; operations: Operation[]; layers: Id[] } {
+  const taken = new Set([
+    ...Object.keys(target.objects),
+    ...Object.keys(target.groups ?? {}),
+    ...target.layers.map((layer) => layer.id),
+  ]);
+  const fresh = (id: Id) => {
+    const prefix = id.replace(/-\d+$/, "");
+    let count = 1;
+    while (taken.has(`${prefix}-${count}`)) {
+      count += 1;
+    }
+    taken.add(`${prefix}-${count}`);
+    return `${prefix}-${count}`;
+  };
+  const empty = Object.keys(target.objects).length === 0;
+  const groups = new Map(
+    Object.keys(project.groups ?? {}).map((id) => [id, fresh(id)]),
+  );
+  const operations: Operation[] = [
+    ...Object.values(project.groups ?? {}).map(
+      (group): Operation => ({
+        type: "add-group",
+        group: { ...group, id: groups.get(group.id) as Id },
+      }),
+    ),
+  ];
+  const layers: Id[] = [];
+  project.layers.forEach((layer, at) => {
+    const id = fresh(layer.id);
+    layers.push(id);
+    operations.push({
+      type: "add-layer",
+      layer: {
+        ...layer,
+        id,
+        // Into a document of its own, as the project has them; else after the project.
+        name: empty
+          ? layer.name
+          : project.layers.length === 1
+            ? title
+            : `${title} – ${layer.name}`,
+        objects: [],
+      },
+      index: target.layers.length + at,
+    });
+    layer.objects.forEach((objectId, index) => {
+      const object = project.objects[objectId] as DrawObject;
+      const group = object.group && groups.get(object.group);
+      operations.push({
+        type: "add-object",
+        layer: id,
+        index,
+        object: {
+          ...object,
+          id: fresh(object.id),
+          ...(group ? { group } : {}),
+        },
+      });
+    });
+  });
+  if (empty) {
+    // The layers of the empty document go, the project's working area comes.
+    operations.push(
+      ...target.layers.map(
+        (layer): Operation => ({ type: "remove-layer", id: layer.id }),
+      ),
+      { type: "set-artboard", artboard: project.artboard },
+    );
+  }
+  return { label: `Import ${title}`, operations, layers };
+}

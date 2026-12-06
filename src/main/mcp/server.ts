@@ -62,6 +62,10 @@ export interface McpOptions {
   readonly cutter?: Workspace["cutter"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
+  /** The icons of the library, for search_icons and add_icon. */
+  readonly icons?: Workspace["icons"];
+  /** The user's templates, for list_templates, insert_template and save_template. */
+  readonly templates?: Workspace["templates"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -85,6 +89,9 @@ export const INSTRUCTIONS = [
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Place SVG files that the user sends with import_svg, without reading them: with fill, it makes them all one size, as large as fits on the material, and nests them there.",
+  "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
+  "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
+  'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
 
@@ -203,6 +210,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       confirmMove: options.confirmMove,
       cutter: options.cutter,
       progress: options.progress,
+      icons: options.icons,
+      templates: options.templates,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,
