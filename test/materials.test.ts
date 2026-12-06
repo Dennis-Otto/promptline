@@ -10,7 +10,7 @@ import {
   materialEdit,
   materialOf,
 } from "../src/shared/document/materials.ts";
-import { checkLayer } from "../src/shared/document/model.ts";
+import { checkLayer, MAX_KERF } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
@@ -48,7 +48,23 @@ describe("the materials of the laser", () => {
       for (const laser of Object.values(material.laser)) {
         assert.equal(laserProblem(laser), null, material.id);
       }
+      // Each material to cut names a kerf that a layer takes.
+      assert.equal(
+        material.laser.cut === undefined ||
+          (material.kerf !== undefined &&
+            material.kerf > 0 &&
+            material.kerf <= MAX_KERF),
+        true,
+        material.id,
+      );
     }
+    // Poplar plywood, as xTool sells it, in three thicknesses.
+    assert.deepEqual(
+      MATERIALS.filter((each) => each.id.startsWith("poplar")).map(
+        (each) => each.thickness,
+      ),
+      [3, 4, 6],
+    );
   });
 
   it("set each layer by its process, and say where none fits", () => {
@@ -64,6 +80,11 @@ describe("the materials of the laser", () => {
         ["cut", { power: 60, speed: 12, passes: 1 }],
         ["engrave-vector", { power: 20, speed: 300, passes: 1 }],
       ],
+    );
+    // The layer to cut takes the kerf of the material, the engraving none.
+    assert.deepEqual(
+      set.layers.map((layer) => layer.kerf),
+      [0.15, undefined],
     );
     // Slate has nothing to cut; it sets the engraving alone.
     const slate = applyAll(

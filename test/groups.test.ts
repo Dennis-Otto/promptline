@@ -138,26 +138,29 @@ describe("groups in the document", () => {
 });
 
 describe("grouping", () => {
-  it("brings the objects together on the layer of the top one, below it", () => {
-    const edit = groupEdit(welcome, ["circle", "frame"], "Pair");
-    assert.equal(edit?.label, "Group 2 objects");
-    const paired = after(edit);
-    // The frame leaves its layer for the one of the circle, right below it.
-    assert.deepEqual(paired.layers[0]?.objects, []);
-    assert.deepEqual(paired.layers[1]?.objects, [
-      "star",
-      "frame",
-      "circle",
-      "title",
-    ]);
-    assert.deepEqual(membersOf(paired, "group-1"), ["frame", "circle"]);
-    assert.equal(paired.groups?.["group-1"]?.name, "Pair");
+  it("keeps each object on its layer, and brings them together there below the top one", () => {
+    const edit = groupEdit(welcome, ["title", "frame", "star"], "Sign");
+    assert.equal(edit?.label, "Group 3 objects");
+    const sign = after(edit);
+    // The frame keeps its layer, and with it its process; the star goes right below
+    // the title, the top one of the group on its layer, past the circle.
+    assert.deepEqual(sign.layers[0]?.objects, ["frame"]);
+    assert.deepEqual(sign.layers[1]?.objects, ["circle", "star", "title"]);
+    assert.deepEqual(membersOf(sign, "group-1"), ["frame", "star", "title"]);
+    assert.equal(sign.groups?.["group-1"]?.name, "Sign");
     // Undo brings back each place.
     const undone = applyAll(
-      paired,
+      sign,
       applyAll(welcome, edit?.operations ?? []).inverses,
     ).document;
     assert.deepEqual(undone.layers, welcome.layers);
+    // Objects that lie together already stay where they are.
+    const pair = groupEdit(welcome, ["circle", "frame"], "Pair");
+    assert.deepEqual(after(pair).layers, welcome.layers);
+    assert.equal(
+      pair?.operations.some((operation) => operation.type === "move-object"),
+      false,
+    );
   });
 
   it("does nothing for one object, or a group that is whole already", () => {

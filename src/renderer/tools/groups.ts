@@ -1,10 +1,12 @@
 /**
- * Groups and names: the canvas selects a group as one, Ctrl+G groups the selection
- * on the layer of its top object, Shift+Ctrl+G takes the groups apart, and each name
+ * Groups and names: the canvas selects a group as one, Ctrl+G groups the selection,
+ * whose objects keep their layers, Shift+Ctrl+G takes the groups apart, and each name
  * is an alias that no other object or group has, so that the user and the chat can
  * call each by it. Each change is one step of the history. As plain functions, so
  * that the tests run them without a page.
  */
+
+import { gatherMoves } from "../../shared/document/group.ts";
 import {
   type Document,
   type DrawObject,
@@ -122,9 +124,9 @@ function emptied(before: Document, after: Document, groups: Set<Id>): Id[] {
 }
 
 /**
- * The step that groups the selection under a name: its objects come together on the
- * layer of the top one, below it, in their order. Null for fewer than two objects,
- * or for a group that is whole already.
+ * The step that groups the selection under a name: each object stays on its layer,
+ * and on each layer they come together below the top one there, in their order. Null
+ * for fewer than two objects, or for a group that is whole already.
  */
 export function groupEdit(
   document: Document,
@@ -143,12 +145,6 @@ export function groupEdit(
   ) {
     return null;
   }
-  const top = order.at(-1) as Id;
-  const layer = (
-    document.layers.find((each) =>
-      each.objects.includes(top),
-    ) as Document["layers"][number]
-  ).id;
   const id = newId(document, "group");
   let running = document;
   const operations: Operation[] = [];
@@ -157,21 +153,14 @@ export function groupEdit(
     operations.push(operation);
   };
   run({ type: "add-group", group: { id, name } });
+  for (const move of gatherMoves(running, order)) {
+    run(move);
+  }
   const old = new Set<Id>();
   for (const member of order) {
     const object = running.objects[member] as DrawObject;
     if (object.group) {
       old.add(object.group);
-    }
-    if (member !== top) {
-      // Right below the top object, which keeps its place.
-      const target = running.layers.find(
-        (each) => each.id === layer,
-      ) as Document["layers"][number];
-      const index = target.objects
-        .filter((each) => each !== member)
-        .indexOf(top);
-      run({ type: "move-object", id: member, layer, index });
     }
     run({ type: "update-object", id: member, patch: { group: id } });
   }

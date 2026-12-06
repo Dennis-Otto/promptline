@@ -206,7 +206,11 @@ describe("nesting", () => {
     };
     const tool = TOOLS.find((each) => each.name === "nest_objects");
     assert.ok(tool);
-    const result = tool.run(space, { ids: ["p2"], gap: 0 } as never) as {
+    const result = tool.run(space, {
+      ids: ["p2"],
+      gap: 0,
+      margin: 0,
+    } as never) as {
       moved: string[];
       left: number;
     };

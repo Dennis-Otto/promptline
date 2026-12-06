@@ -19,7 +19,12 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
-import { textOutline } from "../src/shared/document/text.ts";
+import {
+  CAP_HEIGHT,
+  capShare,
+  sizeForCaps,
+  textOutline,
+} from "../src/shared/document/text.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const font = mainFont();
@@ -290,5 +295,130 @@ describe("texts without an outline, as an older Promptline left them", () => {
       getKerningValue: () => 0,
     };
     assert.equal(textOutline(flat, "ab", 10), "M0 0 L1 1 M0 0 L1 1");
+  });
+});
+
+describe("the height of the capitals of a text", () => {
+  /** The top and the bottom of path data, in mm. */
+  function heightOf(d: string): number {
+    const numbers = d.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+    const ys = numbers.filter((_, at) => at % 2 === 1);
+    return Math.max(...ys) - Math.min(...ys);
+  }
+
+  it("is read from the font, and gives the size of font for letters as high", () => {
+    // Inter says its capitals in its table OS/2: about 0.73 of its size.
+    const share = capShare(font);
+    assert.ok(share > 0.7 && share < 0.75, String(share));
+    const size = sizeForCaps(font, 12);
+    assert.equal(size, Math.round((12 / share) * 100) / 100);
+    // An H in that size is 12 mm high.
+    assert.ok(
+      Math.abs(heightOf(textOutline(font, "H", size) ?? "") - 12) < 0.05,
+    );
+    // A font that doesn't say it takes the share of most fonts.
+    const plain = {
+      unitsPerEm: 1000,
+      ascender: 800,
+      charToGlyph: () => ({ getPath: () => ({ toPathData: () => "" }) }),
+      getKerningValue: () => 0,
+    };
+    assert.equal(capShare(plain), CAP_HEIGHT);
+    assert.equal(capShare({ ...plain, tables: { os2: {} } }), CAP_HEIGHT);
+    assert.equal(
+      capShare({ ...plain, unitsPerEm: 0, tables: { os2: { sCapHeight: 7 } } }),
+      CAP_HEIGHT,
+    );
+    assert.equal(sizeForCaps(plain, 7), 10);
+  });
+
+  it("is set by the chat in place of the size of the font", () => {
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const call = (name: string, args: Record<string, unknown>) =>
+      (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number]).run(
+        space,
+        args as never,
+      ) as Record<string, unknown>;
+    const size = sizeForCaps(font, 12);
+    assert.deepEqual(
+      call("add_text", { text: "HELL", x: 0, y: 0, capHeight: 12 }),
+      { id: "text-1", layer: "engrave", fontSize: size },
+    );
+    const text = () =>
+      space.history.document.objects["text-1"] as DrawObject & {
+        d: string;
+        fontSize: number;
+      };
+    assert.equal(text().fontSize, size);
+    assert.ok(Math.abs(heightOf(text().d) - 12) < 0.05);
+    call("update_object", { id: "text-1", capHeight: 20 });
+    assert.equal(text().fontSize, sizeForCaps(font, 20));
+    assert.ok(Math.abs(heightOf(text().d) - 20) < 0.05);
+    // Another shape has no capitals.
+    assert.throws(
+      () => call("update_object", { id: "frame", capHeight: 5 }),
+      /no text: only a text has capitals/,
+    );
+  });
+
+  it("shows below the size in the inspector, where the page has the font", () => {
+    const document = welcomeDocument();
+    const measure = () => [0, 0, 1, 1] as [number, number, number, number];
+    const keys = (capOf?: (object: DrawObject) => number | null) =>
+      inspect(
+        document,
+        ["title"],
+        measure,
+        "de",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        capOf,
+      ).fields.map((field) => [field.key, field.value]);
+    const shown = keys((object) =>
+      object.kind === "text" ? object.fontSize * 0.5 : null,
+    );
+    const at = shown.findIndex(([key]) => key === "fontSize");
+    assert.deepEqual(shown[at + 1], [
+      "capHeight",
+      String(
+        (document.objects.title as { fontSize: number }).fontSize * 0.5,
+      ).replace(".", ","),
+    ]);
+    assert.match(
+      inspectorHtml(
+        inspect(
+          document,
+          ["title"],
+          measure,
+          "de",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          () => 9,
+        ),
+        "de",
+      ),
+      /Versalhöhe/,
+    );
+    assert.equal(
+      keys().some(([key]) => key === "capHeight"),
+      false,
+    );
+    // The page sets it, which has the font.
+    assert.equal(
+      fieldEdit(document, ["title"], "capHeight", "12", () => null),
+      null,
+    );
   });
 });

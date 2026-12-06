@@ -6,16 +6,19 @@
  * each land as high and then as far left as their grown raster touches no part laid
  * before. A part keeps its grain: it may lie as it is or turned half round, which
  * leaves the grain of wood as it runs; with turning asked for, in steps of 15°. A
- * group moves as one, unless it is all there is, whose parts are nested then, as the
- * panels of a box. Where the camera of the laser found material, the parts keep to
- * its zone: their cells, not those of the gap, to the cells wholly in it. A plain
- * function, so that the window and the chat nest the same.
+ * group moves as one, as a sign with its holes and text does, unless it is all there
+ * is or holds the panels of a box: then its parts are nested each on its own, and stay
+ * in their group, so that the box keeps its numbers. The parts keep a margin from the
+ * edges of the artboard, where a sheet seldom ends straight. Where the camera of the
+ * laser found material, the parts keep to its zone instead: their cells, not those of
+ * the gap, to the cells wholly in it. A plain function, so that the window and the
+ * chat nest the same.
  */
 import type { BoxOf } from "./align.ts";
 import { type Bed, zoneCells } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import type { Document, DrawObject, Id, Matrix } from "./model.ts";
-import { NEST_GAP } from "./nest.ts";
+import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import type { Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 
@@ -254,6 +257,7 @@ export function shapeNestEdit(
   gap: number = NEST_GAP,
   turn = false,
   zone: Bed["zone"] | null = document.bed?.zone,
+  margin: number = NEST_MARGIN,
 ): {
   label: string;
   operations: Operation[];
@@ -261,6 +265,20 @@ export function shapeNestEdit(
   turned: number;
 } | null {
   const side = Math.max(document.artboard.width, document.artboard.height);
+  // Without material found, the artboard less its margin is where the parts go.
+  const { width, height } = document.artboard;
+  const area =
+    zone ??
+    (margin > 0 && 2 * margin < Math.min(width, height)
+      ? [
+          [
+            [margin, margin],
+            [width - margin, margin],
+            [width - margin, height - margin],
+            [margin, height - margin],
+          ] as Point[],
+        ]
+      : null);
   const kept = nested(
     document,
     ids,
@@ -269,7 +287,7 @@ export function shapeNestEdit(
     KEPT_TURNS,
     Math.max(0.5, side / 1200),
     { orders: 4, widths: 4 },
-    zone,
+    area,
   );
   if (!(turn && kept)) {
     return kept ? kept.edit : null;
@@ -284,7 +302,7 @@ export function shapeNestEdit(
     ALL_TURNS,
     Math.max(0.75, side / 800),
     { orders: 1, widths: 2 },
-    zone,
+    area,
   ) as Nested;
   return (
     all.edit.left < kept.edit.left ||
@@ -320,7 +338,11 @@ function nested(
   for (const id of ids) {
     const object = document.objects[id];
     if (object) {
-      const key = object.group ?? id;
+      // The panels of a box are parts of their own; another group is one part.
+      const key =
+        object.group && !document.groups?.[object.group]?.box
+          ? object.group
+          : id;
       groups.set(key, [...(groups.get(key) ?? []), id]);
     }
   }

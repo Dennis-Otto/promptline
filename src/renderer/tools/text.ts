@@ -12,6 +12,7 @@ import {
   newId,
   topOpenLayer,
 } from "../../shared/document/model.ts";
+import { paintFor } from "../../shared/document/single-line.ts";
 import {
   FONT_FAMILY,
   layoutOf,
@@ -131,6 +132,8 @@ export function textEdit(
   if (!d) {
     return refused.empty;
   }
+  // Into a single-line font or out of one, the text is stroked or filled.
+  const paint = paintFor(object.style, object.fontFamily, fontFamily);
   return {
     label:
       text !== object.text
@@ -144,7 +147,14 @@ export function textEdit(
       {
         type: "update-object",
         id,
-        patch: { text, fontSize, fontFamily, ...layout, d },
+        patch: {
+          text,
+          fontSize,
+          fontFamily,
+          ...layout,
+          d,
+          ...(paint ? { style: paint } : {}),
+        },
       },
     ],
   };

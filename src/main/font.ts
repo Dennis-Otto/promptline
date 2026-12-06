@@ -9,6 +9,7 @@ import opentype from "opentype.js";
 import { alongOperations } from "../shared/document/along.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import { singleLineFont } from "../shared/document/single-line.ts";
 import { FONT_FAMILY, type OutlineFont } from "../shared/document/text.ts";
 
 /** The file of the font in its package. */
@@ -43,8 +44,8 @@ export function parsedOnce(key: string, bytes: Uint8Array): OutlineFont {
 }
 
 /**
- * The font of a family that the main process has at hand, at once: Inter, a font that
- * the document keeps, or one of this computer that it has read before; null for one
+ * The font of a family that the main process has at hand, at once: Inter, a font of
+ * single strokes of Promptline, a font that the document keeps, or one of this computer that it has read before; null for one
  * that it hasn't, which `learnFont` reads.
  */
 export function knownFont(
@@ -53,6 +54,10 @@ export function knownFont(
 ): OutlineFont | null {
   if (family === FONT_FAMILY) {
     return mainFont();
+  }
+  const single = singleLineFont(family);
+  if (single) {
+    return single;
   }
   const kept = document.fonts?.[family];
   return kept

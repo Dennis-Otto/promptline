@@ -17,16 +17,16 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
-| `add_text` | a text in a font (Inter unless given) and a size of font in mm, which goes out as its outline |
+| `add_text` | a text in a font (Inter unless given) and a size of font in mm, or as high as its capitals are to be (`capHeight`), which goes out as its outline; in a single-line font as strokes on a layer that scores |
 | `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
-| `list_fonts` | the fonts that a text can take: Inter, those that the document keeps, and those of this computer |
-| `update_object` | the position, size, path, words and size of a text, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
+| `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
+| `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
 | `remove_objects` | objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
-| `nest_objects` | packs objects onto the artboard with a gap, the tallest first, turning parts a quarter where asked; a single group nests its parts |
+| `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group |
 | `move_objects` | objects onto a layer, above its other objects |
-| `group_objects`, `ungroup` | a group of objects under a name, which the canvas selects as one, and a group taken apart |
+| `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
