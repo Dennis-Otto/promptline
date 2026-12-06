@@ -1513,9 +1513,9 @@ const EN = {
   "quick.price": "Price of 10 pieces",
   "quick.price.prompt": "What does this cost for 10 pieces?",
   "start.title": "What do you want to make?",
-  "start.placeholder":
-    "Describe it, and the chat draws it: a name plate of oak, 20 × 8 cm, with leaves…",
-  "start.ask": "Start",
+  "start.chat": "Describe it in the chat, and it draws it on the artboard",
+  "start.withChat": "With the chat",
+  "start.atOnce": "At once, without the chat",
   "start.recipes": "Your recipes",
   "start.recent": "Opened last",
   "start.sample": "Open the sample project",
@@ -1528,10 +1528,6 @@ const EN = {
   "start.idea.coaster.hint": "A set of four, patterned",
   "start.idea.coaster.prompt":
     "Make a set of four round coasters of 95 mm, each with its own geometric pattern to engrave, nested on the artboard.",
-  "start.idea.box": "Box",
-  "start.idea.box.hint": "Finger joints, with a lid",
-  "start.idea.box.prompt":
-    "Make a box of 120 × 80 × 60 mm with finger joints and a lid, for plywood of 3 mm, nested on the artboard.",
   "start.idea.sticker": "Sticker from a photo",
   "start.idea.sticker.hint": "Choose a photo first",
   "start.idea.sticker.prompt":
@@ -3118,9 +3114,10 @@ const DE: Record<MessageKey, string> = {
   "quick.price": "Preis für 10 Stück",
   "quick.price.prompt": "Was kostet das bei 10 Stück?",
   "start.title": "Was möchtest du machen?",
-  "start.placeholder":
-    "Beschreib es, und der Chat zeichnet es: ein Namensschild aus Eiche, 20 × 8 cm, mit Blättern …",
-  "start.ask": "Loslegen",
+  "start.chat":
+    "Beschreib es im Chat, und er zeichnet es auf die Arbeitsfläche",
+  "start.withChat": "Mit dem Chat",
+  "start.atOnce": "Sofort, ohne Chat",
   "start.recipes": "Deine Rezepte",
   "start.recent": "Zuletzt geöffnet",
   "start.sample": "Beispielprojekt öffnen",
@@ -3133,10 +3130,6 @@ const DE: Record<MessageKey, string> = {
   "start.idea.coaster.hint": "Ein Set aus vier, gemustert",
   "start.idea.coaster.prompt":
     "Mach ein Set aus vier runden Untersetzern von 95 mm, jeder mit einem eigenen geometrischen Muster zum Gravieren, verschachtelt auf der Arbeitsfläche.",
-  "start.idea.box": "Box",
-  "start.idea.box.hint": "Fingerzinken, mit Deckel",
-  "start.idea.box.prompt":
-    "Mach eine Box von 120 × 80 × 60 mm mit Fingerzinken und Deckel für 3-mm-Sperrholz, verschachtelt auf der Arbeitsfläche.",
   "start.idea.sticker": "Sticker aus Foto",
   "start.idea.sticker.hint": "Erst ein Foto wählen",
   "start.idea.sticker.prompt":

@@ -1597,12 +1597,7 @@ export function startApp(
       accent: accentColor(systemPreferences),
       platform,
     }));
-    // The sample project in the first tab, and a new document beside it to work on.
-    void opened.openSample().then((done) => {
-      if (done) {
-        tabbed.add();
-      }
-    });
+    // One new document to work on; the sample opens from its start page or the menu.
     // A copy that a crash left is offered back once the page shows, then dropped; the
     // changes are kept every two minutes from now on.
     const left = recovery?.load() ?? null;

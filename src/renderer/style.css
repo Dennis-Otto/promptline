@@ -3995,30 +3995,25 @@ section#start-page {
   display: none;
 }
 
-#start-page .start-ask {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-  padding: 8px;
+/* The button into the chat, where the question is answered: one field to type into. */
+#start-page .start-chat {
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--fill);
+  color: var(--text-secondary);
+  text-align: start;
 }
 
-#start-page .start-ask textarea {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  resize: none;
+#start-page .start-chat:hover {
+  background: var(--fill-strong, var(--fill));
+  color: var(--text);
 }
 
-#start-page .start-send {
-  padding: 6px 14px;
-  border-radius: var(--radius-control);
-  background: var(--accent);
-  color: #ffffff;
+#start-page .start-heading {
+  margin: 4px 0 -6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 #start-page .ideas {
@@ -4040,6 +4035,25 @@ section#start-page {
 #start-page .idea span {
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+/* A part that comes at once: its icon of the + menu beside its name. */
+#start-page .idea.part {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+}
+
+#start-page .part-hint {
+  grid-column: 2;
+}
+
+svg.start-icon {
+  grid-row: span 2;
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
 }
 
 #start-page .start-lists {

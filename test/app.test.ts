@@ -2092,7 +2092,7 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
   });
 
-  it("opens the sample in the first tab, and gives back each tab that a crash left", async () => {
+  it("starts with one new document, and gives back each tab that a crash left", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-tabs-"));
     const sample = path.join(folder, "Promptline.promptline");
     writeFileSync(sample, packProject(welcomeDocument(), "sample"));
@@ -2123,34 +2123,41 @@ describe("the project of the app", () => {
       fake.handlers.get("tabs")?.(...([{}] as never[])) as {
         tabs: { name: string; dirty: boolean }[];
       };
-    // The sample is read from its file, which takes a moment, longer on a busy runner.
+    // A file is read, which takes a moment, longer on a busy runner.
     const until = async (done: () => boolean) => {
       for (let wait = 0; wait < 1000 && !done(); wait += 1) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     };
-    await until(() => list().tabs.length >= 2);
+    // One new document, with its start page; no sample opened at every start.
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
-      ["Sample Project", "Untitled"],
+      ["Untitled"],
     );
     fake.answer(0);
     const loaded = fake.windows[0]?.contentsListeners.get(
       "did-finish-load",
     ) as () => void;
     loaded();
+    await until(() => list().tabs.length >= 2);
+    assert.deepEqual(
+      list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
+      ["Untitled true", "Untitled true"],
+    );
+    // The sample, from the start page or the menu, comes beside those with changes.
+    await fake.handlers.get("project")?.(...([{}, "sample"] as never[]));
     await until(() => list().tabs.length >= 3);
     assert.deepEqual(
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
-      ["Sample Project false", "Untitled true", "Untitled true"],
+      ["Untitled true", "Untitled true", "Sample Project false"],
     );
     // A tab is chosen and closed by its id; the page names only numbers.
     const select = fake.handlers.get("tab-select");
     const close = fake.handlers.get("tab-close");
-    assert.equal(select?.(...([{}, "1"] as never[])), false);
-    assert.equal(await close?.(...([{}, "1"] as never[])), false);
+    assert.equal(select?.(...([{}, "3"] as never[])), false);
+    assert.equal(await close?.(...([{}, "3"] as never[])), false);
     assert.equal(select?.(...([{}, 1] as never[])), true);
-    assert.equal(await close?.(...([{}, 1] as never[])), true);
+    assert.equal(await close?.(...([{}, 3] as never[])), true);
     assert.equal(list().tabs.length, 2);
     // The menu of a tab copies it, closes the others, and a drag moves it.
     const action = (...args: unknown[]) =>
@@ -2169,7 +2176,7 @@ describe("the project of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
-      ["Untitled", "Untitled", "Untitled", "Promptline"],
+      ["Untitled", "Promptline", "Untitled", "Untitled"],
     );
     // The menu bar of macOS runs the commands of the tabs too.
     const ran: string[] = [];

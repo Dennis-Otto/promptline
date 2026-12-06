@@ -1,26 +1,40 @@
 /**
- * The start page of a new, empty tab: first the question of the chat, "What do you
- * want to make?", as Promptline is made around it, then ideas that start a chat, the
- * recipes of the user, the projects opened last, and the sample. A plain function, so
- * that the tests run it without a page.
+ * The start page of a new, empty tab: the question "What do you want to make?", as
+ * Promptline is made around it, with a button into the chat, where it is answered,
+ * so that there is one field to type into; then ideas that start a chat, the parts
+ * that come at once without one, the recipes of the user, the projects opened last,
+ * and the sample. A plain function, so that the tests run it without a page.
  */
 
+import type { IconNode } from "lucide";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { Recipe } from "../shared/recipes.ts";
+import { ADD_ICONS } from "./add-menu.ts";
 import { escapeHtml } from "./html.ts";
+import { iconSvg } from "./layers.ts";
+import { addMenu, type MenuCommand } from "./menu.ts";
 
 /** The ideas of the start page, each a message to the chat; the sticker asks for a photo first. */
 export const START_IDEAS = [
   "plate",
   "coaster",
-  "box",
   "sticker",
   "series",
   "ornament",
 ] as const;
 export type StartIdea = (typeof START_IDEAS)[number];
 
-/** The start page as HTML: the question, the ideas, the recipes, the projects opened last. */
+/** The parts of the start page that come at once, without the chat, as the + menu makes them. */
+export const START_PARTS = [
+  "finger-box",
+  "cake-topper",
+  "test-grid",
+  "qr-code",
+  "icon",
+  "template",
+] as const satisfies readonly MenuCommand[];
+
+/** The start page as HTML: the question, the ideas, the parts, the recipes, the projects opened last. */
 export function startPageHtml(
   recent: readonly { readonly file: string; readonly name: string }[],
   recipes: readonly Recipe[],
@@ -30,6 +44,16 @@ export function startPageHtml(
   const ideas = START_IDEAS.map(
     (idea) =>
       `<button type="button" class="idea" data-idea="${idea}" title="${escapeHtml(text(`start.idea.${idea}.prompt` as MessageKey))}"><strong>${escapeHtml(text(`start.idea.${idea}` as MessageKey))}</strong><span>${escapeHtml(text(`start.idea.${idea}.hint` as MessageKey))}</span></button>`,
+  ).join("");
+  const labels = new Map(
+    addMenu(locale).flatMap((item) =>
+      // The name without the dots of the menu: the card itself says more follows.
+      "id" in item ? [[item.id, item.label.replace(/\s*…$/, "")] as const] : [],
+    ),
+  );
+  const parts = START_PARTS.map(
+    (part) =>
+      `<button type="button" class="idea part" data-add="${part}">${iconSvg(ADD_ICONS[part] as IconNode).replace('class="lucide"', 'class="lucide start-icon"')}<strong>${escapeHtml(labels.get(part) as string)}</strong><span class="part-hint">${escapeHtml(text(`add.hint.${part}` as MessageKey))}</span></button>`,
   ).join("");
   const list = (
     title: MessageKey,
@@ -56,9 +80,11 @@ export function startPageHtml(
           .join("")}</ul></section>`;
   return (
     `<h2>${escapeHtml(text("start.title"))}</h2>` +
-    `<form class="start-ask"><textarea name="start-prompt" rows="2" placeholder="${escapeHtml(text("start.placeholder"))}" aria-label="${escapeHtml(text("start.title"))}"></textarea>` +
-    `<button type="submit" class="start-send" aria-label="${escapeHtml(text("chat.send"))}">${escapeHtml(text("start.ask"))}</button></form>` +
+    `<button type="button" class="start-chat" data-start="chat">${escapeHtml(text("start.chat"))}</button>` +
+    `<h3 class="start-heading">${escapeHtml(text("start.withChat"))}</h3>` +
     `<div class="ideas">${ideas}</div>` +
+    `<h3 class="start-heading">${escapeHtml(text("start.atOnce"))}</h3>` +
+    `<div class="ideas parts">${parts}</div>` +
     `<div class="start-lists">` +
     list(
       "start.recipes",

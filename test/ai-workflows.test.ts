@@ -20,7 +20,11 @@ import {
   quickActions,
   quickActionsHtml,
 } from "../src/renderer/quick-actions.ts";
-import { START_IDEAS, startPageHtml } from "../src/renderer/start-page.ts";
+import {
+  START_IDEAS,
+  START_PARTS,
+  startPageHtml,
+} from "../src/renderer/start-page.ts";
 import {
   createDocument,
   type Document,
@@ -235,19 +239,31 @@ describe("the quick actions", () => {
 });
 
 describe("the start page", () => {
-  it("asks first, then offers ideas, recipes, projects and the sample", () => {
+  it("asks first, then offers ideas, parts, recipes, projects and the sample", () => {
     const html = startPageHtml(
       [{ file: "/p/<Shop>.promptline", name: "<Shop>" }],
       [plate],
       "de",
     );
+    // One field to type into, the chat's: the start page has a button into it.
     assert.match(
       html,
-      /^<h2>Was möchtest du machen\?<\/h2><form class="start-ask">/,
+      /^<h2>Was möchtest du machen\?<\/h2><button type="button" class="start-chat" data-start="chat">Beschreib es im Chat/,
     );
+    assert.ok(!html.includes("<textarea"));
     for (const idea of START_IDEAS) {
       assert.ok(html.includes(`data-idea="${idea}"`));
     }
+    // The parts that come at once, with their icon, name and hint of the + menu.
+    for (const part of START_PARTS) {
+      assert.match(
+        html,
+        new RegExp(
+          `class="idea part" data-add="${part}"><svg[^>]*class="lucide start-icon"[\\s\\S]*?</svg><strong>[^<…]+</strong><span class="part-hint">[^<]+</span></button>`,
+        ),
+      );
+    }
+    assert.match(html, /<h3 class="start-heading">Sofort, ohne Chat<\/h3>/);
     assert.match(
       html,
       /<h3>Deine Rezepte<\/h3>[\s\S]*data-recipe="r1" title="Draw a plate[^"]*">Name plate<\/button><button type="button" class="start-remove" data-delete-recipe="r1"/,

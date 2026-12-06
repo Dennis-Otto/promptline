@@ -69,11 +69,35 @@ export default async function test(page, app) {
       `An option of a select in the dark is ${option.join(" on ")}.`,
     );
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
-    // The documents in tabs: the sample project first, and an empty one beside it
-    // to work on. A click shows the other, which keeps its own drawing; a new tab
-    // comes beside and goes again with the command that closes it.
+    // Promptline starts with one empty document, its start page with the button into
+    // the chat, the ideas for the chat and the parts that come at once. The sample
+    // opens from it in a tab beside; a click shows the other, which keeps its own
+    // drawing; a new tab comes beside and goes again with the command that closes it.
+    await page.waitForSelector(
+      '#start-page:not([hidden]) [data-start="chat"]',
+      { timeout: 10_000 },
+    );
+    const start = await page.$$eval("#start-page [data-add]", (all) =>
+      all.map((each) => each.dataset.add).join(),
+    );
+    expect(
+      start === "finger-box,cake-topper,test-grid,qr-code,icon,template" &&
+        (await page.$("#start-page textarea")) === null,
+      `The start page offers ${start} at once, and a field of its own: ${(await page.$("#start-page textarea")) !== null}.`,
+    );
+    const firstNames = await page.$$eval("#doc-tabs .doc-name", (all) =>
+      all.map((each) => each.textContent).join(),
+    );
+    expect(
+      firstNames === "Untitled",
+      `Promptline starts with the tabs ${firstNames}.`,
+    );
+    await page.click('#start-page [data-start="sample"]');
     await page.waitForFunction(
-      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+      () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
+        document.querySelector("#title")?.textContent === "Sample Project" &&
+        Number(document.querySelector("#canvas").dataset.objects) > 20,
       null,
       { timeout: 10_000 },
     );
@@ -81,22 +105,14 @@ export default async function test(page, app) {
       all.map((each) => each.textContent).join(),
     );
     expect(
-      names === "Sample Project,Untitled",
-      `Promptline starts with the tabs ${names}.`,
+      names === "Untitled,Sample Project",
+      `The sample opened beside, in the tabs ${names}.`,
     );
     await page.click("#doc-tabs [data-tab]:first-child");
     await page.waitForFunction(
       () =>
-        document.querySelector("#title")?.textContent === "Sample Project" &&
-        Number(document.querySelector("#canvas").dataset.objects) > 20,
-      null,
-      { timeout: 5_000 },
-    );
-    await page.click("#doc-tabs [data-tab]:nth-child(2)");
-    await page.waitForFunction(
-      () =>
         document
-          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
+          .querySelector("#doc-tabs [data-tab]:first-child")
           ?.getAttribute("aria-selected") === "true" &&
         document.querySelector("#canvas").dataset.objects === "0",
       null,
@@ -128,6 +144,15 @@ export default async function test(page, app) {
     await page.evaluate(() => window.app.project("close-tab"));
     await page.waitForFunction(
       () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+      null,
+      { timeout: 5_000 },
+    );
+    await page.click("#doc-tabs [data-tab]:first-child");
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#doc-tabs [data-tab]:first-child")
+          ?.getAttribute("aria-selected") === "true",
       null,
       { timeout: 5_000 },
     );

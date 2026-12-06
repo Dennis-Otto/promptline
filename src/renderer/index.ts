@@ -3698,9 +3698,9 @@ valuesForm.addEventListener("submit", () => {
   void sendAll(recipePrompts(recipe, values));
 });
 
-// The start page of an empty tab: the question of the chat first, ideas that start a
-// chat, the recipes, the projects opened last and the sample; the first object drawn
-// or "Start empty" puts it aside.
+// The start page of an empty tab: the question, with a button into the chat, ideas
+// that start a chat, parts that come at once, the recipes, the projects opened last and
+// the sample; the first object drawn or "Start empty" puts it aside.
 function showStartPage(shown: Document) {
   const wanted =
     Object.keys(shown.objects).length === 0 &&
@@ -3720,32 +3720,10 @@ function leaveStart() {
   }
   startPage.hidden = true;
 }
-startPage.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const field = startPage.querySelector(
-    'textarea[name="start-prompt"]',
-  ) as HTMLTextAreaElement;
-  const prompt = field.value.trim();
-  if (prompt) {
-    leaveStart();
-    showPanel("chat");
-    void send(prompt, []);
-  }
-});
-startPage.addEventListener("keydown", (event) => {
-  // Enter sends the question, Shift+Enter starts a new line, as in the chat.
-  if (
-    event.key === "Enter" &&
-    !event.shiftKey &&
-    (event.target as Element).matches("textarea")
-  ) {
-    event.preventDefault();
-    startPage.querySelector("form")?.requestSubmit();
-  }
-});
 startPage.addEventListener("click", (event) => {
   const target = event.target as Element;
   const idea = target.closest<HTMLElement>("[data-idea]")?.dataset.idea;
+  const part = target.closest<HTMLElement>("[data-add]")?.dataset.add;
   const recipe = target.closest<HTMLElement>("[data-recipe]")?.dataset.recipe;
   const recent = target.closest<HTMLElement>("[data-recent]")?.dataset.recent;
   const start = target.closest<HTMLElement>("[data-start]")?.dataset.start;
@@ -3770,9 +3748,17 @@ startPage.addEventListener("click", (event) => {
       return;
     }
     void send(prompt, []);
+  } else if (part) {
+    // A part that comes at once, as from the + menu.
+    leaveStart();
+    void run(part as MenuCommand);
   } else if (recipe) {
     leaveStart();
     runRecipe(recipe);
+  } else if (start === "chat") {
+    // The one field to type into: the chat's.
+    showPanel("chat");
+    input.focus();
   } else if (recent) {
     void window.app.openRecent(recent);
   } else if (start === "sample") {
