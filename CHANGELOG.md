@@ -9,10 +9,12 @@ requests when there is none.
 
 ## [0.7.0](https://github.com/Dennis-Otto/promptline/compare/v0.6.0...v0.7.0) (2026-12-06)
 
-
 ### Features
 
-* point constraints, pins on other objects, a slot, formulas on shape numbers and the feature tree ([#224](https://github.com/Dennis-Otto/promptline/issues/224)) ([eb59dbd](https://github.com/Dennis-Otto/promptline/commit/eb59dbddfc8a4f14b074d5c941f60a611057bd25))
+- A point of a path stays on another point, at a distance from it, or mirrored to it about a side; the curves at a point stay tangent as their handles move; and a point pinned on a corner or a point of another object follows that object wherever it goes.
+- A slot with round ends joins the parts of the + menu, its ends true arcs for the laser.
+- The numbers of a parametric shape or part take formulas, so that a parameter changes the teeth of a gear or the length of a slot.
+- The new panel *Aufbau* shows the feature tree: the parameters, and each parametric object after those it depends on, with what it comes from. The chat reads it with `get_feature_tree`.
 
 ## [0.6.0](https://github.com/Dennis-Otto/promptline/compare/v0.5.0...v0.6.0) (2026-12-06)
 
