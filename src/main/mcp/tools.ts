@@ -999,7 +999,7 @@ export const TOOLS: readonly Tool[] = [
       name: z.string().optional(),
       text: z.string().optional().describe("The words of a text"),
       formulas: z
-        .record(z.enum(FORMULA_KEYS), z.string().nullable())
+        .partialRecord(z.enum(FORMULA_KEYS), z.string().nullable())
         .optional()
         .describe(
           'Formulas of fields, which the object keeps and computes again when a parameter changes: x, y (the box), width, height, cornerRadius, strokeWidth, and the numbers of a parametric shape or part (sides, radius, points, outer, inner, slotLength, slotWidth, teeth, module, diameter and the others of add_part; a count is rounded), which draw its outline again, such as {"width": "length - 2*thickness"} or {"slotLength": "travel + 6"}; null takes a formula away',

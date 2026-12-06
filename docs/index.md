@@ -1,5 +1,155 @@
+---
+description: "Promptline, the AI-first design app for xTool lasers and cutters: describe the part, and the chat with Claude Code or Codex draws it, parametric, in millimetres, checked for the X1, the O1 or the C1 and ready for xTool Studio."
+hide:
+  - navigation
+  - toc
+---
+
 # Promptline
 
-An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.
+![The logo of Promptline](images/icon.svg){ width="96" align="right" }
 
-This is the start of the website of Promptline. MkDocs builds it from the pages in `docs/`, as `mkdocs.yml` says, and every change of `main` publishes it on GitHub Pages. Replace this page with the guide for the users, and give every further page its place in the menu, `nav` in `mkdocs.yml`. German pages sit next to their English ones, such as `index.de.md` beside `index.md`, as `mkdocs.yml` shows.
+**The AI-first design app for xTool lasers and cutters. Describe the part, and the chat draws it: parametric, in millimetres, checked for the machine and ready for xTool Studio.**
+
+You tell the chat what to make, and Claude Code or Codex draws it on the canvas with the tools of Promptline, while you keep working by hand. The artboard is the working area of your X1, O1 or C1, each layer says what the machine does, and *Open in xTool Studio* hands the design over with the power and speed of each layer. Promptline runs on Windows, macOS and Linux.
+
+[:material-download: Download](https://github.com/Dennis-Otto/promptline/releases/latest){ .md-button .md-button--primary } [:material-laser-pointer: xTool devices](xtool-devices.md){ .md-button } [:material-function-variant: Parametric design](parametric.md){ .md-button } [:material-robot-outline: Agents over MCP](mcp.md){ .md-button } [:material-lightbulb-outline: Concept](concept.md){ .md-button }
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/clock.dark.gif">
+  <img src="images/screenshots/clock.gif" alt="Promptline draws the kit of a wall clock on the working area of an xTool X1 from one message: the chat on the right sets the parameters, cuts a dial of 300 mm with holding tabs, engraves a sunburst in greys, scores a guilloché rosette and a band of waved rings, adds the minutes, twelve indices and the Roman numerals, bends words along a helper circle, and lays out five wheels with involute teeth, an escape wheel, the hands, a living hinge and a kerf test comb. It checks the drawing, and the material preview shows the kit in birch plywood as the laser makes it." width="1024">
+</picture>
+
+*One message, 92 steps of the agent: the kit of a wall clock on the 615 × 320 mm of an X1, in birch plywood. It is the sample project of the app.*
+
+## What it does
+
+<div class="grid cards" markdown>
+
+- :material-laser-pointer:{ .lg .middle } **Made for xTool**
+
+    ---
+
+    The working area of the X1, the O1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, and a project of xTool Studio at one click.
+
+- :material-chat-processing-outline:{ .lg .middle } **The chat draws, you decide**
+
+    ---
+
+    Claude Code or Codex with your own plan, with the tools of Promptline only. Every step of the agent is a step of the history, kept or taken back at once.
+
+- :material-function-variant:{ .lg .middle } **Parametric, like CAD**
+
+    ---
+
+    Parameters, formulas in every field, constraints, a feature tree, and parts such as boxes with finger joints, involute gears, living hinges and kerf test combs.
+
+- :material-shield-check-outline:{ .lg .middle } **Checked before it burns**
+
+    ---
+
+    Open outlines, lines that burn twice, parts that cross, details finer than the machine and anything beyond its working area, found before the job.
+
+- :material-factory:{ .lg .middle } **Small production**
+
+    ---
+
+    Series from a list of names or a table of orders, nesting by real shapes, the time of the laser and the price per piece.
+
+- :material-image-filter-black-white:{ .lg .middle } **Pictures that engrave well**
+
+    ---
+
+    Raster engraving at the lines per mm of the machine, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
+
+</div>
+
+## See it work
+
+### A box that follows its material
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/box.dark.gif">
+  <img src="images/screenshots/box.gif" alt="The chat makes a box of 160 × 100 × 70 mm with finger joints and a lid from 4 mm poplar, engraves a compass rose of two stars, a ring of 48 dots and words on an arc on the lid, keeps the rose on the middle of the lid and nests the six panels on the X1. Asked to make it for 6 mm poplar, it changes the thickness of the box: every finger grows, the outer sizes stay, and the rose stays on the lid." width="1024">
+</picture>
+
+The box keeps its sizes, its thickness and its kerf: one change of the thickness draws every finger again, and the rose stays on the middle of the lid wherever nesting puts it.
+
+### A series for a whole makerspace, and what it costs
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/series.dark.gif">
+  <img src="images/screenshots/series.gif" alt="The chat designs a hexagonal key ring of 3 mm acrylic with a hole and a name, makes a series of it for eighteen names, lays all eighteen side by side on the X1, each name in the middle of its tag, and answers with a table of what the sheet costs: material, laser time, setup, the total with its markup and the price of one key ring." width="1024">
+</picture>
+
+### As the laser makes it
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/look.dark.png">
+  <img src="images/screenshots/look.png" alt="The sample project in the material preview: the clock kit on birch plywood with its grain, the engravings in the brown of the burn, the guilloché scored and the sunburst engraved in greys; the layers panel beside it lists Sonnenschliff, Teile, Zifferblatt, Guilloché and Hilfslinien with their processes and the power, speed and passes of each." width="1280">
+</picture>
+
+### Parametric to the core
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/features.dark.png">
+  <img src="images/screenshots/features.png" alt="The Features panel of the sample project: the parameters Modul, Achse and Dicke, and each object that follows them, such as the five wheels whose module and bore are formulas, the comb whose material is the thickness, and the numerals that keep to the arbor of the dial." width="1280">
+</picture>
+
+[Parametric design](parametric.md) shows how parameters, formulas and constraints work.
+
+### What a job takes and costs
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/price.dark.png">
+  <img src="images/screenshots/price.png" alt="The inspector with nothing selected: the artboard of the X1, the time that the laser runs for the whole design, and the price calculator with the quantity, the material, the laser time, the setup and the markup, and the price per piece and in total." width="1280">
+</picture>
+
+### Your xTool devices
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/devices.dark.png">
+  <img src="images/screenshots/devices.png" alt="The sheet xTool devices, opened from the button in the title bar that names the device of the drawing: the X1 with its working area of 615 × 320 mm and the C1 with its mat of 304.8 mm, each with its address or that it isn't paired, and Pair a device." width="1280">
+</picture>
+
+[The xTool devices](xtool-devices.md) says what Promptline asks each device for, what moves, and what has been tested.
+
+### A material test in one sheet
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/material-test.dark.png">
+  <img src="images/screenshots/material-test.png" alt="The sheet Material test from the + menu: the process, the powers and the speeds from one value to another in so many rows and columns, the passes, the size of a square and the space between, and how many squares and how large the grid will be." width="1280">
+</picture>
+
+### Everything at hand
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/palette.dark.png">
+  <img src="images/screenshots/palette.png" alt="The command palette over the sample project, opened with Ctrl+K: what is typed goes to the chat with the selection, and below it are the commands of the menus, the recipes and the panels that match nest." width="1280">
+</picture>
+
+Ctrl+K, or ⌘K on a Mac, sends what you type to the chat, or finds any command, recipe or panel.
+
+## Promptline and xTool Studio
+
+| Promptline | xTool Studio |
+| --- | --- |
+| designing with the AI and by hand, parametric parts, tracing, pictures | driving the machine, its camera and the alignment on the material |
+| the process of each layer: cut, score, engrave, print and cut | power, speed and passes of each material, fine-tuned |
+| the check for the machine: kerf, open outlines, the working area | the preview, the focus and the start of the job |
+| the handover: a project of xTool Studio, or SVG and DXF in mm | the import, the material, the job |
+
+## Get started
+
+1. Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest); [Releases and installers](releases.md) says what each file is for.
+2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) and sign in with your own plan.
+3. Start Promptline. A new tab asks *What do you want to make?*, and the sample project in the first tab shows what a finished design looks like.
+
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/start.dark.png">
+      <img src="images/screenshots/start.png" alt="A new tab of Promptline on the working area of the X1: the start page asks What do you want to make?, with a field for the message, ideas such as Name plate, Coasters, Box, Sticker from a photo, Key rings and Christmas ornament, and buttons that open the sample project or start empty; the chat waits on the right." width="1280">
+    </picture>
+
+4. When the design is ready, the button *Open in xTool Studio* in the title bar takes it over to xTool Studio.
+
+xTool, xTool Studio, X1, O1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.

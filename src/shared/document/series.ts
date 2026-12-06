@@ -216,6 +216,16 @@ export function seriesEdit(
   // All of them side by side on the artboard, as tightly as they fit.
   const nested = nestEdit(working, all, (object) => boxOf(object), gap);
   for (const operation of nested?.operations ?? []) {
+    // An object that keeps to the centre of another, such as a name on its tag, goes
+    // where the other goes at the end of the step, at the distance that it keeps.
+    // Moved by the nesting, with the width of its new words, it would keep a distance
+    // that it took from the place of the words of the design.
+    if (
+      operation.type === "update-object" &&
+      working.objects[operation.id]?.centres
+    ) {
+      continue;
+    }
     operations.push(operation);
   }
   return {

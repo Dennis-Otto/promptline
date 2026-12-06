@@ -4,6 +4,7 @@ import { attachedFiles } from "../src/main/attached.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import type {
   Document,
@@ -210,6 +211,52 @@ describe("a series of a design", () => {
         ),
       /at most 500/,
     );
+  });
+
+  it("keeps a text that keeps to the centre of a shape on its centre, whatever the length of its words", () => {
+    // A tag with its name on its middle, a name shorter and one longer than {Name}.
+    const design = applyAll(welcomeDocument(), [
+      { type: "set-artboard", artboard: { width: 1000, height: 1000 } },
+      { type: "update-object", id: "title", patch: { text: "{Name}" } },
+      {
+        type: "update-object",
+        id: "title",
+        patch: { centres: { id: "frame", dy: 4 } },
+      },
+    ]).document;
+    const history = new History(design);
+    const made = seriesEdit(
+      history.document,
+      ["frame", "title"],
+      seriesRows("Al\nMaximiliane", ["Name"]),
+      outline,
+    );
+    history.commit({
+      label: made.label,
+      author: { kind: "user" },
+      operations: made.operations,
+    });
+    const texts = Object.values(history.document.objects).filter(
+      (each): each is TextObject => each.kind === "text" && !!each.centres,
+    );
+    assert.deepEqual(
+      texts.map((each) => each.text),
+      ["Al", "Maximiliane"],
+    );
+    for (const text of texts) {
+      const box = boxOf(text) as NonNullable<ReturnType<typeof boxOf>>;
+      const other = boxOf(
+        history.document.objects[text.centres?.id as string] as DrawObject,
+      ) as NonNullable<ReturnType<typeof boxOf>>;
+      assert.deepEqual(text.centres, {
+        id: text.centres?.id,
+        dy: 4,
+      });
+      assert.ok(
+        Math.abs(box.x + box.width / 2 - (other.x + other.width / 2)) < 1e-6,
+        `${text.text} isn't on the middle of its shape`,
+      );
+    }
   });
 
   it("is offered by the inspector, and made by the agent from lines or a file", async () => {
