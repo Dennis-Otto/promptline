@@ -637,6 +637,18 @@ async function steps(page, app) {
         parent: Boolean(window?.getParentWindow()),
       };
     });
+    // The window takes the height of its question, which on macOS may come a moment
+    // after it shows.
+    const fits = await question
+      .waitForFunction(
+        () => document.body.scrollHeight <= innerHeight + 1,
+        null,
+        { timeout: 5_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
     const look = await question.evaluate(() => ({
       title: document.querySelector("#alert-title")?.textContent,
       buttons: [...document.querySelectorAll("#confirm button")].map(
@@ -644,8 +656,13 @@ async function steps(page, app) {
       ),
       page: typeof window.app,
       calls: Object.keys(window.confirmation).sort().join(),
-      fits: document.body.scrollHeight <= innerHeight + 1,
+      sizes: [
+        document.body.scrollHeight,
+        innerHeight,
+        document.querySelector("#confirm")?.getBoundingClientRect().height,
+      ],
     }));
+    look.fits = fits;
     // The answer closes the window, which may come before the key or the click ends.
     await answer(question).catch((error) => {
       if (!question.isClosed()) {

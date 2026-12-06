@@ -52,5 +52,10 @@ if (request) {
   });
   box.querySelector<HTMLButtonElement>("button.default")?.focus();
   // As high as the question, not the window: the body fills the window as it opened.
-  window.confirmation.fit(Math.ceil(box.getBoundingClientRect().height));
+  // Again whenever the question's height changes, as when its font has come, so that
+  // the window never cuts it off.
+  const fit = () =>
+    window.confirmation.fit(Math.ceil(box.getBoundingClientRect().height));
+  fit();
+  new ResizeObserver(fit).observe(box);
 }
