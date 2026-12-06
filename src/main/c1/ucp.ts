@@ -1,9 +1,9 @@
 /**
  * The C1 as Promptline will reach it, prepared from what xTool Studio does and not yet
- * tested on a C1 (0219): calls of Connect as JSON over HTTPS on port 23333, paired once
+ * tested on a C1 (0231): calls of Connect as JSON over HTTPS on port 23333, paired once
  * by the button of the C1, then asked only for its last scan, which moves nothing. A new
- * scan pulls the mat through the C1, and Promptline starts none. The TLS to the C1, with
- * its certificate pinned, stays in the transport, which the tests fake.
+ * scan pulls the mat through the C1, and Promptline starts none. The TLS to the C1 comes
+ * with its first test, as its certificate is self-signed; the tests fake the transport.
  */
 import { LaserError } from "../x1/link.ts";
 

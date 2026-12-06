@@ -193,7 +193,7 @@ export function laserHandlers(
   ipcMain.handle("laser-align", (_event, thickness) =>
     answered(() => laser.alignCamera(thicknessIn(thickness))),
   );
-  // The main process asks before each measurement, so that no page can skip it (0218).
+  // The main process asks before each measurement, so that no page can skip it (0231).
   ipcMain.handle("laser-measure", async () =>
     (await confirm())
       ? answered(() => laser.measureDistance())

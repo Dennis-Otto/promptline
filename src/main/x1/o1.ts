@@ -1,6 +1,6 @@
 /**
  * The O1 as Promptline will reach it, prepared from what xTool Studio does and not yet
- * tested on an O1 (0219): it finds, pairs and sends files as the X1 does, over the same
+ * tested on an O1 (0231): it finds, pairs and sends files as the X1 does, over the same
  * link. Its scanner sweeps over the plate with the gantry; the O1 keeps the last strip
  * that it scanned as a file, which Promptline reads without a new scan, so that nothing
  * moves.

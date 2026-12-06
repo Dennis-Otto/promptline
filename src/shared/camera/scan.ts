@@ -1,6 +1,6 @@
 /**
  * The scans of the C1 on the artboard, prepared from what xTool Studio does and not yet
- * tested on a C1 (0219). The C1 keeps, among its calibration, an affine matrix from the
+ * tested on a C1 (0231). The C1 keeps, among its calibration, an affine matrix from the
  * mat in mm to the pixels of its raw scan at 600 dpi; its inverse places the raw scan on
  * the mat in mm as it is, without a new picture. Where the matrix maps the other way, the
  * test on a C1 shows it at once: the scan then lies far off the mat.

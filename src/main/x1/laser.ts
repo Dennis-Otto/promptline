@@ -55,7 +55,7 @@ export const NEAR_FRAME = { width: 150, height: 130 } as const;
 export const LIGHT_WAIT = 800;
 /**
  * The requests of a measurement by the red dot, as xTool Studio sends them; not yet
- * checked on an X1 (0218). Its result comes as an event of the laser.
+ * checked on an X1 (0231). Its result comes as an event of the laser.
  */
 export const MEASURE_MODE = "/v1/project/control/request-measure";
 export const MEASURE = "/v1/project/control/laserdot-measure";
@@ -531,7 +531,7 @@ export class Laser {
    * The distance from the red dot to what lies under the head, in mm, as the X1
    * measures it: measure mode on, the measurement, its result as an event, measure
    * mode off, whatever happens. The head and its V axis may move, so the window asks
-   * the user before each measurement (0218). Promptline sends no move of its own.
+   * the user before each measurement (0231). Promptline sends no move of its own.
    */
   measureDistance(): Promise<number> {
     return this.#alone(() =>

@@ -24,5 +24,3 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0031](0031-promptline-complements-xtool-studio.md) | Promptline complements xTool Studio instead of replacing it | accepted |
 | [0040](0040-everything-is-parametric.md) | Everything in Promptline is parametric | accepted |
 | [0217](0217-promptline-links-to-the-x1-for-its-camera-only.md) | Promptline links to the X1 for its camera, never for its jobs | accepted |
-| [0218](0218-promptline-measures-the-thickness-after-the-user-confirms.md) | Promptline measures the thickness with the red dot of the X1, after the user confirms each measurement | accepted |
-| [0219](0219-promptline-reads-the-last-scan-of-the-o1-and-the-c1.md) | Promptline reads the last scan of the O1 and the C1, and starts no scan of its own | accepted |
