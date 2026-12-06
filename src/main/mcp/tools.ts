@@ -1881,7 +1881,9 @@ export const TOOLS: readonly Tool[] = [
         .min(0)
         .max(60)
         .optional()
-        .describe("The thickness of the material on the bed, in mm"),
+        .describe(
+          "The thickness of the material on the honeycomb, in mm, as Promptline's red dot measures it: 3 for 3 mm plywood, not the 59 mm that xTool Studio shows from the dot's zero",
+        ),
       material: z
         .string()
         .optional()

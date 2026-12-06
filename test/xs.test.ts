@@ -154,7 +154,8 @@ describe("a project of xTool Studio", () => {
     const tree = named("Tree");
     assert.equal(tree.type, "BITMAP");
     assert.equal(tree.customData.processingType, "BITMAP_ENGRAVING");
-    assert.deepEqual(tree.transform, [40, 0, 0, 40, 20, 30]);
+    // On xTool Studio's canvas of the X1, from the corner of its camera's frame.
+    assert.deepEqual(tree.transform, [40, 0, 0, 40, 20 + 92, 30 + 13]);
     assert.deepEqual([tree.width, tree.height, tree.originWidth], [40, 40, 1]);
     assert.ok(files[tree.resourcePath as string] instanceof Uint8Array);
     assert.deepEqual(
@@ -368,6 +369,82 @@ describe("a project of xTool Studio", () => {
     });
     // A turned artboard that names its machine.
     assert.equal(on(420, 330, "o1").extId, "DT002");
+  });
+
+  it("places what lies on the X1's bed where xTool Studio shows the same spot of its photo", () => {
+    const square = applyAll(
+      { ...createDocument({ width: 615, height: 320 }), layers: [] },
+      [
+        {
+          type: "add-layer",
+          layer: {
+            id: "cut",
+            name: "Cut",
+            visible: true,
+            locked: false,
+            process: "cut",
+            objects: [],
+          },
+          index: 0,
+        },
+        {
+          type: "add-object",
+          layer: "cut",
+          index: 0,
+          object: {
+            id: "square",
+            kind: "rect",
+            name: "Square",
+            transform: [1, 0, 0, 1, 100, 50],
+            style: DEFAULT_STYLE,
+            process: null,
+            width: 20,
+            height: 10,
+            cornerRadius: 0,
+          },
+        },
+      ] as never,
+    ).document;
+    const photo = (camera: string, x: number, y: number) => ({
+      ...square,
+      bed: {
+        photo: {
+          src: JPEG,
+          x,
+          y,
+          width: 782,
+          height: 360,
+          taken: "2026-12-06T18:00:00.000Z",
+          camera,
+          thickness: 3,
+        },
+        shown: true,
+        kept: false,
+      },
+    });
+    const at = (document: unknown) => {
+      const files = unpack(documentXs(document as never, "Bed", 1, ids).bytes);
+      const project = files["project.json"] as { activeCanvasId: string };
+      const { displays } = files[
+        `canvases/${project.activeCanvasId}/displays-0.json`
+      ] as { displays: { x: number; y: number; dPath: string }[] };
+      const [square] = displays;
+      return [square?.x, square?.y];
+    };
+    // The laser's origin lies at xTool Studio's co2Origin of the X1.
+    assert.deepEqual(at(square), [192, 63]);
+    // On a photo of the overview camera, by where its corner lies: the material under
+    // the square in Promptline lies under it in xTool Studio, which shows the frame
+    // from its corner, also on a photo of an earlier Promptline.
+    assert.deepEqual(at(photo("far", -92, -13)), [192, 63]);
+    assert.deepEqual(at(photo("far", -67, -33)), [167, 83]);
+    // The close camera's photo lies where the laser head was: the origin again.
+    assert.deepEqual(at(photo("near", 200, 100)), [192, 63]);
+    // Another machine's canvas begins at its origin.
+    assert.deepEqual(
+      at({ ...photo("far", -92, -13), artboard: { width: 330, height: 420 } }),
+      [100, 50],
+    );
   });
 
   it("has no machine on another artboard, scores, and leaves out what isn't processed", () => {

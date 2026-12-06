@@ -6,6 +6,7 @@
  * what is here is what xTool Studio writes and opened in a test.
  */
 import { strToU8, zipSync } from "fflate";
+import { X1_ORIGIN } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { pictureSize } from "./image.ts";
 import type { Laser } from "./materials.ts";
@@ -396,6 +397,16 @@ export function documentXs(
     (document.layers.some((layer) => layer.visible && layer.laser)
       ? XS_MACHINES[0]
       : undefined);
+  // xTool Studio's canvas of the X1 is the frame of its overview camera: the objects
+  // move by where the laser's origin lies in it, by the corner of the overview photo
+  // where they lie on one, so that they lie on the same material in xTool Studio.
+  const photo = document.bed?.photo;
+  const [ox, oy] =
+    machine?.machine !== "x1"
+      ? [0, 0]
+      : photo?.camera === "far"
+        ? [-photo.x, -photo.y]
+        : X1_ORIGIN;
   const displays: Record<string, unknown>[] = [];
   // What the laser does on the layer of each object, by the id of its display, and how
   // it engraves each picture.
@@ -405,7 +416,12 @@ export function documentXs(
   const skipped: string[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
     for (const objectId of layer.objects) {
-      const object = document.objects[objectId] as DrawObject;
+      const drawn = document.objects[objectId] as DrawObject;
+      const [a, b, c, d, e, f] = drawn.transform;
+      const object: DrawObject = {
+        ...drawn,
+        transform: [a, b, c, d, e + ox, f + oy],
+      };
       const process = object.process ?? layer.process;
       const processing = machine?.processing ?? XS_PROCESSING;
       const picture =
