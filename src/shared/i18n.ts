@@ -916,6 +916,23 @@ const EN = {
     "Add the test cross, score it in xTool Studio on card under all five crosses without moving it, then align.",
   "laser.addCross": "Add test cross",
   "laser.aligning": "Looking for the crosses …",
+  "laser.measureHint":
+    "Measure the thickness with the red dot: first the empty bed under the head, then the material. Not yet tested on an X1.",
+  "laser.measureBed": "Measure the bed",
+  "laser.measureMaterial": "Measure the material",
+  "laser.measuring": "Measuring with the red dot …",
+  "laser.measureAsk": "Measure with the red dot?",
+  "laser.measureDetail":
+    "The X1 may move its laser head and its axis for this. Close the lid and keep your hands out.",
+  "laser.measureGo": "Measure",
+  "laser.measuredBed":
+    "The bed lies {distance} mm from the red dot. Now place the material under the head and measure it.",
+  "laser.measuredMaterial":
+    "The material is {thickness} mm thick, which the field now says; check it once.",
+  "laser.measureBedFirst": "Measure the empty bed first.",
+  "laser.measureOdd":
+    "The material would be {thickness} mm thick, which can't be: measure the bed and the material again.",
+  "laser.measureDeclined": "Nothing was measured.",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
   "laser.alignedNone":
     "No cross found. Is the scored card under the camera, the lid closed?",
@@ -2108,6 +2125,23 @@ const DE: Record<MessageKey, string> = {
     "Füge das Testkreuz hinzu, ritze es in xTool Studio auf Karton unter allen fünf Kreuzen, ohne es zu verschieben, dann richte aus.",
   "laser.addCross": "Testkreuz hinzufügen",
   "laser.aligning": "Suche die Kreuze …",
+  "laser.measureHint":
+    "Miss die Dicke mit dem roten Punkt: erst das leere Bett unter dem Kopf, dann das Material. Noch nicht an einem X1 getestet.",
+  "laser.measureBed": "Bett messen",
+  "laser.measureMaterial": "Material messen",
+  "laser.measuring": "Messe mit dem roten Punkt …",
+  "laser.measureAsk": "Mit dem roten Punkt messen?",
+  "laser.measureDetail":
+    "Der X1 kann dafür seinen Laserkopf und seine Achse bewegen. Schließe den Deckel und halte die Hände fern.",
+  "laser.measureGo": "Messen",
+  "laser.measuredBed":
+    "Das Bett liegt {distance} mm vom roten Punkt entfernt. Lege jetzt das Material unter den Kopf und miss es.",
+  "laser.measuredMaterial":
+    "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt; prüfe es einmal.",
+  "laser.measureBedFirst": "Miss zuerst das leere Bett.",
+  "laser.measureOdd":
+    "Das Material wäre {thickness} mm dick, das kann nicht sein: miss Bett und Material noch einmal.",
+  "laser.measureDeclined": "Nichts wurde gemessen.",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
   "laser.alignedNone":

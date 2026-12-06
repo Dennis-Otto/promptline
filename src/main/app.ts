@@ -496,7 +496,13 @@ export function startApp(
   laser?: BedLaser &
     Pick<
       Laser,
-      "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
+      | "status"
+      | "discover"
+      | "pair"
+      | "forget"
+      | "capture"
+      | "alignCamera"
+      | "measureDistance"
     >,
   // The keys of other providers of pictures; without a keychain, none is kept.
   keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
@@ -1064,7 +1070,7 @@ export function startApp(
     );
     // The user's X1: found, paired by its button, and its photos of the bed.
     if (laser) {
-      laserHandlers(ipcMain, laser, history, changed);
+      laserHandlers(ipcMain, laser, history, changed, () => dialogs.measure());
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {

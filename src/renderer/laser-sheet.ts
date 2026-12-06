@@ -34,6 +34,8 @@ export interface LaserSheetState {
   /** The preset of the material, or "" for another. */
   readonly material: string;
   readonly thickness: string;
+  /** The distance of the empty bed from the red dot, as last measured, or null. */
+  readonly bedDistance: number | null;
   /** What the last call said, and whether it went wrong. */
   readonly message: string;
   readonly failed: boolean;
@@ -52,6 +54,7 @@ export function laserSheetState(
     camera: "far",
     material: preset?.id ?? "",
     thickness: preset ? String(preset.thickness) : "3",
+    bedDistance: null,
     message: "",
     failed: false,
   };
@@ -147,6 +150,8 @@ export function laserSheetHtml(
     `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +
     `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
+    `<div class="laser-measures"><p class="hint">${say("laser.measureHint")}</p>` +
+    `<div class="laser-measure-buttons">${button("measure-bed", say("laser.measureBed"), "laser-measure")}${button("measure-material", say("laser.measureMaterial"), "laser-measure")}</div></div>` +
     (bed?.photo
       ? `<div class="settings-group">${check("shown", "laser.showPhoto", bed.shown)}${check("kept", "laser.keepPhoto", bed.kept)}</div>`
       : "") +
@@ -186,6 +191,51 @@ export function bedToggled(
     return null;
   }
   return { ...bed, [name]: on };
+}
+
+/**
+ * What a measurement by the red dot changes in the sheet: the bed keeps its distance,
+ * the material takes its thickness from it, or the sheet says why it can't. A null
+ * distance is a measurement that the user didn't confirm.
+ */
+export function measuredChanges(
+  bedDistance: number | null,
+  what: "bed" | "material",
+  distance: number | null,
+  locale: Locale = "en",
+): Partial<LaserSheetState> {
+  const text = textOf(locale);
+  if (distance === null) {
+    return { message: text("laser.measureDeclined"), failed: false };
+  }
+  if (what === "bed") {
+    return {
+      bedDistance: distance,
+      message: text("laser.measuredBed", {
+        distance: formatNumber(locale, Math.round(distance * 10) / 10),
+      }),
+      failed: false,
+    };
+  }
+  if (bedDistance === null) {
+    return { message: text("laser.measureBedFirst"), failed: true };
+  }
+  const thickness = Math.round((bedDistance - distance) * 10) / 10;
+  if (!(thickness > 0 && thickness <= 60)) {
+    return {
+      message: text("laser.measureOdd", {
+        thickness: formatNumber(locale, thickness),
+      }),
+      failed: true,
+    };
+  }
+  return {
+    thickness: String(thickness),
+    message: text("laser.measuredMaterial", {
+      thickness: formatNumber(locale, thickness),
+    }),
+    failed: false,
+  };
 }
 
 /** What the fields of the form say, by their names, for the state of the sheet. */

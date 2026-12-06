@@ -42,6 +42,8 @@ export interface LaserCalls {
   forget(): Promise<LaserStatus>;
   capture(camera: BedCamera, thickness: number): Promise<LaserAnswer<Shot>>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
+  /** The distance from the red dot in mm, after the user confirms it; null where they don't. */
+  measure(): Promise<LaserAnswer<number | null>>;
 }
 
 /** The part of ipcMain that the calls take, which the tests give as a fake. */
@@ -132,10 +134,18 @@ export function laserHandlers(
   ipcMain: LaserIpc,
   laser: Pick<
     Laser,
-    "status" | "discover" | "pair" | "forget" | "capture" | "alignCamera"
+    | "status"
+    | "discover"
+    | "pair"
+    | "forget"
+    | "capture"
+    | "alignCamera"
+    | "measureDistance"
   >,
   history: History,
   changed: (document: Document) => void,
+  // Whether the user lets the head move for a measurement; without an alert, never.
+  confirm: () => Promise<boolean> = async () => false,
 ): void {
   ipcMain.handle("laser-status", () => laser.status());
   ipcMain.handle("laser-discover", (_event, addresses) =>
@@ -182,5 +192,11 @@ export function laserHandlers(
   );
   ipcMain.handle("laser-align", (_event, thickness) =>
     answered(() => laser.alignCamera(thicknessIn(thickness))),
+  );
+  // The main process asks before each measurement, so that no page can skip it (0231).
+  ipcMain.handle("laser-measure", async () =>
+    (await confirm())
+      ? answered(() => laser.measureDistance())
+      : { ok: true, value: null },
   );
 }

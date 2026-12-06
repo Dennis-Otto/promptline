@@ -1,0 +1,372 @@
+/**
+ * The C1 as Promptline will reach it, prepared from what xTool Studio does and not yet
+ * tested on a C1 (0231): calls of Connect as JSON over HTTPS on port 23333, paired once
+ * by the button of the C1, then asked only for its last scan, which moves nothing. A new
+ * scan pulls the mat through the C1, and Promptline starts none. The TLS to the C1 comes
+ * with its first test, as its certificate is self-signed; the tests fake the transport.
+ */
+import { LaserError } from "../x1/link.ts";
+
+/** The port of the Connect services of the C1. */
+export const UCP_PORT = 23_333;
+/** The name of the client that the C1 shows while it pairs. */
+export const CLIENT = "Promptline";
+/** The call of the scanner that gives its last scan without a new one, as xTool Studio names it. */
+export const LAST_SCAN = {
+  capability: "/dev/scanner/cis/slot_1@1",
+  operation: "GetLastResult",
+} as const;
+/** The services of the C1 that Promptline calls. */
+export const UCP_PATHS = {
+  pair: "/ucp.v1.PairingService/Pair",
+  watchPairing: "/ucp.v1.PairingService/WatchPairing",
+  devices: "/ucp.v1.DeviceService/ListDevices",
+  invoke: "/ucp.v1.OrchestratorService/InvokeSync",
+  artifact: "/orch/v1/artifacts/",
+} as const;
+
+type Json = Record<string, unknown>;
+const isJson = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What the C1 answered: the status of HTTP and the JSON of its body, or null. */
+export interface UcpAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** How the client reaches the C1. */
+export interface UcpTransport {
+  /** A call: POST of JSON, with its answer. */
+  post(
+    path: string,
+    body: Json,
+    headers: Readonly<Record<string, string>>,
+  ): Promise<UcpAnswer>;
+  /** A stream of the server: POST of one message in its envelope, then the chunks that come. */
+  stream(
+    path: string,
+    body: Uint8Array,
+    headers: Readonly<Record<string, string>>,
+  ): AsyncIterable<Uint8Array>;
+  /** A file: GET, with its status and its bytes. */
+  get(
+    path: string,
+    headers: Readonly<Record<string, string>>,
+  ): Promise<{ readonly status: number; readonly bytes: Uint8Array }>;
+}
+
+/** The tokens of a pairing: the one that pairs again, and the one of the session. */
+export interface UcpSession {
+  readonly token: string;
+  readonly sessionToken: string;
+}
+
+/** The last scan of the C1: its JPEG, and its size and resolution where the C1 says them. */
+export interface C1Scan {
+  readonly bytes: Uint8Array;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly dpi: number | null;
+}
+
+/** The flag of the envelope that ends a stream of Connect. */
+const END = 2;
+
+/** A message of a stream of Connect: one byte of flags, four of its length, then its JSON. */
+export function envelope(json: Json, flags = 0): Uint8Array {
+  const body = new TextEncoder().encode(JSON.stringify(json));
+  const framed = new Uint8Array(5 + body.length);
+  framed[0] = flags;
+  new DataView(framed.buffer).setUint32(1, body.length);
+  framed.set(body, 5);
+  return framed;
+}
+
+/** The messages of a stream of Connect as its chunks come, each with whether it ends the stream. */
+export async function* envelopes(
+  chunks: AsyncIterable<Uint8Array>,
+): AsyncGenerator<{ readonly end: boolean; readonly json: unknown }> {
+  let buffered = new Uint8Array();
+  for await (const chunk of chunks) {
+    const joined = new Uint8Array(buffered.length + chunk.length);
+    joined.set(buffered);
+    joined.set(chunk, buffered.length);
+    buffered = joined;
+    while (buffered.length >= 5) {
+      const length = new DataView(
+        buffered.buffer,
+        buffered.byteOffset,
+      ).getUint32(1);
+      if (buffered.length < 5 + length) {
+        break;
+      }
+      const text = new TextDecoder().decode(buffered.subarray(5, 5 + length));
+      const end = ((buffered[0] as number) & END) !== 0;
+      buffered = buffered.slice(5 + length);
+      let json: unknown = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // A message that isn't JSON says nothing that the pairing reads.
+      }
+      yield { end, json };
+    }
+  }
+}
+
+/** The first value that `pick` finds in the answer or in what it nests, as xTool Studio looks. */
+export function nested<T>(
+  root: unknown,
+  pick: (json: Json) => T | undefined,
+): T | undefined {
+  const queue: unknown[] = [root];
+  const seen = new Set<unknown>();
+  while (queue.length > 0) {
+    const json = queue.shift();
+    if (!isJson(json) || seen.has(json)) {
+      continue;
+    }
+    seen.add(json);
+    const found = pick(json);
+    if (found !== undefined) {
+      return found;
+    }
+    for (const key of ["result", "value", "payload", "data", "content"]) {
+      queue.push(json[key]);
+    }
+  }
+  return undefined;
+}
+
+/** The first of the keys whose value is a text that isn't empty. */
+const textOf =
+  (keys: readonly string[]) =>
+  (json: Json): string | undefined => {
+    for (const key of keys) {
+      const value = json[key];
+      if (typeof value === "string" && value.trim() !== "") {
+        return value;
+      }
+    }
+    return undefined;
+  };
+
+/** The first of the keys whose value is a positive number. */
+const numberOf =
+  (keys: readonly string[]) =>
+  (json: Json): number | undefined => {
+    for (const key of keys) {
+      const value = Number(json[key]);
+      if (json[key] !== undefined && Number.isFinite(value) && value > 0) {
+        return value;
+      }
+    }
+    return undefined;
+  };
+
+const ARTIFACT = textOf([
+  "artifact_uri",
+  "artifactUri",
+  "ref",
+  "artifact_ref",
+  "artifactRef",
+  "result_ref",
+  "resultRef",
+]);
+const WIDTH = numberOf(["width", "image_width", "imageWidth"]);
+const HEIGHT = numberOf(["height", "image_height", "imageHeight"]);
+const DPI = numberOf(["dpi", "scan_dpi", "scanDpi"]);
+
+/** Why the C1 refused, as its error of Connect says. */
+function why(body: unknown): string | null {
+  const error = isJson(body) && isJson(body.error) ? body.error : body;
+  if (!isJson(error)) {
+    return null;
+  }
+  const said = error.message ?? error.code;
+  return typeof said === "string" && said !== "" ? said : null;
+}
+
+/** A client of the Connect services of one C1. */
+export class UcpClient {
+  readonly #transport: UcpTransport;
+
+  constructor(transport: UcpTransport) {
+    this.#transport = transport;
+  }
+
+  /**
+   * Pairs with the C1, with the token of an earlier pairing where there is one; where
+   * the C1 asks for its button, `button` says so to the user, and the stream of the
+   * pairing waits for the press.
+   */
+  async pair(token: string | null, button: () => void): Promise<UcpSession> {
+    const answer = await this.#transport.post(
+      UCP_PATHS.pair,
+      { ...(token ? { token } : {}), client_info: CLIENT },
+      {},
+    );
+    if (answer.status !== 200) {
+      throw new LaserError(
+        "pairing",
+        `The C1 refused to pair: ${why(answer.body) ?? `HTTP ${answer.status}`}.`,
+        answer.status,
+      );
+    }
+    const said = isJson(answer.body) ? answer.body : {};
+    if (said.authState !== "AUTH_STATE_WAITING_BUTTON_CONFIRM") {
+      return this.#paired(said, token);
+    }
+    button();
+    const chunks = this.#transport.stream(
+      UCP_PATHS.watchPairing,
+      envelope({}),
+      {
+        "content-type": "application/connect+json",
+        "connect-protocol-version": "1",
+        "x-pair-client": CLIENT,
+      },
+    );
+    let error: string | null = null;
+    for await (const { end, json } of envelopes(chunks)) {
+      if (end) {
+        error = why(json);
+        break;
+      }
+      if (isJson(json) && typeof json.authState === "string") {
+        return this.#paired(json, token);
+      }
+    }
+    throw new LaserError(
+      "pairing",
+      error
+        ? `The C1 ended the pairing: ${error}.`
+        : "The C1 ended the pairing without an answer.",
+    );
+  }
+
+  /** The tokens of a pairing that the C1 allowed, or why it didn't. */
+  #paired(said: Json, token: string | null): UcpSession {
+    switch (said.authState) {
+      case "AUTH_STATE_TOKEN_AUTHORIZED": {
+        const sessionToken = said.sessionToken;
+        if (typeof sessionToken !== "string" || sessionToken === "") {
+          throw new LaserError("pairing", "The C1 paired without a session.");
+        }
+        return {
+          token: typeof said.token === "string" ? said.token : (token ?? ""),
+          sessionToken,
+        };
+      }
+      case "AUTH_STATE_DENIED":
+        throw new LaserError("pairing-blocked", "The C1 denied the pairing.");
+      case "AUTH_STATE_TIMEOUT":
+        throw new LaserError(
+          "pairing-timeout",
+          "Nobody pressed the button of the C1 in time.",
+        );
+      default:
+        throw new LaserError(
+          "pairing",
+          `The C1 answered the pairing with ${String(said.authState)}.`,
+        );
+    }
+  }
+
+  /** A call with the session, whose end asks to pair again. */
+  async #call(session: UcpSession, path: string, body: Json): Promise<Json> {
+    const answer = await this.#transport.post(path, body, {
+      authorization: `Bearer ${session.sessionToken}`,
+      "connect-protocol-version": "1",
+    });
+    if (answer.status === 401 || answer.status === 403) {
+      throw new LaserError(
+        "pairing",
+        "The session of the C1 ended: pair it again.",
+        answer.status,
+      );
+    }
+    if (answer.status !== 200) {
+      throw new LaserError(
+        "refused",
+        `The C1 refused ${path}: ${why(answer.body) ?? `HTTP ${answer.status}`}.`,
+        answer.status,
+      );
+    }
+    return isJson(answer.body) ? answer.body : {};
+  }
+
+  /** The id of the device behind the services, the C1 itself. */
+  async device(session: UcpSession): Promise<string> {
+    const body = await this.#call(session, UCP_PATHS.devices, {
+      limit: 10,
+      offset: 0,
+    });
+    const devices = Array.isArray(body.devices) ? body.devices : [];
+    for (const device of devices) {
+      if (isJson(device) && typeof device.id === "string" && device.id) {
+        return device.id;
+      }
+    }
+    throw new LaserError("transfer", "The C1 named no device.");
+  }
+
+  /** Calls an operation of a capability of the C1 and waits for its result. */
+  async invoke(
+    session: UcpSession,
+    device: string,
+    capability: string,
+    operation: string,
+    params: Json = {},
+  ): Promise<Json> {
+    const body = await this.#call(session, UCP_PATHS.invoke, {
+      deviceId: device,
+      capabilityId: capability,
+      operation,
+      params,
+      sync: true,
+      timeout: "10s",
+    });
+    const error = why(body.error);
+    if (error) {
+      throw new LaserError(
+        "refused",
+        `The C1 couldn't ${operation}: ${error}.`,
+      );
+    }
+    return body;
+  }
+
+  /** The last scan of the C1, as it keeps it: no new scan, and nothing moves. */
+  async lastScan(session: UcpSession): Promise<C1Scan> {
+    const device = await this.device(session);
+    const answer = await this.invoke(
+      session,
+      device,
+      LAST_SCAN.capability,
+      LAST_SCAN.operation,
+    );
+    const artifact = nested(answer, ARTIFACT);
+    if (!artifact) {
+      throw new LaserError("transfer", "The C1 has no scan yet.");
+    }
+    const file = await this.#transport.get(
+      `${UCP_PATHS.artifact}${encodeURIComponent(artifact)}`,
+      { authorization: `Bearer ${session.sessionToken}` },
+    );
+    if (file.status !== 200 || file.bytes.length === 0) {
+      throw new LaserError(
+        "transfer",
+        `The C1 sent no scan: HTTP ${file.status}.`,
+        file.status,
+      );
+    }
+    return {
+      bytes: file.bytes,
+      width: nested(answer, WIDTH) ?? null,
+      height: nested(answer, HEIGHT) ?? null,
+      dpi: nested(answer, DPI) ?? null,
+    };
+  }
+}

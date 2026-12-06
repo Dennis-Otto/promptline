@@ -7,6 +7,10 @@ import {
   BED_Z,
   Laser,
   type LaserRecord,
+  MEASURE,
+  MEASURE_EVENT,
+  MEASURE_MODE,
+  MEASURE_TIMEOUT,
   NEAR_OFFSET,
   WORK,
 } from "../src/main/x1/laser.ts";
@@ -570,5 +574,102 @@ describe("the test cross", () => {
     const half = scaledCamera(camera, 400, 200);
     assert.equal(half.lens.fx, 500);
     assert.deepEqual(half.photo, { width: 400, height: 200 });
+  });
+});
+
+describe("a measurement by the red dot", () => {
+  /** The X1 answers the measurement with the event, or with none. */
+  function measuring(event: unknown) {
+    const setup = service(PAIRED);
+    setup.x1.answers.set(MEASURE, () => {
+      if (event !== null) {
+        setup.x1.push(event);
+      }
+      return { code: 0 };
+    });
+    return setup;
+  }
+  const modes = (x1: FakeX1) =>
+    x1.requests
+      .filter((request) => request.url === MEASURE_MODE)
+      .map((request) => (request.data as { action: string }).action);
+
+  it("turns measure mode on, measures, and off again, the distance from its event", async () => {
+    const { x1, laser } = measuring({
+      type: "event",
+      url: MEASURE_EVENT,
+      data: { code: 0, distance: 301.25 },
+    });
+    assert.equal(await laser.measureDistance(), 301.25);
+    assert.deepEqual(modes(x1), ["on", "off"]);
+    const asked = x1.requests.find((request) => request.url === MEASURE);
+    assert.deepEqual(asked?.data, {
+      type: "high_precision",
+      measurement: { axis: "X", retPos: 0, retSpeed: 0 },
+      finish: { action: "NONE" },
+    });
+    // Nothing that moves the head goes out of Promptline.
+    assert.equal(
+      x1.requests.some((request) =>
+        /move|laser-head/i.test(String(request.url)),
+      ),
+      false,
+    );
+  });
+
+  it("takes a distance from an event of another shape, and says why there is none", async () => {
+    assert.equal(
+      await measuring({ data: { distance: 12 } }).laser.measureDistance(),
+      12,
+    );
+    const refused = measuring({
+      url: MEASURE_EVENT,
+      data: { code: 3, message: "lid open" },
+    });
+    await assert.rejects(
+      refused.laser.measureDistance(),
+      /couldn't measure: lid open/,
+    );
+    assert.deepEqual(modes(refused.x1), ["on", "off"]);
+    await assert.rejects(
+      measuring({ url: MEASURE_EVENT, code: 4 }).laser.measureDistance(),
+      /couldn't measure: 4/,
+    );
+    await assert.rejects(
+      measuring({
+        url: MEASURE_EVENT,
+        data: { distance: -1 },
+      }).laser.measureDistance(),
+      /no distance/,
+    );
+    await assert.rejects(
+      measuring({ url: MEASURE_EVENT, data: "text" }).laser.measureDistance(),
+      /no distance/,
+    );
+  });
+
+  it("waits for its result only so long, and leaves out other events", async () => {
+    const { x1, clock, laser } = measuring({ url: "/v1/other", data: "x" });
+    const measured = laser.measureDistance();
+    await settle();
+    clock.fire(MEASURE_TIMEOUT);
+    await assert.rejects(measured, /no result in time/);
+    assert.deepEqual(modes(x1), ["on", "off"]);
+  });
+
+  it("ends the wait when the link closes, and leaves measure mode off where the laser refuses that", async () => {
+    const { x1, laser } = measuring(null);
+    x1.answers.set(MEASURE, () => {
+      x1.sockets[x1.opened.lastIndexOf("instruction")]?.close();
+      return null;
+    });
+    await assert.rejects(laser.measureDistance(), problem("closed"));
+    const off = measuring({ url: MEASURE_EVENT, data: { distance: 5 } });
+    off.x1.answers.set(MEASURE_MODE, (request) =>
+      (request.data as { action: string }).action === "on"
+        ? { code: 0 }
+        : { code: 9 },
+    );
+    assert.equal(await off.laser.measureDistance(), 5);
   });
 });

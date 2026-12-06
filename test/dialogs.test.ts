@@ -187,6 +187,48 @@ describe("the dialogs of the project", () => {
     assert.equal(await alone.unsaved("Box"), "cancel");
     assert.equal(calls.length, 2);
   });
+
+  it("ask the system before the red dot of the X1 measures, never the page", async () => {
+    const asked: unknown[] = [];
+    const inPage = async (_window: unknown, request: unknown) => {
+      asked.push(request);
+      return 0;
+    };
+    const go = fakeDialog({ response: 0 });
+    assert.equal(
+      await electronDialogs(
+        go.dialog,
+        () => window,
+        undefined,
+        inPage,
+      ).measure(),
+      true,
+    );
+    assert.deepEqual(go.calls[0], [
+      window,
+      {
+        type: "warning",
+        message: "Measure with the red dot?",
+        detail:
+          "The X1 may move its laser head and its axis for this. Close the lid and keep your hands out.",
+        buttons: ["Measure", "Cancel"],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      },
+    ]);
+    const stop = fakeDialog({ response: 1 });
+    assert.equal(
+      await electronDialogs(
+        stop.dialog,
+        () => window,
+        undefined,
+        inPage,
+      ).measure(),
+      false,
+    );
+    assert.deepEqual(asked, []);
+  });
 });
 
 /** A fake window with its page, and the channel of IPC that the page answers on. */

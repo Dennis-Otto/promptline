@@ -7,6 +7,7 @@ import {
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
+  measuredChanges,
   presetThickness,
   readThickness,
   sheetFields,
@@ -52,6 +53,7 @@ describe("the sheet of the X1", () => {
       camera: "far",
       material: "plywood-6",
       thickness: "6",
+      bedDistance: null,
       message: "",
       failed: false,
     });
@@ -122,6 +124,42 @@ describe("the sheet of the X1", () => {
     assert.match(plain, /<option value="" selected>Anderes/);
     assert.match(plain, /<option value="near" selected>/);
     assert.doesNotMatch(plain, /name="shown"/);
+    // The two buttons of the red dot, which ask before they measure.
+    assert.match(
+      html,
+      /<button type="button" data-laser="measure-bed" class="laser-measure">Measure the bed<\/button>/,
+    );
+    assert.match(html, /data-laser="measure-material" class="laser-measure">/);
+    assert.match(html, /Not yet tested on an X1/);
+    assert.match(plain, />Material messen</);
+  });
+
+  it("takes the thickness from the bed and the material that the red dot measured", () => {
+    assert.deepEqual(measuredChanges(null, "bed", null), {
+      message: "Nothing was measured.",
+      failed: false,
+    });
+    assert.deepEqual(measuredChanges(null, "bed", 301.26), {
+      bedDistance: 301.26,
+      message:
+        "The bed lies 301.3 mm from the red dot. Now place the material under the head and measure it.",
+      failed: false,
+    });
+    assert.deepEqual(measuredChanges(null, "material", 298), {
+      message: "Measure the empty bed first.",
+      failed: true,
+    });
+    assert.deepEqual(measuredChanges(301.25, "material", 298.04, "de"), {
+      thickness: "3.2",
+      message:
+        "Das Material ist 3,2 mm dick, das Feld zeigt es jetzt; prüfe es einmal.",
+      failed: false,
+    });
+    for (const distance of [302, 301.25, 200]) {
+      const odd = measuredChanges(301.25, "material", distance);
+      assert.equal(odd.failed, true);
+      assert.match(String(odd.message), /can't be: measure the bed/);
+    }
   });
 
   it("words the answers of the X1", () => {
