@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.19.0](https://github.com/Dennis-Otto/promptline/compare/v0.18.0...v0.19.0) (2026-12-06)
+
+
+### Features
+
+* **c1:** weeding, folding boxes and cards, the rest of a sheet, cutting around print, sticker sheets with kiss cuts and peel tabs ([#300](https://github.com/Dennis-Otto/promptline/issues/300)) ([9ca43be](https://github.com/Dennis-Otto/promptline/commit/9ca43be9c25dde0b9f90a58f896733f18834934c))
+
 ## [0.18.0](https://github.com/Dennis-Otto/promptline/compare/v0.17.0...v0.18.0) (2026-12-06)
 
 ### Features
