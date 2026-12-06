@@ -47,6 +47,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
+| `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
 | `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and its red-dot thickness; the bed the document holds |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock or kerf, which the export of SVG and DXF makes up for; its place from the top |
@@ -54,7 +55,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture` and `trace_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

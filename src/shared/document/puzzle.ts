@@ -15,9 +15,9 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
-  type Layer,
   type Matrix,
   newId,
+  processLayer,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 
@@ -262,28 +262,10 @@ export function puzzleEdit(
   if (problem) {
     throw new DocumentError(`The puzzle is wrong: ${problem}.`);
   }
-  const operations: Operation[] = [];
-  const cutting = [...document.layers]
-    .reverse()
-    .find((layer) => layer.process === "cut" && !layer.locked);
-  let layer: Layer;
-  if (cutting) {
-    layer = cutting;
-  } else {
-    layer = {
-      id: newId(document, "layer"),
-      name: layerName,
-      visible: true,
-      locked: false,
-      process: "cut",
-      objects: [],
-    };
-    operations.push({
-      type: "add-layer",
-      layer,
-      index: document.layers.length,
-    });
-  }
+  const { layer, added } = processLayer(document, "cut", layerName);
+  const operations: Operation[] = added
+    ? [{ type: "add-layer", layer, index: document.layers.length }]
+    : [];
   const id = newId(document, "puzzle");
   const object: DrawObject = {
     id,

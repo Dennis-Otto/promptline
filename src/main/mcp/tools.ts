@@ -62,6 +62,11 @@ import {
 } from "../../shared/document/image.ts";
 import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
+import {
+  LAYERED_DEFAULTS,
+  LAYERED_LIMITS,
+  LAYERED_MODES,
+} from "../../shared/document/layered.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import {
   allMachines,
@@ -3115,6 +3120,62 @@ export const TOOLS: readonly Tool[] = [
           : `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
       return colors ? { id: added[0], ids: added } : { id: added[0] };
+    },
+  }),
+  tool({
+    name: "make_layered_picture",
+    title: "Make a layered picture",
+    description:
+      "Makes a picture, named by its id or name, into a layered picture (Schichtbild): sheets of plywood to cut and stack, the lowest a full plate, each higher one cutting away more of what is dark, so that the dark parts lie deep and the light ones stand high. Each sheet is one outline to cut in a common frame, grouped with its number, engraved small in a corner of the frame; the sheets lie side by side below the picture, in rows across the artboard, and the picture stays. The layers come from even steps of brightness (levels) or from the picture's own tones (tones), as trace_picture finds colours. Needs the window. Returns the ids of the sheets' groups, from the bottom up.",
+    input: {
+      id: z.string(),
+      layers: z
+        .number()
+        .int()
+        .min(LAYERED_LIMITS.count[0])
+        .max(LAYERED_LIMITS.count[1])
+        .optional()
+        .describe(`How many sheets, ${LAYERED_DEFAULTS.count} unless given`),
+      mode: z
+        .enum(LAYERED_MODES)
+        .optional()
+        .describe(
+          "levels: even steps of brightness, unless given; tones: the picture's own tones",
+        ),
+      frame: mm("How wide the frame around the picture is on each sheet")
+        .min(LAYERED_LIMITS.frame[0])
+        .max(LAYERED_LIMITS.frame[1])
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { id, layers, mode, frame }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture makes layers.`,
+        );
+      }
+      const { added } = await geometryStep(
+        workspace,
+        {
+          kind: "layered",
+          ids: [picture.id],
+          count: layers ?? LAYERED_DEFAULTS.count,
+          mode: mode ?? LAYERED_DEFAULTS.mode,
+          frame: frame ?? LAYERED_DEFAULTS.frame,
+        },
+        `${picture.name} has one tone only, which makes no layers.`,
+      );
+      // Each sheet is a group of its outline and its number.
+      const after = workspace.history.document;
+      return {
+        ids: [
+          ...new Set(
+            added.map((each) => (after.objects[each] as DrawObject).group),
+          ),
+        ],
+      };
     },
   }),
   tool({

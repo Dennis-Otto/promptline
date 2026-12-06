@@ -105,6 +105,12 @@ import type { HistoryList } from "../shared/document/history.ts";
 import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import {
+  LAYERED_DEFAULTS,
+  type LayeredOptions,
+  layeredEdit,
+  stackedPreviewSvg,
+} from "../shared/document/layered.ts";
 import { documentMaterial, lookOf } from "../shared/document/look.ts";
 import { type Machine, machineOf } from "../shared/document/machines.ts";
 import {
@@ -215,6 +221,7 @@ import {
   engravePictureBy,
   pictureColors,
   pictureDrawing,
+  pictureLayers,
   pictureOutline,
   pictureVectorized,
   rasterEdit,
@@ -322,6 +329,7 @@ import {
   shotText,
   takenSuggestion,
 } from "./laser-sheet.ts";
+import { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
@@ -5002,6 +5010,11 @@ inspector.addEventListener("click", (event) => {
       }
       selection = made.ids;
       void commit(made);
+    } else if (what === "layered") {
+      const id = stillThere(current, selection)[0] as string;
+      if (current.objects[id]?.kind === "image") {
+        openLayeredSheet(id);
+      }
     } else if (what === "vectorize") {
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
@@ -6916,6 +6929,23 @@ function vectorizeStep(
     : null;
 }
 
+/**
+ * The step that makes a picture into sheets of plywood to stack, side by side below
+ * it, named in the language of the window; null where the picture has one tone only.
+ */
+function layeredStep(asked: Document, id: string, options: LayeredOptions) {
+  const picture = asked.objects[id];
+  const outlines =
+    picture?.kind === "image" ? pictureLayers(kit, picture, options) : null;
+  return outlines
+    ? layeredEdit(asked, id, outlines, options.frame, {
+        sheet: (number) => text("layered.sheet", { number }),
+        cut: text("process.cut"),
+        engrave: text("process.engrave-vector"),
+      })
+    : null;
+}
+
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
@@ -6952,6 +6982,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
         : null;
   } else if (request.kind === "vectorize") {
     edit = vectorizeStep(asked, request.ids[0] as string, request);
+  } else if (request.kind === "layered") {
+    edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -7511,6 +7543,76 @@ vectorForm.addEventListener("submit", (event) => {
   void commit(made).then(() =>
     choice.svg ? window.app.exportSelection([made.id]) : undefined,
   );
+});
+
+// The sheet that makes a picture into sheets of plywood to stack, with a picture of
+// the stack that follows each change, drawn at a lower density than the sheets.
+const layeredSheet = document.querySelector(
+  "#layered-sheet",
+) as HTMLDialogElement;
+const layeredForm = document.querySelector("#layered-form") as HTMLFormElement;
+let layeredPicture = "";
+/** The density in pixels per mm of the picture of the stack, which is quick to draw. */
+const PREVIEW_PER_MM = 3;
+function layeredChoice(): LayeredOptions | string {
+  const values: Record<string, string> = {};
+  for (const field of layeredForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  return readLayeredSheet(values, locale);
+}
+function showLayeredPreview() {
+  const picture = current?.objects[layeredPicture];
+  const choice = layeredChoice();
+  const refusal = layeredForm.querySelector(".refusal") as HTMLElement;
+  const preview = layeredForm.querySelector(".layered-preview") as HTMLElement;
+  const outlines =
+    picture?.kind === "image" && typeof choice !== "string"
+      ? pictureLayers(kit, picture, choice, PREVIEW_PER_MM)
+      : null;
+  refusal.hidden = outlines !== null;
+  refusal.textContent =
+    typeof choice === "string" ? choice : text("layered.oneTone");
+  preview.innerHTML =
+    outlines && picture?.kind === "image" && typeof choice !== "string"
+      ? stackedPreviewSvg(
+          outlines,
+          picture.width + 2 * choice.frame,
+          picture.height + 2 * choice.frame,
+          lookOf(current ? documentMaterial(current) : null),
+        )
+      : "";
+}
+function openLayeredSheet(id: string) {
+  layeredPicture = id;
+  layeredForm.innerHTML = layeredSheetHtml(LAYERED_DEFAULTS, locale);
+  layeredSheet.showModal();
+  showLayeredPreview();
+}
+layeredForm.addEventListener("change", showLayeredPreview);
+layeredForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[value="cancel"]')) {
+    layeredSheet.close();
+  }
+});
+layeredForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const choice = layeredChoice();
+  const made =
+    current && typeof choice !== "string"
+      ? layeredStep(current, layeredPicture, choice)
+      : null;
+  if (!made) {
+    showLayeredPreview();
+    return;
+  }
+  layeredSheet.close();
+  selection = made.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+  void commit(made);
 });
 
 function openGridSheet(process: Process = "engrave-vector") {

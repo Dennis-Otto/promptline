@@ -164,6 +164,7 @@ const EN = {
   "chat.tool.combine_shapes": "Combine shapes",
   "chat.tool.add_contour": "Add a contour",
   "chat.tool.trace_picture": "Trace a picture",
+  "chat.tool.make_layered_picture": "Make a layered picture",
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
   "chat.tool.capture_bed": "Photograph the bed of the X1",
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
@@ -822,6 +823,22 @@ const EN = {
   "inspector.vectorize": "Vectorize for the Laser…",
   "hint.vectorize":
     "Turn the picture into smooth vector lines to cut, engrave or score; the AI can prepare it first",
+  "inspector.layered": "Layered Picture…",
+  "hint.layered":
+    "Makes the picture into sheets of plywood to cut and stack, its dark parts deep and its light ones high.",
+  "layered.title": "Layered Picture",
+  "layered.hint":
+    "The picture as sheets of plywood to cut and stack: the lowest a full plate, each higher one cutting away more of what is dark. Each sheet has its number engraved in a corner of its frame.",
+  "layered.count": "Layers",
+  "layered.mode": "Layers from",
+  "layered.modeLevels": "Brightness levels",
+  "layered.modeTones": "The picture's tones",
+  "layered.frame": "Frame (mm)",
+  "layered.preview": "The sheets stacked",
+  "layered.make": "Make Sheets",
+  "layered.oneTone": "The picture has one tone only: it makes no layers.",
+  "layered.refusedFrame": "The frame is {narrowest} to {widest} mm wide.",
+  "layered.sheet": "Layer {number}",
   "vectorize.title": "Vectorize for the Laser",
   "vectorize.hint":
     "The dark shapes of the picture become smooth curves on a layer that engraves them, or their middle lines on a layer that scores.",
@@ -1447,6 +1464,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.combine_shapes": "Formen kombinieren",
   "chat.tool.add_contour": "Kontur hinzufügen",
   "chat.tool.trace_picture": "Bild nachzeichnen",
+  "chat.tool.make_layered_picture": "Schichtbild erstellen",
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
   "chat.tool.capture_bed": "Bett des X1 fotografieren",
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
@@ -2113,6 +2131,22 @@ const DE: Record<MessageKey, string> = {
   "inspector.vectorize": "Für Laser vektorisieren …",
   "hint.vectorize":
     "Das Bild in glatte Vektorlinien zum Schneiden, Gravieren oder Ritzen umwandeln; die KI kann es vorher aufbereiten",
+  "inspector.layered": "Schichtbild …",
+  "hint.layered":
+    "Macht aus dem Bild Sperrholzplatten zum Schneiden und Stapeln, dunkle Stellen tief, helle hoch.",
+  "layered.title": "Schichtbild",
+  "layered.hint":
+    "Das Bild als Sperrholzplatten zum Schneiden und Stapeln: die unterste eine volle Platte, jede höhere schneidet mehr vom Dunklen weg. Jede Platte trägt ihre Nummer graviert in einer Ecke ihres Rahmens.",
+  "layered.count": "Schichten",
+  "layered.mode": "Schichten aus",
+  "layered.modeLevels": "Helligkeitsstufen",
+  "layered.modeTones": "Farbtönen des Bildes",
+  "layered.frame": "Rahmen (mm)",
+  "layered.preview": "Die Schichten gestapelt",
+  "layered.make": "Schichten erstellen",
+  "layered.oneTone": "Das Bild hat nur einen Ton: Es ergibt keine Schichten.",
+  "layered.refusedFrame": "Der Rahmen ist {narrowest} bis {widest} mm breit.",
+  "layered.sheet": "Schicht {number}",
   "vectorize.title": "Für den Laser vektorisieren",
   "vectorize.hint":
     "Die dunklen Formen des Bildes werden zu glatten Kurven auf einer Gravur-Ebene, oder ihre Mittellinien zu Linien auf einer Ritz-Ebene.",
