@@ -50,7 +50,12 @@ import {
   DEFAULT_SETTINGS,
   type Settings,
 } from "../shared/settings.ts";
-import { askClaude, mcpConfig, type Spawn } from "./agents/claude.ts";
+import {
+  askClaude,
+  CLAUDE_ENVIRONMENT,
+  mcpConfig,
+  type Spawn,
+} from "./agents/claude.ts";
 import {
   codexHome,
   codexProgram,
@@ -991,13 +996,19 @@ export function startApp(
                   url: running.url,
                   session: sessionOf(chatLog, agent),
                   model: settings.codexModel,
+                  effort: settings.chatEffort,
                   images,
                 },
                 text,
                 stopping.signal,
               )
             : askClaude(
-                (args) => agents.spawn(args, settings.claudeCommand),
+                (args) =>
+                  agents.spawn(
+                    args,
+                    settings.claudeCommand,
+                    CLAUDE_ENVIRONMENT,
+                  ),
                 message,
                 agents.configFile(mcpConfig(running.url, chatToken)),
                 sessionOf(chatLog, agent),
@@ -1005,6 +1016,7 @@ export function startApp(
                 paths.length > 0,
                 stopping.signal,
                 settings.claudeModel,
+                settings.chatEffort,
               );
         // Every message of the turn in the language that the user writes in.
         const language = languageNote(messageLanguage(prompt, locale));

@@ -48,6 +48,8 @@ export interface Settings {
   readonly codexModel: string;
   /** What makes the pictures of the chat: ChatGPT through Codex, or nothing. */
   readonly pictureModel: PictureModel;
+  /** How long the model of the chat thinks before each step: fast, balanced or thorough. */
+  readonly chatEffort: ChatEffort;
   /** Whether the agent gets the new problems of its turn back once, to fix them. */
   readonly selfCheck: boolean;
   /** The port of the MCP server on this computer, which a restart takes up. */
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatAgent: "claude",
   codexModel: "",
   pictureModel: "chatgpt",
+  chatEffort: "medium",
   selfCheck: true,
   mcpPort: 47321,
   checkForUpdates: true,
@@ -94,12 +97,17 @@ export const DEFAULT_SETTINGS: Settings = {
 export const CLAUDE_MODELS = ["", "opus", "sonnet", "haiku"] as const;
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number];
 
+/** How long the model of the chat thinks, as both agents name it: fast, balanced, thorough. */
+export const CHAT_EFFORTS = ["low", "medium", "high"] as const;
+export type ChatEffort = (typeof CHAT_EFFORTS)[number];
+
 /** The settings that the chat chooses under its field, which the sheet of the settings leaves out. */
 export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
   "chatAgent",
   "claudeModel",
   "codexModel",
   "pictureModel",
+  "chatEffort",
 ];
 
 /** The settings that the inspector keeps with the artboard, which the sheet of the settings leaves out too. */
@@ -194,6 +202,8 @@ const CHECKS: {
     (value === "" || /^[a-z0-9][a-z0-9.-]{0,63}$/.test(value))
       ? value
       : null,
+  chatEffort: (value) =>
+    CHAT_EFFORTS.includes(value as ChatEffort) ? (value as ChatEffort) : null,
   pictureModel: (value) =>
     PICTURE_MODELS.includes(value as PictureModel)
       ? (value as PictureModel)

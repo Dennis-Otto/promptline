@@ -5,6 +5,7 @@ import {
   type AgentProcess,
   askClaude,
   type ChatEvent,
+  CLAUDE_ENVIRONMENT,
   claudeArgs,
   lines,
   mcpConfig,
@@ -150,6 +151,20 @@ describe("the arguments of Claude Code", () => {
     assert.ok(args.includes("--strict-mcp-config"));
     assert.equal(args[args.indexOf("--allowedTools") + 1], "mcp__promptline");
     assert.ok(!args.includes("--resume"));
+    // None of its own tools and skills, which would only make each request longer.
+    assert.equal(args[args.indexOf("--tools") + 1], "");
+    assert.ok(args.includes("--disable-slash-commands"));
+    assert.ok(!args.includes("--effort"));
+    const reading = claudeArgs("config.json", null, true, "sonnet", "low");
+    assert.equal(reading[reading.indexOf("--tools") + 1], "Read");
+    assert.equal(
+      reading[reading.indexOf("--allowedTools") + 1],
+      "mcp__promptline,Read",
+    );
+    assert.equal(reading[reading.indexOf("--model") + 1], "sonnet");
+    assert.equal(reading[reading.indexOf("--effort") + 1], "low");
+    // The tools of Promptline come at once, without a search for them first.
+    assert.deepEqual(CLAUDE_ENVIRONMENT, { ENABLE_TOOL_SEARCH: "false" });
     assert.deepEqual(claudeArgs("config.json", "s-1").slice(-2), [
       "--resume",
       "s-1",

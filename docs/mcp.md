@@ -113,7 +113,12 @@ The chat on the right sends each message to the `claude` that you installed and 
 - with the MCP server of Promptline as its only tools (`--strict-mcp-config`), under a token that the app makes at each start and that no other client knows;
 - in a folder of its own under the data of the app, so that it reads no `CLAUDE.md` of a project;
 - with the message on stdin, never on the command line;
-- with `--resume` from the second message on, so that one chat is one session of Claude Code.
+- with `--resume` from the second message on, so that one chat is one session of Claude Code;
+- without the tools and skills of Claude Code itself (`--tools`, `--disable-slash-commands`), only Read where files go with the message, which makes each request about a tenth as long;
+- with the tools of Promptline at once (`ENABLE_TOOL_SEARCH=false`), not behind a search for them that would cost a round of the model at every message;
+- at the pace that the list under the chat chooses: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
+
+The instructions of the server ask the agent to work in few rounds: the calls that don't depend on each other in one message, the document read once, and one preview at the end. Each round of the model is a wait for the user.
 
 If `claude` is missing or not signed in, the chat says so and how to fix it. Codex follows once it can be tested.
 

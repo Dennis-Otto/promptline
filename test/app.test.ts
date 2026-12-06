@@ -634,7 +634,11 @@ describe("the chat of the app", () => {
   }
 
   function host(output: string) {
-    const runs: { args: readonly string[]; prompt: string }[] = [];
+    const runs: {
+      args: readonly string[];
+      prompt: string;
+      environment: Readonly<Record<string, string>> | undefined;
+    }[] = [];
     const configs: string[] = [];
     const commands: string[] = [];
     const saved: string[][] = [];
@@ -647,9 +651,9 @@ describe("the chat of the app", () => {
         configs.push(content);
         return "mcp.json";
       },
-      spawn: (args, command) => {
+      spawn: (args, command, environment) => {
         commands.push(command);
-        const run = { args, prompt: "" };
+        const run = { args, prompt: "", environment };
         runs.push(run);
         return {
           stdin: { end: (text: string) => (run.prompt = text) },
@@ -682,6 +686,12 @@ describe("the chat of the app", () => {
     // With the language of every message of the turn: the user writes English.
     assert.equal(runs[0]?.prompt, `Draw a red circle${languageNote("en")}`);
     assert.ok(!runs[0]?.args.includes("--resume"));
+    // At the pace of the settings, with the tools of Promptline at once.
+    assert.equal(
+      runs[0]?.args[(runs[0]?.args.indexOf("--effort") ?? 0) + 1],
+      "medium",
+    );
+    assert.deepEqual(runs[0]?.environment, { ENABLE_TOOL_SEARCH: "false" });
     assert.deepEqual(sent.at(-1), [
       "chat-event",
       { type: "done", ok: true, text: "done" },

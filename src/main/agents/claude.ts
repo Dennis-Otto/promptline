@@ -132,15 +132,27 @@ export function mcpConfig(url: string, token: string): string {
 }
 
 /**
+ * What the process of Claude Code gets beside its arguments: the tools of Promptline
+ * at once, not behind a search for them, which would cost a round of the model at
+ * every message.
+ */
+export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
+  ENABLE_TOOL_SEARCH: "false",
+};
+
+/**
  * The arguments of `claude`: print mode with a stream of JSON, only the tools of
  * Promptline, and Read where files go with the message, and the session to go on
- * with, if any. The prompt is not among them.
+ * with, if any. Its own tools and skills stay out, as the chat has no use for them and
+ * they would make every request ten times as long; the effort sets how long the model
+ * thinks. The prompt is not among them.
  */
 export function claudeArgs(
   configFile: string,
   session: string | null,
   read = false,
   model = "",
+  effort = "",
 ): string[] {
   return [
     "-p",
@@ -150,9 +162,13 @@ export function claudeArgs(
     "--mcp-config",
     configFile,
     "--strict-mcp-config",
+    "--tools",
+    read ? "Read" : "",
+    "--disable-slash-commands",
     "--allowedTools",
     read ? `mcp__${SERVER},Read` : `mcp__${SERVER}`,
     ...(model ? ["--model", model] : []),
+    ...(effort ? ["--effort", effort] : []),
     ...(session ? ["--resume", session] : []),
   ];
 }
@@ -199,9 +215,10 @@ export async function* askClaude(
   read = false,
   signal?: AbortSignal,
   model = "",
+  effort = "",
 ): AsyncGenerator<ChatEvent> {
   yield* agentTurn(
-    spawn(claudeArgs(configFile, session, read, model)),
+    spawn(claudeArgs(configFile, session, read, model, effort)),
     prompt,
     parseClaudeLine,
     text,

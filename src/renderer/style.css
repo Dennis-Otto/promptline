@@ -4168,3 +4168,9 @@ body.thinking .quick-actions {
   background: var(--fill);
   font-size: 12px;
 }
+
+/* The pace of the chat takes only the width of its word, beside the two models. */
+.chat-models #chat-effort {
+  flex: 0 0 auto;
+  width: auto;
+}
