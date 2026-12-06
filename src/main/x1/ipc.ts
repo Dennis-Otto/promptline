@@ -98,9 +98,10 @@ export function addressesOf(raw: unknown): string[] {
   return raw as string[];
 }
 
-/** The laser that the window chose to pair, by its address, name and serial number. */
+/** The device that the window chose to pair, by its address, name and serial number. */
 export function chosenOf(
   raw: unknown,
+  named = "xTool X1",
 ): Pick<FoundLaser, "ip" | "name" | "serial"> {
   const { ip, name, serial } = (raw ?? {}) as Record<string, unknown>;
   if (typeof ip !== "string" || isIP(ip) !== 4) {
@@ -110,7 +111,7 @@ export function chosenOf(
   }
   const text = (value: unknown) =>
     typeof value === "string" ? value.slice(0, 120) : "";
-  return { ip, name: text(name) || "xTool X1", serial: text(serial) };
+  return { ip, name: text(name) || named, serial: text(serial) };
 }
 
 /** A thickness of material in mm that the window gives. */

@@ -162,7 +162,11 @@ export interface Alignment {
 const round = (value: number, places = 2) =>
   Math.round(value * 10 ** places) / 10 ** places;
 
-const summary = (pieces: readonly Piece[], [x0, y0]: Point): FoundPiece[] =>
+/** The pieces found, in mm from the corner of the bed, as the window and the agent get them. */
+export const summary = (
+  pieces: readonly Piece[],
+  [x0, y0]: Point,
+): FoundPiece[] =>
   pieces.map((piece) => ({
     box: {
       x: round(piece.box.x + x0, 1),

@@ -12,6 +12,7 @@ import {
   Paperclip,
   X,
 } from "lucide";
+import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { UpdateState } from "../main/updates.ts";
@@ -197,6 +198,10 @@ export interface AppApi {
   readonly laser: LaserCalls;
   /** Calls the listener when the X1 waits for its button to be pressed. */
   onLaserButton(listener: () => void): void;
+  /** The user's C1: found, paired by its button, and its last scan of the mat. */
+  readonly cutter: CutterCalls;
+  /** Calls the listener when the C1 waits for its button to be pressed. */
+  onCutterButton(listener: () => void): void;
 }
 
 export type FileCommand =

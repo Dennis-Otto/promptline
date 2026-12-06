@@ -1,0 +1,306 @@
+/**
+ * The user's C1, as Promptline uses it: found in the network by mDNS or at its address,
+ * paired once by its button, then asked for its last scan, which comes back made
+ * straight onto the mat in mm by the calibration that the C1 keeps. Promptline starts
+ * no scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool
+ * Studio. The material on the scan is found as on a photo of the X1, once the bare mat
+ * is left out by its colour beside its grid. Its certificate is of Let's Encrypt for the name of the C1 itself, which the
+ * pairing pins. The token of the pairing is kept sealed where the store keeps it. Jobs
+ * stay in xTool Studio.
+ */
+import type { Rgba } from "../../shared/camera/lens.ts";
+import {
+  MATERIAL_MARGIN,
+  materialOf,
+  zoneOf,
+} from "../../shared/camera/material.ts";
+import {
+  C1_MAT,
+  CALIBRATED_DPI,
+  c1Affine,
+  MAT_SCALE,
+  matColour,
+  matLength,
+  matOrigin,
+  matScan,
+  withoutMat,
+} from "../../shared/camera/scan.ts";
+import type { Point } from "../../shared/document/bed.ts";
+import type { FoundLaser, Udp } from "../x1/discovery.ts";
+import { type Capture, type LaserStatus, summary } from "../x1/laser.ts";
+import { type Clock, LaserError } from "../x1/link.ts";
+import { C1_CODE, findC1s } from "./mdns.ts";
+import { UcpClient, type UcpSession, type UcpTransport } from "./ucp.ts";
+
+/** The domain under which xTool names each of its devices in its certificate. */
+export const XTOOL_DOMAIN = "xtooldevice.com";
+
+/** The name of an xTool device in its certificate, `<serial>.xtooldevice.com`, or null. */
+export function xtoolHost(name: unknown): string | null {
+  const first = Array.isArray(name) ? name[0] : name;
+  return typeof first === "string" &&
+    /^[a-z0-9-]{1,63}\.xtooldevice\.com$/i.test(first)
+    ? first.toLowerCase()
+    : null;
+}
+
+/** The link to a C1: its calls, the name its certificate showed, and its end. */
+export interface UcpLink {
+  readonly transport: UcpTransport;
+  /** The name of the C1 in its certificate, once a call has checked it. */
+  host(): string | null;
+  close(): void;
+}
+
+/** Seals the token of the pairing where the system can, and opens it again. */
+export interface Sealing {
+  /** The token sealed, or null where the system can't seal it: then it isn't kept. */
+  seal(text: string): string | null;
+  open(sealed: string): string;
+}
+
+/** What the app keeps of the paired C1. */
+export interface CutterRecord {
+  readonly ip: string;
+  readonly name: string;
+  readonly serial: string;
+  /** The token of the pairing, which the C1 takes again. */
+  readonly token: string;
+  /** The name of the C1 in its certificate, which it must show from then on. */
+  readonly host: string;
+}
+
+/** Where the record lives, the token sealed. */
+export interface CutterStore {
+  read(): CutterRecord | null;
+  write(record: CutterRecord | null): void;
+}
+
+/** What the service takes from the system, so that the tests give fakes. */
+export interface CutterDeps {
+  /** A link to the C1 at an address, whose certificate must name the host pinned. */
+  link(ip: string, pinned: string | null): UcpLink;
+  udp(): Udp;
+  readonly clock: Pick<Clock, "wait">;
+  readonly store: CutterStore;
+  readonly codec: {
+    decode(bytes: Uint8Array): Rgba | null;
+    jpeg(image: Rgba): Uint8Array;
+  };
+  now(): Date;
+}
+
+/** The last scan of the C1 on the mat, with the material found on it and its zone. */
+export type MatScan = Capture;
+
+export class Cutter {
+  #busy = false;
+
+  private readonly deps: CutterDeps;
+
+  constructor(deps: CutterDeps) {
+    this.deps = deps;
+  }
+
+  status(): LaserStatus {
+    const record = this.deps.store.read();
+    return {
+      paired: record !== null,
+      ip: record?.ip ?? null,
+      name: record?.name ?? null,
+      serial: record?.serial ?? null,
+      busy: this.#busy,
+    };
+  }
+
+  /** One thing at a time. */
+  async #alone<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#busy) {
+      throw new LaserError(
+        "refused",
+        "The C1 is still busy with the last request.",
+      );
+    }
+    this.#busy = true;
+    try {
+      return await work();
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  /** A link to the C1 at an address for some work, closed afterwards. */
+  async #linked<T>(
+    ip: string,
+    pinned: string | null,
+    work: (client: UcpClient, link: UcpLink) => Promise<T>,
+  ): Promise<T> {
+    const link = this.deps.link(ip, pinned);
+    try {
+      return await work(new UcpClient(link.transport), link);
+    } finally {
+      link.close();
+    }
+  }
+
+  /** The C1s in the network, and at the addresses named, which the C1 there confirms. */
+  async discover(addresses: readonly string[] = []): Promise<FoundLaser[]> {
+    const found = await findC1s(this.deps.udp(), this.deps.clock);
+    const known = new Set(found.map(({ ip }) => ip));
+    for (const ip of addresses) {
+      if (known.has(ip)) {
+        continue;
+      }
+      const device = await this.#linked(ip, null, (client) =>
+        client.device(null),
+      ).catch(() => null);
+      if (device?.code === C1_CODE) {
+        found.push({
+          ip,
+          name: device.name || "xTool C1",
+          serial: device.serial,
+          firmware: "",
+          code: C1_CODE,
+        });
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Pairs with the C1 at an address, which asks for its button: `button` says so to the
+   * user, then the pairing waits for the press. Its certificate must name the C1 by the
+   * serial number that it gives; that name is pinned with the record.
+   */
+  async pair(
+    c1: Pick<FoundLaser, "ip" | "name" | "serial">,
+    button: () => void,
+  ): Promise<LaserStatus> {
+    await this.#alone(() =>
+      this.#linked(c1.ip, null, async (client, link) => {
+        const session = await client.pair(null, button);
+        const device = await client.device(session);
+        const host = link.host() as string;
+        if (
+          device.serial &&
+          host !== `${device.serial.toLowerCase()}.${XTOOL_DOMAIN}`
+        ) {
+          throw new LaserError(
+            "refused",
+            "The certificate of the C1 names another device.",
+          );
+        }
+        this.deps.store.write({
+          ip: c1.ip,
+          name: device.name || c1.name || "xTool C1",
+          serial: device.serial || c1.serial,
+          token: session.token,
+          host,
+        });
+      }),
+    );
+    return this.status();
+  }
+
+  /** Forgets the paired C1. */
+  forget(): void {
+    this.deps.store.write(null);
+  }
+
+  /** The paired C1's record, or a LaserError that asks to pair. */
+  #record(): CutterRecord {
+    const record = this.deps.store.read();
+    if (!record) {
+      throw new LaserError("pairing", "No C1 is paired with Promptline yet.");
+    }
+    return record;
+  }
+
+  /** A session with the paired C1, by the token of its pairing; its button isn't asked again. */
+  async #session<T>(
+    work: (client: UcpClient, session: UcpSession) => Promise<T>,
+  ): Promise<T> {
+    const record = this.#record();
+    return this.#linked(record.ip, record.host, async (client) => {
+      const session = await client.pair(record.token, () => {
+        throw new LaserError(
+          "pairing",
+          "The C1 no longer knows Promptline: pair it again.",
+        );
+      });
+      if (session.token !== record.token) {
+        this.deps.store.write({ ...record, token: session.token });
+      }
+      return work(client, session);
+    });
+  }
+
+  /**
+   * The last scan of the C1, as it keeps it, made straight onto the mat in mm by its
+   * calibration: no new scan, and nothing moves.
+   */
+  lastScan(): Promise<MatScan> {
+    return this.#alone(() =>
+      this.#session(async (client, session) => {
+        const device = await client.device(session);
+        const scan = await client.lastScan(session, device.id);
+        const calibration = await client.calibration(session, device.id);
+        const affine = c1Affine(calibration);
+        if (!affine) {
+          throw new LaserError(
+            "transfer",
+            "The C1 keeps no calibration of its scanner: calibrate it in xTool Studio first.",
+          );
+        }
+        const raw = this.deps.codec.decode(scan.bytes);
+        if (!raw) {
+          throw new LaserError(
+            "transfer",
+            "The scan of the C1 is no picture that Promptline reads.",
+          );
+        }
+        // The calibration maps mm to the pixels of a scan at 600 dpi; the C1 keeps its
+        // last scan at 300 dpi, 3888 pixels across, unless it says otherwise.
+        const dpi = scan.dpi ?? (raw.width > 6000 ? 600 : 300);
+        const size = { width: C1_MAT.width, height: matLength(raw, dpi) };
+        const image = matScan(
+          raw,
+          affine,
+          dpi / CALIBRATED_DPI,
+          matOrigin(calibration),
+          size,
+          MAT_SCALE,
+        );
+        // The bare mat is no material; where the grid shows nowhere, a sheet covers it.
+        const colour = matColour(image, MAT_SCALE);
+        const found = materialOf(
+          colour ? withoutMat(image, colour) : image,
+          MAT_SCALE,
+        );
+        const zone = zoneOf(found.mask, MATERIAL_MARGIN).map((loop) =>
+          loop.map(
+            ([x, y]): Point => [
+              Math.round(x * 100) / 100,
+              Math.round(y * 100) / 100,
+            ],
+          ),
+        );
+        const jpeg = this.deps.codec.jpeg(image);
+        return {
+          photo: {
+            src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+            taken: this.deps.now().toISOString(),
+            camera: "scan",
+            thickness: 0,
+          },
+          zone,
+          pieces: summary(found.pieces, [0, 0]),
+        };
+      }),
+    );
+  }
+}

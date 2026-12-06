@@ -3849,7 +3849,30 @@ body.thinking .quick-actions {
   text-align: right;
 }
 
-/* The sheet of the X1: the lasers found, each with its button to pair. */
+/* The sheet of the xTool devices: which one it is about, as a segmented control. */
+#laser-sheet .device-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#laser-sheet .device-switch [role="tab"] {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+#laser-sheet .device-switch [role="tab"][aria-selected="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+/* The devices found, each with its button to pair. */
 #laser-sheet .laser-found {
   display: grid;
   gap: 6px;

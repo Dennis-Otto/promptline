@@ -34,7 +34,9 @@ export type LaserProblem =
   | "timeout"
   | "closed"
   | "refused"
-  | "transfer";
+  | "transfer"
+  /** The C1 keeps no scan yet. */
+  | "no-scan";
 
 export class LaserError extends Error {
   readonly problem: LaserProblem;

@@ -10,7 +10,7 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 | --- | --- | --- | --- | --- |
 | X1 | A photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm | The red dot measures the bed and the material, each after a message box of the system asks | Only the measurement by the red dot may move the head | The photos on an X1; the red dot not yet |
 | O1 | The last scan of its line scanner, as the O1 keeps it | Not yet: the O1 lowers its Z axis to measure | Nothing: Promptline starts no scan | Not yet |
-| C1 | The last scan of its line scanner, placed on the mat by its calibration | The C1 measures no thickness | Nothing: Promptline starts no scan | Not yet |
+| C1 | The last scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps | The C1 measures no thickness | Nothing: Promptline starts no scan | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio |
 
 ## X1
 
@@ -24,12 +24,19 @@ The O1 speaks as the X1 does, over the same link, and pairs by its button. It ha
 
 ## C1
 
-The C1 speaks Connect over HTTPS on port 23333, with a certificate that it signs itself. Promptline can only trust that certificate once at the pairing and pin it after, so the link to the C1 waits for its first test and the decision of the user. Its fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. Promptline asks the scanner only for its last result and downloads that picture. The calibration of the C1 maps the mat to the pixels of the raw scan, and its inverse places the scan on the 12-inch mat, 304.8 × 304.8 mm.
+The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its scan with `fetch_c1_scan`.
+
+- **Finding and pairing.** The window finds the C1 by mDNS, with a question for the service `_ucp._tcp.local`, or at its IP address. The pairing waits for the button of the C1.
+- **The certificate.** It is of Let's Encrypt for `<serial>.xtooldevice.com`. The pairing checks that it names the serial number that the C1 gives and pins that name ([decision 0243](decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md)); the keychain of the system seals the token of the pairing.
+- **The last scan.** The fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. Promptline asks the scanner only for its last result, a JPEG at 300 dpi, and downloads it.
+- **The calibration.** The C1 keeps a matrix from its frame in mm to the pixels of a raw scan at 600 dpi, mirrored, and where it found a square at the top right of the mat. Promptline reads it from the store of the configuration, as xTool Studio does, since the store of calibrations answers "no plan registered".
+- **The mat.** Its corner lies 1.03 mm right of and 2.52 mm below that square. Each pixel of the mat, 8 per mm, is read where the matrix puts it, and each column of the sensor is evened out against its neighbours, which takes out the fine stripes of the scan. On a C1, this lay within 0.3 mm of the picture that xTool Studio made from the same scan.
+- **On the artboard.** The scan covers the 12-inch mat, 304.8 × 304.8 mm, or 609.6 mm where the raw scan is that long. It lies under the drawing as the photo of the X1 does.
+- **The material.** It is found as on a photo of the X1, once the bare mat is left out by its colour: the colour beside the white lines of its grid, which show only where nothing covers them. Material of the mat's own colour isn't found; the chat then sets its zone with `set_material_zone`.
 
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and how far its distance lies from the thickness.
-- Whether the C1 takes Connect as JSON, as Promptline sends it, where xTool Studio sends binary messages.
-- Which way the matrix of the C1 maps, and whether the last scan of each device is already straight.
+- Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
-- How Promptline trusts the certificate of the C1, which it signs itself: once at the pairing, then pinned.
+- How the O1 answers, which hasn't been tested yet.

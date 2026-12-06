@@ -26,9 +26,10 @@ import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
+import { c1Cutter } from "./c1/index.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
-import { x1Laser } from "./x1/index.ts";
+import { codec, x1Laser } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -233,4 +234,15 @@ startApp(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
   ),
+  // The token of the C1's pairing, sealed by the system's keychain, else not kept.
+  c1Cutter(app.getPath("userData"), codec, {
+    seal: (token) =>
+      safeStorage.isEncryptionAvailable()
+        ? safeStorage.encryptString(token).toString("base64")
+        : null,
+    open: (sealed) =>
+      safeStorage.isEncryptionAvailable()
+        ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
+        : "",
+  }),
 );

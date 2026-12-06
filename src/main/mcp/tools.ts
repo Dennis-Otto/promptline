@@ -184,6 +184,7 @@ const textLayout = {
 };
 
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
 import type { Alignment, Capture, LaserStatus } from "../x1/laser.ts";
@@ -248,6 +249,8 @@ export interface Workspace {
     | undefined;
   /** The user's X1, for photos of its bed; without it, the client takes none. */
   readonly laser?: BedLaser | undefined;
+  /** The user's C1, for the scans of its mat; without it, the client fetches none. */
+  readonly cutter?: BedCutter | undefined;
   /**
    * The pictures that are made in the background, so that generate_pictures answers
    * at once; without them, it waits for its pictures.
@@ -366,6 +369,12 @@ export interface BedLaser {
   status(): LaserStatus;
   capture(camera: BedCamera, thickness: number): Promise<Capture>;
   alignCamera(thickness: number): Promise<Alignment>;
+}
+
+/** The user's C1, as the tools use it: its last scan of the mat. */
+export interface BedCutter {
+  status(): LaserStatus;
+  lastScan(): Promise<MatScan>;
 }
 
 /** Whether a result of a tool is a picture. */
@@ -1856,10 +1865,46 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "fetch_c1_scan",
+    title: "Fetch the scan of the C1",
+    description:
+      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the C1 in the window first.",
+    input: {},
+    readOnly: false,
+    run: async (workspace) => {
+      if (!workspace.cutter) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which links to the C1.",
+        );
+      }
+      if (!workspace.cutter.status().paired) {
+        throw new DocumentError(
+          "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
+        );
+      }
+      const { photo, zone, pieces } = await workspace.cutter.lastScan();
+      step(workspace, "Fetch the scan of the C1", [
+        {
+          type: "set-bed",
+          bed: photographedBed(workspace.history.document.bed, photo, zone),
+        },
+      ]);
+      return {
+        image: dataBytes(photo.src),
+        type: "image/jpeg",
+        text: `The mat of the C1, ${photo.width} × ${photo.height} mm from 0, 0, scanned before ${photo.taken}. ${
+          pieces.length === 0
+            ? "No material found: the mat is bare, or the material has its colour; ask the user where it lies."
+            : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
+        }`,
+      } satisfies ToolImage;
+    },
+  }),
+  tool({
     name: "read_bed",
     title: "Read the bed",
     description:
-      "What the document knows of the bed of the X1: its photo (camera, time, thickness, place), whether the canvas shows it and the project keeps it, and the zone where objects belong, its outlines in mm; with photo, the photo itself too. Also whether an X1 is paired.",
+      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near or scan, time, thickness, place), whether the canvas shows it and the project keeps it, and the zone where objects belong, its outlines in mm; with photo, the photo itself too. Also whether an X1 and a C1 are paired.",
     input: {
       photo: z.boolean().optional().describe("Also the photo, to look at"),
     },
@@ -1869,6 +1914,7 @@ export const TOOLS: readonly Tool[] = [
       const summary = {
         ...bedSummary(bed),
         paired: workspace.laser?.status().paired ?? false,
+        c1Paired: workspace.cutter?.status().paired ?? false,
       };
       if (photo && bed?.photo) {
         const { src } = bed.photo;

@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { INSTRUCTIONS, startMcp } from "../src/main/mcp/server.ts";
 import {
+  type BedCutter,
   type BedLaser,
   isToolImage,
   TOOLS,
@@ -102,6 +103,7 @@ function partDocument(): Document {
 function workspace(
   laser?: BedLaser,
   document: Document = createDocument({ width: 615, height: 320 }),
+  cutter?: BedCutter,
 ) {
   const changes: Document[] = [];
   const space: Workspace = {
@@ -109,6 +111,7 @@ function workspace(
     client: "Test agent",
     changed: (changed) => changes.push(changed),
     laser,
+    cutter,
   };
   // A tool that throws at once rejects as one that throws later.
   const call = async (
@@ -190,6 +193,7 @@ describe("the tools of the X1's bed", () => {
       kept: false,
       zone: null,
       paired: false,
+      c1Paired: false,
     });
     const { call } = workspace(fakeLaser().laser);
     await call("capture_bed", { thickness: 3 });
@@ -380,5 +384,95 @@ describe("the tools of the X1's bed", () => {
     assert.equal(image?.mimeType, "image/jpeg");
     await client.close();
     await running.close();
+  });
+});
+
+/** A fake C1, paired or not, whose last scan covers its mat, with a card on it or bare. */
+function fakeCutter(paired = true, bare = false): BedCutter {
+  return {
+    status: () => ({
+      paired,
+      ip: paired ? "192.168.1.30" : null,
+      name: paired ? "C1" : null,
+      serial: null,
+      busy: false,
+    }),
+    lastScan: async () => ({
+      photo: {
+        ...PHOTO,
+        width: 304.8,
+        height: 304.8,
+        camera: "scan",
+        thickness: 0,
+      },
+      zone: bare ? [] : ZONE,
+      pieces: bare
+        ? []
+        : [
+            {
+              box: { x: 47, y: 0, width: 56, height: 60 },
+              area: 3000,
+              grey: 215,
+              holes: 0,
+            },
+          ],
+    }),
+  };
+}
+
+describe("the tool of the C1's scan", () => {
+  it("puts the last scan under the drawing as one step, and gives it to the agent", async () => {
+    const { space, changes, call } = workspace(
+      undefined,
+      createDocument({ width: 304.8, height: 304.8 }),
+      fakeCutter(),
+    );
+    const image = await call("fetch_c1_scan");
+    assert.ok(isToolImage(image));
+    assert.equal(image.type, "image/jpeg");
+    assert.match(image.text, /The mat of the C1, 304\.8 × 304\.8 mm from 0, 0/);
+    assert.match(
+      image.text,
+      /Material found: .*"grey":215.* 3000 mm² in 1 outline/,
+    );
+    assert.equal(changes.length, 1);
+    assert.equal(space.history.steps.at(-1)?.label, "Fetch the scan of the C1");
+    const bed = space.history.document.bed;
+    assert.equal(bed?.photo?.camera, "scan");
+    assert.equal(bed?.shown, true);
+    assert.equal(bed?.zone?.length, 1);
+    const read = await call("read_bed");
+    assert.equal(read.paired, false);
+    assert.equal(read.c1Paired, true);
+    assert.equal((read.photo as { camera: string }).camera, "scan");
+  });
+
+  it("says when the mat is bare", async () => {
+    const image = await workspace(
+      undefined,
+      undefined,
+      fakeCutter(true, true),
+    ).call("fetch_c1_scan");
+    assert.ok(isToolImage(image));
+    assert.match(image.text, /No material found: the mat is bare/);
+  });
+
+  it("says what the C1 lacks: the window, the pairing", async () => {
+    await assert.rejects(
+      workspace().call("fetch_c1_scan"),
+      /takes the window of Promptline/,
+    );
+    await assert.rejects(
+      workspace(undefined, undefined, fakeCutter(false)).call("fetch_c1_scan"),
+      /No C1 is paired yet/,
+    );
+    assert.equal(
+      (
+        await workspace(undefined, undefined, fakeCutter(false)).call(
+          "read_bed",
+        )
+      ).c1Paired,
+      false,
+    );
   });
 });

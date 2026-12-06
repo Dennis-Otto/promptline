@@ -171,4 +171,17 @@ contextBridge.exposeInMainWorld("app", {
     onLaserButton: (listener: () => void): void => {
         ipcRenderer.on("laser-button", () => listener());
     },
+    // The user's C1: found, paired by its button, and its last scan of the mat.
+    cutter: {
+        status: (): Promise<unknown> => ipcRenderer.invoke("cutter-status"),
+        discover: (addresses: readonly string[]): Promise<unknown> =>
+            ipcRenderer.invoke("cutter-discover", addresses),
+        pair: (c1: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("cutter-pair", c1),
+        forget: (): Promise<unknown> => ipcRenderer.invoke("cutter-forget"),
+        scan: (): Promise<unknown> => ipcRenderer.invoke("cutter-scan"),
+    },
+    onCutterButton: (listener: () => void): void => {
+        ipcRenderer.on("cutter-button", () => listener());
+    },
 });

@@ -165,6 +165,7 @@ const EN = {
   "chat.tool.trace_picture": "Trace a picture",
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
   "chat.tool.capture_bed": "Photograph the bed of the X1",
+  "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
   "chat.tool.set_bed_photo": "Show, keep or remove the bed photo",
@@ -886,20 +887,36 @@ const EN = {
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
-  "laser.open": "X1 camera",
-  "laser.title": "xTool X1",
+  "laser.open": "X1 camera and C1 scanner",
+  "laser.title": "xTool devices",
+  "laser.device": "Device",
+  "laser.deviceX1": "X1 camera",
+  "laser.deviceC1": "C1 scanner",
+  "laser.c1Unpaired":
+    "Pair your C1 to fetch its last scan of the mat: the chat then places your parts on the material that lies on it.",
+  "laser.scanHint":
+    "Promptline fetches the last scan that the C1 keeps and starts none, as a scan pulls the mat through: scan at the C1 or in xTool Studio first.",
+  "laser.scan": "Fetch last scan",
+  "laser.scanning": "Fetching the scan …",
+  "laser.scanned":
+    "The scan of the mat lies under the drawing, {width} × {height} mm. Found {count} piece(s) of material: {area} cm² to place parts on.",
+  "laser.scannedNone":
+    "The scan of the mat lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
+  "laser.problemNoScan":
+    "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
   "laser.searching": "Searching the network …",
   "laser.address": "IP address",
   "laser.addressHint":
-    "Where the search finds nothing, the address that the X1 shows in its settings",
+    "Where the search finds nothing, the address that the {device} shows in its settings",
   "laser.noneFound":
-    "No X1 found. Is it on, in the same network? Or enter its IP address.",
+    "No {device} found. Is it on, in the same network? Or enter its IP address.",
   "laser.pair": "Pair",
   "laser.pairAddress": "Pair by IP",
-  "laser.pressButton": "Press the button on the X1 now to allow Promptline.",
+  "laser.pressButton":
+    "Press the button on the {device} now to allow Promptline.",
   "laser.paired": "Paired with {name} at {ip}.",
   "laser.forget": "Forget",
   "laser.camera": "Camera",
@@ -943,14 +960,15 @@ const EN = {
     "No cross found. Is the scored card under the camera, the lid closed?",
   "laser.refusedThickness": "The thickness is a number from 0 to 60 mm.",
   "laser.problemUnreachable":
-    "The X1 doesn't answer. Is it on and in the same network?",
-  "laser.problemPairing": "The X1 wants to be paired again.",
-  "laser.problemPairingTimeout": "Nobody pressed the button on the X1 in time.",
-  "laser.problemPairingBlocked": "The X1 refused the pairing.",
-  "laser.problemTimeout": "The X1 took too long to answer.",
-  "laser.problemClosed": "The connection to the X1 closed.",
-  "laser.problemRefused": "The X1 refused: {message}",
-  "laser.problemTransfer": "The photo didn't arrive whole. Try again.",
+    "The {device} doesn't answer. Is it on and in the same network?",
+  "laser.problemPairing": "The {device} wants to be paired again.",
+  "laser.problemPairingTimeout":
+    "Nobody pressed the button on the {device} in time.",
+  "laser.problemPairingBlocked": "The {device} refused the pairing.",
+  "laser.problemTimeout": "The {device} took too long to answer.",
+  "laser.problemClosed": "The connection to the {device} closed.",
+  "laser.problemRefused": "The {device} refused: {message}",
+  "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
   "xtool.leftWhy":
@@ -1379,6 +1397,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.trace_picture": "Bild nachzeichnen",
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
   "chat.tool.capture_bed": "Bett des X1 fotografieren",
+  "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
   "chat.tool.set_bed_photo": "Bettfoto zeigen, behalten oder entfernen",
@@ -2107,21 +2126,36 @@ const DE: Record<MessageKey, string> = {
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
-  "laser.open": "X1-Kamera",
-  "laser.title": "xTool X1",
+  "laser.open": "X1-Kamera und C1-Scanner",
+  "laser.title": "xTool-Geräte",
+  "laser.device": "Gerät",
+  "laser.deviceX1": "X1-Kamera",
+  "laser.deviceC1": "C1-Scanner",
+  "laser.c1Unpaired":
+    "Kopple deinen C1, um seinen letzten Scan der Matte zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",
+  "laser.scanHint":
+    "Promptline holt den letzten Scan, den der C1 hat, und startet selbst keinen, weil ein Scan die Matte durchzieht: Scanne zuerst am C1 oder in xTool Studio.",
+  "laser.scan": "Letzten Scan holen",
+  "laser.scanning": "Hole den Scan …",
+  "laser.scanned":
+    "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. {count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
+  "laser.scannedNone":
+    "Der Scan der Matte liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
+  "laser.problemNoScan":
+    "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
   "laser.unpaired":
     "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
   "laser.search": "Suchen",
   "laser.searching": "Durchsuche das Netzwerk …",
   "laser.address": "IP-Adresse",
   "laser.addressHint":
-    "Wo die Suche nichts findet: die Adresse, die der X1 in seinen Einstellungen zeigt",
+    "Wo die Suche nichts findet: die Adresse, die der {device} in seinen Einstellungen zeigt",
   "laser.noneFound":
-    "Kein X1 gefunden. Ist er an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
+    "Kein {device} gefunden. Ist er an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
   "laser.pair": "Koppeln",
   "laser.pairAddress": "Per IP koppeln",
   "laser.pressButton":
-    "Drücke jetzt die Taste am X1, um Promptline zu erlauben.",
+    "Drücke jetzt die Taste am {device}, um Promptline zu erlauben.",
   "laser.paired": "Gekoppelt mit {name} unter {ip}.",
   "laser.forget": "Vergessen",
   "laser.camera": "Kamera",
@@ -2165,16 +2199,16 @@ const DE: Record<MessageKey, string> = {
     "Kein Kreuz gefunden. Liegt der geritzte Karton unter der Kamera, ist der Deckel zu?",
   "laser.refusedThickness": "Die Dicke ist eine Zahl von 0 bis 60 mm.",
   "laser.problemUnreachable":
-    "Der X1 antwortet nicht. Ist er an und im selben Netzwerk?",
-  "laser.problemPairing": "Der X1 möchte neu gekoppelt werden.",
+    "Der {device} antwortet nicht. Ist er an und im selben Netzwerk?",
+  "laser.problemPairing": "Der {device} möchte neu gekoppelt werden.",
   "laser.problemPairingTimeout":
-    "Niemand hat rechtzeitig die Taste am X1 gedrückt.",
-  "laser.problemPairingBlocked": "Der X1 hat die Kopplung abgelehnt.",
-  "laser.problemTimeout": "Der X1 hat zu lange nicht geantwortet.",
-  "laser.problemClosed": "Die Verbindung zum X1 wurde getrennt.",
-  "laser.problemRefused": "Der X1 hat abgelehnt: {message}",
+    "Niemand hat rechtzeitig die Taste am {device} gedrückt.",
+  "laser.problemPairingBlocked": "Der {device} hat die Kopplung abgelehnt.",
+  "laser.problemTimeout": "Der {device} hat zu lange nicht geantwortet.",
+  "laser.problemClosed": "Die Verbindung zum {device} wurde getrennt.",
+  "laser.problemRefused": "Der {device} hat abgelehnt: {message}",
   "laser.problemTransfer":
-    "Das Foto kam nicht vollständig an. Versuch es noch einmal.",
+    "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.left": "xTool Studio hat alles bis auf {count} Objekt(e) bekommen.",
