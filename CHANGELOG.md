@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.10.0](https://github.com/Dennis-Otto/promptline/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+### Features
+
+- The chat answers sooner from its second message on: Claude Code runs as one process for the chat, which waits for the next message, instead of starting and loading its session again for each one. It ends with the chat of its tab, with the window and with the app, and a start after a crash ends one that outlived it.
+- The list of models of the chat has Automatic: Opus for new designs, long messages and files, Haiku for a short change in a chat that goes on, switched without a restart.
+- Pictures are made in the background: the chat goes on while they take their minute or two, shows how long they run, and the agent can hold their place on the drawing with a placeholder or wait for them with wait_for_pictures.
+- The preview that the agent looks at is 768 pixels on its longer side instead of 1024, which costs about 43 % fewer tokens.
+- A group keeps each of its objects on its layer, so a sign whose outline is cut and whose text is engraved stays one group without losing its processes.
+- Nesting keeps a margin from the edges of the artboard, 3 mm unless given, and nests the panels of a box each on its own while they stay in their group and the box stays parametric.
+- Poplar plywood of 3, 4 and 6 mm among the materials, and each material to cut names its kerf, which its layers to cut take and the export makes up for.
+- The size of a text can be given as the height of its capitals, as "letters 12 mm high" means, in the chat and in the inspector.
+- Four single-line fonts to engrave letters as lines, Hershey Sans, Hershey Script, EMS Readability and EMS Allure, with the umlauts: a text in one is a stroke without fill, on a layer that scores.
+
 ## [0.9.0](https://github.com/Dennis-Otto/promptline/compare/v0.8.0...v0.9.0) (2026-12-06)
 
 ### Features
