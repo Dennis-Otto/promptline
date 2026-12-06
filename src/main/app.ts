@@ -658,8 +658,10 @@ export function startApp(
         window.setFullScreen(!window.isFullScreen());
       }
     });
-    // A window with changes that aren't saved asks first, and closes once they are safe.
-    let leaving = false;
+    // A window with changes that aren't saved asks first, and closes once they are safe;
+    // a run by a test or a script that says PROMPTLINE_DISCARD_ON_CLOSE=1 closes at once,
+    // so that no question waits for an answer that never comes.
+    let leaving = environment.PROMPTLINE_DISCARD_ON_CLOSE === "1";
     window.on("close", (event) => {
       // Its place, for the next start: full screen counts as maximized.
       if (paths.window) {

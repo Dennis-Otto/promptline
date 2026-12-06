@@ -2094,6 +2094,33 @@ describe("the project of the app", () => {
     assert.equal(prevented, 2);
   });
 
+  it("closes a window with changes at once in a run that says so, as tests and scripts do", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {
+      PROMPTLINE_DISCARD_ON_CLOSE: "1",
+    });
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}, undefined] as never[])),
+      "Untitled — Edited",
+    );
+    let prevented = 0;
+    (window.listeners.get("close") as (event: object) => void)({
+      preventDefault: () => (prevented += 1),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(prevented, 0);
+    assert.equal(
+      fake.sent.some(([channel]) => channel === "alert"),
+      false,
+    );
+  });
+
   it("asks in its page once the page is there, which answers for it", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
