@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.20.0](https://github.com/Dennis-Otto/promptline/compare/v0.19.0...v0.20.0) (2026-12-06)
+
+
+### Features
+
+* **x1:** the red dot gives the height as xTool Studio shows it, and asks in a window of its own ([#306](https://github.com/Dennis-Otto/promptline/issues/306)) ([3dfdd00](https://github.com/Dennis-Otto/promptline/commit/3dfdd000ecbcefb0a3f065ff884e3f9ee263f291))
+
 ## [0.19.0](https://github.com/Dennis-Otto/promptline/compare/v0.18.0...v0.19.0) (2026-12-06)
 
 ### Features
