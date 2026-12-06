@@ -125,6 +125,7 @@ import type {
   DrawObject,
   Process,
   RulerGuide,
+  Text as TextObject,
 } from "../shared/document/model.ts";
 import {
   type Along,
@@ -137,6 +138,7 @@ import { NEST_GAP } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
+import { bedPieces, piecesSeriesEdit } from "../shared/document/pieces.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -5925,6 +5927,17 @@ function openSeriesSheet(fields: readonly string[]) {
     text("series.fields", {
       fields: fields.map((each) => `{${each}}`).join(", "),
     });
+  // The pieces that the camera found on the bed, which the lines may go onto.
+  const count = bedPieces(current?.bed?.zone).length;
+  const onPieces = seriesForm.querySelector<HTMLInputElement>(
+    'input[name="pieces"]',
+  ) as HTMLInputElement;
+  onPieces.disabled = count === 0;
+  onPieces.checked = onPieces.checked && count > 0;
+  const label = onPieces.closest("label") as HTMLElement;
+  label.title = text(count > 0 ? "series.onPiecesHint" : "series.noPieces");
+  (seriesForm.querySelector("#series-pieces") as HTMLElement).textContent =
+    text("series.onPieces", { count });
   seriesSheet.showModal();
 }
 seriesForm
@@ -5942,9 +5955,30 @@ seriesForm.addEventListener("submit", () => {
   if (rows.length === 0) {
     return;
   }
-  const made = seriesEdit(current, ids, rows, (object, words) =>
-    outline(words, object.fontSize, straightLayout(object), object.fontFamily),
-  );
+  const words = (object: TextObject, words: string) =>
+    outline(words, object.fontSize, straightLayout(object), object.fontFamily);
+  // Onto the pieces found on the bed, where asked: the lines without one are said.
+  if (
+    seriesForm.querySelector<HTMLInputElement>('input[name="pieces"]')?.checked
+  ) {
+    const laid = piecesSeriesEdit(current, ids, rows, words);
+    void commit(laid);
+    if (laid.unplaced.length > 0) {
+      show(
+        chatEventHtml(
+          {
+            type: "error",
+            message: text("series.unplaced", {
+              names: laid.unplaced.join(", "),
+            }),
+          },
+          text,
+        ) as string,
+      );
+    }
+    return;
+  }
+  const made = seriesEdit(current, ids, rows, words);
   void commit(made);
   // What didn't fit on the artboard is said in the chat.
   if (made.left > 0) {

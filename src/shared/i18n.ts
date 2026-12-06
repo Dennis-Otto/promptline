@@ -406,6 +406,12 @@ const EN = {
     "One line each, or a table whose first line names the columns {fields}. Each line makes a copy, nested on the artboard.",
   "series.left":
     "{count} didn't fit on the artboard; make it larger, or make fewer at once.",
+  "series.onPieces": "On the pieces found ({count})",
+  "series.onPiecesHint":
+    "Each line onto a piece of its own that the camera of the X1 found, in its middle, turned with it, smaller where it must be",
+  "series.noPieces":
+    "A photo of the bed that finds the material shows the pieces to lay the lines onto",
+  "series.unplaced": "No piece was left for {names}",
   "menu.importPicture": "Import a Picture…",
   "qr.title": "QR code",
   "add.shapes": "Shapes",
@@ -1716,6 +1722,12 @@ const DE: Record<MessageKey, string> = {
     "Eine Zeile je Kopie, oder eine Tabelle, deren erste Zeile die Spalten {fields} nennt. Jede Zeile wird eine Kopie, verschachtelt auf der Arbeitsfläche.",
   "series.left":
     "{count} passten nicht auf die Arbeitsfläche: Vergrößere sie oder mach weniger auf einmal.",
+  "series.onPieces": "Auf erkannte Werkstücke ({count})",
+  "series.onPiecesHint":
+    "Jede Zeile auf ein eigenes Werkstück, das die Kamera des X1 erkannt hat: mittig, mitgedreht, kleiner, wo nötig",
+  "series.noPieces":
+    "Ein Foto der Arbeitsfläche, das das Material erkennt, zeigt die Werkstücke für die Zeilen",
+  "series.unplaced": "Für {names} blieb kein Werkstück",
   "menu.importPicture": "Bild importieren …",
   "qr.title": "QR-Code",
   "add.shapes": "Formen",

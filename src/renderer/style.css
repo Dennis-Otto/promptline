@@ -3946,6 +3946,24 @@ body.thinking .quick-actions {
   margin-top: 8px;
 }
 
+/* Whether the lines go onto the pieces that the camera found, with how many there are. */
+#series-sheet .series-pieces {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+#series-sheet .series-pieces input[name="pieces"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#series-sheet .series-pieces:has(input:disabled) {
+  color: var(--text-secondary);
+}
+
 :is(#recipe-sheet, #recipe-values).sheet .field {
   display: flex;
   gap: 8px;

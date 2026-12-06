@@ -1977,6 +1977,125 @@ async function steps(page, app) {
   expect(!untopped, `Undo left ${JSON.stringify(untopped)}.`);
   await page.keyboard.press("Escape");
 
+  // Pieces that the camera found on the bed: a series of a tag whose text says {Name}
+  // lays each name onto a piece of its own, in the order that a reader goes, in its
+  // middle, as one step; the name left over is said, and undo takes it all back.
+  await page.evaluate(() =>
+    window.app.edit("Add a tag and the pieces", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "series-tag",
+          kind: "rect",
+          name: "Series tag",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 40,
+          height: 15,
+          cornerRadius: 0,
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "series-name",
+          kind: "text",
+          name: "Series name",
+          transform: [1, 0, 0, 1, 14, 14],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "{Name}",
+          fontFamily: "Inter",
+          fontSize: 5,
+          d: "M 0 0 L 20 0 L 20 5 L 0 5 Z",
+        },
+      },
+      {
+        type: "set-bed",
+        bed: {
+          shown: false,
+          kept: false,
+          zone: [
+            [
+              [200, 105],
+              [280, 105],
+              [280, 145],
+              [200, 145],
+            ],
+            [
+              [100, 100],
+              [180, 100],
+              [180, 140],
+              [100, 140],
+            ],
+          ],
+        },
+      },
+    ]),
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="series-tag"]');
+  await page.click('#layers .node[data-object="series-name"]', {
+    modifiers: ["Shift"],
+  });
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector button[data-act="series"]');
+  await page.waitForSelector("#series-sheet[open]");
+  const onPiecesWords = await page.textContent("#series-pieces");
+  expect(
+    onPiecesWords === "On the pieces found (2)" &&
+      (await page.isEnabled('#series-form input[name="pieces"]')),
+    `The sheet offers "${onPiecesWords}".`,
+  );
+  await page.fill('#series-form textarea[name="rows"]', "Anna\nBen\nCarla");
+  await page.check('#series-form input[name="pieces"]');
+  await page.click('#series-form button[type="submit"]');
+  await page.waitForSelector("#series-sheet[open]", { state: "detached" });
+  // The tag of each name, once both are there or the time is up.
+  const tagsWhen = async (count) => {
+    const until = Date.now() + 10_000;
+    for (;;) {
+      const shown = await page.evaluate(() => window.app.document());
+      const tags = Object.values(shown.groups ?? {}).map((group) => ({
+        name: group.name,
+        tag: Object.values(shown.objects).find(
+          (each) => each.group === group.id && each.kind === "rect",
+        ),
+      }));
+      if (tags.length === count || Date.now() > until) {
+        return tags;
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  const laidTags = await tagsWhen(2);
+  const tagAt = (name) =>
+    laidTags.find((each) => each.name.endsWith(name))?.tag?.transform ?? [];
+  const [anna, ben] = [tagAt("Anna"), tagAt("Ben")];
+  expect(
+    laidTags.length === 2 &&
+      Math.abs(anna[4] - 120) < 1 &&
+      Math.abs(anna[5] - 112.5) < 1 &&
+      Math.abs(ben[4] - 220) < 1 &&
+      Math.abs(ben[5] - 117.5) < 1,
+    `The series laid ${JSON.stringify(laidTags)}.`,
+  );
+  const unplacedWords = await page.textContent("#messages");
+  expect(
+    unplacedWords.includes("No piece was left for Carla"),
+    "The chat doesn't say which name found no piece.",
+  );
+  await page.evaluate(() => window.app.undo());
+  const unlaid = await tagsWhen(0);
+  expect(unlaid.length === 0, `Undo left ${JSON.stringify(unlaid)}.`);
+  await page.evaluate(() => window.app.undo());
+  await page.keyboard.press("Escape");
+
   // The chat's geometry: the main process sends the page a request with the document,
   // and the page answers with the step that CanvasKit computed.
   const sentDocument = await page.evaluate(() => window.app.document());

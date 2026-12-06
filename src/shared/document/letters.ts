@@ -17,52 +17,20 @@ import {
   boundsOf,
   outlinesOf,
   outlinesOfData,
+  type Piece,
   type Point,
+  piecesOf,
 } from "./region.ts";
 import { isSingleLine } from "./single-line.ts";
+
+export { type Piece, piecesOf };
+
 import {
   CAP_HEIGHT,
   type OutlineFont,
   sizeForCaps,
   textOutline,
 } from "./text.ts";
-
-/** A piece of a shape: its outline, and the holes in it. */
-export interface Piece {
-  readonly outline: readonly Point[];
-  readonly holes: readonly (readonly Point[])[];
-}
-
-/**
- * The pieces of loops, by the rule of even and odd: each loop inside an even number
- * of others is the outline of a piece, each loop right inside it a hole of it.
- */
-export function piecesOf(loops: readonly (readonly Point[])[]): Piece[] {
-  const around = loops.map((loop, index) =>
-    loops.flatMap((other, at) =>
-      at !== index && inZone([other], loop[0] as Point) ? [at] : [],
-    ),
-  );
-  const depth = around.map((list) => list.length);
-  // The loop right around a loop: of those around it, the one inside the most.
-  const parent = around.map((list) =>
-    list.reduce(
-      (best, at) =>
-        best < 0 || (depth[at] as number) > (depth[best] as number) ? at : best,
-      -1,
-    ),
-  );
-  return loops.flatMap((loop, index) =>
-    (depth[index] as number) % 2 === 0
-      ? [
-          {
-            outline: loop,
-            holes: loops.filter((_, at) => parent[at] === index),
-          },
-        ]
-      : [],
-  );
-}
 
 /** The area of a loop, positive where it turns clockwise on the screen. */
 function signedArea(loop: readonly Point[]): number {

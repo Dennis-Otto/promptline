@@ -101,6 +101,7 @@ import {
   newId,
   type Path,
   PROCESSES,
+  type Text as TextObject,
   topOpenLayer,
   withOnly,
   withoutHelpers,
@@ -119,6 +120,7 @@ import {
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
+import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
@@ -1350,7 +1352,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_series",
     title: "Make a series of a design",
     description:
-      "Makes a series of a design, such as a name plate for each name of a list or each order of a table: the design (the objects named, else all of them) takes the first line, a copy takes each other, and the texts of each say the values of its line where they say {Name} or the name of another column. Lines are one value each, or a table whose first line names the columns, split by tabs, semicolons or commas; file takes them from a file of the chat, such as a CSV of orders. All copies are nested on the artboard, each a group of its own. Returns how many there are, and how many didn't fit.",
+      "Makes a series of a design, such as a name plate for each name of a list or each order of a table: the design (the objects named, else all of them) takes the first line, a copy takes each other, and the texts of each say the values of its line where they say {Name} or the name of another column. Lines are one value each, or a table whose first line names the columns, split by tabs, semicolons or commas; file takes them from a file of the chat, such as a CSV of orders. All copies are nested on the artboard, each a group of its own; with onPieces, each line goes onto a piece of its own that the camera of the X1 found on the bed instead, in the order that a reader goes, rows from the top and each from the left: in the middle of the piece, turned with it, made smaller where the piece is smaller, never larger. Returns how many there are, and how many didn't fit; on pieces also the names of the lines that found no piece, how many pieces stay empty, and how many copies were made smaller.",
     input: {
       ids: z
         .array(z.string())
@@ -1363,9 +1365,15 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The path of a file of the chat with the lines, such as a CSV",
         ),
+      onPieces: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each line goes onto a piece of its own that the camera of the X1 found on the bed, rather than nested on the artboard; false unless given",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { ids, lines, file }) => {
+    run: async (workspace, { ids, lines, file, onPieces }) => {
       const document = workspace.history.document;
       const design = (ids ?? Object.keys(document.objects)).map((each) =>
         objectId(document, each),
@@ -1391,14 +1399,25 @@ export const TOOLS: readonly Tool[] = [
           );
         }
       }
-      const made = seriesEdit(document, design, rows, (object, words) =>
+      const words = (object: TextObject, words: string) =>
         outlineOf(
           fonts.get(object.fontFamily) as Awaited<ReturnType<typeof fontFor>>,
           words,
           object.fontSize,
           straightLayout(object),
-        ),
-      );
+        );
+      if (onPieces) {
+        const laid = piecesSeriesEdit(document, design, rows, words);
+        step(workspace, laid.label, laid.operations);
+        return {
+          copies: laid.placed,
+          left: laid.unplaced.length,
+          unplaced: laid.unplaced,
+          empty: laid.empty,
+          smaller: laid.smaller,
+        };
+      }
+      const made = seriesEdit(document, design, rows, words);
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
     },
