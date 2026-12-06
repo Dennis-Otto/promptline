@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.15.2](https://github.com/Dennis-Otto/promptline/compare/v0.15.1...v0.15.2) (2026-12-06)
+
+
+### Bug fixes
+
+* **x1:** photos no longer too bright; tests close without the save question ([#279](https://github.com/Dennis-Otto/promptline/issues/279)) ([311d0b7](https://github.com/Dennis-Otto/promptline/commit/311d0b78d1e3d2df24bececc35937e1dc22de31a))
+
 ## [0.15.1](https://github.com/Dennis-Otto/promptline/compare/v0.15.0...v0.15.1) (2026-12-06)
 
 ### Bug fixes
