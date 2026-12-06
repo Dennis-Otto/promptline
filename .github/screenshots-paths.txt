@@ -19,3 +19,15 @@ docs/**
 !docs/images/screenshots/**
 .github/mkdocs*
 .github/docs-requirements.txt
+# The app: its code, its packages and its build, and the computer, the stand-in for
+# Claude Code and the steps that photograph it.
+src/**
+build/**
+package.json
+package-lock.json
+tsconfig*.json
+scripts/bundle.mjs
+scripts/copy-static.mjs
+scripts/fetch-electron.mjs
+scripts/sample-project.ts
+test/pictures/**

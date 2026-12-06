@@ -9,12 +9,20 @@
 # the height that the pages name for one of another size. It needs Pillow:
 # `python3 -m pip install --require-hashes -r .github/screenshots-requirements.txt`.
 #
-# It renders the social preview, .github/social-preview.png, from
-# .github/social-preview.html, and photographs in docs/images/screenshots/, each as
-# <name>.png in the light theme and <name>.dark.png in the dark one:
+# It photographs in docs/images/screenshots/, each as <name>.png or <name>.gif in the
+# light theme and <name>.dark.png or <name>.dark.gif in the dark one:
 #
 # - website: the home page of the website, which it builds with the tools in
-#   .venv-docs, as CONTRIBUTING.md sets them up.
+#   .venv-docs, as CONTRIBUTING.md sets them up;
+# - the app itself, which test/pictures/ builds and starts in a container of its own,
+#   its chat drawn by a stand-in for Claude Code that calls the real tools: the GIFs
+#   clock (the kit of a clock, drawn from the start page, then in the material
+#   preview), box (a box with finger joints, then for thicker plywood) and series (key
+#   rings for a list of names, nested, with their price), and the pictures start,
+#   clock-look, clock-chat, look, features, price, devices, palette and material-test;
+#
+# and last the social preview, .github/social-preview.png, from
+# .github/social-preview.html, which shows one of them.
 #
 # Each has a fixed clock, size and data, so that the same code renders the same
 # pixels: the clock of the browser stands at CLOCK, its window is 1280×800, and what
@@ -30,15 +38,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-bash scripts/social-preview.sh
-
 pictures=docs/images/screenshots
 
 work="$(mktemp -d)"
 # The containers and their network, by a name of this run.
 run="screenshots-$$"
 cleanup() {
-  docker rm --force "$run-browser" >/dev/null 2>&1 || true
+  docker rm --force "$run-browser" "$run-app" >/dev/null 2>&1 || true
   docker network rm "$run" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -204,4 +210,25 @@ then
 fi
 mkdir -p "$pictures"
 tar -xf "$work/pictures.tar" -C "$pictures"
-echo "Rendered the pictures in $pictures."
+echo "Rendered the pictures of the website in $pictures."
+
+# The app: test/pictures/run.sh builds it from a copy of the repository, which the
+# container reads only, and starts it on a virtual screen. The app keeps the sandbox
+# of Chromium on, whose helper needs SYS_ADMIN in a container, and Chromium draws with
+# more shared memory than the 64 MB that Docker gives.
+if ! log="$(docker build --quiet --tag promptline-pictures test/pictures 2>&1)"; then
+  printf '%s\n' "$log" >&2
+  echo "Building the computer that photographs the app failed." >&2
+  exit 1
+fi
+if ! docker run --rm --interactive --name "$run-app" --cap-add SYS_ADMIN \
+  --shm-size 2g --volume "$root:/work:ro" promptline-pictures \
+  bash /work/test/pictures/run.sh >"$work/app.tar"; then
+  echo "Photographing the app failed; the lines above say why." >&2
+  exit 1
+fi
+tar -xf "$work/app.tar" -C "$pictures"
+echo "Rendered the pictures of the app in $pictures."
+
+# Last, as it shows a picture of the app that the step above has just rendered.
+bash scripts/social-preview.sh

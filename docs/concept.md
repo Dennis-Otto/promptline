@@ -1,5 +1,5 @@
 ---
-description: "What Promptline is and how it is built: an AI-first vector editor for Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes."
+description: "What Promptline is and how it is built: an AI-first vector editor for the X1, the O1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
 ---
 
 # The concept of Promptline
