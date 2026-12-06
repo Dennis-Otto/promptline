@@ -210,7 +210,7 @@ describe("the dialogs of the project", () => {
         type: "warning",
         message: "Measure with the red dot?",
         detail:
-          "The X1 may move its laser head and its axis for this. Close the lid and keep your hands out.",
+          "The X1 moves its laser head to the point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
         buttons: ["Measure", "Cancel"],
         defaultId: 0,
         cancelId: 1,
