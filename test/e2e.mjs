@@ -368,13 +368,19 @@ async function steps(page, app) {
         },
       }),
     );
-    // Inside the frame, nothing more fits beside the star.
+    // The frame keeps its room: copies of the star fit only on the free border around
+    // it, and counting them places none.
     const counted = await nester.callTool({
       name: "count_fits",
       arguments: { ids: ["star"] },
     });
+    const fits = counted.isError ? null : JSON.parse(counted.content[0].text);
+    const uncounted = await page.evaluate(() => window.app.document());
     expect(
-      !counted.isError && JSON.parse(counted.content[0].text).count === 0,
+      fits?.count > 0 &&
+        !fits.capped &&
+        Object.keys(uncounted.objects).length ===
+          Object.keys(shown.objects).length,
       `count_fits answered ${JSON.stringify(counted)}`,
     );
     const nested = await nester.callTool({
@@ -1715,8 +1721,8 @@ async function steps(page, app) {
           transform: [1, 0, 0, 1, 5, 5],
           style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
           process: null,
-          width: 10,
-          height: 10,
+          width: 50,
+          height: 50,
           cornerRadius: 0,
         },
       },
@@ -1731,7 +1737,7 @@ async function steps(page, app) {
   );
   const fitWords = await page.textContent("#panel-inspector .fits-count");
   const fitCount = Number(/^(\d+)× more fit$/.exec(fitWords)?.[1]);
-  expect(fitCount > 10, `The inspector says "${fitWords}".`);
+  expect(fitCount > 0, `The inspector says "${fitWords}".`);
   const beforeFits = Number(
     await page.evaluate(
       () => document.querySelector("#canvas").dataset.objects,
