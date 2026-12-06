@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.9.0](https://github.com/Dennis-Otto/promptline/compare/v0.8.0...v0.9.0) (2026-12-06)
+
+
+### Features
+
+* a faster chat: lean Claude Code, a pace to choose, and fewer rounds ([#234](https://github.com/Dennis-Otto/promptline/issues/234)) ([cb6d859](https://github.com/Dennis-Otto/promptline/commit/cb6d859a564c40d3e004f082c7e8269a55b27ea7))
+* measure the thickness with the red dot of the X1, and prepare the scans of the O1 and the C1 ([#231](https://github.com/Dennis-Otto/promptline/issues/231)) ([f9a41d8](https://github.com/Dennis-Otto/promptline/commit/f9a41d8294ca4eee448f1c8bb185bc897030df3b))
+
 ## [0.8.0](https://github.com/Dennis-Otto/promptline/compare/v0.7.0...v0.8.0) (2026-12-06)
 
 ### Features
