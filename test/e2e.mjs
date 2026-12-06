@@ -436,6 +436,19 @@ async function steps(page, app) {
   await page.fill('.composer textarea[name="prompt"]', "");
   await page.evaluate(() => document.activeElement?.blur());
 
+  // The pace under the chat is a setting, kept as soon as it is chosen.
+  const pace = await page.evaluate(
+    async () => (await window.app.settings()).chatEffort,
+  );
+  for (const chosen of ["low", pace]) {
+    await page.selectOption("#chat-effort", chosen);
+    await page.waitForFunction(
+      async (value) => (await window.app.settings()).chatEffort === value,
+      chosen,
+      { timeout: 5_000 },
+    );
+  }
+
   // A message to an agent that doesn't start fails, and Send again sends it once more,
   // each time as a message of its own with one button to send it again; a command
   // that no system has keeps Claude Code out of the test.

@@ -11,6 +11,7 @@ import {
   parseCodexLine,
 } from "../src/main/agents/codex-chat.ts";
 import {
+  chatEffortOptions,
   chatModelChanges,
   chatModelOptions,
   chatModelValue,
@@ -189,6 +190,16 @@ describe("Codex as the agent of the chat", () => {
     assert.deepEqual(resumed.slice(0, 3), ["exec", "resume", "--json"]);
     assert.deepEqual(resumed.slice(-2), ["thread-1", "-"]);
     assert.ok(!resumed.includes("--model"));
+    assert.ok(!resumed.some((arg) => arg.startsWith("model_reasoning_effort")));
+    // The pace of the chat sets how long Codex reasons.
+    const quick = codexChatArgs({
+      url: "http://127.0.0.1:1/mcp",
+      session: null,
+      model: "",
+      effort: "low",
+      images: [],
+    });
+    assert.equal(quick[quick.indexOf("model_reasoning_effort=low") - 1], "-c");
   });
 
   it("reads its stream as the events of the chat", () => {
@@ -436,6 +447,14 @@ describe("the models under the chat", () => {
     assert.equal(
       pictureModelOptions(DEFAULT_SETTINGS, "de"),
       '<option value="chatgpt" selected>ChatGPT · gpt-image-2</option><option value="openai">OpenAI-API · eigener Schlüssel</option><option value="off">Keine Bilder</option>',
+    );
+    assert.equal(
+      chatEffortOptions(DEFAULT_SETTINGS, "de"),
+      '<option value="low">Schnell</option><option value="medium" selected>Ausgewogen</option><option value="high">Gründlich</option>',
+    );
+    assert.match(
+      chatEffortOptions({ ...DEFAULT_SETTINGS, chatEffort: "high" }),
+      /<option value="high" selected>Thorough</,
     );
     assert.equal(workingText(DEFAULT_SETTINGS, "de"), "Claude Code arbeitet …");
     assert.equal(

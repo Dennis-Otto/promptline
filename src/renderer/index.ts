@@ -234,6 +234,7 @@ import {
   zoom,
 } from "./canvas/view.ts";
 import {
+  chatEffortOptions,
   chatModelChanges,
   chatModelOptions,
   type ListedModel,
@@ -5125,10 +5126,14 @@ const chatModelSelect = document.querySelector(
 const pictureModelSelect = document.querySelector(
   "#picture-model",
 ) as HTMLSelectElement;
+const chatEffortSelect = document.querySelector(
+  "#chat-effort",
+) as HTMLSelectElement;
 let codexModels: readonly ListedModel[] | null = null;
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
+  chatEffortSelect.innerHTML = chatEffortOptions(settings, locale);
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
   ) as HTMLElement | null;
@@ -5144,6 +5149,9 @@ chatModelSelect.addEventListener("change", () => {
 });
 pictureModelSelect.addEventListener("change", () => {
   void window.app.setSettings({ pictureModel: pictureModelSelect.value });
+});
+chatEffortSelect.addEventListener("change", () => {
+  void window.app.setSettings({ chatEffort: chatEffortSelect.value });
 });
 void window.app.chatModels().then((listed) => {
   codexModels = listed.codex;

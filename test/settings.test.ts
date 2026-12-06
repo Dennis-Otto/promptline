@@ -38,6 +38,7 @@ describe("the checks of the settings", () => {
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
+      chatEffort: "low",
       selfCheck: false,
       machines: [
         {
@@ -72,6 +73,7 @@ describe("the checks of the settings", () => {
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
+      chatEffort: "low",
       selfCheck: false,
       machines: [
         {
@@ -110,6 +112,7 @@ describe("the checks of the settings", () => {
       checkForUpdates: 1,
       sidebarWidth: 100,
       snapping: true,
+      chatEffort: "max",
     });
     assert.deepEqual(settings, DEFAULT_SETTINGS);
     assert.deepEqual(refused, [
@@ -125,6 +128,7 @@ describe("the checks of the settings", () => {
       "mcpPort",
       "checkForUpdates",
       "sidebarWidth",
+      "chatEffort",
     ]);
     for (const width of [2000, 400.5, "wide", null]) {
       assert.equal(check({ sidebarWidth: width }).refused.length, 1);

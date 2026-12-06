@@ -1,12 +1,14 @@
 /**
- * The two choices under the chat: the model that chats, Claude Code in one of its
- * models or ChatGPT through Codex in one of those of its catalog, and the model that
- * makes the pictures. Each choice is a setting, so that it holds for the next message
- * and the next start; the chat goes on with the other agent where it is changed.
- * Plain functions, so that the tests run them without a page.
+ * The three choices under the chat: the model that chats, Claude Code in one of its
+ * models or ChatGPT through Codex in one of those of its catalog; the pace, how long
+ * that model thinks before each step; and the model that makes the pictures. Each
+ * choice is a setting, so that it holds for the next message and the next start; the
+ * chat goes on with the other agent where it is changed. Plain functions, so that the
+ * tests run them without a page.
  */
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import {
+  CHAT_EFFORTS,
   CLAUDE_MODELS,
   type ClaudeModel,
   PICTURE_MODELS,
@@ -89,6 +91,24 @@ export function chatModelChanges(value: string): Partial<Settings> | null {
     return { chatAgent: "codex", codexModel: model };
   }
   return null;
+}
+
+/** The label of each pace of the chat in its list. */
+const EFFORT_LABELS: Record<(typeof CHAT_EFFORTS)[number], MessageKey> = {
+  low: "chat.effortLow",
+  medium: "chat.effortMedium",
+  high: "chat.effortHigh",
+};
+
+/** The options of the pace of the chat: how long the model thinks before each step. */
+export function chatEffortOptions(
+  settings: Settings,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return CHAT_EFFORTS.map((effort) =>
+    option(effort, text(EFFORT_LABELS[effort]), settings.chatEffort),
+  ).join("");
 }
 
 /** The label of each picture model in its list. */

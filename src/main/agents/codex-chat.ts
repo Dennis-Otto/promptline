@@ -37,6 +37,8 @@ export interface CodexTurn {
   readonly session: string | null;
   /** The slug of a model of the catalog of Codex, or empty for its own default. */
   readonly model: string;
+  /** How long the model reasons, as Codex names it; empty for its own default. */
+  readonly effort?: string;
   /** Pictures that go with the message, as files. */
   readonly images: readonly string[];
 }
@@ -71,6 +73,7 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     "-c",
     "approval_policy=never",
     ...(turn.model ? ["--model", turn.model] : []),
+    ...(turn.effort ? ["-c", `model_reasoning_effort=${turn.effort}`] : []),
     ...(turn.session ? [turn.session] : ["--sandbox", "read-only"]),
     "-",
   ];
