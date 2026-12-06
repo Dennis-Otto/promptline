@@ -229,7 +229,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -342,6 +342,56 @@ async function steps(page, app) {
       `The canvas and the exported SVG differ: ${JSON.stringify(compared)}`,
     );
     console.log(`Canvas and SVG: ${JSON.stringify(compared)}`);
+
+    // A nesting of an agent shows each way that it tries on the canvas, above it what
+    // it tries, and goes once the step is there; the step is taken back after.
+    await page.evaluate(() => {
+      globalThis.looks = [];
+      window.app.onNestProgress((look) =>
+        globalThis.looks.push(
+          look && {
+            kind: look.kind,
+            tries: look.tries,
+            shown: !document.querySelector("#nest-look")?.hidden,
+          },
+        ),
+      );
+    });
+    const shapes = Object.entries(shown.objects)
+      .filter(([, object]) => object.kind !== "text")
+      .map(([id]) => id);
+    const nester = new Client({ name: "e2e-nest", version: "1.0.0" });
+    await nester.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const nested = await nester.callTool({
+      name: "nest_objects",
+      arguments: { ids: shapes },
+    });
+    await nester.close();
+    expect(!nested.isError, `nest_objects failed: ${JSON.stringify(nested)}`);
+    await page.waitForFunction(() => globalThis.looks.at(-1) === null);
+    const looks = await page.evaluate(() => globalThis.looks);
+    const tries = looks.filter((look) => look?.kind === "nesting");
+    expect(
+      tries.length > 1 && tries.every((look, at) => look.tries === at + 1),
+      `The nesting showed no tries, one by one: ${JSON.stringify(looks)}`,
+    );
+    const bar = await page.evaluate(() => {
+      const shown = document.querySelector("#nest-look");
+      return (
+        shown && { hidden: shown.hidden, role: shown.getAttribute("role") }
+      );
+    });
+    expect(
+      bar?.hidden === true && bar.role === "status",
+      `The bar of the nesting didn't go: ${JSON.stringify(bar)}`,
+    );
+    await page.evaluate(() => window.app.undo());
   }
   await page.evaluate(
     (id) => window.app.revokeMcpClient(id),

@@ -198,7 +198,15 @@ const EN = {
   "layers.kerfHint":
     "The width in mm that a cut burns away; the export of SVG and DXF moves each closed cut outline half of it outwards. Empty for none.",
   "chat.working": "Working",
+  "nest.look.searching": "Finding the largest size",
+  "nest.look.fits": "{size} mm fits",
+  "nest.look.misses": "{size} mm doesn't fit",
+  "nest.look.placing": "Nesting at {size} mm",
+  "nest.look.nesting": "Nesting",
+  "nest.look.try": "Try {tries}",
   "chat.thinking": "Claude Code is working…",
+  "chat.thinkingNow": "Thinking",
+  "chat.thought": "Thought",
   "chat.stopped": "The agent stopped before it was done.",
   "chat.notStarted":
     "Claude Code didn't start ({reason}). Install it and sign in once with: claude",
@@ -1438,7 +1446,15 @@ const DE: Record<MessageKey, string> = {
   "layers.kerfHint":
     "Die Breite in mm, die ein Schnitt wegbrennt; der Export als SVG und DXF setzt jede geschlossene Schnittkontur um die Hälfte davon nach außen. Leer für keine.",
   "chat.working": "Läuft",
+  "nest.look.searching": "Sucht die größte Größe",
+  "nest.look.fits": "{size} mm passt",
+  "nest.look.misses": "{size} mm passt nicht",
+  "nest.look.placing": "Verschachtelt bei {size} mm",
+  "nest.look.nesting": "Verschachtelt",
+  "nest.look.try": "Versuch {tries}",
   "chat.thinking": "Claude Code arbeitet …",
+  "chat.thinkingNow": "Denkt nach",
+  "chat.thought": "Gedanken",
   "chat.stopped": "Der Agent hat aufgehört, bevor er fertig war.",
   "chat.notStarted":
     "Claude Code ist nicht gestartet ({reason}). Installiere es und melde dich einmal an mit: claude",

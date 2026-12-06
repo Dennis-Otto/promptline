@@ -24,8 +24,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `remove_objects` | objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
-| `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group |
-| `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there; else in rows from a point |
+| `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group; the window shows each way that it tries |
+| `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
@@ -111,7 +111,8 @@ claude mcp add --transport http promptline http://127.0.0.1:47321/mcp --header "
 
 The chat on the right sends each message to the `claude` that you installed and signed in to, with your own subscription, as [decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md) decides. Promptline starts it once for the chat and gives it each message as a line of its input, so that only the first message waits for Claude Code to start ([one process for the chat](#one-process-for-the-chat)):
 
-- in print mode with a stream of JSON, whose steps the chat shows as they come: each call of a tool, and then the answer;
+- in print mode with a stream of JSON, whose steps the chat shows as they come: each call of a tool as soon as it starts, and the answer word by word (`--include-partial-messages`);
+- with its thoughts as summaries (`--thinking-display summarized`), which the chat shows as they grow and then folds away under their heading; a Claude Code that doesn't know the option ends at once, and Promptline starts it again without it;
 - with the MCP server of Promptline as its only tools (`--strict-mcp-config`), under a token that the app makes at each start and that no other client knows;
 - in a folder of its own under the data of the app, so that it reads no `CLAUDE.md` of a project;
 - with the message on stdin, never on the command line;

@@ -144,7 +144,7 @@ import {
   seriesEdit,
   seriesRows,
 } from "../shared/document/series.ts";
-import { shapeNestEdit } from "../shared/document/shape-nest.ts";
+import { shapeNestSteps } from "../shared/document/shape-nest.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -179,6 +179,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { NestLook } from "../shared/nest-look.ts";
 import {
   type Recipe,
   recipeFields,
@@ -354,13 +355,17 @@ import {
   historyForKey,
   jobTime,
   layerRows,
+  markdownHtml,
   mount,
+  nestLookText,
   type Panel,
   pendingFilesHtml,
   sidebarWidth,
   type Tool,
+  thoughtHtml,
   toolForKey,
   userMessageHtml,
+  writingHtml,
   zoomForKey,
 } from "./page.ts";
 import {
@@ -565,6 +570,8 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
+/** The drawing as a nesting of an agent tries it now, which the canvas shows until its step. */
+let looking: Document | null = null;
 // Whether the slider of a bent text moves, while the inspector stays as it is.
 let bending = false;
 // The object under the pointer that a click would take while a side, a curve or another
@@ -1066,7 +1073,7 @@ function paint(shown: Document) {
   if (shown !== checked) {
     showCheck(shown);
   }
-  return draw(shown);
+  return draw(looking ?? shown);
 }
 
 /** The policy of the page allows no style in the markup, so the swatches get theirs here. */
@@ -1383,6 +1390,106 @@ docTabs.addEventListener("keydown", (event) => {
     void window.app.project(
       event.key === "ArrowRight" ? "next-tab" : "previous-tab",
     );
+  }
+});
+/** Whether the window nests the selection now, which a second click then leaves be. */
+let nesting = false;
+/**
+ * Nests the selection by its shapes and shows each way that it tries on the canvas,
+ * a frame apart, so that the window stays responsive while it searches; where the
+ * drawing changes meanwhile, it ends without a step.
+ */
+async function nestLive(turn: boolean, act: HTMLElement) {
+  if (nesting || !current) {
+    return;
+  }
+  nesting = true;
+  const start = current;
+  const steps = shapeNestSteps(
+    start,
+    stillThere(start, selection),
+    (object) => boundsOf(object, measure),
+    NEST_GAP,
+    turn,
+  );
+  let tries = 0;
+  try {
+    showNestLook({ kind: "nesting", document: start, tries }, false);
+    for (;;) {
+      await painted();
+      if (current !== start) {
+        return;
+      }
+      const next = steps.next();
+      if (next.done) {
+        const made = next.value;
+        if (made && made.left > 0) {
+          act.title = text("inspector.nestLeft", { count: made.left });
+        }
+        await commit(made);
+        return;
+      }
+      tries += 1;
+      looking = applyAll(start, next.value.operations).document;
+      showNestLook({ kind: "nesting", document: looking, tries }, false);
+      draw(looking);
+    }
+  } finally {
+    nesting = false;
+    looking = null;
+    showNestLook(null, false);
+    if (current) {
+      draw(current);
+    }
+  }
+}
+/** Once the window painted what it shows now, so that a search can go on. */
+function painted(): Promise<void> {
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => setTimeout(resolve, 0)),
+  );
+}
+/**
+ * Shows above the canvas what a nesting tries now, with a ring that turns, and for
+ * one of an agent the same in the row of its tool in the chat; null hides both.
+ */
+function showNestLook(look: NestLook | null, chat = true) {
+  let bar = document.querySelector<HTMLElement>("#nest-look");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "nest-look";
+    bar.setAttribute("role", "status");
+    bar.innerHTML =
+      '<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="try"></span>';
+    canvas.parentElement?.append(bar);
+  }
+  const words = look ? nestLookText(look, locale, text) : null;
+  bar.hidden = words === null;
+  (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
+  (bar.querySelector(".try") as HTMLElement).textContent = words?.detail ?? "";
+  const running = messages.querySelectorAll<HTMLElement>(
+    ".tool[data-call]:not([data-ok])",
+  );
+  const row = chat ? running[running.length - 1] : undefined;
+  if (row) {
+    let detail = row.querySelector<HTMLElement>(".tool-detail");
+    if (!detail) {
+      detail = document.createElement("span");
+      detail.className = "tool-detail";
+      row.append(detail);
+    }
+    detail.hidden = words === null;
+    detail.textContent = words?.detail ?? "";
+  }
+}
+// While a nesting of an agent searches, the canvas shows each try and says which; the
+// step that follows takes its place.
+window.app.onNestProgress((look) => {
+  looking = look?.document ?? null;
+  showNestLook(look);
+  const shown = looking ?? current;
+  if (shown) {
+    draw(shown);
   }
 });
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
@@ -1851,6 +1958,10 @@ addEventListener("keydown", (event) => {
     }
   }
   const command = commandForKey(keys, appearance.platform);
+  // Text marked in the chat or a panel copies as text, not the selection of the canvas.
+  if (command === "copy" && textMarked()) {
+    return;
+  }
   if (command) {
     event.preventDefault();
     void run(command);
@@ -2812,11 +2923,83 @@ messages.addEventListener("click", (event) => {
     }
   }
 });
+/** Keeps the newest message in view as one grows, where the list was at its end. */
+function keepPinned() {
+  if (pinned) {
+    messages.scrollTop = messages.scrollHeight;
+  }
+}
+/**
+ * Words of a thought or of the answer as the agent writes them: onto the one that
+ * grows at the end of the chat, or a new one.
+ */
+function showDelta(kind: "thinking" | "text", words: string) {
+  const last = messages.lastElementChild as HTMLElement | null;
+  const growing =
+    last?.dataset.live &&
+    last.matches(kind === "thinking" ? ".thought" : ".message.agent")
+      ? last
+      : null;
+  const said = (growing?.dataset.text ?? "") + words;
+  if (!growing) {
+    show(
+      kind === "thinking" ? thoughtHtml(said, true, text) : writingHtml(said),
+    );
+    return;
+  }
+  // Only the words change, so that a thought that the user closed stays closed.
+  growing.dataset.text = said;
+  (growing.querySelector(".thought-text") ?? growing).innerHTML =
+    markdownHtml(said);
+  keepPinned();
+}
+/** A whole thought: in place of the one that grew, closed, or a new one where none did. */
+function showThought(thought: string) {
+  const growing = messages.querySelector<HTMLElement>(".thought[data-live]");
+  const said = thought || growing?.dataset.text || "";
+  if (growing) {
+    growing.outerHTML = thoughtHtml(said, false, text);
+  } else if (said) {
+    show(thoughtHtml(said, false, text));
+  }
+}
+/** A turn that ended leaves what still grew as it was: a thought closed, words kept. */
+function endLive() {
+  for (const growing of messages.querySelectorAll<HTMLElement>("[data-live]")) {
+    if (growing.matches(".thought")) {
+      growing.outerHTML = thoughtHtml(growing.dataset.text ?? "", false, text);
+    } else {
+      delete growing.dataset.live;
+    }
+  }
+}
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text));
     return;
+  }
+  if (entry.type === "delta") {
+    showDelta(entry.kind, entry.text);
+    return;
+  }
+  if (entry.type === "thinking") {
+    showThought(entry.text ?? "");
+    return;
+  }
+  // The whole message takes the place of its words as they came.
+  if (entry.type === "text") {
+    messages.querySelector(".message.agent[data-live]")?.remove();
+  }
+  // A tool whose call started has its row already.
+  if (
+    entry.type === "tool" &&
+    messages.querySelector(`[data-call="${CSS.escape(entry.id)}"]`)
+  ) {
+    return;
+  }
+  if (entry.type === "done" || entry.type === "error") {
+    endLive();
   }
   if (entry.type === "tool-result") {
     messages
@@ -2895,9 +3078,10 @@ for (const name of ["pointerup", "pointercancel"] as const) {
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
   const copy = target.closest<HTMLElement>(".copy");
-  const message = copy?.closest<HTMLElement>("[data-text]");
+  const message = copy?.closest<HTMLElement>("[data-text], [data-prompt]");
   if (copy && message) {
-    void window.app.copyText(message.dataset.text ?? "").then((copied) => {
+    const words = message.dataset.text ?? message.dataset.prompt ?? "";
+    void window.app.copyText(words).then((copied) => {
       copy.dataset.copied = String(copied);
       setTimeout(() => delete copy.dataset.copied, 1500);
     });
@@ -4265,13 +4449,24 @@ function canvasMenuState(shown: Document): MenuState {
   };
 }
 
+/** Whether text of the page is marked, such as a message of the chat. */
+function textMarked(): boolean {
+  const marked = getSelection();
+  return marked !== null && !marked.isCollapsed && marked.toString() !== "";
+}
+// A click on the canvas leaves text marked elsewhere, so that copy copies the drawing.
+canvas.addEventListener("pointerdown", () => getSelection()?.removeAllRanges());
 // On macOS, copy, cut and paste come from the menu Edit of the menu bar, as events of
-// the clipboard; outside a field of text, they act on the canvas.
+// the clipboard; outside a field of text, they act on the canvas, but marked text
+// copies as text.
 if (appearance.platform === "darwin") {
   for (const kind of ["copy", "cut", "paste"] as const) {
     document.addEventListener(kind, (event) => {
       const target = event.target;
-      if (target instanceof Element && target.matches("input, textarea")) {
+      if (
+        (target instanceof Element && target.matches("input, textarea")) ||
+        (kind === "copy" && textMarked())
+      ) {
         return;
       }
       event.preventDefault();
@@ -4549,17 +4744,7 @@ inspector.addEventListener("click", (event) => {
       const turn =
         inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
           ?.checked === true;
-      const made = shapeNestEdit(
-        current,
-        stillThere(current, selection),
-        (object) => boundsOf(object, measure),
-        NEST_GAP,
-        turn,
-      );
-      if (made && made.left > 0) {
-        act.title = text("inspector.nestLeft", { count: made.left });
-      }
-      void commit(made);
+      void nestLive(turn, act);
     } else if (what.startsWith("repeat:")) {
       const repeat = readRepeat(
         repeatFields,

@@ -27,6 +27,7 @@ import {
   type ImportedShape,
   importSvg,
 } from "../src/shared/document/svg-import.ts";
+import type { NestLook } from "../src/shared/nest-look.ts";
 
 const svg = (body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100mm" height="100mm">${body}</svg>`;
@@ -332,15 +333,23 @@ describe("the drawings of SVG files that the chat places", () => {
 describe("the largest size at which the drawings fit", () => {
   const board = createDocument({ width: 100, height: 100 });
 
-  it("is found in steps of half a mm, pausing between its tries", async () => {
-    let pauses = 0;
-    const size = await largestSize(board, squares(4), {}, async () => {
-      pauses += 1;
+  it("is found in steps of half a mm, showing each try and pausing after it", async () => {
+    const looks: { size: number; fits: boolean; objects: number }[] = [];
+    const size = await largestSize(board, squares(4), {}, async (look) => {
+      looks.push({
+        size: look.size,
+        fits: look.fits,
+        objects: Object.keys(look.document.objects).length,
+      });
     });
     // Four squares fit two by two: 2 × 46 mm and the gap on 94 mm at most.
     assert.ok(size > 40 && size <= 46, `size ${size}`);
     assert.equal(size % SIZE_STEP, 0);
-    assert.ok(pauses > 1);
+    assert.ok(looks.length > 1);
+    // Each try lays the four drawings, which fit at the size found and not above it.
+    assert.ok(looks.every((look) => look.objects === 4));
+    assert.ok(looks.some((look) => look.size === size && look.fits));
+    assert.ok(looks.some((look) => look.size > size && !look.fits));
     // A bed without material found is the artboard as well.
     assert.equal(
       await largestSize(
@@ -349,7 +358,13 @@ describe("the largest size at which the drawings fit", () => {
       ),
       size,
     );
-    const made = fillEdit(board, squares(4), size);
+    // The nesting at the size found shows each way that it lays them.
+    const laid: number[] = [];
+    const made = fillEdit(board, squares(4), size, {}, (document) =>
+      laid.push(Object.keys(document.objects).length),
+    );
+    assert.ok(laid.length > 1 && laid.every((count) => count === 4));
+    assert.deepEqual(fillEdit(board, squares(4), size), made);
     assert.equal(made.size, size);
     assert.equal(made.groups.length, 4);
     const after = applied(board, made.operations);
@@ -510,7 +525,26 @@ describe("the chat tool import_svg", () => {
     const { space, call } = placing(
       Object.fromEntries(paths.map((file) => [file, square])),
     );
+    // The window sees each try of the search, then the nesting at the size found,
+    // and that it ended.
+    const looks: (NestLook | null)[] = [];
+    const watched: Workspace = {
+      ...placing(Object.fromEntries(paths.map((file) => [file, square]))).space,
+      progress: (look) => looks.push(look),
+    };
+    const tool = TOOLS.find((each) => each.name === "import_svg");
+    const shown = (await tool?.run(watched, { files: paths } as never)) as {
+      size: number;
+    };
+    assert.equal(looks.at(-1), null);
+    assert.ok(looks.some((look) => look?.kind === "size"));
+    assert.ok(
+      looks.some(
+        (look) => look?.kind === "placing" && look.size === shown.size,
+      ),
+    );
     const placed = await call({ files: paths });
+    assert.equal(placed.size, shown.size);
     assert.equal(placed.groups.length, 4);
     assert.ok(placed.size > 40 && placed.size <= 46, `size ${placed.size}`);
     assert.equal(typeof placed.turned, "number");

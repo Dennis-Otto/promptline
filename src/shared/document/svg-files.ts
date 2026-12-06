@@ -4,6 +4,8 @@
  * each draws, without the empty margin of its file; and the largest size at which they
  * all fit onto the material, as nesting finds it.
  */
+
+import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
 import {
   type Document,
@@ -14,7 +16,7 @@ import {
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
-import { shapeNestEdit } from "./shape-nest.ts";
+import { type NestEdit, shapeNestEdit } from "./shape-nest.ts";
 import { type ImportedShape, importSvg } from "./svg-import.ts";
 
 /** A file that the user sent: its name and its markup. */
@@ -268,14 +270,25 @@ export type Filled = SvgFilesEdit & {
 /** How often the fill tries a little smaller where the drawings don't all fit. */
 export const FILL_TRIES = 4;
 
-/** The drawings at a size, nested onto the material; null where some don't fit. */
+/** A try of a size: the drawings nested at it, whether all fit, and the drawing it lays. */
+interface Attempt {
+  readonly made: Filled;
+  readonly fits: boolean;
+  readonly document: Document;
+}
+
+/**
+ * The drawings at a size, nested onto the material, and whether all fit; each way that
+ * the nesting tries goes to `laid` as the drawing that it lays.
+ */
 function nestedAt(
   document: Document,
   files: readonly SvgFile[],
   size: number,
   options: FillOptions,
   quick: boolean,
-): Filled | null {
+  laid?: (document: Document) => void,
+): Attempt {
   const gap = options.gap ?? NEST_GAP;
   const placed = svgFilesEdit(document, files, size, {
     layer: options.layer,
@@ -292,28 +305,33 @@ function nestedAt(
     document.bed?.zone,
     options.margin ?? NEST_MARGIN,
     quick,
-  ) as NonNullable<ReturnType<typeof shapeNestEdit>>;
-  return nest.left === 0
-    ? {
-        ...placed,
-        operations: [...placed.operations, ...nest.operations],
-        size,
-        turned: nest.turned,
-      }
-    : null;
+    laid && ((edit) => laid(applyAll(after, edit.operations).document)),
+  ) as NestEdit;
+  return {
+    made: {
+      ...placed,
+      operations: [...placed.operations, ...nest.operations],
+      size,
+      turned: nest.turned,
+    },
+    fits: nest.left === 0,
+    document: applyAll(after, nest.operations).document,
+  };
 }
 
 /**
  * The largest size, in steps of SIZE_STEP, at which nesting fits all the drawings onto
  * the material, or the artboard less its margin: halving first, then climbing from
- * the size found. It nests quickly while it searches, and pauses between its tries so
- * that the app keeps answering. Refuses where even the smallest size doesn't fit.
+ * the size found. It nests quickly while it searches; each try goes to `watch`, with the
+ * drawing that it lays, which lets the app answer before the next. Refuses where even
+ * the smallest size doesn't fit.
  */
 export async function largestSize(
   document: Document,
   files: readonly SvgFile[],
   options: FillOptions = {},
-  pause: () => Promise<void> = () => Promise.resolve(),
+  watch: (look: Extract<NestLook, { kind: "size" }>) => Promise<void> = () =>
+    Promise.resolve(),
 ): Promise<number> {
   const ratios = files.map((file) => {
     const { box } = drawingOf(file);
@@ -335,6 +353,16 @@ export async function largestSize(
     Math.max(width, height),
     Math.sqrt((width * height) / sum),
   );
+  const fits = async (size: number) => {
+    const tried = nestedAt(document, files, size, options, true);
+    await watch({
+      kind: "size",
+      document: tried.document,
+      size,
+      fits: tried.fits,
+    });
+    return tried.fits;
+  };
   // Both ends are steps, so that each try lies between them.
   let high = Math.ceil(bound / SIZE_STEP) * SIZE_STEP;
   let low = 0;
@@ -344,8 +372,7 @@ export async function largestSize(
       SMALLEST_SIZE,
       Math.floor((low + high) / 2 / SIZE_STEP) * SIZE_STEP,
     );
-    await pause();
-    if (nestedAt(document, files, size, options, true)) {
+    if (await fits(size)) {
       low = size;
     } else if (size === SMALLEST_SIZE) {
       break;
@@ -367,8 +394,7 @@ export async function largestSize(
     size <= bound && misses < CLIMB_MISSES;
     size += SIZE_STEP
   ) {
-    await pause();
-    if (nestedAt(document, files, size, options, true)) {
+    if (await fits(size)) {
       low = size;
       misses = 0;
     } else {
@@ -381,23 +407,26 @@ export async function largestSize(
 /**
  * The step that places the drawings at a size and nests them onto the material, as
  * nest_objects does; where they don't all fit, a little smaller, FILL_TRIES times.
+ * Each way that the nesting tries goes to `laid` as the drawing that it lays.
  */
 export function fillEdit(
   document: Document,
   files: readonly SvgFile[],
   size: number,
   options: FillOptions = {},
+  laid?: (document: Document) => void,
 ): Filled {
-  for (let tried = 0; tried < FILL_TRIES; tried += 1) {
-    const made = nestedAt(
+  for (let smaller = 0; smaller < FILL_TRIES; smaller += 1) {
+    const tried = nestedAt(
       document,
       files,
-      size - tried * SIZE_STEP,
+      size - smaller * SIZE_STEP,
       options,
       false,
+      laid,
     );
-    if (made) {
-      return made;
+    if (tried.fits) {
+      return tried.made;
     }
   }
   throw new DocumentError(

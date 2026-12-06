@@ -13,6 +13,7 @@ import {
   lines,
   mcpConfig,
   parseClaudeLine,
+  THOUGHTS,
   toolName,
   userLine,
   withTreeKill,
@@ -97,6 +98,94 @@ describe("the stream of Claude Code", () => {
       },
     });
     assert.deepEqual(events.at(-1), { type: "done", ok: true, text: "done" });
+  });
+
+  it("streams the words of a thought and of the answer, and a call of a tool as it starts", () => {
+    const stream = (event: unknown) =>
+      parseClaudeLine(JSON.stringify({ type: "stream_event", event }));
+    assert.deepEqual(
+      stream({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "thinking_delta", thinking: "Checking the sizes" },
+      }),
+      [{ type: "delta", kind: "thinking", text: "Checking the sizes" }],
+    );
+    assert.deepEqual(
+      stream({
+        type: "content_block_delta",
+        index: 1,
+        delta: { type: "text_delta", text: "No, 391 is" },
+      }),
+      [{ type: "delta", kind: "text", text: "No, 391 is" }],
+    );
+    assert.deepEqual(
+      stream({
+        type: "content_block_start",
+        index: 2,
+        content_block: {
+          type: "tool_use",
+          id: "t-1",
+          name: "mcp__promptline__nest_objects",
+          input: {},
+        },
+      }),
+      [{ type: "calling", id: "t-1", name: "nest_objects" }],
+    );
+    // Neither a tool of another server, nor the rest of the stream.
+    assert.deepEqual(
+      stream({
+        type: "content_block_start",
+        content_block: { type: "tool_use", id: "t-2", name: "ToolSearch" },
+      }),
+      [],
+    );
+    assert.deepEqual(
+      stream({ type: "content_block_start", content_block: { type: "text" } }),
+      [],
+    );
+    assert.deepEqual(
+      stream({
+        type: "content_block_delta",
+        delta: { type: "signature_delta", signature: "" },
+      }),
+      [],
+    );
+    assert.deepEqual(
+      stream({ type: "content_block_delta", delta: { type: "text_delta" } }),
+      [],
+    );
+    assert.deepEqual(
+      stream({
+        type: "content_block_delta",
+        delta: { type: "thinking_delta" },
+      }),
+      [],
+    );
+    assert.deepEqual(stream({ type: "message_stop" }), []);
+    assert.deepEqual(parseClaudeLine('{"type":"stream_event"}'), []);
+    // The whole thought follows with its words, or without where none are shown.
+    assert.deepEqual(
+      parseClaudeLine(
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [
+              {
+                type: "thinking",
+                thinking: "Checking the sizes.",
+                signature: "s",
+              },
+              { type: "thinking", thinking: 1 },
+            ],
+          },
+        }),
+      ),
+      [
+        { type: "thinking", text: "Checking the sizes." },
+        { type: "thinking", text: "" },
+      ],
+    );
   });
 
   it("leaves out what the chat doesn't show, and reads errors and plain results", () => {
@@ -198,6 +287,14 @@ describe("the arguments of Claude Code", () => {
     assert.equal(args[args.indexOf("--tools") + 1], "");
     assert.ok(args.includes("--disable-slash-commands"));
     assert.ok(!args.includes("--effort"));
+    // Every message as it comes, and the thoughts as summaries, where it knows them.
+    assert.ok(args.includes("--include-partial-messages"));
+    assert.equal(args[args.indexOf(THOUGHTS) + 1], "summarized");
+    assert.ok(
+      !claudeArgs("c.json", null, false, "", "", true, false).includes(
+        THOUGHTS,
+      ),
+    );
     const reading = claudeArgs("config.json", null, true, "sonnet", "low");
     assert.equal(reading[reading.indexOf("--tools") + 1], "Read");
     assert.equal(
@@ -593,6 +690,29 @@ describe("the chat with Claude Code in one process", () => {
       (event as { message: string }).message,
       /didn't start \(spawn claude ENOENT\)\. Install it/,
     );
+  });
+
+  it("goes on without the summaries of the thoughts where Claude Code doesn't know them", async () => {
+    const started: (readonly string[])[] = [];
+    const chat = new ClaudeChat((args) => {
+      started.push(args);
+      if (!args.includes(THOUGHTS)) {
+        return liveProcess(() => recorded).child;
+      }
+      const made = liveProcess(
+        () => [],
+        [`error: unknown option '${THOUGHTS}'`],
+      );
+      setImmediate(() => made.end(1));
+      return made.child;
+    });
+    assert.equal((await collect(chat.turn("x", TURN))).at(-1)?.type, "done");
+    assert.equal(started.length, 2);
+    // And stays without them.
+    chat.close();
+    assert.equal((await collect(chat.turn("y", TURN))).at(-1)?.type, "done");
+    assert.equal(started.length, 3);
+    assert.ok(!started[2]?.includes(THOUGHTS));
   });
 
   it("ends the process when the stop button asks, and goes on in a new one", async () => {

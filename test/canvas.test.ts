@@ -1149,6 +1149,7 @@ describe("mount", () => {
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
     onDocumentChanged: () => {},
+    onNestProgress: () => {},
     chat: async () => {},
     onChatEvent: () => {},
     edit: async () => null,

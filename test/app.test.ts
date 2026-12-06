@@ -22,6 +22,7 @@ import {
   NO_KEYCHAIN,
   nativeItems,
   startApp,
+  type TextClick,
   TITLE_BAR,
   windowChrome,
 } from "../src/main/app.ts";
@@ -629,6 +630,19 @@ describe("the MCP server of the app", () => {
       ),
       { unavailable: "the window of Promptline isn't open" },
     );
+    // What a nesting tries goes to each window, and its end too.
+    fake.sent.length = 0;
+    const look = {
+      kind: "nesting",
+      document: options.history.document,
+      tries: 1,
+    } as const;
+    options.progress?.(look);
+    options.progress?.(null);
+    assert.deepEqual(fake.sent, [
+      ["nest-progress", look],
+      ["nest-progress", null],
+    ]);
     fake.windows.length = 0;
     assert.deepEqual(
       await options.geometry?.(
@@ -2481,6 +2495,47 @@ describe("the window of the app", () => {
       bounds: { x: 10, y: 20, width: 1000, height: 700 },
       maximized: true,
     });
+  });
+
+  it("opens a menu of copy, cut and paste on a right click on text, in the language of the app", async () => {
+    const { window, fake } = await open();
+    const click = window.contentsListeners.get("context-menu") as (
+      event: unknown,
+      click: TextClick,
+    ) => void;
+    const flags = {
+      canCut: false,
+      canCopy: true,
+      canPaste: true,
+      canSelectAll: true,
+    };
+    const before = fake.menus.length;
+    // Marked text of the chat copies.
+    click({}, { isEditable: false, selectionText: "Hi", editFlags: flags });
+    const marked = fake.menus.at(-1);
+    assert.equal(fake.menus.length, before + 1);
+    assert.deepEqual(marked?.template, [{ role: "copy", label: "Copy" }]);
+    assert.deepEqual(marked?.popups, [{ window }]);
+    // Nothing marked outside a field: no menu.
+    click({}, { isEditable: false, selectionText: " ", editFlags: flags });
+    assert.equal(fake.menus.length, before + 1);
+    // In a field: all four, each as it may.
+    click({}, { isEditable: true, selectionText: "", editFlags: flags });
+    assert.deepEqual(
+      (
+        (fake.menus.at(-1)?.template ?? []) as {
+          role?: string;
+          enabled?: boolean;
+        }[]
+      ).map((item) => [item.role ?? "-", item.enabled ?? true]),
+      [
+        ["cut", false],
+        ["copy", true],
+        ["paste", true],
+        ["-", true],
+        ["selectAll", true],
+      ],
+    );
   });
 
   it("switches full screen with F11, and leaves every other key to the page", async () => {

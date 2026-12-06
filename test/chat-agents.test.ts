@@ -206,7 +206,7 @@ describe("Codex as the agent of the chat", () => {
     const events = recording.trim().split("\n").flatMap(parseCodexLine);
     assert.deepEqual(events, [
       { type: "session", id: "thread-1" },
-      { type: "thinking" },
+      { type: "thinking", text: "Checking the artboard." },
       { type: "text", text: "I'll check the artboard first." },
       { type: "tool", id: "item_2", name: "get_document", input: {} },
       {
@@ -263,6 +263,11 @@ describe("Codex as the agent of the chat", () => {
     assert.deepEqual(
       line({ type: "item.started", item: { type: "reasoning" } }),
       [],
+    );
+    // A thought without its words, which the chat then shows nowhere.
+    assert.deepEqual(
+      line({ type: "item.completed", item: { type: "reasoning" } }),
+      [{ type: "thinking", text: "" }],
     );
     // Tools of another server, and a call that failed or said nothing.
     assert.deepEqual(

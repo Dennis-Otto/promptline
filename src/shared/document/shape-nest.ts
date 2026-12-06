@@ -244,12 +244,21 @@ interface Way {
   readonly solid: { words: number; shifts: Uint32Array[] } | null;
 }
 
+/** A nesting: the step that moves the parts, how many didn't fit and how many turned. */
+export interface NestEdit {
+  label: string;
+  operations: Operation[];
+  left: number;
+  turned: number;
+}
+
 /**
  * The step that nests the objects on the artboard by their shapes, with a gap between
  * them, and how many parts didn't fit, which stay where they are, and how many turned;
  * null without parts. The parts keep to the zone of the material, that of the bed
  * unless another or none (null) is given. Quick, it tries fewer orders and widths, as
- * a search for a size that fits does.
+ * a search for a size that fits does. Each way that it tries goes to `tried` as soon
+ * as it is laid, so that the window can show the search.
  */
 export function shapeNestEdit(
   document: Document,
@@ -260,12 +269,42 @@ export function shapeNestEdit(
   zone: Bed["zone"] | null = document.bed?.zone,
   margin: number = NEST_MARGIN,
   quick = false,
-): {
-  label: string;
-  operations: Operation[];
-  left: number;
-  turned: number;
-} | null {
+  tried?: (edit: NestEdit) => void,
+): NestEdit | null {
+  const steps = shapeNestSteps(
+    document,
+    ids,
+    boxOf,
+    gap,
+    turn,
+    zone,
+    margin,
+    quick,
+  );
+  for (;;) {
+    const next = steps.next();
+    if (next.done) {
+      return next.value;
+    }
+    tried?.(next.value);
+  }
+}
+
+/**
+ * The nesting of shapeNestEdit way by way: each way that it lays the parts comes as
+ * soon as it is laid, so that the window can show it and stay responsive in between,
+ * and the best is what it returns.
+ */
+export function* shapeNestSteps(
+  document: Document,
+  ids: readonly Id[],
+  boxOf: BoxOf,
+  gap: number = NEST_GAP,
+  turn = false,
+  zone: Bed["zone"] | null = document.bed?.zone,
+  margin: number = NEST_MARGIN,
+  quick = false,
+): Generator<NestEdit, NestEdit | null> {
   const side = Math.max(document.artboard.width, document.artboard.height);
   // Without material found, the artboard less its margin is where the parts go.
   const { width, height } = document.artboard;
@@ -281,7 +320,7 @@ export function shapeNestEdit(
           ] as Point[],
         ]
       : null);
-  const kept = nested(
+  const kept = yield* nested(
     document,
     ids,
     boxOf,
@@ -296,7 +335,7 @@ export function shapeNestEdit(
   }
   // Every 15°, on a little coarser cells as it tries 24 ways; where that leaves more
   // over than the finer way of the grain, that one.
-  const all = nested(
+  const all = (yield* nested(
     document,
     ids,
     boxOf,
@@ -305,7 +344,7 @@ export function shapeNestEdit(
     Math.max(0.75, side / 800),
     { orders: 1, widths: 2 },
     area,
-  ) as Nested;
+  )) as Nested;
   return (
     all.edit.left < kept.edit.left ||
     (all.edit.left === kept.edit.left && all.area < kept.area)
@@ -316,17 +355,15 @@ export function shapeNestEdit(
 
 /** A nesting, and the area in mm² of the box that its parts take. */
 interface Nested {
-  readonly edit: {
-    label: string;
-    operations: Operation[];
-    left: number;
-    turned: number;
-  };
+  readonly edit: NestEdit;
   readonly area: number;
 }
 
-/** The nesting of the parts in the ways they may lie, on cells of a size in mm. */
-function nested(
+/**
+ * The nesting of the parts in the ways they may lie, on cells of a size in mm: each
+ * way as it is laid, and the best at the end.
+ */
+function* nested(
   document: Document,
   ids: readonly Id[],
   boxOf: BoxOf,
@@ -335,7 +372,7 @@ function nested(
   cell: number,
   tries: { orders: number; widths: number },
   zone: Bed["zone"] | null,
-): Nested | null {
+): Generator<NestEdit, Nested | null> {
   const groups = new Map<Id, Id[]>();
   for (const id of ids) {
     const object = document.objects[id];
@@ -568,12 +605,19 @@ function nested(
   const widths = [1, 0.8, 0.65, 0.5]
     .slice(0, tries.widths)
     .map((share) => startX + Math.floor((reachX - startX) * share));
-  return distinct
-    .flatMap((order) => widths.map((width) => lay(order, width)))
-    .reduce((best, each) =>
-      each.edit.left < best.edit.left ||
-      (each.edit.left === best.edit.left && each.area < best.area)
-        ? each
-        : best,
-    );
+  let best: Nested | null = null;
+  for (const order of distinct) {
+    for (const width of widths) {
+      const laid = lay(order, width);
+      yield laid.edit;
+      if (
+        !best ||
+        laid.edit.left < best.edit.left ||
+        (laid.edit.left === best.edit.left && laid.area < best.area)
+      ) {
+        best = laid;
+      }
+    }
+  }
+  return best;
 }
