@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.15.1](https://github.com/Dennis-Otto/promptline/compare/v0.15.0...v0.15.1) (2026-12-06)
+
+
+### Bug fixes
+
+* **x1:** place and size the bed photo and the .xs as xTool Studio does ([#274](https://github.com/Dennis-Otto/promptline/issues/274)) ([1bead36](https://github.com/Dennis-Otto/promptline/commit/1bead3672da34f763990bdcb2c1da53f2cadd376))
+
 ## [0.15.0](https://github.com/Dennis-Otto/promptline/compare/v0.14.1...v0.15.0) (2026-12-06)
 
 ### Features
