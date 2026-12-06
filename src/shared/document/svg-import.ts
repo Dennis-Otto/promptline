@@ -425,9 +425,10 @@ const NOT_YET = new Set(["text", "image", "use"]);
 
 /**
  * The shapes of an SVG file in mm, its size, and what it left out; throws a plain
- * Error for markup that isn't SVG or that has too many elements.
+ * Error for markup that isn't SVG or that has too many elements. A scale draws the
+ * shapes that much larger; the size stays that of the file.
  */
-export function importSvg(markup: string): SvgImport {
+export function importSvg(markup: string, scale = 1): SvgImport {
   const all = tags(markup);
   const root = all.find((tag) => tag.name === "svg" && !tag.closing);
   if (!root) {
@@ -451,6 +452,8 @@ export function importSvg(markup: string): SvgImport {
           ? height / boxHeight
           : MM_PER_PX
       : MM_PER_PX;
+  // The size of a unit of the file in mm as the shapes are drawn.
+  const drawn = unit * scale;
   const origin: Matrix =
     viewBox.length === 4
       ? [1, 0, 0, 1, -(viewBox[0] as number), -(viewBox[1] as number)]
@@ -519,7 +522,7 @@ export function importSvg(markup: string): SvgImport {
       skipped.add(tag.name);
       continue;
     }
-    const shape = shapeOf(tag, matrix, paint, unit, nameOf);
+    const shape = shapeOf(tag, matrix, paint, drawn, nameOf);
     if (shape) {
       shapes.push(shape);
     }

@@ -248,7 +248,8 @@ interface Way {
  * The step that nests the objects on the artboard by their shapes, with a gap between
  * them, and how many parts didn't fit, which stay where they are, and how many turned;
  * null without parts. The parts keep to the zone of the material, that of the bed
- * unless another or none (null) is given.
+ * unless another or none (null) is given. Quick, it tries fewer orders and widths, as
+ * a search for a size that fits does.
  */
 export function shapeNestEdit(
   document: Document,
@@ -258,6 +259,7 @@ export function shapeNestEdit(
   turn = false,
   zone: Bed["zone"] | null = document.bed?.zone,
   margin: number = NEST_MARGIN,
+  quick = false,
 ): {
   label: string;
   operations: Operation[];
@@ -286,7 +288,7 @@ export function shapeNestEdit(
     gap,
     KEPT_TURNS,
     Math.max(0.5, side / 1200),
-    { orders: 4, widths: 4 },
+    quick ? { orders: 2, widths: 2 } : { orders: 4, widths: 4 },
     area,
   );
   if (!(turn && kept)) {

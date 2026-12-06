@@ -1,5 +1,5 @@
 /**
- * The files sent with the messages of the chat, which the tool add_picture alone may
+ * The files sent with the messages of the chat, which the tools add_picture and import_svg alone may
  * read: no client of the MCP server reads any other file of this computer through it.
  */
 import { readFileSync } from "node:fs";
@@ -29,7 +29,7 @@ export function attachedFiles(
       const resolved = path.resolve(file);
       if (!allowed.has(resolved)) {
         throw new DocumentError(
-          "Only a picture sent with a message of the chat can be placed.",
+          "Only a file sent with a message of the chat can be placed.",
         );
       }
       return read(resolved);

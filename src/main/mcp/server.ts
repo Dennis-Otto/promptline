@@ -41,7 +41,7 @@ export interface McpOptions {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for render_preview. */
   readonly picture?: AskPicture | undefined;
-  /** The bytes of a file sent with the chat, for add_picture; refused for any other. */
+  /** The bytes of a file sent with the chat, for add_picture and import_svg; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
@@ -80,6 +80,7 @@ export const INSTRUCTIONS = [
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
+  "Place SVG files that the user sends with import_svg, without reading them: with fill, it makes them all one size, as large as fits on the material, and nests them there.",
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
 

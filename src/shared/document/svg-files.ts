@@ -1,0 +1,406 @@
+/**
+ * The drawings of SVG files that the chat places: each a group of its own, named after
+ * its file, so that it moves and nests as one; all at one size, the longer side of what
+ * each draws, without the empty margin of its file; and the largest size at which they
+ * all fit onto the material, as nesting finds it.
+ */
+import { boxOf } from "./check.ts";
+import {
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Id,
+  type Layer,
+} from "./model.ts";
+import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { applyAll, type Operation } from "./operations.ts";
+import { shapeNestEdit } from "./shape-nest.ts";
+import { type ImportedShape, importSvg } from "./svg-import.ts";
+
+/** A file that the user sent: its name and its markup. */
+export interface SvgFile {
+  readonly name: string;
+  readonly markup: string;
+}
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The edit that places the drawings, with the groups and objects it adds. */
+export interface SvgFilesEdit {
+  readonly label: string;
+  readonly operations: readonly Operation[];
+  readonly groups: readonly Id[];
+  readonly members: readonly Id[];
+  /** The tags of the files that it left out, once each, such as text. */
+  readonly skipped: readonly string[];
+}
+
+/** Where and how the drawings go. */
+export interface SvgFilesOptions {
+  /** The layer that takes them; else the top layer that cuts, else a new one. */
+  readonly layer?: Id | undefined;
+  /** The top left corner of the first, from which they lie in rows. */
+  readonly x?: number | undefined;
+  readonly y?: number | undefined;
+  readonly gap?: number | undefined;
+}
+
+/** The fewest mm that a drawing measures, so that a search for a size ends. */
+export const SMALLEST_SIZE = 1;
+/** How close the largest size that fits comes, in mm. */
+export const SIZE_STEP = 0.5;
+/** How many sizes in a row above the largest that fits don't fit before the search ends. */
+export const CLIMB_MISSES = 3;
+
+const tidy = (value: number) => Math.round(value * 1000) / 1000;
+
+/** The start of a sentence that says the drawings don't fit. */
+const noFit = (count: number) =>
+  count === 1
+    ? "The drawing doesn't fit"
+    : `The ${count} drawings don't all fit`;
+
+/** The box of shapes in mm; null where none has a size. */
+export function shapesBox(shapes: readonly ImportedShape[]): Box | null {
+  let box: Box | null = null;
+  for (const shape of shapes) {
+    const own = boxOf({ ...shape, id: "", process: null } as DrawObject);
+    if (!own) {
+      continue;
+    }
+    box = box
+      ? {
+          x: Math.min(box.x, own.x),
+          y: Math.min(box.y, own.y),
+          width:
+            Math.max(box.x + box.width, own.x + own.width) -
+            Math.min(box.x, own.x),
+          height:
+            Math.max(box.y + box.height, own.y + own.height) -
+            Math.min(box.y, own.y),
+        }
+      : own;
+  }
+  return box;
+}
+
+/** What a file draws at its own size, and how large that is; refuses a file that draws nothing. */
+function drawingOf(file: SvgFile): { box: Box; skipped: readonly string[] } {
+  let imported: ReturnType<typeof importSvg>;
+  try {
+    imported = importSvg(file.markup);
+  } catch (error) {
+    throw new DocumentError(`${file.name}: ${(error as Error).message}`);
+  }
+  const box = shapesBox(imported.shapes);
+  if (!box || Math.max(box.width, box.height) <= 0) {
+    throw new DocumentError(
+      `${file.name} draws no shape that Promptline takes.`,
+    );
+  }
+  return { box, skipped: imported.skipped };
+}
+
+/** The layer that the drawings go onto, and the step that adds it where it is new. */
+function layerFor(
+  document: Document,
+  layer: Id | undefined,
+): { id: Id; added: Operation | null } {
+  if (layer !== undefined) {
+    const named = document.layers.find(
+      (each) => each.id === layer || each.name === layer,
+    );
+    if (!named) {
+      throw new DocumentError(`The document has no layer ${layer}.`);
+    }
+    if (named.locked) {
+      throw new DocumentError(`The layer ${named.name} is locked.`);
+    }
+    return { id: named.id, added: null };
+  }
+  // The drawings are cut, as files of outlines for the laser mostly are.
+  const cutting = [...document.layers]
+    .reverse()
+    .find((each) => each.process === "cut" && !each.locked);
+  if (cutting) {
+    return { id: cutting.id, added: null };
+  }
+  let n = 1;
+  while (document.layers.some((each) => each.id === `layer-${n}`)) {
+    n += 1;
+  }
+  const added: Layer = {
+    id: `layer-${n}`,
+    name: "Cut",
+    visible: true,
+    locked: false,
+    process: "cut",
+    objects: [],
+  };
+  return {
+    id: added.id,
+    added: { type: "add-layer", layer: added, index: document.layers.length },
+  };
+}
+
+/**
+ * The step that places the drawings of the files, each scaled so that the longer side
+ * of what it draws is `size` mm, as a group named after its file: in rows from x, y
+ * across the artboard, a gap between them.
+ */
+export function svgFilesEdit(
+  document: Document,
+  files: readonly SvgFile[],
+  size: number,
+  options: SvgFilesOptions = {},
+): SvgFilesEdit {
+  if (files.length === 0) {
+    throw new DocumentError("No SVG file to place.");
+  }
+  if (!(size > 0)) {
+    throw new DocumentError("The size of a drawing is more than 0 mm.");
+  }
+  const gap = options.gap ?? NEST_GAP;
+  const left = options.x ?? NEST_MARGIN;
+  const { id: layer, added } = layerFor(document, options.layer);
+  const operations: Operation[] = added ? [added] : [];
+  const taken = new Set([
+    ...Object.keys(document.objects),
+    ...Object.keys(document.groups ?? {}),
+    ...document.layers.map((each) => each.id),
+  ]);
+  const names = new Set([
+    ...Object.values(document.objects).map((object) => object.name),
+    ...Object.values(document.groups ?? {}).map((group) => group.name),
+  ]);
+  const idFor = (kind: string) => {
+    let n = 1;
+    while (taken.has(`${kind}-${n}`)) {
+      n += 1;
+    }
+    taken.add(`${kind}-${n}`);
+    return `${kind}-${n}`;
+  };
+  const nameFor = (wanted: string) => {
+    let name = wanted;
+    for (let n = 2; names.has(name); n += 1) {
+      name = `${wanted} ${n}`;
+    }
+    names.add(name);
+    return name;
+  };
+  const target = document.layers.find((each) => each.id === layer);
+  let index = target ? target.objects.length : 0;
+  const groups: Id[] = [];
+  const members: Id[] = [];
+  const skipped = new Set<string>();
+  let [x, y] = [left, options.y ?? NEST_MARGIN];
+  let row = 0;
+  for (const file of files) {
+    const natural = drawingOf(file);
+    for (const tag of natural.skipped) {
+      skipped.add(tag);
+    }
+    const scale = size / Math.max(natural.box.width, natural.box.height);
+    const { shapes } = importSvg(file.markup, scale);
+    const box = shapesBox(shapes) as Box;
+    // A new row where the drawing would reach beyond the artboard.
+    if (x > left && x + box.width > document.artboard.width) {
+      x = left;
+      y += row + gap;
+      row = 0;
+    }
+    const [dx, dy] = [x - box.x, y - box.y];
+    const group = idFor("group");
+    const name = nameFor(file.name.replace(/\.svg$/i, ""));
+    groups.push(group);
+    operations.push({ type: "add-group", group: { id: group, name } });
+    for (const shape of shapes) {
+      const [a, b, c, d, e, f] = shape.transform;
+      const id = idFor(shape.kind);
+      members.push(id);
+      operations.push({
+        type: "add-object",
+        layer,
+        index,
+        object: {
+          ...shape,
+          id,
+          name: nameFor(`${name} ${shape.name}`),
+          transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)],
+          process: null,
+          group,
+        } as DrawObject,
+      });
+      index += 1;
+    }
+    x += box.width + gap;
+    row = Math.max(row, box.height);
+  }
+  return {
+    label: `Place ${files.length === 1 ? (files[0] as SvgFile).name : `${files.length} SVG files`}`,
+    operations,
+    groups,
+    members,
+    skipped: [...skipped],
+  };
+}
+
+/** How to nest the drawings onto the material. */
+export interface FillOptions {
+  readonly layer?: Id | undefined;
+  readonly gap?: number | undefined;
+  readonly margin?: number | undefined;
+  readonly turn?: boolean | undefined;
+}
+
+/** The drawings placed at a size, without the empty margin of their files. */
+export type Filled = SvgFilesEdit & {
+  readonly size: number;
+  readonly turned: number;
+};
+
+/** How often the fill tries a little smaller where the drawings don't all fit. */
+export const FILL_TRIES = 4;
+
+/** The drawings at a size, nested onto the material; null where some don't fit. */
+function nestedAt(
+  document: Document,
+  files: readonly SvgFile[],
+  size: number,
+  options: FillOptions,
+  quick: boolean,
+): Filled | null {
+  const gap = options.gap ?? NEST_GAP;
+  const placed = svgFilesEdit(document, files, size, {
+    layer: options.layer,
+    gap,
+  });
+  const after = applyAll(document, [...placed.operations]).document;
+  // Every drawing has a size, so that there is always a nesting.
+  const nest = shapeNestEdit(
+    after,
+    placed.members,
+    boxOf,
+    gap,
+    options.turn ?? false,
+    document.bed?.zone,
+    options.margin ?? NEST_MARGIN,
+    quick,
+  ) as NonNullable<ReturnType<typeof shapeNestEdit>>;
+  return nest.left === 0
+    ? {
+        ...placed,
+        operations: [...placed.operations, ...nest.operations],
+        size,
+        turned: nest.turned,
+      }
+    : null;
+}
+
+/**
+ * The largest size, in steps of SIZE_STEP, at which nesting fits all the drawings onto
+ * the material, or the artboard less its margin: halving first, then climbing from
+ * the size found. It nests quickly while it searches, and pauses between its tries so
+ * that the app keeps answering. Refuses where even the smallest size doesn't fit.
+ */
+export async function largestSize(
+  document: Document,
+  files: readonly SvgFile[],
+  options: FillOptions = {},
+  pause: () => Promise<void> = () => Promise.resolve(),
+): Promise<number> {
+  const ratios = files.map((file) => {
+    const { box } = drawingOf(file);
+    return Math.min(box.width, box.height) / Math.max(box.width, box.height);
+  });
+  // No size fits at which the boxes of the drawings would cover more than the area.
+  const points: readonly (readonly number[])[] = document.bed?.zone?.flat() ?? [
+    [0, 0],
+    [document.artboard.width, document.artboard.height],
+  ];
+  const xs = points.map((point) => point[0] as number);
+  const ys = points.map((point) => point[1] as number);
+  const [width, height] = [
+    Math.max(...xs) - Math.min(...xs),
+    Math.max(...ys) - Math.min(...ys),
+  ];
+  const sum = ratios.reduce((total, ratio) => total + ratio, 0);
+  const bound = Math.min(
+    Math.max(width, height),
+    Math.sqrt((width * height) / sum),
+  );
+  // Both ends are steps, so that each try lies between them.
+  let high = Math.ceil(bound / SIZE_STEP) * SIZE_STEP;
+  let low = 0;
+  // Halves the sizes between one that fits and one that doesn't.
+  while (high - low > SIZE_STEP) {
+    const size = Math.max(
+      SMALLEST_SIZE,
+      Math.floor((low + high) / 2 / SIZE_STEP) * SIZE_STEP,
+    );
+    await pause();
+    if (nestedAt(document, files, size, options, true)) {
+      low = size;
+    } else if (size === SMALLEST_SIZE) {
+      break;
+    } else {
+      high = size;
+    }
+  }
+  if (low === 0) {
+    throw new DocumentError(
+      `${noFit(files.length)} onto the material at any size.`,
+    );
+  }
+  // Nesting doesn't fit every size below one that it fits: the sizes above the one
+  // found get a try each, until CLIMB_MISSES in a row don't fit. The next step up
+  // didn't fit, or lies beyond the bound.
+  let misses = 1;
+  for (
+    let size = low + 2 * SIZE_STEP;
+    size <= bound && misses < CLIMB_MISSES;
+    size += SIZE_STEP
+  ) {
+    await pause();
+    if (nestedAt(document, files, size, options, true)) {
+      low = size;
+      misses = 0;
+    } else {
+      misses += 1;
+    }
+  }
+  return low;
+}
+
+/**
+ * The step that places the drawings at a size and nests them onto the material, as
+ * nest_objects does; where they don't all fit, a little smaller, FILL_TRIES times.
+ */
+export function fillEdit(
+  document: Document,
+  files: readonly SvgFile[],
+  size: number,
+  options: FillOptions = {},
+): Filled {
+  for (let tried = 0; tried < FILL_TRIES; tried += 1) {
+    const made = nestedAt(
+      document,
+      files,
+      size - tried * SIZE_STEP,
+      options,
+      false,
+    );
+    if (made) {
+      return made;
+    }
+  }
+  throw new DocumentError(
+    `${noFit(files.length)} onto the material at ${size} mm.`,
+  );
+}

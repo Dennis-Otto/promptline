@@ -25,6 +25,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
 | `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group |
+| `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there; else in rows from a point |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
