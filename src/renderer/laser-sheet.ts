@@ -13,6 +13,7 @@ import { Camera, Check, Plus, ScanLine, Trash2 } from "lucide";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type {
   LaserAnswer,
+  MeasuredHeights,
   MeasuredShot,
   MosaicShot,
   Shot,
@@ -25,6 +26,7 @@ import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
+  meanHeight,
   type Point,
 } from "../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../shared/document/machines.ts";
@@ -454,8 +456,14 @@ export function laserSheetHtml(
     suggestionHtml(state, locale) +
     step(
       "laser.measureHint",
-      button("measure", say("laser.measure"), "laser-step-button"),
+      button("measure", say("laser.measure"), "laser-step-button") +
+        button(
+          "measure-points",
+          say("laser.measurePoints"),
+          "laser-step-button",
+        ),
     ) +
+    heightHtml(bed, locale, busy) +
     step(
       "laser.mosaicHint",
       button("capture-mosaic", say("laser.captureMosaic"), "laser-step-button"),
@@ -469,6 +477,72 @@ export function laserSheetHtml(
     message +
     `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture-measured", say("laser.captureMeasured"), "", say("laser.captureMeasuredHint"))}${button("capture", say("laser.capture"), "primary")}</div>`
   );
+}
+
+/**
+ * The height that the red dot measured for the document, which the photos of the
+ * overview camera lie at, in a line with its button that forgets it; nothing without.
+ */
+function heightHtml(
+  bed: Bed | undefined,
+  locale: Locale,
+  busy: string,
+): string {
+  const height = meanHeight(bed?.heights);
+  if (height === null) {
+    return "";
+  }
+  const text = textOf(locale);
+  return (
+    `<div class="laser-height" role="note">` +
+    `<span>${escapeHtml(text("laser.heightKept", { height: shownHeight(height, locale) }))}</span>` +
+    `<button type="button" data-laser="forget-height" class="laser-step-button"${busy}>${escapeHtml(text("laser.forgetHeight"))}</button></div>`
+  );
+}
+
+/** A height in mm as the sheet shows it, to 0.1 mm as xTool Studio does. */
+function shownHeight(height: number, locale: Locale): string {
+  return formatNumber(locale, Math.round(height * 10) / 10);
+}
+
+/** A mark on the canvas where the red dot measured, or is to measure: where, and what it says. */
+export interface HeightMark {
+  readonly at: Point;
+  readonly text: string;
+  /** Whether it is a point chosen, not yet measured. */
+  readonly pending: boolean;
+}
+
+/**
+ * The marks of the red dot on the canvas: where it measured last for the document, each
+ * with its height, numbered where there are several, as long as the canvas shows the
+ * bed; and the points chosen for the next measurement, numbered.
+ */
+export function heightMarks(
+  bed: Bed | undefined,
+  chosen: readonly Point[] | null,
+  locale: Locale = "en",
+): HeightMark[] {
+  const heights = bed && bed.shown !== false ? (bed.heights ?? []) : [];
+  const numbered = heights.length > 1;
+  return [
+    ...heights.map(({ x, y, height }, index) => ({
+      at: [x, y] as Point,
+      text: `${numbered ? `${index + 1} · ` : ""}${shownHeight(height, locale)} mm`,
+      pending: false,
+    })),
+    ...(chosen ?? []).map((at, index) => ({
+      at,
+      text: String(index + 1),
+      pending: true,
+    })),
+  ];
+}
+
+/** The bed without the heights that the red dot measured, as the step that forgets them. */
+export function forgottenHeights(bed: Bed): Bed {
+  const { heights: _heights, ...rest } = bed;
+  return rest;
 }
 
 /** What the photo suggests of the material, in a line: surely or perhaps, by its certainty. */
@@ -572,28 +646,39 @@ export function bedToggled(
 }
 
 /**
- * What a measurement by the red dot changes in the sheet: the thickness that it found
- * at the point clicked, or nothing where the user didn't let the head move.
+ * What a measurement by the red dot changes in the sheet: the height that it found at
+ * the points clicked, as xTool Studio shows it, and where the photo lies now; nothing
+ * where the user didn't let the head move. The thickness of the material stays.
  */
 export function measuredChanges(
-  thickness: number | null,
+  measured: MeasuredHeights | null,
   locale: Locale = "en",
 ): Partial<LaserSheetState> {
   const text = textOf(locale);
-  if (thickness === null) {
+  if (measured === null) {
     return { message: text("laser.measureDeclined"), failed: false };
   }
-  const shown = formatNumber(locale, Math.round(thickness * 10) / 10);
-  return {
-    thickness: shown,
-    message: text("laser.measuredMaterial", { thickness: shown }),
-    failed: false,
-  };
+  const values = measured.heights.map(({ height }) => height);
+  const first =
+    values.length === 1
+      ? text("laser.measuredHeight", {
+          height: shownHeight(measured.height, locale),
+        })
+      : text("laser.measuredHeights", {
+          points: values.length,
+          low: shownHeight(Math.min(...values), locale),
+          high: shownHeight(Math.max(...values), locale),
+          height: shownHeight(measured.height, locale),
+        });
+  const photo = text(
+    measured.straightened ? "laser.heightPhotoNow" : "laser.heightPhotoNext",
+  );
+  return { message: `${first} ${photo}`, failed: false };
 }
 
 /**
- * What a photo with its thickness found, in a line: the material on it, and the
- * thickness that the red dot measured, or why it measured none.
+ * What a photo with its height found, in a line: the material on it, and the height
+ * that the red dot measured, or why it measured none.
  */
 export function measuredShotText(
   shot: MeasuredShot,
@@ -603,9 +688,9 @@ export function measuredShotText(
   const { measured } = shot;
   const measuredLine =
     measured.result === "measured"
-      ? text("laser.measuredMaterial", {
-          thickness: formatNumber(locale, Math.round(shot.thickness * 10) / 10),
-        })
+      ? `${text("laser.measuredHeight", {
+          height: shownHeight(measured.height, locale),
+        })} ${text("laser.heightPhotoNow")}`
       : measured.result === "declined"
         ? text("laser.measureDeclined")
         : measured.result === "no-piece"
@@ -621,21 +706,15 @@ export function measuredShotText(
 }
 
 /**
- * What a photo with its thickness changes in the sheet: the overview camera that took
- * it, the thickness measured, the material that its largest piece suggests, and a
- * measurement that failed as a problem to see.
+ * What a photo with its height changes in the sheet: the overview camera that took
+ * it, the material that its largest piece suggests, and a measurement that failed as
+ * a problem to see. The thickness of the material stays; the height is the document's.
  */
 export function measuredShotChanges(
   shot: MeasuredShot,
-  locale: Locale = "en",
 ): Partial<LaserSheetState> {
   return {
     camera: "far",
-    ...(shot.measured.result === "measured"
-      ? {
-          thickness: formatNumber(locale, Math.round(shot.thickness * 10) / 10),
-        }
-      : {}),
     suggestion: shot.material ?? null,
     failed: shot.measured.result === "failed",
   };

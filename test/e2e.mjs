@@ -597,17 +597,148 @@ async function steps(page, app) {
     crowded.length === 0,
     `Buttons of the sheet of the X1 break or overflow: ${crowded.join(", ")}`,
   );
-  // The thickness, measured as in xTool Studio: the button, then a click on the
-  // material in the picture. The main process stands in for the X1 here, with 3.24 mm
-  // wherever the user clicks; its question before the head moves is its own (0231).
+  // The question before the head moves comes in a window of Promptline's own, over
+  // the main one, which only that window answers (0306): it looks like the app's
+  // alerts, gives its page nothing but the question, and Escape cancels; its default
+  // button measures, which fails here, as no X1 is there.
+  const askedToMeasure = async (answer) => {
+    const opened = app.waitForEvent("window", { timeout: 15_000 });
+    const measured = page.evaluate(() =>
+      window.app.laser.measure([[150, 100]]),
+    );
+    const question = await opened;
+    await question.waitForFunction(
+      () => document.activeElement?.matches("#confirm button.default"),
+      null,
+      { timeout: 15_000 },
+    );
+    await app.evaluate(
+      ({ BrowserWindow }) =>
+        new Promise((resolve) => {
+          const shown = () =>
+            BrowserWindow.getAllWindows().find(
+              (each) =>
+                each.webContents.getURL().endsWith("/confirm.html") &&
+                each.isVisible(),
+            );
+          const until = Date.now() + 10_000;
+          const look = () =>
+            shown() || Date.now() > until ? resolve() : setTimeout(look, 50);
+          look();
+        }),
+    );
+    const shape = await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((each) =>
+        each.webContents.getURL().endsWith("/confirm.html"),
+      );
+      return {
+        visible: window?.isVisible(),
+        modal: window?.isModal(),
+        parent: Boolean(window?.getParentWindow()),
+      };
+    });
+    // The window takes the height of its question, which on macOS may come a moment
+    // after it shows.
+    const fits = await question
+      .waitForFunction(
+        () => document.body.scrollHeight <= innerHeight + 1,
+        null,
+        { timeout: 5_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const look = await question.evaluate(() => ({
+      title: document.querySelector("#alert-title")?.textContent,
+      buttons: [...document.querySelectorAll("#confirm button")].map(
+        (button) => button.textContent,
+      ),
+      page: typeof window.app,
+      calls: Object.keys(window.confirmation).sort().join(),
+      sizes: [
+        document.body.scrollHeight,
+        innerHeight,
+        document.querySelector("#confirm")?.getBoundingClientRect().height,
+      ],
+    }));
+    look.fits = fits;
+    // The answer closes the window, which may come before the key or the click ends.
+    await answer(question).catch((error) => {
+      if (!question.isClosed()) {
+        throw error;
+      }
+    });
+    return { shape, look, measured: await measured };
+  };
+  const declinedMove = await askedToMeasure((question) =>
+    question.keyboard.press("Escape"),
+  );
+  expect(
+    declinedMove.shape.visible &&
+      declinedMove.shape.modal &&
+      declinedMove.shape.parent &&
+      declinedMove.look.title === "Mit dem roten Punkt messen?" &&
+      declinedMove.look.buttons.length === 2 &&
+      declinedMove.look.buttons[1] === "Messen" &&
+      declinedMove.look.page === "undefined" &&
+      declinedMove.look.calls === "answer,fit,request" &&
+      declinedMove.look.fits &&
+      declinedMove.measured.ok === true &&
+      declinedMove.measured.value === null,
+    `The question before the head moves came as ${JSON.stringify(declinedMove)}`,
+  );
+  const allowedMove = await askedToMeasure((question) =>
+    question.click("#confirm button.default"),
+  );
+  const questionsLeft = await app.evaluate(
+    ({ BrowserWindow }) =>
+      new Promise((resolve) => {
+        const left = () =>
+          BrowserWindow.getAllWindows().filter(
+            (each) =>
+              !each.isDestroyed() &&
+              each.webContents.getURL().endsWith("/confirm.html"),
+          ).length;
+        const until = Date.now() + 5_000;
+        const look = () =>
+          left() === 0 || Date.now() > until
+            ? resolve(left())
+            : setTimeout(look, 50);
+        look();
+      }),
+  );
+  expect(
+    allowedMove.measured.ok === false && questionsLeft === 0,
+    `Measuring after the yes gave ${JSON.stringify(allowedMove.measured)}, ${questionsLeft} questions left open`,
+  );
+  // The height, measured as in xTool Studio: the button, then a click on the
+  // material in the picture. The main process stands in for the X1 here, with 49.31 mm
+  // at the first point and a tenth more at each next one; its question before the
+  // head moves is its own (0306). The thickness of the field stays the material's.
   await app.evaluate(({ ipcMain }) => {
     globalThis.measuredAt = [];
     ipcMain.removeHandler("laser-measure");
-    ipcMain.handle("laser-measure", (_event, x, y) => {
-      globalThis.measuredAt.push([x, y]);
-      return { ok: true, value: 3.24 };
+    ipcMain.handle("laser-measure", (_event, points) => {
+      globalThis.measuredAt.push(points);
+      const heights = points.map(([x, y], index) => ({
+        x,
+        y,
+        height: Math.round((49.31 + index / 10) * 100) / 100,
+      }));
+      const sum = heights.reduce((total, { height }) => total + height, 0);
+      return {
+        ok: true,
+        value: {
+          heights,
+          height: Math.round((sum / heights.length) * 100) / 100,
+          straightened: false,
+        },
+      };
     });
   });
+  const thicknessField = '#laser-sheet[open] input[name="thickness"]';
+  const thicknessBefore = await page.inputValue(thicknessField);
   const measureButton = '#laser-sheet [data-laser="measure"]:not([disabled])';
   const picking = () =>
     page.evaluate(() => ({
@@ -620,7 +751,7 @@ async function steps(page, app) {
   const choosing = await picking();
   expect(
     !choosing.sheet && choosing.hint && choosing.canvas,
-    `Measure Thickness doesn't hand the click to the picture: ${JSON.stringify(choosing)}`,
+    `Measure Height doesn't hand the click to the picture: ${JSON.stringify(choosing)}`,
   );
   // Escape gives the choice up; the sheet comes back as it was.
   await page.keyboard.press("Escape");
@@ -633,24 +764,141 @@ async function steps(page, app) {
   await page.click(measureButton);
   await page.waitForSelector("#pick-hint:not([hidden])");
   const picture = await page.locator("#canvas").boundingBox();
-  await page.mouse.click(
+  const pictureMiddle = [
     picture.x + picture.width / 2,
     picture.y + picture.height / 2,
-  );
-  await page.waitForFunction(
-    () =>
-      document.querySelector('#laser-sheet[open] input[name="thickness"]')
-        ?.value === "3,2",
-    null,
-    { timeout: 15_000 },
-  );
+  ];
+  await page.mouse.click(pictureMiddle[0], pictureMiddle[1]);
+  const statusOf = (start) =>
+    page.waitForFunction(
+      (start) =>
+        document
+          .querySelector('#laser-sheet[open] [role="status"]')
+          ?.textContent?.startsWith(start),
+      start,
+      { timeout: 15_000 },
+    );
+  await statusOf("Höhe 49,3 mm");
   const told = await page.textContent('#laser-sheet [role="status"]');
   const points = await app.evaluate(() => globalThis.measuredAt);
+  const thicknessKept = await page.inputValue(thicknessField);
   expect(
-    told === "Das Material ist 3,2 mm dick, das Feld zeigt es jetzt." &&
+    told ===
+      "Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das nächste Foto liegt auf dieser Höhe." &&
+      thicknessKept === thicknessBefore &&
       points.length === 1 &&
-      points[0].every(Number.isFinite),
-    `Measuring at a point says ${told} for ${JSON.stringify(points)}`,
+      points[0].length === 1 &&
+      points[0][0].every(Number.isFinite),
+    `Measuring at a point says ${told} for ${JSON.stringify(points)}, the thickness ${thicknessKept}, not ${thicknessBefore}`,
+  );
+  // Several points: each click marks its point with its number, and Enter measures
+  // them all at once; the hint counts them and has its own button for it.
+  await page.click(
+    '#laser-sheet [data-laser="measure-points"]:not([disabled])',
+  );
+  await page.waitForSelector("#pick-hint:not([hidden])");
+  await page.mouse.click(pictureMiddle[0] - 40, pictureMiddle[1]);
+  await page.mouse.click(pictureMiddle[0] + 40, pictureMiddle[1]);
+  await page.waitForSelector('#marks[data-heights="2"]');
+  const chosen = await page.evaluate(() => ({
+    hint: document.querySelector("#pick-hint span")?.textContent,
+    go: document.querySelector("#pick-hint .pick-go")?.textContent,
+    marks: [...document.querySelectorAll("#marks .height-mark.pending")].map(
+      (mark) => mark.textContent,
+    ),
+  }));
+  expect(
+    chosen.hint === "2 von 9 Punkten: Klicke weitere an oder auf „Messen“." &&
+      chosen.go === "Messen" &&
+      chosen.marks.join() === "1,2",
+    `Choosing two points shows ${JSON.stringify(chosen)}`,
+  );
+  await page.keyboard.press("Enter");
+  await statusOf("2 Punkte gemessen");
+  const toldPoints = await page.textContent('#laser-sheet [role="status"]');
+  const pointsMeasured = await app.evaluate(() => globalThis.measuredAt);
+  const unmarked = await page.getAttribute("#marks", "data-heights");
+  expect(
+    toldPoints ===
+      "2 Punkte gemessen: 49,3 bis 49,4 mm, im Mittel 49,4 mm. Das nächste Foto liegt auf dieser Höhe." &&
+      pointsMeasured.length === 2 &&
+      pointsMeasured[1].length === 2 &&
+      pointsMeasured[1][0][0] < pointsMeasured[1][1][0] &&
+      unmarked === "0",
+    `Measuring two points says ${toldPoints} for ${JSON.stringify(pointsMeasured)}, ${unmarked} marks left`,
+  );
+  // A measurement in the document, as the main process makes it a step: the canvas
+  // marks each point with its height, the sheet says what photos lie at, and Forget
+  // drops the height as a step of its own; the step of the measurement, chosen in the
+  // history, shows its marks again.
+  await page.evaluate(() =>
+    window.app.edit("Measure the height", [
+      {
+        type: "set-bed",
+        bed: {
+          shown: true,
+          kept: false,
+          heights: [
+            { x: 120, y: 90, height: 49.31 },
+            { x: 300, y: 160, height: 49.52 },
+          ],
+        },
+      },
+    ]),
+  );
+  await page.waitForSelector('#marks[data-heights="2"]');
+  await page.waitForSelector("#laser-sheet[open] .laser-height");
+  const marked = await page.evaluate(() => ({
+    marks: [...document.querySelectorAll("#marks .height-mark")].map(
+      (mark) => mark.textContent,
+    ),
+    kept: document.querySelector("#laser-sheet .laser-height span")
+      ?.textContent,
+  }));
+  expect(
+    marked.marks.join("|") === "1 · 49,3 mm|2 · 49,5 mm" &&
+      marked.kept === "Fotos liegen auf der gemessenen Höhe von 49,4 mm.",
+    `A measurement of two points shows ${JSON.stringify(marked)}`,
+  );
+  await page.click('#laser-sheet [data-laser="forget-height"]:not([disabled])');
+  await page.waitForSelector('#marks[data-heights="0"]');
+  const forgotten = await page.evaluate(async () => ({
+    heights: (await window.app.document()).bed?.heights,
+    step: (await window.app.history()).done.at(-1)?.label,
+    row: Boolean(document.querySelector("#laser-sheet .laser-height")),
+  }));
+  expect(
+    forgotten.heights === undefined &&
+      forgotten.step === "Forget the measured height" &&
+      !forgotten.row,
+    `Forget left ${JSON.stringify(forgotten)}`,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  const panelBefore = await page.getAttribute(
+    '[data-panel][aria-selected="true"]',
+    "data-panel",
+  );
+  await page.click('[data-panel="history"]');
+  const measuredStep = await page.evaluate(() => {
+    const steps = [...document.querySelectorAll("#history .step button")];
+    const button = steps.find(
+      (each) => each.querySelector(".label")?.textContent === "Höhe messen",
+    );
+    return button ? Number(button.dataset.step) : null;
+  });
+  expect(
+    measuredStep !== null,
+    "The history shows no step that measured the height.",
+  );
+  await page.click(`#history [data-step="${measuredStep}"]`);
+  await page.waitForSelector('#marks[data-heights="2"]');
+  await page.evaluate(() => window.app.undo());
+  await page.waitForSelector('#marks[data-heights="0"]');
+  await page.click(`[data-panel="${panelBefore}"]`);
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="capture"]:not([disabled])',
+    { timeout: 15_000 },
   );
   // A photo suggests the material that its largest piece looks like, and one click
   // takes it for the layers, as one step. The main process stands in for the X1.
@@ -712,8 +960,8 @@ async function steps(page, app) {
     `Taking poplar left the layers at ${JSON.stringify(takenLayers)}`,
   );
   await page.evaluate(() => window.app.undo());
-  // The photo with its thickness in one go: the main process stands in for the X1, as
-  // if the user let the head move and the red dot found 3.94 mm on the largest piece.
+  // The photo with its height in one go: the main process stands in for the X1, as
+  // if the user let the head move and the red dot found 49.31 mm on the largest piece.
   await app.evaluate(({ ipcMain }) => {
     globalThis.measuredGiven = [];
     ipcMain.removeHandler("laser-capture-measured");
@@ -733,8 +981,8 @@ async function steps(page, app) {
           loops: 1,
           area: 28_000,
           material: null,
-          measured: { result: "measured", at: [110, 85], thickness: 3.94 },
-          thickness: 3.94,
+          measured: { result: "measured", at: [110, 85], height: 49.31 },
+          height: 49.31,
         },
       };
     });
@@ -742,20 +990,16 @@ async function steps(page, app) {
   await page.click(
     '#laser-sheet [data-laser="capture-measured"]:not([disabled])',
   );
-  await page.waitForFunction(
-    () =>
-      document.querySelector('#laser-sheet[open] input[name="thickness"]')
-        ?.value === "3,9",
-    null,
-    { timeout: 15_000 },
-  );
-  const withThickness = await page.textContent('#laser-sheet [role="status"]');
+  await statusOf("1 Materialstück(e) gefunden");
+  const withHeight = await page.textContent('#laser-sheet [role="status"]');
   const givenThickness = await app.evaluate(() => globalThis.measuredGiven);
+  const thicknessAfter = await page.inputValue(thicknessField);
   expect(
-    withThickness ===
-      "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt." &&
-      givenThickness.join() === "3.2",
-    `The photo with its thickness says ${withThickness} for ${JSON.stringify(givenThickness)}`,
+    withHeight ===
+      "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe." &&
+      givenThickness.length === 1 &&
+      thicknessAfter === thicknessBefore,
+    `The photo with its height says ${withHeight} for ${JSON.stringify(givenThickness)}, the thickness ${thicknessAfter}`,
   );
   // The detail photo of the close camera: the main process stands in for the X1, says
   // how far it is, and waits for the cancel, which ends it after the photo of the
@@ -798,7 +1042,7 @@ async function steps(page, app) {
   expect(
     progressed === "Detailfoto: 1 von 2 Fotos …" &&
       mosaicAsked.length === 1 &&
-      mosaicAsked[0][0] === 3.9,
+      mosaicAsked[0][0] === givenThickness[0],
     `The detail photo said ${progressed} for ${JSON.stringify(mosaicAsked)}`,
   );
   // Pairing another device: the search leaves out the X1 that is paired already, and
@@ -1858,7 +2102,7 @@ async function steps(page, app) {
   // A bar above the canvas says what a click takes, with a button that gives it up
   // as Escape does, keeping the selection.
   await page.waitForSelector("#pick-hint:not([hidden])", { timeout: 5_000 });
-  await page.click("#pick-hint button");
+  await page.click("#pick-hint .pick-cancel");
   await page.waitForSelector("#pick-hint", { state: "hidden", timeout: 5_000 });
   expect(
     (await page.$('[data-act="follow:pick"][aria-pressed="true"]')) === null &&
@@ -2741,12 +2985,50 @@ async function steps(page, app) {
   await page.click('#add-menu [data-add="cake-topper"]');
   await page.waitForSelector("#topper-sheet[open]");
   await page.fill('#topper-form input[name="text"]', "Mia");
+  // Its font comes from the list of the inspector, above the sheet, each font showing
+  // the name typed in it.
+  await page.click("#topper-form [data-sheet-font]");
+  await page.waitForSelector(".font-menu:popover-open [data-family]");
+  const previewed = await page.waitForFunction(
+    () => {
+      const field = document.querySelector(
+        '#topper-form input[name="fontFamily"]',
+      );
+      const drawn = [
+        ...document.querySelectorAll(".font-menu [data-family]"),
+      ].find(
+        (option) =>
+          option.dataset.family !== field.value &&
+          option.querySelector("[data-preview] svg path"),
+      );
+      return drawn?.dataset.family;
+    },
+    null,
+    { timeout: 15_000 },
+  );
+  const otherFont = await previewed.jsonValue();
+  await page.evaluate((family) => {
+    [...document.querySelectorAll(".font-menu [data-family]")]
+      .find((option) => option.dataset.family === family)
+      .click();
+  }, otherFont);
+  await page.waitForFunction(
+    (family) =>
+      !document.querySelector(".font-menu") &&
+      document.querySelector("#topper-form .sheet-font-family")?.textContent ===
+        family &&
+      document.querySelector('#topper-form input[name="fontFamily"]')?.value ===
+        family,
+    otherFont,
+  );
   await page.click('#topper-form button[type="submit"]');
   await page.waitForSelector("#topper-sheet[open]", { state: "detached" });
   const topper = await topperOf((group) => group);
   expect(
-    topper?.topper.text === "Mia" && topper.topper.stakes === 2,
-    `The sheet made ${JSON.stringify(topper)}.`,
+    topper?.topper.text === "Mia" &&
+      topper.topper.stakes === 2 &&
+      topper.topper.fontFamily === otherFont,
+    `The sheet made ${JSON.stringify(topper)}, not in ${otherFont}.`,
   );
   await page.fill('#panel-inspector input[name="stakeLength"]', "100");
   await page.press('#panel-inspector input[name="stakeLength"]', "Enter");
@@ -3347,20 +3629,63 @@ async function steps(page, app) {
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "320.5 × 320 mm",
   );
-  await page.click('#panel-inspector [data-act="preset:A4"]');
+  // The arrows at the right of the field step it as the arrow keys do, as a step;
+  // they are no buttons, so that no style of the buttons around them reaches them.
+  const widthArrow = await page.evaluate(() => {
+    const arrow = document
+      .querySelector('input[name="artboardWidth"]')
+      ?.closest(".field")
+      ?.querySelector('.stepper-button[data-way="ArrowUp"]');
+    const box = arrow?.getBoundingClientRect();
+    const field = arrow?.closest(".field")?.getBoundingClientRect();
+    return {
+      tag: arrow?.tagName,
+      inside:
+        Boolean(box && field) &&
+        box.right <= field.right &&
+        box.top >= field.top &&
+        box.bottom <= field.bottom &&
+        box.height <= 12,
+    };
+  });
+  expect(
+    widthArrow.tag === "SPAN" && widthArrow.inside,
+    `The arrows of the width are ${JSON.stringify(widthArrow)}`,
+  );
+  await page.hover('input[name="artboardWidth"]');
+  await page.click(
+    '.field:has(input[name="artboardWidth"]) .stepper-button[data-way="ArrowUp"]',
+  );
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "297 × 210 mm",
+        ?.textContent === "321.5 × 320 mm",
   );
-  // The working area of the xTool X1, which the artboard then names; the artboard of
-  // the start has the X1's size, which counts as the X1 too.
+  // Only the working areas of the X1 and the C1 stand as buttons, no sizes of paper.
+  const artboardActions = await page.evaluate(() =>
+    [...document.querySelectorAll("#panel-inspector [data-act]")]
+      .map((button) => button.dataset.act)
+      .filter((act) => /^(preset|machine):/.test(act)),
+  );
+  expect(
+    artboardActions.join() === "machine:x1,machine:c1",
+    `The artboard offers ${artboardActions.join()}`,
+  );
+  // The working area of the xTool C1, then of the X1, which the artboard then names;
+  // the artboard of the start has the X1's size, which counts as the X1 too.
+  await page.click('#panel-inspector [data-act="machine:c1"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "304.8 × 304.8 mm · xTool C1",
+  );
   await page.click('#panel-inspector [data-act="machine:x1"]');
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "615 × 320 mm · xTool X1",
   );
+  await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());

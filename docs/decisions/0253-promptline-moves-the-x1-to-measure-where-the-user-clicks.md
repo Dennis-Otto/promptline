@@ -1,6 +1,6 @@
 # Promptline moves the X1 to measure where the user clicks
 
-- Status: accepted; it settles the red dot of [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md)
+- Status: accepted; it settles the red dot of [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md); what it measures changed by [0306](0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md)
 - Date: 2026-12-06
 
 ## Context

@@ -147,20 +147,40 @@ describe("the sheet of a material test", () => {
 });
 
 describe("the menu of the +", () => {
-  it("has every entry of the menu once, in groups, each with what it is for", () => {
+  it("has every entry of the menu once, in groups of tiles, each with its icon and what it is for", () => {
     const commands = ADD_GROUPS.flatMap((group) => group.commands);
     const entries = addMenu("en").flatMap((item) =>
       "id" in item ? [item.id] : [],
     );
     assert.deepEqual([...commands].sort(), [...entries].sort());
     const html = addMenuHtml("de");
+    // Each group under its title, its tiles side by side.
     assert.match(
       html,
-      /<div class="add-group" role="group" aria-label="Werkstatt"><h3>Werkstatt<\/h3><button type="button" role="menuitem" data-add="test-grid"><strong>Materialtest …<\/strong><span>[^<]+<\/span>/,
+      /<div class="add-group" role="group" aria-label="Werkstatt"><h3>Werkstatt<\/h3><div class="add-tiles"><button type="button" role="menuitem" data-add="test-grid"><strong>Materialtest …<\/strong><span>[^<]+<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button>/,
     );
     assert.match(
       html,
-      /data-add="registration"><strong>Passermarken<\/strong><span>[^<]{20,}</,
+      /data-add="registration"><strong>Passermarken<\/strong><span>[^<]{20,}<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button><\/div><\/div>/,
+    );
+    // A group of more than four tiles takes the whole width; the others don't.
+    assert.match(
+      html,
+      /<div class="add-group wide" role="group" aria-label="Teile zum Schneiden">/,
+    );
+    assert.equal(html.match(/class="add-group wide"/g)?.length, 1);
+    assert.equal(
+      html.match(/class="add-group"/g)?.length,
+      ADD_GROUPS.length - 1,
+    );
+    // Each tile has its icon, and the line at the bottom says what one is for.
+    assert.equal(
+      html.match(/<svg class="lucide add-icon" /g)?.length,
+      commands.length,
+    );
+    assert.match(
+      html,
+      /<\/div><\/div><p class="add-line" aria-hidden="true"><\/p>$/,
     );
     assert.match(addMenuHtml(), /<h3>Shapes<\/h3>/);
   });

@@ -32,6 +32,8 @@ import {
   type BedCamera,
   type BedPhoto,
   type Point as BedPoint,
+  MAX_HEIGHTS,
+  meanHeight,
   photographedBed,
   zoneArea,
 } from "../../shared/document/bed.ts";
@@ -370,8 +372,9 @@ export interface Workspace {
   /** The user's X1, for photos of its bed; without it, the client takes none. */
   readonly laser?: BedLaser | undefined;
   /**
-   * Asks the user in a message box of the system whether the X1 may move its head, as
-   * the window asks before a measurement (0231); without it, the head never moves.
+   * Asks the user in a window of the app's own, which no page answers, whether the X1
+   * may move its head, as the window asks before a measurement (0231); without it, the
+   * head never moves.
    */
   readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
   /** The user's C1, for the scans of its mat; without it, the client fetches none. */
@@ -454,7 +457,7 @@ function suggestionText(guess: MaterialGuess | null | undefined): string {
 function measuredText(measured: MeasuredCapture["measured"]): string {
   switch (measured.result) {
     case "measured":
-      return `The red dot measured ${measured.thickness} mm at ${measured.at[0]}, ${measured.at[1]} mm on the largest piece, and the photo is straight for it.`;
+      return `The red dot measured a height of ${measured.height} mm at ${measured.at[0]}, ${measured.at[1]} mm on the largest piece, counted from its zero as xTool Studio shows it, and the photo lies at that height now.`;
     case "no-piece":
       return "Nothing was measured: no piece of material lies where the red dot reaches.";
     case "declined":
@@ -581,12 +584,21 @@ export interface ToolImage {
 /** The user's X1, as the tools use it: its photos of the bed, and the test cross. */
 export interface BedLaser {
   status(): LaserStatus;
-  capture(camera: BedCamera, thickness: number): Promise<Capture>;
-  /** A photo with the thickness of its material, measured once `ask` lets the head move. */
+  capture(
+    camera: BedCamera,
+    thickness: number,
+    height?: number,
+  ): Promise<Capture>;
+  /** A photo with the height of its material, measured once `ask` lets the head move. */
   captureMeasured(
     thickness: number,
     ask: () => Promise<boolean>,
+    height?: number,
   ): Promise<MeasuredCapture>;
+  /** The heights that the red dot measures at points of the bed, in mm. */
+  measureHeights(points: readonly BedPoint[]): Promise<number[]>;
+  /** The overview camera's last photo, taken at a time, made straight again at a height. */
+  straightAgain(taken: string, height: number): Capture | null;
   /** A detail photo of an area by the close camera, once `ask` lets the head move. */
   captureMosaic(
     area: Area | null,
@@ -2863,7 +2875,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes), the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes), the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -2875,7 +2887,7 @@ export const TOOLS: readonly Tool[] = [
         .max(60)
         .optional()
         .describe(
-          "The thickness of the material on the honeycomb, in mm, as Promptline's red dot measures it: 3 for 3 mm plywood, not the 59 mm that xTool Studio shows from the dot's zero",
+          "The thickness of the material on the honeycomb, in mm: 3 for 3 mm plywood. It counts where the red dot measured no height for the document",
         ),
       material: z
         .string()
@@ -2887,7 +2899,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "With the overview camera: also measures the thickness with the red dot at the point deepest inside the largest piece, once the user lets the head move in a message box, and makes the same photo straight for it, without a second shot. The thickness given, else 3 mm, counts where nothing is measured",
+          "With the overview camera: also measures the height with the red dot at the point deepest inside the largest piece, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. The height measured before, else the thickness given, else 3 mm, counts where nothing is measured",
         ),
     },
     readOnly: false,
@@ -2895,42 +2907,67 @@ export const TOOLS: readonly Tool[] = [
       const laser = pairedLaser(workspace);
       if (measure && camera === "near") {
         throw new DocumentError(
-          "The thickness is measured with a photo of the overview camera, far, only.",
+          "The height is measured with a photo of the overview camera, far, only.",
         );
       }
-      // With the thickness measured, the one given, else 3 mm, counts only where
-      // nothing is measured.
+      // The heights measured for the document, which the photos lie at.
+      const before = workspace.history.document.bed?.heights;
+      const height = meanHeight(before) ?? undefined;
+      const given =
+        thickness ?? (material ? materialOf(material)?.thickness : undefined);
+      // With the height measured, the one measured before, else the thickness given,
+      // else 3 mm, counts only where nothing is measured.
       const measured = measure
         ? await laser.captureMeasured(
-            thickness ??
-              (material ? materialOf(material)?.thickness : undefined) ??
-              3,
+            given ?? 3,
             () =>
               workspace.confirmMove?.({ kind: "measure" }) ??
               Promise.resolve(false),
+            height,
           )
         : null;
       const capture =
         measured ??
         (await laser.capture(
           camera ?? "far",
-          thicknessOf(thickness, material),
+          // With a height measured, the thickness only names the material.
+          height === undefined
+            ? thicknessOf(thickness, material)
+            : (given ?? 3),
+          height,
         ));
-      step(workspace, "Photograph the bed", [
-        {
-          type: "set-bed",
-          bed: photographedBed(
-            workspace.history.document.bed,
-            capture.photo,
-            capture.zone,
-          ),
-        },
-      ]);
+      const now =
+        measured?.measured.result === "measured" ? measured.measured : null;
+      const heights = now
+        ? [{ x: now.at[0], y: now.at[1], height: now.height }]
+        : before;
+      step(
+        workspace,
+        now
+          ? "Photograph the bed and measure its height"
+          : "Photograph the bed",
+        [
+          {
+            type: "set-bed",
+            bed: photographedBed(
+              workspace.history.document.bed,
+              capture.photo,
+              capture.zone,
+              heights,
+            ),
+          },
+        ],
+      );
       const { photo } = capture;
+      const lies = meanHeight(heights);
+      const straight =
+        photo.camera === "far" && lies !== null
+          ? `lying at the height of ${lies} mm that the red dot measured`
+          : `made straight for material of ${photo.thickness} mm`;
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${foundText(capture)}${
+        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, ${straight}. ${foundText(capture)}${
           measured ? ` ${measuredText(measured.measured)}` : ""
         }`,
       } satisfies ToolImage;
@@ -2940,7 +2977,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_detail_photo",
     title: "Take a detail photo with the close camera",
     description:
-      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the artboard; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm. A message box of the system asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the artboard; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm. A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
     input: {
       x: mm("The left edge of the area").optional(),
       y: mm("The top edge of the area").optional(),
@@ -2996,13 +3033,14 @@ export const TOOLS: readonly Tool[] = [
         };
       }
       const { capture } = made;
-      step(workspace, "Photograph the bed", [
+      step(workspace, "Take a detail photo", [
         {
           type: "set-bed",
           bed: photographedBed(
             workspace.history.document.bed,
             capture.photo,
             capture.zone,
+            workspace.history.document.bed?.heights,
           ),
         },
       ]);
@@ -3294,6 +3332,64 @@ export const TOOLS: readonly Tool[] = [
       const made = testCrossEdit(workspace.history.document);
       step(workspace, made.label, made.operations);
       return { id: made.id };
+    },
+  }),
+  tool({
+    name: "measure_height",
+    title: "Measure the height with the red dot",
+    description:
+      "Measures the height of the material on the bed of the user's X1 with its red dot, at 1 to 9 points of the artboard in mm, as xTool Studio does: once the user lets the head move in a window of Promptline, the head goes to each point, measures roughly, raises the bed where the material lies low and measures precisely, then goes home and lowers the bed. A height counts from the red dot's zero, as xTool Studio shows it: 49.3 for 3 mm plywood on the honeycomb of an X1 as it came, not the thickness. The heights become one step of the history: the canvas marks each point with its height, and the overview camera's photos lie at their mean, the last one made straight again where the X1 still has it. Several points on warped material show how far it bends. Returns the heights and their mean, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+    input: {
+      points: z
+        .array(z.tuple([z.number(), z.number()]))
+        .min(1)
+        .max(MAX_HEIGHTS)
+        .describe(
+          "The points to measure at, [x, y] in mm on the artboard, inside the material and away from its edges",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { points }) => {
+      const laser = pairedLaser(workspace);
+      const allowed =
+        (await workspace.confirmMove?.({ kind: "measure" })) ?? false;
+      if (!allowed) {
+        return {
+          measured: false,
+          why: "The user didn't let the head move: nothing was measured.",
+        };
+      }
+      const values = await laser.measureHeights(points as BedPoint[]);
+      const heights = points.map(([x, y], index) => ({
+        x,
+        y,
+        height: values[index] as number,
+      }));
+      const height = meanHeight(heights) as number;
+      const bed = workspace.history.document.bed;
+      const photo = bed?.photo;
+      const again =
+        photo?.camera === "far"
+          ? laser.straightAgain(photo.taken, height)
+          : null;
+      step(workspace, "Measure the height", [
+        {
+          type: "set-bed",
+          bed: again
+            ? photographedBed(bed, again.photo, again.zone, heights)
+            : { shown: true, kept: false, ...bed, heights },
+        },
+      ]);
+      return {
+        measured: true,
+        heights,
+        height,
+        spread:
+          Math.round((Math.max(...values) - Math.min(...values)) * 100) / 100,
+        photo: again
+          ? "The overview camera's last photo lies at the mean height now."
+          : "The next photo by the overview camera lies at the mean height.",
+      };
     },
   }),
   tool({

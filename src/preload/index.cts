@@ -191,8 +191,8 @@ contextBridge.exposeInMainWorld("app", {
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
         // The main process asks the user first, as the head may move.
-        measure: (x: number, y: number): Promise<unknown> =>
-            ipcRenderer.invoke("laser-measure", x, y),
+        measure: (points: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("laser-measure", points),
     },
     onLaserButton: (listener: () => void): void => {
         ipcRenderer.on("laser-button", () => listener());

@@ -73,6 +73,7 @@ import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
+import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import {
   TAB_COMMANDS,
@@ -160,6 +161,11 @@ export interface AppPaths {
   renderer: string;
   /** The preload script, dist/preload/index.cjs. */
   preload: string;
+  /**
+   * The preload script of the window that asks before the X1 moves its head,
+   * dist/preload/confirm.cjs; without it, the message box of the system asks.
+   */
+  confirmPreload?: string;
   /** The file of the settings in the user's data; without it, they stay in memory. */
   settings?: string;
   /** The file of the place of the window, for its next start; without it, it isn't kept. */
@@ -571,7 +577,6 @@ export function startApp(
       | "capture"
       | "cancelMosaic"
       | "alignCamera"
-      | "measureThickness"
     >,
   // The keys of other providers of pictures; without a keychain, none is kept.
   keys: ProviderKeys = new ProviderKeys(null, NO_KEYCHAIN),
@@ -1278,6 +1283,37 @@ export function startApp(
         null,
       text,
       pageAlerts(ipcMain),
+      paths.confirmPreload
+        ? windowConfirms({
+            ipc: ipcMain,
+            accent: () => accentColor(systemPreferences),
+            open: (owner) =>
+              new BrowserWindow({
+                ...confirmBounds(owner.getBounds()),
+                parent: owner,
+                modal: true,
+                show: false,
+                frame: false,
+                resizable: false,
+                minimizable: false,
+                maximizable: false,
+                fullscreenable: false,
+                skipTaskbar: true,
+                useContentSize: true,
+                title: "Promptline",
+                backgroundColor: nativeTheme.shouldUseDarkColors
+                  ? "#28282c"
+                  : "#f6f6f8",
+                webPreferences: {
+                  preload: paths.confirmPreload as string,
+                  contextIsolation: true,
+                  nodeIntegration: false,
+                  sandbox: true,
+                  webSecurity: true,
+                },
+              }),
+          })
+        : undefined,
     );
     project = new Project(
       history,

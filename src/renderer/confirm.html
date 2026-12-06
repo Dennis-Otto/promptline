@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <!-- Only the files of the app itself: no inline script, no other host. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+    >
+    <title>Promptline</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./confirm.js"></script>
+  </head>
+  <!-- The question before the X1 moves its head, in a window of its own: only this page
+       answers it, as the main process takes no answer from any other. -->
+  <body class="confirm-window">
+    <main
+      id="confirm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="alert-title"
+      aria-describedby="alert-detail"
+    ></main>
+  </body>
+</html>

@@ -446,9 +446,11 @@ body.sidebar-hidden #sidebar {
   color: var(--accent);
 }
 
+/* The tabs of the sidebar in one row, however many there are, each as wide as the next. */
 .segmented {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 2px;
   margin: 10px;
   padding: 2px;
@@ -779,8 +781,18 @@ body.sidebar-hidden #sidebar {
 #panel-chat .messages {
   flex: 1 1 auto;
   min-height: 0;
+  margin-bottom: 6px;
+  padding: 8px 0 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Messages scrolled half out fade softly at the edges, clear of the buttons below. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 10px,
+    black calc(100% - 20px),
+    transparent 100%
+  );
 }
 
 .message {
@@ -1525,7 +1537,7 @@ body[data-guide-drag="x"] {
   background: var(--fill);
 }
 
-#alert .alert-icon svg {
+:is(#alert, #confirm) .alert-icon svg {
   width: 22px;
   height: 22px;
 }
@@ -1538,14 +1550,14 @@ body[data-guide-drag="x"] {
   color: #ff453a;
 }
 
-#alert h2 {
+:is(#alert, #confirm) h2 {
   margin: 2px 0 6px;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
 }
 
-#alert p {
+:is(#alert, #confirm) p {
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
@@ -1559,7 +1571,7 @@ body[data-guide-drag="x"] {
   margin-top: 18px;
 }
 
-#alert .alert-buttons button {
+:is(#alert, #confirm) .alert-buttons button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
@@ -1567,17 +1579,17 @@ body[data-guide-drag="x"] {
   font-size: 13px;
 }
 
-#alert .alert-buttons button.other {
+:is(#alert, #confirm) .alert-buttons button.other {
   margin-right: auto;
 }
 
-#alert .alert-buttons button.default {
+:is(#alert, #confirm) .alert-buttons button.default {
   background: var(--accent);
   color: white;
   font-weight: 500;
 }
 
-#alert .alert-buttons button.default:hover {
+:is(#alert, #confirm) .alert-buttons button.default:hover {
   filter: brightness(1.08);
 }
 
@@ -2440,7 +2452,7 @@ body[data-guide-drag="x"] {
 /* A repeat: three fields and a button for a grid, two and a button for a circle. */
 #panel-inspector .repeat {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   align-items: end;
   margin-top: 12px;
@@ -2453,6 +2465,7 @@ body[data-guide-drag="x"] {
 }
 
 #panel-inspector .repeat button {
+  grid-column: -2;
   height: 26px;
   padding: 0 10px;
   background: var(--fill);
@@ -3548,7 +3561,7 @@ body.resizing-sidebar {
 /* The picker of the fill begins with its kind: a colour, or a gradient. */
 #panel-inspector .fill-kind {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px;
   margin-bottom: 8px;
   padding: 2px;
@@ -4643,26 +4656,35 @@ body.thinking .quick-actions {
   font-size: 12px;
 }
 
-/* The menu of the "+": groups of entries, each its name and a line of what it is for. */
+/* The menu of the "+": groups of tiles side by side, each its icon and name, a large
+   group across the whole width, and at the bottom the line of what the tile under the
+   pointer or the focus is for; all of it at once, without scrolling. */
 #add-menu {
   position: fixed;
   z-index: 30;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 320px;
-  max-height: calc(100vh - 80px);
+  display: grid;
+  grid-auto-flow: row dense;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  width: min(640px, calc(100vw - 90px));
+  max-height: calc(100vh - 24px);
   overflow-y: auto;
-  padding: 8px;
+  padding: 10px;
   background: var(--material-solid);
+  scrollbar-width: thin;
 }
 
 #add-menu[hidden] {
   display: none;
 }
 
+#add-menu .add-group.wide,
+#add-menu .add-line {
+  grid-column: 1 / -1;
+}
+
 #add-menu .add-group h3 {
-  margin: 2px 8px 2px;
+  margin: 2px 8px 4px;
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
@@ -4670,30 +4692,63 @@ body.thinking .quick-actions {
   text-transform: uppercase;
 }
 
+#add-menu .add-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 2px;
+}
+
 #add-menu [data-add] {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  width: 100%;
-  padding: 6px 8px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 8px;
   border-radius: 8px;
   background: transparent;
   color: inherit;
   text-align: start;
 }
 
+#add-menu .add-icon {
+  order: -1;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+
+#add-menu [data-add] strong {
+  min-width: 0;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+/* Each tile keeps its line for the screen reader; the line at the bottom shows it. */
 #add-menu [data-add] span {
-  color: var(--text-secondary);
-  text-align: left;
-  font-size: 12px;
-  line-height: 1.35;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 #add-menu [data-add]:hover,
 #add-menu [data-add]:focus-visible {
   background: var(--fill);
   outline: none;
+}
+
+#add-menu .add-line {
+  min-height: 2.7em;
+  margin: 2px 0 0;
+  padding: 8px 8px 0;
+  border-top: 1px solid var(--separator, var(--fill));
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 /* The MCP clients below the settings: a row each, the token of a new one shown once. */
@@ -4928,4 +4983,206 @@ body.thinking .quick-actions {
 #layered-sheet .stacked-sheets {
   max-width: 100%;
   max-height: 240px;
+}
+
+#pick-hint .pick-go {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: white;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#pick-hint .pick-go[hidden] {
+  display: none;
+}
+
+/* A list of fonts in the top layer, where it shows above a sheet, at its button. */
+.font-menu[popover] {
+  inset: auto;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+
+/* The window of the question before the X1 moves its head: the alert alone, on the
+   solid material of the app, light or dark as the app is. */
+body.confirm-window {
+  margin: 0;
+  overflow: hidden;
+  background: var(--material-solid);
+  color: var(--text);
+  font: 13px / 1.4 var(--font);
+  user-select: none;
+}
+
+#confirm {
+  display: block;
+  padding: 20px 20px 16px;
+}
+
+#confirm:focus {
+  outline: none;
+}
+
+/* Where the red dot measured, as xTool Studio marks it: a red ring at the point with the
+   height beside it; dashed for a point chosen, not yet measured. */
+.height-mark {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-7px, -50%);
+}
+
+.height-mark::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #ff3b30;
+  border-radius: 50%;
+  background: rgb(255 59 48 / 0.35);
+  box-shadow: 0 0 0 1.5px white;
+}
+
+.height-mark.pending::before {
+  border-style: dashed;
+  background: transparent;
+}
+
+.height-label {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.68);
+  color: white;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.laser-height {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
+/* The arrows at the right of a field of a number, which step it as the arrow keys do;
+   faint until the pointer or the focus is in the field. */
+.stepper {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  opacity: 0.5;
+}
+
+/* In a field of the inspector, at its right edge, in room that the field keeps. */
+.field:has(> .stepper) {
+  position: relative;
+  padding-right: 24px;
+}
+
+.field > .stepper {
+  position: absolute;
+  top: 0;
+  right: 5px;
+  bottom: 0;
+}
+
+/* In a row of a sheet, over the right end of its input, which leaves it room. */
+.setting > .stepper {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
+  margin-right: 5px;
+}
+
+.setting > input[data-stepper] {
+  grid-row: 1;
+  grid-column: 2;
+  padding-right: 24px;
+}
+
+.with-unit > .stepper {
+  margin-left: -25px;
+}
+
+.range > .stepper {
+  margin-left: -23px;
+}
+
+.with-unit > input[data-stepper],
+.range > input[data-stepper] {
+  padding-right: 24px;
+}
+
+.field:hover .stepper,
+.field:focus-within .stepper,
+.setting:hover .stepper,
+.setting:focus-within .stepper {
+  opacity: 1;
+}
+
+.stepper-button {
+  display: grid;
+  width: 16px;
+  height: 11px;
+  place-items: center;
+  border-radius: 3px;
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.stepper-button:hover {
+  background: var(--fill-strong, var(--fill));
+  color: var(--text);
+}
+
+.stepper-button:active {
+  background: var(--accent);
+  color: white;
+}
+
+svg.stepper-icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.5;
+}
+
+/* The button of the font of a sheet, as the inspector's: the family, and its arrow. */
+.sheet-font {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  max-width: 60%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  text-align: left;
+}
+
+.sheet-font-family {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+svg.sheet-font-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }

@@ -68,7 +68,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each |
 | `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
 | `capture_detail_photo` | a sharp photo of an area of the X1's bed, joined from photos of the close camera as the head moves, once the user allows it |
-| `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and its red-dot thickness; the bed the document holds |
+| `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and the height that the red dot measures, as xTool Studio shows it; the bed the document holds |
+| `measure_height` | the height of the material at 1 to 9 points of the X1's bed by the red dot, once the user allows it in a window of Promptline: each point, their mean and spread; the overview photo then lies at the mean |
 | `set_material_zone` | where the material lies, which nesting fills: rectangles less a margin, outlines, or, with scan, what of a sheet on the scan of the C1 is still free |
 | `cut_scan` | cuts out print on paper: the last scan of the C1, or the one under the drawing, with a cut line around each printed shape at a margin |
 | `add_sticker_sheet` | a sheet full of copies of a sticker at a gap, cut out one by one with a peel tab, a peel border or none, or kiss cut on it |

@@ -6,6 +6,7 @@ import CanvasKitInit from "canvaskit";
 import {
   ArrowUp,
   ChevronDown,
+  ChevronUp,
   Circle,
   createIcons,
   FolderOpen,
@@ -44,7 +45,7 @@ import {
 import opentype from "opentype.js";
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
-import type { LaserAnswer } from "../main/x1/ipc.ts";
+import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
 import {
   attachable,
   MAX_ATTACHMENT_BYTES,
@@ -62,7 +63,7 @@ import {
   straightLayout,
   takenArc,
 } from "../shared/document/along.ts";
-import { shownArea } from "../shared/document/bed.ts";
+import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { checkDocument, type Finding } from "../shared/document/check.ts";
@@ -359,8 +360,10 @@ import {
   deviceButtonText,
   deviceEdit,
   deviceOf,
+  forgottenHeights,
   foundDevices,
   freedText,
+  heightMarks,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
@@ -570,11 +573,7 @@ import {
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
-import {
-  readTopperSheet,
-  topperFontOptions,
-  topperSheetHtml,
-} from "./topper-sheet.ts";
+import { readTopperSheet, topperSheetHtml } from "./topper-sheet.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
@@ -673,13 +672,22 @@ let pickHover: string | null = null;
  * Shows above the canvas what a click takes now, with the button that gives it up, as
  * Escape does; null hides it.
  */
-function showPickHint(hint: string | null) {
+// What the button of the hint does that ends the choice well, where it has one.
+let pickAction: (() => void) | null = null;
+function showPickHint(
+  hint: string | null,
+  action?: { readonly label: string; readonly run: () => void },
+) {
   let bar = document.querySelector<HTMLElement>("#pick-hint");
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "pick-hint";
     bar.setAttribute("role", "status");
     const words = document.createElement("span");
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "pick-go";
+    go.addEventListener("click", () => pickAction?.());
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "pick-cancel";
@@ -689,12 +697,16 @@ function showPickHint(hint: string | null) {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
-    bar.append(words, cancel);
+    bar.append(words, go, cancel);
     canvas.parentElement?.append(bar);
   }
   bar.hidden = hint === null;
-  (bar.firstElementChild as HTMLElement).textContent = hint ?? "";
-  (bar.lastElementChild as HTMLElement).textContent = text("pick.cancel");
+  pickAction = action?.run ?? null;
+  const [words, go, cancel] = bar.children as unknown as HTMLElement[];
+  (words as HTMLElement).textContent = hint ?? "";
+  (go as HTMLButtonElement).hidden = !action;
+  (go as HTMLElement).textContent = action?.label ?? "";
+  (cancel as HTMLElement).textContent = text("pick.cancel");
 }
 let view: View | undefined;
 /** The view as it was fitted by itself, which follows the window until the user moves it. */
@@ -1958,6 +1970,17 @@ addPanel.addEventListener("click", (event) => {
     void run(chosen.dataset.add as MenuCommand);
   }
 });
+// The line at the bottom of the menu says what the tile under the pointer or the
+// focus is for.
+for (const kind of ["pointerover", "focusin"] as const) {
+  addPanel.addEventListener(kind, (event) => {
+    const tile = (event.target as Element).closest<HTMLElement>("[data-add]");
+    const line = addPanel.querySelector<HTMLElement>(".add-line");
+    if (tile && line) {
+      line.textContent = tile.querySelector("span")?.textContent ?? "";
+    }
+  });
+}
 addPanel.addEventListener("keydown", (event) => {
   const entries = [...addPanel.querySelectorAll<HTMLElement>("[data-add]")];
   const at = entries.indexOf(document.activeElement as HTMLElement);
@@ -2079,6 +2102,100 @@ addEventListener(
     event.preventDefault();
     event.stopPropagation();
     input.value = stepped;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  },
+  true,
+);
+// Each field of a number has arrows up and down at its right, which step it as the
+// arrow keys do: by 1, by 10 with Shift, by 0.1 with Alt. They come wherever a field of
+// a number comes: in a field of the inspector at its right edge, in a sheet over the
+// right end of the input. They are no buttons, so that the styles of the buttons around
+// them don't reach them, and the keyboard has the arrow keys instead.
+const NUMBER_FIELDS =
+  'input[inputmode="decimal"]:not([data-stepper]), input[inputmode="numeric"]:not([data-stepper])';
+// The field that each pair of arrows steps.
+const steppedFields = new WeakMap<Element, HTMLInputElement>();
+function addSteppers(root: ParentNode) {
+  const inputs = [
+    ...(root instanceof Element && root.matches(NUMBER_FIELDS) ? [root] : []),
+    ...root.querySelectorAll(NUMBER_FIELDS),
+  ] as HTMLInputElement[];
+  for (const input of inputs) {
+    const field = input.closest(".field");
+    const row = input.parentElement;
+    const beside = ["with-unit", "range", "setting"].some((kind) =>
+      row?.classList.contains(kind),
+    );
+    if (!(field || beside)) {
+      // A field of its own kind, such as of a layer, keeps its look; the arrow keys step it.
+      continue;
+    }
+    input.dataset.stepper = "";
+    const stepper = document.createElement("span");
+    stepper.className = "stepper";
+    stepper.setAttribute("aria-hidden", "true");
+    const arrow = (
+      way: string,
+      icon: typeof ChevronUp,
+      label: "field.stepUp" | "field.stepDown",
+    ) =>
+      `<span class="stepper-button" data-way="${way}" title="${escapeHtml(text(label))}">${iconSvg(icon).replace('class="lucide"', 'class="lucide stepper-icon"')}</span>`;
+    stepper.innerHTML =
+      arrow("ArrowUp", ChevronUp, "field.stepUp") +
+      arrow("ArrowDown", ChevronDown, "field.stepDown");
+    steppedFields.set(stepper, input);
+    if (field) {
+      field.append(stepper);
+    } else {
+      input.after(stepper);
+    }
+  }
+}
+addSteppers(document);
+new MutationObserver((records) => {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (node instanceof Element && !node.closest("#marks")) {
+        addSteppers(node);
+      }
+    }
+  }
+}).observe(document.body, { childList: true, subtree: true });
+// The arrows keep the focus where it is, and step the field that they belong to.
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    if ((event.target as Element).closest?.(".stepper-button")) {
+      event.preventDefault();
+    }
+  },
+  true,
+);
+document.addEventListener(
+  "click",
+  (event) => {
+    const arrow = (event.target as Element).closest?.<HTMLElement>(
+      ".stepper-button",
+    );
+    const input = arrow?.parentElement
+      ? steppedFields.get(arrow.parentElement)
+      : undefined;
+    if (!(arrow && input) || input.disabled || input.readOnly) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const stepped = steppedNumber(
+      input.value,
+      arrow.dataset.way ?? "",
+      { shift: event.shiftKey, alt: event.altKey },
+      locale,
+    );
+    if (stepped === null) {
+      return;
+    }
+    input.value = stepped;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   },
   true,
@@ -6976,7 +7093,21 @@ function showMarks(ratio: number) {
       shown && current
         ? [...followMarks(current, selection, locale), ...picking]
         : [];
+    // Where the red dot measured, each with its height, and the points chosen for it.
+    const heights = shown
+      ? heightMarks(current?.bed, measurePoints, locale)
+      : [];
     marksLayer.replaceChildren(
+      ...heights.map((mark) => {
+        const element = document.createElement("span");
+        element.className = mark.pending
+          ? "height-mark pending"
+          : "height-mark";
+        element.style.left = `${(mark.at[0] * (shown as View).scale + (shown as View).offsetX) / ratio}px`;
+        element.style.top = `${(mark.at[1] * (shown as View).scale + (shown as View).offsetY) / ratio}px`;
+        element.innerHTML = `<span class="height-label">${escapeHtml(mark.text)}</span>`;
+        return element;
+      }),
       ...follows.map((mark) => {
         const element = document.createElement("span");
         element.className = picking.includes(mark)
@@ -6989,6 +7120,7 @@ function showMarks(ratio: number) {
       }),
     );
     marksLayer.dataset.marks = String(follows.length);
+    marksLayer.dataset.heights = String(heights.length);
     return;
   }
   const shown = view;
@@ -7663,13 +7795,25 @@ function outline(
 // of this computer, each with the text in it, read as it comes into view; a click
 // takes one, and a font file can be loaded, which the document then keeps.
 let fontMenu: HTMLElement | null = null;
+// The button whose list is open.
+let fontButton: HTMLElement | null = null;
 let systemFamilies: string[] | null = null;
 function closeFonts() {
   fontMenu?.remove();
   fontMenu = null;
-  inspector
-    .querySelector("[data-font]")
-    ?.setAttribute("aria-expanded", "false");
+  fontButton?.setAttribute("aria-expanded", "false");
+  fontButton = null;
+}
+/**
+ * What a list of fonts chooses for: the words it shows in each font, the family
+ * chosen, whether it lists the fonts of single lines, and what taking one does, after
+ * the operations that keep a font file loaded for it.
+ */
+interface FontChoice {
+  readonly text: string;
+  readonly fontFamily: string;
+  readonly singleLine: boolean;
+  readonly choose: (family: string, before?: Operation[]) => Promise<void>;
 }
 /** The selected text, if one text alone is selected. */
 function selectedText() {
@@ -7732,8 +7876,9 @@ async function chooseFont(family: string, before: Operation[] = []) {
     });
   }
 }
-function showFonts(button: HTMLElement) {
-  const chosen = fontTarget();
+function showFonts(button: HTMLElement, choice?: FontChoice) {
+  const target = fontTarget();
+  const chosen = choice ?? (target ? { ...target, choose: chooseFont } : null);
   if (!(chosen && current)) {
     return;
   }
@@ -7741,6 +7886,8 @@ function showFonts(button: HTMLElement) {
   const menu = document.createElement("div");
   menu.className = "font-menu glass";
   menu.setAttribute("role", "listbox");
+  // In the top layer, so that it shows above a sheet that is open too.
+  menu.popover = "manual";
   const sample =
     chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
   const fill = () => {
@@ -7795,7 +7942,7 @@ function showFonts(button: HTMLElement) {
     const option = target.closest<HTMLElement>("[data-family]");
     if (option) {
       closeFonts();
-      await chooseFont(option.dataset.family as string);
+      await chosen.choose(option.dataset.family as string);
       return;
     }
     if (target.closest("[data-load-font]")) {
@@ -7816,13 +7963,15 @@ function showFonts(button: HTMLElement) {
       } catch {
         return;
       }
-      await chooseFont(loaded.family, [
+      await chosen.choose(loaded.family, [
         { type: "set-font", family: loaded.family, font: loaded },
       ]);
     }
   });
   document.body.append(menu);
+  menu.showPopover();
   fontMenu = menu;
+  fontButton = button;
   button.setAttribute("aria-expanded", "true");
 }
 inspector.addEventListener("click", (event) => {
@@ -7841,7 +7990,7 @@ document.addEventListener("mousedown", (event) => {
   if (
     fontMenu &&
     !fontMenu.contains(target) &&
-    !target.closest("[data-font]")
+    !target.closest("[data-font], [data-sheet-font]")
   ) {
     closeFonts();
   }
@@ -8404,15 +8553,25 @@ laserForm.addEventListener("click", (event) => {
         device,
       );
     });
-  } else if (action === "measure") {
-    // The sheet gives way to the canvas, where a click says where the red dot measures;
-    // the start page of an empty tab, which would hide the material, goes aside.
+  } else if (action === "measure" || action === "measure-points") {
+    // The sheet gives way to the canvas, where a click says where the red dot measures,
+    // or clicks say where it measures several points; the start page of an empty tab,
+    // which would hide the material, goes aside.
     laserState = { ...laserState, ...laserFields() };
     laserSheet.close();
     leaveStart();
     measurePicking = true;
+    measurePoints = action === "measure-points" ? [] : null;
     canvas.dataset.measuring = "true";
-    showPickHint(text("laser.measurePick"));
+    showMeasureHint();
+  } else if (action === "forget-height") {
+    // The photos lie for the thickness again, as one step that undo takes back.
+    if (current?.bed?.heights) {
+      void commit({
+        label: "Forget the measured height",
+        operations: [{ type: "set-bed", bed: forgottenHeights(current.bed) }],
+      });
+    }
   } else if (action === "take") {
     // The material that the photo suggests, taken as one step for the layers.
     if (current) {
@@ -8453,9 +8612,9 @@ laserForm.addEventListener("click", (event) => {
         }
       });
     } else if (action === "capture-measured") {
-      // The photo and the thickness in one go: the main process asks before the head
-      // moves; the photo stays, straight for the field's thickness, where nothing is
-      // measured.
+      // The photo and the height in one go: the main process asks before the head
+      // moves; where nothing is measured, the photo stays, straight for the height
+      // measured last or else for the field's thickness.
       void laserCall(
         "laser.capturingMeasured",
         () => window.app.laser.captureMeasured(thickness),
@@ -8464,7 +8623,7 @@ laserForm.addEventListener("click", (event) => {
         if (shot) {
           leaveStart();
           fitArtboard();
-          showLaser(measuredShotChanges(shot, locale));
+          showLaser(measuredShotChanges(shot));
         }
       });
     } else if (action === "capture-mosaic") {
@@ -8500,15 +8659,55 @@ laserForm.addEventListener("click", (event) => {
 // Whether the next click on the canvas says where the red dot of the X1 measures, as
 // in xTool Studio: the head moves there, measures and moves back.
 let measurePicking = false;
-/** Ends the choice of the point; the sheet comes back as it was. */
+// The points clicked so far where the red dot measures several, up to MAX_HEIGHTS,
+// which the canvas marks; null where one click measures at once.
+let measurePoints: Point[] | null = null;
+/** What the hint says while the points are chosen, with its button that measures them. */
+function showMeasureHint() {
+  const points = measurePoints;
+  if (points === null) {
+    showPickHint(text("laser.measurePick"));
+  } else if (points.length === 0) {
+    showPickHint(text("laser.measurePickPoints"));
+  } else {
+    showPickHint(text("laser.measurePickCount", { points: points.length }), {
+      label: text("laser.measurePickGo"),
+      run: () => measureAt(points),
+    });
+  }
+  repaint();
+}
+/** Ends the choice of the points; the sheet comes back as it was. */
 function endMeasurePick() {
   measurePicking = false;
+  measurePoints = null;
   delete canvas.dataset.measuring;
   showPickHint(null);
+  repaint();
   if (laserState && !laserSheet.open) {
     laserSheet.showModal();
     showLaser();
   }
+}
+/**
+ * Measures at the points chosen, as one step of the history: the main process asks
+ * before the head moves; null is a measurement declined.
+ */
+function measureAt(points: readonly Point[]) {
+  endMeasurePick();
+  let measured: MeasuredHeights | null | undefined;
+  void laserCall(
+    "laser.measuring",
+    () => window.app.laser.measure(points),
+    (value) => {
+      measured = value;
+      return "";
+    },
+  ).then(() => {
+    if (measured !== undefined) {
+      showLaser(measuredChanges(measured, locale));
+    }
+  });
 }
 canvas.addEventListener(
   "pointerdown",
@@ -8519,26 +8718,28 @@ canvas.addEventListener(
     event.preventDefault();
     event.stopImmediatePropagation();
     const [x, y] = pointIn(event, view);
-    endMeasurePick();
-    // The main process asks before the head moves; null is a measurement declined.
-    let thickness: number | null | undefined;
-    void laserCall(
-      "laser.measuring",
-      () => window.app.laser.measure(x, y),
-      (value) => {
-        thickness = value;
-        return "";
-      },
-    ).then(() => {
-      if (thickness !== undefined) {
-        showLaser(measuredChanges(thickness, locale));
-      }
-    });
+    const point: Point = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+    if (measurePoints === null) {
+      measureAt([point]);
+      return;
+    }
+    measurePoints = [...measurePoints, point];
+    if (measurePoints.length >= MAX_HEIGHTS) {
+      measureAt(measurePoints);
+    } else {
+      showMeasureHint();
+    }
   },
   true,
 );
 // Escape, or the button of the hint, gives the choice up.
 addEventListener("keydown", (event) => {
+  // Enter measures the points chosen, as the button of the hint does.
+  if (event.key === "Enter" && measurePicking && measurePoints?.length) {
+    event.preventDefault();
+    measureAt(measurePoints);
+    return;
+  }
   if (event.key === "Escape" && measurePicking) {
     // The key would close the sheet again that it brings back.
     event.preventDefault();
@@ -9310,29 +9511,54 @@ function openTopperSheet() {
   topperAt = pointer
     ? [Math.round(pointer[0]), Math.round(pointer[1])]
     : [10, 10];
-  const known = () => [
-    ...Object.keys(current?.fonts ?? {}),
-    ...(systemFamilies ?? []),
-  ];
-  topperForm.innerHTML = topperSheetHtml(known(), locale);
+  topperFonts.clear();
+  topperForm.innerHTML = topperSheetHtml(locale);
   topperSheet.showModal();
   topperForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
-  // The fonts of this computer join the list once they are read.
-  if (systemFamilies === null) {
-    void window.app.fonts().then((found) => {
-      systemFamilies = found.map((each) => each.family);
-      const list = topperForm.querySelector<HTMLSelectElement>(
-        'select[name="fontFamily"]',
-      );
-      if (list) {
-        list.innerHTML = topperFontOptions(known(), list.value);
-      }
-    });
-  }
 }
+// The font files loaded for the topper of the sheet, which the document keeps with it.
+const topperFonts = new Map<string, Operation[]>();
 topperForm.addEventListener("click", (event) => {
-  if ((event.target as HTMLElement).closest('[data-topper="cancel"]')) {
+  const target = event.target as HTMLElement;
+  if (target.closest('[data-topper="cancel"]')) {
     topperSheet.close();
+    return;
+  }
+  // The font: the list of the inspector, each font with the name typed in it.
+  const button = target.closest<HTMLElement>("[data-sheet-font]");
+  const field = topperForm.querySelector<HTMLInputElement>(
+    'input[name="fontFamily"]',
+  );
+  if (!(button && field)) {
+    return;
+  }
+  if (fontMenu) {
+    closeFonts();
+    return;
+  }
+  const typed =
+    topperForm.querySelector<HTMLInputElement>('input[name="text"]')?.value;
+  showFonts(button, {
+    text: typed?.trim() || text("topper.placeholder"),
+    fontFamily: field.value,
+    singleLine: false,
+    choose: async (family, before = []) => {
+      if (before.length > 0) {
+        topperFonts.set(family, before);
+      }
+      field.value = family;
+      const shown = button.querySelector(".family");
+      if (shown) {
+        shown.textContent = family;
+      }
+    },
+  });
+});
+// What the sheet refused goes once the user changes what it refused.
+topperForm.addEventListener("input", () => {
+  const refusal = topperForm.querySelector<HTMLElement>(".refusal");
+  if (refusal) {
+    refusal.hidden = true;
   }
 });
 topperForm.addEventListener("submit", async (event) => {
@@ -9376,7 +9602,12 @@ topperForm.addEventListener("submit", async (event) => {
   topperSheet.close();
   if (current === document) {
     selection = [made.path];
-    void commit(made);
+    // A font file loaded for it, which the document keeps from now on.
+    const kept = topperFonts.get((topper as Topper).fontFamily) ?? [];
+    void commit({
+      label: made.label,
+      operations: [...kept, ...made.operations],
+    });
   }
 });
 /**

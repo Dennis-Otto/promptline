@@ -271,7 +271,7 @@ describe("a value typed into the inspector", () => {
     assert.match(String(refused("width", "0")), /more than 0 mm/);
   });
 
-  it("shows the artboard without a selection: its size, presets, turn and fit", () => {
+  it("shows the artboard without a selection: its size, the machines, turn and fit", () => {
     const inspection = inspect(welcome, [], bounds, "de");
     assert.equal(inspection.title, "Arbeitsfläche");
     assert.equal(inspection.detail, "300 × 200 mm");
@@ -282,12 +282,10 @@ describe("a value typed into the inspector", () => {
         ["artboardHeight", "H", "200"],
       ],
     );
+    // The working areas of the machines only, no sizes of paper.
     assert.deepEqual(
       inspection.actions?.map((action) => [action.act, action.pressed]),
       [
-        ["preset:A4", false],
-        ["preset:A3", false],
-        ["preset:300 × 200", true],
         ["machine:x1", false],
         ["machine:c1", false],
         ["save-machine", undefined],
@@ -298,23 +296,28 @@ describe("a value typed into the inspector", () => {
     const html = inspectorHtml(inspection, "de");
     assert.match(
       html,
-      /<div class="actions"><button type="button" data-act="preset:A4" title="Die Zeichenfläche auf A4 setzen: 210 × 297 mm" aria-pressed="false">A4<\/button>/,
+      /<div class="actions"><button type="button" data-act="machine:x1" title="Die Zeichenfläche zum Arbeitsbereich des xTool X1 machen: 615 × 320 mm[^"]*" aria-pressed="false">X1<\/button>/,
     );
+    assert.match(html, /data-act="machine:c1"[^>]*>C1<\/button>/);
+    assert.doesNotMatch(html, /preset:|>A4<|>A3</);
     assert.match(
       html,
       /data-act="swap" title="Breite und Höhe tauschen: Hoch- oder Querformat">Hoch ⇄ quer</,
     );
     assert.match(html, /An Inhalt anpassen \(5 mm Rand\)/);
     assert.match(html, /Die Fläche drumherum ist unbegrenzt/);
-    // A turned preset counts as that preset too.
-    const turned = applyAll(welcome, [
-      { type: "set-artboard", artboard: { width: 297, height: 210 } },
-    ]).document;
-    assert.equal(
-      inspect(turned, [], bounds).actions?.find((a) => a.act === "preset:A4")
-        ?.pressed,
-      true,
-    );
+    // An artboard of the size of A4, turned or not, presses no button.
+    for (const artboard of [
+      { width: 210, height: 297 },
+      { width: 297, height: 210 },
+    ]) {
+      const paper = applyAll(welcome, [
+        { type: "set-artboard", artboard },
+      ]).document;
+      assert.ok(
+        !inspect(paper, [], bounds).actions?.some((action) => action.pressed),
+      );
+    }
   });
 
   it("sets the size of the artboard as typed, with a comma, in one step", () => {
@@ -336,23 +339,20 @@ describe("a value typed into the inspector", () => {
     assert.equal(artboardEdit(welcome, 300.001, 200), null);
   });
 
-  it("takes a preset in the turn of the artboard, and turns it", () => {
+  it("turns the artboard, and takes no size of paper any more", () => {
     const set = (act: string, document: Document = welcome) =>
       applyAll(document, actionEdit(document, act, bounds)?.operations ?? [])
         .document.artboard;
-    // The welcome artboard is landscape: A4 comes in landscape.
-    assert.deepEqual(set("preset:A4"), { width: 297, height: 210 });
-    assert.deepEqual(set("preset:A3"), { width: 420, height: 297 });
+    assert.deepEqual(set("swap"), { width: 200, height: 300 });
     const portrait = applyAll(welcome, [
       { type: "set-artboard", artboard: { width: 100, height: 200 } },
     ]).document;
-    assert.deepEqual(set("preset:A4", portrait), { width: 210, height: 297 });
-    assert.deepEqual(set("preset:300 × 200", portrait), {
-      width: 200,
-      height: 300,
-    });
-    assert.deepEqual(set("swap"), { width: 200, height: 300 });
-    assert.equal(actionEdit(welcome, "preset:300 × 200", bounds), null);
+    assert.deepEqual(set("swap", portrait), { width: 200, height: 100 });
+    // The sizes of paper that the artboard once offered do nothing now.
+    for (const act of ["preset:A4", "preset:A3", "preset:300 × 200"]) {
+      assert.equal(actionEdit(welcome, act, bounds), null);
+      assert.equal(actionEdit(portrait, act, bounds), null);
+    }
     assert.equal(actionEdit(welcome, "nothing", bounds), null);
   });
 
@@ -360,19 +360,18 @@ describe("a value typed into the inspector", () => {
     const set = (act: string, document: Document = welcome) =>
       applyAll(document, actionEdit(document, act, bounds)?.operations ?? [])
         .document;
-    // A machine's area lies as the machine does; a paper size drops the machine.
+    // A machine's area lies as the machine does, and turns with the artboard; another
+    // machine takes its place.
     const x1 = set("machine:x1");
     assert.deepEqual(x1.artboard, { width: 615, height: 320, machine: "x1" });
     assert.equal(actionEdit(x1, "machine:x1", bounds), null);
+    assert.equal(actionEdit(x1, "preset:A4", bounds), null);
     assert.deepEqual(set("swap", x1).artboard, {
       width: 320,
       height: 615,
       machine: "x1",
     });
-    assert.deepEqual(set("preset:A4", x1).artboard, {
-      width: 297,
-      height: 210,
-    });
+    assert.equal(set("machine:c1", x1).artboard.machine, "c1");
     const shown = inspect(x1, [], bounds, "de");
     assert.equal(shown.detail, "615 × 320 mm · xTool X1");
     assert.deepEqual(
@@ -380,9 +379,6 @@ describe("a value typed into the inspector", () => {
         ?.filter((action) => action.pressed !== undefined)
         .map((action) => [action.act, action.pressed]),
       [
-        ["preset:A4", false],
-        ["preset:A3", false],
-        ["preset:300 × 200", false],
         ["machine:x1", true],
         ["machine:c1", false],
       ],
@@ -422,7 +418,7 @@ describe("a value typed into the inspector", () => {
       ],
     );
     assert.deepEqual(
-      own.actions?.slice(3).map((action) => [action.act, action.pressed]),
+      own.actions?.map((action) => [action.act, action.pressed]),
       [
         ["machine:x1", false],
         ["machine:c1", false],

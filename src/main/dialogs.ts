@@ -80,6 +80,8 @@ export function electronDialogs(
   owner: () => Electron.BrowserWindow | null,
   text: Text = textOf("en"),
   alert?: Alert,
+  // The questions before the X1 moves its head, in a window of the app's own.
+  confirm?: Alert,
 ): Dialogs & {
   /**
    * Asks whether the X1 may move its head: to measure with its red dot, or over the bed
@@ -110,10 +112,16 @@ export function electronDialogs(
     const answered = window && alert ? await alert(window, request) : null;
     return answered ?? system(request);
   };
+  // In a window of the app's own, which no page answers, else as a message box of the
+  // system; never as a sheet of the page, since a page that wants to measure could answer.
+  const outside = async (request: AlertRequest): Promise<number> => {
+    const window = owner();
+    const answered = window && confirm ? await confirm(window, request) : null;
+    return answered ?? system(request);
+  };
   return {
-    // The system asks, never the page, since a page that wants to measure could answer.
     measure: async (move = { kind: "measure" }) =>
-      (await system({
+      (await outside({
         kind: "warning",
         ...(move.kind === "measure"
           ? {

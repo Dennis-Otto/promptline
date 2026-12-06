@@ -448,16 +448,6 @@ export function readRepeat(
   return repeatProblem(repeat, 1) ? textOf(locale)("refused.repeat") : repeat;
 }
 
-/**
- * Sizes of paper for the artboard in mm, as the user takes them most; the machines
- * follow them, those of xTool and the user's own, each with its working area.
- */
-export const ARTBOARD_PRESETS = [
-  { name: "A4", width: 210, height: 297 },
-  { name: "A3", width: 297, height: 420 },
-  { name: "300 × 200", width: 300, height: 200 },
-] as const;
-
 /** The name of a machine on its button: that of xTool's without the brand. */
 export function machineLabel(machine: Machine): string {
   return machine.name.replace(/^xTool /, "");
@@ -696,19 +686,8 @@ function artboardInspection(
         : []),
     ],
     actions: [
-      ...ARTBOARD_PRESETS.map((preset) => ({
-        act: `preset:${preset.name}`,
-        label: preset.name,
-        hint: text("hint.preset", {
-          name: preset.name,
-          width: mm(preset.width),
-          height: mm(preset.height),
-        }),
-        pressed:
-          !machine &&
-          ((preset.width === width && preset.height === height) ||
-            (preset.width === height && preset.height === width)),
-      })),
+      // The working areas of the machines only, those of xTool and the user's own: the
+      // user lasers on them, never on a size of paper.
       ...allMachines(own).map((each) => ({
         act: `machine:${each.id}`,
         label: machineLabel(each),
@@ -1977,19 +1956,9 @@ export function actionEdit(
   }
   // A machine's working area lies as xTool Studio places the design on its bed.
   const machine = allMachines(own).find((each) => `machine:${each.id}` === act);
-  if (machine) {
-    return artboardEdit(document, machine.width, machine.height, machine.id);
-  }
-  const preset = ARTBOARD_PRESETS.find((each) => `preset:${each.name}` === act);
-  if (!preset) {
-    return null;
-  }
-  // A size of paper keeps the turn of the artboard: landscape stays landscape.
-  const long = Math.max(preset.width, preset.height);
-  const short = Math.min(preset.width, preset.height);
-  return width > height
-    ? artboardEdit(document, long, short, null)
-    : artboardEdit(document, short, long, null);
+  return machine
+    ? artboardEdit(document, machine.width, machine.height, machine.id)
+    : null;
 }
 
 /**

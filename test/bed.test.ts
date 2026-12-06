@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type Bed,
+  type BedHeight,
   bedProblem,
   inZone,
+  MAX_HEIGHTS,
   MAX_ZONE_LOOPS,
   MAX_ZONE_POINTS,
+  meanHeight,
   type Point,
+  photographedBed,
   shownArea,
   zoneArea,
   zoneCells,
@@ -172,6 +176,105 @@ describe("the bed of the laser", () => {
     );
     assert.match(bedProblem({ ...bed, zone: [[]] }) as string, /3 points/);
     assert.equal(bedProblem({ ...bed, photo, zone: RING }), null);
+  });
+
+  it("says what is wrong with the heights that the red dot measured", () => {
+    const bed = { shown: true, kept: false };
+    const height: BedHeight = { x: 150, y: 100, height: 49.31 };
+    assert.equal(bedProblem({ ...bed, heights: [height] }), null);
+    assert.equal(
+      bedProblem({
+        ...bed,
+        photo,
+        zone: RING,
+        heights: Array.from({ length: MAX_HEIGHTS }, () => height),
+      }),
+      null,
+    );
+    for (const heights of [
+      null,
+      "49.31",
+      { 0: height, length: 1 },
+      [],
+      Array.from({ length: MAX_HEIGHTS + 1 }, () => height),
+      [null],
+      [49.31],
+      [[150, 100, 49.31]],
+      [height, { x: 150, y: 100 }],
+      [{ ...height, height: "49.31" }],
+      [{ ...height, x: Number.NaN }],
+      [{ ...height, y: Number.POSITIVE_INFINITY }],
+    ]) {
+      assert.match(
+        bedProblem({ ...bed, heights }) as string,
+        /^the heights of the bed are 1 to 9 points, each with x, y and its height in mm$/,
+        JSON.stringify(heights),
+      );
+    }
+    // Right heights don't hide a wrong zone.
+    assert.match(
+      bedProblem({ ...bed, heights: [height], zone: [[]] }) as string,
+      /3 points/,
+    );
+  });
+
+  it("takes the mean of the heights that the red dot measured, to 0.01 mm", () => {
+    assert.equal(meanHeight(undefined), null);
+    assert.equal(meanHeight([]), null);
+    assert.equal(meanHeight([{ x: 0, y: 0, height: 49.31 }]), 49.31);
+    assert.equal(
+      meanHeight([
+        { x: 0, y: 0, height: 49.31 },
+        { x: 10, y: 0, height: 51.31 },
+      ]),
+      50.31,
+    );
+    assert.equal(
+      meanHeight([
+        { x: 0, y: 0, height: 1 },
+        { x: 10, y: 0, height: 2 },
+        { x: 20, y: 0, height: 2 },
+      ]),
+      1.67,
+    );
+  });
+
+  it("makes the bed of a new photo, with the heights that it lies at", () => {
+    const heights: BedHeight[] = [{ x: 150, y: 100, height: 49.31 }];
+    // No bed before, no zone found, no heights: shown, not kept.
+    assert.deepEqual(photographedBed(undefined, photo, []), {
+      shown: true,
+      kept: false,
+      photo,
+    });
+    // Kept as before, shown again; the zone and heights of the new photo only.
+    const before: Bed = {
+      shown: false,
+      kept: true,
+      photo,
+      zone: RING,
+      heights,
+    };
+    assert.deepEqual(photographedBed(before, photo, []), {
+      shown: true,
+      kept: true,
+      photo,
+    });
+    assert.deepEqual(photographedBed(before, photo, RING, []), {
+      shown: true,
+      kept: true,
+      photo,
+      zone: RING,
+    });
+    const made = photographedBed(undefined, photo, RING, heights);
+    assert.deepEqual(made, {
+      shown: true,
+      kept: false,
+      photo,
+      zone: RING,
+      heights,
+    });
+    assert.equal(bedProblem(made), null);
   });
 
   it("knows what lies in a zone and how large it is", () => {

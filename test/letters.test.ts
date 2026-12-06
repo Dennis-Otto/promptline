@@ -18,7 +18,7 @@ import {
 } from "../src/renderer/tools/letters.ts";
 import {
   readTopperSheet,
-  topperFontOptions,
+  sheetFontHtml,
   topperSheetHtml,
 } from "../src/renderer/topper-sheet.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -903,25 +903,35 @@ describe("the letters in the window", () => {
     assert.equal(topperChange(document, ["t"], "topperText", "B"), null);
   });
 
-  it("asks for a topper in a sheet, with the fonts it may take", () => {
-    const html = topperSheetHtml(["Georgia", "Inter", "Hershey Sans"], "de");
+  it("asks for a topper in a sheet, with a button that opens the list of the fonts", () => {
+    const html = topperSheetHtml("de");
     assert.match(
       html,
       /<span>Name<\/span><input name="text"[^>]*maxlength="40" placeholder="Alles Gute">/,
     );
+    // The font as the inspector has it for a text: Inter first, kept in a field for
+    // the form, and a button that opens the list.
     assert.match(
       html,
-      /<option value="Inter" selected>Inter<\/option><option value="Georgia">Georgia<\/option><\/select>/,
+      /<div class="setting"><span>Schrift<\/span><input type="hidden" name="fontFamily" value="Inter"><button type="button" class="sheet-font" data-sheet-font aria-haspopup="listbox" aria-expanded="false"><span class="family sheet-font-family">Inter<\/span><svg class="lucide sheet-font-icon" [^>]*>.*?<\/svg><\/button><\/div>/,
     );
+    assert.doesNotMatch(html, /<select name="fontFamily"/);
     assert.match(html, /name="height" value="30"/);
     assert.match(html, /<option value="2" selected>Zwei<\/option>/);
     assert.match(html, /name="bar" checked>/);
     assert.match(html, />Erstellen</);
-    assert.equal(
-      topperFontOptions(["Georgia"], "Georgia"),
-      '<option value="Inter">Inter</option><option value="Georgia" selected>Georgia</option>',
+    // Another family, its name escaped in the field and on the button.
+    const chosen = sheetFontHtml("Font", "Bree & Co");
+    assert.match(
+      chosen,
+      /^<div class="setting"><span>Font<\/span><input type="hidden" name="fontFamily" value="Bree &amp; Co">/,
     );
-    assert.match(topperSheetHtml([]), /Happy Birthday/);
+    assert.match(
+      chosen,
+      /<span class="family sheet-font-family">Bree &amp; Co<\/span>/,
+    );
+    assert.match(topperSheetHtml(), /Happy Birthday/);
+    assert.match(topperSheetHtml(), /<span>Font<\/span>/);
     const values = {
       text: " Mia ",
       fontFamily: "Inter",

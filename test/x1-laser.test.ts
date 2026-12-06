@@ -5,6 +5,7 @@ import type { Udp } from "../src/main/x1/discovery.ts";
 import {
   ALIGNMENT,
   BED_Z,
+  type Capture,
   CONFIG,
   COORDINATE,
   DOT_ZERO_Z,
@@ -24,6 +25,7 @@ import {
   NEAR_OFFSET,
   RETAKE_WAIT,
   RETAKES,
+  SCALES,
   STATE_EVENT,
   WORK,
 } from "../src/main/x1/laser.ts";
@@ -47,9 +49,10 @@ import {
   cameraOf,
   type Rgba,
   scaledCamera,
+  straightened,
 } from "../src/shared/camera/lens.ts";
 import { exposure } from "../src/shared/camera/light.ts";
-import type { Point } from "../src/shared/document/bed.ts";
+import { MAX_HEIGHTS, type Point } from "../src/shared/document/bed.ts";
 import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
 
 /** A camera a metre above its frame, looking straight down, a pixel to a mm at a metre. */
@@ -118,6 +121,31 @@ function crossPhoto(
   return { data, width, height };
 }
 
+/** The straight photos made so far, by their depth, as each takes a while. */
+const straightPhotos = new Map<number, Rgba>();
+
+/**
+ * The overview camera's photo of a bed of one grey, made straight at a depth in its
+ * frame in mm, as the laser makes it.
+ */
+function straightAt(z: number): Rgba {
+  const known = straightPhotos.get(z);
+  if (known) {
+    return known;
+  }
+  const model = scaledCamera(cameraOf(LENS, CALIBRATION) as Camera, 400, 200);
+  const made = straightened(plain(400, 200), model, {
+    left: 0,
+    top: 0,
+    width: model.frame.width,
+    height: model.frame.height,
+    z,
+    scale: SCALES.far,
+  });
+  straightPhotos.set(z, made);
+  return made;
+}
+
 /** A laser service on a fake X1, its record kept in memory. */
 function service(record: LaserRecord | null = null) {
   const x1 = new FakeX1();
@@ -136,6 +164,7 @@ function service(record: LaserRecord | null = null) {
   const links: [string, string | null][] = [];
   let kept = record;
   const writes: (LaserRecord | null)[] = [];
+  let now = new Date("2026-12-05T12:00:00.000Z");
   let udp: Udp = {
     send: () => undefined,
     listen: () => undefined,
@@ -166,7 +195,7 @@ function service(record: LaserRecord | null = null) {
       },
     },
     studioFile: (_serial, name) => studio.get(name) ?? null,
-    now: () => new Date("2026-12-05T12:00:00.000Z"),
+    now: () => now,
   });
   return {
     x1,
@@ -180,6 +209,10 @@ function service(record: LaserRecord | null = null) {
     kept: () => kept,
     setUdp: (next: Udp) => {
       udp = next;
+    },
+    /** Lets the time go on, as when the user answers a question later. */
+    setNow: (next: string) => {
+      now = new Date(next);
     },
   };
 }
@@ -402,6 +435,58 @@ describe("the X1 of the user", () => {
     ]);
     x1.coordinate = { x: "here" };
     await assert.rejects(laser.capture("near", 3), /where its head is/);
+  });
+
+  it("makes the overview camera's photo straight at a height that the red dot measured, and the close camera's on the honeycomb all the same", async () => {
+    // As xTool Studio: at the dot's zero less the height, not for the thickness.
+    const far = service(PAIRED);
+    const capture = await far.laser.capture("far", 3, 49.31);
+    assert.deepEqual(
+      [capture.photo.camera, capture.photo.thickness],
+      ["far", 3],
+    );
+    assert.deepEqual(far.encoded, [straightAt(DOT_ZERO_Z - 49.31)]);
+    assert.notDeepEqual(far.encoded[0], straightAt(BED_Z - 3));
+    // Without a height, for the thickness on the honeycomb.
+    await far.laser.capture("far", 3);
+    assert.deepEqual(far.encoded[1], straightAt(BED_Z - 3));
+    // The close camera's photo lies on the honeycomb, whatever the height.
+    const near = service(PAIRED);
+    const high = await near.laser.capture("near", 3, 49.31);
+    await near.laser.capture("near", 3);
+    assert.equal(high.photo.camera, "near");
+    assert.equal(near.encoded.length, 2);
+    assert.deepEqual(near.encoded[0], near.encoded[1]);
+  });
+
+  it("makes the overview camera's last photo straight again at a height measured since, without a second shot", async () => {
+    const { laser, x1, encoded, setNow } = service(PAIRED);
+    // No photo yet, and the close camera's photo is none that a height changes.
+    assert.equal(laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31), null);
+    const near = await laser.capture("near", 3);
+    assert.equal(laser.straightAgain(near.photo.taken, 49.31), null);
+    const older = await laser.capture("far", 3);
+    setNow("2026-12-05T12:05:00.000Z");
+    const last = await laser.capture("far", 3);
+    const requests = x1.requests.length;
+    // Only the last photo of the overview camera is kept.
+    assert.equal(laser.straightAgain(older.photo.taken, 49.31), null);
+    const again = laser.straightAgain(last.photo.taken, 49.31) as Capture;
+    assert.equal(last.photo.taken, "2026-12-05T12:05:00.000Z");
+    assert.deepEqual(again.photo, last.photo);
+    assert.deepEqual([again.zone.length, again.pieces.length], [1, 1]);
+    // The raw photo made straight anew: at another depth, and nothing asked of the X1.
+    assert.equal(x1.requests.length, requests);
+    assert.deepEqual(encoded.at(-2), straightAt(BED_Z - 3));
+    assert.deepEqual(encoded.at(-1), straightAt(DOT_ZERO_Z - 49.31));
+    assert.notDeepEqual(encoded.at(-1), encoded.at(-2));
+    // It stays the last photo, which a later height makes straight once more.
+    setNow("2026-12-05T12:10:00.000Z");
+    assert.equal(
+      laser.straightAgain(last.photo.taken, 59)?.photo.taken,
+      last.photo.taken,
+    );
+    assert.deepEqual(encoded.at(-1), straightAt(DOT_ZERO_Z - 59));
   });
 
   it("asks the overview camera again once its live video ends", async () => {
@@ -718,24 +803,44 @@ describe("the test cross", () => {
   });
 });
 
-describe("a measurement of the thickness by the red dot", () => {
+describe("a measurement of the height by the red dot", () => {
   /** How high the honeycomb's top lies above the dot's zero, in mm. */
   const HONEYCOMB = DOT_ZERO_Z - BED_Z;
+
+  /** What the dot asks of the X1: roughly, the first look at a point. */
+  const ROUGH = {
+    measurement: { axis: "X", retPos: 0, retSpeed: 0 },
+    finish: { action: "NONE" },
+  };
+  /** Precisely, as xTool Studio measures the block and the point at last. */
+  const PRECISE = { ...ROUGH, type: "high_precision" };
 
   /**
    * An X1 on a bench: its head, its bed and what lies on it. The red dot hangs 200 mm
    * above the bed's zero, the block of the reference stands at 170 mm, and the top of
-   * the honeycomb lies at `floor` plus its height V, 56 mm above the dot's zero unless
-   * said; material of `thick` mm lies where `on` says. The bed only rises while the head
-   * is home, and the dot never comes closer to the material than to the block.
+   * the honeycomb lies at `floor` plus its height V, `honeycomb` mm above the dot's zero,
+   * 56 unless said; material of `thick` mm lies where `on` says, unless `material` says
+   * how thick it is at each point. The bed only rises while the head is home, and the
+   * dot never comes closer to the material than to the block.
    */
   function bench({
     thick = 3,
-    floor = 170 - (FORCE.b + FORCE.c - FORCE.a) + HONEYCOMB,
-    on = ([x, y]: Point) => x >= 100 && x <= 200 && y >= 50 && y <= 150,
-    offset = { laserDotCo2OffsetX: 0, laserDotCo2OffsetY: 0 } as unknown,
+    honeycomb = HONEYCOMB,
+    floor = 170 - (FORCE.b + FORCE.c - FORCE.a) + honeycomb,
+    on = ([x, y]) => x >= 100 && x <= 200 && y >= 50 && y <= 150,
+    material = (point) => (on(point) ? thick : 0),
+    offset = { laserDotCo2OffsetX: 0, laserDotCo2OffsetY: 0 },
     v = 2,
     home = true,
+  }: {
+    thick?: number;
+    honeycomb?: number;
+    floor?: number;
+    on?: (point: Point) => boolean;
+    material?: (point: Point) => number;
+    offset?: unknown;
+    v?: number;
+    home?: boolean;
   } = {}) {
     const setup = service(PAIRED);
     const { x1 } = setup;
@@ -793,7 +898,7 @@ describe("a measurement of the thickness by the red dot", () => {
       const atBlock =
         state.x === CALIBRATION_BLOCK[0] && state.y === CALIBRATION_BLOCK[1];
       const point: Point = [state.x - dot[0], state.y - dot[1]];
-      const top = atBlock ? 170 : floor + state.v + (on(point) ? thick : 0);
+      const top = atBlock ? 170 : floor + state.v + material(point);
       const distance = Math.round((200 - top) * 1000) / 1000;
       measured.push(distance);
       if (!atBlock) {
@@ -810,9 +915,16 @@ describe("a measurement of the thickness by the red dot", () => {
     return { ...setup, state, moves, measured };
   }
 
-  it("measures 3 mm at a point as xTool Studio does: the reference, the bed raised, the dot again, and home", async () => {
-    const { x1, laser, state, moves, measured } = bench();
-    assert.equal(await laser.measureThickness([150, 100]), 3);
+  /** What the X1 was asked for at each measurement of the dot, in turn. */
+  const asked = (x1: FakeX1) =>
+    x1.requests
+      .filter((request) => request.url === MEASURE)
+      .map((request) => request.data);
+
+  it("measures 3 mm plywood at a point as xTool Studio does: the reference precisely, the point roughly, the bed raised, the point precisely, and home", async () => {
+    const { x1, laser, state, moves, measured, writes, kept } = bench();
+    // 3 mm on the honeycomb, whose top lies 56 mm above the dot's zero.
+    assert.deepEqual(await laser.measureHeights([[150, 100]]), [59]);
     // The bed down first, the block, the point, home, the bed up, the point, home, and
     // the bed down again for the camera.
     assert.deepEqual(moves, [
@@ -833,37 +945,125 @@ describe("a measurement of the thickness by the red dot", () => {
         .map((request) => (request.data as { action: string }).action),
       ["on", "off"],
     );
-    // The dot measures as xTool Studio asks it, without a precision of its own.
+    // The block precisely, the first look at the point roughly, then the point precisely.
+    assert.deepEqual(asked(x1), [PRECISE, ROUGH, PRECISE]);
+    // The height counts from the dot's zero, as xTool Studio shows it: the record of
+    // the X1 keeps its honeycomb where it was.
+    assert.deepEqual(writes, []);
+    assert.equal(kept()?.bedZ, BED_Z);
+    // Beside the material, the height of the honeycomb itself.
+    assert.deepEqual(await bench().laser.measureHeights([[300, 100]]), [56]);
+  });
+
+  it("gives the height as xTool Studio shows it, also where the honeycomb lies lower or is out, and never moves the bed of the record", async () => {
+    // The X1 on which xTool Studio showed 49.31 mm for 3 mm plywood.
+    const studio = bench({ honeycomb: 46.31 });
+    assert.deepEqual(await studio.laser.measureHeights([[150, 100]]), [49.31]);
+    assert.deepEqual(studio.measured, [30, 130.535, 33.845]);
+    assert.deepEqual(studio.writes, []);
+    // Without the honeycomb the plywood lies lower, and its height says so.
+    const bare = bench({ honeycomb: 20 });
+    assert.deepEqual(await bare.laser.measureHeights([[150, 100]]), [23]);
+    assert.deepEqual(await bare.laser.measureHeights([[150, 100]]), [23]);
+    assert.deepEqual(bare.writes, []);
+    assert.equal(bare.kept()?.bedZ, BED_Z);
+  });
+
+  it("measures several points in one go, the bed down beneath the head at home after a point that raised it", async () => {
+    // 3 mm plywood, a block of 84 mm close to the dot, and the bare honeycomb.
+    const { x1, laser, moves, measured, state } = bench({
+      material: ([x]) => (x > 250 && x < 350 ? 84 : x > 100 && x < 200 ? 3 : 0),
+    });
     assert.deepEqual(
-      x1.requests.find((request) => request.url === MEASURE)?.data,
-      {
-        measurement: { axis: "X", retPos: 0, retSpeed: 0 },
-        finish: { action: "NONE" },
-      },
+      await laser.measureHeights([
+        [150, 100],
+        [300, 100],
+        [400, 200],
+      ]),
+      [59, 140, 56],
     );
-    // Beside the material, the bed itself is 0 mm thick.
-    assert.equal(await bench().laser.measureThickness([300, 100]), 0);
-    // Without the honeycomb the plywood lies below where its top was: 0 mm on the
-    // bed, whose top the record takes from the dot, so that a photo sees it there.
-    const bare = bench({ floor: 170 - (FORCE.b + FORCE.c - FORCE.a) + 20 });
-    assert.equal(await bare.laser.measureThickness([150, 100]), 0);
-    assert.equal(bare.kept()?.bedZ, DOT_ZERO_Z - 23);
-    assert.equal(await bare.laser.measureThickness([150, 100]), 0);
+    assert.deepEqual(moves, [
+      { v: 0 },
+      { x: 43.3, y: 0.8 },
+      // The plywood far below the dot: the bed rises beneath the head at home.
+      { x: 226.6, y: 150.3 },
+      { x: 0, y: 0 },
+      { v: 87 },
+      { x: 226.6, y: 150.3 },
+      // The head home first, then the bed down, before the next point.
+      { x: 0, y: 0 },
+      { v: 0 },
+      // The block close to the dot: measured where it is, the bed down.
+      { x: 376.6, y: 150.3 },
+      // The honeycomb: the bed rises again.
+      { x: 476.6, y: 250.3 },
+      { x: 0, y: 0 },
+      { v: 90 },
+      { x: 476.6, y: 250.3 },
+      { x: 0, y: 0 },
+      { v: 0 },
+    ]);
+    assert.deepEqual(
+      measured,
+      [30, 120.845, 33.845, 39.845, 39.845, 123.845, 33.845],
+    );
+    assert.deepEqual(asked(x1), [
+      PRECISE,
+      ROUGH,
+      PRECISE,
+      ROUGH,
+      PRECISE,
+      ROUGH,
+      PRECISE,
+    ]);
+    // Measure mode once for all of them, and the bed down at the end.
+    assert.equal(
+      x1.requests
+        .filter((request) => request.url === MEASURE_MODE)
+        .map((request) => (request.data as { action: string }).action)
+        .join(),
+      "on,off",
+    );
+    assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
+    // A point that needs no lift before one that does: nothing goes down between them.
+    const rising = bench({
+      material: ([x]) => (x > 250 && x < 350 ? 84 : 0),
+    });
+    assert.deepEqual(
+      await rising.laser.measureHeights([
+        [300, 100],
+        [400, 200],
+      ]),
+      [140, 56],
+    );
+    assert.deepEqual(rising.moves.slice(2, 4), [
+      { x: 376.6, y: 150.3 },
+      { x: 476.6, y: 250.3 },
+    ]);
+    // Nine points at most in one go.
+    const nine = bench({ thick: 84, v: 0 });
+    assert.deepEqual(
+      await nine.laser.measureHeights(
+        Array.from({ length: MAX_HEIGHTS }, (): Point => [150, 100]),
+      ),
+      Array.from({ length: MAX_HEIGHTS }, () => 140),
+    );
   });
 
   it("measures thick material close to the dot straight away, and where the X1 keeps its own offset", async () => {
     const thick = bench({ thick: 84, v: 0 });
-    assert.equal(await thick.laser.measureThickness([150, 100]), 84);
+    assert.deepEqual(await thick.laser.measureHeights([[150, 100]]), [140]);
     // The bed already down; no lift, as the rough distance lies within the range.
     assert.equal(
       thick.moves.some((move) => move.v !== undefined),
       false,
     );
     assert.deepEqual(thick.measured, [30, 39.845, 39.845]);
+    assert.deepEqual(asked(thick.x1), [PRECISE, ROUGH, PRECISE]);
     const own = bench({
       offset: { laserDotCo2OffsetX: 70, laserDotCo2OffsetY: 45 },
     });
-    assert.equal(await own.laser.measureThickness([150, 100]), 3);
+    assert.deepEqual(await own.laser.measureHeights([[150, 100]]), [59]);
     assert.deepEqual(own.moves[2], { x: 220, y: 145 });
     // The constants of the X1's file count where it keeps them.
     const filed = bench({ floor: 170 - (150 + FORCE.c - FORCE.a) + HONEYCOMB });
@@ -873,7 +1073,7 @@ describe("a measurement of the thickness by the red dot", () => {
         JSON.stringify({ CO2: { a: 2.347, b: 149, c: 1.192, delta: 1 } }),
       ),
     );
-    assert.equal(await filed.laser.measureThickness([150, 100]), 3);
+    assert.deepEqual(await filed.laser.measureHeights([[150, 100]]), [59]);
   });
 
   it("takes xTool Studio's copy of the constants, and its own where neither is readable", async () => {
@@ -884,43 +1084,79 @@ describe("a measurement of the thickness by the red dot", () => {
       FORCE_FILE,
       JSON.stringify({ CO2: { a: 2.347, b: 150, c: 1.192 } }),
     );
-    assert.equal(await studio.laser.measureThickness([150, 100]), 3);
+    assert.deepEqual(await studio.laser.measureHeights([[150, 100]]), [59]);
     const broken = bench();
     broken.studio.set(FORCE_FILE, "{ not json");
-    assert.equal(await broken.laser.measureThickness([150, 100]), 3);
+    assert.deepEqual(await broken.laser.measureHeights([[150, 100]]), [59]);
     const refused = bench();
     refused.x1.answers.set(CONFIG, { code: 5 });
-    assert.equal(await refused.laser.measureThickness([150, 100]), 3);
+    assert.deepEqual(await refused.laser.measureHeights([[150, 100]]), [59]);
   });
 
-  it("refuses a point beyond the dot's reach, a bed that can't rise so far, and a thickness that can't be", async () => {
+  it("refuses no point, more than nine, a point beyond the dot's reach, a bed that can't rise so far, and a height that can't be", async () => {
     const { x1, laser } = bench();
+    for (const points of [
+      [],
+      Array.from({ length: MAX_HEIGHTS + 1 }, (): Point => [150, 100]),
+    ]) {
+      await assert.rejects(
+        laser.measureHeights(points),
+        (error: unknown) =>
+          problem("refused")(error) &&
+          /measures 1 to 9 points at a time/.test((error as Error).message),
+      );
+    }
+    // One point beyond its reach refuses them all.
     await assert.rejects(
-      laser.measureThickness([600, 100]),
+      laser.measureHeights([
+        [150, 100],
+        [600, 100],
+      ]),
       problem("out-of-reach"),
     );
     assert.equal(x1.requests.length, 0);
+    assert.equal(laser.status().busy, false);
     // The bed lies so low that it would have to rise beyond its travel.
     const low = bench({ floor: 10, thick: 0 });
-    await assert.rejects(low.laser.measureThickness([300, 100]), /can't rise/);
+    await assert.rejects(low.laser.measureHeights([[300, 100]]), /can't rise/);
     assert.equal(
       low.moves.some((move) => (move.v ?? 0) > 0),
       false,
     );
     assert.deepEqual(low.moves.at(-1), { x: 0, y: 0 });
-    // A bed lower than its constants say gives a thickness below zero, which can't be.
+    // A bed lower than its constants say gives a height below zero, which can't be.
     const strange = bench({ thick: -10, floor: 25 });
     await assert.rejects(
-      strange.laser.measureThickness([150, 100]),
+      strange.laser.measureHeights([[150, 100]]),
       /can't be/,
     );
     // The bed it raised goes down all the same, beneath the head at home.
     assert.deepEqual(strange.moves.slice(-2), [{ x: 0, y: 0 }, { v: 0 }]);
+    // The bed went down after the first point, and a gap at the second lies too deep
+    // for it to rise so far: it stays down, and the head goes home.
+    const gap = bench({
+      material: ([x]) => (x > 100 && x < 200 ? 3 : -70),
+    });
+    await assert.rejects(
+      gap.laser.measureHeights([
+        [150, 100],
+        [300, 100],
+      ]),
+      /can't rise/,
+    );
+    assert.deepEqual(gap.moves.slice(6), [
+      { x: 0, y: 0 },
+      { v: 0 },
+      { x: 376.6, y: 150.3 },
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+    ]);
+    assert.equal(gap.state.v, 0);
     // Nor does anything move while the lid is open.
     const open = bench();
     open.x1.answers.set(LID, { code: 0, data: { lidStatus: 1 } });
     await assert.rejects(
-      open.laser.measureThickness([150, 100]),
+      open.laser.measureHeights([[150, 100]]),
       problem("lid-open"),
     );
     assert.deepEqual(open.moves, []);
@@ -930,7 +1166,7 @@ describe("a measurement of the thickness by the red dot", () => {
     const stuck = bench();
     stuck.x1.answers.set(MOVE, { code: 7, message: "blocked" });
     await assert.rejects(
-      stuck.laser.measureThickness([150, 100]),
+      stuck.laser.measureHeights([[150, 100]]),
       /refused POST \/v1\/project\/control\/absolute-move: 7 blocked/,
     );
     const lid = bench();
@@ -941,7 +1177,7 @@ describe("a measurement of the thickness by the red dot", () => {
       return { code: 0 };
     });
     await assert.rejects(
-      lid.laser.measureThickness([150, 100]),
+      lid.laser.measureHeights([[150, 100]]),
       /couldn't measure: lid open/,
     );
     assert.deepEqual(lid.state.x, 0);
@@ -959,7 +1195,7 @@ describe("a measurement of the thickness by the red dot", () => {
         return { code: 0 };
       });
       await assert.rejects(
-        odd.laser.measureThickness([150, 100]),
+        odd.laser.measureHeights([[150, 100]]),
         /couldn't measure: 4|no distance/,
       );
     }
@@ -967,41 +1203,49 @@ describe("a measurement of the thickness by the red dot", () => {
     const busy = bench();
     busy.x1.answers.set(MEASURE, { code: 3, message: "busy" });
     await assert.rejects(
-      busy.laser.measureThickness([150, 100]),
+      busy.laser.measureHeights([[150, 100]]),
       /refused POST \/v1\/project\/control\/laserdot-measure: 3 busy/,
     );
     busy.clock.fire(MEASURE_TIMEOUT);
     await settle();
-    // Where the head won't go home after all, the thickness still counts.
+    // Where the head won't go home after all, the height still counts.
     const away = bench({ thick: 84, v: 0, home: false });
-    assert.equal(await away.laser.measureThickness([150, 100]), 84);
+    assert.deepEqual(await away.laser.measureHeights([[150, 100]]), [140]);
     assert.deepEqual(away.moves.at(-1), { x: 0, y: 0 });
     const nowhere = bench();
     nowhere.x1.answers.set(COORDINATE, { code: 0, data: { x: 1 } });
     await assert.rejects(
-      nowhere.laser.measureThickness([150, 100]),
+      nowhere.laser.measureHeights([[150, 100]]),
       /where its bed is/,
     );
   });
 
-  it("takes the photo and measures the largest piece on it in one go, once the user lets it", async () => {
+  it("takes the photo and measures the height of the largest piece on it in one go, once the user lets it", async () => {
     // Material of 3 mm wherever the dot points, which the photo shows as one sheet.
-    const { x1, laser, moves, state } = bench({ on: () => true });
-    const asked: number[] = [];
+    const { x1, laser, moves, state, encoded, setNow } = bench({
+      on: () => true,
+    });
+    const questions: number[] = [];
     const capture = await laser.captureMeasured(5, async () => {
-      asked.push(moves.length);
+      questions.push(moves.length);
+      // The user answers a minute after the photo was taken.
+      setNow("2026-12-05T12:01:00.000Z");
       return true;
     });
     // The user is asked before the head moves, at the point deepest inside the piece.
-    assert.deepEqual(asked, [0]);
+    assert.deepEqual(questions, [0]);
     assert.deepEqual(capture.measured, {
       result: "measured",
       at: [159.5, 159.5],
-      thickness: 3,
+      height: 59,
     });
-    // The same photo, made straight again for the thickness measured: one shot.
-    assert.equal(capture.photo.thickness, 3);
-    assert.equal(capture.photo.camera, "far");
+    assert.deepEqual(asked(x1), [PRECISE, ROUGH, PRECISE]);
+    // The same photo, made straight again at the height measured: one shot, which
+    // keeps the time it was taken and the thickness given.
+    assert.deepEqual(
+      [capture.photo.thickness, capture.photo.camera, capture.photo.taken],
+      [5, "far", "2026-12-05T12:00:00.000Z"],
+    );
     assert.equal(capture.pieces.length, 1);
     assert.equal(
       x1.requests.filter(
@@ -1009,9 +1253,17 @@ describe("a measurement of the thickness by the red dot", () => {
       ).length,
       1,
     );
+    assert.equal(encoded.length, 2);
+    assert.deepEqual(encoded[0], straightAt(BED_Z - 5));
+    assert.deepEqual(encoded[1], straightAt(DOT_ZERO_Z - 59));
     // The head home and the bed down at the end, as after any measurement.
     assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
     assert.equal(laser.status().busy, false);
+    // The X1 keeps that photo, which a later height makes straight once more.
+    assert.equal(
+      laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31)?.photo.taken,
+      "2026-12-05T12:00:00.000Z",
+    );
     // Declined: the photo stays, straight for the thickness given, and nothing moves.
     const no = bench({ on: () => true });
     const declined = await no.laser.captureMeasured(5, async () => false);
@@ -1020,6 +1272,29 @@ describe("a measurement of the thickness by the red dot", () => {
       at: [159.5, 159.5],
     });
     assert.deepEqual([declined.photo.thickness, no.moves.length], [5, 0]);
+    assert.deepEqual(no.encoded, [straightAt(BED_Z - 5)]);
+    // With a height measured before, the photo lies at it until the dot measures anew.
+    const before = bench({ on: () => true });
+    const kept = await before.laser.captureMeasured(
+      5,
+      async () => false,
+      49.31,
+    );
+    assert.deepEqual(
+      [kept.measured.result, kept.photo.thickness],
+      ["declined", 5],
+    );
+    assert.deepEqual(before.encoded, [straightAt(DOT_ZERO_Z - 49.31)]);
+    const anew = await before.laser.captureMeasured(5, async () => true, 49.31);
+    assert.deepEqual(anew.measured, {
+      result: "measured",
+      at: [159.5, 159.5],
+      height: 59,
+    });
+    assert.deepEqual(before.encoded.slice(1), [
+      straightAt(DOT_ZERO_Z - 49.31),
+      straightAt(DOT_ZERO_Z - 59),
+    ]);
     // No piece on the photo: nobody is asked, nothing moves.
     const dark = bench();
     dark.photos.set(1, plain(400, 200, 5));
@@ -1072,7 +1347,7 @@ describe("a measurement of the thickness by the red dot", () => {
         await new Promise((resolve) => setImmediate(resolve));
       }
     };
-    const measured = laser.measureThickness([150, 100]);
+    const measured = laser.measureHeights([[150, 100]]);
     await until(() => modes() === 1);
     clock.fire(MOVE_TIMEOUT);
     // Measure mode goes off all the same, and the head home.
