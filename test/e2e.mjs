@@ -903,6 +903,47 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
+  // A chat longer than its panel shows the newest reply whole, with the space below it,
+  // apart from the dots of the agent at work.
+  await page.evaluate(() => {
+    document.querySelector("#messages").style.maxHeight = "120px";
+    document.body.classList.add("thinking");
+  });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+      type: "text",
+      text: "The train: wheels of module 1.5, each turned so that its teeth stand in the gaps of the one before.",
+    }),
+  );
+  await page.waitForFunction(
+    () => document.querySelectorAll("#messages .message.agent").length >= 2,
+    null,
+    { timeout: 5_000 },
+  );
+  const spacing = await page.evaluate(async () => {
+    const list = document.querySelector("#messages");
+    // The reply comes in with a short movement up, which has to end first.
+    await Promise.all(
+      list.lastElementChild.getAnimations().map((each) => each.finished),
+    );
+    const reply = list.lastElementChild.getBoundingClientRect();
+    const dots = document
+      .querySelector(".working .dots")
+      .getBoundingClientRect();
+    return {
+      below: list.scrollHeight - list.scrollTop - list.clientHeight,
+      gap: dots.top - reply.bottom,
+      scrolls: list.scrollHeight > list.clientHeight,
+    };
+  });
+  await page.evaluate(() => {
+    document.querySelector("#messages").style.maxHeight = "";
+    document.body.classList.remove("thinking");
+  });
+  expect(
+    spacing.scrolls && spacing.below <= 1 && spacing.gap >= 8,
+    `The newest reply touches the dots of the agent at work: ${JSON.stringify(spacing)}`,
+  );
   // After a turn, its steps are kept or taken back at once; with no step of the agent
   // on top, nothing of the user's goes.
   const turn = () =>
