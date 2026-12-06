@@ -1158,7 +1158,15 @@ async function steps(page, app) {
     (await selected()) !== rectangle,
     "The rectangle is still where it was after the drag that should move it.",
   );
-  await page.mouse.click(x + 40, y + 25);
+  // The window draws the moved rectangle a moment after the main process has it, so a
+  // click on its new place tries again for a while on a slow runner.
+  for (let tries = 0; tries < 20; tries += 1) {
+    await page.mouse.click(x + 40, y + 25);
+    if ((await selected()) === rectangle) {
+      break;
+    }
+    await page.waitForTimeout(100);
+  }
   expect(
     (await selected()) === rectangle,
     "The moved rectangle isn't where the drag left it.",
