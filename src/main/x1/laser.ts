@@ -24,11 +24,24 @@ import {
 } from "../../shared/camera/lens.ts";
 import { brighter, exposure, tooBright } from "../../shared/camera/light.ts";
 import {
+  innermostPoint,
   MATERIAL_MARGIN,
   materialOf,
   type Piece,
   zoneOf,
 } from "../../shared/camera/material.ts";
+import {
+  type Area,
+  emptyMosaic,
+  LIGHT_SECONDS,
+  layPhoto,
+  type MosaicPlan,
+  mosaicPlan,
+} from "../../shared/camera/mosaic.ts";
+import {
+  type MaterialGuess,
+  pieceMaterial,
+} from "../../shared/camera/recognise.ts";
 import {
   type BedCamera,
   type BedPhoto,
@@ -37,7 +50,13 @@ import {
 } from "../../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
-import { type Clock, FILE_TYPE, LaserError, type X1Link } from "./link.ts";
+import {
+  type Clock,
+  FILE_TYPE,
+  LaserError,
+  type LaserProblem,
+  type X1Link,
+} from "./link.ts";
 import {
   BED_SPEED,
   BED_TRAVEL,
@@ -123,6 +142,12 @@ export const STATE_EVENT = "/v1/platform/device/state";
 export const LID = "/v1/project/peripheral/lid-status";
 /** How long a move or a change of mode may take, in ms. */
 export const MOVE_TIMEOUT = 30_000;
+/**
+ * How long the close camera measures its fill light before the first photo of a detail
+ * photo, in ms, as xTool Studio waits when the light goes on in the dark; the light
+ * stays on for all of its photos.
+ */
+export const MOSAIC_LIGHT_WAIT = LIGHT_SECONDS * 1000;
 
 /**
  * Moves the head or the bed, as xTool Studio does, and waits until the X1 says that it
@@ -294,11 +319,85 @@ export interface FoundPiece {
   readonly holes: number;
 }
 
-/** A photo of the bed, straight, with the material found on it and the zone where objects belong. */
+/**
+ * A photo of the bed, straight, with the material found on it, the zone where objects
+ * belong, and what the largest piece looks like it is made of, as a suggestion: null
+ * where it looks like nothing known, none from a scanner, whose light is another.
+ */
 export interface Capture {
   readonly photo: BedPhoto;
   readonly zone: Point[][];
   readonly pieces: readonly FoundPiece[];
+  readonly material?: MaterialGuess | null;
+}
+
+/** What became of the measurement of a photo with its thickness, and where the dot was to measure. */
+export type Measured =
+  | {
+      readonly result: "measured";
+      readonly at: Point;
+      readonly thickness: number;
+    }
+  /** No piece of material was found that the red dot reaches. */
+  | { readonly result: "no-piece" }
+  /** The user didn't let the head move. */
+  | { readonly result: "declined"; readonly at: Point }
+  | {
+      readonly result: "failed";
+      readonly at: Point;
+      readonly problem: LaserProblem;
+      readonly message: string;
+    };
+
+/** A photo with the thickness of its material, measured or not, and what became of that. */
+export interface MeasuredCapture extends Capture {
+  readonly measured: Measured;
+}
+
+/** What the X1 would move its head for, which the user is asked about first (0231, 0253). */
+export type HeadMove =
+  | { readonly kind: "measure" }
+  /** A detail photo: at how many places the head stops, and about how long it takes in s. */
+  | {
+      readonly kind: "mosaic";
+      readonly stops: number;
+      readonly seconds: number;
+    };
+
+/**
+ * What became of a detail photo: taken, from how many photos; not, where the user
+ * didn't let the head move; or cancelled after some of its photos.
+ */
+export type MosaicResult =
+  | {
+      readonly result: "taken";
+      readonly capture: Capture;
+      readonly stops: number;
+    }
+  | { readonly result: "declined" }
+  | {
+      readonly result: "cancelled";
+      readonly done: number;
+      readonly of: number;
+    };
+
+/** A raw photo of a camera, its calibration scaled to it, and where its frame lies on the bed. */
+interface Shot {
+  readonly camera: BedCamera;
+  readonly photo: Rgba;
+  readonly model: Camera;
+  readonly corner: Point;
+}
+
+/**
+ * The point of a piece, in mm from the corner of its photo, that lies deepest inside it
+ * where the red dot reaches, in mm from the laser's origin; null where it reaches none.
+ */
+function deepestPoint(piece: Piece, corner: Point): Point | null {
+  const point = innermostPoint(piece, ([x, y]) =>
+    reaches([x + corner[0], y + corner[1]]),
+  );
+  return point && [round(point[0] + corner[0]), round(point[1] + corner[1])];
 }
 
 /** What the test cross found: how many crosses, and the alignment it changed to. */
@@ -346,6 +445,8 @@ export const summary = (
 export class Laser {
   #busy = false;
   #cameras = new Map<string, Camera>();
+  /** Whether the detail photo that runs is to end after its photo of the moment. */
+  #cancelled = false;
 
   private readonly deps: LaserDeps;
 
@@ -628,18 +729,12 @@ export class Laser {
     return [x + record.near[0], y + record.near[1]];
   }
 
-  /** The straight photo of a camera, and where it lies, from a session. */
-  async #straight(
+  /** A raw photo of a camera, its calibration scaled to it, and where it lies, from a session. */
+  async #shoot(
     link: X1Link,
     record: LaserRecord,
     camera: BedCamera,
-    thickness: number,
-  ): Promise<{
-    image: Rgba;
-    corner: Point;
-    size: { width: number; height: number };
-    model: Camera;
-  }> {
+  ): Promise<Shot> {
     const calibrated = await this.#camera(link, record, camera);
     // The overview camera's whole frame, as xTool Studio shows it, the bed beyond the
     // laser's reach too: its corner lies before the laser's origin by the alignment.
@@ -649,7 +744,17 @@ export class Laser {
         : ([-record.alignment[0], -record.alignment[1]] as Point);
     const photo = await this.#photo(link, camera);
     const model = scaledCamera(calibrated, photo.width, photo.height);
-    if (camera === "far") {
+    return { camera, photo, model, corner };
+  }
+
+  /** The straight photo of a raw one, for material of a thickness, and its size in mm. */
+  #straightened(
+    shot: Shot,
+    record: LaserRecord,
+    thickness: number,
+  ): { image: Rgba; size: { width: number; height: number } } {
+    const { photo, model } = shot;
+    if (shot.camera === "far") {
       const image = straightened(photo, model, {
         left: 0,
         top: 0,
@@ -658,7 +763,7 @@ export class Laser {
         z: record.bedZ - thickness,
         scale: SCALES.far,
       });
-      return { image, corner, size: model.frame, model };
+      return { image, size: model.frame };
     }
     // The close camera's frame runs across the bed: its x along the bed's y, backwards.
     const image = turnedLeft(
@@ -671,7 +776,96 @@ export class Laser {
         scale: SCALES.near,
       }),
     );
-    return { image, corner, size: NEAR_FRAME, model };
+    return { image, size: NEAR_FRAME };
+  }
+
+  /** The straight photo of a camera, and where it lies, from a session. */
+  async #straight(
+    link: X1Link,
+    record: LaserRecord,
+    camera: BedCamera,
+    thickness: number,
+  ): Promise<{
+    image: Rgba;
+    corner: Point;
+    size: { width: number; height: number };
+    model: Camera;
+  }> {
+    const shot = await this.#shoot(link, record, camera);
+    return {
+      ...this.#straightened(shot, record, thickness),
+      corner: shot.corner,
+      model: shot.model,
+    };
+  }
+
+  /**
+   * The capture of a raw photo made straight for a thickness: the material found on it
+   * within the laser's reach, the zone where objects belong, and the material that its
+   * largest piece looks like; also the pieces as found, in mm from the photo's corner.
+   */
+  #captured(
+    shot: Shot,
+    record: LaserRecord,
+    thickness: number,
+  ): { capture: Capture; pieces: readonly Piece[] } {
+    const { image, size } = this.#straightened(shot, record, thickness);
+    return this.#found(
+      image,
+      SCALES[shot.camera],
+      shot.corner,
+      size,
+      shot.camera,
+      thickness,
+    );
+  }
+
+  /**
+   * The capture of a straight photo of a scale in px/mm, whose corner lies at a point
+   * of the bed, as #captured makes it.
+   */
+  #found(
+    image: Rgba,
+    scale: number,
+    corner: Point,
+    size: { width: number; height: number },
+    camera: BedCamera,
+    thickness: number,
+  ): { capture: Capture; pieces: readonly Piece[] } {
+    // Material only within the laser's reach, from the photo's corner.
+    const reach = {
+      x: -corner[0],
+      y: -corner[1],
+      width: WORK.width,
+      height: WORK.height,
+    };
+    const found = materialOf(image, scale, reach);
+    const zone = zoneOf(found.mask, MATERIAL_MARGIN, reach).map((loop) =>
+      loop.map(([x, y]): Point => [round(x + corner[0]), round(y + corner[1])]),
+    );
+    // The largest piece suggests its material by its colour and texture.
+    const largest = found.pieces[0];
+    const jpeg = this.deps.codec.jpeg(image);
+    return {
+      capture: {
+        photo: {
+          src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
+          x: corner[0],
+          y: corner[1],
+          width: size.width,
+          height: size.height,
+          taken: this.deps.now().toISOString(),
+          camera,
+          thickness,
+        },
+        zone,
+        pieces: summary(found.pieces, corner),
+        material: largest
+          ? pieceMaterial(image, scale, largest, thickness)
+          : null,
+      },
+      pieces: found.pieces,
+    };
   }
 
   /**
@@ -681,42 +875,152 @@ export class Laser {
   capture(camera: BedCamera, thickness: number): Promise<Capture> {
     return this.#alone(() =>
       this.#session(async (link, record) => {
-        const { image, corner, size } = await this.#straight(
-          link,
-          record,
-          camera,
-          thickness,
-        );
-        // Material only within the laser's reach, from the photo's corner.
-        const reach = {
-          x: -corner[0],
-          y: -corner[1],
-          width: WORK.width,
-          height: WORK.height,
-        };
-        const found = materialOf(image, SCALES[camera], reach);
-        const zone = zoneOf(found.mask, MATERIAL_MARGIN, reach).map((loop) =>
-          loop.map(
-            ([x, y]): Point => [round(x + corner[0]), round(y + corner[1])],
-          ),
-        );
-        const jpeg = this.deps.codec.jpeg(image);
+        const shot = await this.#shoot(link, record, camera);
+        return this.#captured(shot, record, thickness).capture;
+      }),
+    );
+  }
+
+  /**
+   * A photo of the bed by the overview camera and the thickness of its material in one
+   * go, as xTool Studio's smart measurement: the photo, the largest piece found on it,
+   * the red dot at the point deepest inside that piece that the dot reaches, once `ask`
+   * lets the head move, and the same photo made straight again for the thickness that
+   * the dot found, without a second shot. Where no piece is found, the head may not
+   * move, or the dot fails, the photo stays straight for the thickness given, and the
+   * answer says why. The head goes home as after any measurement.
+   */
+  captureMeasured(
+    thickness: number,
+    ask: () => Promise<boolean>,
+  ): Promise<MeasuredCapture> {
+    return this.#alone(() =>
+      this.#session(async (link, record) => {
+        const shot = await this.#shoot(link, record, "far");
+        const first = this.#captured(shot, record, thickness);
+        const largest = first.pieces[0];
+        const at = largest ? deepestPoint(largest, shot.corner) : null;
+        if (!at) {
+          return { ...first.capture, measured: { result: "no-piece" } };
+        }
+        if (!(await ask())) {
+          return { ...first.capture, measured: { result: "declined", at } };
+        }
+        let height: number;
+        try {
+          height = await this.#measureAt(link, record, at);
+        } catch (error) {
+          if (!(error instanceof LaserError)) {
+            throw error;
+          }
+          return {
+            ...first.capture,
+            measured: {
+              result: "failed",
+              at,
+              problem: error.problem,
+              message: error.message,
+            },
+          };
+        }
+        // The dot may have found the honeycomb out, which the record keeps now.
+        const second = this.#captured(shot, this.#record(), height);
         return {
-          photo: {
-            src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
-            x: corner[0],
-            y: corner[1],
-            width: size.width,
-            height: size.height,
-            taken: this.deps.now().toISOString(),
-            camera,
-            thickness,
-          },
-          zone,
-          pieces: summary(found.pieces, corner),
+          ...second.capture,
+          measured: { result: "measured", at, thickness: height },
         };
       }),
     );
+  }
+
+  /**
+   * A detail photo of an area of the bed, of the whole bed without one, by the close
+   * camera: the plan of its stops, which `ask` shows the user before the head moves;
+   * then, with the lid closed and the fill light on for all of it, the head stops at
+   * each place of the grid, the camera takes a photo, made straight as capture makes
+   * it, and lays it where the head was, its seams blended; `progress` hears how many
+   * are done. The head goes home at the end, also when cancelled or when something
+   * fails, and the light goes back as it was. The photo is made straight for the
+   * material of a thickness, with the material on it and the zone. Not yet tried on
+   * an X1.
+   */
+  captureMosaic(
+    area: Area | null,
+    thickness: number,
+    ask: (plan: MosaicPlan) => Promise<boolean>,
+    progress: (done: number, of: number) => void = () => {},
+  ): Promise<MosaicResult> {
+    return this.#alone(async () => {
+      const plan = mosaicPlan(
+        area,
+        WORK,
+        NEAR_FRAME,
+        this.#record().near,
+        SCALES.near,
+      );
+      if (!plan) {
+        throw new LaserError(
+          "out-of-reach",
+          "The area lies beyond the bed of the laser.",
+        );
+      }
+      if (!(await ask(plan))) {
+        return { result: "declined" };
+      }
+      this.#cancelled = false;
+      return this.#session(async (link, record) => {
+        await lidClosed(link);
+        const mosaic = emptyMosaic(plan.area, plan.scale);
+        const of = plan.stops.length;
+        const { names, level } = LIGHTS.near;
+        const before = await this.#lights(link, names);
+        let moved = false;
+        try {
+          if (before) {
+            await this.#light(
+              link,
+              names,
+              before.map((was) => Math.max(was, level)),
+            );
+            await this.deps.clock.wait(MOSAIC_LIGHT_WAIT);
+          }
+          progress(0, of);
+          for (const [done, [x, y]] of plan.stops.entries()) {
+            if (this.#cancelled) {
+              return { result: "cancelled", done, of };
+            }
+            moved = true;
+            await move(link, { x, y });
+            const shot = await this.#shoot(link, record, "near");
+            const { image } = this.#straightened(shot, record, thickness);
+            layPhoto(mosaic, image, SCALES.near, shot.corner);
+            progress(done + 1, of);
+          }
+        } finally {
+          if (before) {
+            await quietly(() => this.#light(link, names, before));
+          }
+          // The head home, where the overview camera sees the bed free.
+          if (moved) {
+            await quietly(() => move(link, { x: 0, y: 0 }));
+          }
+        }
+        const { capture } = this.#found(
+          mosaic.image,
+          plan.scale,
+          [plan.area.x, plan.area.y],
+          { width: plan.area.width, height: plan.area.height },
+          "near",
+          thickness,
+        );
+        return { result: "taken", capture, stops: of };
+      });
+    });
+  }
+
+  /** Ends the detail photo that runs after its photo of the moment; the head goes home. */
+  cancelMosaic(): void {
+    this.#cancelled = true;
   }
 
   /**
@@ -735,79 +1039,86 @@ export class Laser {
       );
     }
     return this.#alone(() =>
-      this.#session(async (link, record) => {
-        await lidClosed(link);
-        const force = await this.#force(link, record);
-        const target = headFor(point, await dotOffset(link));
-        let bed = await bedHeight(link);
-        if (Math.abs(bed) > 0.1) {
-          await move(link, { v: 0 });
-          bed = await bedHeight(link);
-        }
-        let measuring = false;
-        let lifted = false;
-        try {
-          await move(link, {
-            x: CALIBRATION_BLOCK[0],
-            y: CALIBRATION_BLOCK[1],
-          });
-          measuring = true;
-          await measureMode(link, "on");
-          const reference = await dotDistance(link);
-          await move(link, { x: target[0], y: target[1] });
-          const rough = await dotDistance(link);
-          let distance = rough;
-          if (rough <= PRECISE_RANGE) {
-            distance = await dotDistance(link);
-          } else {
-            bed = await bedHeight(link);
-            const lift = liftFor(rough, reference, bed, force);
-            await move(link, { x: 0, y: 0 });
-            if (lift > BED_TRAVEL) {
-              throw new LaserError(
-                "refused",
-                "The bed can't rise far enough for the red dot to measure.",
-              );
-            }
-            lifted = true;
-            await move(link, { v: lift });
-            bed = Math.max(0, lift);
-            await move(link, { x: target[0], y: target[1] });
-            distance = await dotDistance(link);
-          }
-          const height = thicknessOf(distance, reference, bed, force);
-          if (height > MAX_THICKNESS || height < -1) {
-            throw new LaserError(
-              "refused",
-              `The red dot measured ${height} mm, which can't be: measure again.`,
-            );
-          }
-          // The dot counts from its zero far below the honeycomb, as xTool Studio
-          // shows it; the material's thickness counts from the honeycomb's top. Where
-          // the material lies lower, the honeycomb is out: its top is the bed then,
-          // so that a photo sees the material where the dot found it.
-          const honeycomb = DOT_ZERO_Z - record.bedZ;
-          if (height >= honeycomb) {
-            return round(height - honeycomb);
-          }
-          const now = this.#record();
-          this.deps.store.write({
-            ...now,
-            bedZ: round(DOT_ZERO_Z - Math.max(0, height)),
-          });
-          return 0;
-        } finally {
-          if (measuring) {
-            await quietly(() => measureMode(link, "off"));
-          }
-          // The head home first: the bed goes down only beneath it.
-          await quietly(() => move(link, { x: 0, y: 0 }));
-          if (lifted) {
-            await quietly(() => move(link, { v: 0 }));
-          }
-        }
-      }),
+      this.#session((link, record) => this.#measureAt(link, record, point)),
     );
+  }
+
+  /** The measurement by the red dot at a point that it reaches, from a session. */
+  async #measureAt(
+    link: X1Link,
+    record: LaserRecord,
+    point: Point,
+  ): Promise<number> {
+    await lidClosed(link);
+    const force = await this.#force(link, record);
+    const target = headFor(point, await dotOffset(link));
+    let bed = await bedHeight(link);
+    if (Math.abs(bed) > 0.1) {
+      await move(link, { v: 0 });
+      bed = await bedHeight(link);
+    }
+    let measuring = false;
+    let lifted = false;
+    try {
+      await move(link, {
+        x: CALIBRATION_BLOCK[0],
+        y: CALIBRATION_BLOCK[1],
+      });
+      measuring = true;
+      await measureMode(link, "on");
+      const reference = await dotDistance(link);
+      await move(link, { x: target[0], y: target[1] });
+      const rough = await dotDistance(link);
+      let distance = rough;
+      if (rough <= PRECISE_RANGE) {
+        distance = await dotDistance(link);
+      } else {
+        bed = await bedHeight(link);
+        const lift = liftFor(rough, reference, bed, force);
+        await move(link, { x: 0, y: 0 });
+        if (lift > BED_TRAVEL) {
+          throw new LaserError(
+            "refused",
+            "The bed can't rise far enough for the red dot to measure.",
+          );
+        }
+        lifted = true;
+        await move(link, { v: lift });
+        bed = Math.max(0, lift);
+        await move(link, { x: target[0], y: target[1] });
+        distance = await dotDistance(link);
+      }
+      const height = thicknessOf(distance, reference, bed, force);
+      if (height > MAX_THICKNESS || height < -1) {
+        throw new LaserError(
+          "refused",
+          `The red dot measured ${height} mm, which can't be: measure again.`,
+        );
+      }
+      // The dot counts from its zero far below the honeycomb, as xTool Studio
+      // shows it; the material's thickness counts from the honeycomb's top. Where
+      // the material lies lower, the honeycomb is out: its top is the bed then,
+      // so that a photo sees the material where the dot found it.
+      const honeycomb = DOT_ZERO_Z - record.bedZ;
+      if (height >= honeycomb) {
+        return round(height - honeycomb);
+      }
+      const now = this.#record();
+      this.deps.store.write({
+        ...now,
+        bedZ: round(DOT_ZERO_Z - Math.max(0, height)),
+      });
+      return 0;
+    } finally {
+      if (measuring) {
+        await quietly(() => measureMode(link, "off"));
+      }
+      // The head home first: the bed goes down only beneath it.
+      await quietly(() => move(link, { x: 0, y: 0 }));
+      if (lifted) {
+        await quietly(() => move(link, { v: 0 }));
+      }
+    }
   }
 
   /** The constants of the measurement, from the X1, else from xTool Studio's copy. */

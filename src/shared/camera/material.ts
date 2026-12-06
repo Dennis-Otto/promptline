@@ -12,6 +12,7 @@
  * what lies outside the area asked for, the laser's reach, is no material either.
  * Plain functions on pixels in RGBA, so that the tests run them without a window.
  */
+import { zoneCells } from "../document/bed.ts";
 import { loopsOf, simplified } from "../document/trace.ts";
 import type { Point, Rgba } from "./lens.ts";
 
@@ -474,4 +475,33 @@ export function zoneOf(
     (on, at) => on & (within[at] as number),
   );
   return loopsInMm({ cells, width, height }).filter((loop) => loop.length >= 3);
+}
+
+/**
+ * The point that lies deepest inside a piece, in mm from the corner of the photo: the
+ * middle of the cell of a mm that lies farthest from every edge, hole and burn of it,
+ * among the cells whose middle `allowed` lets be; null where it lets none.
+ */
+export function innermostPoint(
+  piece: Pick<Piece, "loops" | "box">,
+  allowed: (point: Point) => boolean = () => true,
+): Point | null {
+  const { box } = piece;
+  // A cell more on each side, which lies outside the piece.
+  const columns = Math.ceil(box.width) + 2;
+  const rows = Math.ceil(box.height) + 2;
+  const [left, top] = [box.x - 1, box.y - 1];
+  const cells = zoneCells(piece.loops, columns, rows, 1, left, top);
+  const distance = insideDistance({ cells, width: columns, height: rows });
+  let [best, found]: [number, Point | null] = [0, null];
+  cells.forEach((on, at) => {
+    const point: Point = [
+      left + (at % columns) + 0.5,
+      top + Math.floor(at / columns) + 0.5,
+    ];
+    if (on && (distance[at] as number) > best && allowed(point)) {
+      [best, found] = [distance[at] as number, point];
+    }
+  });
+  return found;
 }

@@ -229,7 +229,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -417,7 +417,8 @@ async function steps(page, app) {
     Object.keys(globalThis.app.laser).sort().join(),
   );
   expect(
-    laserCalls === "align,capture,discover,forget,measure,pair,status",
+    laserCalls ===
+      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
@@ -586,6 +587,155 @@ async function steps(page, app) {
       points.length === 1 &&
       points[0].every(Number.isFinite),
     `Measuring at a point says ${told} for ${JSON.stringify(points)}`,
+  );
+  // A photo suggests the material that its largest piece looks like, and one click
+  // takes it for the layers, as one step. The main process stands in for the X1.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("laser-capture");
+    ipcMain.handle("laser-capture", () => ({
+      ok: true,
+      value: {
+        pieces: [
+          {
+            box: { x: 10, y: 10, width: 200, height: 150 },
+            area: 30_000,
+            grey: 180,
+            holes: 0,
+          },
+        ],
+        loops: 1,
+        area: 28_000,
+        material: {
+          kind: "poplar",
+          material: "poplar-3",
+          certainty: 0.8,
+          surface: { hue: 42, chroma: 0.2, lightness: 0.72, texture: 4 },
+        },
+      },
+    }));
+  });
+  await page.click('#laser-sheet [data-laser="capture"]:not([disabled])');
+  await page.waitForSelector(
+    '#laser-sheet .laser-suggestion [data-laser="take"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const suggested = await page.evaluate(() => {
+    const row = document.querySelector("#laser-sheet .laser-suggestion");
+    const take = row.querySelector("button");
+    return {
+      text: row.querySelector("span").textContent,
+      wraps: take.scrollHeight > take.clientHeight + 1,
+    };
+  });
+  expect(
+    suggested.text === "Sieht aus wie Pappelsperrholz" && !suggested.wraps,
+    `The photo suggests ${JSON.stringify(suggested)}`,
+  );
+  await page.click('#laser-sheet [data-laser="take"]');
+  await page.waitForFunction(
+    () =>
+      !document.querySelector("#laser-sheet .laser-suggestion") &&
+      document.querySelector('#laser-sheet select[name="material"]')?.value ===
+        "poplar-3",
+    null,
+    { timeout: 15_000 },
+  );
+  const takenLayers = await page.evaluate(async () =>
+    (await window.app.document()).layers.map((layer) => layer.laser),
+  );
+  expect(
+    takenLayers.some((laser) => laser?.power === 55 && laser?.speed === 15),
+    `Taking poplar left the layers at ${JSON.stringify(takenLayers)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  // The photo with its thickness in one go: the main process stands in for the X1, as
+  // if the user let the head move and the red dot found 3.94 mm on the largest piece.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.measuredGiven = [];
+    ipcMain.removeHandler("laser-capture-measured");
+    ipcMain.handle("laser-capture-measured", (_event, thickness) => {
+      globalThis.measuredGiven.push(thickness);
+      return {
+        ok: true,
+        value: {
+          pieces: [
+            {
+              box: { x: 10, y: 10, width: 200, height: 150 },
+              area: 30_000,
+              grey: 180,
+              holes: 0,
+            },
+          ],
+          loops: 1,
+          area: 28_000,
+          material: null,
+          measured: { result: "measured", at: [110, 85], thickness: 3.94 },
+          thickness: 3.94,
+        },
+      };
+    });
+  });
+  await page.click(
+    '#laser-sheet [data-laser="capture-measured"]:not([disabled])',
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet[open] input[name="thickness"]')
+        ?.value === "3,9",
+    null,
+    { timeout: 15_000 },
+  );
+  const withThickness = await page.textContent('#laser-sheet [role="status"]');
+  const givenThickness = await app.evaluate(() => globalThis.measuredGiven);
+  expect(
+    withThickness ===
+      "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt." &&
+      givenThickness.join() === "3.2",
+    `The photo with its thickness says ${withThickness} for ${JSON.stringify(givenThickness)}`,
+  );
+  // The detail photo of the close camera: the main process stands in for the X1, says
+  // how far it is, and waits for the cancel, which ends it after the photo of the
+  // moment; the sheet shows the bar and then what became of it.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.mosaicAsked = [];
+    ipcMain.removeHandler("laser-capture-mosaic");
+    ipcMain.handle("laser-capture-mosaic", async (event, thickness, area) => {
+      globalThis.mosaicAsked.push([thickness, area]);
+      event.sender.send("laser-mosaic-progress", 0, 2);
+      event.sender.send("laser-mosaic-progress", 1, 2);
+      await new Promise((resolve) => {
+        globalThis.mosaicCancel = resolve;
+      });
+      return { ok: true, value: { result: "cancelled", done: 1, of: 2 } };
+    });
+    ipcMain.removeHandler("laser-cancel-mosaic");
+    ipcMain.handle("laser-cancel-mosaic", () => globalThis.mosaicCancel?.());
+  });
+  await page.click(
+    '#laser-sheet [data-laser="capture-mosaic"]:not([disabled])',
+  );
+  await page.waitForSelector(
+    '#laser-sheet .laser-progress progress[value="1"]',
+    { timeout: 15_000 },
+  );
+  const progressed = await page.textContent(
+    "#laser-sheet .laser-progress span",
+  );
+  await page.click('#laser-sheet [data-laser="cancel-mosaic"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent?.startsWith("Nach 1 von 2 Fotos abgebrochen"),
+    null,
+    { timeout: 15_000 },
+  );
+  const mosaicAsked = await app.evaluate(() => globalThis.mosaicAsked);
+  expect(
+    progressed === "Detailfoto: 1 von 2 Fotos …" &&
+      mosaicAsked.length === 1 &&
+      mosaicAsked[0][0] === 3.9,
+    `The detail photo said ${progressed} for ${JSON.stringify(mosaicAsked)}`,
   );
   // Pairing another device: the search leaves out the X1 that is paired already, and
   // says so where it finds nothing else.
@@ -2420,6 +2570,38 @@ async function steps(page, app) {
     tracedColors.startsWith("Trace ") && tracedColors.endsWith(" in colours"),
     `Tracing in colours made "${tracedColors}".`,
   );
+  // A layered picture: the sheet shows the sheets stacked, and makes two of them, each
+  // a cut outline with its number, side by side below the picture, as one step that
+  // undo takes back.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="image-1"] .name');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="layered"]');
+  await page.waitForSelector(
+    "#layered-sheet[open] .layered-preview svg.stacked-sheets",
+    { timeout: 10_000 },
+  );
+  await page.selectOption('#layered-form select[name="count"]', "2");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#layered-sheet .stacked-sheets path")
+        .length === 4,
+    null,
+    { timeout: 10_000 },
+  );
+  await page.click('#layered-form button[type="submit"]');
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.objects ===
+      String(Number(n) + 4),
+    pictured,
+    { timeout: 10_000 },
+  );
+  const layered = await page.evaluate(() => window.app.undo());
+  expect(
+    layered.startsWith("Make a layered picture of "),
+    `The layered picture made "${layered}".`,
+  );
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#layers .layer").length === 2,
@@ -2543,6 +2725,57 @@ async function steps(page, app) {
     total,
     { timeout: 5_000 },
   );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    total,
+    { timeout: 5_000 },
+  );
+  // The jigsaw puzzle of the + menu fills an area with pieces as one object on a layer
+  // that cuts, whose columns the inspector changes; undo takes both back.
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="puzzle"]');
+  await page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) ===
+      n + 1,
+    total,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.fill('input[name="columns"]', "5");
+  await page.press('input[name="columns"]', "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#panel-inspector input[name="columns"]')
+        ?.value === "5" &&
+      document.querySelector("#panel-inspector .inspect-head span")
+        ?.textContent === "Jigsaw puzzle",
+    null,
+    { timeout: 5_000 },
+  );
+  const puzzled = await page.evaluate(async () => {
+    const document = await window.app.document();
+    const puzzle = Object.values(document.objects).find(
+      (object) => object.generator?.type === "puzzle",
+    );
+    const layer = document.layers.find((each) =>
+      each.objects.includes(puzzle?.id),
+    );
+    return { columns: puzzle?.generator.columns, process: layer?.process };
+  });
+  expect(
+    puzzled.columns === 5 && puzzled.process === "cut",
+    `The puzzle is ${JSON.stringify(puzzled)}`,
+  );
+  await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     (n) =>

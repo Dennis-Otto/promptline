@@ -71,6 +71,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 
 - **Tracing:** a photo or a sketch becomes clean paths, in black and white or in colour.
 - **Generating:** the tool `generate_image` makes an image from a prompt, which the agent can trace next. It works with any provider; the first is the image generation of Codex, `$imagegen`, through the ChatGPT plan of the user, and API keys of OpenAI or Google can follow as plugins. Claude has no image model of its own, so a chat with Claude uses the same tool.
+- **Layered pictures:** a picture becomes 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones. The lowest is a full plate, each higher one has more of the dark cut away, and all share one frame with the number of the sheet engraved in a corner. The sheet shows them stacked in the colours of the material before it makes them; the chat uses `make_layered_picture`.
 - **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others.
 
 ### Other agents

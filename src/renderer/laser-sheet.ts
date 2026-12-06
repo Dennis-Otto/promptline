@@ -5,22 +5,34 @@
  * artboard to its working area, as one step. Pairing a device searches the network for
  * both. Below the list, what the device chosen does: for the X1, its photo of the bed
  * with the material found on it and the test cross that aligns the camera with the
- * laser; for the C1, its last scan of the mat. For both, whether the canvas shows the
- * picture and the project keeps it. Plain functions, so that the tests run them without
+ * laser, and the detail photo of its close camera; for the C1, its last scan of the
+ * mat. For both, whether the canvas shows the picture and the project keeps it. Plain functions, so that the tests run them without
  * a page; index.ts wires them to the DOM and to the calls of the main process.
  */
 import { Camera, Check, Plus, ScanLine, Trash2 } from "lucide";
 import type { FoundLaser } from "../main/x1/discovery.ts";
-import type { LaserAnswer, Shot } from "../main/x1/ipc.ts";
+import type {
+  LaserAnswer,
+  MeasuredShot,
+  MosaicShot,
+  Shot,
+} from "../main/x1/ipc.ts";
 import type { Alignment, LaserStatus } from "../main/x1/laser.ts";
 import type { LaserProblem } from "../main/x1/link.ts";
+import { type Area, mosaicArea } from "../shared/camera/mosaic.ts";
+import type { MaterialGuess } from "../shared/camera/recognise.ts";
 import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
+  type Point,
 } from "../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../shared/document/machines.ts";
-import { MATERIALS } from "../shared/document/materials.ts";
+import {
+  MATERIALS,
+  materialEdit,
+  materialOf,
+} from "../shared/document/materials.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import {
@@ -74,6 +86,10 @@ export interface LaserSheetState {
   /** What the last call said, and whether it went wrong. */
   readonly message: string;
   readonly failed: boolean;
+  /** The material that the last photo suggests, until the user takes it or another photo comes. */
+  readonly suggestion: MaterialGuess | null;
+  /** How far the detail photo that runs is: its photos done, of how many. */
+  readonly mosaic: { readonly done: number; readonly of: number } | null;
 }
 
 /**
@@ -98,6 +114,8 @@ export function laserSheetState(
     thickness: preset ? String(preset.thickness) : "3",
     message: "",
     failed: false,
+    suggestion: null,
+    mosaic: null,
   };
 }
 
@@ -289,15 +307,19 @@ export function laserSheetHtml(
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
   const busy = state.busy ? " disabled" : "";
-  const button = (action: string, label: string, kind = "") =>
-    `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${busy}>${label}</button>`;
+  const button = (action: string, label: string, kind = "", title = "") =>
+    `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${title ? ` title="${title}"` : ""}${busy}>${label}</button>`;
   // A step of the X1 with its own buttons under its hint, which keeps the buttons at
   // the bottom to closing and the photo.
   const step = (hint: MessageKey, buttons: string) =>
     `<div class="laser-step"><p class="hint">${say(hint)}</p><div class="laser-step-buttons">${buttons}</div></div>`;
-  const message = state.message
-    ? `<p class="${state.failed ? "refusal" : "hint"}" role="status">${escapeHtml(state.message)}</p>`
-    : "";
+  // While a detail photo runs, how far it is, and its button that cancels it.
+  const message =
+    state.busy && state.mosaic
+      ? `<div class="laser-progress" role="status"><progress max="${state.mosaic.of}" value="${state.mosaic.done}"></progress><span>${escapeHtml(state.message)}</span><button type="button" data-laser="cancel-mosaic" class="laser-step-button">${say("laser.mosaicCancel")}</button></div>`
+      : state.message
+        ? `<p class="${state.failed ? "refusal" : "hint"}" role="status">${escapeHtml(state.message)}</p>`
+        : "";
   const rows = SHEET_DEVICES.map((each) => {
     const status = state.statuses[each];
     const area = MACHINES.find(({ id }) => id === each) as Machine;
@@ -389,9 +411,14 @@ export function laserSheetHtml(
     `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +
     `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
+    suggestionHtml(state, locale) +
     step(
       "laser.measureHint",
       button("measure", say("laser.measure"), "laser-step-button"),
+    ) +
+    step(
+      "laser.mosaicHint",
+      button("capture-mosaic", say("laser.captureMosaic"), "laser-step-button"),
     ) +
     shown +
     step(
@@ -400,8 +427,76 @@ export function laserSheetHtml(
         button("align", say("laser.align"), "laser-step-button"),
     ) +
     message +
-    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture", say("laser.capture"), "primary")}</div>`
+    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture-measured", say("laser.captureMeasured"), "", say("laser.captureMeasuredHint"))}${button("capture", say("laser.capture"), "primary")}</div>`
   );
+}
+
+/** What the photo suggests of the material, in a line: surely or perhaps, by its certainty. */
+export function suggestionText(
+  guess: MaterialGuess,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return text(guess.certainty >= SURE ? "laser.looksLike" : "laser.mayBe", {
+    material: text(`laser.kind.${guess.kind}` as MessageKey),
+  });
+}
+
+/** From this certainty on, the sheet says that the material looks like the kind, else perhaps. */
+const SURE = 0.6;
+
+/**
+ * The suggestion of the material under the fields, with its button that takes it; none
+ * where there is none, or where the preset chosen is the one suggested already.
+ */
+function suggestionHtml(state: LaserSheetState, locale: Locale): string {
+  const guess = state.suggestion;
+  if (!guess || guess.material === state.material) {
+    return "";
+  }
+  const text = textOf(locale);
+  const why = text("laser.suggestionWhy", {
+    percent: Math.round(guess.certainty * 100),
+  });
+  return (
+    `<div class="laser-suggestion" role="note" title="${escapeHtml(why)}">` +
+    `<span>${escapeHtml(suggestionText(guess, locale))}</span>` +
+    `<button type="button" data-laser="take" class="laser-step-button"${state.busy ? " disabled" : ""}>${escapeHtml(text("laser.take"))}</button></div>`
+  );
+}
+
+/**
+ * What taking the suggested material changes: the preset chosen in the sheet, and the
+ * step that sets the laser of each layer for it, as set_material does; no step where no
+ * layer has a process that the material has values for. The thickness stays, as the
+ * photo was made straight for it.
+ */
+export function takenSuggestion(
+  state: LaserSheetState,
+  document: Document,
+  locale: Locale = "en",
+): { changes: Partial<LaserSheetState>; edit: Edit | null } {
+  const preset = state.suggestion && materialOf(state.suggestion.material);
+  if (!preset) {
+    return { changes: { suggestion: null }, edit: null };
+  }
+  let edit: Edit | null = null;
+  try {
+    edit = materialEdit(document, preset, locale);
+  } catch {
+    edit = null;
+  }
+  return {
+    changes: {
+      material: preset.id,
+      suggestion: null,
+      message: textOf(locale)(edit ? "laser.taken" : "laser.takenNoLayer", {
+        material: preset.name[locale],
+      }),
+      failed: false,
+    },
+    edit,
+  };
 }
 
 /** The thickness in mm that the sheet says, or why it can't be. */
@@ -453,6 +548,97 @@ export function measuredChanges(
     thickness: shown,
     message: text("laser.measuredMaterial", { thickness: shown }),
     failed: false,
+  };
+}
+
+/**
+ * What a photo with its thickness found, in a line: the material on it, and the
+ * thickness that the red dot measured, or why it measured none.
+ */
+export function measuredShotText(
+  shot: MeasuredShot,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const { measured } = shot;
+  const measuredLine =
+    measured.result === "measured"
+      ? text("laser.measuredMaterial", {
+          thickness: formatNumber(locale, Math.round(shot.thickness * 10) / 10),
+        })
+      : measured.result === "declined"
+        ? text("laser.measureDeclined")
+        : measured.result === "no-piece"
+          ? text("laser.measureNoPiece")
+          : text("laser.measureFailed", {
+              problem: laserProblemText(
+                { ok: false, ...measured },
+                locale,
+                "x1",
+              ),
+            });
+  return `${shotText(shot, locale)} ${measuredLine}`;
+}
+
+/**
+ * What a photo with its thickness changes in the sheet: the overview camera that took
+ * it, the thickness measured, the material that its largest piece suggests, and a
+ * measurement that failed as a problem to see.
+ */
+export function measuredShotChanges(
+  shot: MeasuredShot,
+  locale: Locale = "en",
+): Partial<LaserSheetState> {
+  return {
+    camera: "far",
+    ...(shot.measured.result === "measured"
+      ? {
+          thickness: formatNumber(locale, Math.round(shot.thickness * 10) / 10),
+        }
+      : {}),
+    suggestion: shot.material ?? null,
+    failed: shot.measured.result === "failed",
+  };
+}
+
+/**
+ * The area of the bed that a detail photo takes, in mm: the selection's box, else the
+ * largest piece of the zone, else null, the whole bed; or why it can't be, where the
+ * selection lies beyond the bed of the X1.
+ */
+export function mosaicRequest(
+  selected: Area | null,
+  zone: readonly (readonly Point[])[] | undefined,
+  locale: Locale = "en",
+): Area | null | string {
+  const bed = MACHINES.find(({ id }) => id === "x1") as Machine;
+  const area = mosaicArea(selected, zone);
+  const beyond =
+    area !== null &&
+    (area.x >= bed.width ||
+      area.y >= bed.height ||
+      area.x + area.width <= 0 ||
+      area.y + area.height <= 0);
+  return beyond ? textOf(locale)("laser.mosaicOutside") : area;
+}
+
+/** What a detail photo did, in a line: what it found and from how many photos, or why none. */
+export function mosaicText(shot: MosaicShot, locale: Locale = "en"): string {
+  const text = textOf(locale);
+  if (shot.result === "declined") {
+    return text("laser.mosaicDeclined");
+  }
+  if (shot.result === "cancelled") {
+    return text("laser.mosaicCancelled", { done: shot.done, of: shot.of });
+  }
+  return `${shotText(shot, locale)} ${text("laser.mosaicTaken", { stops: shot.stops })}`;
+}
+
+/** What a detail photo changes in the sheet: it runs no more, and suggests its material. */
+export function mosaicChanges(shot: MosaicShot): Partial<LaserSheetState> {
+  return {
+    mosaic: null,
+    ...(shot.result === "taken" ? { suggestion: shot.material ?? null } : {}),
   };
 }
 

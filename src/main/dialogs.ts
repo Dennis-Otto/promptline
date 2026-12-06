@@ -9,6 +9,7 @@ import type { AlertRequest, AskedAlert } from "../shared/alert.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { Dialogs, Unsaved } from "./project.ts";
+import type { HeadMove } from "./x1/laser.ts";
 
 const ANSWERS: readonly Unsaved[] = ["save", "discard", "cancel"];
 
@@ -80,8 +81,11 @@ export function electronDialogs(
   text: Text = textOf("en"),
   alert?: Alert,
 ): Dialogs & {
-  /** Asks whether the X1 may measure with its red dot, which may move its head. */
-  measure(): Promise<boolean>;
+  /**
+   * Asks whether the X1 may move its head: to measure with its red dot, or over the bed
+   * for a detail photo, for how long.
+   */
+  measure(move?: HeadMove): Promise<boolean>;
 } {
   // The kind of file in the language of the moment, as the settings may change it.
   const filters = () => [{ name: text("file.kind"), extensions: [EXTENSION] }];
@@ -108,12 +112,23 @@ export function electronDialogs(
   };
   return {
     // The system asks, never the page, since a page that wants to measure could answer.
-    measure: async () =>
+    measure: async (move = { kind: "measure" }) =>
       (await system({
         kind: "warning",
-        message: text("laser.measureAsk"),
-        detail: text("laser.measureDetail"),
-        buttons: [text("laser.measureGo"), text("file.cancel")],
+        ...(move.kind === "measure"
+          ? {
+              message: text("laser.measureAsk"),
+              detail: text("laser.measureDetail"),
+              buttons: [text("laser.measureGo"), text("file.cancel")],
+            }
+          : {
+              message: text("laser.mosaicAsk"),
+              detail: text("laser.mosaicDetail", {
+                stops: move.stops,
+                minutes: Math.max(1, Math.round(move.seconds / 60)),
+              }),
+              buttons: [text("laser.mosaicGo"), text("file.cancel")],
+            }),
         defaultId: 0,
         cancelId: 1,
       })) === 0,

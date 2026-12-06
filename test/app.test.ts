@@ -405,6 +405,13 @@ describe("startApp", () => {
         throw new Error("unused");
       },
       measureThickness: async () => 3.2,
+      captureMeasured: async () => {
+        throw new Error("unused");
+      },
+      captureMosaic: async () => {
+        throw new Error("unused");
+      },
+      cancelMosaic: () => {},
     };
     const cutter = {
       status: () => status,
@@ -454,6 +461,27 @@ describe("startApp", () => {
         ok: true,
         value: null,
       },
+    );
+    // The agent's photo with its thickness asks in the same message box.
+    fake.answer(0);
+    assert.equal(
+      await fake.served[0]?.confirmMove?.({ kind: "measure" }),
+      true,
+    );
+    fake.answer(1);
+    assert.equal(
+      await fake.served[0]?.confirmMove?.({ kind: "measure" }),
+      false,
+    );
+    // A detail photo too, which says for how long.
+    fake.answer(0);
+    assert.equal(
+      await fake.served[0]?.confirmMove?.({
+        kind: "mosaic",
+        stops: 4,
+        seconds: 27,
+      }),
+      true,
     );
     // Without an X1, the window has no calls of it.
     const bare = fakeElectron(false);

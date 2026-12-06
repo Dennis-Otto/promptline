@@ -17,6 +17,8 @@ const EXACT: Record<string, string> = {
   "Draw a polygon": "Vieleck zeichnen",
   "Draw a star": "Stern zeichnen",
   "Draw a living hinge": "Biegescharnier zeichnen",
+  "Add a jigsaw puzzle": "Puzzle hinzufügen",
+  "Change the jigsaw puzzle": "Puzzle ändern",
   "Draw a gear": "Zahnrad zeichnen",
   "Draw a kerf comb": "Fugen-Testkamm zeichnen",
   "Draw a dovetail joint": "Schwalbenschwanz-Verbindung zeichnen",
@@ -148,6 +150,11 @@ const FIELDS: Record<string, string> = {
   hole: "Loch",
   diameter: "Durchmesser",
   scallops: "Bögen",
+  columns: "Spalten",
+  rows: "Zeilen",
+  "knob size": "Nasengröße",
+  seed: "Variante",
+  frame: "Rahmen",
   "artboard width": "Breite der Arbeitsfläche",
   "artboard height": "Höhe der Arbeitsfläche",
 };
@@ -174,6 +181,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Add the dimensions (.+)$/, (a) => `Maße ${a} hinzufügen`],
   [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
+  [/^Make a layered picture of (.+)$/, (a) => `Schichtbild aus ${a} erstellen`],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
     /^Add a (gear|comb|dovetail|tslot|tag|coaster|slot)$/,
