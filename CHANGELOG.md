@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.17.0](https://github.com/Dennis-Otto/promptline/compare/v0.16.0...v0.17.0) (2026-12-06)
+
+
+### Features
+
+* icons, projects of xTool Studio, my templates and variants side by side ([#292](https://github.com/Dennis-Otto/promptline/issues/292)) ([3647c93](https://github.com/Dennis-Otto/promptline/commit/3647c932a658efcacacc7cecdb5e20ff41c4d361))
+
 ## [0.16.0](https://github.com/Dennis-Otto/promptline/compare/v0.15.3...v0.16.0) (2026-12-06)
 
 ### Features
