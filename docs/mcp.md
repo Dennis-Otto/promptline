@@ -62,9 +62,9 @@ A call that the document refuses answers with an error that says what is wrong a
 
 ### The check
 
-`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1, O1 or C1 or one of the user's own, as `list_machines` lists them.
+`check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1 or C1 or one of the user's own, as `list_machines` lists them.
 
-- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as cutting on the O1.
+- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1.
 - **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
 - **Notes:** layers without a process, and hidden layers.
 

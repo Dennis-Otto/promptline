@@ -3,11 +3,12 @@
  * paired once by its button, then asked for photos of its bed, which come back made
  * straight onto the artboard in mm, with the material on them and the zone where
  * objects belong, within the laser's reach. The fill light goes on for a photo, never
- * dimmer than it was, and back as it was. The overview camera refuses a photo while
- * its live video runs, which then ends. The close camera's sensor lies on its side:
- * its photo is turned a quarter to the bed. The camera's
- * calibration comes from the laser, or else from what xTool Studio keeps of it; the
- * test cross aligns the camera with the laser. The token of the pairing is kept
+ * dimmer than it was, and back as it was; the camera measures it first, as long as
+ * xTool Studio lets it, and a photo still blown to white is taken again. The overview
+ * camera refuses a photo while its live video runs, which then ends. The close
+ * camera's sensor lies on its side: its photo is turned a quarter to the bed. The
+ * camera's calibration comes from the laser, or else from what xTool Studio keeps of
+ * it; the test cross aligns the camera with the laser. The token of the pairing is kept
  * encrypted where the store keeps it. Jobs stay in xTool Studio.
  */
 
@@ -21,6 +22,7 @@ import {
   straightened,
   turnedLeft,
 } from "../../shared/camera/lens.ts";
+import { brighter, exposure, tooBright } from "../../shared/camera/light.ts";
 import {
   innermostPoint,
   MATERIAL_MARGIN,
@@ -107,8 +109,18 @@ export const NEAR_OFFSET: Point = [-95, -80];
 export const SCALES: Record<BedCamera, number> = { far: 4, near: 8 };
 /** The frame of the close camera on the bed, in mm; its calibration's is turned, 130 × 150. */
 export const NEAR_FRAME = { width: 150, height: 130 } as const;
-/** How long the camera waits for the fill light, in ms. */
+/** How long the camera rests after its live video ends, in ms. */
 export const LIGHT_WAIT = 800;
+/**
+ * How long the camera measures the light once the fill light changes, in ms, as xTool
+ * Studio waits: longer when the light goes on in the dark, and not at all when it
+ * stays as it was.
+ */
+export const EXPOSURE_WAIT = { dark: 3000, changed: 2000 } as const;
+/** How often a photo too bright is taken again, a second apart, as the camera measures. */
+export const RETAKES = 3;
+/** How long the camera measures before a photo is taken again, in ms. */
+export const RETAKE_WAIT = 1000;
 /**
  * The requests of a measurement by the red dot, as xTool Studio sends them; not yet
  * checked on an X1 (0231). Its result comes as an event of the laser.
@@ -646,31 +658,55 @@ export class Laser {
     }
   }
 
-  /** A photo of a camera, in the light that it wants and with the light put back. */
+  /**
+   * A photo of a camera, in the light that it wants and with the light put back. The
+   * camera first measures the light that went on; a photo still too bright is taken
+   * again, a second later, a few times, and the least bright of them kept.
+   */
   async #photo(link: X1Link, camera: BedCamera): Promise<Rgba> {
     const { names, level } = LIGHTS[camera];
     const before = await this.#lights(link, names);
-    let bytes: Uint8Array;
     try {
       if (before) {
-        await this.#light(
-          link,
-          names,
-          before.map((was) => Math.max(was, level)),
+        const wanted = before.map((was) => Math.max(was, level));
+        await this.#light(link, names, wanted);
+        const changed = wanted.some(
+          (brightness, at) => brightness !== before[at],
         );
-        await this.deps.clock.wait(LIGHT_WAIT);
+        if (changed) {
+          await this.deps.clock.wait(
+            before.every((was) => was === 0)
+              ? EXPOSURE_WAIT.dark
+              : EXPOSURE_WAIT.changed,
+          );
+        }
       }
-      const snap = await this.#snap(link, camera);
-      if (typeof snap.filename !== "string" || !snap.filename) {
-        throw new LaserError("transfer", "The laser took no photo.");
+      let photo = await this.#picture(link, await this.#snap(link, camera));
+      let light = exposure(photo);
+      for (let again = 0; again < RETAKES && tooBright(light); again += 1) {
+        await this.deps.clock.wait(RETAKE_WAIT);
+        const next = await this.#picture(link, await this.#snap(link, camera));
+        const nextLight = exposure(next);
+        if (brighter(light, nextLight)) {
+          [photo, light] = [next, nextLight];
+        }
       }
-      bytes = await link.download(FILE_TYPE.photo, snap.filename);
+      return photo;
     } finally {
       if (before) {
         await this.#light(link, names, before).catch(() => undefined);
       }
     }
-    const photo = this.deps.codec.decode(bytes);
+  }
+
+  /** The picture of a photo that the camera took, downloaded from the laser. */
+  async #picture(link: X1Link, snap: Record<string, unknown>): Promise<Rgba> {
+    if (typeof snap.filename !== "string" || !snap.filename) {
+      throw new LaserError("transfer", "The laser took no photo.");
+    }
+    const photo = this.deps.codec.decode(
+      await link.download(FILE_TYPE.photo, snap.filename),
+    );
     if (!photo) {
       throw new LaserError(
         "transfer",

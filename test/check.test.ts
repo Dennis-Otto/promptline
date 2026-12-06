@@ -35,7 +35,10 @@ const rect = (id: string, width: number, height: number, x = 10) =>
     transform: [1, 0, 0, 1, x, 10],
   }) as DrawObject;
 /** A document of one layer of the process, with the objects on it. */
-function plate(process: "cut" | "score" | "none", objects: DrawObject[]) {
+function plate(
+  process: "cut" | "score" | "print-and-cut" | "none",
+  objects: DrawObject[],
+) {
   const operations: Operation[] = [
     { type: "update-layer", id: "layer-1", patch: { process } },
     ...objects.map(
@@ -217,29 +220,29 @@ describe("the check for the machine", () => {
     );
     const html = checkListHtml(findings, x1, textOf("de"), "de");
     assert.match(html, /über den Arbeitsbereich des xTool X1 hinaus/);
-    // The O1 cuts nothing out; outside the artboard is said first.
-    const o1 = on(
-      plate("cut", [
+    // The X1 prints nothing; outside the artboard is said first.
+    const laser = on(
+      plate("print-and-cut", [
         rect("part", 10, 10),
-        { ...rect("wide", 400, 10), transform: [1, 0, 0, 1, 10, 50] },
+        { ...rect("wide", 700, 10), transform: [1, 0, 0, 1, 10, 50] },
       ]),
       {
-        width: 330,
-        height: 420,
-        machine: "o1",
+        width: 615,
+        height: 320,
+        machine: "x1",
       },
     );
-    const offered = checkDocument(o1);
+    const offered = checkDocument(laser);
     assert.deepEqual(
       offered.map(({ kind, ids, process }) => [kind, ids, process]),
       [
         ["outside", ["wide"], undefined],
-        ["not-offered", ["part", "wide"], "cut"],
+        ["not-offered", ["part", "wide"], "print-and-cut"],
       ],
     );
     assert.match(
-      checkListHtml(offered, o1, textOf("en")),
-      /the process Cut, which the xTool O1 doesn&#39;t offer|the process Cut, which the xTool O1 doesn't offer/,
+      checkListHtml(offered, laser, textOf("en")),
+      /the process Print &amp; cut, which the xTool X1 doesn&#39;t offer/,
     );
     // A machine of the user's own, with its finest detail; a layer's kerf goes first.
     const own = [

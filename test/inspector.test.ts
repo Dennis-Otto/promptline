@@ -289,7 +289,6 @@ describe("a value typed into the inspector", () => {
         ["preset:A3", false],
         ["preset:300 × 200", true],
         ["machine:x1", false],
-        ["machine:o1", false],
         ["machine:c1", false],
         ["save-machine", undefined],
         ["swap", undefined],
@@ -385,7 +384,6 @@ describe("a value typed into the inspector", () => {
         ["preset:A3", false],
         ["preset:300 × 200", false],
         ["machine:x1", true],
-        ["machine:o1", false],
         ["machine:c1", false],
       ],
     );
@@ -427,7 +425,6 @@ describe("a value typed into the inspector", () => {
       own.actions?.slice(3).map((action) => [action.act, action.pressed]),
       [
         ["machine:x1", false],
-        ["machine:o1", false],
         ["machine:c1", false],
         ["machine:own-1", true],
         ["remove-machine", undefined],

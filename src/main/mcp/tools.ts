@@ -4111,7 +4111,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_artboard",
     title: "Set the artboard",
     description:
-      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), o1 (the O1, 330 × 420 mm on its standard baseplate), c1 (the C1, its mat of 304.8 × 304.8 mm), or one of the user's own that list_machines names. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
+      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), c1 (the C1, its mat of 304.8 × 304.8 mm), or one of the user's own that list_machines names. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
     input: {
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),

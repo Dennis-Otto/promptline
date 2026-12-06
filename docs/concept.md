@@ -1,5 +1,5 @@
 ---
-description: "What Promptline is and how it is built: an AI-first vector editor for the X1, the O1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
+description: "What Promptline is and how it is built: an AI-first vector editor for the X1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
 ---
 
 # The concept of Promptline
@@ -10,12 +10,11 @@ This page is the plan that the [decisions](decisions/README.md) and the mileston
 
 ## Who it is for
 
-First for its maintainer, who makes things with three machines of xTool:
+First for its maintainer, who makes things with two machines of xTool:
 
 | Machine | What it does | What Promptline gives it |
 | --- | --- | --- |
 | X1 | a modular laser: CO₂, with diode, UV, fiber and MOPA modules | paths to cut and score, areas to engrave, photos to engrave as rasters |
-| O1 Omni Printer | prints in colour on many surfaces | artwork in colour, at its size in mm |
 | C1 Color Cutter | prints, scans and cuts, 304.8 mm wide | artwork with a contour to cut around it, such as stickers |
 
 Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-software-download), the successor of xTool Creative Space, as [decision 0031](decisions/0031-promptline-complements-xtool-studio.md) decides: Promptline designs and prepares, and Studio keeps the machine, the material with its power and speed, the camera and the job.
@@ -56,7 +55,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
 - Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*. Power, speed and passes belong to the material in xTool Studio.
-- **Device profiles** for the X1, the O1 Omni and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
+- **Device profiles** for the X1 and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
 - **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand. Whether Promptline can write Studio's project format, `.xs`, is an open question of the milestone *Fabrication export*.
 
 ### AI features for making things

@@ -13,7 +13,7 @@
 # https://squidfunk.github.io/mkdocs-material/
 INHERIT: .github/mkdocs-blueprint.yml
 site_name: "Promptline"
-site_description: "Desktop app for xTool lasers and cutters (X1, O1, C1): an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine and opens them in xTool Studio with the power and speed of each layer."
+site_description: "Desktop app for the xTool X1 laser and the C1 cutter: an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine and opens them in xTool Studio with the power and speed of each layer."
 # The website of the owner itself lives at the root of its address.
 site_url: https://dennis-otto.github.io/promptline/
 repo_url: https://github.com/Dennis-Otto/promptline
