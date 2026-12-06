@@ -2054,7 +2054,8 @@ body[data-guide-drag="x"] {
 #grid-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
 #folding-sheet .alert-buttons button,
-#sticker-sheet .alert-buttons button {
+#sticker-sheet .alert-buttons button,
+#setup-sheet .alert-buttons button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
@@ -2067,7 +2068,8 @@ body[data-guide-drag="x"] {
 #grid-sheet .alert-buttons button.default,
 #weeding-sheet .alert-buttons button.default,
 #folding-sheet .alert-buttons button.default,
-#sticker-sheet .alert-buttons button.default {
+#sticker-sheet .alert-buttons button.default,
+#setup-sheet .alert-buttons button.default {
   background: var(--accent);
   color: white;
 }
@@ -4037,22 +4039,17 @@ section#start-page {
   font-size: 12px;
 }
 
-/* A part that comes at once: its icon of the + menu beside its name. */
+/* A part that comes at once: its icon of the + menu beside its name, in one row. */
 #start-page .idea.part {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 8px;
+  flex-direction: row;
+  gap: 8px;
   align-items: center;
 }
 
-#start-page .part-hint {
-  grid-column: 2;
-}
-
 svg.start-icon {
-  grid-row: span 2;
-  width: 20px;
-  height: 20px;
+  flex: none;
+  width: 18px;
+  height: 18px;
   color: var(--accent);
 }
 
@@ -4302,7 +4299,8 @@ body.thinking .quick-actions {
   #update-sheet,
   #vector-sheet,
   #layered-sheet,
-  #laser-sheet
+  #laser-sheet,
+  #setup-sheet
 ) {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
@@ -4316,6 +4314,7 @@ body.thinking .quick-actions {
 #vector-sheet::backdrop,
 #layered-sheet::backdrop,
 #laser-sheet::backdrop,
+#setup-sheet::backdrop,
 #palette::backdrop {
   background: rgb(0 0 0 / 25%);
 }
@@ -4327,7 +4326,8 @@ body.thinking .quick-actions {
     #update-sheet,
     #vector-sheet,
     #layered-sheet,
-    #laser-sheet
+    #laser-sheet,
+    #setup-sheet
   )
   header {
   padding: 16px 0 6px;
@@ -4340,12 +4340,90 @@ body.thinking .quick-actions {
     #update-sheet,
     #vector-sheet,
     #layered-sheet,
-    #laser-sheet
+    #laser-sheet,
+    #setup-sheet
   )
   h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+}
+
+/* The setup of the first start: the choices, the agents of the chat with a dot for
+   each state, and the hints, as the groups of the settings. */
+#setup-sheet .setup-intro {
+  margin: 2px 0 12px;
+  color: var(--text-secondary);
+}
+
+.setup-heading {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.setup-agents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-agent {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--fill);
+}
+
+.setup-agent:first-child {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.setup-agent:last-child {
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.setup-agent + .setup-agent {
+  border-top: 0.5px solid var(--separator);
+}
+
+.setup-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.setup-agent[data-state="ready"] .setup-dot {
+  background: #34c759;
+}
+
+.setup-agent[data-state="signed-out"] .setup-dot {
+  background: #ff9f0a;
+}
+
+.setup-agent[data-agent="claude"][data-state="missing"] .setup-dot {
+  background: #ff3b30;
+}
+
+.setup-state {
+  justify-self: end;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: end;
+}
+
+.setup-hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#settings .open-setup {
+  margin-top: 16px;
 }
 
 #series-sheet.sheet textarea {

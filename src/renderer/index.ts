@@ -446,6 +446,7 @@ import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { quickActions, quickActionsHtml } from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
+import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
 import { shortcutsHtml } from "./shortcuts.ts";
 import { distanceText, offsetText, sizeText } from "./size-tag.ts";
 import { startPageHtml } from "./start-page.ts";
@@ -5798,6 +5799,7 @@ function applySettings(next: Settings) {
       providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale);
     }
   }
+  showSetup();
   gridShown = next.gridShown;
   snapping = next.snapping;
   gridSetting = next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
@@ -5978,6 +5980,80 @@ settingsSheet.addEventListener("close", () => {
 });
 applySettings(settings);
 window.app.onSettingsChanged(applySettings);
+
+// The setup of the first start: the language, the machine of new documents, whether
+// the agents of the chat are ready, and the way to pair a device. Each choice takes
+// effect at once; once started, it stays away, and the settings open it again.
+let setupAgents: AgentReadiness = null;
+/** The sheet again with the settings and the agents as they are now, where it is open. */
+function showSetup() {
+  const sheet = document.querySelector<HTMLDialogElement>("#setup-sheet");
+  const form = document.querySelector<HTMLFormElement>("#setup-form");
+  if (!(sheet?.open && form)) {
+    return;
+  }
+  const focused = (document.activeElement as HTMLElement | null)?.getAttribute(
+    "name",
+  );
+  form.innerHTML = setupSheetHtml(settings, setupAgents, locale);
+  if (focused) {
+    form.querySelector<HTMLElement>(`[name="${focused}"]`)?.focus();
+  }
+}
+const setupSheet = document.querySelector("#setup-sheet") as HTMLDialogElement;
+const setupForm = document.querySelector("#setup-form") as HTMLFormElement;
+/** Asks again whether Claude Code and Codex are ready, which takes a moment. */
+function checkAgents() {
+  setupAgents = null;
+  showSetup();
+  void window.app.agentReadiness().then((ready) => {
+    setupAgents = ready;
+    showSetup();
+  });
+}
+function openSetup() {
+  if (!setupSheet.open) {
+    setupSheet.showModal();
+  }
+  checkAgents();
+  setupForm.querySelector<HTMLElement>('[data-setup="done"]')?.focus();
+}
+/** Closes the sheet; the next start goes without it. */
+function finishSetup() {
+  setupSheet.close();
+  if (!settings.welcomed) {
+    void window.app.setSettings({ welcomed: true });
+  }
+}
+setupForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLSelectElement;
+  void window.app.setSettings({ [field.name]: field.value });
+});
+setupForm.addEventListener("click", (event) => {
+  const action = (event.target as Element).closest<HTMLElement>("[data-setup]")
+    ?.dataset.setup;
+  if (action === "recheck") {
+    checkAgents();
+  } else if (action === "devices") {
+    finishSetup();
+    void openLaserSheet();
+  }
+});
+setupForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  finishSetup();
+});
+// Escape puts it aside as the button does.
+setupSheet.addEventListener("cancel", () => finishSetup());
+settingsSheet
+  .querySelector("[data-open-setup]")
+  ?.addEventListener("click", () => {
+    settingsSheet.close();
+    openSetup();
+  });
+if (!settings.welcomed) {
+  openSetup();
+}
 window.app.onOpenSettings(openSettings);
 settingsSheet
   .querySelector("[data-close]")

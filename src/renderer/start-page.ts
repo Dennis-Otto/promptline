@@ -53,7 +53,7 @@ export function startPageHtml(
   );
   const parts = START_PARTS.map(
     (part) =>
-      `<button type="button" class="idea part" data-add="${part}">${iconSvg(ADD_ICONS[part] as IconNode).replace('class="lucide"', 'class="lucide start-icon"')}<strong>${escapeHtml(labels.get(part) as string)}</strong><span class="part-hint">${escapeHtml(text(`add.hint.${part}` as MessageKey))}</span></button>`,
+      `<button type="button" class="idea part" data-add="${part}" title="${escapeHtml(text(`add.hint.${part}` as MessageKey))}">${iconSvg(ADD_ICONS[part] as IconNode).replace('class="lucide"', 'class="lucide start-icon"')}<strong>${escapeHtml(labels.get(part) as string)}</strong></button>`,
   ).join("");
   const list = (
     title: MessageKey,

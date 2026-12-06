@@ -50,6 +50,7 @@ import {
   checkSettings,
   DEFAULT_SETTINGS,
   type Settings,
+  startMachineOf,
 } from "../shared/settings.ts";
 import { autoModel } from "./agents/auto-model.ts";
 import {
@@ -69,6 +70,7 @@ import {
   type CodexModel,
   codexModels,
 } from "./agents/codex-chat.ts";
+import { readiness } from "./agents/readiness.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -737,27 +739,32 @@ export function startApp(
     const localeOf = (chosen: Settings): Locale =>
       resolveLocale(chosen.language, app.getLocale());
     let locale = localeOf(settings);
+    /** A new document as the settings make it: in their language, on the working area of their machine. */
+    const startOf = (chosen: Settings): Document =>
+      startDocument(localeOf(chosen), startMachineOf(chosen));
     // The welcome document, untouched, in the language of the window.
     if (
       history.revision === 0 &&
       JSON.stringify(history.document) === JSON.stringify(startDocument())
     ) {
-      history.reset(startDocument(locale));
+      history.reset(startOf(settings));
     }
     const text: Text = (key, values) => textOf(locale)(key, values);
     windowText = text;
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) => {
       const checked = checkSettings(settings, changes);
+      const before = startOf(settings);
       settings = checked.settings;
       nativeTheme.themeSource = settings.theme;
+      // The welcome document, still untouched, takes a new language or machine too.
+      const after = startOf(settings);
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        project?.translate(before, after);
+        changed(history.document);
+      }
       // A new language renames the menus and the title at once.
       if (localeOf(settings) !== locale) {
-        // The welcome document, still untouched, takes the new language too.
-        project?.translate(
-          startDocument(locale),
-          startDocument(localeOf(settings)),
-        );
         locale = localeOf(settings);
         setMenuBar();
         changed(history.document);
@@ -1003,6 +1010,16 @@ export function startApp(
     );
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
+    // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
+    ipcMain.handle("agent-readiness", () =>
+      agents
+        ? readiness(
+            (args, program) => agents.spawn(args, program),
+            settings.claudeCommand,
+            pictureHost.program(),
+          )
+        : { claude: "missing", codex: "missing" },
+    );
     ipcMain.handle("chat-models", async () => {
       const program = pictureHost.program();
       if (!(program && agents)) {
@@ -1337,7 +1354,7 @@ export function startApp(
       history,
       opened,
       chatHolder as ChatHolder,
-      () => startDocument(locale),
+      () => startOf(settings),
       () => changed(history.document),
       () => turn !== null,
     );

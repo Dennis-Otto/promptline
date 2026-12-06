@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { AgentProcess } from "../src/main/agents/claude.ts";
+import {
+  claudeSignedIn,
+  finished,
+  readiness,
+} from "../src/main/agents/readiness.ts";
+import { setupSheetHtml } from "../src/renderer/setup-sheet.ts";
+import { MACHINES } from "../src/shared/document/machines.ts";
+import { startDocument } from "../src/shared/document/start.ts";
+import {
+  checkSettings,
+  DEFAULT_SETTINGS,
+  startMachineOf,
+} from "../src/shared/settings.ts";
+
+async function* chunks(text: string) {
+  if (text) {
+    yield Buffer.from(text);
+  }
+}
+
+/** A process that writes the text and ends with the code, or fails to start, or never ends. */
+function fakeProcess(
+  output: string,
+  code: number | null | "error" | "hang" = 0,
+): { child: AgentProcess; run: { killed: boolean; input: string | null } } {
+  const run = { killed: false, input: null as string | null };
+  const child = {
+    stdin: { end: (text: string) => (run.input = text) },
+    stdout: chunks(output),
+    stderr: chunks("noise"),
+    on: (event: string, listener: (value: unknown) => void) => {
+      if (event === "close" && typeof code !== "string") {
+        setImmediate(() => listener(code));
+      }
+      if (event === "error" && code === "error") {
+        setImmediate(() => listener(new Error("ENOENT")));
+      }
+    },
+    kill: () => {
+      run.killed = true;
+    },
+  } as unknown as AgentProcess;
+  return { child, run };
+}
+
+describe("whether the agents of the chat are ready", () => {
+  it("reads what a process wrote and how it ended, and gives up on one that hangs", async () => {
+    const done = fakeProcess("out", 3);
+    assert.deepEqual(await finished(done.child), { code: 3, out: "out" });
+    assert.equal(done.run.input, "");
+    assert.equal(await finished(fakeProcess("", "error").child), null);
+    const hanging = fakeProcess("", "hang");
+    assert.equal(
+      await finished(hanging.child, 5, (go) => setImmediate(go)),
+      null,
+    );
+    assert.equal(hanging.run.killed, true);
+    // A stream that breaks still ends the reading.
+    const broken = {
+      ...fakeProcess("", 0).child,
+      stdout: (async function* () {
+        yield* [];
+        throw new Error("broken");
+      })(),
+      stderr: (async function* () {
+        yield* [];
+        throw new Error("broken");
+      })(),
+      on: (event: string, listener: (value: unknown) => void) => {
+        if (event === "close") setImmediate(() => listener(0));
+      },
+    } as unknown as AgentProcess;
+    assert.deepEqual(await finished(broken), { code: 0, out: "" });
+  });
+
+  it("reads only whether Claude Code is signed in", () => {
+    assert.equal(claudeSignedIn('{"loggedIn":true,"email":"x"}'), true);
+    assert.equal(claudeSignedIn('{"loggedIn":false}'), false);
+    assert.equal(claudeSignedIn('{"loggedIn":"yes"}'), null);
+    assert.equal(claudeSignedIn("null"), null);
+    assert.equal(claudeSignedIn("error: unknown command"), null);
+  });
+
+  it("asks Claude Code and Codex, each by its own command", async () => {
+    const asked: string[] = [];
+    const answers: Record<string, [string, number | "error"]> = {
+      "claude auth status": ['{"loggedIn":true}', 0],
+      "codex login status": ["Logged in using ChatGPT", 0],
+    };
+    const run = (args: readonly string[], program: string) => {
+      const command = [program, ...args].join(" ");
+      asked.push(command);
+      const [output, code] = answers[command] ?? ["", 1];
+      return fakeProcess(output, code).child;
+    };
+    assert.deepEqual(await readiness(run, "claude", "codex"), {
+      claude: "ready",
+      codex: "ready",
+    });
+    assert.deepEqual(asked, ["claude auth status", "codex login status"]);
+    // Signed out, both; an older Claude Code that knows no auth status but its version.
+    answers["claude auth status"] = ['{"loggedIn":false}', 0];
+    answers["codex login status"] = ["Not logged in", 1];
+    assert.deepEqual(await readiness(run, "claude", "codex"), {
+      claude: "signed-out",
+      codex: "signed-out",
+    });
+    answers["claude auth status"] = ["error: unknown command 'auth'", 1];
+    answers["claude --version"] = ["1.0.3 (Claude Code)", 0];
+    assert.deepEqual(await readiness(run, "claude", null), {
+      claude: "ready",
+      codex: "missing",
+    });
+    // Not there: the command fails, or it doesn't start at all.
+    answers["claude --version"] = ["not recognized", 1];
+    assert.equal((await readiness(run, "claude", null)).claude, "missing");
+    answers["claude auth status"] = ["", "error"];
+    answers["claude --version"] = ["", "error"];
+    assert.equal((await readiness(run, "claude", null)).claude, "missing");
+  });
+});
+
+describe("the machine of new documents", () => {
+  it("is one of xTool or of the user's own, and the X1 where it is gone", () => {
+    const own = {
+      id: "own-falcon",
+      name: "Falcon",
+      width: 400,
+      height: 415,
+      finest: 0.1,
+      linesPerMm: 10,
+      processes: ["cut" as const],
+    };
+    assert.equal(startMachineOf(DEFAULT_SETTINGS).id, "x1");
+    const c1 = checkSettings(DEFAULT_SETTINGS, { startMachine: "c1" });
+    assert.equal(startMachineOf(c1.settings).id, "c1");
+    assert.equal(
+      startMachineOf({
+        ...DEFAULT_SETTINGS,
+        machines: [own],
+        startMachine: "own-falcon",
+      }),
+      own,
+    );
+    assert.equal(
+      startMachineOf({ ...DEFAULT_SETTINGS, startMachine: "own-gone" }).id,
+      "x1",
+    );
+    assert.deepEqual(
+      checkSettings(DEFAULT_SETTINGS, { startMachine: "Not An Id" }).refused,
+      ["startMachine"],
+    );
+    assert.equal(
+      checkSettings(DEFAULT_SETTINGS, { welcomed: true }).settings.welcomed,
+      true,
+    );
+    // A new document on its working area: those of xTool by their size, one's own by its id.
+    const onC1 = startDocument("de", MACHINES[1]);
+    assert.deepEqual(onC1.artboard, { width: 304.8, height: 304.8 });
+    assert.deepEqual(
+      onC1.layers.map((layer) => layer.name),
+      ["Schnitt", "Gravur"],
+    );
+    assert.deepEqual(startDocument("en", own).artboard, {
+      width: 400,
+      height: 415,
+      machine: "own-falcon",
+    });
+    assert.deepEqual(startDocument().artboard, { width: 615, height: 320 });
+  });
+});
+
+describe("the setup of the first start", () => {
+  it("shows the choices of the settings and asks the agents, then shows each state", () => {
+    const asking = setupSheetHtml(
+      { language: "de", startMachine: "c1" },
+      null,
+      "de",
+    );
+    assert.match(asking, /<option value="de" selected>Deutsch<\/option>/);
+    assert.match(
+      asking,
+      /<option value="c1" selected>xTool C1 · Schneideplotter<\/option>/,
+    );
+    assert.match(
+      asking,
+      /data-agent="claude" data-state="checking">[\s\S]*?Wird geprüft/,
+    );
+    assert.match(asking, /data-setup="recheck" disabled>Erneut prüfen/);
+    assert.match(
+      asking,
+      /type="submit" class="default" data-setup="done">Los geht’s/,
+    );
+    const ready = setupSheetHtml(
+      { language: "system", startMachine: "x1" },
+      { claude: "signed-out", codex: "missing" },
+    );
+    assert.match(ready, /<option value="system" selected>/);
+    assert.match(ready, /<option value="x1" selected>xTool X1 · laser/);
+    assert.match(
+      ready,
+      /data-agent="claude" data-state="signed-out">[\s\S]*?sign in once in a terminal with: claude/,
+    );
+    assert.match(
+      ready,
+      /data-agent="codex" data-state="missing">[\s\S]*?optional, for ChatGPT/,
+    );
+    assert.match(ready, /data-setup="recheck">Check again/);
+    assert.match(ready, /data-setup="devices">Pair a device…/);
+  });
+});

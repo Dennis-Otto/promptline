@@ -119,6 +119,8 @@ contextBridge.exposeInMainWorld("app", {
     },
     // The models of Codex that the chat offers, or null without Codex.
     chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
+    agentReadiness: (): Promise<unknown> =>
+        ipcRenderer.invoke("agent-readiness"),
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),
     onSettingsChanged: (listener: (settings: unknown) => void): void => {

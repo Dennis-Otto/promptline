@@ -1,0 +1,99 @@
+/**
+ * Whether the agents of the chat are there and signed in, which the setup of the first
+ * start shows: Claude Code by `claude auth status`, whose JSON says loggedIn, and Codex
+ * by `codex login status`, which ends with 0 once it is signed in. Only that answer is
+ * read; the name and the address of the account stay in the process.
+ */
+import type { AgentProcess } from "./claude.ts";
+
+/** Not there, there but not signed in, or ready for the chat. */
+export type AgentState = "missing" | "signed-out" | "ready";
+
+export interface Readiness {
+  readonly claude: AgentState;
+  readonly codex: AgentState;
+}
+
+/** Starts a program of an agent with the arguments, as the chat starts it. */
+export type RunAgent = (
+  args: readonly string[],
+  program: string,
+) => AgentProcess;
+
+/** How long an answer may take before the agent counts as not there, in ms. */
+export const READINESS_WAIT = 15_000;
+
+/** What a process wrote and how it ended; null where it didn't start or took too long. */
+export async function finished(
+  child: AgentProcess,
+  most: number = READINESS_WAIT,
+  wait: (done: () => void, ms: number) => unknown = setTimeout,
+): Promise<{ readonly code: number | null; readonly out: string } | null> {
+  child.stdin.end("");
+  let out = "";
+  const read = (async () => {
+    for await (const chunk of child.stdout) {
+      out += chunk.toString();
+    }
+  })().catch(() => {});
+  // What it says on stderr doesn't matter, but it is read, so that the process ends.
+  const drained = (async () => {
+    for await (const _ of child.stderr) {
+      // Nothing to keep.
+    }
+  })().catch(() => {});
+  return new Promise((resolve) => {
+    child.on("error", () => resolve(null));
+    child.on("close", (code) => {
+      void Promise.all([read, drained]).then(() => resolve({ code, out }));
+    });
+    wait(() => {
+      child.kill();
+      resolve(null);
+    }, most);
+  });
+}
+
+/** Whether a line of JSON says that Claude Code is signed in; null where it isn't that JSON. */
+export function claudeSignedIn(out: string): boolean | null {
+  try {
+    const status = JSON.parse(out) as { loggedIn?: unknown } | null;
+    return typeof status?.loggedIn === "boolean" ? status.loggedIn : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether Claude Code and Codex are ready: Claude Code by the command of the settings,
+ * Codex by its program, null where it isn't installed. A Claude Code too old for
+ * `auth status` that still names its version counts as ready, as the chat tells
+ * otherwise.
+ */
+export async function readiness(
+  run: RunAgent,
+  claudeCommand: string,
+  codexProgram: string | null,
+  most: number = READINESS_WAIT,
+): Promise<Readiness> {
+  const claude = async (): Promise<AgentState> => {
+    const status = await finished(run(["auth", "status"], claudeCommand), most);
+    const signedIn = status ? claudeSignedIn(status.out.trim()) : null;
+    if (signedIn !== null) {
+      return signedIn ? "ready" : "signed-out";
+    }
+    const version = await finished(run(["--version"], claudeCommand), most);
+    return version?.code === 0 && /\d+\.\d+/.test(version.out)
+      ? "ready"
+      : "missing";
+  };
+  const codex = async (): Promise<AgentState> => {
+    if (codexProgram === null) {
+      return "missing";
+    }
+    const status = await finished(run(["login", "status"], codexProgram), most);
+    return status?.code === 0 ? "ready" : "signed-out";
+  };
+  const [claudeState, codexState] = await Promise.all([claude(), codex()]);
+  return { claude: claudeState, codex: codexState };
+}

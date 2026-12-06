@@ -1218,6 +1218,65 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("tells the setup whether Claude Code and Codex are ready, and starts on its machine", async () => {
+    const fake = fakeElectron(false);
+    const asked: string[] = [];
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: (args, command) => {
+        asked.push([command, ...args].join(" "));
+        const auth = args[0] === "auth";
+        return {
+          stdin: { end: () => {} },
+          stdout: chunks(auth ? '{"loggedIn":true}' : ""),
+          stderr: chunks(""),
+          kill: () => {},
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(auth ? 0 : 1));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("agent-readiness")?.(...([{}] as never[])),
+      { claude: "ready", codex: "signed-out" },
+    );
+    assert.deepEqual(asked, [
+      "claude auth status",
+      `${process.execPath} login status`,
+    ]);
+    // The new document, untouched, takes the machine that the setup chose.
+    const document = () =>
+      fake.handlers.get("document")?.(...([{}] as never[])) as Document;
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { startMachine: "c1" }] as never[]),
+    );
+    assert.deepEqual(document().artboard, { width: 304.8, height: 304.8 });
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { startMachine: "x1" }] as never[]),
+    );
+    assert.deepEqual(document().artboard, { width: 615, height: 320 });
+    // Without a way to start them, neither is there.
+    const bare = fakeElectron(false);
+    startApp(bare.electron, paths, "linux", undefined, bare.mcp);
+    await bare.becomeReady();
+    assert.deepEqual(
+      await bare.handlers.get("agent-readiness")?.(...([{}] as never[])),
+      { claude: "missing", codex: "missing" },
+    );
+  });
+
   it("asks Codex for pictures, shows them, and keeps or places the one chosen", async () => {
     const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
     const run = path.join(home, "generated_images", "t-9");

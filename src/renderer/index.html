@@ -786,6 +786,13 @@
     </dialog>
     <!-- The sheet that makes a picture into a drawing for the laser. -->
     <!-- The user's xTool devices: the X1 and the photo of its bed, the C1 and the scan of its mat. -->
+    <!-- The setup of the first start, which the settings open again. -->
+    <dialog id="setup-sheet" class="glass sheet" aria-labelledby="setup-title">
+      <header>
+        <h2 id="setup-title" data-i18n="setup.title">Welcome to Promptline</h2>
+      </header>
+      <form id="setup-form" method="dialog"></form>
+    </dialog>
     <dialog id="laser-sheet" class="glass sheet" aria-labelledby="laser-title">
       <header>
         <h2 id="laser-title" data-i18n="laser.title">xTool devices</h2>
@@ -900,6 +907,9 @@
           class="settings-group"
           aria-live="polite"
         ></section>
+        <button type="button" class="open-setup" data-open-setup data-i18n="setup.again">
+          Setup of the first start…
+        </button>
       </div>
     </dialog>
   </body>

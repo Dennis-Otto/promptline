@@ -1215,6 +1215,10 @@ describe("mount", () => {
     onMenuCommand: () => {},
     settings: async () => DEFAULT_SETTINGS,
     chatModels: async () => ({ codex: null }),
+    agentReadiness: async () => ({
+      claude: "ready" as const,
+      codex: "missing" as const,
+    }),
     recentFiles: async () => [],
     updateState: async () => ({ state: "off" as const }),
     checkUpdates: async () => ({ state: "off" as const }),

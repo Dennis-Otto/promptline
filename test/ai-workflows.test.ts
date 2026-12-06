@@ -254,12 +254,12 @@ describe("the start page", () => {
     for (const idea of START_IDEAS) {
       assert.ok(html.includes(`data-idea="${idea}"`));
     }
-    // The parts that come at once, with their icon, name and hint of the + menu.
+    // The parts that come at once, with their icon and name of the + menu, and its hint as tooltip.
     for (const part of START_PARTS) {
       assert.match(
         html,
         new RegExp(
-          `class="idea part" data-add="${part}"><svg[^>]*class="lucide start-icon"[\\s\\S]*?</svg><strong>[^<…]+</strong><span class="part-hint">[^<]+</span></button>`,
+          `class="idea part" data-add="${part}" title="[^"]+"><svg[^>]*class="lucide start-icon"[\\s\\S]*?</svg><strong>[^<…]+</strong></button>`,
         ),
       );
     }

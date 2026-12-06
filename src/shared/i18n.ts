@@ -1586,6 +1586,39 @@ const EN = {
     "Pictures are off in the chat; choose a picture model under the chat.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
   "takes.checkForUpdates": "Takes on or off.",
+  "settings.startMachine": "Machine of new documents",
+  "settings.welcomed": "Setup of the first start done",
+  "takes.startMachine": "Takes the id of a machine, such as x1.",
+  "takes.welcomed": "Takes on or off.",
+  "setup.title": "Welcome to Promptline",
+  "setup.intro":
+    "Everything is set to start; change what doesn't fit. You find it all again in the settings.",
+  "setup.machine": "Your machine",
+  "setup.machine.x1": "laser",
+  "setup.machine.c1": "cutter",
+  "setup.chat": "The chat",
+  "setup.claude": "Claude Code",
+  "setup.claude.checking": "Checking…",
+  "setup.claude.ready": "Ready",
+  "setup.claude.signed-out":
+    "Installed; sign in once in a terminal with: claude",
+  "setup.claude.missing":
+    "Not found. Install it from claude.com/claude-code, then sign in with: claude",
+  "setup.codex": "ChatGPT through Codex",
+  "setup.codex.checking": "Checking…",
+  "setup.codex.ready": "Ready",
+  "setup.codex.signed-out":
+    "Installed; sign in with your ChatGPT in the Codex app",
+  "setup.codex.missing":
+    "Not installed; optional, for ChatGPT in the chat and for pictures",
+  "setup.chat.hint": "The chat needs one of them; Claude Code is the default.",
+  "setup.device": "Your X1 or C1",
+  "setup.device.hint":
+    "Optional: paired, Promptline takes photos of the bed and measures the height of the material. It works without too.",
+  "setup.recheck": "Check again",
+  "setup.pair": "Pair a device…",
+  "setup.start": "Get started",
+  "setup.again": "Setup of the first start…",
   // A failure as the page starts.
   "failure.canvas": "Promptline couldn't start its canvas: {reason}",
 } as const;
@@ -3189,6 +3222,40 @@ const DE: Record<MessageKey, string> = {
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
   "takes.checkForUpdates": "Erlaubt sind an oder aus.",
+  "settings.startMachine": "Maschine neuer Dokumente",
+  "settings.welcomed": "Einrichtung des ersten Starts erledigt",
+  "takes.startMachine": "Erlaubt ist die Kennung einer Maschine, etwa x1.",
+  "takes.welcomed": "Erlaubt sind an oder aus.",
+  "setup.title": "Willkommen bei Promptline",
+  "setup.intro":
+    "Alles ist zum Loslegen eingestellt; ändere, was nicht passt. Du findest alles später in den Einstellungen wieder.",
+  "setup.machine": "Deine Maschine",
+  "setup.machine.x1": "Laser",
+  "setup.machine.c1": "Schneideplotter",
+  "setup.chat": "Der Chat",
+  "setup.claude": "Claude Code",
+  "setup.claude.checking": "Wird geprüft …",
+  "setup.claude.ready": "Bereit",
+  "setup.claude.signed-out":
+    "Installiert; melde dich einmal im Terminal an mit: claude",
+  "setup.claude.missing":
+    "Nicht gefunden. Installiere es von claude.com/claude-code und melde dich an mit: claude",
+  "setup.codex": "ChatGPT über Codex",
+  "setup.codex.checking": "Wird geprüft …",
+  "setup.codex.ready": "Bereit",
+  "setup.codex.signed-out":
+    "Installiert; melde dich in der Codex-App mit deinem ChatGPT an",
+  "setup.codex.missing":
+    "Nicht installiert; optional, für ChatGPT im Chat und für Bilder",
+  "setup.chat.hint":
+    "Der Chat braucht einen von beiden; Claude Code ist voreingestellt.",
+  "setup.device": "Dein X1 oder C1",
+  "setup.device.hint":
+    "Optional: gekoppelt macht Promptline Fotos vom Arbeitsbereich und misst die Höhe des Materials. Es geht auch ohne.",
+  "setup.recheck": "Erneut prüfen",
+  "setup.pair": "Gerät koppeln …",
+  "setup.start": "Los geht’s",
+  "setup.again": "Einrichtung des ersten Starts …",
   "failure.canvas":
     "Promptline konnte seine Zeichenfläche nicht starten: {reason}",
 };

@@ -51,6 +51,60 @@ export default async function test(page, app) {
       null,
       { timeout: 5_000 },
     );
+    // The setup of the first start, which a new profile shows and the settings open
+    // again: it asks whether the agents of the chat are ready, a machine chosen gives
+    // the new document its working area at once, and one button starts.
+    if (
+      !(await page.evaluate(() => document.querySelector("#setup-sheet").open))
+    ) {
+      await page.evaluate(() =>
+        document.querySelector("#settings").showModal(),
+      );
+      await page.click("#settings [data-open-setup]");
+    }
+    await page.waitForSelector(
+      '#setup-sheet[open] [data-agent="claude"]:not([data-state="checking"])',
+      { timeout: 40_000 },
+    );
+    const agentStates = await page.$$eval("#setup-sheet .setup-agent", (all) =>
+      all.map((each) => `${each.dataset.agent} ${each.dataset.state}`).join(),
+    );
+    expect(
+      /^claude (ready|signed-out|missing),codex (ready|signed-out|missing)$/.test(
+        agentStates,
+      ),
+      `The setup shows the agents as ${agentStates}.`,
+    );
+    const artboardWidth = async (width) => {
+      for (let tries = 0; tries < 50; tries += 1) {
+        const now = await page.evaluate(
+          async () => (await window.app.document()).artboard.width,
+        );
+        if (now === width) {
+          return now;
+        }
+        await page.waitForTimeout(100);
+      }
+      return page.evaluate(
+        async () => (await window.app.document()).artboard.width,
+      );
+    };
+    await page.selectOption('#setup-sheet select[name="startMachine"]', "c1");
+    const onC1 = await artboardWidth(304.8);
+    await page.selectOption('#setup-sheet select[name="startMachine"]', "x1");
+    const onX1 = await artboardWidth(615);
+    expect(
+      onC1 === 304.8 && onX1 === 615,
+      `The new document is ${onC1} mm wide on the C1 and ${onX1} mm on the X1.`,
+    );
+    await page.click('#setup-sheet [data-setup="done"]');
+    await page.waitForFunction(
+      async () =>
+        !document.querySelector("#setup-sheet").open &&
+        (await window.app.settings()).welcomed === true,
+      null,
+      { timeout: 5_000 },
+    );
     // In the dark appearance the list of a select is dark with light text, not light
     // grey with light text.
     const wasDark = await page.evaluate(
@@ -71,8 +125,9 @@ export default async function test(page, app) {
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
     // Promptline starts with one empty document, its start page with the button into
     // the chat, the ideas for the chat and the parts that come at once. The sample
-    // opens from it in a tab beside; a click shows the other, which keeps its own
-    // drawing; a new tab comes beside and goes again with the command that closes it.
+    // opens from it in its place, as the document was untouched; a new tab comes
+    // beside, and a click shows the other, which keeps its own drawing; a tab closed
+    // comes back with the command that reopens it.
     await page.waitForSelector(
       '#start-page:not([hidden]) [data-start="chat"]',
       { timeout: 10_000 },
@@ -95,24 +150,41 @@ export default async function test(page, app) {
     await page.click('#start-page [data-start="sample"]');
     await page.waitForFunction(
       () =>
-        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 1 &&
         document.querySelector("#title")?.textContent === "Sample Project" &&
         Number(document.querySelector("#canvas").dataset.objects) > 20,
       null,
       { timeout: 10_000 },
     );
+    await page.click("#doc-tabs [data-new-tab]");
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
+        document
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
+          ?.getAttribute("aria-selected") === "true" &&
+        document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
     const names = await page.$$eval("#doc-tabs .doc-name", (all) =>
       all.map((each) => each.textContent).join(),
     );
     expect(
-      names === "Untitled,Sample Project",
-      `The sample opened beside, in the tabs ${names}.`,
+      names === "Sample Project,Untitled",
+      `A new tab came beside the sample, in the tabs ${names}.`,
     );
     await page.click("#doc-tabs [data-tab]:first-child");
     await page.waitForFunction(
+      () => Number(document.querySelector("#canvas").dataset.objects) > 20,
+      null,
+      { timeout: 5_000 },
+    );
+    await page.click("#doc-tabs [data-tab]:nth-child(2)");
+    await page.waitForFunction(
       () =>
         document
-          .querySelector("#doc-tabs [data-tab]:first-child")
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
           ?.getAttribute("aria-selected") === "true" &&
         document.querySelector("#canvas").dataset.objects === "0",
       null,
@@ -143,15 +215,10 @@ export default async function test(page, app) {
     );
     await page.evaluate(() => window.app.project("close-tab"));
     await page.waitForFunction(
-      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
-      null,
-      { timeout: 5_000 },
-    );
-    await page.click("#doc-tabs [data-tab]:first-child");
-    await page.waitForFunction(
       () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
         document
-          .querySelector("#doc-tabs [data-tab]:first-child")
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
           ?.getAttribute("aria-selected") === "true",
       null,
       { timeout: 5_000 },
@@ -257,7 +324,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of

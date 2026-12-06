@@ -6,7 +6,13 @@
  */
 
 import { CHAT_AGENTS, type ChatAgent } from "./chat-log.ts";
-import { type Machine, ownMachines } from "./document/machines.ts";
+import {
+  allMachines,
+  MACHINES,
+  type Machine,
+  machineIdProblem,
+  ownMachines,
+} from "./document/machines.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -65,6 +71,10 @@ export interface Settings {
   readonly margin: number;
   /** The machines of the user's own, beside those of xTool, with their working areas. */
   readonly machines: readonly Machine[];
+  /** The machine whose working area a new document starts with, by its id: x1, c1 or one of the user's own. */
+  readonly startMachine: string;
+  /** Whether the setup of the first start was done; until then it shows as the window opens. */
+  readonly welcomed: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -91,6 +101,8 @@ export const DEFAULT_SETTINGS: Settings = {
   materialPrice: 25,
   margin: 30,
   machines: [],
+  startMachine: "x1",
+  welcomed: false,
 };
 
 /** The models that the chat offers, by the names of Claude Code; "" is its own default. */
@@ -112,6 +124,18 @@ export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
 
 /** The settings that the inspector keeps with the artboard, which the sheet of the settings leaves out too. */
 export const INSPECTOR_SETTINGS: readonly (keyof Settings)[] = ["machines"];
+
+/** The machine that a new document starts with: the one of the settings, or the X1 where it is gone. */
+export function startMachineOf(settings: Settings): Machine {
+  return (
+    allMachines(settings.machines).find(
+      (each) => each.id === settings.startMachine,
+    ) ?? (MACHINES[0] as Machine)
+  );
+}
+
+/** The settings that the setup of the first start keeps, which the sheet of the settings leaves out too. */
+export const SETUP_SETTINGS: readonly (keyof Settings)[] = ["welcomed"];
 
 /** What can make the pictures of the chat: the model of ChatGPT through Codex, or nothing. */
 export const PICTURE_MODELS = ["chatgpt", "openai", "off"] as const;
@@ -213,6 +237,9 @@ const CHECKS: {
   materialPrice: (value) => amount(value, 10_000),
   margin: (value) => amount(value, 1000),
   machines: ownMachines,
+  startMachine: (value) =>
+    machineIdProblem(value) === null ? (value as string) : null,
+  welcomed: flag,
 };
 
 /**

@@ -51,6 +51,7 @@ import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
+import type { AgentReadiness } from "./setup-sheet.ts";
 
 /** What the main process tells the page about the system. */
 export interface Appearance {
@@ -166,6 +167,8 @@ export interface AppApi {
   ): Promise<TemplateView[] | { refused: string }>;
   /** Deletes a template; the templates after. */
   deleteTemplate(id: string): Promise<TemplateView[] | { refused: string }>;
+  /** Whether Claude Code and Codex are there and signed in, for the setup of the first start. */
+  agentReadiness(): Promise<NonNullable<AgentReadiness>>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;
