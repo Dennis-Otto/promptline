@@ -59,7 +59,8 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
 - Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*. Power, speed and passes belong to the material in xTool Studio.
 - **Device profiles** for the X1, the O1 Omni and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
-- **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand. Whether Promptline can write Studio's project format, `.xs`, is an open question of the milestone *Fabrication export*.
+- **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand, and Studio's project format, `.xs`, which *Open in xTool Studio* writes.
+- **And back:** a project of xTool Studio opens in Promptline, by *Open*, by *Import*, dropped onto the window or sent in the chat (`import_xs`). Its paths, lines, rectangles, circles, pictures and the outlines of its texts come in where Studio draws them, with a layer for each process and the power, speed and passes of its profiles, its groups and the working area of its machine; what Promptline doesn't read, such as a text without outlines, it names.
 
 ### AI features for making things
 

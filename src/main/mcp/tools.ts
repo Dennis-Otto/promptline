@@ -169,6 +169,7 @@ import {
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 
@@ -3458,6 +3459,48 @@ export const TOOLS: readonly Tool[] = [
         turned: made.turned,
         skipped: made.skipped,
       };
+    },
+  }),
+  tool({
+    name: "import_xs",
+    title: "Import an xTool Studio project",
+    description:
+      "Imports a project of xTool Studio, a file .xs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as it is a zip that this tool reads. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, which you tell the user.",
+    input: {
+      file: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of the file .xs, as the message of the chat names it",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      if (!workspace.attachment) {
+        throw new DocumentError(
+          "This client can import no files: only the chat of Promptline sends them.",
+        );
+      }
+      const name = args.file.split(/[\\/]/).pop() as string;
+      if (!/\.xs$/i.test(name)) {
+        throw new DocumentError(
+          `${name} is no project of xTool Studio, whose file ends in .xs.`,
+        );
+      }
+      const read = readXs(workspace.attachment(args.file));
+      const objects = Object.keys(read.document.objects).length;
+      if (objects === 0) {
+        throw new DocumentError(
+          `${name} has no objects that Promptline reads${read.skipped.length > 0 ? `; it left out ${read.skipped.join(", ")}` : ""}.`,
+        );
+      }
+      const edit = xsImportEdit(
+        workspace.history.document,
+        read.document,
+        name.replace(/\.xs$/i, ""),
+      );
+      step(workspace, edit.label, edit.operations);
+      return { layers: edit.layers, objects, skipped: read.skipped };
     },
   }),
   tool({

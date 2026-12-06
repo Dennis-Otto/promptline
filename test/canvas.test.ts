@@ -1183,6 +1183,7 @@ describe("mount", () => {
     onUpdate: () => {},
     onUpdateOpen: () => {},
     openRecent: async () => {},
+    dropFile: async () => false,
     recipes: async () => [],
     saveRecipe: async () => [],
     deleteRecipe: async () => [],

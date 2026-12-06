@@ -1,7 +1,7 @@
 // The preload script, which a sandboxed renderer runs before its page: it gives the
 // page only the calls of window.app and nothing of Node. A sandboxed preload can
 // require nothing but electron, so it stays one file; the E2E test covers it.
-const { contextBridge, ipcRenderer } =
+const { contextBridge, ipcRenderer, webUtils } =
     require("electron") as typeof import("electron");
 
 contextBridge.exposeInMainWorld("app", {
@@ -85,6 +85,10 @@ contextBridge.exposeInMainWorld("app", {
     recentFiles: (): Promise<unknown> => ipcRenderer.invoke("recent-files"),
     openRecent: (file: string): Promise<void> =>
         ipcRenderer.invoke("open-recent", file),
+    // A file dropped onto the window, by its path, which only the preload knows: a
+    // project opens, a drawing or a picture comes into the document.
+    dropFile: (file: File): Promise<boolean> =>
+        ipcRenderer.invoke("drop-file", webUtils.getPathForFile(file)),
     // The recipes of the chat: listed, saved and deleted.
     recipes: (): Promise<unknown> => ipcRenderer.invoke("recipes"),
     saveRecipe: (recipe: unknown): Promise<unknown> =>

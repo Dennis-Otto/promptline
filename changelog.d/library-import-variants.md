@@ -1,3 +1,4 @@
 ### Features
 
 - **Icons:** the "+" of the tools has a library of icons, the free icons of Lucide. A word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover: a filled outline, 30 mm unless you set another size, on the layer you choose, to cut or engrave. The chat finds and places them too, as in "Put a heart on the lid".
+- **Projects of xTool Studio:** a file `.xs` opens in Promptline: by *Open*, by *Import* into the drawing, dropped onto the window, or sent in the chat, which imports it with `import_xs`. Its objects come in where xTool Studio draws them, the texts by the outlines of their letters, with a layer for each process and the power, speed and passes of the project, its groups, and the working area of its X1, O1 or C1. What Promptline can't read yet, it names.

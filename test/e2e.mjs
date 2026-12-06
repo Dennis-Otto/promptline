@@ -3,10 +3,12 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
+import { writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
 
 /** Fails with what the page shows instead of what it should. */
 function expect(ok, what) {
@@ -229,7 +231,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,revokeMcpClient,saveRecipe,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -2192,6 +2194,70 @@ async function steps(page, app) {
       document.querySelector("#title")?.textContent === n &&
       document.querySelectorAll("#layers .layer").length === 2,
     name,
+    { timeout: 5_000 },
+  );
+
+  // A project of xTool Studio dropped onto the window opens in a tab of its own,
+  // named after its file, with a layer for each process; closing the tab goes back.
+  const xsFile = file.replace(/\.promptline$/, ".xs");
+  const xsName = xsFile.split(/[\\/]/).pop().replace(".xs", "");
+  let xsId = 0;
+  writeFileSync(
+    xsFile,
+    documentXs(welcomeDocument(), "Probe", 0, () => {
+      xsId += 1;
+      return `probe-${xsId}`;
+    }).bytes,
+  );
+  const xsTabs = await page.$$eval(
+    "#doc-tabs [data-tab]",
+    (tabs) => tabs.length,
+  );
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "xs-drop";
+    input.hidden = true;
+    document.body.append(input);
+  });
+  // A file chosen by Playwright lies on the disk, as one dragged from the Explorer.
+  await page.setInputFiles("#xs-drop", xsFile);
+  await page.evaluate(() => {
+    const input = document.querySelector("#xs-drop");
+    const transfer = new DataTransfer();
+    transfer.items.add(input.files[0]);
+    input.remove();
+    document.querySelector("#canvas").dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: transfer,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await page.waitForFunction(
+    ([n, count]) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count + 1,
+    [xsName, xsTabs],
+    { timeout: 5_000 },
+  );
+  const xsLayers = await page.$$eval("#layers .layer .name", (names) =>
+    names.map((each) => each.textContent).join(),
+  );
+  expect(
+    xsLayers.length > 0 &&
+      Number(await page.$eval("#canvas", (canvas) => canvas.dataset.objects)) >
+        0,
+    `The project of xTool Studio opened with the layers "${xsLayers}".`,
+  );
+  await page.evaluate(() => window.app.project("close-tab"));
+  await page.waitForFunction(
+    ([n, count]) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count &&
+      document.querySelectorAll("#layers .layer").length === 2,
+    [name, xsTabs],
     { timeout: 5_000 },
   );
 

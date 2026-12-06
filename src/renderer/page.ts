@@ -140,6 +140,11 @@ export interface AppApi {
   recentFiles(): Promise<{ file: string; name: string }[]>;
   /** Opens one of the projects opened last. */
   openRecent(file: string): Promise<void>;
+  /**
+   * Opens a project dropped onto the window, of Promptline or of xTool Studio, or
+   * imports a drawing or a picture; false for a file of another kind.
+   */
+  dropFile(file: File): Promise<boolean>;
   /** The recipes of the chat, the newest first. */
   recipes(): Promise<Recipe[]>;
   /** Saves a recipe by its name and messages; the recipes after. */

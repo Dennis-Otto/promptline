@@ -33,6 +33,7 @@ import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -1816,6 +1817,44 @@ describe("the project of the app", () => {
       ...([{}, { name: "Box", prompts: ["Make a box"] }] as never[]),
     )) as unknown[];
     assert.equal(kept.length, 1);
+  });
+
+  it("opens a project dropped onto the window in a tab, and imports a drawing dropped onto it", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-drop-"));
+    const svg = path.join(folder, "Probe.svg");
+    writeFileSync(
+      svg,
+      '<svg width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>',
+    );
+    const xs = path.join(folder, "Muster.xs");
+    writeFileSync(
+      xs,
+      documentXs(welcomeDocument(), "Muster", 0, () => "x").bytes,
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const call = (...args: unknown[]) =>
+      fake.handlers.get("drop-file")?.(...([{}, ...args] as never[]));
+    const layers = () =>
+      (
+        fake.handlers.get("document")?.() as
+          | { layers: { name: string }[] }
+          | undefined
+      )?.layers ?? [];
+    const before = layers().length;
+    // Only a file by its full path, of a kind that opens or comes in.
+    assert.equal(await call(3), false);
+    assert.equal(await call("Probe.svg"), false);
+    assert.equal(await call(path.join(folder, "Probe.txt")), false);
+    assert.equal(layers().length, before);
+    assert.equal(await call(svg), true);
+    assert.equal(layers().at(-1)?.name, "Probe");
+    assert.equal(await call(xs), true);
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}] as never[])),
+      "Muster",
+    );
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {

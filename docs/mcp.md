@@ -28,6 +28,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
 | `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts a quarter where asked; a single group nests its parts, and the panels of a box nest each apart and stay in their group; the window shows each way that it tries |
 | `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
+| `import_xs` | a project of xTool Studio (`.xs`) sent with a message of the chat, its objects where xTool Studio draws them, on a layer for each process with the power, speed and passes of the project; into an empty document with the working area of its machine, else as layers on top; names what it left out |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |

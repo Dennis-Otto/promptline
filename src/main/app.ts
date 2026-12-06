@@ -1341,6 +1341,17 @@ export function startApp(
         recentMenu.open(file);
       }
     });
+    // A file dropped onto the window: a project opens in a tab, as Open does, and a
+    // drawing or a picture comes into the document, as Import does.
+    ipcMain.handle("drop-file", (_event, file: unknown) => {
+      if (typeof file !== "string" || !path.isAbsolute(file)) {
+        return false;
+      }
+      if (/\.(promptline|xs)$/i.test(file)) {
+        return tabbed.open(() => opened.open(file));
+      }
+      return /\.(svg|dxf|png|jpe?g)$/i.test(file) && opened.import(file);
+    });
     // The recipes of the chat, which hold for every project.
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
     const keepRecipes = (next: Recipe[]) => {

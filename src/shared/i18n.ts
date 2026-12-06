@@ -185,6 +185,7 @@ const EN = {
   "chat.tool.replace_picture": "Replace a picture",
   "chat.tool.add_picture": "Place a picture",
   "chat.tool.import_svg": "Place SVG files",
+  "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
   "chat.before": "Before",
@@ -425,7 +426,7 @@ const EN = {
   "add.hint.registration":
     "Dots in the corners that the camera finds to lay the cut onto a print, for stickers.",
   "add.hint.import":
-    "A photo or a picture from your computer, to engrave or to trace.",
+    "A photo, a drawing or a project of xTool Studio from your computer, to engrave, to cut or to trace.",
   "add.hint.icon":
     "A free icon, such as a heart or a tree, found by its name, to cut or engrave.",
   "icons.title": "Icons",
@@ -898,6 +899,7 @@ const EN = {
   "file.shortcuts": "Keyboard Shortcuts",
   "file.quit": "Quit",
   "file.kind": "Promptline project",
+  "file.openKind": "Promptline and xTool Studio projects",
   "file.unsaved": "Do you want to save the changes to {name}?",
   "file.lost": "Your changes are lost if you don't save them.",
   "file.saveButton": "Save",
@@ -1016,7 +1018,9 @@ const EN = {
   "file.textsWhy":
     "These texts have no outline, as an older Promptline left them: write them again with the text tool: {names}.",
   "file.import": "Import…",
-  "file.importKind": "Drawings and pictures",
+  "file.importKind": "Drawings, pictures and xTool Studio projects",
+  "xs.group": "Group",
+  "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
   "file.importLeft": "{file} came in without some of its elements.",
@@ -1450,6 +1454,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.replace_picture": "Bild ersetzen",
   "chat.tool.add_picture": "Bild platzieren",
   "chat.tool.import_svg": "SVG-Dateien platzieren",
+  "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
@@ -1691,7 +1696,7 @@ const DE: Record<MessageKey, string> = {
   "add.hint.registration":
     "Punkte in den Ecken, die die Kamera findet, um den Schnitt genau auf einen Druck zu legen, für Sticker.",
   "add.hint.import":
-    "Ein Foto oder Bild von deinem Computer, zum Gravieren oder Nachzeichnen.",
+    "Ein Foto, eine Zeichnung oder ein xTool-Studio-Projekt von deinem Computer, zum Gravieren, Schneiden oder Nachzeichnen.",
   "add.hint.icon":
     "Ein freies Icon, etwa ein Herz oder ein Baum, nach Namen gesucht, zum Schneiden oder Gravieren.",
   "icons.title": "Icons",
@@ -2171,6 +2176,7 @@ const DE: Record<MessageKey, string> = {
   "file.shortcuts": "Tastenkürzel",
   "file.quit": "Beenden",
   "file.kind": "Promptline-Projekt",
+  "file.openKind": "Promptline- und xTool-Studio-Projekte",
   "file.unsaved": "Möchtest du die Änderungen an „{name}“ speichern?",
   "file.lost": "Deine Änderungen gehen verloren, wenn du sie nicht speicherst.",
   "file.saveButton": "Speichern",
@@ -2290,7 +2296,9 @@ const DE: Record<MessageKey, string> = {
   "file.textsWhy":
     "Diese Texte haben keine Kontur, wie ein älteres Promptline sie hinterließ: Schreibe sie mit dem Text-Werkzeug neu: {names}.",
   "file.import": "Importieren …",
-  "file.importKind": "Zeichnungen und Bilder",
+  "file.importKind": "Zeichnungen, Bilder und xTool-Studio-Projekte",
+  "xs.group": "Gruppe",
+  "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",

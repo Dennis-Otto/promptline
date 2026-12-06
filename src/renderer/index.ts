@@ -2868,6 +2868,27 @@ chatPanel.addEventListener("drop", (event) => {
     addFiles(event.dataTransfer.files);
   }
 });
+// Files dropped anywhere else in the window, which Electron would show in place of the
+// page: a project, of Promptline or of xTool Studio, opens; a drawing or a picture
+// comes into the document, one after the other.
+window.addEventListener("dragover", (event) => {
+  if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+});
+window.addEventListener("drop", (event) => {
+  const files = [...(event.dataTransfer?.files ?? [])];
+  if (event.defaultPrevented || files.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  void (async () => {
+    for (const file of files) {
+      await window.app.dropFile(file);
+    }
+  })();
+});
 function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.lastElementChild?.scrollIntoView({ block: "end" });
