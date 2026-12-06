@@ -1,5 +1,5 @@
 ---
-description: "How parameters, formulas, constraints and objects that follow a side keep a design in Promptline true when a number changes."
+description: "How parameters, formulas, parametric shapes, constraints, objects that follow a side and the feature tree keep a design in Promptline true when a number changes."
 ---
 
 # Parametric design
@@ -10,17 +10,27 @@ A design in Promptline keeps its relations, not only its numbers, so that "make 
 
 The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. Every field of a number in the inspector takes a formula that starts with `=`, such as `=width/2 - kerf`. The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop.
 
+The numbers of a parametric shape or part take formulas too: the sides and the radius of a polygon, the points of a star, the length and the width of a slot, the teeth of a gear, and every other number of a part of the + menu. The outline is drawn again from them; a count, such as the teeth, is rounded to a whole number, and a value that makes no shape is refused.
+
 Agents use `set_parameter`, and write formulas with `update_object`.
+
+## Parametric shapes and parts
+
+The + menu adds shapes and parts that keep the numbers they are drawn from: a polygon, a star, a living hinge, a gear, a kerf comb, a dovetail joint, a T-slot, a tag, a coaster, and a **slot** with round ends, such as for a screw that slides or a strap. The slot is centred, as long overall as its length and as wide as its width, its ends true arcs for the laser. The inspector changes the numbers, and the outline follows.
+
+Agents use `add_part`, with the type and its numbers, and with `id` to change one.
 
 ## Constraints of a path
 
 The points of a path can be kept true by constraints, which the solver PlaneGCS keeps after each change:
 
-- a **pin**, which holds a point where it is;
+- a **pin**, which holds a point where it is, or on a point of another object, which it then follows wherever that object goes: a corner of a rectangle or a picture, the middle of an ellipse, or a point of another path, with an offset if it should stay beside it;
+- a point kept **on** another point of the path, at a **distance** from it, or **symmetric** to it about a side of the path;
+- the curves that meet at a point kept **tangent**, without a kink, as the handles move;
 - a side kept **horizontal** or **vertical**, or at a **length**;
 - a side kept **parallel**, **perpendicular**, at an **angle** to or **equal** in length to another side of the path.
 
-Select a point with the point tool: the inspector shows the constraints of its side, and how many degrees of freedom the path has left. The canvas marks every constraint next to its side, and the list in the inspector takes one off with its button. A constraint that contradicts the others is refused and names them.
+Select a point with the point tool: the inspector shows the constraints of the point and its side, and how many degrees of freedom the path has left. A button that needs another point, side or object waits for the click on it and says so below the buttons; Escape lets it go. *Symmetric* takes the other point first and then the point that starts the side to mirror about. *Anheften an …* takes a click near a point of another object. The canvas marks every constraint next to its side, and the list in the inspector takes one off with its button. A constraint that contradicts the others is refused and names them.
 
 Agents use `constrain_side`, which returns the degrees of freedom left, and `unconstrain_side`.
 
@@ -57,6 +67,12 @@ Agents use `text_along` with `curve`, `at`, `offset` and `flip`, and without `cu
 A text can also stay where it stands and take only the radius of another object for its bend, such as a text whose arc matches the edge of a round coaster beside it: the radius of a circle, the middle radius of an ellipse, or that of the circle through the start, the middle and the end of a curved path. A distance adds to it, as for a text that runs a few mm outside the circle, and *Up* and *Down* choose the side of the circle. The text bends anew whenever the radius changes, in the same step. In the inspector, "Radius übernehmen" in the section *Bend* waits for a click on the other object; *Straight* lets it go, and the cross keeps the radius as it is.
 
 Agents use `text_radius_from` with `from`, `offset` and `down`, and without `from` to keep the radius.
+
+## The feature tree
+
+The panel *Aufbau* shows how a design is built, as a program of CAD does: the parameters, each with how many objects read it, and then every object that something parametric makes or keeps. Each comes after the objects it depends on, indented by how deep it lies, with what it comes from in a line below its name: its shape or part, the parameters its formulas read, its constraints, the side it follows, the centre it keeps, the curve or circle of a text, the object it is pinned on, or the box it is a panel of. A plain drawing isn't in it. A click on an object selects it.
+
+Agents read the same tree with `get_feature_tree` before they change a design that others depend on.
 
 ## Helpers
 

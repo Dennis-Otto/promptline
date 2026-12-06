@@ -181,6 +181,7 @@ describe("the menu of the + of the tools", () => {
       "T-Nut für Schraube",
       "Anhänger",
       "Untersetzer",
+      "Langloch",
       "Box mit Fingerzinken …",
       "QR-Code …",
       "Materialtest …",

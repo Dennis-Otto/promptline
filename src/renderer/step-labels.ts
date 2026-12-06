@@ -23,6 +23,7 @@ const EXACT: Record<string, string> = {
   "Draw a T-slot": "T-Nut zeichnen",
   "Draw a tag": "Anhänger zeichnen",
   "Draw a coaster": "Untersetzer zeichnen",
+  "Draw a slot": "Langloch zeichnen",
   "Change the text": "Text ändern",
   "Change the size of the text": "Schriftgröße ändern",
   "Change the font of the text": "Schrift ändern",
@@ -81,6 +82,7 @@ const PARTS: Record<string, string> = {
   tslot: "T-Nut",
   tag: "Anhänger",
   coaster: "Untersetzer",
+  slot: "Langloch",
 };
 
 /** The names of the fields that a step changes, as `Change the …` names them. */
@@ -170,11 +172,11 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Make a sticker$/, () => "Sticker erstellen"],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
-    /^Add a (gear|comb|dovetail|tslot|tag|coaster)$/,
+    /^Add a (gear|comb|dovetail|tslot|tag|coaster|slot)$/,
     (a) => `${PARTS[a]} hinzufügen`,
   ],
   [
-    /^Change the (gear|comb|dovetail|tslot|tag|coaster)$/,
+    /^Change the (gear|comb|dovetail|tslot|tag|coaster|slot)$/,
     (a) => `${PARTS[a]} ändern`,
   ],
   [

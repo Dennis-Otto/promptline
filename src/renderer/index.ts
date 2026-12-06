@@ -14,6 +14,7 @@ import {
   History as HistoryIcon,
   Layers,
   Link,
+  ListTree,
   Magnet,
   Menu,
   MessageSquare,
@@ -72,15 +73,19 @@ import {
   constraintsAfterInsert,
   constraintsAfterRemove,
   keptSides,
+  nearestObjectPoint,
   nextPoint,
+  pairs,
   pathConstraints,
   pathFreedom,
   pins,
   pointIndex,
   pointsOf,
+  previousPoint,
   relates,
   type SideConstraint,
   type Solver,
+  smoothed,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
 import {
@@ -93,6 +98,7 @@ import {
   type Raster,
   rasterProblem,
 } from "../shared/document/dither.ts";
+import { featureTree } from "../shared/document/features.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -242,6 +248,7 @@ import {
   tabsHtml,
 } from "./doc-tabs.ts";
 import { showFailure } from "./failure.ts";
+import { featuresHtml } from "./features-panel.ts";
 import {
   barColors,
   gradientEdit,
@@ -482,6 +489,7 @@ createIcons({
     Hand,
     History: HistoryIcon,
     Layers,
+    ListTree,
     Plus,
     ShieldCheck,
     Magnet,
@@ -609,8 +617,16 @@ let points: {
 } | null = null;
 /** The solver of the constraints, loaded once points are edited the first time. */
 let solver: Solver | null = null;
-/** The relation to another side that waits for the click on the point that starts it. */
-let relating: { kind: ConstraintKind; from: number } | null = null;
+/**
+ * The constraint that waits for a click: a relation for the point that starts the other
+ * side, a pair for the other point, symmetric with its other point for the side to
+ * mirror about, and a pin on another object for a point of it.
+ */
+let relating: {
+  kind: ConstraintKind | "pin-on";
+  from: number;
+  other?: number;
+} | null = null;
 /** Why the last constraint of a side failed, shown below its buttons until the next. */
 let constraintProblem: string | null = null;
 
@@ -645,6 +661,8 @@ function loadSolver() {
 let constrainLength = "";
 /** The angle in degrees that the field of the side holds, for the next angle to another side. */
 let constrainAngle = "90";
+/** The distance in mm that the field of the point holds, for the next distance to another point. */
+let constrainDistance = "10";
 /** The font that the page brings, Inter, once it is read; texts wait for it. */
 let font: OutlineFont | null = null;
 /** A text just written, which the inspector gives its words once the document has it. */
@@ -1348,7 +1366,30 @@ window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
   showLayers(changed);
   void showHistory();
+  showFeatures(changed);
   paint(changed);
+});
+
+// The feature tree, while its panel shows: a click on an object selects it.
+const featureList = document.querySelector("#features") as HTMLUListElement;
+function showFeatures(shown: Document | undefined = current) {
+  if (
+    !shown ||
+    (document.querySelector("#panel-features") as HTMLElement).hidden
+  ) {
+    return;
+  }
+  featureList.innerHTML = featuresHtml(featureTree(shown), selection, locale);
+}
+featureList.addEventListener("click", (event) => {
+  const row = (event.target as Element).closest<HTMLElement>("[data-feature]");
+  if (!(row && current?.objects[row.dataset.feature as string])) {
+    return;
+  }
+  selection = [row.dataset.feature as string];
+  chooseTool("select");
+  repaint();
+  showFeatures();
 });
 
 // The list of the history, while its panel shows: a click on a step goes to it.
@@ -1413,6 +1454,7 @@ function showPanel(panel: Panel) {
   }
   placeIndicator();
   void showHistory();
+  showFeatures();
 }
 
 /** Plays an animation of the CSS once, by its class, again where it played before. */
@@ -1459,7 +1501,7 @@ function revealInspector() {
   const shown = document.querySelector<HTMLElement>(
     '[data-panel][aria-selected="true"]',
   )?.dataset.panel;
-  if (shown === "layers" || shown === "history") {
+  if (shown === "layers" || shown === "history" || shown === "features") {
     showPanel("inspector");
   } else if (shown === "chat") {
     document
@@ -2193,6 +2235,16 @@ canvas.addEventListener("pointermove", (event) => {
             [pointIndex(points.preview, gesture.ref.part, gesture.ref.index)],
             solver,
           ) ?? points.preview;
+      } else if (gesture.ref.what !== "at") {
+        // A handle of a point that keeps its curves tangent turns the other along.
+        points.preview = smoothed(points.preview, constraints, {
+          point: pointIndex(
+            points.preview,
+            gesture.ref.part,
+            gesture.ref.index,
+          ),
+          handle: gesture.ref.what,
+        });
       }
       gesture.edit = pointsEdit(
         current,
@@ -3280,6 +3332,10 @@ inspector.addEventListener("change", (event) => {
     constrainAngle = input.value;
     return;
   }
+  if (input.name === "constrain-distance") {
+    constrainDistance = input.value;
+    return;
+  }
   // How many to spread along a side waits for its button.
   if (input.name === "spread-count") {
     spreadCount = input.value;
@@ -3791,7 +3847,8 @@ async function run(command: MenuCommand) {
     case "dovetail":
     case "tslot":
     case "tag":
-    case "coaster": {
+    case "coaster":
+    case "slot": {
       const edit = generatedEdit(current, command, pointer ?? [50, 50]);
       const added = edit?.operations[0];
       if (added?.type === "add-object") {
@@ -4593,6 +4650,20 @@ inspector.addEventListener("click", (event) => {
       const kind = what.slice("constrain:".length) as ConstraintKind;
       const from = pointIndex(points.parts, selected.part, selected.index);
       constraintProblem = null;
+      if (what === "constrain:pin-on") {
+        // A pin on another object comes off again; else the next click picks its point.
+        const linked = pathConstraints(path).some(
+          (each) => each.from === from && each.on,
+        );
+        if (linked) {
+          void commit(unconstrainEdit(current, points.id, from, "pin") as Edit);
+          return;
+        }
+        relating =
+          relating?.kind === "pin-on" ? null : { kind: "pin-on", from };
+        repaint();
+        return;
+      }
       // A button of a constraint that the side keeps frees it again, unless the field of
       // its length or its angle says something new, which it keeps in its place.
       const kept = pathConstraints(path).find(
@@ -4600,12 +4671,16 @@ inspector.addEventListener("click", (event) => {
       );
       if (kept && relating?.kind !== kind) {
         const typed = parseMm(
-          kind === "angle" ? constrainAngle : constrainLength,
+          kind === "angle"
+            ? constrainAngle
+            : kind === "distance"
+              ? constrainDistance
+              : constrainLength,
         );
         const was =
           kind === "angle" ? Math.abs(kept.angle ?? 0) : (kept.length ?? 0);
         const changed =
-          (kind === "length" || kind === "angle") &&
+          (kind === "length" || kind === "angle" || kind === "distance") &&
           typed !== null &&
           Math.abs(typed - was) >= 0.01;
         if (!changed) {
@@ -4626,9 +4701,22 @@ inspector.addEventListener("click", (event) => {
           }
           return;
         }
+        if (kind === "distance") {
+          constraintProblem = constrain({
+            kind,
+            from,
+            other: kept.other as number,
+            length: typed as number,
+          });
+          if (constraintProblem) {
+            repaint();
+          }
+          return;
+        }
       }
-      if (relates(kind)) {
-        // The other side comes from the next click on a point; again, and it doesn't.
+      if (relates(kind) || pairs(kind)) {
+        // The other side, or the other point, comes from the next click on a point;
+        // again, and it doesn't.
         relating = relating?.kind === kind ? null : { kind, from };
         repaint();
         return;
@@ -6140,7 +6228,11 @@ function showMarks(ratio: number) {
   marksLayer.replaceChildren(
     ...marks.map((mark) => {
       const element = document.createElement("span");
-      element.className = mark.pin ? "constraint-mark pin" : "constraint-mark";
+      element.className = mark.pin
+        ? "constraint-mark pin"
+        : mark.point
+          ? "constraint-mark point"
+          : "constraint-mark";
       const [x, y] = toWorld(object.transform, mark.at);
       element.style.left = `${(x * shown.scale + shown.offsetX) / ratio}px`;
       element.style.top = `${(y * shown.scale + shown.offsetY) / ratio}px`;
@@ -6200,16 +6292,45 @@ function pointsDown(event: PointerEvent, point: [number, number]): boolean {
   const hit =
     local &&
     pointAt(points.parts, local, pointTolerance(object), points.selected);
-  if (relating && hit?.what === "at") {
-    // The point that starts the other side of a relation.
-    const { kind, from } = relating;
+  if (relating && relating.kind !== "pin-on" && hit?.what === "at") {
+    // The point that starts the other side of a relation, or the other point of a pair.
+    const picked = pointIndex(points.parts, hit.part, hit.index);
+    const { from, other } = relating;
+    const kind = relating.kind as ConstraintKind;
+    if (kind === "symmetric" && other === undefined) {
+      // The other point first, then the point that starts the side to mirror about.
+      relating = { kind, from, other: picked };
+      repaint();
+      return true;
+    }
     relating = null;
     constraintProblem = constrain({
       kind,
       from,
-      other: pointIndex(points.parts, hit.part, hit.index),
+      ...(kind === "symmetric"
+        ? { other: other as number, axis: picked }
+        : { other: picked }),
       ...(kind === "angle" ? { angle: parseMm(constrainAngle) ?? 90 } : {}),
+      ...(kind === "distance"
+        ? { length: parseMm(constrainDistance) ?? 0 }
+        : {}),
     });
+    repaint();
+    return true;
+  }
+  if (relating?.kind === "pin-on") {
+    // The point of another object nearest to the click, which the point stays on.
+    const { from } = relating;
+    relating = null;
+    const near = nearestObjectPoint(
+      current,
+      point,
+      (8 * window.devicePixelRatio) / view.scale,
+      points.id,
+    );
+    constraintProblem = near
+      ? constrain({ kind: "pin", from, on: near })
+      : text("constraints.noObjectPoint");
     repaint();
     return true;
   }
@@ -6385,6 +6506,10 @@ function selectedPointHtml(shown: Document): string {
   if (angle !== undefined) {
     constrainAngle = formatNumber(locale, Math.abs(angle));
   }
+  const distance = kept.find((each) => each.kind === "distance")?.length;
+  if (distance !== undefined) {
+    constrainDistance = formatNumber(locale, formatMm(distance));
+  }
   constrainLength = formatNumber(
     locale,
     formatMm(
@@ -6393,10 +6518,21 @@ function selectedPointHtml(shown: Document): string {
     ),
   );
   return pointHtml(toWorld(object.transform, anchor.at), object.name, locale, {
-    kinds: kept.map((each) => each.kind),
+    kinds: kept.map((each) => (each.on ? "pin-on" : each.kind)),
     length: constrainLength,
     angle: constrainAngle,
-    relating: relating?.from === from ? relating.kind : null,
+    distance: constrainDistance,
+    relating:
+      relating?.from === from
+        ? relating.kind === "symmetric" && relating.other !== undefined
+          ? "symmetric-axis"
+          : relating.kind
+        : null,
+    curve: Boolean(
+      (anchor.in || anchor.out) &&
+        to !== null &&
+        previousPoint(parts, from) !== null,
+    ),
     problem: constraintProblem,
     freedom: solver
       ? pathFreedom(parts, pathConstraints(object), solver)

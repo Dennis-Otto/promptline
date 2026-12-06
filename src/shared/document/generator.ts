@@ -40,7 +40,8 @@ export type Generator =
 
 /**
  * The parts of the workshop: a gear, a comb to find the kerf, two boards joined by
- * dovetails, the slot of a screw with its nut, a tag with a hole, and a coaster.
+ * dovetails, the slot of a screw with its nut, a tag with a hole, a coaster, and a
+ * slot with round ends.
  */
 export type Part =
   | {
@@ -90,6 +91,15 @@ export type Part =
       readonly type: "coaster";
       readonly diameter: number;
       readonly scallops: number;
+    }
+  | {
+      /**
+       * A slot with round ends, centred, along x: as long overall as its length, as
+       * wide as its width, which is at most the length; a circle where both are one.
+       */
+      readonly type: "slot";
+      readonly slotLength: number;
+      readonly slotWidth: number;
     };
 
 /** The type of each part. */
@@ -100,6 +110,7 @@ export const PART_TYPES = [
   "tslot",
   "tag",
   "coaster",
+  "slot",
 ] as const;
 
 /** The numbers of each part: its lengths in mm, and its counts with their least and most. */
@@ -125,6 +136,7 @@ const PART_FIELDS: Record<
   },
   tag: { lengths: ["tagLength", "tagBreadth"], counts: [] },
   coaster: { lengths: ["diameter"], counts: [["scallops", 0, 96]] },
+  slot: { lengths: ["slotLength", "slotWidth"], counts: [] },
 };
 
 /** The default of each part, as the menu makes it. */
@@ -149,7 +161,77 @@ export const PART_DEFAULTS: Record<Part["type"], Part> = {
   },
   tag: { type: "tag", tagLength: 60, tagBreadth: 25, tagCorner: 4, hole: 5 },
   coaster: { type: "coaster", diameter: 95, scallops: 12 },
+  slot: { type: "slot", slotLength: 20, slotWidth: 6 },
 };
+
+/**
+ * The numbers of the shapes and the parts that a formula can set, which draw their
+ * outline again; the size of a hinge is that of its box, as for any path.
+ */
+export const GENERATOR_KEYS = [
+  "sides",
+  "radius",
+  "points",
+  "outer",
+  "inner",
+  "slit",
+  "bridge",
+  "spacing",
+  "teeth",
+  "module",
+  "bore",
+  "material",
+  "slots",
+  "slotStep",
+  "slotDepth",
+  "boardLength",
+  "boardBreadth",
+  "tails",
+  "tailDepth",
+  "tailAngle",
+  "screw",
+  "screwLength",
+  "nut",
+  "nutThickness",
+  "nutAt",
+  "tagLength",
+  "tagBreadth",
+  "tagCorner",
+  "hole",
+  "diameter",
+  "scallops",
+  "slotLength",
+  "slotWidth",
+] as const;
+export type GeneratorKey = (typeof GENERATOR_KEYS)[number];
+
+/** The numbers that count, which a formula rounds to whole ones. */
+const COUNTS: ReadonlySet<string> = new Set([
+  "sides",
+  "points",
+  ...Object.values(PART_FIELDS).flatMap((fields) =>
+    fields.counts.map(([key]) => key),
+  ),
+]);
+
+/**
+ * A shape or a part with one of its numbers set to a value, a count rounded to a
+ * whole one; null where it has no such number, or where the value makes no shape.
+ */
+export function generatorWith(
+  generator: Generator,
+  key: GeneratorKey,
+  value: number,
+): Generator | null {
+  if (!(key in generator)) {
+    return null;
+  }
+  const next = {
+    ...generator,
+    [key]: COUNTS.has(key) ? Math.round(value) : tidy(value),
+  } as Generator;
+  return generatorProblem(next) ? null : next;
+}
 
 /** Why a part makes no shape, or null for one that does. */
 function partProblem(raw: Record<string, unknown>): string | null {
@@ -207,6 +289,10 @@ function partProblem(raw: Record<string, unknown>): string | null {
         : "its corners fit it and its hole leaves 1 mm around";
     case "coaster":
       return null;
+    case "slot":
+      return part.slotWidth <= part.slotLength
+        ? null
+        : "its width is at most its length";
   }
 }
 
@@ -423,6 +509,17 @@ function partPath(part: Part): string {
       return part.hole > 0
         ? `${outline} ${circle(breadth / 2, breadth / 2, part.hole / 2, 32)}`
         : outline;
+    }
+    case "slot": {
+      // Two half circles, joined by the straight sides, as true arcs for the laser.
+      const r = part.slotWidth / 2;
+      const [h, top, bottom] = [
+        tidy(part.slotLength / 2 - r),
+        tidy(-r),
+        tidy(r),
+      ];
+      const arc = `A${tidy(r)} ${tidy(r)} 0 0 1`;
+      return `M${-h + 0} ${top} L${h} ${top} ${arc} ${h} ${bottom} L${-h + 0} ${bottom} ${arc} ${-h + 0} ${top} Z`;
     }
     case "coaster": {
       const radius = part.diameter / 2;

@@ -14,6 +14,7 @@ export const PALETTE_PANELS = [
   "layers",
   "inspector",
   "history",
+  "features",
 ] as const;
 export type PalettePanel = (typeof PALETTE_PANELS)[number];
 

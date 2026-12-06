@@ -496,6 +496,7 @@ export const PANELS = [
   { id: "layers", label: "Layers", icon: "layers" },
   { id: "inspector", label: "Inspector", icon: "sliders-horizontal" },
   { id: "history", label: "History", icon: "history" },
+  { id: "features", label: "Features", icon: "list-tree" },
 ] as const;
 export type Panel = (typeof PANELS)[number]["id"];
 

@@ -32,15 +32,18 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
           fixed: fixed.includes(index),
         }),
       ),
-      // The sides that a relation names, as lines between their points.
+      // The sides that a relation names, and the axes of symmetric points, as lines
+      // between their points, each by the point that starts it.
       ...[
         ...new Map(
           sides.flatMap((side) =>
             side.with
-              ? [
-                  [side.from, side.to],
-                  [side.with[0], side.with[1]],
-                ]
+              ? side.kind === "symmetric"
+                ? [[side.with[0], side.with[1]]]
+                : [
+                    [side.from, side.to],
+                    [side.with[0], side.with[1]],
+                  ]
               : [],
           ),
         ),
@@ -55,6 +58,16 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
       ...sides.map((side, index): SketchPrimitive => {
         const id = `c${index}`;
         const ends = { id, p1_id: `p${side.from}`, p2_id: `p${side.to}` };
+        if (side.kind === "symmetric") {
+          return {
+            ...ends,
+            type: "p2p_symmetric_ppl",
+            l_id: `l${(side.with as readonly [number, number])[0]}`,
+          };
+        }
+        if (side.kind === "coincident") {
+          return { ...ends, type: "p2p_coincident" };
+        }
         if (side.with) {
           // From the other side to this one, as an angle turns.
           const lines = {
@@ -78,7 +91,7 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
                       : "equal_length",
               };
         }
-        return side.kind === "length"
+        return side.kind === "length" || side.kind === "distance"
           ? { ...ends, type: "p2p_distance", distance: side.length as number }
           : {
               ...ends,
@@ -116,4 +129,11 @@ export async function makeSolver(wasmPath?: string): Promise<Solver> {
     return status === 0 || !system.has_conflicting() ? system.dof() : null;
   };
   return Object.assign(solve, { freedom });
+}
+
+let shared: Promise<Solver> | null = null;
+/** The solver of the main process, loaded once, the first time that something asks for it. */
+export function sharedSolver(): Promise<Solver> {
+  shared ??= makeSolver();
+  return shared;
 }

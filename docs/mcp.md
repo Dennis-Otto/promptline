@@ -11,6 +11,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | Tool | What it does |
 | --- | --- |
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
+| `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
 | `render_preview` | a picture of the artboard as the window draws it, at most 1024 pixels on its longer side, or of some objects alone, as an image for the agent |
 | `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
@@ -31,7 +32,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
-| `constrain_side` | a point of a path pinned where it is, or a side of a path kept horizontal, vertical, of a length, or parallel, perpendicular, at an angle to or equal in length to another side, the other points moving to keep every constraint of the path, and how many degrees of freedom the path keeps beside its place |
+| `constrain_side` | a point pinned, also on another object; kept on, at a distance from or symmetric to another point; curves kept tangent; or a side kept as a direction, a length or another side says. Returns the degrees of freedom left |
 | `unconstrain_side` | the constraints of a kind, or all, taken off a side of a path, its points staying |
 | `follow_side` | an object kept on a point of a side of a path, at a distance and, if asked, an angle to it, following the path; or let go |
 | `centre_on` | an object kept with its centre on the centre of another, at a distance, as that one moves or changes size; or let go |
