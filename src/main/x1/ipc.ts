@@ -1,7 +1,8 @@
 /**
  * The calls of the window to the user's X1: its status, the lasers in the network,
  * the pairing by its button, a photo of the bed that becomes one step of the history,
- * the detail photo of the close camera, and the test cross that aligns the camera. Each
+ * the detail photo of the close camera, the heights that the red dot measures, also a
+ * step, and the test cross that aligns the camera. Each
  * call that can fail answers why, as a problem that the window words in its language.
  */
 import { isIP } from "node:net";
@@ -10,6 +11,9 @@ import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import {
   BED_CAMERAS,
   type BedCamera,
+  type BedHeight,
+  MAX_HEIGHTS,
+  meanHeight,
   type Point,
   photographedBed,
   zoneArea,
@@ -47,12 +51,24 @@ export interface Shot {
   readonly material?: MaterialGuess | null;
 }
 
-/** What a photo with the thickness of its material found, as the window shows it. */
+/** What a photo with the height of its material found, as the window shows it. */
 export interface MeasuredShot extends Shot {
   /** What became of the measurement by the red dot. */
   readonly measured: Measured;
-  /** The thickness in mm that the photo is made straight for, measured or the one given. */
-  readonly thickness: number;
+  /**
+   * The height in mm that the photo lies at, measured now or before; null where it is
+   * made straight for the thickness given.
+   */
+  readonly height: number | null;
+}
+
+/** What the red dot measured at the points that the user clicked, as the window shows it. */
+export interface MeasuredHeights {
+  readonly heights: readonly BedHeight[];
+  /** Their mean, which the photos lie at now. */
+  readonly height: number;
+  /** Whether the photo of the overview camera lies at it now, made straight again. */
+  readonly straightened: boolean;
 }
 
 /**
@@ -75,11 +91,12 @@ export interface LaserCalls {
   discover(addresses: readonly string[]): Promise<LaserAnswer<FoundLaser[]>>;
   pair(laser: FoundLaser): Promise<LaserAnswer<LaserStatus>>;
   forget(): Promise<LaserStatus>;
+  /** A photo of the bed, at the heights measured for the document, else for the thickness. */
   capture(camera: BedCamera, thickness: number): Promise<LaserAnswer<Shot>>;
   /**
-   * A photo by the overview camera and the thickness of its material in one go, the
-   * thickness given where nothing is measured; the main process asks before the head
-   * moves.
+   * A photo by the overview camera and the height of its material in one go, the
+   * height measured before, else the thickness given, where nothing is measured; the
+   * main process asks before the head moves.
    */
   captureMeasured(thickness: number): Promise<LaserAnswer<MeasuredShot>>;
   /**
@@ -95,10 +112,13 @@ export interface LaserCalls {
   cancelMosaic(): Promise<void>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
   /**
-   * The thickness in mm of the material at a point of the bed, in mm from the laser's
-   * origin, after the user lets the head move there; null where they don't.
+   * The heights of the material at points of the bed, in mm from the laser's origin,
+   * as one step of the history, after the user lets the head move there; null where
+   * they don't.
    */
-  measure(x: number, y: number): Promise<LaserAnswer<number | null>>;
+  measure(
+    points: readonly Point[],
+  ): Promise<LaserAnswer<MeasuredHeights | null>>;
 }
 
 /** The part of ipcMain that the calls take, which the tests give as a fake. */
@@ -192,6 +212,20 @@ export function pointIn(x: unknown, y: unknown): Point {
   return [x, y];
 }
 
+/** The points of the bed where the red dot measures, 1 to MAX_HEIGHTS, in mm. */
+export function pointsIn(raw: unknown): Point[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_HEIGHTS) {
+    throw new InputError(
+      `The red dot measures at 1 to ${MAX_HEIGHTS} points at a time.`,
+    );
+  }
+  return raw.map((point: unknown) =>
+    Array.isArray(point) && point.length === 2
+      ? pointIn(point[0], point[1])
+      : pointIn(undefined, undefined),
+  );
+}
+
 /** An area of the bed that the window names, in mm; null for the whole bed. */
 export function areaIn(raw: unknown): Area | null {
   if (raw === null || raw === undefined) {
@@ -237,7 +271,8 @@ export function laserHandlers(
     | "captureMosaic"
     | "cancelMosaic"
     | "alignCamera"
-    | "measureThickness"
+    | "measureHeights"
+    | "straightAgain"
   >,
   history: History,
   changed: (document: Document) => void,
@@ -260,12 +295,20 @@ export function laserHandlers(
     laser.forget();
     return laser.status();
   });
+  // The heights that the red dot measured for the document, which its photos lie at.
+  const measuredHeights = () => history.document.bed?.heights;
+  const heightOf = (heights: readonly BedHeight[] | undefined) =>
+    meanHeight(heights) ?? undefined;
   // A photo of the bed and its zone, under the drawing as one step of the user, and
-  // what it found, as the window shows it.
-  const photographed = (capture: Capture): Shot => {
+  // what it found, as the window shows it; the heights stay with it, which it lies at.
+  const photographed = (
+    capture: Capture,
+    heights = measuredHeights(),
+    label = "Photograph the bed",
+  ): Shot => {
     changed(
       history.commit({
-        label: "Photograph the bed",
+        label,
         author: { kind: "user" },
         operations: [
           {
@@ -274,6 +317,7 @@ export function laserHandlers(
               history.document.bed,
               capture.photo,
               capture.zone,
+              heights,
             ),
           },
         ],
@@ -289,22 +333,40 @@ export function laserHandlers(
   ipcMain.handle("laser-capture", (_event, camera, thickness) =>
     answered(async () =>
       photographed(
-        await laser.capture(cameraIn(camera), thicknessIn(thickness)),
+        await laser.capture(
+          cameraIn(camera),
+          thicknessIn(thickness),
+          heightOf(measuredHeights()),
+        ),
       ),
     ),
   );
-  // The photo with its thickness: the main process asks before the head moves, as for
-  // a measurement; without a yes, the photo stays straight for the thickness given.
+  // The photo with its height: the main process asks before the head moves, as for a
+  // measurement; without a yes, the photo stays at the height measured before, else
+  // straight for the thickness given.
   ipcMain.handle("laser-capture-measured", (_event, thickness) =>
     answered(async (): Promise<MeasuredShot> => {
+      const before = measuredHeights();
       const capture = await laser.captureMeasured(
         thicknessIn(thickness),
         measuring,
+        heightOf(before),
       );
+      const { measured } = capture;
+      const heights =
+        measured.result === "measured"
+          ? [{ x: measured.at[0], y: measured.at[1], height: measured.height }]
+          : before;
       return {
-        ...photographed(capture),
-        measured: capture.measured,
-        thickness: capture.photo.thickness,
+        ...photographed(
+          capture,
+          heights,
+          measured.result === "measured"
+            ? "Photograph the bed and measure its height"
+            : "Photograph the bed",
+        ),
+        measured,
+        height: meanHeight(heights),
       };
     }),
   );
@@ -325,7 +387,15 @@ export function laserHandlers(
         (done, of) => event.sender.send("laser-mosaic-progress", done, of),
       );
       return made.result === "taken"
-        ? { result: "taken", stops: made.stops, ...photographed(made.capture) }
+        ? {
+            result: "taken",
+            stops: made.stops,
+            ...photographed(
+              made.capture,
+              measuredHeights(),
+              "Take a detail photo",
+            ),
+          }
         : made;
     }),
   );
@@ -334,14 +404,46 @@ export function laserHandlers(
     answered(() => laser.alignCamera(thicknessIn(thickness))),
   );
   // The main process asks before each measurement, so that no page can skip it (0231);
-  // a point that isn't one asks nothing.
-  ipcMain.handle("laser-measure", async (_event, x, y) => {
-    const point = await answered(() => pointIn(x, y));
-    if (!point.ok) {
-      return point;
+  // points that aren't ones ask nothing. The heights become one step of the user: the
+  // canvas marks them, and the overview camera's last photo lies at their mean, made
+  // straight again where the X1 still has it, as xTool Studio does.
+  ipcMain.handle("laser-measure", async (_event, raw) => {
+    const points = await answered(() => pointsIn(raw));
+    if (!points.ok) {
+      return points;
     }
-    return (await measuring())
-      ? answered(() => laser.measureThickness(point.value))
-      : { ok: true, value: null };
+    if (!(await measuring())) {
+      return { ok: true, value: null };
+    }
+    return answered(async (): Promise<MeasuredHeights> => {
+      const values = await laser.measureHeights(points.value);
+      const heights = points.value.map(([x, y], index) => ({
+        x,
+        y,
+        height: values[index] as number,
+      }));
+      const height = meanHeight(heights) as number;
+      const bed = history.document.bed;
+      const photo = bed?.photo;
+      const again =
+        photo?.camera === "far"
+          ? laser.straightAgain(photo.taken, height)
+          : null;
+      changed(
+        history.commit({
+          label: "Measure the height",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "set-bed",
+              bed: again
+                ? photographedBed(bed, again.photo, again.zone, heights)
+                : { shown: true, kept: false, ...bed, heights },
+            },
+          ],
+        }),
+      );
+      return { heights, height, straightened: again !== null };
+    });
   });
 }

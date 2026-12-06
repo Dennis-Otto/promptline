@@ -10,12 +10,15 @@ import {
   type LaserIpc,
   laserHandlers,
   MAX_ADDRESSES,
+  pointsIn,
   thicknessIn,
 } from "../src/main/x1/ipc.ts";
 import type { Laser, LaserStatus } from "../src/main/x1/laser.ts";
 import { LaserError } from "../src/main/x1/link.ts";
+import { type BedHeight, MAX_HEIGHTS } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
 
 const STATUS: LaserStatus = {
   paired: true,
@@ -55,8 +58,17 @@ function fakeIpc() {
   return { ipc, invoke, sent, handlers };
 }
 
+/** A height, in the calls of the fake laser, only where one is given. */
+const given = (height: number | undefined) =>
+  height === undefined ? [] : [height];
+
+/** The overview camera's photo that the fake laser took, as the window's document keeps it. */
+const TAKEN = "2026-12-05T10:00:00.000Z";
+
 function fakeLaser() {
   const calls: unknown[][] = [];
+  /** Whether the X1 still has the overview camera's last photo to make straight again. */
+  const last = { kept: true };
   const laser: Pick<
     Laser,
     | "status"
@@ -68,7 +80,8 @@ function fakeLaser() {
     | "captureMosaic"
     | "cancelMosaic"
     | "alignCamera"
-    | "measureThickness"
+    | "measureHeights"
+    | "straightAgain"
   > = {
     status: () => STATUS,
     discover: async (addresses = []) => {
@@ -91,8 +104,8 @@ function fakeLaser() {
     forget: () => {
       calls.push(["forget"]);
     },
-    capture: async (camera, thickness) => {
-      calls.push(["capture", camera, thickness]);
+    capture: async (camera, thickness, height) => {
+      calls.push(["capture", camera, thickness, ...given(height)]);
       if (thickness === 9) {
         throw new LaserError("transfer", "short");
       }
@@ -103,7 +116,7 @@ function fakeLaser() {
           y: 0,
           width: 615,
           height: 320,
-          taken: "2026-12-05T10:00:00.000Z",
+          taken: TAKEN,
           camera,
           thickness,
         },
@@ -129,9 +142,42 @@ function fakeLaser() {
       calls.push(["align", thickness]);
       return { found: 3, of: 5, alignment: [67, 33], bedZ: -11 };
     },
-    measureThickness: async (point) => {
-      calls.push(["measure", point]);
-      return 3.2;
+    // 3 mm plywood on the honeycomb, 2 mm higher right of 200 mm; nothing the dot
+    // reaches beyond 500 mm.
+    measureHeights: async (points) => {
+      calls.push(["measureHeights", points]);
+      if (points.some(([x]) => x > 500)) {
+        throw new LaserError(
+          "out-of-reach",
+          "The red dot doesn't reach that point.",
+        );
+      }
+      return points.map(([x]) => (x > 200 ? 51.31 : 49.31));
+    },
+    straightAgain: (taken, height) => {
+      calls.push(["straightAgain", taken, height]);
+      return last.kept
+        ? {
+            photo: {
+              src: "data:image/jpeg;base64,BBBB",
+              x: 0,
+              y: 0,
+              width: 615,
+              height: 320,
+              taken,
+              camera: "far",
+              thickness: 3,
+            },
+            zone: [
+              [
+                [0, 0],
+                [20, 0],
+                [20, 20],
+              ],
+            ],
+            pieces: [],
+          }
+        : null;
     },
     // Two photos where the user lets the head move, the second cancelled for 5 mm.
     captureMosaic: async (area, thickness, ask, progress = () => {}) => {
@@ -162,63 +208,222 @@ function fakeLaser() {
     cancelMosaic: () => {
       calls.push(["cancelMosaic"]);
     },
-    // Straight for 3.2 mm where the user lets the head measure, else as given.
-    captureMeasured: async (thickness, ask) => {
-      calls.push(["captureMeasured", thickness]);
+    // Straight at 49.31 mm where the user lets the head measure, else as given.
+    captureMeasured: async (thickness, ask, height) => {
+      calls.push(["captureMeasured", thickness, ...given(height)]);
       const allowed = await ask();
-      const capture = await laser.capture("far", allowed ? 3.2 : thickness);
+      const capture = await laser.capture(
+        "far",
+        thickness,
+        allowed ? 49.31 : height,
+      );
       return {
         ...capture,
         measured: allowed
-          ? { result: "measured", at: [5, 5], thickness: 3.2 }
+          ? { result: "measured", at: [5, 5], height: 49.31 }
           : { result: "declined", at: [5, 5] },
       };
     },
   };
-  return { laser, calls };
+  return { laser, calls, last };
 }
+
+/** A document whose bed keeps heights that the red dot measured, and nothing else. */
+const measuredDocument = (heights: readonly BedHeight[]) =>
+  applyAll(createDocument(), [
+    { type: "set-bed", bed: { shown: true, kept: true, heights } },
+  ]).document;
 
 describe("a measurement by the red dot of the X1", () => {
   it("runs only after the user confirms it, which no answer skips", async () => {
     const { ipc, invoke } = fakeIpc();
     const { laser, calls } = fakeLaser();
-    laserHandlers(ipc, laser, new History(createDocument()), () => {});
+    const history = new History(createDocument());
+    const changes: Document[] = [];
+    laserHandlers(ipc, laser, history, (document) => changes.push(document));
     // Without an alert to ask, it never measures.
-    assert.deepEqual(await invoke("laser-measure", 150, 100), {
+    assert.deepEqual(await invoke("laser-measure", [[150, 100]]), {
       ok: true,
       value: null,
     });
     const asked = fakeIpc();
-    let answer = false;
+    const questions: unknown[] = [];
     laserHandlers(
       asked.ipc,
       laser,
-      new History(createDocument()),
-      () => {},
-      async () => answer,
+      history,
+      (document) => changes.push(document),
+      async (move) => {
+        questions.push(move);
+        return false;
+      },
     );
-    assert.deepEqual(await asked.invoke("laser-measure", 150, 100), {
+    assert.deepEqual(await asked.invoke("laser-measure", [[150, 100]]), {
       ok: true,
       value: null,
     });
-    answer = true;
-    assert.deepEqual(await asked.invoke("laser-measure", 150.5, 99), {
-      ok: true,
-      value: 3.2,
-    });
-    // A point that isn't one is refused before anyone is asked.
-    for (const [x, y] of [
-      ["150", 100],
-      [150, Number.NaN],
-      [undefined, undefined],
+    assert.deepEqual(questions, [{ kind: "measure" }]);
+    // Points that aren't ones are refused before anyone is asked.
+    for (const raw of [
+      undefined,
+      "150,100",
+      [],
+      Array.from({ length: MAX_HEIGHTS + 1 }, () => [150, 100]),
     ]) {
-      assert.deepEqual(await asked.invoke("laser-measure", x, y), {
+      assert.deepEqual(await asked.invoke("laser-measure", raw), {
+        ok: false,
+        problem: "input",
+        message: "The red dot measures at 1 to 9 points at a time.",
+      });
+    }
+    for (const raw of [
+      [150, 100],
+      [["150", 100]],
+      [[150, Number.NaN]],
+      [[150, 100], [300]],
+    ]) {
+      assert.deepEqual(await asked.invoke("laser-measure", raw), {
         ok: false,
         problem: "input",
         message: "The point is two numbers in mm.",
       });
     }
-    assert.deepEqual(calls, [["measure", [150.5, 99]]]);
+    assert.equal(questions.length, 1);
+    assert.deepEqual(calls, []);
+    assert.deepEqual([changes, history.steps.length], [[], 0]);
+  });
+
+  it("measures the heights at the points as one step of the user, and lays the overview camera's photo at their mean", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser, calls, last } = fakeLaser();
+    const history = new History(createDocument());
+    const changes: Document[] = [];
+    laserHandlers(
+      ipc,
+      laser,
+      history,
+      (document) => changes.push(document),
+      async () => true,
+    );
+    // No bed yet: the heights alone make one, shown.
+    const first = [{ x: 150, y: 100, height: 49.31 }];
+    assert.deepEqual(await invoke("laser-measure", [[150, 100]]), {
+      ok: true,
+      value: { heights: first, height: 49.31, straightened: false },
+    });
+    assert.deepEqual(history.document.bed, {
+      shown: true,
+      kept: false,
+      heights: first,
+    });
+    assert.equal(history.steps.at(-1)?.label, "Measure the height");
+    assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
+    assert.equal(changes.length, 1);
+    // A photo of the overview camera lies at the heights measured before, which stay.
+    await invoke("laser-capture", "far", 3);
+    assert.deepEqual(history.document.bed?.heights, first);
+    assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
+    // Two points: the X1 makes its last photo straight again at their mean.
+    const two = [
+      { x: 150, y: 100, height: 49.31 },
+      { x: 300, y: 120, height: 51.31 },
+    ];
+    assert.deepEqual(
+      await invoke("laser-measure", [
+        [150, 100],
+        [300, 120],
+      ]),
+      { ok: true, value: { heights: two, height: 50.31, straightened: true } },
+    );
+    assert.deepEqual(history.document.bed, {
+      shown: true,
+      kept: false,
+      photo: {
+        src: "data:image/jpeg;base64,BBBB",
+        x: 0,
+        y: 0,
+        width: 615,
+        height: 320,
+        taken: TAKEN,
+        camera: "far",
+        thickness: 3,
+      },
+      zone: [
+        [
+          [0, 0],
+          [20, 0],
+          [20, 20],
+        ],
+      ],
+      heights: two,
+    });
+    assert.equal(history.steps.at(-1)?.label, "Measure the height");
+    // The X1 no longer has that photo: it stays as it lies, the heights new.
+    last.kept = false;
+    const before = history.document.bed;
+    const right = [{ x: 300, y: 120, height: 51.31 }];
+    assert.deepEqual(await invoke("laser-measure", [[300, 120]]), {
+      ok: true,
+      value: { heights: right, height: 51.31, straightened: false },
+    });
+    assert.deepEqual(history.document.bed, { ...before, heights: right });
+    // A photo of the close camera, which the heights stay with, isn't made straight again.
+    last.kept = true;
+    await invoke("laser-capture", "near", 3);
+    assert.deepEqual(history.document.bed?.heights, right);
+    assert.deepEqual(await invoke("laser-measure", [[150, 100]]), {
+      ok: true,
+      value: { heights: first, height: 49.31, straightened: false },
+    });
+    assert.equal(history.document.bed?.photo?.camera, "near");
+    // The dot fails: no step.
+    const steps = history.steps.length;
+    assert.deepEqual(await invoke("laser-measure", [[600, 100]]), {
+      ok: false,
+      problem: "out-of-reach",
+      message: "The red dot doesn't reach that point.",
+    });
+    assert.equal(history.steps.length, steps);
+    assert.deepEqual(calls, [
+      ["measureHeights", [[150, 100]]],
+      ["capture", "far", 3, 49.31],
+      [
+        "measureHeights",
+        [
+          [150, 100],
+          [300, 120],
+        ],
+      ],
+      ["straightAgain", TAKEN, 50.31],
+      ["measureHeights", [[300, 120]]],
+      ["straightAgain", TAKEN, 51.31],
+      ["capture", "near", 3, 51.31],
+      ["measureHeights", [[150, 100]]],
+      ["measureHeights", [[600, 100]]],
+    ]);
+  });
+
+  it("keeps the bed hidden and kept where the user hid and kept it", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser } = fakeLaser();
+    const history = new History(
+      applyAll(createDocument(), [
+        { type: "set-bed", bed: { shown: false, kept: true } },
+      ]).document,
+    );
+    laserHandlers(
+      ipc,
+      laser,
+      history,
+      () => {},
+      async () => true,
+    );
+    await invoke("laser-measure", [[150, 100]]);
+    assert.deepEqual(history.document.bed, {
+      shown: false,
+      kept: true,
+      heights: [{ x: 150, y: 100, height: 49.31 }],
+    });
   });
 });
 
@@ -275,6 +480,40 @@ describe("the calls of the window to the X1", () => {
     }
     assert.equal(cameraIn("near"), "near");
     assert.throws(() => cameraIn("side"), /far or near/);
+    // The points where the red dot measures: 1 to 9 of them, each two numbers in mm.
+    assert.deepEqual(
+      pointsIn([
+        [150, 100],
+        [-5, 0.5],
+      ]),
+      [
+        [150, 100],
+        [-5, 0.5],
+      ],
+    );
+    assert.equal(
+      pointsIn(Array.from({ length: MAX_HEIGHTS }, () => [1, 2])).length,
+      MAX_HEIGHTS,
+    );
+    for (const wrong of [
+      undefined,
+      "150,100",
+      { 0: [1, 2], length: 1 },
+      [],
+      Array.from({ length: MAX_HEIGHTS + 1 }, () => [1, 2]),
+    ]) {
+      assert.throws(() => pointsIn(wrong), /at 1 to 9 points at a time/);
+    }
+    for (const wrong of [
+      [[1]],
+      [[1, 2, 3]],
+      [["1", 2]],
+      [[1, Number.POSITIVE_INFINITY]],
+      [{ x: 1, y: 2 }],
+      [null],
+    ]) {
+      assert.throws(() => pointsIn(wrong), /two numbers in mm/);
+    }
   });
 
   it("find, pair and forget the X1", async () => {
@@ -354,7 +593,7 @@ describe("the calls of the window to the X1", () => {
     ]);
   });
 
-  it("take a photo with its thickness, measured once the user lets the head move", async () => {
+  it("take a photo with its height, measured once the user lets the head move", async () => {
     const { ipc, invoke } = fakeIpc();
     const { laser, calls } = fakeLaser();
     const history = new History(createDocument());
@@ -380,27 +619,47 @@ describe("the calls of the window to the X1", () => {
       area: 100,
       material: null,
     };
-    // Declined, the photo stays, straight for the thickness of the field.
+    // Declined, with no height measured before: straight for the thickness of the field.
     assert.deepEqual(await invoke("laser-capture-measured", 4), {
       ok: true,
       value: {
         ...shot,
         measured: { result: "declined", at: [5, 5] },
-        thickness: 4,
+        height: null,
       },
     });
+    assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
+    assert.equal("heights" in (history.document.bed ?? {}), false);
+    // Measured: the photo lies at the height of its point, which the bed keeps.
     answer = true;
+    const measured = [{ x: 5, y: 5, height: 49.31 }];
     assert.deepEqual(await invoke("laser-capture-measured", 4), {
       ok: true,
       value: {
         ...shot,
-        measured: { result: "measured", at: [5, 5], thickness: 3.2 },
-        thickness: 3.2,
+        measured: { result: "measured", at: [5, 5], height: 49.31 },
+        height: 49.31,
       },
     });
-    assert.equal(history.document.bed?.photo?.thickness, 3.2);
+    assert.equal(history.document.bed?.photo?.thickness, 4);
     assert.equal(history.document.bed?.photo?.camera, "far");
+    assert.deepEqual(history.document.bed?.heights, measured);
     assert.equal(changes.length, 2);
+    assert.equal(
+      history.steps.at(-1)?.label,
+      "Photograph the bed and measure its height",
+    );
+    // Declined, the photo lies at the height measured before, which stays.
+    answer = false;
+    assert.deepEqual(
+      ((await invoke("laser-capture-measured", 4)) as { value: unknown }).value,
+      {
+        ...shot,
+        measured: { result: "declined", at: [5, 5] },
+        height: 49.31,
+      },
+    );
+    assert.deepEqual(history.document.bed?.heights, measured);
     assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
     // A thickness that isn't one is refused before anyone is asked.
     assert.equal(
@@ -411,8 +670,38 @@ describe("the calls of the window to the X1", () => {
       ["captureMeasured", 4],
       ["capture", "far", 4],
       ["captureMeasured", 4],
-      ["capture", "far", 3.2],
+      ["capture", "far", 4, 49.31],
+      ["captureMeasured", 4, 49.31],
+      ["capture", "far", 4, 49.31],
     ]);
+    // Several heights measured before: the photo starts at their mean, and the one
+    // that it measures takes their place.
+    const several = fakeIpc();
+    const severalLaser = fakeLaser();
+    const measuredBefore = new History(
+      measuredDocument([
+        { x: 150, y: 100, height: 49.31 },
+        { x: 300, y: 120, height: 51.31 },
+      ]),
+    );
+    laserHandlers(
+      several.ipc,
+      severalLaser.laser,
+      measuredBefore,
+      () => {},
+      async () => true,
+    );
+    assert.equal(
+      (
+        (await several.invoke("laser-capture-measured", 3)) as {
+          value: { height: number };
+        }
+      ).value.height,
+      49.31,
+    );
+    assert.deepEqual(measuredBefore.document.bed?.heights, measured);
+    assert.equal(measuredBefore.document.bed?.kept, true);
+    assert.deepEqual(severalLaser.calls[0], ["captureMeasured", 3, 50.31]);
     // Without a box to ask in, the head never moves.
     const bare = fakeIpc();
     laserHandlers(bare.ipc, laser, new History(createDocument()), () => {});
@@ -431,7 +720,9 @@ describe("the detail photo of the X1", () => {
   it("asks how long the head moves, says how far it is, and puts the photo under the drawing", async () => {
     const { ipc, invoke, sent } = fakeIpc();
     const { laser, calls } = fakeLaser();
-    const history = new History(createDocument());
+    // The heights measured before stay with the detail photo.
+    const heights = [{ x: 150, y: 100, height: 49.31 }];
+    const history = new History(measuredDocument(heights));
     const asked: unknown[] = [];
     let answer = false;
     laserHandlers(
@@ -470,7 +761,10 @@ describe("the detail photo of the X1", () => {
       },
     });
     assert.equal(history.document.bed?.photo?.camera, "near");
-    assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
+    assert.equal(history.steps.at(-1)?.label, "Take a detail photo");
+    assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
+    assert.deepEqual(history.document.bed?.heights, heights);
+    assert.equal(history.document.bed?.kept, true);
     assert.deepEqual(sent, [
       ["laser-mosaic-progress", 1, 2],
       ["laser-mosaic-progress", 2, 2],

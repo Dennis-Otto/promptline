@@ -209,6 +209,7 @@ startApp(
     renderer: path.join(here, "..", "renderer"),
     sample: path.join(here, "..", "examples", "Promptline.promptline"),
     preload: path.join(here, "..", "preload", "index.cjs"),
+    confirmPreload: path.join(here, "..", "preload", "confirm.cjs"),
     settings: path.join(app.getPath("userData"), "settings.json"),
     window: path.join(app.getPath("userData"), "window.json"),
     recent: path.join(app.getPath("userData"), "recent.json"),

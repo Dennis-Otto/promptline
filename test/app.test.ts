@@ -62,13 +62,17 @@ function fakeElectron(
   const applicationMenus: unknown[] = [];
   const calls: string[] = [];
   let ready: () => void = () => {};
-  const nativeTheme = { themeSource: "system" };
+  const nativeTheme: { themeSource: string; shouldUseDarkColors?: boolean } = {
+    themeSource: "system",
+  };
   let locale = "en-US";
   let dialogAnswer = 2;
   const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
+  // The pages of the windows, numbered as Electron numbers them.
+  let pages = 0;
 
   class BrowserWindow {
     static getAllWindows = () => windows;
@@ -85,9 +89,11 @@ function fakeElectron(
     maximized = false;
     fullScreen = false;
     shown = false;
+    size?: [number, number];
     /** Whether its page still loads, which leaves the alerts to the system. */
     loading = true;
     webContents = {
+      id: ++pages,
       send: (...args: unknown[]) => sent.push(args),
       on: (event: string, listener: Listener) =>
         this.contentsListeners.set(event, listener),
@@ -122,6 +128,15 @@ function fakeElectron(
     }
     getNormalBounds() {
       return { x: 10, y: 20, width: 1000, height: 700 };
+    }
+    getBounds() {
+      return { x: 10, y: 20, width: 1000, height: 700 };
+    }
+    getParentWindow() {
+      return null;
+    }
+    setContentSize(width: number, height: number) {
+      this.size = [width, height];
     }
     constructor(options: unknown) {
       this.options = options;
@@ -407,7 +422,8 @@ describe("startApp", () => {
       alignCamera: async () => {
         throw new Error("unused");
       },
-      measureThickness: async () => 3.2,
+      measureHeights: async () => [49.3],
+      straightAgain: () => null,
       captureMeasured: async () => {
         throw new Error("unused");
       },
@@ -449,24 +465,28 @@ describe("startApp", () => {
     fake.answer(0);
     assert.deepEqual(
       await fake.handlers.get("laser-measure")?.(
-        ...([{}, 150, 100] as never[]),
+        ...([{}, [[150, 100]]] as never[]),
       ),
       {
         ok: true,
-        value: 3.2,
+        value: {
+          heights: [{ x: 150, y: 100, height: 49.3 }],
+          height: 49.3,
+          straightened: false,
+        },
       },
     );
     fake.answer(1);
     assert.deepEqual(
       await fake.handlers.get("laser-measure")?.(
-        ...([{}, 150, 100] as never[]),
+        ...([{}, [[150, 100]]] as never[]),
       ),
       {
         ok: true,
         value: null,
       },
     );
-    // The agent's photo with its thickness asks in the same message box.
+    // The agent's photo with its height asks in the same message box.
     fake.answer(0);
     assert.equal(
       await fake.served[0]?.confirmMove?.({ kind: "measure" }),
@@ -493,6 +513,79 @@ describe("startApp", () => {
     await bare.becomeReady();
     assert.equal(bare.handlers.get("laser-status"), undefined);
     assert.equal(bare.handlers.get("cutter-status"), undefined);
+  });
+
+  it("asks before the X1 moves its head in a window of its own, light or dark as the app is", async (t) => {
+    // The window shows when its page says how high it is, not after a while.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const [dark, backgroundColor] of [
+      [true, "#28282c"],
+      [false, "#f6f6f8"],
+    ] as const) {
+      const fake = fakeElectron(false);
+      fake.nativeTheme.shouldUseDarkColors = dark;
+      startApp(
+        fake.electron,
+        { ...paths, confirmPreload: "confirm.cjs" },
+        "linux",
+        undefined,
+        fake.mcp,
+      );
+      await fake.becomeReady();
+      // The message box of the system would cancel.
+      fake.answer(1);
+      const asked = fake.served[0]?.confirmMove?.({ kind: "measure" });
+      const [main, question, ...others] = fake.windows;
+      assert.ok(main && question);
+      assert.equal(others.length, 0);
+      assert.equal(question.url, "app://bundle/confirm.html");
+      assert.deepEqual(question.options, {
+        x: 290,
+        y: 153,
+        width: 440,
+        height: 200,
+        parent: main,
+        modal: true,
+        show: false,
+        frame: false,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
+        useContentSize: true,
+        title: "Promptline",
+        backgroundColor,
+        webPreferences: {
+          preload: "confirm.cjs",
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          webSecurity: true,
+        },
+      });
+      // Its page gets the question in the accent of the system, and answers it.
+      const event = { sender: { id: question.webContents.id } };
+      assert.deepEqual(
+        await fake.handlers.get("confirm-request")?.(...([event] as never[])),
+        {
+          kind: "warning",
+          message: "Measure with the red dot?",
+          detail:
+            "The X1 moves its laser head to each point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
+          buttons: ["Measure", "Cancel"],
+          defaultId: 0,
+          cancelId: 1,
+          accent: "#ff2d55",
+        },
+      );
+      fake.ipcListeners.get("confirm-fit")?.(...([event, 180] as never[]));
+      assert.equal(question.shown, true);
+      assert.deepEqual(question.size, [440, 180]);
+      fake.ipcListeners.get("confirm-answer")?.(...([event, 0] as never[]));
+      assert.equal(await asked, true);
+      assert.equal(question.closed, 1);
+    }
   });
 
   it("quits with its last window except on macOS, and reopens one there", async () => {

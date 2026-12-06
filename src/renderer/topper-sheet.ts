@@ -4,45 +4,41 @@
  * and whether a bar runs under the letters. As plain functions, so that the tests run
  * them without a page.
  */
+import { ChevronDown } from "lucide";
 import {
   MAX_TOPPER_TEXT,
   TOPPER_DEFAULTS,
   type Topper,
   topperProblem,
 } from "../shared/document/letters.ts";
-import { isSingleLine } from "../shared/document/single-line.ts";
 import { FONT_FAMILY } from "../shared/document/text.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { formatMm, parseMm } from "./inspector.ts";
+import { iconSvg } from "./layers.ts";
 
 /** The numbers of the sheet in mm, in the order it shows them. */
 const NUMBERS = ["height", "stakeLength", "stakeWidth", "point"] as const;
 
 /**
- * The fonts that a topper may take, as the options of its list: Inter first, then the
- * others once each, without those of single lines, whose strokes make no piece to cut.
+ * The button of the font of a sheet, as the inspector has it for a text: the family
+ * chosen, which a field keeps for the form, and a click opens the list of the fonts,
+ * each with the name typed in it.
  */
-export function topperFontOptions(
-  families: readonly string[],
-  chosen: string = FONT_FAMILY,
+export function sheetFontHtml(
+  label: string,
+  family: string = FONT_FAMILY,
 ): string {
-  const each = [...new Set([FONT_FAMILY, ...families])].filter(
-    (family) => !isSingleLine(family),
+  return (
+    `<div class="setting"><span>${escapeHtml(label)}</span>` +
+    `<input type="hidden" name="fontFamily" value="${escapeHtml(family)}">` +
+    `<button type="button" class="sheet-font" data-sheet-font aria-haspopup="listbox" aria-expanded="false">` +
+    `<span class="family sheet-font-family">${escapeHtml(family)}</span>${iconSvg(ChevronDown).replace('class="lucide"', 'class="lucide sheet-font-icon"')}</button></div>`
   );
-  return each
-    .map(
-      (family) =>
-        `<option value="${escapeHtml(family)}"${family === chosen ? " selected" : ""}>${escapeHtml(family)}</option>`,
-    )
-    .join("");
 }
 
-/** The form of the sheet as HTML, in the language, with the fonts known so far. */
-export function topperSheetHtml(
-  families: readonly string[],
-  locale: Locale = "en",
-): string {
+/** The form of the sheet as HTML, in the language. */
+export function topperSheetHtml(locale: Locale = "en"): string {
   const text = textOf(locale);
   const numbers = NUMBERS.map(
     (key) =>
@@ -58,7 +54,7 @@ export function topperSheetHtml(
   return (
     `<div class="settings-group">` +
     `<label class="setting"><span>${escapeHtml(text("topper.text"))}</span><input name="text" autocomplete="off" spellcheck="false" maxlength="${MAX_TOPPER_TEXT}" placeholder="${escapeHtml(text("topper.placeholder"))}"></label>` +
-    `<label class="setting"><span>${escapeHtml(text("topper.font"))}</span><select name="fontFamily">${topperFontOptions(families)}</select></label>` +
+    sheetFontHtml(text("topper.font")) +
     `${numbers[0]}` +
     `<label class="setting"><span>${escapeHtml(text("topper.stakes"))}</span><select name="stakes">${stakes}</select></label>` +
     `${numbers.slice(1).join("")}` +

@@ -19,6 +19,16 @@ await build({
   alias: { canvaskit: "canvaskit-wasm" },
   logLevel: "warning",
 });
+// The page of the window that asks before the X1 moves its head, a module of its own.
+await build({
+  entryPoints: ["src/renderer/confirm/index.ts"],
+  outfile: "dist/renderer/confirm.js",
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "chrome140",
+  logLevel: "warning",
+});
 // The worker that engraves the dots of a picture off the page, a script of its own.
 await build({
   entryPoints: ["src/renderer/dither/index.ts"],

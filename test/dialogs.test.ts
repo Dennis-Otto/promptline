@@ -189,7 +189,7 @@ describe("the dialogs of the project", () => {
     assert.equal(calls.length, 2);
   });
 
-  it("ask the system before the red dot of the X1 measures, never the page", async () => {
+  it("ask the system before the red dot of the X1 measures where no window of the app's own can, never the page", async () => {
     const asked: unknown[] = [];
     const inPage = async (_window: unknown, request: unknown) => {
       asked.push(request);
@@ -211,7 +211,7 @@ describe("the dialogs of the project", () => {
         type: "warning",
         message: "Measure with the red dot?",
         detail:
-          "The X1 moves its laser head to the point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
+          "The X1 moves its laser head to each point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
         buttons: ["Measure", "Cancel"],
         defaultId: 0,
         cancelId: 1,
@@ -267,6 +267,85 @@ describe("the dialogs of the project", () => {
       ],
     );
     assert.deepEqual(asked, []);
+  });
+
+  it("ask before the red dot of the X1 measures in a window of the app's own, the page never answering", async () => {
+    const inPage: unknown[] = [];
+    const page = async (_window: unknown, request: unknown) => {
+      inPage.push(request);
+      return 0;
+    };
+    const confirmed: unknown[][] = [];
+    const inWindow =
+      (answer: number | null) => async (owner: unknown, request: unknown) => {
+        confirmed.push([owner, request]);
+        return answer;
+      };
+    const system = fakeDialog({ response: 1 });
+    // The window of the app's own answers, and the system asks nothing.
+    assert.equal(
+      await electronDialogs(
+        system.dialog,
+        () => window,
+        undefined,
+        page,
+        inWindow(0),
+      ).measure(),
+      true,
+    );
+    assert.deepEqual(confirmed, [
+      [
+        window,
+        {
+          kind: "warning",
+          message: "Measure with the red dot?",
+          detail:
+            "The X1 moves its laser head to each point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
+          buttons: ["Measure", "Cancel"],
+          defaultId: 0,
+          cancelId: 1,
+        },
+      ],
+    ]);
+    assert.equal(
+      await electronDialogs(
+        system.dialog,
+        () => window,
+        undefined,
+        page,
+        inWindow(1),
+      ).measure({ kind: "mosaic", stops: 4, seconds: 27 }),
+      false,
+    );
+    assert.equal(system.calls.length, 0);
+    // A window that can't open leaves the question to the system.
+    assert.equal(
+      await electronDialogs(
+        system.dialog,
+        () => window,
+        undefined,
+        page,
+        inWindow(null),
+      ).measure(),
+      false,
+    );
+    assert.equal(system.calls.length, 1);
+    assert.equal(system.calls[0]?.[0], window);
+    // Without a window of the app's, the system asks too, unattached.
+    assert.equal(
+      await electronDialogs(
+        system.dialog,
+        () => null,
+        undefined,
+        page,
+        inWindow(0),
+      ).measure(),
+      false,
+    );
+    assert.equal(system.calls.length, 2);
+    assert.equal(system.calls[1]?.length, 1);
+    assert.equal(confirmed.length, 3);
+    assert.deepEqual(inPage, []);
   });
 });
 

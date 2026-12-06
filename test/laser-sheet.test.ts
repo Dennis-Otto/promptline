@@ -8,7 +8,9 @@ import {
   deviceButtonText,
   deviceEdit,
   deviceOf,
+  forgottenHeights,
   foundDevices,
+  heightMarks,
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
@@ -379,12 +381,16 @@ describe("the sheet of the X1", () => {
     assert.match(plain, /<option value="" selected>Anderes/);
     assert.match(plain, /<option value="near" selected>/);
     assert.doesNotMatch(plain, /name="shown"/);
-    // One button of the red dot, which measures where the user then clicks, under its hint.
+    // Two buttons of the red dot under their hint: one measures where the user then
+    // clicks, the other at several points that the user clicks first.
     assert.match(
       html,
-      /<div class="laser-step"><p class="hint">Measure the thickness: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Thickness<\/button><\/div><\/div>/,
+      /<div class="laser-step"><p class="hint">Measure the height as xTool Studio does: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Height<\/button><button type="button" data-laser="measure-points" class="laser-step-button">Several Points<\/button><\/div><\/div>/,
     );
     assert.doesNotMatch(html, /measure-bed|measure-material/);
+    // Without a height measured, there is no line of it.
+    assert.doesNotMatch(html, /laser-height|forget-height/);
+    assert.doesNotMatch(plain, /laser-height/);
     // The test cross and the alignment stand under their hint too, so that the buttons
     // at the bottom are only closing and the photos, which fit beside each other.
     assert.match(
@@ -393,11 +399,82 @@ describe("the sheet of the X1", () => {
     );
     assert.match(
       html,
-      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Takes a photo with the overview camera, [^"]*">Photo with Thickness<\/button><button type="button" data-laser="capture" class="primary">/,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Takes a photo with the overview camera, [^"]*">Photo with Height<\/button><button type="button" data-laser="capture" class="primary">/,
     );
-    assert.match(plain, />Foto mit Dicke</);
+    assert.match(plain, />Foto mit Höhe</);
     assert.match(html, /Not yet tested on an X1/);
-    assert.match(plain, />Dicke messen</);
+    assert.match(plain, />Höhe messen<\/button><button [^>]*>Mehrere Punkte</);
+  });
+
+  it("shows the height that the red dot measured, with a button that forgets it", () => {
+    const measured: Bed = {
+      ...BED,
+      heights: [
+        { x: 100, y: 50, height: 49.3 },
+        { x: 200, y: 60, height: 49.36 },
+      ],
+    };
+    // The photos lie at the mean, to 0.1 mm, under the buttons of the red dot.
+    const html = laserSheetHtml(laserSheetState(X1_ONLY, null), measured, "de");
+    assert.match(
+      html,
+      /data-laser="measure-points" class="laser-step-button">Mehrere Punkte<\/button><\/div><\/div><div class="laser-height" role="note"><span>Fotos liegen auf der gemessenen Höhe von 49,3 mm\.<\/span><button type="button" data-laser="forget-height" class="laser-step-button">Verwerfen<\/button><\/div>/,
+    );
+    // While a call runs, its button waits.
+    assert.match(
+      laserSheetHtml(
+        { ...laserSheetState(X1_ONLY, null), busy: true },
+        measured,
+      ),
+      /<span>Photos lie at the measured height of 49\.3 mm\.<\/span><button type="button" data-laser="forget-height" class="laser-step-button" disabled>Forget</,
+    );
+    // Forgotten, the bed is as it was before the red dot measured.
+    assert.deepEqual(forgottenHeights(measured), BED);
+    assert.deepEqual(forgottenHeights(BED), BED);
+    assert.doesNotMatch(
+      laserSheetHtml(
+        laserSheetState(X1_ONLY, null),
+        forgottenHeights(measured),
+      ),
+      /laser-height/,
+    );
+  });
+
+  it("marks on the canvas where the red dot measured, and the points chosen to measure", () => {
+    const one: Bed = { ...BED, heights: [{ x: 100, y: 50, height: 49.34 }] };
+    // One height without a number, in the language.
+    assert.deepEqual(heightMarks(one, null, "de"), [
+      { at: [100, 50], text: "49,3 mm", pending: false },
+    ]);
+    // Several, numbered; the points chosen for the next measurement after them.
+    const several: Bed = {
+      ...BED,
+      heights: [
+        { x: 100, y: 50, height: 49.3 },
+        { x: 200, y: 60, height: 50 },
+      ],
+    };
+    assert.deepEqual(
+      heightMarks(several, [
+        [10, 20],
+        [30, 40],
+      ]),
+      [
+        { at: [100, 50], text: "1 · 49.3 mm", pending: false },
+        { at: [200, 60], text: "2 · 50 mm", pending: false },
+        { at: [10, 20], text: "1", pending: true },
+        { at: [30, 40], text: "2", pending: true },
+      ],
+    );
+    // A bed that the canvas hides, or none, marks only the points chosen.
+    assert.deepEqual(heightMarks({ ...several, shown: false }, [[5, 6]]), [
+      { at: [5, 6], text: "1", pending: true },
+    ]);
+    assert.deepEqual(heightMarks(undefined, [[5, 6]]), [
+      { at: [5, 6], text: "1", pending: true },
+    ]);
+    assert.deepEqual(heightMarks(BED, null), []);
+    assert.deepEqual(heightMarks(undefined, []), []);
   });
 
   it("takes a detail photo with the close camera, says how far it is and cancels it", () => {
@@ -589,25 +666,49 @@ describe("the sheet of the X1", () => {
     );
   });
 
-  it("takes the thickness that the red dot measured into the field", () => {
+  it("says the height that the red dot measured, and leaves the thickness in the field", () => {
     assert.deepEqual(measuredChanges(null), {
       message: "Nothing was measured.",
       failed: false,
     });
-    // In the field as the user writes it, which it reads back.
-    assert.deepEqual(measuredChanges(3.24, "de"), {
-      thickness: "3,2",
-      message: "Das Material ist 3,2 mm dick, das Feld zeigt es jetzt.",
-      failed: false,
-    });
-    assert.deepEqual(measuredChanges(12), {
-      thickness: "12",
-      message: "The material is 12 mm thick, which the field now says.",
-      failed: false,
-    });
+    // One point: its height as xTool Studio shows it, to 0.1 mm in the language, and
+    // the photo made straight at it now.
+    assert.deepEqual(
+      measuredChanges(
+        {
+          heights: [{ x: 100, y: 50, height: 49.34 }],
+          height: 49.34,
+          straightened: true,
+        },
+        "de",
+      ),
+      {
+        message:
+          "Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe.",
+        failed: false,
+      },
+    );
+    // Several points: how many, the lowest, the highest and their mean; the photo
+    // that the X1 no longer has lies at it next time.
+    assert.deepEqual(
+      measuredChanges({
+        heights: [
+          { x: 100, y: 50, height: 49.6 },
+          { x: 200, y: 50, height: 49.1 },
+          { x: 300, y: 50, height: 49.3 },
+        ],
+        height: 49.33,
+        straightened: false,
+      }),
+      {
+        message:
+          "Measured 3 points from 49.1 to 49.6 mm, 49.3 mm on average. The next photo lies at this height.",
+        failed: false,
+      },
+    );
   });
 
-  it("takes a photo with its thickness: the field, the camera and the suggestion", () => {
+  it("takes a photo with its height: the camera and the suggestion, the thickness as it is", () => {
     const shot = {
       pieces: [
         {
@@ -620,30 +721,30 @@ describe("the sheet of the X1", () => {
       loops: 1,
       area: 8000,
       material: null,
-      thickness: 3.94,
+      height: 49.34,
     };
     const measured = {
       ...shot,
       measured: {
         result: "measured" as const,
         at: [50, 40] as [number, number],
-        thickness: 3.94,
+        height: 49.34,
       },
     };
     assert.equal(
       measuredShotText(measured, "de"),
-      "1 Materialstück(e) gefunden: 80 cm² zum Platzieren. Das Material ist 3,9 mm dick, das Feld zeigt es jetzt.",
+      "1 Materialstück(e) gefunden: 80 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe.",
     );
-    assert.deepEqual(measuredShotChanges(measured, "de"), {
+    // The thickness in the field stays: the height is the document's.
+    assert.deepEqual(measuredShotChanges(measured), {
       camera: "far",
-      thickness: "3,9",
       suggestion: null,
       failed: false,
     });
-    // Nothing measured: the field keeps its thickness, and a failure shows as one.
+    // Nothing measured, and a failure shows as one.
     const declined = {
       ...shot,
-      thickness: 3,
+      height: null,
       measured: {
         result: "declined" as const,
         at: [50, 40] as [number, number],

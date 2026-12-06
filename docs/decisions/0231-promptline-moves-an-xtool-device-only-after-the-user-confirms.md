@@ -1,6 +1,6 @@
 # Promptline moves an xTool device only after the user confirms, and reads the last scans of the O1 and the C1
 
-- Status: accepted; the certificate of the C1 settled by [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md), the red dot by [0253](0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md)
+- Status: accepted; the certificate of the C1 settled by [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md), the red dot by [0253](0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md), how it asks by [0306](0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md)
 - Date: 2026-12-06
 
 ## Context

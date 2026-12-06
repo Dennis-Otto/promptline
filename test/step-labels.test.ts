@@ -92,6 +92,14 @@ describe("the names of the steps in German", () => {
       ],
       ["Free a side of length", "Seite freigeben (length)"],
       ["Load the font Arial", "Schrift Arial laden"],
+      ["Photograph the bed", "Bett fotografieren"],
+      [
+        "Photograph the bed and measure its height",
+        "Bett fotografieren und Höhe messen",
+      ],
+      ["Measure the height", "Höhe messen"],
+      ["Forget the measured height", "Gemessene Höhe verwerfen"],
+      ["Take a detail photo", "Detailfoto aufnehmen"],
       ["Something new", "Something new"],
     ];
     for (const [english, german] of cases) {

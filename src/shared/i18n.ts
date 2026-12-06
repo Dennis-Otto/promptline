@@ -185,6 +185,7 @@ const EN = {
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
   "chat.tool.capture_bed": "Photograph the bed of the X1",
   "chat.tool.capture_detail_photo": "Take a detail photo with the close camera",
+  "chat.tool.measure_height": "Measure the height with the red dot",
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
@@ -678,6 +679,8 @@ const EN = {
   "topper.none": "None of the letters draws in this font.",
   "field.sides": "Sides",
   "field.points": "Points",
+  "field.stepUp": "Up by 1 (Shift: 10, Alt: 0.1)",
+  "field.stepDown": "Down by 1 (Shift: 10, Alt: 0.1)",
   "field.radius": "Radius",
   "field.outer": "Outer radius",
   "field.inner": "Inner radius",
@@ -840,7 +843,6 @@ const EN = {
     "Tie the selection to another object, so that it follows it",
   "group.hint.laser":
     "How the laser treats it: helper lines, tabs and the lengths it cuts",
-  "hint.preset": "Set the artboard to {name}: {width} × {height} mm",
   "hint.machine":
     "Make the artboard the working area of the {name}: {width} × {height} mm, which the export and the check go by",
   "hint.saveMachine":
@@ -1256,24 +1258,35 @@ const EN = {
   "laser.addCross": "Add test cross",
   "laser.aligning": "Looking for the crosses …",
   "laser.measureHint":
-    "Measure the thickness: click Measure Thickness, then the material in the picture. The head moves there, measures with the red dot and moves back. Not yet tested on an X1.",
-  "laser.measure": "Measure Thickness",
+    "Measure the height as xTool Studio does: click Measure Height, then the material in the picture; with Several Points, click up to 9 points, then Measure. The head moves there, measures with the red dot and moves back. Not yet tested on an X1.",
+  "laser.measure": "Measure Height",
+  "laser.measurePoints": "Several Points",
   "laser.measurePick":
     "Click the material where the red dot should measure, away from its edges.",
+  "laser.measurePickPoints":
+    "Click up to 9 points on the material, away from its edges, then Measure.",
+  "laser.measurePickCount": "{points} of 9 points: click more, or Measure.",
+  "laser.measurePickGo": "Measure",
   "laser.measuring": "Measuring with the red dot …",
   "laser.measureAsk": "Measure with the red dot?",
   "laser.measureDetail":
-    "The X1 moves its laser head to the point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
+    "The X1 moves its laser head to each point and back, and may raise its bed for a moment, then lowers it again. Close the lid, keep your hands out, and leave nothing on the bed that stands higher than the material at the point.",
   "laser.measureGo": "Measure",
-  "laser.measuredMaterial":
-    "The material is {thickness} mm thick, which the field now says.",
+  "laser.measuredHeight":
+    "Measured a height of {height} mm, as xTool Studio shows it.",
+  "laser.measuredHeights":
+    "Measured {points} points from {low} to {high} mm, {height} mm on average.",
+  "laser.heightPhotoNow": "The photo lies at this height now.",
+  "laser.heightPhotoNext": "The next photo lies at this height.",
+  "laser.heightKept": "Photos lie at the measured height of {height} mm.",
+  "laser.forgetHeight": "Forget",
   "laser.measureDeclined": "Nothing was measured.",
   "laser.measureNoPiece":
     "Nothing was measured: no material lies where the red dot reaches.",
   "laser.measureFailed": "Nothing was measured: {problem}",
-  "laser.captureMeasured": "Photo with Thickness",
+  "laser.captureMeasured": "Photo with Height",
   "laser.captureMeasuredHint":
-    "Takes a photo with the overview camera, measures the largest piece with the red dot once you allow it, and makes the photo straight for that thickness. Not yet tested on an X1.",
+    "Takes a photo with the overview camera, measures the height of the largest piece with the red dot once you allow it, and lays the photo at that height, as xTool Studio does. Not yet tested on an X1.",
   "laser.capturingMeasured": "Taking the photo and measuring …",
   "laser.mosaicHint":
     "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera. Not yet tested on an X1.",
@@ -1756,6 +1769,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
   "chat.tool.capture_bed": "Bett des X1 fotografieren",
   "chat.tool.capture_detail_photo": "Detailfoto mit der Nahkamera aufnehmen",
+  "chat.tool.measure_height": "Höhe mit dem roten Punkt messen",
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
@@ -2256,6 +2270,8 @@ const DE: Record<MessageKey, string> = {
   "topper.none": "Diese Schrift hat keinen der Buchstaben.",
   "field.sides": "Seiten",
   "field.points": "Zacken",
+  "field.stepUp": "Um 1 höher (Umschalt: 10, Alt: 0,1)",
+  "field.stepDown": "Um 1 niedriger (Umschalt: 10, Alt: 0,1)",
   "field.radius": "Radius",
   "field.outer": "Außenradius",
   "field.inner": "Innenradius",
@@ -2419,7 +2435,6 @@ const DE: Record<MessageKey, string> = {
     "Die Auswahl an ein anderes Objekt binden, damit sie ihm folgt",
   "group.hint.laser":
     "Wie der Laser es behandelt: Hilfslinien, Stege und die Schnittlängen",
-  "hint.preset": "Die Zeichenfläche auf {name} setzen: {width} × {height} mm",
   "hint.machine":
     "Die Zeichenfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
   "hint.saveMachine":
@@ -2839,24 +2854,36 @@ const DE: Record<MessageKey, string> = {
   "laser.addCross": "Testkreuz hinzufügen",
   "laser.aligning": "Suche die Kreuze …",
   "laser.measureHint":
-    "Miss die Dicke: Klicke auf „Dicke messen“, dann im Bild auf das Material. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück. Noch nicht an einem X1 getestet.",
-  "laser.measure": "Dicke messen",
+    "Miss die Höhe wie in xTool Studio: Klicke auf „Höhe messen“, dann im Bild auf das Material; mit „Mehrere Punkte“ klickst du bis zu 9 Punkte an und dann auf „Messen“. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück. Noch nicht an einem X1 getestet.",
+  "laser.measure": "Höhe messen",
+  "laser.measurePoints": "Mehrere Punkte",
   "laser.measurePick":
     "Klicke auf das Material, wo der rote Punkt messen soll, nicht an einer Kante.",
+  "laser.measurePickPoints":
+    "Klicke bis zu 9 Punkte auf dem Material an, nicht an Kanten, dann auf „Messen“.",
+  "laser.measurePickCount":
+    "{points} von 9 Punkten: Klicke weitere an oder auf „Messen“.",
+  "laser.measurePickGo": "Messen",
   "laser.measuring": "Messe mit dem roten Punkt …",
   "laser.measureAsk": "Mit dem roten Punkt messen?",
   "laser.measureDetail":
-    "Der X1 fährt dafür seinen Laserkopf zur Stelle und zurück, hebt dabei vielleicht kurz sein Bett und senkt es danach wieder. Schließe den Deckel, halte die Hände fern und lass nichts auf dem Bett, das höher ist als das Material an der Stelle.",
+    "Der X1 fährt dafür seinen Laserkopf zu jeder Stelle und zurück, hebt dabei vielleicht kurz sein Bett und senkt es danach wieder. Schließe den Deckel, halte die Hände fern und lass nichts auf dem Bett, das höher ist als das Material an der Stelle.",
   "laser.measureGo": "Messen",
-  "laser.measuredMaterial":
-    "Das Material ist {thickness} mm dick, das Feld zeigt es jetzt.",
+  "laser.measuredHeight":
+    "Höhe {height} mm gemessen, wie xTool Studio sie zeigt.",
+  "laser.measuredHeights":
+    "{points} Punkte gemessen: {low} bis {high} mm, im Mittel {height} mm.",
+  "laser.heightPhotoNow": "Das Foto liegt jetzt auf dieser Höhe.",
+  "laser.heightPhotoNext": "Das nächste Foto liegt auf dieser Höhe.",
+  "laser.heightKept": "Fotos liegen auf der gemessenen Höhe von {height} mm.",
+  "laser.forgetHeight": "Verwerfen",
   "laser.measureDeclined": "Nichts wurde gemessen.",
   "laser.measureNoPiece":
     "Nichts wurde gemessen: Wo der rote Punkt hinkommt, liegt kein Material.",
   "laser.measureFailed": "Nichts wurde gemessen: {problem}",
-  "laser.captureMeasured": "Foto mit Dicke",
+  "laser.captureMeasured": "Foto mit Höhe",
   "laser.captureMeasuredHint":
-    "Nimmt ein Foto mit der Übersichtskamera auf, misst das größte Stück mit dem roten Punkt, sobald du es erlaubst, und entzerrt das Foto für diese Dicke. Noch nicht an einem X1 getestet.",
+    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe des größten Stücks mit dem roten Punkt, sobald du es erlaubst, und legt das Foto auf diese Höhe, wie xTool Studio. Noch nicht an einem X1 getestet.",
   "laser.capturingMeasured": "Nehme das Foto auf und messe …",
   "laser.mosaicHint":
     "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera. Noch nicht an einem X1 getestet.",

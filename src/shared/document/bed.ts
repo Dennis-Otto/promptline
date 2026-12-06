@@ -52,6 +52,36 @@ export interface Bed {
    * isn't known.
    */
   readonly zone?: readonly (readonly Point[])[] | undefined;
+  /**
+   * The heights that the red dot of the X1 measured last, each at its point: the photo
+   * of the overview camera lies at their mean, and the canvas marks where they are.
+   */
+  readonly heights?: readonly BedHeight[] | undefined;
+}
+
+/**
+ * A height that the red dot measured at a point of the artboard in mm: the top of the
+ * material counted from the dot's zero, as xTool Studio shows it, 49.3 for 3 mm
+ * plywood on the honeycomb of an X1 as it came.
+ */
+export interface BedHeight {
+  readonly x: number;
+  readonly y: number;
+  readonly height: number;
+}
+
+/** The most points that the red dot measures at a time. */
+export const MAX_HEIGHTS = 9;
+
+/** The mean of heights that the red dot measured, in mm to 0.01; null for none. */
+export function meanHeight(
+  heights: readonly BedHeight[] | undefined,
+): number | null {
+  if (!heights?.length) {
+    return null;
+  }
+  const sum = heights.reduce((total, { height }) => total + height, 0);
+  return Math.round((sum / heights.length) * 100) / 100;
 }
 
 /** The most loops and points a zone keeps. */
@@ -116,6 +146,26 @@ export function bedProblem(bed: unknown): string | null {
       typeof photo.taken !== "string"
     ) {
       return "the photo of the bed names its camera, far, near or scan, and when it was taken";
+    }
+  }
+  if (raw.heights !== undefined) {
+    const heights = raw.heights;
+    if (
+      !Array.isArray(heights) ||
+      heights.length === 0 ||
+      heights.length > MAX_HEIGHTS ||
+      !heights.every(
+        (each: unknown) =>
+          !!each &&
+          typeof each === "object" &&
+          [
+            (each as BedHeight).x,
+            (each as BedHeight).y,
+            (each as BedHeight).height,
+          ].every(finite),
+      )
+    ) {
+      return `the heights of the bed are 1 to ${MAX_HEIGHTS} points, each with x, y and its height in mm`;
     }
   }
   return raw.zone === undefined ? null : zoneProblem(raw.zone);
@@ -231,18 +281,21 @@ export function zoneCells(
 
 /**
  * The bed with a new photo and the zone found on it: shown, kept as before, and
- * without the zone of an older photo where the new one found none.
+ * without the zone of an older photo where the new one found none; with the heights
+ * that the photo lies at, where the red dot measured them.
  */
 export function photographedBed(
   before: Bed | undefined,
   photo: BedPhoto,
   zone: readonly (readonly Point[])[],
+  heights?: readonly BedHeight[],
 ): Bed {
   return {
     shown: true,
     kept: before?.kept ?? false,
     photo,
     ...(zone.length > 0 ? { zone } : {}),
+    ...(heights?.length ? { heights } : {}),
   };
 }
 
