@@ -5,9 +5,11 @@
  */
 import type { ChatEntry } from "../../shared/chat-log.ts";
 import type { Text } from "../../shared/i18n.ts";
-import type { PhoneCanvas } from "../../shared/phone.ts";
+import type { PhoneCanvas, PhoneChat } from "../../shared/phone.ts";
+import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
 import { markdownHtml, toolLabel, userMessageHtml } from "../page.ts";
+import { repliesHtml } from "../quick-actions.ts";
 
 /** A point on the screen in CSS pixels. */
 export type Spot = readonly [number, number];
@@ -164,6 +166,41 @@ export function pinchView(
     before > 0 ? apart(to) / before : 1,
   );
   return panView(zoomed, middle(from), middle(to));
+}
+
+/** The six digits that the user typed to pair, without spaces; null for anything else. */
+export function typedCode(value: string): string | null {
+  const digits = value.replace(/\s/g, "");
+  return /^\d{6}$/.test(digits) ? digits : null;
+}
+
+/**
+ * The tip that puts the page on the home screen: that of an iPhone or an iPad, that
+ * of Android, or none where the page runs from the home screen already, where the tip
+ * was closed, or on a computer.
+ */
+export function installHint(phone: {
+  readonly agent: string;
+  readonly touch: boolean;
+  readonly standalone: boolean;
+  readonly closed: boolean;
+}): "ios" | "android" | null {
+  if (phone.standalone || phone.closed) {
+    return null;
+  }
+  // An iPad says it is a Mac, but one with a touch screen.
+  if (
+    /iPhone|iPad|iPod/.test(phone.agent) ||
+    (/Macintosh/.test(phone.agent) && phone.touch)
+  ) {
+    return "ios";
+  }
+  return /Android/.test(phone.agent) ? "android" : null;
+}
+
+/** The answers that the agent offered to its last message, as buttons; none while it works. */
+export function phoneRepliesHtml(chat: PhoneChat): string {
+  return chat.working ? "" : repliesHtml(lastReplies(chat.entries));
 }
 
 /** The code of the QR code in the fragment of the address, or null for none. */

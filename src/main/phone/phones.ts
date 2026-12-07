@@ -1,6 +1,8 @@
 /**
  * The phones that the user paired, and whether a phone may reach the app at all. The
- * QR code of the window holds a code that pairs one phone within PAIR_TIME; the phone
+ * QR code of the window holds a code that pairs one phone within PAIR_TIME, and the
+ * window shows six digits beside it that do the same where they are typed, as in an
+ * app on the home screen of an iPhone, which keeps no cookie of Safari. The phone
  * gets a key of its own for its browser, of which the app keeps only the SHA-256 hash,
  * in a file of the user's data that the user alone may read. A phone taken off the
  * list gets 401 at its next call.
@@ -8,6 +10,7 @@
 import {
   createHash,
   randomBytes,
+  randomInt,
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
@@ -16,6 +19,8 @@ import { PAIR_TIME, type PairedPhone } from "../../shared/phone.ts";
 
 /** The most phones that stay paired; a new one beyond takes the place of the one paired first. */
 export const MAX_PHONES = 10;
+/** The wrong codes that end a pairing, so that six digits can't be guessed. */
+export const MAX_MISSES = 5;
 /** How long a last use stays as it is, so that a phone that asks often doesn't write the file each time. */
 export const USE_INTERVAL = 60_000;
 
@@ -64,6 +69,13 @@ function readStored(file: string): Stored {
   }
 }
 
+/** A pairing: the code of the QR code, the six digits to type, and when both end, in ms since 1970. */
+export interface PairingCode {
+  readonly code: string;
+  readonly short: string;
+  readonly expires: number;
+}
+
 /** Whether two secrets are the same, in a time that tells nothing of where they differ. */
 function same(a: string, b: string): boolean {
   const [left, right] = [Buffer.from(a), Buffer.from(b)];
@@ -73,8 +85,9 @@ function same(a: string, b: string): boolean {
 /** The phones that the user paired; without a file, they stay in memory. */
 export class PairedPhones {
   private stored: Stored;
-  private pairing: { readonly code: string; readonly expires: number } | null =
-    null;
+  private pairing: PairingCode | null = null;
+  /** The wrong codes since the pairing began. */
+  private misses = 0;
   private readonly file: string | null;
   private readonly now: () => Date;
 
@@ -101,28 +114,38 @@ export class PairedPhones {
   }
 
   /** The code that pairs one more phone: the one of before while it holds, else a new one. */
-  code(): { readonly code: string; readonly expires: number } {
+  code(): PairingCode {
     const now = this.now().getTime();
     if (!this.pairing || this.pairing.expires - now < PAIR_TIME / 2) {
       this.pairing = {
         code: randomBytes(18).toString("base64url"),
+        short: String(randomInt(1_000_000)).padStart(6, "0"),
         expires: now + PAIR_TIME,
       };
+      this.misses = 0;
     }
     return this.pairing;
   }
 
   /**
-   * Pairs a phone by the code of the QR code, which then pairs no other, and returns
-   * the key of the phone; null for a code that is wrong or ran out.
+   * Pairs a phone by the code of the QR code or by the six digits, which then pair no
+   * other, and returns the key of the phone; null for a code that is wrong or ran
+   * out. The fifth wrong code ends the pairing.
    */
   pair(code: string, name: string): { key: string; phone: PairedPhone } | null {
     const pairing = this.pairing;
-    if (
-      !pairing ||
-      pairing.expires <= this.now().getTime() ||
-      !same(code, pairing.code)
-    ) {
+    if (!pairing || pairing.expires <= this.now().getTime()) {
+      return null;
+    }
+    const digits = code.replace(/\s/g, "");
+    const right = /^\d{6}$/.test(digits)
+      ? same(digits, pairing.short)
+      : same(code, pairing.code);
+    if (!right) {
+      this.misses += 1;
+      if (this.misses >= MAX_MISSES) {
+        this.pairing = null;
+      }
       return null;
     }
     this.pairing = null;

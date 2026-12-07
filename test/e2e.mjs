@@ -2028,10 +2028,32 @@ async function steps(page, app) {
     steeredNote === "Written while the agent worked",
     `The message read in between says "${steeredNote}".`,
   );
+  // The answers that the agent offered stand over the field in place of the quick
+  // actions, out of its message; a click sends one.
+  const answers = await page.evaluate(() => ({
+    replies: [...document.querySelectorAll(".quick-actions .reply")].map(
+      (chip) => chip.textContent,
+    ),
+    words: [...document.querySelectorAll("#messages .message.agent")]
+      .map((reply) => reply.textContent)
+      .join(" "),
+  }));
+  expect(
+    answers.replies.join("|") === "Make it red|Keep it" &&
+      !answers.words.includes("replies"),
+    `The answers offered: ${JSON.stringify(answers)}.`,
+  );
   // One that the agent didn't read when Stop ended the turn waits over the field
   // until then, and comes back into the field.
-  await page.fill(prompt, "Draw a circle");
-  await page.press(prompt, "Enter");
+  await page.click('.quick-actions .reply[data-reply="0"]');
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("#messages .message.user")].some(
+        (message) => message.dataset.prompt === "Make it red",
+      ) && document.querySelectorAll(".quick-actions .reply").length === 0,
+    null,
+    { timeout: 10_000 },
+  );
   await page.waitForSelector("#messages .tool:not([data-ok])", {
     timeout: 20_000,
   });
@@ -5530,6 +5552,62 @@ async function phoneSteps(page, app) {
     await page.waitForSelector("#phone-form .phone-list", {
       state: "detached",
     });
+    expect(
+      (await phone.evaluate(() => document.body.dataset.paired)) === "false",
+      "The page that isn't paired shows the chat.",
+    );
+    // As an app on the home screen, which has no cookie of the browser: the six
+    // digits of the sheet pair it, after a wrong code that it says is wrong.
+    const { short } = await page.evaluate(() => window.app.phone.status());
+    await page.waitForFunction(
+      (digits) =>
+        document
+          .querySelector("#phone-form .phone-short")
+          ?.textContent.replace(" ", "") === digits,
+      short,
+      { timeout: 5_000 },
+    );
+    await phone.fill(
+      '#pair-form input[name="code"]',
+      short === "000000" ? "000001" : "000000",
+    );
+    await phone.click("#pair-form .pair-button");
+    await phone.waitForSelector(".pair-wrong:not([hidden])", {
+      timeout: 5_000,
+    });
+    await phone.fill(
+      '#pair-form input[name="code"]',
+      `${short.slice(0, 3)} ${short.slice(3)}`,
+    );
+    await phone.click("#pair-form .pair-button");
+    await phone.waitForFunction(
+      () =>
+        document.body.dataset.paired === "true" &&
+        document.querySelector("#pair").hidden &&
+        document.querySelector(".pair-wrong").hidden,
+      null,
+      { timeout: 10_000 },
+    );
+    await page.waitForSelector("#phone-form .phone-list li", {
+      timeout: 10_000,
+    });
+    // What puts the page on the home screen.
+    const manifest = await phone.evaluate(async () => {
+      const answer = await fetch("/manifest.webmanifest");
+      const icon = await fetch("/apple-touch-icon.png");
+      return {
+        ...(await answer.json()),
+        icon: icon.headers.get("content-type"),
+        link: document.querySelector('link[rel="manifest"]')?.href,
+      };
+    });
+    expect(
+      manifest.name === "Promptline Lite" &&
+        manifest.display === "standalone" &&
+        manifest.icon === "image/png" &&
+        manifest.link.endsWith("/manifest.webmanifest"),
+      `The manifest of the phone: ${JSON.stringify(manifest)}.`,
+    );
   } finally {
     await phone.close();
   }

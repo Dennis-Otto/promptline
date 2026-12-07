@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Promptline</title>
+  <!-- The icon of Promptline Lite on the home screen of a phone: build/icon.svg without its margin and corners, which the phone rounds itself. scripts/phone-icons.mjs draws the PNGs beside it from this. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2E9BFF"/>
+      <stop offset="1" stop-color="#5E4BE0"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFD27A" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FF9F0A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#ground)"/>
+  <rect width="1024" height="1024" fill="url(#sheen)"/>
+  <g transform="translate(-16 34)">
+  <!-- The prompt. -->
+  <path d="M232 412 L332 500 L232 588" fill="none" stroke="#FFFFFF" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- The handle of the curve, as a vector editor shows it. -->
+  <path d="M432 700 L612 700" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="612" cy="700" r="22" fill="#FFFFFF" fill-opacity="0.9"/>
+  <!-- The line. -->
+  <path d="M432 700 C612 700 560 330 742 330" fill="none" stroke="#FFFFFF" stroke-width="54" stroke-linecap="round"/>
+  <!-- Its first anchor. -->
+  <rect x="398" y="666" width="68" height="68" rx="12" fill="#FFFFFF"/>
+  <rect x="418" y="686" width="28" height="28" rx="5" fill="#4B6FF0"/>
+  <!-- The spark of the laser at its end. -->
+  <circle cx="742" cy="330" r="118" fill="url(#glow)"/>
+  <path d="M742 222 C752 300 772 320 850 330 C772 340 752 360 742 438 C732 360 712 340 634 330 C712 320 732 300 742 222 Z" fill="#FFB340"/>
+  <circle cx="742" cy="330" r="30" fill="#FFFFFF"/>
+  </g>
+</svg>

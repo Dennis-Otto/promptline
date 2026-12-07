@@ -5543,6 +5543,7 @@ svg.sheet-font-icon {
 }
 
 #phone-sheet .phone-scan,
+#phone-sheet .phone-type,
 #phone-sheet .phone-address,
 #phone-sheet .phone-others,
 #phone-sheet .phone-connected,
@@ -5562,6 +5563,19 @@ svg.sheet-font-icon {
 
 #phone-sheet .phone-address {
   font-size: 13px;
+  user-select: all;
+}
+
+#phone-sheet .phone-short {
+  display: block;
+  margin-top: 2px;
+  font:
+    600 20px / 1.2 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0.08em;
   user-select: all;
 }
 

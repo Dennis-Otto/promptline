@@ -36,7 +36,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Claude Code or Codex with your own plan, with the tools of Promptline only. Write in between while it works to steer it at its next step. Every step of the agent is a step of the history, kept or taken back at once.
+    Claude Code or Codex with your own plan, with the tools of Promptline only. Write in between while it works to steer it at its next step. Its answers end with buttons for what you'll likely say next, such as the choices of a question it asks. Every step of the agent is a step of the history, kept or taken back at once.
 
 - :material-function-variant:{ .lg .middle } **Parametric, like CAD**
 
@@ -66,7 +66,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    The chat and the canvas in the browser of your phone, in your home network, paired by a QR code: [write to the agent](phone.md) from the sofa, with photos from its camera.
+    Promptline Lite: the chat and the canvas in the browser of your phone, in your home network, paired by a QR code, and on its home screen as an app: [write to the agent](phone.md) from the sofa, with photos from its camera.
 
 </div>
 

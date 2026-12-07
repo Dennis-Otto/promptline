@@ -21,6 +21,7 @@ import {
   privateAddress,
 } from "../src/main/phone/guard.ts";
 import {
+  MAX_MISSES,
   MAX_PHONES,
   PairedPhones,
   USE_INTERVAL,
@@ -36,14 +37,17 @@ import {
 import {
   canvasSvg,
   fitView,
+  installHint,
   MAX_SCALE,
   MIN_SCALE,
   pairCodeOf,
   panView,
   phoneChatHtml,
+  phoneRepliesHtml,
   photosHtml,
   pinchView,
   shrunk,
+  typedCode,
   viewBoxOf,
   zoomView,
 } from "../src/renderer/phone/view.ts";
@@ -364,6 +368,49 @@ describe("the phones paired", () => {
     assert.deepEqual(again.phone(paired.key)?.id, paired.phone.id);
   });
 
+  it("pair by the six digits too, which five wrong codes end", () => {
+    let time = Date.parse("2026-12-07T10:00:00Z");
+    const phones = new PairedPhones(null, () => new Date(time));
+    const { code, short } = phones.code();
+    assert.match(short, /^\d{6}$/);
+    const wrong = short === "000000" ? "000001" : "000000";
+    // Four wrong codes, of either kind, leave the pairing as it is.
+    for (const each of [wrong, `${code}x`, wrong, "12 34"]) {
+      assert.equal(phones.pair(each, "iPhone"), null);
+    }
+    assert.equal(phones.code().short, short);
+    // Typed with a space, as the window shows them.
+    const paired = phones.pair(
+      ` ${short.slice(0, 3)} ${short.slice(3)} `,
+      "iPhone",
+    );
+    assert.ok(paired);
+    assert.equal(phones.pair(short, "iPhone"), null);
+    // The fifth wrong code ends the pairing: the right one pairs no more.
+    const next = phones.code();
+    assert.notEqual(next.code, code);
+    const miss = next.short === "000000" ? "000001" : "000000";
+    for (let at = 0; at < MAX_MISSES; at += 1) {
+      assert.equal(phones.pair(miss, "Android"), null);
+    }
+    assert.equal(phones.pair(next.short, "Android"), null);
+    assert.equal(phones.pair(next.code, "Android"), null);
+    // A new pairing counts its misses afresh.
+    const fresh = phones.code();
+    assert.notEqual(fresh.code, next.code);
+    for (let at = 0; at < MAX_MISSES - 1; at += 1) {
+      assert.equal(
+        phones.pair(miss === fresh.short ? "000002" : miss, "Android"),
+        null,
+      );
+    }
+    assert.ok(phones.pair(fresh.short, "Android"));
+    // A code that ran out pairs nothing, right or wrong.
+    const late = phones.code();
+    time += PAIR_TIME;
+    assert.equal(phones.pair(late.short, "Android"), null);
+  });
+
   it("note when a phone was last used, at most once a minute", () => {
     const where = folder();
     const file = path.join(where, "phones.json");
@@ -679,6 +726,30 @@ describe("the server of the phone", () => {
       assert.equal(packed.headers["content-encoding"], "gzip");
       assert.equal(gunzipSync(packed.body).toString(), "<!-- phone.css -->");
       assert.equal((await call(running.port, "GET", "/phone.js")).status, 404);
+      // What puts it on the home screen: the manifest packed, a PNG as it is.
+      const manifest = await call(
+        running.port,
+        "GET",
+        "/manifest.webmanifest",
+        {
+          headers: { "accept-encoding": "gzip" },
+        },
+      );
+      assert.equal(
+        manifest.headers["content-type"],
+        "application/manifest+json; charset=utf-8",
+      );
+      assert.equal(manifest.headers["content-encoding"], "gzip");
+      const icon = await call(running.port, "GET", "/apple-touch-icon.png", {
+        headers: { "accept-encoding": "gzip" },
+      });
+      assert.equal(icon.headers["content-type"], "image/png");
+      assert.equal(icon.headers["content-encoding"], undefined);
+      assert.equal(icon.body.toString(), "<!-- icon-180.png -->");
+      assert.equal(
+        (await call(running.port, "GET", "/icon.svg")).headers["content-type"],
+        "image/svg+xml; charset=utf-8",
+      );
     } finally {
       await running.close();
     }
@@ -930,6 +1001,7 @@ describe("the control of the phone", () => {
       port: null,
       addresses: [],
       code: null,
+      short: null,
       expires: null,
       phones: [],
       connected: 0,
@@ -940,6 +1012,7 @@ describe("the control of the phone", () => {
     assert.ok((on.port as number) > 0);
     assert.deepEqual(on.addresses, ["192.168.1.20"]);
     assert.ok(on.code && on.expires);
+    assert.match(String(on.short), /^\d{6}$/);
     // Again: the server that runs stays.
     assert.equal((await control.set(true)).port, on.port);
     // The next start of the app starts it again.
@@ -1099,6 +1172,54 @@ describe("the page of the phone", () => {
     assert.match(html, /a&lt;b&gt;\.jpg/);
     assert.match(html, /data-drop="0"/);
   });
+
+  it("reads the six digits typed, and gives the tip of the home screen where it helps", () => {
+    assert.equal(typedCode(" 482 913 "), "482913");
+    assert.equal(typedCode("48291"), null);
+    assert.equal(typedCode("48a913"), null);
+    const phone = { agent: "", touch: true, standalone: false, closed: false };
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1";
+    const ipad =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
+    const android =
+      "Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0 Mobile";
+    assert.equal(installHint({ ...phone, agent: iphone }), "ios");
+    assert.equal(installHint({ ...phone, agent: ipad }), "ios");
+    assert.equal(installHint({ ...phone, agent: ipad, touch: false }), null);
+    assert.equal(installHint({ ...phone, agent: android }), "android");
+    assert.equal(
+      installHint({ ...phone, agent: "Mozilla/5.0 (Windows NT 10.0)" }),
+      null,
+    );
+    assert.equal(
+      installHint({ ...phone, agent: iphone, standalone: true }),
+      null,
+    );
+    assert.equal(installHint({ ...phone, agent: android, closed: true }), null);
+  });
+
+  it("offers the answers of the agent's last message, while it doesn't work", () => {
+    const entries: ChatEntry[] = [
+      { type: "user", prompt: "A coaster", chips: [] },
+      {
+        type: "text",
+        text: "Round or square?",
+        replies: ["Round", "Square <b>"],
+      },
+    ];
+    const html = phoneRepliesHtml({ entries, working: false });
+    assert.match(html, /data-reply="0"[^>]*>Round<\/button>/);
+    assert.match(html, /Square &lt;b&gt;/);
+    assert.equal(phoneRepliesHtml({ entries, working: true }), "");
+    assert.equal(
+      phoneRepliesHtml({
+        entries: [...entries, { type: "user", prompt: "Round", chips: [] }],
+        working: false,
+      }),
+      "",
+    );
+  });
 });
 
 describe("the sheet of the phone", () => {
@@ -1107,6 +1228,7 @@ describe("the sheet of the phone", () => {
     port: 47323,
     addresses: ["192.168.1.20", "10.0.0.5"],
     code: "abcdefghijklmnopqrstuvwx",
+    short: "482913",
     expires: Date.parse("2026-12-07T10:10:00Z"),
     phones: [
       {
@@ -1126,15 +1248,23 @@ describe("the sheet of the phone", () => {
     assert.match(html, /<code>http:\/\/192\.168\.1\.20:47323<\/code>/);
     assert.match(html, /10\.0\.0\.5:47323/);
     assert.match(html, /10 Min/);
+    assert.match(html, /<strong class="phone-short">482 913<\/strong>/);
     assert.match(html, /data-remove="p&lt;1&gt;"/);
     assert.match(html, /name="on" checked/);
     assert.match(html, /class="primary"/);
     const one = phoneSheetHtml(
-      { ...status, addresses: ["192.168.1.20"], expires: null, phones: [] },
+      {
+        ...status,
+        addresses: ["192.168.1.20"],
+        short: null,
+        expires: null,
+        phones: [],
+      },
       "en",
       now,
     );
     assert.equal(one.includes("phone-others"), false);
+    assert.equal(one.includes("phone-short"), false);
     assert.match(one, /1 min/);
     assert.match(one, new RegExp(text("phone.none")));
   });

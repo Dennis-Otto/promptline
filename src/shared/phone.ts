@@ -38,6 +38,8 @@ export interface PhoneStatus {
   readonly addresses: readonly string[];
   /** The code that pairs one more phone, and when it ends, in ms since 1970; null while off. */
   readonly code: string | null;
+  /** The six digits that pair a phone where they are typed, as the code does; null while off. */
+  readonly short: string | null;
   readonly expires: number | null;
   readonly phones: readonly PairedPhone[];
   /** How many phones have the page open now. */

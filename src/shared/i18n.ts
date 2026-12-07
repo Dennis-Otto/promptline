@@ -578,9 +578,20 @@ const EN = {
   "phone.fit": "Fit the artboard",
   "phone.prompt": "Message to the agent",
   "phone.pairHint":
-    "This phone isn't paired. In Promptline on your computer, choose File → Phone… and scan the QR code.",
+    "This phone isn't paired. In Promptline on your computer, choose File → Phone…, then scan the QR code or type its six digits here.",
   "phone.picture": "A picture was sent.",
   "phone.dropPhoto": "Remove {name}",
+  "phone.typeCode": "Or type this code on the phone:",
+  "phone.codeLabel": "The code from the computer",
+  "phone.pairButton": "Pair",
+  "phone.pairWrong":
+    "This code is wrong or ran out. The window on the computer shows the current one.",
+  "phone.installIos":
+    "Tip: Share → Add to Home Screen puts Promptline Lite on your home screen as an app. There, type the code of the computer once.",
+  "phone.installAndroid":
+    "Tip: ⋮ → Add to Home screen puts Promptline Lite on your home screen.",
+  "phone.installClose": "Close the tip",
+  "phone.replies": "Answers to send",
   "add.shapes": "Shapes",
   "add.parts": "Parts to cut",
   "add.paper": "Paper and board",
@@ -2288,9 +2299,20 @@ const DE: Record<MessageKey, string> = {
   "phone.fit": "Arbeitsfläche einpassen",
   "phone.prompt": "Nachricht an den Agenten",
   "phone.pairHint":
-    "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code.",
+    "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
   "phone.picture": "Ein Bild wurde gesendet.",
   "phone.dropPhoto": "{name} entfernen",
+  "phone.typeCode": "Oder tippe diesen Code auf dem Handy ein:",
+  "phone.codeLabel": "Der Code vom Computer",
+  "phone.pairButton": "Koppeln",
+  "phone.pairWrong":
+    "Dieser Code stimmt nicht oder ist abgelaufen. Das Fenster auf dem Computer zeigt den aktuellen.",
+  "phone.installIos":
+    "Tipp: Mit Teilen → Zum Home-Bildschirm liegt Promptline Lite als App auf deinem Home-Bildschirm. Dort tippst du einmal den Code vom Computer ein.",
+  "phone.installAndroid":
+    "Tipp: Mit ⋮ → Zum Startbildschirm hinzufügen liegt Promptline Lite auf deinem Startbildschirm.",
+  "phone.installClose": "Tipp schließen",
+  "phone.replies": "Antworten zum Senden",
   "add.shapes": "Formen",
   "add.parts": "Teile zum Schneiden",
   "add.paper": "Papier und Karton",

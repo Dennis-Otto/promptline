@@ -89,6 +89,7 @@ export class PhoneControl {
       port: running?.port ?? null,
       addresses: running ? this.addresses() : [],
       code: pairing?.code ?? null,
+      short: pairing?.short ?? null,
       expires: pairing?.expires ?? null,
       phones: this.phones.list(),
       connected: running?.connected() ?? 0,

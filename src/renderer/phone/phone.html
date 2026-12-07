@@ -8,13 +8,31 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="color-scheme" content="light dark" />
-    <title>Promptline</title>
+    <title>Promptline Lite</title>
+    <!-- On the home screen, an app of its own: without the bar of the browser. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Promptline" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta
+      name="theme-color"
+      content="#ffffff"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#1c1c1e"
+      media="(prefers-color-scheme: dark)"
+    />
     <link rel="stylesheet" href="/phone.css" />
     <script type="module" src="/phone.js"></script>
   </head>
   <body>
     <header class="bar">
-      <strong class="name">Promptline</strong>
+      <strong class="name">Promptline <span class="lite">Lite</span></strong>
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="chat" aria-selected="true">
           Chat
@@ -27,10 +45,27 @@
     </header>
     <section id="pair" class="pair" hidden>
       <p class="pair-text"></p>
+      <form id="pair-form" class="pair-form">
+        <input
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9 ]*"
+          maxlength="7"
+          aria-label="Code"
+        />
+        <button type="submit" class="pair-button">Pair</button>
+      </form>
+      <p class="pair-wrong" role="alert" hidden></p>
     </section>
     <section id="chat" class="panel" role="tabpanel">
+      <p class="install" hidden>
+        <span class="install-text"></span>
+        <button type="button" class="install-close" aria-label="Close">×</button>
+      </p>
       <ol id="messages" class="messages" aria-live="polite"></ol>
       <p class="working" hidden><span class="dot"></span><span class="working-text"></span></p>
+      <div id="replies" class="replies"></div>
       <form id="composer" class="composer">
         <ul id="photos" class="photos"></ul>
         <div class="row">

@@ -53,6 +53,9 @@ export function phoneSheetHtml(
     body =
       `<div class="phone-pair">${qrSvg(pairAddress(first, status.port, status.code))}` +
       `<div><p class="phone-scan">${escapeHtml(text("phone.scan", { minutes }))}</p>` +
+      (status.short
+        ? `<p class="phone-type">${escapeHtml(text("phone.typeCode"))} <strong class="phone-short">${status.short.slice(0, 3)} ${status.short.slice(3)}</strong></p>`
+        : "") +
       `<p class="phone-address"><code>http://${escapeHtml(first)}:${status.port}</code></p>${typed}` +
       `<p class="phone-connected">${escapeHtml(text("phone.connected", { count: status.connected }))}</p></div></div>`;
   }

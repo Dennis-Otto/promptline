@@ -38,6 +38,7 @@
 html,
 body {
   margin: 0;
+  overscroll-behavior: none;
   height: 100%;
   background: var(--bg);
   color: var(--text);
@@ -77,6 +78,10 @@ svg {
 }
 .name {
   font-size: 17px;
+  white-space: nowrap;
+}
+.lite {
+  color: var(--accent);
 }
 .tabs {
   display: flex;
@@ -113,11 +118,90 @@ svg {
   background: var(--failure);
 }
 
-/* Pairing: what to do where the phone isn't paired. */
+/* Pairing: what to do where the phone isn't paired, and the code from the window. */
 .pair {
   padding: 32px 24px;
   text-align: center;
   color: var(--muted);
+}
+.pair-form {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+.pair-form input {
+  width: 9ch;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font:
+    600 22px / 1 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+.pair-button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+.pair-wrong {
+  color: var(--failure);
+}
+/* The tip that puts the page on the home screen, until it is closed. */
+.install {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 14px;
+}
+.install-text {
+  flex: 1;
+}
+.install-close {
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* The answers that the agent offers to its last message, a tap each. */
+.replies {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.replies:empty {
+  display: none;
+}
+.reply {
+  flex: none;
+  max-width: 80%;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The chat. */
@@ -361,4 +445,10 @@ svg {
 .canvas-tools svg {
   width: 22px;
   height: 22px;
+}
+
+/* A page that isn't paired shows the pairing only. */
+body[data-paired="false"] .panel,
+body[data-paired="false"] .tabs {
+  visibility: hidden;
 }

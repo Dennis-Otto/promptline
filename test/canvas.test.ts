@@ -1370,6 +1370,7 @@ describe("mount", () => {
         port: null,
         addresses: [],
         code: null,
+        short: null,
         expires: null,
         phones: [],
         connected: 0,

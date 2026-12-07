@@ -37,11 +37,20 @@ export const ASSETS: Readonly<Record<string, string>> = {
   "/": "phone.html",
   "/phone.js": "phone.js",
   "/phone.css": "phone.css",
+  // What puts the page on the home screen of a phone, as an app of its own.
+  "/manifest.webmanifest": "manifest.webmanifest",
+  "/icon.svg": "icon.svg",
+  "/apple-touch-icon.png": "icon-180.png",
+  "/icon-192.png": "icon-192.png",
+  "/icon-512.png": "icon-512.png",
 };
 const TYPES: Readonly<Record<string, string>> = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
+  webmanifest: "application/manifest+json; charset=utf-8",
+  svg: "image/svg+xml; charset=utf-8",
+  png: "image/png",
 };
 /** The page runs only its own script, and shows nothing of elsewhere. */
 const PAGE_HEADERS = {
@@ -279,10 +288,11 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       if (!data) {
         return answer(response, 404, { error: "missing" });
       }
-      // Packed where the browser takes it, as all of them do: a third of the bytes.
-      const packed = /\bgzip\b/.test(
-        String(request.headers["accept-encoding"] ?? ""),
-      );
+      // Text packed where the browser takes it, as all of them do: a third of the
+      // bytes. A PNG is packed already.
+      const packed =
+        !asset.endsWith(".png") &&
+        /\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""));
       response
         .writeHead(200, {
           ...PAGE_HEADERS,

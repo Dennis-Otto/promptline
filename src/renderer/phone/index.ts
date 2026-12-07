@@ -1,18 +1,22 @@
-// The page of the phone, wired to the server of the app: pairing by the code in the
-// address, the chat and the canvas as they come, a message with photos, and the
-// fingers on the canvas. What decides is in view.ts.
+// The page of the phone, Promptline Lite, wired to the server of the app: pairing by
+// the code in the address or by the six digits typed, the chat and the canvas as they
+// come, a message with photos, the answers that the agent offers, and the fingers on
+// the canvas. What decides is in view.ts.
 import { type Locale, textOf } from "../../shared/i18n.ts";
 import type { PhoneCanvas, PhoneChat, PhoneState } from "../../shared/phone.ts";
 import {
   canvasSvg,
   fitView,
+  installHint,
   pairCodeOf,
   panView,
   phoneChatHtml,
+  phoneRepliesHtml,
   photosHtml,
   pinchView,
   type Spot,
   shrunk,
+  typedCode,
   type View,
   viewBoxOf,
   zoomView,
@@ -29,6 +33,14 @@ const stopButton = $<HTMLButtonElement>("#composer .stop");
 const working = $<HTMLElement>(".working");
 const link = $<HTMLElement>(".link");
 const drawing = $<SVGSVGElement>("#drawing");
+const replies = $<HTMLElement>("#replies");
+const pairSection = $<HTMLElement>("#pair");
+const pairForm = $<HTMLFormElement>("#pair-form");
+const pairInput = $<HTMLInputElement>('#pair-form input[name="code"]');
+const pairWrong = $<HTMLElement>(".pair-wrong");
+const install = $<HTMLElement>(".install");
+/** Where the page keeps that the user closed the tip of the home screen. */
+const INSTALL_CLOSED = "promptline-install-closed";
 
 let locale: Locale = navigator.language.toLowerCase().startsWith("de")
   ? "de"
@@ -52,6 +64,9 @@ function localize() {
   }
   for (const [selector, key] of [
     [".photo-button", "phone.photo"],
+    ['#pair-form input[name="code"]', "phone.codeLabel"],
+    [".install-close", "phone.installClose"],
+    ["#replies", "phone.replies"],
     [".send", "phone.send"],
     [".stop", "phone.stop"],
     ['[data-act="undo"]', "phone.undo"],
@@ -62,6 +77,9 @@ function localize() {
   }
   input.placeholder = text("phone.prompt");
   $<HTMLElement>(".pair-text").textContent = text("phone.pairHint");
+  $<HTMLElement>(".pair-button").textContent = text("phone.pairButton");
+  pairWrong.textContent = text("phone.pairWrong");
+  showInstall();
 }
 
 // The tabs: the chat, or the canvas.
@@ -88,6 +106,7 @@ function showChat() {
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   messages.innerHTML = phoneChatHtml(chat.entries, text);
+  replies.innerHTML = phoneRepliesHtml(chat);
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
   if (atEnd) {
@@ -141,12 +160,44 @@ function take(part: Partial<PhoneState>) {
   }
 }
 
-/** Listens to the app; a phone that isn't paired is asked to scan the QR code. */
+/** Whether the page is paired: the chat and the canvas, or the pairing alone. */
+function showPaired(paired: boolean) {
+  document.body.dataset.paired = String(paired);
+  pairSection.hidden = paired;
+  showInstall();
+}
+
+/** The tip that puts the page on the home screen, where it helps and wasn't closed. */
+function showInstall() {
+  const hint =
+    document.body.dataset.paired === "true"
+      ? installHint({
+          agent: navigator.userAgent,
+          touch: navigator.maxTouchPoints > 1,
+          standalone:
+            matchMedia("(display-mode: standalone)").matches ||
+            (navigator as { standalone?: boolean }).standalone === true,
+          closed: localStorage.getItem(INSTALL_CLOSED) === "true",
+        })
+      : null;
+  install.hidden = hint === null;
+  if (hint) {
+    $<HTMLElement>(".install-text").textContent = text(
+      hint === "ios" ? "phone.installIos" : "phone.installAndroid",
+    );
+  }
+}
+$<HTMLButtonElement>(".install-close").addEventListener("click", () => {
+  localStorage.setItem(INSTALL_CLOSED, "true");
+  showInstall();
+});
+
+/** Listens to the app; a phone that isn't paired is asked to scan the QR code or type the code. */
 function connect() {
   const events = new EventSource("/api/events");
   events.addEventListener("open", () => {
     link.dataset.state = "on";
-    $<HTMLElement>("#pair").hidden = true;
+    showPaired(true);
   });
   events.addEventListener("message", (event) => {
     take(JSON.parse((event as MessageEvent<string>).data));
@@ -158,7 +209,7 @@ function connect() {
       void fetch("/api/hello").then(
         (answer) => {
           if (answer.status === 401) {
-            $<HTMLElement>("#pair").hidden = false;
+            showPaired(false);
           } else {
             setTimeout(connect, 3000);
           }
@@ -189,6 +240,37 @@ async function post(path: string, body: unknown = null) {
     body: body === null ? null : JSON.stringify(body),
   });
 }
+
+// The six digits of the window, typed where the page has no cookie of the browser,
+// as an app on the home screen of an iPhone.
+pairForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const code = typedCode(pairInput.value);
+  if (!code) {
+    pairWrong.hidden = false;
+    return;
+  }
+  void post("/api/pair", { code }).then(
+    (answer) => {
+      pairWrong.hidden = answer.ok;
+      if (answer.ok) {
+        pairInput.value = "";
+        connect();
+      }
+    },
+    () => {
+      pairWrong.hidden = false;
+    },
+  );
+});
+
+// An answer that the agent offered goes as a message, as if it were typed.
+replies.addEventListener("click", (event) => {
+  const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
+  if (reply?.textContent) {
+    void post("/api/chat", { prompt: reply.textContent, files: [] });
+  }
+});
 
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {
