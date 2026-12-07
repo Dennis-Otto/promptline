@@ -159,7 +159,7 @@ The release bot keeps a pull request for the next release open, with the version
 
 ## Support and security
 
-Questions and problems: see [SUPPORT.md](SUPPORT.md). Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+Questions and problems: see [SUPPORT.md](SUPPORT.md). *Report a Problem…* in the menu of Promptline copies its last errors for a bug report, without paths, addresses or serial numbers. Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

@@ -68,7 +68,11 @@ Agents use `centre_on` with `on`, `dx` and `dy`, and without `on` to let go.
 
 ## Texts along a curve
 
-A text can run along another path, rectangle or ellipse instead of a line of its own, such as the name on a round badge. Its letters stand on the curve, the middle of the text at a share of its length, and a distance above it lifts them off it. Flipped, the text reads the other way along the curve at the same place, as along the bottom of a circle from the left. The text follows the curve whenever that one moves or changes its shape, in the same step, and dragging the text slides it along the curve. In the inspector, "An Kurve" in the section *Bend* waits for a click on the curve, whose place there becomes the middle of the text. A text in a font of the computer follows once the app has read the font, as it does when the window shows the text.
+A text can run along another path, rectangle or ellipse instead of a line of its own, such as the name on a round badge.
+
+- **On the curve.** Its letters stand on the curve, the middle of the text at a share of its length, and a distance above it lifts them off it. Flipped, the text reads the other way along the curve at the same place, as along the bottom of a circle from the left.
+- **With the curve.** The text follows the curve whenever that one moves or changes its shape, in the same step, and dragging the text slides it along the curve.
+- **In the inspector.** "An Kurve" in the section *Bend* waits for a click on the curve, whose place there becomes the middle of the text. A text in a font of the computer follows once the app has read the font, as it does when the window shows the text.
 
 Agents use `text_along` with `curve`, `at`, `offset` and `flip`, and without `curve` to let it go.
 
