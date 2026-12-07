@@ -9,10 +9,33 @@ requests when there is none.
 
 ## [0.21.0](https://github.com/Dennis-Otto/promptline/compare/v0.20.0...v0.21.0) (2026-12-07)
 
+### Added
 
-### Features
+- **Place on Material.** One click in the sheet of the X1 takes the photo with the height, lays the selection, else the whole drawing, onto the middle of the largest piece of material found, at its own size and turned with the piece, and opens it in xTool Studio. Where the design is larger than the piece, it says so and opens nothing. Experimental: not yet tried on an X1.
+- **Prepare an Order.** File > Prepare an Order takes the orders as lines or a CSV, with quoted cells and a column Quantity or Anzahl for how many of each row, plus how many of each, the gap and whether copies may turn. It makes the copies of the selection or the drawing, lays them out on as many plates of the artboard's size as they need, each copy whole on one plate, and shows the plates side by side on the canvas while the sheet is open. It says the copies, the plates, the laser time and the price with the setup once, and saves one file for xTool Studio per plate into a folder you choose; a file already there is never overwritten.
+- **A distance typed while dragging.** While a drag moves the selection, digits type how far it goes, such as 25 or 12,5; the pointer gives only the direction, straight along an axis within 10° of it, and the tag beside the pointer shows *→ 25 mm ↵*. Enter or letting go puts it there; Backspace takes a digit back, Escape cancels the drag.
+- **Ctrl or Cmd with + or − zooms by a step**, as the buttons in the title bar do.
+- **Report a Problem…** in the menu of the title bar, and in the menu Help on macOS. Promptline keeps its last errors on this computer only, of the app, of the page and of a page that went away, without paths, names of files, addresses or serial numbers; the sheet shows the report as it would be shared, copies it, and opens an empty issue on GitHub to paste it into. Nothing is sent by itself.
+- **The keys reach the canvas.** Tab reaches the canvas, where Tab selects the objects one by one, a group as one, and Shift+Tab goes back; a screen reader hears which, such as *Rectangle selected, 2 of 5*. Past the last object the focus goes on, so that the keys never stay caught there. The arrows, Home and End go from tab to tab of the sidebar.
+- **A setup at the first start.** One sheet with everything chosen already: the language, your machine, whether Claude Code and ChatGPT through Codex are installed and signed in, and a button that pairs an X1 or a C1. Each choice takes effect at once, so one button starts; the settings open it again.
+- **The machine of new documents.** A new document starts on the working area of the X1 or the C1, as the setup or the settings chose.
+- **The sheets show what they make, live.** The box with finger joints, the cake topper, the QR code, the material test grid, the weeding, the sticker sheet and the folding box, card and envelope draw what their numbers make on the canvas while they are open, and again with each number typed; the sheet stands at the right, beside it. Nothing is a step until its button, and Escape takes the preview away.
 
-* faster, a start page, live previews of the sheets, Prepare an Order and Place on Material ([#311](https://github.com/Dennis-Otto/promptline/issues/311)) ([ade88f0](https://github.com/Dennis-Otto/promptline/commit/ade88f010513ffd3a721d23f980ea318fa631261))
+### Changed
+
+- **Files of older formats will open.** A project file of an older format comes up to the format of today step by step as it opens, and saves in the format of today; one of a newer Promptline is refused with a word that a newer Promptline reads it. Files of each format so far are kept as fixtures that the tests open and save again, so that a change of the format can't leave older files behind.
+- **Nudges in a row are one step.** Arrow keys that move the same selection again within a second join into one step, which one undo takes back; another selection, a pause or another step in between starts a new one.
+- **The buttons name their shortcuts.** The tooltips of the zoom buttons and of the settings end with their keys, such as *Zoom In (Ctrl+=)*.
+- **Tabs of the same name are told apart.** A second tab of *Sample Project* shows *Sample Project 2*, in its title and in the label of its close button.
+- **The models of the chat show their whole names.** The menus of the model and the effort grow with their names and wrap onto a second line where the chat is narrow, instead of cutting them off.
+- **Untested device features say so.** The measurement by the red dot, *Photo with Height* and the detail photo carry an *Experimental* badge in the sheet of the X1, whose tooltip says what moves and what to try first; [the devices page](https://dennis-otto.github.io/promptline/xtool-devices/) has a checklist for the first tests on an X1 and a C1.
+- **Promptline starts with one new document.** The sample project no longer opens in a tab of its own at every start; it opens from the start page or the File menu.
+- **One field to type into.** The start page no longer has a field of its own beside the chat: its button goes into the chat, where the question is answered. Below the ideas for the chat, six parts come at once without it: the box with finger joints, the cake topper, the material test, the QR code, an icon and your templates.
+
+### Performance
+
+- **Edits stay quick in large designs.** The check for the machine runs in a worker a moment after the last change, instead of in every paint, and finds the lines that two objects share without keeping every pair of segments: a nudge of all of the sample project takes a few dozen milliseconds instead of half a second, and four times the sample about a tenth of a second instead of eight seconds. Before, a design of some 500 objects with dense curves ran out of memory.
+- **A click selects at once.** Counting how many more of a part fit sets itself up a little each frame, and keeps the silhouettes of the objects that stayed as they were; the outlines, bounds and lengths of paths are kept for their data, as a move leaves them as they were.
 
 ## [0.20.0](https://github.com/Dennis-Otto/promptline/compare/v0.19.0...v0.20.0) (2026-12-06)
 

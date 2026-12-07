@@ -1,3 +1,0 @@
-### Added
-
-- **Prepare an Order.** File > Prepare an Order takes the orders as lines or a CSV, with quoted cells and a column Quantity or Anzahl for how many of each row, plus how many of each, the gap and whether copies may turn. It makes the copies of the selection or the drawing, lays them out on as many plates of the artboard's size as they need, each copy whole on one plate, and shows the plates side by side on the canvas while the sheet is open. It says the copies, the plates, the laser time and the price with the setup once, and saves one file for xTool Studio per plate into a folder you choose; a file already there is never overwritten.
