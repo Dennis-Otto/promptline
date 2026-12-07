@@ -152,6 +152,15 @@ The chat on the right sends each message to the `claude` that you installed and 
 
 Claude Code runs as `claude -p --input-format stream-json --output-format stream-json` and waits for the next message after each answer. A new process takes over, with `--resume` and the session of the chat, where a message needs what only a start sets: another pace, the tool Read for files that go with it, another command or another session, such as the chat of another tab. Another model needs no new process: Promptline asks for it with a `set_model` request of the protocol of Claude Code, and starts a new process only where that isn't answered within ten seconds. The stop button ends the process with all that it started; the next message starts a new one. A process that ended between two messages hands the message on to a new one.
 
+### Writing while the agent works
+
+The field of the chat stays open while the agent works. A message sent then steers the turn that runs, and the agent reads it at its next step:
+
+- **Claude Code** runs with `--replay-user-messages`. The message goes onto its input at once, and Claude Code reads it after the tool that runs, in the same turn. It says each message again as it reads it, which is how the chat knows when it took the message. A result that comes before it read the message doesn't end the turn: Claude Code answers the message in a turn after, in the same process. A Claude Code that doesn't say again what it reads gets the message only after its turn, as a message of its own.
+- **Codex** reads its input only once. Promptline stops it at the next point where no tool of Promptline runs, so that no change is cut in half, and goes on with `codex exec resume` in the same session, with the message and the note that it was stopped. All that it did before stays in the session.
+
+Until the agent reads it, the message waits over the field. Then it shows in the chat at that point, marked as written in between, and the chat of the project file keeps it there. Objects referred to in the field go with it; files wait for the next message. A message that comes after the last answer of the turn goes to the agent as one more turn of the same message, before the check of the drawing. A message that the agent didn't read before Stop ended the turn comes back into the field.
+
 The process ends cleanly:
 
 - with the chat of its tab, when the tab closes or another tab, a new document or another project brings its own chat;

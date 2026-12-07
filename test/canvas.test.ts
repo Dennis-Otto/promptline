@@ -1371,6 +1371,7 @@ describe("mount", () => {
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
+    steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,
     turnBefore: async () => document,

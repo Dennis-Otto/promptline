@@ -39,6 +39,8 @@ export type ChatEntry =
       readonly chips: readonly LoggedChip[];
       /** The agent that the message went to; Claude Code in a chat of before. */
       readonly agent?: ChatAgent;
+      /** Written while the agent worked, which read it at its next step. */
+      readonly steered?: true;
     }
   | { readonly type: "text"; readonly text: string }
   | {
@@ -168,6 +170,7 @@ export function entryFrom(raw: unknown): ChatEntry | null {
             ...(CHAT_AGENTS.includes(entry.agent as ChatAgent)
               ? { agent: entry.agent as ChatAgent }
               : {}),
+            ...(entry.steered === true ? { steered: true as const } : {}),
           };
     }
     case "text": {

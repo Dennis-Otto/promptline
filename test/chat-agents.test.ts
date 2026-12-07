@@ -9,7 +9,9 @@ import {
   codexChatArgs,
   codexModels,
   parseCodexLine,
+  progressOf,
 } from "../src/main/agents/codex-chat.ts";
+import { Steering, steerPrompt } from "../src/main/agents/steer.ts";
 import {
   chatEffortOptions,
   chatModelChanges,
@@ -351,6 +353,25 @@ describe("Codex as the agent of the chat", () => {
     assert.match((ended[0] as { message: string }).message, /not signed in/);
   });
 
+  it("gives the calls of each run ids of their own, as Codex numbers each run from the start", async () => {
+    const ids: string[] = [];
+    for (let run = 0; run < 2; run += 1) {
+      const { child } = fakeProcess(recording);
+      for await (const event of askCodex(
+        () => child,
+        "Draw",
+        { url: "http://x/mcp", session: null, model: "", images: [] },
+        textOf("en"),
+      )) {
+        if (event.type === "tool") {
+          ids.push(event.id);
+        }
+      }
+    }
+    assert.equal(ids.length, 4);
+    assert.equal(new Set(ids).size, 4);
+  });
+
   it("lists the models of its catalog that it shows the user", async () => {
     const catalog = {
       models: [
@@ -489,5 +510,208 @@ describe("the models under the chat", () => {
       checkSettings(DEFAULT_SETTINGS, { codexModel: 3 }).refused[0],
       "codexModel",
     );
+  });
+});
+
+/** A process of Codex that prints its lines one by one and stops where it is killed. */
+function killableProcess(output: readonly object[]) {
+  const run = { prompt: "", killed: false };
+  let close: (code: number) => void = () => {};
+  const child = {
+    stdin: { end: (text: string) => (run.prompt = text) },
+    stdout: (async function* () {
+      for (const each of output) {
+        if (run.killed) {
+          break;
+        }
+        yield `${JSON.stringify(each)}\n`;
+      }
+      setImmediate(() => close(run.killed ? 1 : 0));
+    })(),
+    stderr: chunks(""),
+    on: (event: string, listener: (code: number) => void) => {
+      if (event === "close") {
+        close = listener;
+      }
+    },
+    kill: () => (run.killed = true),
+  } as unknown as AgentProcess;
+  return { child, run };
+}
+
+const THREAD = { type: "thread.started", thread_id: "thread-9" };
+const BEGIN = { type: "turn.started" };
+const CALL = {
+  id: "c1",
+  type: "mcp_tool_call",
+  server: "promptline",
+  tool: "get_document",
+  arguments: {},
+};
+const CALLING = { type: "item.started", item: CALL };
+const CALLED = {
+  type: "item.completed",
+  item: {
+    ...CALL,
+    status: "completed",
+    result: { content: [{ type: "text", text: "{}" }] },
+  },
+};
+const message = (text: string) => ({
+  type: "item.completed",
+  item: { type: "agent_message", text },
+});
+const END = { type: "turn.completed" };
+
+describe("what the user writes while Codex works", () => {
+  const turn = {
+    url: "http://x/mcp",
+    session: null,
+    model: "",
+    images: ["/a.png"],
+  };
+
+  it("knows where its turn starts and where a tool of Promptline runs", () => {
+    const of = (event: object) => progressOf(JSON.stringify(event));
+    assert.equal(progressOf("no json"), null);
+    assert.equal(of(BEGIN), "turn");
+    assert.deepEqual(of(CALLING), { id: "c1", started: true });
+    assert.deepEqual(of(CALLED), { id: "c1", started: false });
+    assert.equal(
+      of({ type: "item.started", item: { ...CALL, server: "x" } }),
+      null,
+    );
+    assert.equal(of({ type: "item.completed" }), null);
+    assert.equal(of(END), null);
+  });
+
+  it("stops after the tool that runs and goes on in its session with what the user wrote", async () => {
+    const steering = new Steering();
+    const runs = [
+      killableProcess([THREAD, BEGIN, CALLING, CALLED, message("Never"), END]),
+      killableProcess([THREAD, BEGIN, message("Blue it is."), END]),
+    ];
+    const seen: string[][] = [];
+    const events: unknown[] = [];
+    for await (const event of askCodex(
+      (args) => {
+        seen.push([...args]);
+        return (runs[seen.length - 1] as { child: AgentProcess }).child;
+      },
+      "Draw a box",
+      turn,
+      textOf("en"),
+      undefined,
+      steering,
+    )) {
+      events.push(event);
+      // While the tool runs, it goes on.
+      if ((event as { type: string }).type === "tool") {
+        steering.add({ id: "s1", prompt: "Make it blue" });
+        assert.equal(runs[0]?.run.killed, false);
+      }
+    }
+    assert.equal(runs[0]?.run.killed, true);
+    assert.deepEqual(
+      events.map((event) => (event as { type: string }).type),
+      ["session", "tool", "tool-result", "steered", "session", "text", "done"],
+    );
+    assert.deepEqual(events[3], { type: "steered", id: "s1" });
+    assert.deepEqual(events.at(-1), { type: "done", ok: true, text: "" });
+    // The call and its end keep one id, of this run.
+    const [call, called] = events.slice(1, 3) as { id: string }[];
+    assert.match(call?.id ?? "", /^[0-9a-f]{8}-c1$/);
+    assert.equal(called?.id, call?.id);
+    // The second run goes on in the session, without the pictures of the first.
+    assert.deepEqual(seen[1]?.slice(0, 2), ["exec", "resume"]);
+    assert.ok(seen[1]?.includes("thread-9"));
+    assert.ok(!seen[1]?.includes("--image"));
+    assert.ok(seen[0]?.includes("--image"));
+    assert.equal(runs[1]?.run.prompt, steerPrompt(["Make it blue"], true));
+  });
+
+  it("waits for its turn to start before it stops it for a message", async () => {
+    const steering = new Steering();
+    steering.add({ id: "s1", prompt: "Smaller" });
+    const runs = [
+      killableProcess([THREAD, BEGIN, message("Never"), END]),
+      killableProcess([THREAD, BEGIN, message("Smaller now."), END]),
+    ];
+    let at = 0;
+    const events: unknown[] = [];
+    for await (const event of askCodex(
+      () => (runs[at++] as { child: AgentProcess }).child,
+      "Draw",
+      turn,
+      textOf("en"),
+      undefined,
+      steering,
+    )) {
+      events.push(event);
+    }
+    assert.deepEqual(
+      events.map((event) => (event as { type: string }).type),
+      ["session", "steered", "session", "text", "done"],
+    );
+  });
+
+  it("keeps what comes after its turn for a message of its own", async () => {
+    const steering = new Steering();
+    const { child } = killableProcess([THREAD, BEGIN, message("Done."), END]);
+    const events: unknown[] = [];
+    for await (const event of askCodex(
+      () => child,
+      "Draw",
+      turn,
+      textOf("en"),
+      new AbortController().signal,
+      steering,
+    )) {
+      events.push(event);
+      if ((event as { type: string }).type === "done") {
+        steering.add({ id: "s1", prompt: "Later" });
+      }
+    }
+    assert.equal(events.length, 3);
+    assert.equal(steering.waiting, 1);
+  });
+
+  it("goes on with nothing where the stop button ends it too", async () => {
+    // Stopped while a tool runs: it ends there.
+    for (const stopAt of ["tool", "tool-result"]) {
+      const steering = new Steering();
+      const stopping = new AbortController();
+      const runs = [
+        killableProcess([THREAD, BEGIN, CALLING, CALLED, message("x"), END]),
+      ];
+      let started = 0;
+      const events: unknown[] = [];
+      for await (const event of askCodex(
+        () => {
+          started += 1;
+          return (runs[0] as { child: AgentProcess }).child;
+        },
+        "Draw",
+        turn,
+        textOf("en"),
+        stopping.signal,
+        steering,
+      )) {
+        events.push(event);
+        const type = (event as { type: string }).type;
+        if (type === "tool") {
+          steering.add({ id: "s1", prompt: "Blue" });
+        }
+        if (type === stopAt) {
+          stopping.abort();
+        }
+      }
+      assert.equal(started, 1);
+      assert.equal(steering.waiting, 1);
+      assert.deepEqual(events.at(-1), { type: "done", ok: false, text: "" });
+      assert.ok(
+        !events.some((event) => (event as { type: string }).type === "steered"),
+      );
+    }
   });
 });

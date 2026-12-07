@@ -18,6 +18,7 @@ import {
   userLine,
   withTreeKill,
 } from "../src/main/agents/claude.ts";
+import { Steering, steerPrompt } from "../src/main/agents/steer.ts";
 
 const recording = readFileSync(
   "test/fixtures/claude-add-ellipse.jsonl",
@@ -824,5 +825,198 @@ describe("the chat with Claude Code in one process", () => {
     assert.equal(controlAnswer(answer("success", "m-2"), "m-1"), null);
     assert.equal(controlAnswer('{"type":"system"}', "m-1"), null);
     assert.equal(controlAnswer("not json", "m-1"), null);
+  });
+});
+
+/** Lines of Claude Code for the turns that the user steers. */
+const line = (event: object) => JSON.stringify(event);
+const INIT = line({ type: "system", subtype: "init", session_id: "s-1" });
+const replayOf = (row: Record<string, unknown>) =>
+  line({ ...row, isReplay: true });
+const TOOL = line({
+  type: "assistant",
+  message: {
+    content: [
+      {
+        type: "tool_use",
+        id: "t1",
+        name: "mcp__promptline__get_document",
+        input: {},
+      },
+    ],
+  },
+});
+const TOOL_DONE = line({
+  type: "user",
+  message: {
+    content: [{ type: "tool_result", tool_use_id: "t1", content: "{}" }],
+  },
+});
+const say = (words: string) =>
+  line({
+    type: "assistant",
+    message: { content: [{ type: "text", text: words }] },
+  });
+const RESULT = line({ type: "result", subtype: "success", result: "ok" });
+
+describe("what the user writes while Claude Code works", () => {
+  it("says again each message that it reads, where the process stays", () => {
+    assert.ok(
+      claudeArgs("c.json", null, false, "", "", true).includes(
+        "--replay-user-messages",
+      ),
+    );
+    assert.ok(!claudeArgs("c.json", null).includes("--replay-user-messages"));
+    assert.deepEqual(
+      parseClaudeLine(replayOf({ type: "user", message: { content: [] } })),
+      [{ type: "steered", id: "" }],
+    );
+  });
+
+  it("gives it to the turn that runs, which reads it after the tool and goes on", async () => {
+    const steering = new Steering();
+    let rows = 0;
+    const made = liveProcess((row) => {
+      rows += 1;
+      return rows === 1
+        ? [INIT, replayOf(row), TOOL]
+        : [TOOL_DONE, replayOf(row), say("Blue it is."), RESULT];
+    });
+    const chat = new ClaudeChat(() => made.child);
+    const events: ChatEvent[] = [];
+    for await (const event of chat.turn(
+      "Draw a box",
+      TURN,
+      undefined,
+      undefined,
+      steering,
+    )) {
+      events.push(event);
+      if (event.type === "tool") {
+        steering.add({ id: "s1", prompt: "Make it blue" });
+      }
+    }
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["session", "tool", "tool-result", "steered", "text", "done"],
+    );
+    assert.deepEqual(events[3], { type: "steered", id: "s1" });
+    assert.deepEqual(made.written.map(said), [
+      "Draw a box",
+      steerPrompt(["Make it blue"]),
+    ]);
+    // What comes after the turn waits for a message of its own.
+    steering.add({ id: "s2", prompt: "Later" });
+    assert.equal(made.written.length, 2);
+    assert.equal(steering.waiting, 1);
+  });
+
+  it("goes on past a result that came before it read what the user wrote", async () => {
+    const steering = new Steering();
+    let rows = 0;
+    const made = liveProcess((row) => {
+      rows += 1;
+      return rows === 1
+        ? [INIT, replayOf(row), say("Done."), RESULT]
+        : [INIT, replayOf(row), say("Blue now."), RESULT];
+    });
+    const chat = new ClaudeChat(() => made.child);
+    const events: ChatEvent[] = [];
+    for await (const event of chat.turn(
+      "Draw a box",
+      TURN,
+      undefined,
+      undefined,
+      steering,
+    )) {
+      events.push(event);
+      if (event.type === "text" && event.text === "Done.") {
+        steering.add({ id: "s1", prompt: "Make it blue" });
+      }
+    }
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["session", "text", "session", "steered", "text", "done"],
+    );
+    assert.equal(events.filter((event) => event.type === "done").length, 1);
+  });
+
+  it("keeps it for a message of its own where Claude Code doesn't say again what it reads", async () => {
+    const steering = new Steering();
+    const made = liveProcess(() => [INIT, say("x"), RESULT]);
+    const chat = new ClaudeChat(() => made.child);
+    for await (const event of chat.turn(
+      "Draw",
+      TURN,
+      undefined,
+      undefined,
+      steering,
+    )) {
+      if (event.type === "text") {
+        steering.add({ id: "s1", prompt: "Make it blue" });
+      }
+    }
+    assert.deepEqual(made.written.map(said), ["Draw"]);
+    assert.equal(steering.waiting, 1);
+  });
+
+  it("gives a new process again what the one that ended didn't read", async () => {
+    const steering = new Steering();
+    const processes: ReturnType<typeof liveProcess>[] = [];
+    const chat = new ClaudeChat(() => {
+      const first = processes.length === 0;
+      const made = liveProcess((row) => {
+        if (first) {
+          if (said(row) === "First") {
+            return [INIT, replayOf(row), say("ok"), RESULT];
+          }
+          // It reads the second message, and ends before a word of it.
+          if (said(row) === "Second") {
+            setImmediate(() => made.end(0));
+            return [replayOf(row)];
+          }
+          return [];
+        }
+        return said(row) === "Second"
+          ? [INIT, replayOf(row), TOOL]
+          : [TOOL_DONE, replayOf(row), say("Blue"), RESULT];
+      });
+      processes.push(made);
+      return made.child;
+    });
+    await collect(chat.turn("First", TURN));
+    steering.add({ id: "s1", prompt: "Make it blue" });
+    const events = await collect(
+      chat.turn(
+        "Second",
+        { ...TURN, session: "s-1" },
+        undefined,
+        undefined,
+        steering,
+      ),
+    );
+    assert.equal(processes.length, 2);
+    assert.deepEqual(processes[1]?.written.map(said), [
+      "Second",
+      steerPrompt(["Make it blue"]),
+    ]);
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ["session", "tool", "tool-result", "steered", "text", "done"],
+    );
+    assert.deepEqual(events[3], { type: "steered", id: "s1" });
+  });
+
+  it("says of a message it reads that the chat didn't give it, without an id", async () => {
+    const made = liveProcess((row) => [
+      INIT,
+      replayOf(row),
+      replayOf(row),
+      say("x"),
+      RESULT,
+    ]);
+    const chat = new ClaudeChat(() => made.child);
+    const events = await collect(chat.turn("Draw", TURN));
+    assert.deepEqual(events[1], { type: "steered", id: "" });
   });
 });

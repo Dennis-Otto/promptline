@@ -1538,6 +1538,174 @@ describe("the chat of the app", () => {
     assert.equal(log().session, "s-9");
   });
 
+  it("gives the agent what the user writes while it works, and shows it where the agent read it", async () => {
+    const fake = fakeElectron(false);
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const replay = (text: string) =>
+      line({
+        type: "user",
+        isReplay: true,
+        message: { content: [{ type: "text", text }] },
+      });
+    const sayLine = (text: string) =>
+      line({
+        type: "assistant",
+        message: { content: [{ type: "text", text }] },
+      });
+    const result = line({ type: "result", subtype: "success", result: "ok" });
+    const written: string[] = [];
+    // A process of Claude Code that stays: a tool for the first message, then an answer
+    // to each message after.
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: () => {
+        const queue: string[] = [];
+        let wake: (() => void) | null = null;
+        const answer = (lines: string[]) => {
+          queue.push(...lines);
+          wake?.();
+        };
+        return {
+          stdin: {
+            write: (text: string) => {
+              const prompt = said(text);
+              written.push(prompt);
+              answer(
+                written.length === 1
+                  ? [
+                      line({
+                        type: "system",
+                        subtype: "init",
+                        session_id: "s-1",
+                      }),
+                      replay(prompt),
+                      line({
+                        type: "assistant",
+                        message: {
+                          content: [
+                            {
+                              type: "tool_use",
+                              id: "t1",
+                              name: "mcp__promptline__get_document",
+                              input: {},
+                            },
+                          ],
+                        },
+                      }),
+                    ]
+                  : written.length === 2
+                    ? [replay(prompt), sayLine("Blue it is."), result]
+                    : // One more that it says again, which the chat didn't give it.
+                      [
+                        replay(prompt),
+                        replay(prompt),
+                        sayLine("Round too."),
+                        result,
+                      ],
+              );
+              return true;
+            },
+            end: () => {},
+          },
+          stdout: (async function* () {
+            for (;;) {
+              while (queue.length > 0) {
+                yield queue.shift() as string;
+              }
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          })(),
+          stderr: chunks(""),
+          on: () => {},
+          kill: () => {},
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean;
+    // Nothing runs: the page sends it as a message of its own.
+    assert.equal(steer({}, "s0", "Blue", []), false);
+    const sent: unknown[][] = [];
+    let late = true;
+    const event = {
+      sender: {
+        send: (...args: unknown[]) => {
+          sent.push(args);
+          const chat = args[1] as { type: string };
+          // While the tool runs, and once more after the answer.
+          if (chat.type === "tool") {
+            assert.equal(steer({}, 1, "Blue", []), false);
+            assert.equal(steer({}, "s1", "  ", []), false);
+            assert.equal(
+              steer({}, "s1", " Make it blue ", [
+                { id: "frame", name: "Frame", kind: "rect" },
+              ]),
+              true,
+            );
+          }
+          if (chat.type === "done" && late) {
+            late = false;
+            assert.equal(steer({}, "s2", "And round", []), true);
+          }
+        },
+      },
+    };
+    await fake.handlers.get("chat")?.(...([event, "Draw a frame"] as never[]));
+    assert.equal(written.length, 3);
+    assert.match(
+      written[1] ?? "",
+      /^The user wrote this while you were working; take it into account from now on:\n\nMake it blue/,
+    );
+    assert.match(written[1] ?? "", /Frame/);
+    assert.match(
+      written[2] ?? "",
+      /^The user wrote this while you were working; take it into account from now on:\n\nAnd round/,
+    );
+    const steered = sent.filter(
+      ([channel, chat]) =>
+        channel === "chat-event" &&
+        (chat as { type: string }).type === "steered",
+    );
+    assert.deepEqual(steered, [
+      [
+        "chat-event",
+        {
+          type: "steered",
+          id: "s1",
+          prompt: "Make it blue",
+          chips: [{ name: "Frame", kind: "rect" }],
+        },
+      ],
+      [
+        "chat-event",
+        { type: "steered", id: "s2", prompt: "And round", chips: [] },
+      ],
+    ]);
+    // The chat of the file keeps each where the agent read it.
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    const users = log.entries.filter((entry) => entry.type === "user");
+    assert.deepEqual(
+      users.map((entry) => [entry.prompt, entry.steered ?? false]),
+      [
+        ["Draw a frame", false],
+        ["Make it blue", true],
+        ["And round", true],
+      ],
+    );
+    const order = log.entries.map((entry) =>
+      entry.type === "user" ? entry.prompt : entry.type,
+    );
+    assert.ok(order.indexOf("Make it blue") > order.indexOf("tool"));
+    // Once the message ended, nothing runs to give it to.
+    assert.equal(steer({}, "s3", "Later", []), false);
+  });
+
   it("asks a session that Claude Code no longer has once, and starts a new one after", async () => {
     const fake = fakeElectron(false);
     const outputs = [recording, ""];

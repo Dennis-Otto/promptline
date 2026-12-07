@@ -3,7 +3,10 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
-import { writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { documentSvg } from "../src/shared/document/svg.ts";
@@ -324,7 +327,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -1956,6 +1959,113 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // While the agent works, a message steers it: Send comes back beside Stop, the
+  // message waits over the field, and goes into the chat where the agent read it, at
+  // its next step. A stand-in for Claude Code keeps Claude Code out of the test.
+  const fakes = mkdtempSync(path.join(tmpdir(), "promptline-fake-claude-"));
+  const script = fileURLToPath(
+    new URL("./fixtures/fake-claude.mjs", import.meta.url),
+  );
+  const fakeClaude = path.join(
+    fakes,
+    process.platform === "win32" ? "fake-claude.cmd" : "fake-claude",
+  );
+  writeFileSync(
+    fakeClaude,
+    process.platform === "win32"
+      ? `@node "${script}" %*\r\n`
+      : `#!/bin/sh\nexec node "${script}" "$@"\n`,
+  );
+  chmodSync(fakeClaude, 0o755);
+  await page.evaluate(
+    (command) =>
+      window.app.setSettings({ claudeCommand: command, chatAgent: "claude" }),
+    fakeClaude,
+  );
+  const prompt = '.composer textarea[name="prompt"]';
+  await page.fill(prompt, "Draw a frame");
+  await page.press(prompt, "Enter");
+  await page.waitForSelector("#messages .tool:not([data-ok])", {
+    timeout: 20_000,
+  });
+  const working = await page.evaluate(() => ({
+    thinking: document.body.classList.contains("thinking"),
+    placeholder: document.querySelector('.composer textarea[name="prompt"]')
+      .placeholder,
+    send: getComputedStyle(document.querySelector('.composer [type="submit"]'))
+      .display,
+  }));
+  expect(
+    working.thinking &&
+      working.placeholder ===
+        "Write in between: the agent reads it at its next step…" &&
+      working.send === "none",
+    `The field while the agent works: ${JSON.stringify(working)}.`,
+  );
+  await page.fill(prompt, "Make it blue");
+  const sendBack = await page.$eval(
+    '.composer [type="submit"]',
+    (button) => getComputedStyle(button).display !== "none",
+  );
+  expect(sendBack, "Send didn't come back for a message in between.");
+  await page.press(prompt, "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#messages .message.user.steered")?.dataset
+        .prompt === "Make it blue" &&
+      [...document.querySelectorAll("#messages .message.agent")].some(
+        (reply) => reply.dataset.text === "Steered: Make it blue",
+      ) &&
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll(".steers .steer").length === 0,
+    null,
+    { timeout: 20_000 },
+  );
+  const steeredNote = await page.textContent(
+    "#messages .message.user.steered .steer-note",
+  );
+  expect(
+    steeredNote === "Written while the agent worked",
+    `The message read in between says "${steeredNote}".`,
+  );
+  // One that the agent didn't read when Stop ended the turn waits over the field
+  // until then, and comes back into the field.
+  await page.fill(prompt, "Draw a circle");
+  await page.press(prompt, "Enter");
+  await page.waitForSelector("#messages .tool:not([data-ok])", {
+    timeout: 20_000,
+  });
+  await page.fill(prompt, "hold on");
+  await page.press(prompt, "Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".steers .steer .steer-text")?.textContent ===
+        "hold on" &&
+      document.querySelector(".steers .steer .steer-state")?.textContent ===
+        "Read at the next step",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click(".composer .stop");
+  await page.waitForFunction(
+    () =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelector('.composer textarea[name="prompt"]').value ===
+        "hold on" &&
+      document.querySelectorAll(".steers .steer").length === 0,
+    null,
+    { timeout: 20_000 },
+  );
+  const placeholderAfter = await page.getAttribute(prompt, "placeholder");
+  expect(
+    placeholderAfter === "Draw a box of 10 × 8 cm…",
+    `After the turn the field says "${placeholderAfter}".`,
+  );
+  await page.fill(prompt, "");
+  await page.evaluate(() =>
+    window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+  );
+  rmSync(fakes, { recursive: true, force: true, maxRetries: 5 });
   // The keys of the tools need the field of the message without the focus.
   await page.evaluate(() => document.activeElement?.blur());
 

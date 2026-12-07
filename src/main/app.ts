@@ -26,6 +26,7 @@ import {
   type ChatAgent,
   type ChatLog,
   EMPTY_CHAT,
+  type LoggedChip,
   logged,
   missedTurns,
   sessionOf,
@@ -72,6 +73,7 @@ import {
   codexModels,
 } from "./agents/codex-chat.ts";
 import { readiness } from "./agents/readiness.ts";
+import { Steering, steerPrompt } from "./agents/steer.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -1125,6 +1127,39 @@ export function startApp(
     ipcMain.handle("chat-stop", () => {
       turn?.abort();
     });
+    // The message of the chat that runs: what the user writes meanwhile, which its
+    // agent reads at its next step, and how the chat shows each.
+    let steering: {
+      readonly steers: Steering;
+      readonly shown: Map<string, { prompt: string; chips: LoggedChip[] }>;
+    } | null = null;
+    // A message written while the agent works, for it to read at its next step; false
+    // where no message runs, which the page then sends as one of its own.
+    ipcMain.handle(
+      "chat-steer",
+      (_event, id: unknown, prompt: unknown, pointed: unknown) => {
+        if (
+          !steering ||
+          typeof id !== "string" ||
+          typeof prompt !== "string" ||
+          !prompt.trim()
+        ) {
+          return false;
+        }
+        const references = referencesOf(pointed);
+        steering.shown.set(id, {
+          prompt: prompt.trim(),
+          chips: references.map(({ name, kind }) => ({ name, kind })),
+        });
+        steering.steers.add({
+          id,
+          prompt:
+            withReferences(prompt.trim(), references) +
+            languageNote(messageLanguage(prompt, locale)),
+        });
+        return true;
+      },
+    );
     // A message of the chat: the agent that the chat chose works on it, Claude Code or
     // Codex, and the page shows each event.
     ipcMain.handle(
@@ -1177,6 +1212,26 @@ export function startApp(
         }
         const stopping = new AbortController();
         turn = stopping;
+        const steers = new Steering();
+        const shown = new Map<
+          string,
+          { prompt: string; chips: LoggedChip[] }
+        >();
+        steering = { steers, shown };
+        // A message that the user wrote meanwhile, in the chat where the agent read it.
+        const steered = (id: string) => {
+          const said = shown.get(id);
+          if (said) {
+            chatLog = logged(chatLog, {
+              type: "user",
+              agent,
+              prompt: said.prompt,
+              chips: said.chips,
+              steered: true,
+            });
+            event.sender.send("chat-event", { type: "steered", id, ...said });
+          }
+        };
         // The addresses that the user wrote, loaded for the agent, which has no web.
         const links = await loadLinks(
           linksOf(prompt),
@@ -1231,6 +1286,7 @@ export function startApp(
                 },
                 text,
                 stopping.signal,
+                steers,
               )
             : (claude as ClaudeChat).turn(
                 message,
@@ -1246,6 +1302,7 @@ export function startApp(
                 },
                 text,
                 stopping.signal,
+                steers,
               );
         // Every message of the turn in the language that the user writes in.
         const language = languageNote(messageLanguage(prompt, locale));
@@ -1257,24 +1314,40 @@ export function startApp(
             linkPaths,
           ) +
           language;
-        // The turn, and once more where Promptline's check finds new problems in it,
-        // which the agent fixes or explains, as the settings allow.
-        for (let round = 0; ; round += 1) {
+        // The turn, once more with what the user wrote after its end, and once more
+        // where Promptline's check finds new problems in it, which the agent fixes or
+        // explains, as the settings allow.
+        let checked = false;
+        for (;;) {
           done = false;
           for await (const chat of ask(message)) {
+            if (chat.type === "steered") {
+              steered(chat.id);
+              continue;
+            }
             if (chat.type === "session") {
               chatLog = withSession(chatLog, agent, chat.id);
             }
             done ||= chat.type === "done";
             emit(chat);
           }
+          if (stopping.signal.aborted) {
+            break;
+          }
+          const late = steers.take();
+          if (late.length > 0) {
+            for (const steer of late) {
+              steered(steer.id);
+            }
+            message = steerPrompt(late.map((steer) => steer.prompt));
+            images = [];
+            continue;
+          }
           const problems =
-            round === 0 &&
-            done &&
-            settings.selfCheck &&
-            !stopping.signal.aborted
+            !checked && done && settings.selfCheck
               ? newProblems(drawn, history.document, settings.machines)
               : [];
+          checked = true;
           if (problems.length === 0) {
             break;
           }
@@ -1286,6 +1359,7 @@ export function startApp(
           images = [];
         }
         turn = null;
+        steering = null;
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
         const made = history.steps

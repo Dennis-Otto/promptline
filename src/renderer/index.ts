@@ -445,6 +445,7 @@ import {
   panelTabStep,
   pendingFilesHtml,
   sidebarWidth,
+  steerHtml,
   type Tool,
   thoughtHtml,
   toolForKey,
@@ -3298,6 +3299,9 @@ const fileInput = composer.querySelector(
   'input[name="files"]',
 ) as HTMLInputElement;
 const pendingList = composer.querySelector(".pending-files") as HTMLElement;
+// What the user writes while the agent works, which waits over the field until the
+// agent reads it at its next step.
+const steerList = document.querySelector(".steers") as HTMLUListElement;
 const chatPanel = document.querySelector("#panel-chat") as HTMLElement;
 /** The files and the objects of the document that wait to go with the next message. */
 type Pending =
@@ -3573,8 +3577,12 @@ function endLive() {
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "user") {
-    show(userMessageHtml(entry.prompt, entry.chips, text));
+    show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
     return;
+  }
+  // A message that waited over the field goes into the chat where the agent read it.
+  if (entry.type === "steered") {
+    steerList.querySelector(`[data-steer="${CSS.escape(entry.id)}"]`)?.remove();
   }
   if (entry.type === "delta") {
     showDelta(entry.kind, entry.text);
@@ -3719,10 +3727,19 @@ let lastMessage: { prompt: string; items: Pending[] } | null = null;
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
-  if (
-    (!prompt && pending.length === 0) ||
-    document.body.classList.contains("thinking")
-  ) {
+  // While the agent works, a message steers it, read at its next step: the objects
+  // referred to go with it, the files wait for the next message.
+  if (document.body.classList.contains("thinking")) {
+    if (prompt) {
+      input.value = "";
+      const objects = pending.filter((item) => "object" in item);
+      pending = pending.filter((item) => "file" in item);
+      showPending();
+      void steer(prompt, objects);
+    }
+    return;
+  }
+  if (!prompt && pending.length === 0) {
     return;
   }
   const items = pending;
@@ -3733,7 +3750,11 @@ composer.addEventListener("submit", (event) => {
 });
 /** Sends a message with its files and the objects that are still there, by their names now. */
 async function send(prompt: string, waiting: readonly Pending[]) {
+  // A message of the palette, a quick action or a recipe steers the agent at work too.
   if (document.body.classList.contains("thinking")) {
+    if (prompt.trim()) {
+      void steer(prompt.trim(), waiting);
+    }
     return;
   }
   const items = waiting.filter(
@@ -3748,6 +3769,7 @@ async function send(prompt: string, waiting: readonly Pending[]) {
   );
   show(userMessageHtml(prompt, chips, text));
   document.body.classList.add("thinking");
+  showWorking(true);
   try {
     const sent = await Promise.all(
       items.flatMap((item) =>
@@ -3765,6 +3787,48 @@ async function send(prompt: string, waiting: readonly Pending[]) {
     await window.app.chat(prompt, sent, references);
   } finally {
     document.body.classList.remove("thinking");
+    showWorking(false);
+    // What the agent didn't read, as the turn was stopped, goes back into the field.
+    const unread = [
+      ...steerList.querySelectorAll<HTMLElement>(".steer .steer-text"),
+    ].map((said) => said.textContent ?? "");
+    steerList.replaceChildren();
+    if (unread.length > 0) {
+      input.value = [...unread, input.value.trim()].filter(Boolean).join("\n");
+    }
+  }
+}
+
+let steers = 0;
+/** The field while the agent works, which says that a message now steers it, or as it was. */
+function showWorking(working: boolean) {
+  const key = working ? "chat.steerPlaceholder" : "chat.placeholder";
+  input.dataset.i18nPlaceholder = key;
+  input.placeholder = text(key);
+}
+/**
+ * Gives the turn that runs a message, with the objects of the items that are still
+ * there; files don't go with it. Where the turn ended just then, it goes as a message
+ * of its own.
+ */
+async function steer(prompt: string, items: readonly Pending[]) {
+  steers += 1;
+  const id = `steer-${steers}`;
+  const objects = items.filter(
+    (item) => "object" in item && referenceOf(item.object.id),
+  );
+  const references = objects.flatMap((item) =>
+    "object" in item ? [{ ...item.object, name: chipOf(item).name }] : [],
+  );
+  steerList.insertAdjacentHTML("beforeend", steerHtml(id, prompt, text));
+  const taken = await window.app.steerChat(id, prompt, references);
+  if (!taken) {
+    steerList.querySelector(`[data-steer="${id}"]`)?.remove();
+    if (document.body.classList.contains("thinking")) {
+      input.value = [prompt, input.value.trim()].filter(Boolean).join("\n");
+    } else {
+      void send(prompt, objects);
+    }
   }
 }
 

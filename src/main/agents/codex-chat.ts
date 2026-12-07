@@ -7,6 +7,7 @@
  * user stays out, and the token of the server comes in the environment, never on the
  * command line.
  */
+import { randomUUID } from "node:crypto";
 import type { Text } from "../../shared/i18n.ts";
 import {
   type AgentProcess,
@@ -15,6 +16,7 @@ import {
   lines,
   SERVER,
 } from "./claude.ts";
+import { type Steering, steerPrompt } from "./steer.ts";
 
 /** The variable of the environment that gives Codex the token of the server of Promptline. */
 export const CODEX_TOKEN_VARIABLE = "PROMPTLINE_CHAT_TOKEN";
@@ -177,8 +179,36 @@ function itemEvents(
 }
 
 /**
+ * What a line of Codex says of the progress of its turn: that the turn started, or that
+ * a tool of Promptline starts or ended, by its id; null for any other line.
+ */
+export function progressOf(
+  line: string,
+): "turn" | { readonly id: string; readonly started: boolean } | null {
+  let event: Record<string, unknown>;
+  try {
+    event = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (event.type === "turn.started") {
+    return "turn";
+  }
+  const item = (event.item ?? {}) as Record<string, unknown>;
+  return (event.type === "item.started" || event.type === "item.completed") &&
+    item.type === "mcp_tool_call" &&
+    item.server === SERVER
+    ? { id: String(item.id), started: event.type === "item.started" }
+    : null;
+}
+
+/**
  * Sends one message to Codex and yields what it does, until it is done; as Claude
  * Code's turn, a process that fails says why, and one that is stopped says no more.
+ * What the user writes while it works comes from `steering`: as Codex reads its input
+ * only once, it stops at the next step where no tool of Promptline runs, so that no
+ * change is cut in half, and goes on in its session with what the user wrote, all
+ * that it did before kept. What comes after its turn ended waits in `steering`.
  */
 export async function* askCodex(
   spawn: (args: readonly string[]) => AgentProcess,
@@ -186,14 +216,79 @@ export async function* askCodex(
   turn: CodexTurn,
   text: Text,
   signal?: AbortSignal,
+  steering?: Steering,
 ): AsyncGenerator<ChatEvent> {
-  yield* agentTurn(
-    spawn(codexChatArgs(turn)),
-    prompt,
-    parseCodexLine,
-    text,
-    signal,
-  );
+  let message = prompt;
+  let asked = turn;
+  for (;;) {
+    const cut = new AbortController();
+    const running = new Set<string>();
+    // Only once its turn started does the session hold the message.
+    let begun = false;
+    // Stops the process where a message waits and no tool of Promptline runs.
+    const cutWhereSafe = () => {
+      if (begun && (steering?.waiting ?? 0) > 0 && running.size === 0) {
+        cut.abort();
+      }
+    };
+    const parse = (line: string) => {
+      const progress = progressOf(line);
+      if (progress === "turn") {
+        begun = true;
+      } else if (progress?.started) {
+        running.add(progress.id);
+      } else if (progress) {
+        running.delete(progress.id);
+      }
+      cutWhereSafe();
+      return parseCodexLine(line);
+    };
+    steering?.listen(cutWhereSafe);
+    // Codex numbers the items of each run from the start: the calls of a run get a
+    // mark of their own, so that the chat shows each in a row of its own.
+    const mark = randomUUID().slice(0, 8);
+    let session = asked.session;
+    try {
+      for await (const event of agentTurn(
+        spawn(codexChatArgs(asked)),
+        message,
+        parse,
+        text,
+        signal ? AbortSignal.any([signal, cut.signal]) : cut.signal,
+      )) {
+        if (event.type === "session") {
+          session = event.id;
+        }
+        if (event.type === "done") {
+          // The end of the turn that was stopped, or that ended just as a message
+          // came: the turn goes on with it, unless the stop button ended it too.
+          if (cut.signal.aborted && !signal?.aborted) {
+            continue;
+          }
+          steering?.listen(null);
+        }
+        yield event.type === "tool" || event.type === "tool-result"
+          ? { ...event, id: `${mark}-${event.id}` }
+          : event;
+      }
+    } finally {
+      steering?.listen(null);
+    }
+    if (!cut.signal.aborted || signal?.aborted) {
+      return;
+    }
+    // Only a message that waits stops it.
+    const steers = (steering as Steering).take();
+    for (const steer of steers) {
+      yield { type: "steered", id: steer.id };
+    }
+    message = steerPrompt(
+      steers.map((steer) => steer.prompt),
+      true,
+    );
+    // The pictures went with the first message only.
+    asked = { ...asked, session, images: [] };
+  }
 }
 
 /** A model of the catalog of Codex: its slug, and its name as the chat shows it. */

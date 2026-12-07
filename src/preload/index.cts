@@ -36,6 +36,13 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("undo-turn", count),
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
+    // A message for the turn that runs, which its agent reads at its next step.
+    steerChat: (
+        id: string,
+        prompt: string,
+        references: readonly unknown[] = [],
+    ): Promise<boolean> =>
+        ipcRenderer.invoke("chat-steer", id, prompt, references),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
     onChatReplaced: (listener: (log: unknown) => void): void => {
