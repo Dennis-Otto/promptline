@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.0.0](https://github.com/Dennis-Otto/promptline/compare/v0.21.0...v1.0.0) (2026-12-07)
+
+
+### Documentation
+
+* Promptline 1.0: versions and your files, the first start, and Report a Problem for bugs ([#315](https://github.com/Dennis-Otto/promptline/issues/315)) ([243d39b](https://github.com/Dennis-Otto/promptline/commit/243d39b895aad3494eb24286ba46c78d8ce89b43))
+
 ## [0.21.0](https://github.com/Dennis-Otto/promptline/compare/v0.20.0...v0.21.0) (2026-12-07)
 
 ### Added
