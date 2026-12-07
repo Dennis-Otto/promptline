@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.0.0](https://github.com/Dennis-Otto/promptline/compare/v0.21.0...v1.0.0) (2026-12-07)
+
+### Changed
+
+- **Promptline 1.0.** From this release on, the version follows Semantic Versioning, and every newer Promptline opens the projects of every older one; the page *Releases and installers* of the documentation says what that promises. The features that have not run on a device yet stay marked *Experimental*.
+
 ## [0.21.0](https://github.com/Dennis-Otto/promptline/compare/v0.20.0...v0.21.0) (2026-12-07)
 
 ### Added
