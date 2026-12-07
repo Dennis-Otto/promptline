@@ -39,6 +39,7 @@ import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import type { PhoneStatus } from "../src/shared/phone.ts";
+import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -863,7 +864,10 @@ describe("the chat of the app", () => {
       { Authorization: `Bearer ${token}` },
     );
     // With the language of every message of the turn: the user writes English.
-    assert.equal(runs[0]?.prompt, `Draw a red circle${languageNote("en")}`);
+    assert.equal(
+      runs[0]?.prompt,
+      `Draw a red circle${languageNote("en")}${REPLIES_NOTE}`,
+    );
     assert.ok(!runs[0]?.args.includes("--resume"));
     // At the pace of the settings, with the tools of Promptline at once.
     assert.equal(
@@ -884,6 +888,49 @@ describe("the chat of the app", () => {
     await chat?.(...([event, "Make it wider"] as never[]));
     const auto = runs.at(-1)?.args ?? [];
     assert.equal(auto[auto.indexOf("--model") + 1], "haiku");
+  });
+
+  it("keeps the answers that the agent offers beside its message, out of its words", async () => {
+    const fake = fakeElectron(false);
+    const offered = recording
+      .replace(
+        '"text": "done"',
+        '"text": "Red or blue?\\n<replies>\\nRed\\nBlue\\n</replies>"',
+      )
+      .replace(
+        '"result": "done"',
+        '"result": "Red or blue?<replies>Red</replies>"',
+      );
+    const { agents, runs } = host(offered);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    await fake.handlers.get("chat")?.(...([event, "A circle"] as never[]));
+    assert.ok(runs[0]?.prompt.endsWith(REPLIES_NOTE));
+    const said = {
+      type: "text",
+      text: "Red or blue?",
+      replies: ["Red", "Blue"],
+    };
+    assert.deepEqual(
+      sent.filter(
+        ([channel, chat]) =>
+          channel === "chat-event" &&
+          (chat as { type: string }).type === "text",
+      ),
+      [["chat-event", said]],
+    );
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: true, text: "Red or blue?" },
+    ]);
+    // The chat of the file keeps them, for the page and the phone.
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    assert.deepEqual(
+      log.entries.find((entry) => entry.type === "text"),
+      said,
+    );
   });
 
   it("ends the process of Claude Code with the chat of its tab, with the window, and before the app quits", async () => {
@@ -1101,7 +1148,10 @@ describe("the chat of the app", () => {
     await chat?.(...([event, "And another"] as never[]));
     assert.deepEqual(runs.at(-1)?.args.slice(0, 2), ["exec", "resume"]);
     assert.ok(runs.at(-1)?.args.includes("thread-1"));
-    assert.equal(runs.at(-1)?.prompt, `And another${languageNote("en")}`);
+    assert.equal(
+      runs.at(-1)?.prompt,
+      `And another${languageNote("en")}${REPLIES_NOTE}`,
+    );
     // A picture that goes with a message goes to Codex as a picture.
     await chat?.(
       ...([
@@ -1168,7 +1218,7 @@ describe("the chat of the app", () => {
     );
     assert.ok(runs[1]?.args.includes("--resume"));
     // The review keeps the language of the user's message.
-    assert.ok(runs[1]?.prompt.endsWith(languageNote("en")));
+    assert.ok(runs[1]?.prompt.endsWith(`${languageNote("en")}${REPLIES_NOTE}`));
     assert.ok(
       sent.some(
         ([channel, chat]) =>
@@ -1389,7 +1439,8 @@ describe("the chat of the app", () => {
         "\n\nPromptline loaded the addresses of the user's message for you, as you have no web of your own:\n" +
         "- https://x.test/star.png: the file /agent/attachments/1/star.png, which goes with this message\n" +
         "- https://x.test/plan, its text:\n<<<\nfile\n>>>" +
-        languageNote("en"),
+        languageNote("en") +
+        REPLIES_NOTE,
     );
   });
 
@@ -1406,7 +1457,7 @@ describe("the chat of the app", () => {
     assert.deepEqual(saved, [["sketch.png"]]);
     assert.equal(
       runs[0]?.prompt,
-      `A box like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png${languageNote("en")}`,
+      `A box like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png${languageNote("en")}${REPLIES_NOTE}`,
     );
     assert.ok(runs[0]?.args.includes("mcp__promptline,Read"));
     // Files alone make a message too; a file that can't go says why, and nothing runs.

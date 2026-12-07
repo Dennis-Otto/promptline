@@ -49,6 +49,7 @@ import {
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
 import { PHONE_PORT } from "../shared/phone.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
+import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
   checkSettings,
   DEFAULT_SETTINGS,
@@ -1169,7 +1170,8 @@ export function startApp(
           id,
           prompt:
             withReferences(prompt.trim(), references) +
-            languageNote(messageLanguage(prompt, locale)),
+            languageNote(messageLanguage(prompt, locale)) +
+            REPLIES_NOTE,
         });
         return true;
       },
@@ -1188,7 +1190,9 @@ export function startApp(
           return;
         }
         const references = referencesOf(pointed);
-        const emit = (chat: unknown) => {
+        // What the agent says, its answers to send next beside its message.
+        const emit = (raw: unknown) => {
+          const chat = withReplies(raw);
           chatLog = logged(chatLog, chat);
           event.sender.send("chat-event", chat);
         };
@@ -1318,8 +1322,10 @@ export function startApp(
                 stopping.signal,
                 steers,
               );
-        // Every message of the turn in the language that the user writes in.
-        const language = languageNote(messageLanguage(prompt, locale));
+        // Every message of the turn in the language that the user writes in, the last
+        // with answers for the user to send next.
+        const language =
+          languageNote(messageLanguage(prompt, locale)) + REPLIES_NOTE;
         let message =
           missed +
           withLinks(

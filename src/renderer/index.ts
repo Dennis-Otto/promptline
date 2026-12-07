@@ -244,6 +244,7 @@ import {
   recipeName,
   recipePrompts,
 } from "../shared/recipes.ts";
+import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { addMenuHtml } from "./add-menu.ts";
@@ -466,7 +467,11 @@ import { phoneSheetHtml, pictureType } from "./phone-sheet.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
-import { quickActions, quickActionsHtml } from "./quick-actions.ts";
+import {
+  quickActions,
+  quickActionsHtml,
+  repliesHtml,
+} from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
 import { keysOf, shortcutsHtml } from "./shortcuts.ts";
@@ -900,6 +905,8 @@ let materialView = false;
 /** The quick actions over the field of the chat, as they were last shown. */
 const quickBox = document.querySelector(".quick-actions") as HTMLElement;
 let quickShown = "";
+/** The answers that the agent offered to its last message, which the quick actions show in place of those of the selection. */
+let chatReplies: readonly string[] = [];
 /** The start page of an empty tab, and the tabs where it was put aside. */
 const startPage = document.querySelector("#start-page") as HTMLElement;
 const startDismissed = new Set<number>();
@@ -3556,8 +3563,9 @@ function showDelta(kind: "thinking" | "text", words: string) {
   }
   // Only the words change, so that a thought that the user closed stays closed.
   growing.dataset.text = said;
-  (growing.querySelector(".thought-text") ?? growing).innerHTML =
-    markdownHtml(said);
+  (growing.querySelector(".thought-text") ?? growing).innerHTML = markdownHtml(
+    kind === "text" ? shownWords(said) : said,
+  );
   keepPinned();
 }
 /** A whole thought: in place of the one that grew, closed, or a new one where none did. */
@@ -3582,6 +3590,7 @@ function endLive() {
 }
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
+  offerReplies(entry);
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
     return;
@@ -3774,6 +3783,8 @@ async function send(prompt: string, waiting: readonly Pending[]) {
       : [],
   );
   show(userMessageHtml(prompt, chips, text));
+  // The answers offered to the message before are answered now.
+  offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
   showWorking(true);
   try {
@@ -3849,13 +3860,41 @@ function selectionItems(): Pending[] {
     : [];
 }
 function showQuickActions(shown: Document, selected: readonly string[]) {
-  const html = quickActionsHtml(quickActions(shown, selected, locale));
+  // After an answer of the agent, the answers that it offered: they fit the chat.
+  const html =
+    chatReplies.length > 0
+      ? repliesHtml(chatReplies)
+      : quickActionsHtml(quickActions(shown, selected, locale));
   if (html !== quickShown) {
     quickShown = html;
     quickBox.innerHTML = html;
   }
 }
+/** The answers of a message of the agent, gone once the user writes or the turn fails. */
+function offerReplies(entry: ChatEntry | ChatEvent) {
+  const offered =
+    entry.type === "text"
+      ? (entry.replies ?? [])
+      : entry.type === "user" ||
+          entry.type === "steered" ||
+          entry.type === "error" ||
+          (entry.type === "done" && !entry.ok)
+        ? []
+        : chatReplies;
+  if (offered !== chatReplies) {
+    chatReplies = offered;
+    if (current) {
+      showQuickActions(current, stillThere(current, selection));
+    }
+  }
+}
 quickBox.addEventListener("click", (event) => {
+  const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
+  const answer = reply ? chatReplies[Number(reply.dataset.reply)] : undefined;
+  if (answer) {
+    void send(answer, []);
+    return;
+  }
   const chosen = (event.target as Element).closest<HTMLElement>("[data-quick]");
   if (!(chosen && current)) {
     return;

@@ -6,6 +6,7 @@
  * no entry goes, and the oldest go past the most that a chat keeps.
  */
 import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
+import { repliesFrom } from "./replies.ts";
 
 /** A file or an object of the document that went with a message, as its chip shows it. */
 export interface LoggedChip {
@@ -42,7 +43,12 @@ export type ChatEntry =
       /** Written while the agent worked, which read it at its next step. */
       readonly steered?: true;
     }
-  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "text";
+      readonly text: string;
+      /** The answers that the agent offers the user to send next, as buttons. */
+      readonly replies?: readonly string[];
+    }
   | {
       readonly type: "tool";
       readonly id: string;
@@ -175,7 +181,12 @@ export function entryFrom(raw: unknown): ChatEntry | null {
     }
     case "text": {
       const said = text(entry.text);
-      return said === null ? null : { type: "text", text: said };
+      const replies = Array.isArray(entry.replies)
+        ? repliesFrom(entry.replies)
+        : [];
+      return said === null
+        ? null
+        : { type: "text", text: said, ...(replies.length ? { replies } : {}) };
     }
     case "tool": {
       const [id, name] = [text(entry.id), text(entry.name)];

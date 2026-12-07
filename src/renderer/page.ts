@@ -45,6 +45,7 @@ import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import type { PhoneFile, PhoneStatus } from "../shared/phone.ts";
 import type { Recipe } from "../shared/recipes.ts";
+import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
@@ -292,7 +293,12 @@ export type FileCommand =
 export type ChatEvent =
   | { readonly type: "changes"; readonly count: number }
   | { readonly type: "session"; readonly id: string }
-  | { readonly type: "text"; readonly text: string }
+  /** A whole message of the agent, and the answers that it offers to send next. */
+  | {
+      readonly type: "text";
+      readonly text: string;
+      readonly replies?: readonly string[];
+    }
   /** A thought of the agent, as a summary; empty where the agent shows none. */
   | { readonly type: "thinking"; readonly text?: string }
   /** What the agent thinks or writes, a few words at a time; the whole follows. */
@@ -604,7 +610,7 @@ export function thoughtHtml(
 
 /** What the agent writes, while it writes it, which its whole message then takes the place of. */
 export function writingHtml(written: string): string {
-  return `<li class="message agent" data-live="true" data-text="${escapeHtml(written)}">${markdownHtml(written)}</li>`;
+  return `<li class="message agent" data-live="true" data-text="${escapeHtml(written)}">${markdownHtml(shownWords(written))}</li>`;
 }
 
 /**
