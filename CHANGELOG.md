@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [0.21.0](https://github.com/Dennis-Otto/promptline/compare/v0.20.0...v0.21.0) (2026-12-07)
+
+
+### Features
+
+* faster, a start page, live previews of the sheets, Prepare an Order and Place on Material ([#311](https://github.com/Dennis-Otto/promptline/issues/311)) ([ade88f0](https://github.com/Dennis-Otto/promptline/commit/ade88f010513ffd3a721d23f980ea318fa631261))
+
 ## [0.20.0](https://github.com/Dennis-Otto/promptline/compare/v0.19.0...v0.20.0) (2026-12-06)
 
 ### Features
