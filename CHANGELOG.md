@@ -7,6 +7,22 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.1.0](https://github.com/Dennis-Otto/promptline/compare/v1.0.0...v1.1.0) (2026-12-07)
+
+### Added
+
+- **Write in between while the agent works.** While Claude Code or Codex works on a message, the field of the chat stays open: what you send waits over the field and goes to the agent at its next step, so that you can correct it as soon as it heads the wrong way, without stopping it and without losing what it did. Claude Code reads it after the tool that runs; Codex stops after its tool and goes on in the same session with your message. It shows in the chat where the agent read it, marked as written in between, and the project file keeps it there. A message the agent didn't read before Stop comes back into the field.
+
+### Changed
+
+- **Nesting in rows.** Parts of one outline, such as Christmas balls with a name each, coasters or tags, now also go in rows as a hand lays them, all turned the same way, each row sunk into the gaps of the one above. Nesting and *how many more fit* take the rows where they fit more: nine balls on a board that takes eight now find their eight, where before only seven fitted. With turning allowed, nesting also tries the quarter turns on its fine cells, and a series of one design nests many times faster.
+- **Heights only when asked.** The heights that the red dot measured no longer stay on the canvas. A click on the step *Measure the height*, or on a photo of the bed whose height was measured with it, in the history shows them, until the history goes to another step or its panel closes.
+
+### Fixed
+
+- **The history in German.** Steps such as setting the process of a layer, showing or hiding it, its kerf, guides, points, icons and the constraints between points no longer show half in English. The step that sets the process of a layer now also says which process, such as *Prozess von Gravur auf Schneiden setzen*.
+- **Every call of Codex has its row in the chat.** Codex numbers the steps of each run from the start, so the calls of a second message took the place of rows of the first and stayed hidden; each run now gives its calls ids of their own.
+
 ## [1.0.0](https://github.com/Dennis-Otto/promptline/compare/v0.21.0...v1.0.0) (2026-12-07)
 
 ### Changed
