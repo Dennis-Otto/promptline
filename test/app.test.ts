@@ -40,7 +40,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
-import type { PhoneStatus } from "../src/shared/phone.ts";
+import { lookDpi, type PhoneStatus } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
@@ -837,6 +837,39 @@ const openKeychain = () =>
   });
 
 /** Waits until a test holds, a few seconds at most. */
+/** Turns the phone on in the app and pairs one: its requests, and the extras of its page. */
+async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
+  const on = (await fake.handlers.get("phone-set")?.(
+    ...([{}, true] as never[]),
+  )) as PhoneStatus;
+  const at = `http://127.0.0.1:${on.port}`;
+  const paired = await fetch(`${at}/api/pair`, {
+    method: "POST",
+    body: JSON.stringify({ code: on.code }),
+  });
+  const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
+  const ask = (method: string, where: string, body?: unknown) =>
+    fetch(`${at}${where}`, {
+      method,
+      headers: { cookie: cookie as string },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const extras = async () => {
+    const events = await ask("GET", "/api/events");
+    const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    return JSON.parse(first.slice(6)).extras;
+  };
+  const quit = async () => {
+    fake.appListeners.get("will-quit")?.(
+      ...([{ preventDefault: () => {} }] as never[]),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  return { ask, extras, quit };
+}
+
 async function until(holds: () => boolean) {
   for (let at = 0; at < 200 && !holds(); at += 1) {
     await new Promise((done) => setTimeout(done, 10));
@@ -2149,32 +2182,12 @@ describe("the chat of the app", () => {
       laser,
     );
     await fake.becomeReady();
-    const on = (await fake.handlers.get("phone-set")?.(
-      ...([{}, true] as never[]),
-    )) as PhoneStatus;
-    const at = `http://127.0.0.1:${on.port}`;
-    const paired = await fetch(`${at}/api/pair`, {
-      method: "POST",
-      body: JSON.stringify({ code: on.code }),
-    });
-    const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
+    const phone = await pairedPhone(fake);
     const photo = async () =>
-      (
-        await fetch(`${at}/api/act`, {
-          method: "POST",
-          headers: { cookie: cookie as string },
-          body: JSON.stringify({ type: "bed-photo" }),
-        })
-      ).json();
+      (await phone.ask("POST", "/api/act", { type: "bed-photo" })).json();
     try {
       // The page shows the button while an X1 is paired.
-      const events = await fetch(`${at}/api/events`, {
-        headers: { cookie: cookie as string },
-      });
-      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-      const first = new TextDecoder().decode((await reader.read()).value);
-      await reader.cancel();
-      assert.equal(JSON.parse(first.slice(6)).extras.laser, true);
+      assert.equal((await phone.extras()).laser, true);
       // The X1 says why not; then it takes the photo, which lies under the drawing.
       assert.deepEqual(await photo(), {
         ok: false,
@@ -2188,10 +2201,52 @@ describe("the chat of the app", () => {
       ]);
       assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
     } finally {
-      fake.appListeners.get("will-quit")?.(
-        ...([{ preventDefault: () => {} }] as never[]),
+      await phone.quit();
+    }
+  });
+
+  it("draws the look of the drawing for the phone, as the window draws it", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {
+      PROMPTLINE_PHONE_HOST: "127.0.0.1",
+      PROMPTLINE_PHONE_PORT: "0",
+    });
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const phone = await pairedPhone(fake);
+    const pictures = () =>
+      fake.sent.filter(([channel]) => channel === "picture");
+    /** The look that the phone asks for, as the window answers it. */
+    const look = async (picture: unknown) => {
+      const before = pictures().length;
+      const answered = phone.ask("GET", "/api/look");
+      await until(() => pictures().length > before);
+      const asked = pictures().at(-1)?.[1] as {
+        id: number;
+        dpi: number;
+        look: boolean;
+      };
+      fake.ipcListeners.get("picture-answer")?.(
+        ...([{ sender: window.webContents }, asked.id, picture] as never[]),
       );
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { asked, answer: await answered };
+    };
+    try {
+      const png = new Uint8Array([137, 80, 78, 71]);
+      const drawn = await look(png);
+      assert.equal(drawn.asked.look, true);
+      assert.equal(
+        drawn.asked.dpi,
+        lookDpi(fake.served[0]?.history.document as Document),
+      );
+      assert.equal(drawn.answer.status, 200);
+      assert.deepEqual(new Uint8Array(await drawn.answer.arrayBuffer()), png);
+      // Where the window draws none, the phone keeps showing the drawing.
+      assert.equal((await look("too large")).answer.status, 503);
+    } finally {
+      await phone.quit();
     }
   });
 

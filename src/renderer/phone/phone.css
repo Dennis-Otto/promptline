@@ -521,6 +521,10 @@ body[data-tab="chat"] .turn-bar .before {
   font-size: 14px;
   transform: translateX(-50%);
 }
+.canvas-tools button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
 .canvas-tools button[aria-busy="true"] svg {
   animation: busy 1s ease-in-out infinite alternate;
 }

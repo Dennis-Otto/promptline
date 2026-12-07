@@ -8317,8 +8317,11 @@ async function answerOf(asked: Document, request: GeometryRequest) {
 }
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
-window.app.onPicture(({ id, document: asked, dpi }) => {
-  window.app.answerPicture(id, rasterize(kit, asked, dpi));
+window.app.onPicture(({ id, document: asked, dpi, look }) => {
+  window.app.answerPicture(
+    id,
+    rasterize(kit, asked, dpi, look ? lookOf(documentMaterial(asked)) : null),
+  );
 });
 
 // The text tool: a click writes a text there, which the inspector then changes; its

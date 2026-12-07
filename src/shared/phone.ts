@@ -184,6 +184,15 @@ export interface PhoneFile {
   readonly data: Uint8Array;
 }
 
+/** The longest side of the picture of the look that the phone gets, in pixels. */
+export const LOOK_PIXELS = 1600;
+
+/** The density of the picture of the look of a document: its longer side LOOK_PIXELS, from 20 to 300 dpi. */
+export function lookDpi(document: Document): number {
+  const longest = Math.max(document.artboard.width, document.artboard.height);
+  return Math.min(300, Math.max(20, (LOOK_PIXELS / longest) * 25.4));
+}
+
 /** The key of a photo of the bed, which changes with each new photo. */
 export function photoKey(src: string, taken: string): string {
   let hash = 2166136261;

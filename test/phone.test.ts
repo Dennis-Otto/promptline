@@ -789,6 +789,7 @@ describe("the control of the phone", () => {
     extras: () => NO_EXTRAS,
     act: () => ({ ok: false }),
     before: () => null,
+    look: async () => null,
   };
 
   it("starts the server as the user turns it on, and ends it as they turn it off", async () => {

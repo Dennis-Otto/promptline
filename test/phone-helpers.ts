@@ -177,6 +177,7 @@ export async function served(
   let locale: "en" | "de" = "en";
   let extras: PhoneExtras = NO_EXTRAS;
   let before: PhoneCanvas | null = null;
+  let look: Uint8Array | null = null;
   const prompts: { prompt: string; files: number }[] = [];
   const acted: PhoneAction[] = [];
   const options: PhoneOptions = {
@@ -199,6 +200,7 @@ export async function served(
       return { ok: true };
     },
     before: () => before,
+    look: async () => look,
     changed: () => asked.push("changed"),
     every: 10,
     heartbeat: 30,
@@ -232,6 +234,9 @@ export async function served(
       },
       before: (next: PhoneCanvas | null) => {
         before = next;
+      },
+      look: (next: Uint8Array | null) => {
+        look = next;
       },
       document: (next: Document) => {
         document = next;

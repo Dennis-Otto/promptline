@@ -13,6 +13,7 @@ import {
 import { PairedPhones } from "../src/main/phone/phones.ts";
 import { actionOf, type RunningPhone } from "../src/main/phone/server.ts";
 import {
+  lookSvg,
   MAX_PICKS,
   objectChipsHtml,
   pickAt,
@@ -23,7 +24,13 @@ import { phoneNotifyHtml } from "../src/renderer/phone-sheet.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { textOf } from "../src/shared/i18n.ts";
-import { NOTE_LENGTH, phoneCanvas, turnNote } from "../src/shared/phone.ts";
+import {
+  LOOK_PIXELS,
+  lookDpi,
+  NOTE_LENGTH,
+  phoneCanvas,
+  turnNote,
+} from "../src/shared/phone.ts";
 import {
   call,
   folder,
@@ -459,9 +466,46 @@ describe("the steps of the last turn on the phone", () => {
         JSON.parse(shown.body.toString()).width,
         startDocument().artboard.width,
       );
+      // The look: the picture of the window, or 503 where it draws none.
+      const look = () =>
+        call(running.port, "GET", "/api/look", { headers: { cookie } });
+      assert.equal((await look()).status, 503);
+      set.look(new Uint8Array([137, 80, 78, 71]));
+      const drawn = await look();
+      assert.equal(drawn.status, 200);
+      assert.equal(drawn.headers["content-type"], "image/png");
+      assert.equal(drawn.headers["cache-control"], "no-store");
+      assert.deepEqual([...drawn.body], [137, 80, 78, 71]);
       page.close();
     } finally {
       await running.close();
     }
+  });
+});
+
+describe("the look of the drawing on the phone", () => {
+  it("has a density that gives its longer side the pixels of the phone, within 20 to 300 dpi", () => {
+    const at = (width: number, height: number) =>
+      lookDpi({
+        ...startDocument(),
+        artboard: { ...startDocument().artboard, width, height },
+      });
+    assert.equal(at(254, 100), (LOOK_PIXELS / 254) * 25.4);
+    assert.equal(at(100, 254), (LOOK_PIXELS / 254) * 25.4);
+    assert.equal(at(10, 10), 300);
+    assert.equal(at(5000, 100), 20);
+  });
+
+  it("lies over the artboard as the picture of the window, which a new version loads anew", () => {
+    const canvas = phoneCanvas(startDocument());
+    const svg = lookSvg(canvas, 3);
+    assert.match(
+      svg,
+      new RegExp(
+        `^<rect class="artboard" width="${canvas.width}" height="${canvas.height}"/>`,
+      ),
+    );
+    assert.match(svg, /<image class="look" href="\/api\/look\?v=3"/);
+    assert.match(svg, /preserveAspectRatio="none"\/>$/);
   });
 });

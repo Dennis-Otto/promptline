@@ -108,6 +108,8 @@ export interface PhoneOptions {
   readonly act: (action: PhoneAction) => Promise<PhoneActed> | PhoneActed;
   /** The canvas before the steps of the last turn of the agent; null where there is no turn. */
   readonly before: () => PhoneCanvas | null;
+  /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
+  readonly look: () => Promise<Uint8Array | null>;
   /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
   readonly changed?: () => void;
   /** How often the server looks for changes while a phone listens, in ms. */
@@ -439,6 +441,20 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         return before
           ? answer(response, 200, before)
           : answer(response, 404, { error: "turn" });
+      }
+      // The drawing as it looks made, which the window draws.
+      case "GET /api/look": {
+        const picture = await options.look();
+        if (!picture) {
+          return answer(response, 503, { error: "look" });
+        }
+        response
+          .writeHead(200, {
+            "content-type": "image/png",
+            "cache-control": "no-store",
+          })
+          .end(picture);
+        return;
       }
       case "POST /api/stop":
         options.stop();

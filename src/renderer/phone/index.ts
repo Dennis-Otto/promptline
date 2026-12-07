@@ -16,6 +16,7 @@ import {
   canvasSvg,
   fitView,
   installHint,
+  lookSvg,
   objectChipsHtml,
   pairCodeOf,
   panView,
@@ -96,6 +97,7 @@ function localize() {
     ['[data-act="redo"]', "phone.redo"],
     ['[data-act="fit"]', "phone.fit"],
     ['[data-act="bed-photo"]', "phone.bedPhoto"],
+    ['[data-act="look"]', "phone.look"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -153,11 +155,16 @@ function box() {
   return { width: rect.width, height: rect.height };
 }
 
+/** Whether the canvas shows the drawing as it looks lasered, and the version of its picture. */
+let looking = false;
+let lookVersion = 0;
+let lookTimer: number | undefined;
+
 function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = `${canvasSvg(canvas)}<g class="picks"></g>`;
+  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas)}<g class="picks"></g>`;
   placeCanvas();
   showPicks();
 }
@@ -188,7 +195,8 @@ function boxesOf(elements: readonly Element[]): Box[] {
 
 /** The frames around the objects pointed at, and their chips over the field of the chat. */
 function showPicks() {
-  if (canvas && !$<HTMLElement>("#canvas").hidden) {
+  // The look has no objects to frame: they wait for the drawing.
+  if (canvas && !$<HTMLElement>("#canvas").hidden && !looking) {
     // An object that the drawing has no more points at nothing.
     const there = pickable().filter((element) => picked.includes(element.id));
     picked = picked.filter((id) => there.some((element) => element.id === id));
@@ -255,6 +263,15 @@ function take(part: Partial<PhoneState>) {
     canvas = part.canvas;
     if (resized) {
       view = null;
+    }
+    if (looking) {
+      // The window draws the look anew a moment after the drawing stops changing.
+      window.clearTimeout(lookTimer);
+      lookTimer = window.setTimeout(() => {
+        lookVersion += 1;
+        showCanvas();
+      }, 800);
+      return;
     }
     showCanvas();
   }
@@ -662,6 +679,11 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     if (act === "fit") {
       view = null;
       placeCanvas();
+    } else if (act === "look") {
+      looking = !looking;
+      lookVersion += 1;
+      button.setAttribute("aria-pressed", String(looking));
+      showCanvas();
     } else if (act === "bed-photo") {
       // The X1 takes its photo with the far camera; the canvas shows it once it is there.
       button.disabled = true;

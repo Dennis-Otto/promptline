@@ -48,6 +48,7 @@ import {
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
 import {
+  lookDpi,
   type NotifyStatus,
   PHONE_PORT,
   phoneCanvas,
@@ -1566,6 +1567,12 @@ export function startApp(
           openTurn
             ? phoneCanvas(history.beforeAgent(openTurn.count, openTurn.client))
             : null,
+        // The drawing as it looks lasered, as the window draws it for the order.
+        look: async () => {
+          const document = history.document;
+          const picture = await askPicture(document, lookDpi(document), true);
+          return picture instanceof Uint8Array ? picture : null;
+        },
       },
       () => toWindows("phone-changed"),
     );

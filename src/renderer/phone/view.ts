@@ -89,6 +89,12 @@ export function canvasSvg(canvas: PhoneCanvas): string {
   return `<rect class="artboard" width="${width}" height="${height}"/>${under}<g class="drawing">${canvas.svg}</g>`;
 }
 
+/** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */
+export function lookSvg(canvas: PhoneCanvas, version: number): string {
+  const { width, height } = canvas;
+  return `<rect class="artboard" width="${width}" height="${height}"/><image class="look" href="/api/look?v=${version}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
+}
+
 /** The viewBox of the SVG that fills a box on the screen, as the view shows the canvas. */
 export function viewBoxOf(
   view: View,
