@@ -831,6 +831,76 @@
       </header>
       <form id="layered-form" method="dialog"></form>
     </dialog>
+    <dialog id="order-sheet" class="glass sheet" aria-labelledby="order-title">
+      <header>
+        <h2 id="order-title" data-i18n="order.title">Prepare an Order</h2>
+      </header>
+      <form id="order-form" method="dialog">
+        <p class="hint" data-i18n="order.hint">
+          The selection, else the whole drawing, is the design.
+        </p>
+        <p class="hint" id="order-fields"></p>
+        <textarea
+          name="rows"
+          rows="6"
+          spellcheck="false"
+          aria-label="Orders"
+          data-i18n-label="order.rows"
+        ></textarea>
+        <div class="order-options">
+          <button type="button" data-order="load" data-i18n="order.load">
+            Load CSV…
+          </button>
+          <input
+            type="file"
+            name="file"
+            accept=".csv,.tsv,.txt,text/csv,text/plain"
+            hidden
+          >
+          <label class="order-option"
+            ><span data-i18n="order.each">Copies of each</span>
+            <input
+              name="each"
+              type="number"
+              min="1"
+              max="500"
+              step="1"
+              value="1"
+            ></label
+          >
+          <label class="order-option"
+            ><span data-i18n="order.gap">Gap (mm)</span>
+            <input
+              name="gap"
+              type="number"
+              min="0"
+              max="50"
+              step="0.5"
+              value="2"
+            ></label
+          >
+          <label class="order-option"
+            ><input type="checkbox" name="turn">
+            <span data-i18n="order.turn">May turn</span></label
+          >
+        </div>
+        <div id="order-summary" aria-live="polite"></div>
+        <p class="order-saved" role="status" hidden></p>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="order.close">
+            Close
+          </button>
+          <button
+            type="submit"
+            value="save"
+            class="primary"
+            data-i18n="order.save"
+          >
+            Save xTool Files…
+          </button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="series-sheet" class="glass sheet" aria-labelledby="series-title">
       <header>
         <h2 id="series-title" data-i18n="series.title">Series</h2>

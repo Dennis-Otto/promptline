@@ -443,6 +443,31 @@ describe("drawDocument", () => {
       null,
       true,
     );
+    // The plates of an order beside the artboard, each a sheet like it.
+    const plated = fakeKit();
+    drawDocument(
+      plated.kit,
+      plated.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      3,
+    );
+    for (const x of [40, 80]) {
+      assert.ok(
+        plated.calls.some((call) =>
+          call.startsWith(`rect [${x},0,20,10] fill:${LIGHT.artboard}`),
+        ),
+        `a plate at ${x}`,
+      );
+    }
+    assert.ok(
+      !window.calls.some((call) => call.startsWith("rect [40,0,20,10]")),
+    );
     // All of the photo, as xTool Studio shows it; beyond the artboard under a veil.
     const image = window.calls.indexOf("image [0,0,2,1] [0,0,615,320]");
     assert.ok(image > 0);
@@ -1222,6 +1247,7 @@ describe("mount", () => {
     reportProblem: async () => true,
     problemReport: async () => "No errors were recorded.",
     openIssue: async () => {},
+    orderFiles: async () => null,
     recentFiles: async () => [],
     updateState: async () => ({ state: "off" as const }),
     checkUpdates: async () => ({ state: "off" as const }),

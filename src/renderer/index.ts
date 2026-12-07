@@ -153,6 +153,7 @@ import {
 import { NEST_GAP } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
+import { type Order, PLATE_SPACE } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
   DEFAULT_TAB,
@@ -418,6 +419,12 @@ import {
   type MenuCommand,
   type MenuState,
 } from "./menu.ts";
+import {
+  MAX_ORDER_FILE,
+  orderOf,
+  orderPreview,
+  orderSummaryHtml,
+} from "./order-sheet.ts";
 import {
   type AppApi,
   accentOf,
@@ -1159,6 +1166,7 @@ function draw(shown: Document) {
     outlineView,
     materialView ? lookOf(documentMaterial(shown)) : null,
     true,
+    looking ? Math.max(1, orderShown) : 1,
   );
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
@@ -4622,6 +4630,9 @@ async function run(command: MenuCommand) {
     case "report-problem":
       void openProblemSheet();
       return;
+    case "prepare-order":
+      openOrderSheet();
+      return;
     case "devices":
       void openLaserSheet();
       return;
@@ -6571,6 +6582,149 @@ seriesForm.addEventListener("submit", () => {
       ) as string,
     );
   }
+});
+// An order: the rows of a table of orders, each as often as ordered, made into copies
+// of the design and laid out on as many plates as they take; the canvas shows the
+// plates side by side while the sheet is open, and its button saves a file of xTool
+// Studio for each plate. The document itself doesn't change.
+const orderSheet = document.querySelector("#order-sheet") as HTMLDialogElement;
+const orderForm = document.querySelector("#order-form") as HTMLFormElement;
+const orderSummary = orderForm.querySelector("#order-summary") as HTMLElement;
+const orderSaved = orderForm.querySelector(".order-saved") as HTMLElement;
+const orderSave = orderForm.querySelector(
+  '[type="submit"]',
+) as HTMLButtonElement;
+// The design of the order, chosen as the sheet opens: the selection, else the drawing.
+let orderDesign: string[] = [];
+// How many plates the view shows side by side, beside the sheet; 0 while it is closed.
+let orderShown = 0;
+/** The view of all the plates side by side, left of the sheet, as their number changes. */
+function showOrderPlates(plates: number) {
+  if (!current || plates === orderShown) {
+    return;
+  }
+  orderShown = plates;
+  const room = insets();
+  glide(
+    fitBox(
+      {
+        x: 0,
+        y: 0,
+        width: plates * (current.artboard.width + PLATE_SPACE) - PLATE_SPACE,
+        height: current.artboard.height,
+      },
+      canvas.width,
+      canvas.height,
+      {
+        ...room,
+        right: Math.max(
+          room.right,
+          (innerWidth - orderSheet.getBoundingClientRect().left) *
+            window.devicePixelRatio,
+        ),
+      },
+    ),
+  );
+}
+function orderNow(): Order | string {
+  const field = (name: string) =>
+    orderForm.elements.namedItem(name) as HTMLInputElement;
+  if (!current) {
+    return text("order.nothing");
+  }
+  return orderOf(
+    current,
+    stillThere(current, orderDesign),
+    {
+      rows: field("rows").value,
+      each: field("each").valueAsNumber,
+      gap: field("gap").valueAsNumber,
+      turn: field("turn").checked,
+    },
+    (object, words) =>
+      outline(
+        words,
+        object.fontSize,
+        straightLayout(object),
+        object.fontFamily,
+      ),
+    settings,
+    locale,
+  );
+}
+const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
+  const order = orderNow();
+  orderSummary.innerHTML = current
+    ? orderSummaryHtml(order, current, locale)
+    : "";
+  orderSave.disabled = typeof order === "string";
+  orderSaved.hidden = true;
+  if (typeof order !== "string") {
+    showOrderPlates(order.plates.length);
+  }
+  return typeof order === "string" || !current
+    ? order
+    : { label: order.label, operations: orderPreview(current, order) };
+});
+function openOrderSheet() {
+  if (!current) {
+    return;
+  }
+  orderDesign = materialDesign(current, stillThere(current, selection));
+  const fields = placeholders(current, orderDesign);
+  (orderForm.querySelector("#order-fields") as HTMLElement).textContent =
+    fields.length > 0
+      ? text("order.fields", {
+          fields: fields.map((each) => `{${each}}`).join(", "),
+        })
+      : text("order.noFields");
+  orderSaved.hidden = true;
+  orderSheet.showModal();
+  showOrderPreview();
+}
+orderForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => orderSheet.close());
+// Closed, the view goes back to the artboard where it showed several plates.
+orderSheet.addEventListener("close", () => {
+  if (orderShown > 1) {
+    fitArtboard();
+  }
+  orderShown = 0;
+});
+// A table of orders from a file: its text goes into the field, as if pasted.
+const orderFile = orderForm.elements.namedItem("file") as HTMLInputElement;
+orderForm
+  .querySelector('[data-order="load"]')
+  ?.addEventListener("click", () => orderFile.click());
+orderFile.addEventListener("change", async () => {
+  const file = orderFile.files?.[0];
+  orderFile.value = "";
+  if (!file || file.size > MAX_ORDER_FILE) {
+    return;
+  }
+  const rows = orderForm.elements.namedItem("rows") as HTMLTextAreaElement;
+  rows.value = await file.text();
+  rows.dispatchEvent(new Event("input", { bubbles: true }));
+});
+orderForm.addEventListener("submit", (event) => {
+  // The sheet stays open, and says what was saved.
+  event.preventDefault();
+  const order = orderNow();
+  if (typeof order === "string") {
+    return;
+  }
+  orderSave.disabled = true;
+  void window.app
+    .orderFiles(order.plates.map((plate) => plate.document))
+    .then((count) => {
+      orderSave.disabled = false;
+      if (count) {
+        orderSaved.textContent =
+          count === 1 ? text("order.savedOne") : text("order.saved", { count });
+        orderSaved.hidden = false;
+      }
+    });
 });
 // The material: what the laser does on each layer by its process, as one step.
 const materialSelect = document.querySelector("#material") as HTMLSelectElement;
@@ -8980,7 +9134,9 @@ laserForm.addEventListener("click", (event) => {
     } else if (action === "on-material") {
       // In one go: the photo and the height, then the design onto the middle of the
       // largest piece, at its own size, then into xTool Studio where it lies wholly on it.
-      const design = current ? materialDesign(current, selection) : [];
+      const design = current
+        ? materialDesign(current, stillThere(current, selection))
+        : [];
       if (design.length === 0) {
         showLaser({
           ...laserFields(),

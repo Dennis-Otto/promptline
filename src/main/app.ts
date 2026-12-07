@@ -32,9 +32,10 @@ import {
   withSession,
 } from "../shared/chat-log.ts";
 import { relinker } from "../shared/document/constraints.ts";
-import { unpackProjectFile } from "../shared/document/file.ts";
+import { documentFrom, unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
+import { MAX_PLATES } from "../shared/document/order.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -266,6 +267,7 @@ export function fileMenu(
   text: Text = textOf("en"),
   recent?: RecentMenu,
   showDevices?: () => void,
+  prepareOrder?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -327,6 +329,9 @@ export function fileMenu(
       label: text("xtool.open"),
       click: () => run("open-in-xtool"),
     },
+    ...(prepareOrder
+      ? [{ label: text("order.menu"), click: prepareOrder }]
+      : []),
     ...(showDevices ? [{ label: text("laser.menu"), click: showDevices }] : []),
     { type: "separator" },
     {
@@ -360,9 +365,10 @@ export function appMenu(
   checkUpdates: () => void,
   showDevices?: () => void,
   reportProblem?: () => void,
+  prepareOrder?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    ...fileMenu(run, text, recent, showDevices),
+    ...fileMenu(run, text, recent, showDevices, prepareOrder),
     { type: "separator" },
     {
       label: text("file.settings"),
@@ -391,6 +397,7 @@ export function menuBar(
   checkUpdates?: () => void,
   showDevices?: () => void,
   reportProblem?: () => void,
+  prepareOrder?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -419,7 +426,7 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text, recent, showDevices),
+        ...fileMenu(run, text, recent, showDevices, prepareOrder),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
         { role: "close", accelerator: "Shift+Cmd+W" },
@@ -864,6 +871,30 @@ export function startApp(
       ),
     );
     ipcMain.handle("open-issue", () => electron.shell.openExternal(ISSUES));
+    // The plates of an order, each a document that the page laid out: each is built
+    // again as a file is, saved as a project of xTool Studio in a folder that the user
+    // chooses, and the folder shown. How many files, or null.
+    ipcMain.handle("order-files", async (_event, plates: unknown) => {
+      if (
+        !Array.isArray(plates) ||
+        plates.length === 0 ||
+        plates.length > MAX_PLATES
+      ) {
+        return null;
+      }
+      let documents: Document[];
+      try {
+        documents = plates.map((plate) => documentFrom(plate));
+      } catch {
+        return null;
+      }
+      const files = await opened.savePlates(documents);
+      if (!files) {
+        return null;
+      }
+      electron.shell.showItemInFolder(files[0] as string);
+      return files.length;
+    });
     // The menu looks at once, and opens the sheet of the update to say what it found.
     const checkUpdates = () => {
       for (const window of BrowserWindow.getAllWindows()) {
@@ -1594,6 +1625,7 @@ export function startApp(
           checkUpdates,
           () => window?.webContents.send("menu-command", "devices"),
           () => window?.webContents.send("menu-command", "report-problem"),
+          () => window?.webContents.send("menu-command", "prepare-order"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -1631,6 +1663,11 @@ export function startApp(
                   BrowserWindow.getFocusedWindow()?.webContents.send(
                     "menu-command",
                     "report-problem",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "prepare-order",
                   ),
               ),
             )

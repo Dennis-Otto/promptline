@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   truncateSync,
   writeFileSync,
@@ -31,6 +32,7 @@ import {
   DocumentError,
   type DrawObject,
 } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { MAX_XS } from "../src/shared/document/xs-import.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -131,6 +133,7 @@ function dialogs(answers: {
   unsaved?: Unsaved;
   exportTo?: string | null;
   importFrom?: string | null;
+  folder?: string | null;
 }) {
   const asked: string[] = [];
   const fake: Dialogs = {
@@ -163,6 +166,10 @@ function dialogs(answers: {
     recover: async () => {
       asked.push("recover");
       return false;
+    },
+    folder: async () => {
+      asked.push("folder");
+      return answers.folder ?? null;
     },
   };
   return { fake, asked };
@@ -701,5 +708,65 @@ describe("the project of the window", () => {
     const clean = project({});
     assert.equal(await clean.opened.mayLeave(), true);
     assert.deepEqual(clean.asked, []);
+  });
+});
+
+describe("the plates of an order, saved", () => {
+  it("go each into a file of xTool Studio in the folder chosen, never over another file", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-plates-"));
+    const plate = welcomeDocument();
+    const { opened, asked } = project({ folder });
+    // Nothing to save asks for nothing.
+    assert.equal(await opened.savePlates([]), null);
+    assert.deepEqual(asked, []);
+    const files = await opened.savePlates([plate, plate]);
+    assert.deepEqual(
+      files?.map((file) => path.basename(file)),
+      ["Untitled – plate 1 of 2.xs", "Untitled – plate 2 of 2.xs"],
+    );
+    assert.deepEqual(asked, ["folder"]);
+    // Each is a project of xTool Studio, a zip.
+    const bytes = readFileSync(files?.[0] as string);
+    assert.deepEqual([...bytes.subarray(0, 2)], [0x50, 0x4b]);
+    // Saved again, the files of before stay, and the new ones take a number.
+    const again = await opened.savePlates([plate, plate]);
+    assert.deepEqual(
+      again?.map((file) => path.basename(file)),
+      ["Untitled – plate 1 of 2 (2).xs", "Untitled – plate 2 of 2 (2).xs"],
+    );
+    // One plate is named after the project alone.
+    const one = await opened.savePlates([plate]);
+    assert.equal(path.basename(one?.[0] as string), "Untitled.xs");
+    assert.equal(readdirSync(folder).length, 5);
+    // A cancelled folder saves nothing.
+    assert.equal(await project({}).opened.savePlates([plate]), null);
+    // A folder that can't be written says why.
+    const lost = project({ folder: path.join(folder, "missing", "deep") });
+    assert.equal(await lost.opened.savePlates([plate]), null);
+    assert.ok(
+      lost.asked.includes("failed The files of the order couldn't be saved."),
+    );
+    // A cut whose kerf the window can't make up for stops the files, and says why.
+    const kerfed = applyAll(plate, [
+      { type: "update-layer", id: "layer-1", patch: { kerf: 0.1 } },
+    ]).document;
+    const answered = dialogs({ folder });
+    const refusing = new Project(
+      new History(plate),
+      answered.fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      async () => ({ unavailable: "no window" }),
+    );
+    assert.equal(await refusing.savePlates([kerfed]), null);
+    assert.ok(
+      answered.asked.includes(
+        "failed The files of the order couldn't be saved.",
+      ),
+    );
+    assert.equal(readdirSync(folder).length, 5);
   });
 });

@@ -69,6 +69,8 @@ export interface Dialogs {
   importFrom(): Promise<string | null>;
   /** Asks whether to restore the changes that a crash left; true to restore them. */
   recover(): Promise<boolean>;
+  /** The folder to save the files of an order to, or null when the user cancels. */
+  folder(): Promise<string | null>;
 }
 
 /** The largest file that an import reads, in bytes; a project of xTool Studio may have more, MAX_XS. */
@@ -522,10 +524,79 @@ export class Project {
   }
 
   /**
+   * Saves each plate of an order as a project of xTool Studio, in a folder that the
+   * user chooses, named after the project and the number of the plate; a file of the
+   * name there already stays, and the new one takes a number after it. The files
+   * written, or null where the user cancelled or a file couldn't be written, which the
+   * user is told.
+   */
+  async savePlates(plates: readonly Document[]): Promise<string[] | null> {
+    const folder = plates.length > 0 ? await this.#dialogs.folder() : null;
+    if (!folder) {
+      return null;
+    }
+    const base = this.name.replace(/[\\/:*?"<>|]+/g, "_");
+    const files: string[] = [];
+    for (const [at, plate] of plates.entries()) {
+      const document = await this.#madeUpForKerf(
+        withoutHelpers(plate),
+        "order.notSaved",
+      );
+      if (!document) {
+        return null;
+      }
+      const name =
+        plates.length === 1
+          ? base
+          : this.#text("order.plateFile", {
+              name: base,
+              at: at + 1,
+              of: plates.length,
+            });
+      const made = documentXs(document, name, Date.now(), randomUUID);
+      try {
+        files.push(await this.#written(folder, name, made.bytes));
+      } catch (error) {
+        await this.#dialogs.failed(
+          this.#text("order.notSaved"),
+          (error as Error).message,
+        );
+        return null;
+      }
+    }
+    return files;
+  }
+
+  /** Writes a new file of a name in a folder, with a number after the name where one is there; its path. */
+  async #written(
+    folder: string,
+    name: string,
+    bytes: Uint8Array,
+    count = 1,
+  ): Promise<string> {
+    const file = path.join(
+      folder,
+      count === 1 ? `${name}.xs` : `${name} (${count}).xs`,
+    );
+    try {
+      await writeFile(file, bytes, { flag: "wx" });
+      return file;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+      return this.#written(folder, name, bytes, count + 1);
+    }
+  }
+
+  /**
    * The document with the cuts of its layers with a kerf made up for by the window, in
    * a copy; null after saying why it couldn't.
    */
-  async #madeUpForKerf(document: Document): Promise<Document | null> {
+  async #madeUpForKerf(
+    document: Document,
+    failed: "xtool.notOpened" | "order.notSaved" = "xtool.notOpened",
+  ): Promise<Document | null> {
     if (!document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
       return document;
     }
@@ -533,7 +604,7 @@ export class Project {
     if ("layers" in made) {
       return made;
     }
-    await this.#dialogs.failed(this.#text("xtool.notOpened"), made.unavailable);
+    await this.#dialogs.failed(this.#text(failed), made.unavailable);
     return null;
   }
 

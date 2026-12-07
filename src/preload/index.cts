@@ -130,6 +130,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("report-problem", problem),
     problemReport: (): Promise<unknown> => ipcRenderer.invoke("problem-report"),
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
+    orderFiles: (plates: unknown[]): Promise<unknown> =>
+        ipcRenderer.invoke("order-files", plates),
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),
     onSettingsChanged: (listener: (settings: unknown) => void): void => {

@@ -285,6 +285,7 @@ describe("the main process in German", () => {
         warned: async () => {},
         importFrom: async () => null,
         recover: async () => false,
+        folder: async () => null,
       },
       "0.1.0",
       () => {},

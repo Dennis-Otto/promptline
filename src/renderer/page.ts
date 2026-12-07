@@ -179,6 +179,8 @@ export interface AppApi {
   problemReport(): Promise<string>;
   /** Opens the page of a new issue on GitHub, empty. */
   openIssue(): Promise<void>;
+  /** Saves each plate of an order as a file of xTool Studio in a folder the user chooses: how many, or null. */
+  orderFiles(plates: readonly Document[]): Promise<number | null>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;

@@ -324,7 +324,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5049,4 +5049,102 @@ async function steps(page, app) {
   await page.waitForSelector("#problem-sheet .problem-copied:not([hidden])");
   await page.click('#problem-sheet [data-problem="close"]');
   await page.waitForSelector("#problem-sheet", { state: "hidden" });
+
+  // Prepare an Order: a plate 60 × 40 mm, ordered one more time than a plate takes,
+  // goes onto two plates, shown side by side while the sheet is open; the button saves
+  // a file of xTool Studio for each in the folder chosen, which the dialog answers here.
+  const orderFolder = await app.evaluate(() =>
+    process
+      .getBuiltinModule("node:fs")
+      .mkdtempSync(
+        process
+          .getBuiltinModule("node:path")
+          .join(
+            process.getBuiltinModule("node:os").tmpdir(),
+            "promptline-e2e-order-",
+          ),
+      ),
+  );
+  await app.evaluate(({ dialog, shell }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+    shell.showItemInFolder = () => {};
+  }, orderFolder);
+  const orderedArtboard = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const refused = await window.app.edit("Order design", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "order-plate",
+          kind: "rect",
+          name: "Plate",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 60,
+          height: 40,
+          cornerRadius: 0,
+        },
+      },
+    ]);
+    return { refused, artboard: shown.artboard };
+  });
+  expect(
+    !orderedArtboard.refused,
+    `The design of the order was refused: ${orderedArtboard.refused}.`,
+  );
+  const onePlate =
+    Math.floor((orderedArtboard.artboard.width + 2) / 62) *
+    Math.floor((orderedArtboard.artboard.height + 2) / 42);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "prepare-order",
+    ),
+  );
+  await page.waitForSelector("#order-sheet[open]");
+  await page.fill('#order-form input[name="each"]', String(onePlate + 1));
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#canvas")?.dataset.previewing === "true" &&
+      document.querySelectorAll("#order-summary ol.order-plates li").length ===
+        2,
+    null,
+    { timeout: 20_000 },
+  );
+  const orderSaid = await page.textContent("#order-summary");
+  expect(
+    orderSaid.includes(String(onePlate + 1)) &&
+      orderSaid.includes(
+        `${orderedArtboard.artboard.width} × ${orderedArtboard.artboard.height} mm`,
+      ),
+    `The sheet of the order says "${orderSaid}".`,
+  );
+  await page.click('#order-form [type="submit"]');
+  await page.waitForSelector("#order-form .order-saved:not([hidden])", {
+    timeout: 20_000,
+  });
+  const orderFiles = await app.evaluate(
+    (_electron, folder) =>
+      process.getBuiltinModule("node:fs").readdirSync(folder),
+    orderFolder,
+  );
+  expect(
+    orderFiles.length === 2 && orderFiles.every((name) => name.endsWith(".xs")),
+    `The order saved ${JSON.stringify(orderFiles)}.`,
+  );
+  await page.click('#order-form [value="cancel"]');
+  await page.waitForSelector("#order-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === undefined,
+  );
 }

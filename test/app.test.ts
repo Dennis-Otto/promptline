@@ -16,6 +16,7 @@ import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
   type AgentHost,
   accentColor,
+  appMenu,
   type ElectronApi,
   MCP_PORT,
   mcpClients,
@@ -263,6 +264,7 @@ function fakeElectron(
     },
     shell: {
       openExternal: async (url: string) => calls.push(`open ${url}`),
+      showItemInFolder: (file: string) => calls.push(`show ${file}`),
     },
   } as unknown as ElectronApi;
 
@@ -1915,6 +1917,11 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "xTool Devices…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "devices"]);
+    // Prepare an Order… opens its sheet there too.
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Prepare an Order…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -1939,6 +1946,7 @@ describe("the project of the app", () => {
         "Import…",
         "Export…",
         "Open in xTool Studio",
+        "Prepare an Order…",
         "xTool Devices…",
         undefined,
         "New Tab",
@@ -1964,10 +1972,17 @@ describe("the project of the app", () => {
           channel === "menu-command" && command === "devices",
       ),
     );
-    assert.deepEqual(linux.sent.slice(-3), [
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "prepare-order",
+      ),
+    );
+    assert.deepEqual(linux.sent.slice(-4), [
       ["open-settings"],
       ["menu-command", "shortcuts"],
       ["update-open"],
+      ["menu-command", "report-problem"],
     ]);
     // Without its window, the menu pops up where the pointer is.
     linux.windows.length = 0;
@@ -3040,5 +3055,83 @@ describe("the report of a problem", () => {
       ).some((menu) => menu.role === "help"),
       false,
     );
+  });
+});
+
+describe("the files of an order", () => {
+  it("are saved plate by plate in a folder that the user chooses, which is shown", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-order-"));
+    const fake = fakeElectron(false);
+    let chosen: string[] = [folder];
+    (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
+      async () => ({ canceled: chosen.length === 0, filePaths: chosen });
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const plate = JSON.parse(JSON.stringify(welcomeDocument()));
+    assert.equal(await call("order-files", [plate, plate]), 2);
+    const saved = readdirSync(folder).sort();
+    assert.equal(saved.length, 2);
+    assert.ok(saved.every((name) => name.endsWith(".xs")));
+    assert.ok(
+      fake.calls.includes(`show ${path.join(folder, saved[0] as string)}`),
+    );
+    // What isn't a list of plates, or holds what isn't a document, saves nothing.
+    assert.equal(await call("order-files", "plates"), null);
+    assert.equal(await call("order-files", []), null);
+    assert.equal(
+      await call(
+        "order-files",
+        Array.from({ length: 51 }, () => plate),
+      ),
+      null,
+    );
+    assert.equal(await call("order-files", [{ units: "in" }]), null);
+    // Nothing chosen, nothing saved.
+    chosen = [];
+    assert.equal(await call("order-files", [plate]), null);
+    assert.equal(readdirSync(folder).length, 2);
+    // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Prepare an Order…")?.click?.();
+    assert.ok(
+      fake.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "prepare-order",
+      ),
+    );
+    let prepared = 0;
+    const file = menuBar(
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        prepared += 1;
+      },
+    )[1];
+    ((file?.submenu ?? []) as { label?: string; click?: () => void }[])
+      .find((item) => item.label === "Prepare an Order…")
+      ?.click?.();
+    assert.equal(prepared, 1);
+    // Without the senders of the page, the menu of the title bar has neither item.
+    const plain = appMenu(
+      () => {},
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      () => {},
+    ).map((item) => item.label);
+    assert.ok(!plain.includes("Report a Problem…"));
+    assert.ok(!plain.includes("Prepare an Order…"));
   });
 });

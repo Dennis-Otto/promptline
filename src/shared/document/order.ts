@@ -1,0 +1,253 @@
+/**
+ * An order: the rows of a table of orders, each as many times as it says, made into
+ * copies of one design, laid out on as many plates of the size of the artboard as they
+ * take, each plate a file of its own for xTool Studio, with the time of the laser and
+ * the price of each plate and of all. Plain functions, so that the sheet shows what
+ * the files will hold before one is written.
+ */
+import { boxOf } from "./check.ts";
+import { followOperations } from "./follow.ts";
+import { jobTime } from "./job.ts";
+import {
+  type Document,
+  DocumentError,
+  type Id,
+  type Matrix,
+  type Text as TextObject,
+  withOnly,
+} from "./model.ts";
+import { NEST_GAP, nestEdit } from "./nest.ts";
+import { applyAll, type Operation } from "./operations.ts";
+import { priceOf, type Rates } from "./price.ts";
+import { MAX_SERIES, seriesCopies } from "./series.ts";
+
+/** The most plates that one order lays out. */
+export const MAX_PLATES = 50;
+
+/** The space between the plates of an order where the canvas shows them side by side, in mm. */
+export const PLATE_SPACE = 20;
+
+/** A column that says how many of a row are ordered, in English or in German. */
+const QUANTITY =
+  /^(?:anzahl|menge|stück|stückzahl|stk\.?|quantity|qty|count|amount)$/i;
+
+/** The cells of the records of a table: a quoted cell keeps its separators and lines, "" a quote. */
+function records(input: string, separator: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let at = 0; at < input.length; at += 1) {
+    const char = input[at] as string;
+    if (quoted) {
+      if (char !== '"') {
+        cell += char;
+      } else if (input[at + 1] === '"') {
+        cell += '"';
+        at += 1;
+      } else {
+        quoted = false;
+      }
+    } else if (char === '"' && cell.trim() === "") {
+      quoted = true;
+      cell = "";
+    } else if (char === separator) {
+      row.push(cell.trim());
+      cell = "";
+    } else if (char === "\n") {
+      row.push(cell.trim());
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else if (char !== "\r") {
+      cell += char;
+    }
+  }
+  row.push(cell.trim());
+  rows.push(row);
+  return rows.filter((each) => each.some(Boolean));
+}
+
+/** How many a cell of the column of the quantity orders: a whole number, else one. */
+function ordered(cell: string | undefined): number {
+  const count = Number.parseInt(cell ?? "", 10);
+  return Number.isInteger(count) ? Math.max(0, count) : 1;
+}
+
+/**
+ * The rows of an order, each as many times as it is ordered, times `each`: a table
+ * where its first line names a placeholder or a column of the quantity, such as
+ * Anzahl or Quantity, split by tabs, semicolons or commas, with quotes kept together;
+ * else each line is the value of the first placeholder. Without a line, the design
+ * alone, `each` times.
+ */
+export function orderRows(
+  input: string,
+  fields: readonly string[],
+  each = 1,
+): Record<string, string>[] {
+  const times = Math.max(0, Math.round(each));
+  const lines = input
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const first = lines[0] ?? "";
+  const separator = first.includes("\t")
+    ? "\t"
+    : first.includes(";")
+      ? ";"
+      : ",";
+  const table = records(input, separator);
+  const header = table[0] ?? [];
+  const count = header.findIndex((cell) => QUANTITY.test(cell));
+  const rows: { row: Record<string, string>; times: number }[] =
+    table.length > 1 &&
+    (count >= 0 || header.some((cell) => fields.includes(cell)))
+      ? table.slice(1).map((cells) => ({
+          row: Object.fromEntries(
+            header.flatMap((name, at) =>
+              at === count ? [] : [[name, cells[at] ?? ""]],
+            ),
+          ),
+          times: count >= 0 ? ordered(cells[count]) : 1,
+        }))
+      : lines.length > 0
+        ? lines.map((line) => ({
+            row: { [fields[0] ?? "Name"]: line },
+            times: 1,
+          }))
+        : [{ row: {}, times: 1 }];
+  // One past the most that a series makes is enough to say that there are too many.
+  const all: Record<string, string>[] = [];
+  for (const { row, times: ordered } of rows) {
+    for (
+      let at = 0;
+      at < ordered * times && all.length <= MAX_SERIES;
+      at += 1
+    ) {
+      all.push({ ...row });
+    }
+  }
+  return all;
+}
+
+/** One plate of an order: its copies, alone in a document of the size of the artboard. */
+export interface Plate {
+  readonly copies: number;
+  readonly document: Document;
+  /** How long the laser runs it, in seconds, and what its material and time cost, in €. */
+  readonly seconds: number;
+  readonly cost: number;
+}
+
+/** An order laid out on its plates. */
+export interface Order {
+  readonly label: string;
+  /** The copies, plate by plate side by side from the artboard, to show on the canvas. */
+  readonly operations: Operation[];
+  readonly plates: Plate[];
+  readonly copies: number;
+  /** The copies that no plate takes: larger than the artboard, or past MAX_PLATES. */
+  readonly left: number;
+  readonly seconds: number;
+  /** The price of all, with the setup once and the markup, and of a copy; null where nothing is made. */
+  readonly total: number | null;
+  readonly each: number | null;
+}
+
+/** A transform moved to the right. */
+function shifted([a, b, c, d, e, f]: Matrix, by: number): Matrix {
+  return [a, b, c, d, e + by, f];
+}
+
+/**
+ * The order of a design, one copy for each row: the copies nested on the artboard as
+ * tightly as they fit, then those left over on a second plate, and so on, each copy
+ * whole on one plate; each plate a document of its own, without the photo of the bed.
+ */
+export function orderPlan(
+  document: Document,
+  ids: readonly Id[],
+  rows: readonly Readonly<Record<string, string>>[],
+  outline: (text: TextObject, words: string) => string | null,
+  rates: Rates,
+  gap = NEST_GAP,
+  turn = false,
+): Order {
+  const made = seriesCopies(document, ids, rows, outline);
+  // A text that keeps to the centre of its tag where the history puts it, with the
+  // width of its new words, before the copies are measured for the plates.
+  let working = applyAll(made.working, followOperations(made.working)).document;
+  const operations = [...made.operations];
+  const plates: Plate[] = [];
+  let remaining = made.copies;
+  const stride = document.artboard.width + PLATE_SPACE;
+  while (remaining.length > 0 && plates.length < MAX_PLATES) {
+    const nested = nestEdit(
+      working,
+      remaining.flat(),
+      (object) => boxOf(object),
+      gap,
+      turn,
+      false,
+    );
+    // The nesting moves the objects that it places, and nothing else.
+    const moved = new Set(
+      (nested?.operations ?? []).map(
+        (operation) =>
+          (operation as Extract<Operation, { type: "update-object" }>).id,
+      ),
+    );
+    const onPlate = remaining.filter((copy) =>
+      copy.some((id) => moved.has(id)),
+    );
+    if (onPlate.length === 0) {
+      break;
+    }
+    const laid = applyAll(
+      working,
+      (nested as { operations: Operation[] }).operations,
+    ).document;
+    const settled = applyAll(laid, followOperations(laid)).document;
+    const { bed: _bed, ...alone } = withOnly(settled, onPlate.flat());
+    const plate: Document = alone;
+    const price = priceOf(plate, { ...rates, setupCost: 0, margin: 0 }, 1);
+    plates.push({
+      copies: onPlate.length,
+      document: plate,
+      seconds: jobTime(plate).seconds,
+      cost: price?.total ?? 0,
+    });
+    const by = (plates.length - 1) * stride;
+    for (const id of onPlate.flat()) {
+      operations.push({
+        type: "update-object",
+        id,
+        patch: {
+          transform: shifted(settled.objects[id]?.transform as Matrix, by),
+        },
+      });
+    }
+    working = settled;
+    remaining = remaining.filter((copy) => !onPlate.includes(copy));
+  }
+  if (plates.length === 0) {
+    throw new DocumentError(
+      "The design is larger than the artboard, so no plate takes a copy.",
+    );
+  }
+  const copies = plates.reduce((all, plate) => all + plate.copies, 0);
+  const cost = plates.reduce((all, plate) => all + plate.cost, 0);
+  const total =
+    cost > 0 ? (rates.setupCost + cost) * (1 + rates.margin / 100) : null;
+  return {
+    label: `Prepare an order of ${copies} on ${plates.length === 1 ? "1 plate" : `${plates.length} plates`}`,
+    operations,
+    plates,
+    copies,
+    left: remaining.length,
+    seconds: plates.reduce((all, plate) => all + plate.seconds, 0),
+    total,
+    each: total === null ? null : total / copies,
+  };
+}

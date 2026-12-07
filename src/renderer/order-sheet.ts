@@ -1,0 +1,135 @@
+/**
+ * The sheet that prepares an order: the rows of a table of orders, each as often as
+ * ordered, made into copies of the design and laid out on as many plates as they take,
+ * with the time of the laser and the price; its button saves a file of xTool Studio
+ * for each plate. Plain functions, so that the tests run them.
+ */
+import { spokenTime } from "../shared/document/job.ts";
+import type {
+  Document,
+  Id,
+  Text as TextObject,
+} from "../shared/document/model.ts";
+import type { Operation } from "../shared/document/operations.ts";
+import { type Order, orderPlan, orderRows } from "../shared/document/order.ts";
+import type { Rates } from "../shared/document/price.ts";
+import { MAX_SERIES, placeholders } from "../shared/document/series.ts";
+import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import { escapeHtml } from "./html.ts";
+import { euros } from "./price-view.ts";
+
+/** The largest table of orders that the sheet loads from a file, in bytes. */
+export const MAX_ORDER_FILE = 1024 * 1024;
+
+/** What the sheet asks: the rows, how many of each, the gap between copies, and whether they may turn. */
+export interface OrderForm {
+  readonly rows: string;
+  readonly each: number;
+  readonly gap: number;
+  readonly turn: boolean;
+}
+
+/** The size of the artboard, which each plate has, as the sheet says it. */
+function plateSize(document: Document, locale: Locale): string {
+  const { width, height } = document.artboard;
+  return `${formatNumber(locale, width)} × ${formatNumber(locale, height)} mm`;
+}
+
+/** The order that the sheet makes of the design, or why it makes none, in the language. */
+export function orderOf(
+  document: Document,
+  ids: readonly Id[],
+  form: OrderForm,
+  outline: (text: TextObject, words: string) => string | null,
+  rates: Rates,
+  locale: Locale = "en",
+): Order | string {
+  const text = textOf(locale);
+  const each = Number.isFinite(form.each) ? form.each : 1;
+  const gap = Number.isFinite(form.gap) ? Math.max(0, form.gap) : 2;
+  const rows = orderRows(form.rows, placeholders(document, ids), each);
+  if (ids.length === 0 || rows.length === 0) {
+    return text("order.nothing");
+  }
+  if (rows.length > MAX_SERIES) {
+    return text("order.tooMany", { max: MAX_SERIES });
+  }
+  try {
+    return orderPlan(document, ids, rows, outline, rates, gap, form.turn);
+  } catch {
+    return text("order.tooLarge", { size: plateSize(document, locale) });
+  }
+}
+
+/**
+ * What the canvas shows while the sheet is open: the plates side by side from the
+ * artboard, and nothing else of the drawing, as the files will hold them.
+ */
+export function orderPreview(document: Document, order: Order): Operation[] {
+  const kept = new Set(
+    order.operations.flatMap((operation) =>
+      operation.type === "update-object" ? [operation.id] : [],
+    ),
+  );
+  // The rest of the drawing goes after the copies are made, whose places in their
+  // layers count it.
+  return [
+    ...order.operations,
+    ...Object.keys(document.objects)
+      .filter((id) => !kept.has(id))
+      .map((id): Operation => ({ type: "remove-object", id })),
+  ];
+}
+
+/** What the order makes, as HTML, or why it makes nothing. */
+export function orderSummaryHtml(
+  order: Order | string,
+  document: Document,
+  locale: Locale = "en",
+): string {
+  if (typeof order === "string") {
+    return `<p class="order-refused" role="alert">${escapeHtml(order)}</p>`;
+  }
+  const text = textOf(locale);
+  const size = plateSize(document, locale);
+  const rows: [string, string][] = [
+    [text("order.copies"), String(order.copies)],
+    [text("order.plates"), `${order.plates.length} (${size})`],
+    [text("order.time"), spokenTime(order.seconds)],
+    [
+      text("order.price"),
+      order.total === null
+        ? text("order.noPrice")
+        : text("order.priceEach", {
+            total: euros(order.total, locale),
+            each: euros(order.each as number, locale),
+          }),
+    ],
+  ];
+  const plates = order.plates
+    .map(
+      (plate, at) =>
+        `<li>${escapeHtml(
+          text("order.plate", {
+            at: at + 1,
+            copies: plate.copies,
+            time: spokenTime(plate.seconds),
+          }),
+        )}</li>`,
+    )
+    .join("");
+  const left =
+    order.left > 0
+      ? `<p class="hint order-left" role="alert">${escapeHtml(
+          text("order.left", { count: order.left, size }),
+        )}</p>`
+      : "";
+  return (
+    `<dl class="order-summary">${rows
+      .map(
+        ([label, value]) =>
+          `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`,
+      )
+      .join("")}</dl>` + `<ol class="order-plates">${plates}</ol>${left}`
+  );
+}

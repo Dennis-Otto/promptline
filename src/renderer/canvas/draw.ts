@@ -22,6 +22,7 @@ import type {
   Matrix,
   Picture,
 } from "../../shared/document/model.ts";
+import { PLATE_SPACE } from "../../shared/document/order.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
 import { variantShift, variantsOf } from "../../shared/document/variants.ts";
@@ -386,6 +387,7 @@ export function drawDocument(
   outline = false,
   look: Look | null = null,
   bed = false,
+  plates = 1,
 ): Drawn {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
@@ -411,6 +413,17 @@ export function drawDocument(
         document.artboard.height,
       ),
     );
+  // The further plates of an order that a sheet shows, beside it, each a sheet like it.
+  for (let at = 1; at < plates; at += 1) {
+    places.push(
+      kit.XYWHRect(
+        at * (document.artboard.width + PLATE_SPACE),
+        0,
+        document.artboard.width,
+        document.artboard.height,
+      ),
+    );
+  }
   for (const place of places) {
     canvas.drawRect(place, boardFill);
   }

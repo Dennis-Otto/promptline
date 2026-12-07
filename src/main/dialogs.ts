@@ -198,6 +198,16 @@ export function electronDialogs(
       );
       return result.canceled || !result.filePath ? null : result.filePath;
     },
+    folder: async () => {
+      const result = await show(
+        dialog.showOpenDialog as Show<Electron.OpenDialogReturnValue>,
+        {
+          title: text("order.folder"),
+          properties: ["openDirectory", "createDirectory"],
+        },
+      );
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
     importFrom: async () => {
       const result = await show(
         dialog.showOpenDialog as Show<Electron.OpenDialogReturnValue>,

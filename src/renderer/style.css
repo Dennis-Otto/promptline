@@ -2037,7 +2037,8 @@ dialog.previews {
 #grid-sheet.previews::backdrop,
 #weeding-sheet.previews::backdrop,
 #folding-sheet.previews::backdrop,
-#sticker-sheet.previews::backdrop {
+#sticker-sheet.previews::backdrop,
+#order-sheet.previews::backdrop {
   background: rgb(0 0 0 / 4%);
 }
 
@@ -4322,6 +4323,7 @@ body.thinking .quick-actions {
    of a box: a title, the fields, and the buttons at the bottom right. */
 :is(
   #series-sheet,
+  #order-sheet,
   #recipe-sheet,
   #recipe-values,
   #update-sheet,
@@ -4336,6 +4338,7 @@ body.thinking .quick-actions {
 }
 
 #series-sheet::backdrop,
+#order-sheet::backdrop,
 #recipe-sheet::backdrop,
 #recipe-values::backdrop,
 #update-sheet::backdrop,
@@ -4349,6 +4352,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4363,6 +4367,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4459,6 +4464,87 @@ body.thinking .quick-actions {
   margin-top: 8px;
 }
 
+/* The orders, how many of each, the gap and the turn in one row, then what the plates hold. */
+#order-sheet {
+  width: 460px;
+}
+
+#order-sheet.sheet textarea {
+  width: 100%;
+  margin-top: 8px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+#order-sheet .order-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+#order-sheet [data-order="load"] {
+  height: 24px;
+  padding: 0 12px;
+  background: var(--fill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#order-sheet .order-options input[type="number"] {
+  width: 64px;
+}
+
+#order-sheet .order-options input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#order-sheet .order-option {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+#order-sheet dl.order-summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+#order-sheet dl.order-summary dt {
+  color: var(--text-secondary);
+}
+
+#order-sheet dl.order-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#order-sheet ol.order-plates {
+  max-height: 96px;
+  margin: 0;
+  padding-left: 20px;
+  overflow: auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+#order-sheet .order-refused {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#order-sheet .order-saved {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
 /* Whether the lines go onto the pieces that the camera found, with how many there are. */
 #series-sheet .series-pieces {
   display: flex;
@@ -4502,6 +4588,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4519,6 +4606,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4540,6 +4628,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
