@@ -86,7 +86,10 @@ describe("the project file", () => {
       assert.throws(() => documentFrom({ ...data, ...patch }), why);
     assert.throws(() => documentFrom(null), /no object/);
     assert.throws(() => documentFrom("x"), /no object/);
-    broken({ version: 2 }, /format 2; this Promptline reads the format 1/);
+    broken(
+      { version: 2 },
+      /format 2; this Promptline reads up to the format 1/,
+    );
     broken({ units: "in" }, /units are in/);
     broken({ layers: [] }, /no layers/);
     broken({ fonts: "Inter" }, /fonts are no object/);

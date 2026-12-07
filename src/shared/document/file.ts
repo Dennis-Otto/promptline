@@ -9,6 +9,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
 import type { Bed } from "./bed.ts";
 import { namesOf } from "./formula.ts";
+import { migrated, type RawDocument } from "./migrations.ts";
 import {
   checkArtboard,
   type Document,
@@ -45,12 +46,8 @@ export function documentFrom(data: unknown): Document {
   if (!data || typeof data !== "object") {
     refuse("its document is no object.");
   }
-  const raw = data as Record<string, unknown>;
-  if (raw.version !== FORMAT_VERSION) {
-    throw new DocumentError(
-      `The document has the format ${String(raw.version)}; this Promptline reads the format ${FORMAT_VERSION}. A newer Promptline may read it.`,
-    );
-  }
+  // A document of an older format comes up to the one of today, step by step.
+  const raw = migrated(data as RawDocument);
   if (raw.units !== "mm") {
     refuse(`its units are ${String(raw.units)}, not mm.`);
   }
