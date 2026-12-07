@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.2.0](https://github.com/Dennis-Otto/promptline/compare/v1.1.0...v1.2.0) (2026-12-07)
+
+
+### Features
+
+* Promptline Lite on the phone, and answers that fit the chat ([#328](https://github.com/Dennis-Otto/promptline/issues/328)) ([a465bf0](https://github.com/Dennis-Otto/promptline/commit/a465bf0d22c852592cc58886ebfa8b94d3ffb0f8))
+
 ## [1.1.0](https://github.com/Dennis-Otto/promptline/compare/v1.0.0...v1.1.0) (2026-12-07)
 
 ### Added
