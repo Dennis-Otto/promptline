@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.3.1](https://github.com/Dennis-Otto/promptline/compare/v1.3.0...v1.3.1) (2026-12-07)
 
+### Fixed
 
-### Bug fixes
-
-* **order:** keep the note of the files saved ([#334](https://github.com/Dennis-Otto/promptline/issues/334)) ([6d88d72](https://github.com/Dennis-Otto/promptline/commit/6d88d7252fcd0b0b12f6f96f8f0fc8aa2f94838d))
+- **Prepare an Order says what it saved.** The note of the files saved no longer goes away at once where the files were quicker than the preview, as when the number field gave its focus to the button; it stays until you change the order. The button waits while the files are saved, so a second click doesn't save them twice.
 
 ## [1.3.0](https://github.com/Dennis-Otto/promptline/compare/v1.2.0...v1.3.0) (2026-12-07)
 
