@@ -90,6 +90,27 @@ export interface PhoneExtras {
       readonly dirty: boolean;
     }[];
   };
+  /** The recipes of the chat and the user's templates, which a tap runs. */
+  readonly shortcuts: readonly PhoneShortcut[];
+}
+
+/** A recipe of the chat or a template of the library, with the fields that it asks for and their values where it has some. */
+export interface PhoneShortcut {
+  readonly kind: "recipe" | "template";
+  readonly id: string;
+  readonly name: string;
+  readonly fields: readonly {
+    readonly name: string;
+    readonly value: string;
+  }[];
+}
+
+/** A shortcut that a phone runs, as the window gets it to run, with the id of the ask. */
+export interface PhoneRun {
+  readonly id: number;
+  readonly kind: PhoneShortcut["kind"];
+  readonly shortcut: string;
+  readonly values: Readonly<Record<string, string>>;
 }
 
 /** All that the phone shows, which the server sends in parts as they change. */
@@ -105,7 +126,13 @@ export type PhoneAction =
   | { readonly type: "keep" }
   | { readonly type: "discard" }
   | { readonly type: "bed-photo" }
-  | { readonly type: "tab"; readonly id: number };
+  | { readonly type: "tab"; readonly id: number }
+  | {
+      readonly type: "run";
+      readonly kind: PhoneShortcut["kind"];
+      readonly shortcut: string;
+      readonly values: Readonly<Record<string, string>>;
+    };
 
 /** What came of it: done, or why not. */
 export interface PhoneActed {

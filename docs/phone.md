@@ -30,7 +30,7 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 | Tab | What it shows | What you do there |
 | --- | --- | --- |
-| Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, tap an answer that the agent offers, stop the agent |
+| Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, run a recipe or a template, tap an answer that the agent offers, stop the agent |
 | Canvas | the artboard with the drawing and the photo of the bed, as the window has them | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; see it as lasered; take a photo of the bed; undo and redo a step |
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. The photos go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. Everything changes on the phone as it changes on the computer, within half a second.
@@ -44,6 +44,8 @@ Where an X1 is paired, the camera button of the canvas asks it for a photo of th
 The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change; a second tap shows the plain drawing again, where you can tap objects.
 
 With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, the project stays as it is.
+
+The book button beside the field of the chat lists your recipes and your own templates. A tap runs one: a recipe sends its messages one after another, as in the window, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first, with the values that the template has.
 
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
 

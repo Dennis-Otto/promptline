@@ -25,6 +25,7 @@ export const NO_EXTRAS: PhoneExtras = {
   turn: null,
   laser: false,
   tabs: { active: 1, list: [] },
+  shortcuts: [],
 };
 
 export function folder(): string {

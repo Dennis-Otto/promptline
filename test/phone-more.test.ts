@@ -11,7 +11,18 @@ import {
   pushNote,
 } from "../src/main/phone/notify.ts";
 import { PairedPhones } from "../src/main/phone/phones.ts";
-import { actionOf, type RunningPhone } from "../src/main/phone/server.ts";
+import {
+  actionOf,
+  MAX_RUN_FIELDS,
+  MAX_RUN_NAME,
+  MAX_RUN_VALUE,
+  type RunningPhone,
+} from "../src/main/phone/server.ts";
+import {
+  cached,
+  MAX_PHONE_TEMPLATES,
+  phoneShortcuts,
+} from "../src/main/phone/shortcuts.ts";
 import {
   lookSvg,
   MAX_PICKS,
@@ -19,6 +30,8 @@ import {
   pickAt,
   picksSvg,
   projectsHtml,
+  shortcutFieldsHtml,
+  shortcutsHtml,
   toggled,
 } from "../src/renderer/phone/view.ts";
 import { phoneNotifyHtml } from "../src/renderer/phone-sheet.ts";
@@ -433,6 +446,35 @@ describe("the steps of the last turn on the phone", () => {
     for (const id of [undefined, "2", 1.5]) {
       assert.equal(actionOf({ type: "tab", id }), null);
     }
+    const run = {
+      type: "run",
+      kind: "recipe",
+      shortcut: "plate",
+      values: { Name: "Ada" },
+    };
+    assert.deepEqual(actionOf({ ...run, more: 1 }), run);
+    assert.deepEqual(actionOf({ ...run, kind: "template", values: {} }), {
+      ...run,
+      kind: "template",
+      values: {},
+    });
+    for (const wrong of [
+      { kind: "macro" },
+      { shortcut: 7 },
+      { shortcut: "x".repeat(MAX_RUN_NAME + 1) },
+      { values: null },
+      { values: ["Ada"] },
+      { values: { Name: 7 } },
+      { values: { ["x".repeat(MAX_RUN_NAME + 1)]: "" } },
+      { values: { Name: "x".repeat(MAX_RUN_VALUE + 1) } },
+      {
+        values: Object.fromEntries(
+          Array.from({ length: MAX_RUN_FIELDS + 1 }, (_, n) => [`f${n}`, ""]),
+        ),
+      },
+    ]) {
+      assert.equal(actionOf({ ...run, ...wrong }), null);
+    }
     assert.deepEqual(actionOf({ type: "discard", more: 1 }), {
       type: "discard",
     });
@@ -531,5 +573,97 @@ describe("the projects on the phone", () => {
       '<option value="1">Box &lt;A&gt;</option><option value="2" selected>Sign •</option>',
     );
     assert.equal(projectsHtml({ active: 1, list: [] }), "");
+  });
+});
+
+describe("the recipes and templates of the phone", () => {
+  it("are the recipes with their words in braces, then the templates with their fields", () => {
+    const template = (id: string) => ({
+      id,
+      name: `Tag ${id}`,
+      document: {
+        ...startDocument(),
+        parameters: {
+          width: { name: "width", expression: "40" },
+          half: { name: "half", expression: "width / 2" },
+        },
+      },
+    });
+    const shortcuts = phoneShortcuts(
+      [
+        {
+          id: "plate",
+          name: "Plate",
+          prompts: ["A plate for {Name}", "{Name} again"],
+        },
+      ],
+      Array.from({ length: MAX_PHONE_TEMPLATES + 1 }, (_, n) =>
+        template(`t${n}`),
+      ),
+    );
+    assert.equal(shortcuts.length, 1 + MAX_PHONE_TEMPLATES);
+    assert.deepEqual(shortcuts[0], {
+      kind: "recipe",
+      id: "plate",
+      name: "Plate",
+      fields: [{ name: "Name", value: "" }],
+    });
+    assert.deepEqual(shortcuts[1], {
+      kind: "template",
+      id: "t0",
+      name: "Tag t0",
+      fields: [{ name: "width", value: "40" }],
+    });
+  });
+
+  it("are read anew after a few seconds, or at once after a change", () => {
+    let clock = 0;
+    let reads = 0;
+    const kept = cached(
+      () => {
+        reads += 1;
+        return reads;
+      },
+      3000,
+      () => clock,
+    );
+    assert.equal(kept.get(), 1);
+    clock = 2999;
+    assert.equal(kept.get(), 1);
+    clock = 3000;
+    assert.equal(kept.get(), 2);
+    kept.clear();
+    assert.equal(kept.get(), 3);
+    assert.equal(cached(() => "now", 10).get(), "now");
+  });
+
+  it("are buttons under their headings, and fields with their values", () => {
+    const text = textOf("en");
+    assert.equal(
+      shortcutsHtml(
+        [
+          { kind: "template", id: "t<1>", name: "Tag & co", fields: [] },
+          {
+            kind: "recipe",
+            id: "plate",
+            name: "Plate",
+            fields: [{ name: "Name", value: "" }],
+          },
+        ],
+        text,
+      ),
+      '<li class="group">Recipes</li><li><button type="button" data-kind="recipe" data-shortcut="plate">Plate…</button></li>' +
+        '<li class="group">Templates</li><li><button type="button" data-kind="template" data-shortcut="t&lt;1&gt;">Tag &amp; co</button></li>',
+    );
+    assert.equal(shortcutsHtml([], text), "");
+    assert.equal(
+      shortcutFieldsHtml({
+        kind: "template",
+        id: "t",
+        name: "Tag",
+        fields: [{ name: 'Width "mm"', value: "40" }],
+      }),
+      '<label class="field"><span>Width &quot;mm&quot;</span><input data-field="Width &quot;mm&quot;" value="40" autocomplete="off" enterkeyhint="go"></label>',
+    );
   });
 });

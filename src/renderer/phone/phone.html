@@ -93,6 +93,12 @@
               <circle cx="12" cy="13" r="3" />
             </svg>
           </label>
+          <button type="button" class="library" aria-label="Recipes and templates" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+          </button>
           <textarea name="prompt" rows="1" enterkeyhint="send"></textarea>
           <button type="button" class="stop" hidden aria-label="Stop">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
@@ -131,5 +137,17 @@
         </button>
       </div>
     </section>
+    <dialog id="library" class="library-sheet">
+      <form class="library-form">
+        <h2 class="library-title">Recipes and templates</h2>
+        <ul class="shortcuts"></ul>
+        <div class="shortcut-fields" hidden></div>
+        <div class="library-buttons">
+          <button type="button" class="library-back" hidden></button>
+          <button type="button" class="library-close"></button>
+          <button type="submit" class="library-run" hidden></button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

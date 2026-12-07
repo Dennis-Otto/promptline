@@ -8,6 +8,7 @@ import {
   type PhoneCanvas,
   type PhoneChat,
   type PhoneExtras,
+  type PhoneShortcut,
   type PhoneState,
   turnNote,
 } from "../../shared/phone.ts";
@@ -28,6 +29,8 @@ import {
   pinchView,
   projectsHtml,
   type Spot,
+  shortcutFieldsHtml,
+  shortcutsHtml,
   shrunk,
   toggled,
   typedCode,
@@ -87,6 +90,7 @@ function localize() {
   }
   for (const [selector, key] of [
     [".photo-button", "phone.photo"],
+    [".library", "phone.library"],
     ['#pair-form input[name="code"]', "phone.codeLabel"],
     [".projects select", "phone.project"],
     [".install-close", "phone.installClose"],
@@ -107,6 +111,9 @@ function localize() {
     [".turn-bar .before", "chat.before"],
     [".turn-bar .keep", "chat.keep"],
     [".turn-bar .discard", "chat.discard"],
+    [".library-back", "phone.back"],
+    [".library-close", "phone.close"],
+    [".library-run", "phone.run"],
   ] as const) {
     $<HTMLElement>(selector).textContent = text(key);
   }
@@ -304,8 +311,102 @@ projects.addEventListener("change", () => {
     });
 });
 
+// The recipes of the chat and the user's templates, run with a tap: one that asks for
+// something shows its fields first.
+const library = $<HTMLDialogElement>("#library");
+const libraryButton = $<HTMLButtonElement>("#composer .library");
+const shortcutList = $<HTMLUListElement>("#library .shortcuts");
+const shortcutFields = $<HTMLElement>("#library .shortcut-fields");
+let shortcut: PhoneShortcut | null = null;
+function showLibrary() {
+  const shortcuts = extras?.shortcuts ?? [];
+  libraryButton.hidden = shortcuts.length === 0;
+  if (library.open && !shortcut) {
+    shortcutList.innerHTML = shortcutsHtml(shortcuts, text);
+  }
+}
+function chooseShortcut(chosen: PhoneShortcut | null) {
+  shortcut = chosen;
+  shortcutList.hidden = chosen !== null;
+  shortcutFields.hidden = chosen === null;
+  for (const button of [".library-back", ".library-run"]) {
+    $<HTMLElement>(`#library ${button}`).hidden = chosen === null;
+  }
+  $<HTMLElement>(".library-title").textContent = chosen
+    ? chosen.name
+    : text("phone.library");
+  shortcutFields.innerHTML = chosen ? shortcutFieldsHtml(chosen) : "";
+  showLibrary();
+  shortcutFields.querySelector("input")?.focus();
+}
+function runShortcut(chosen: PhoneShortcut) {
+  const values = Object.fromEntries(
+    [...shortcutFields.querySelectorAll<HTMLInputElement>("input")].map(
+      (field) => [field.dataset.field, field.value],
+    ),
+  );
+  library.close();
+  void post("/api/act", {
+    type: "run",
+    kind: chosen.kind,
+    shortcut: chosen.id,
+    values,
+  })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then(
+      (acted) => {
+        if (!acted.ok) {
+          toast(acted.message ?? "");
+          return;
+        }
+        // A recipe goes on in the chat, a template lies on the canvas.
+        if (chosen.kind === "template") {
+          toast(text("phone.templatePlaced", { name: chosen.name }));
+        }
+        $<HTMLButtonElement>(
+          `[data-tab="${chosen.kind === "recipe" ? "chat" : "canvas"}"]`,
+        ).click();
+      },
+      () => toast(text("phone.runFailed")),
+    );
+}
+libraryButton.addEventListener("click", () => {
+  chooseShortcut(null);
+  library.showModal();
+});
+shortcutList.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    "[data-shortcut]",
+  );
+  const chosen = extras?.shortcuts.find(
+    (each) =>
+      each.kind === button?.dataset.kind && each.id === button.dataset.shortcut,
+  );
+  if (chosen && chosen.fields.length === 0) {
+    runShortcut(chosen);
+  } else if (chosen) {
+    chooseShortcut(chosen);
+  }
+});
+$<HTMLFormElement>("#library .library-form").addEventListener(
+  "submit",
+  (event) => {
+    event.preventDefault();
+    if (shortcut) {
+      runShortcut(shortcut);
+    }
+  },
+);
+$<HTMLButtonElement>("#library .library-back").addEventListener("click", () =>
+  chooseShortcut(null),
+);
+$<HTMLButtonElement>("#library .library-close").addEventListener("click", () =>
+  library.close(),
+);
+
 function showTurn() {
   showProjects();
+  showLibrary();
   $<HTMLElement>('[data-act="bed-photo"]').hidden = !extras?.laser;
   const turn = extras?.turn ?? null;
   turnBar.hidden = turn === null;

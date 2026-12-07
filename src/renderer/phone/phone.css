@@ -136,6 +136,104 @@ svg {
   background: var(--failure);
 }
 
+/* The recipes and the templates, run with a tap. */
+.library {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--accent);
+}
+.library svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-sheet {
+  width: min(100% - 24px, 480px);
+  max-height: calc(100% - 48px);
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+}
+.library-sheet::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.library-title {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.shortcuts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shortcuts .group {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.shortcuts button {
+  width: 100%;
+  min-height: 44px;
+  margin: 2px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.shortcut-fields .field {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.shortcut-fields .field span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.shortcut-fields input {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+.library-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.library-buttons button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+.library-buttons .library-run {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
 /* The projects in the tabs of the window, where there is more than one. */
 .projects {
   padding: 6px 14px;

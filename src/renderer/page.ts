@@ -43,7 +43,12 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
-import type { NotifyStatus, PhoneFile, PhoneStatus } from "../shared/phone.ts";
+import type {
+  NotifyStatus,
+  PhoneFile,
+  PhoneRun,
+  PhoneStatus,
+} from "../shared/phone.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
@@ -291,6 +296,10 @@ export interface PhoneCalls {
       objects: string[];
     }) => void,
   ): void;
+  /** Calls the listener with a recipe or a template that a phone runs with a tap. */
+  onRun(listener: (asked: PhoneRun) => void): void;
+  /** Answers that the window ran it, with null, or why not. */
+  answerRun(id: number, answer: string | null): void;
 }
 
 export type FileCommand =

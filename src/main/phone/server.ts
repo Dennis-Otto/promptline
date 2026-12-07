@@ -225,9 +225,46 @@ export function actionOf(raw: unknown): PhoneAction | null {
       const id = (raw as { id?: unknown }).id;
       return Number.isInteger(id) ? { type: "tab", id: id as number } : null;
     }
+    case "run":
+      return runOf(raw as Record<string, unknown>);
     default:
       return null;
   }
+}
+
+/** The most fields of a shortcut, and characters of the name and the value of each. */
+export const MAX_RUN_FIELDS = 50;
+export const MAX_RUN_NAME = 100;
+export const MAX_RUN_VALUE = 2000;
+
+/** A recipe or a template that the phone runs, with the values of its fields; null for anything else. */
+function runOf(raw: Record<string, unknown>): PhoneAction | null {
+  const { kind, shortcut, values } = raw;
+  const fields =
+    values && typeof values === "object" && !Array.isArray(values)
+      ? Object.entries(values)
+      : null;
+  if (
+    (kind !== "recipe" && kind !== "template") ||
+    typeof shortcut !== "string" ||
+    shortcut.length > MAX_RUN_NAME ||
+    !fields ||
+    fields.length > MAX_RUN_FIELDS ||
+    fields.some(
+      ([name, value]) =>
+        name.length > MAX_RUN_NAME ||
+        typeof value !== "string" ||
+        value.length > MAX_RUN_VALUE,
+    )
+  ) {
+    return null;
+  }
+  return {
+    type: "run",
+    kind,
+    shortcut,
+    values: Object.fromEntries(fields) as Record<string, string>,
+  };
 }
 
 /** The photo of the bed of a document by its key, as its bytes; null where the key is another's. */

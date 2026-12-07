@@ -1394,6 +1394,8 @@ describe("mount", () => {
       testNotify: async () => null,
       onChanged: () => {},
       onPrompt: () => {},
+      onRun: () => {},
+      answerRun: () => {},
     },
     readClipboard: async () => ({ svg: null, picture: null }),
     writeClipboard: async () => true,

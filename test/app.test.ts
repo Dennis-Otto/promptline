@@ -2205,6 +2205,91 @@ describe("the chat of the app", () => {
     }
   });
 
+  it("lists the recipes and templates on the phone, and lets the window run one", async () => {
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(welcomeDocument()),
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const phone = await pairedPhone(fake);
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const runs = () => fake.sent.filter(([channel]) => channel === "phone-run");
+    /** A tap on the phone, as the window answers it. */
+    const run = async (answer: unknown) => {
+      const before = runs().length;
+      const acted = phone.ask("POST", "/api/act", {
+        type: "run",
+        kind: "recipe",
+        shortcut: "plate",
+        values: { Name: "Ada" },
+      });
+      await until(() => runs().length > before);
+      const asked = runs().at(-1)?.[1] as { id: number };
+      fake.ipcListeners.get("phone-run-answer")?.(
+        ...([{ sender: window.webContents }, asked.id, answer] as never[]),
+      );
+      return { asked, acted: await (await acted).json() };
+    };
+    try {
+      assert.deepEqual((await phone.extras()).shortcuts, []);
+      // A recipe saved, then a template: the phone lists them at once.
+      call("recipe-save", { name: "Plate", prompts: ["A plate for {Name}"] });
+      const [recipe] = (await phone.extras()).shortcuts;
+      assert.deepEqual(
+        { ...recipe, id: typeof recipe.id },
+        {
+          kind: "recipe",
+          id: "string",
+          name: "Plate",
+          fields: [{ name: "Name", value: "" }],
+        },
+      );
+      call("template-save", "Tag", []);
+      assert.deepEqual(
+        (await phone.extras()).shortcuts.map(
+          (each: { kind: string; name: string }) => `${each.kind} ${each.name}`,
+        ),
+        ["recipe Plate", "template Tag"],
+      );
+      // The window runs it and says so; or why not; or it isn't open.
+      const done = await run(null);
+      assert.deepEqual(done.asked, {
+        id: done.asked.id,
+        kind: "recipe",
+        shortcut: "plate",
+        values: { Name: "Ada" },
+      });
+      assert.deepEqual(done.acted, { ok: true });
+      assert.deepEqual((await run("It is gone.")).acted, {
+        ok: false,
+        message: "It is gone.",
+      });
+      window.loading = true;
+      assert.deepEqual(
+        await (
+          await phone.ask("POST", "/api/act", {
+            type: "run",
+            kind: "template",
+            shortcut: "tag",
+            values: {},
+          })
+        ).json(),
+        { ok: false, message: "the window of Promptline isn't open" },
+      );
+    } finally {
+      await phone.quit();
+    }
+  });
+
   it("lets a phone choose the project of another tab", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {

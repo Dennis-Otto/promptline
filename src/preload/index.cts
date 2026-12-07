@@ -167,6 +167,12 @@ contextBridge.exposeInMainWorld("app", {
                 listener(message),
             );
         },
+        // A recipe or a template that a phone runs, and whether the window ran it.
+        onRun: (listener: (asked: unknown) => void): void => {
+            ipcRenderer.on("phone-run", (_event, asked) => listener(asked));
+        },
+        answerRun: (id: number, answer: unknown): void =>
+            ipcRenderer.send("phone-run-answer", id, answer),
     },
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),

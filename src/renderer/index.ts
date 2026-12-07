@@ -10289,15 +10289,18 @@ async function readTemplateFonts(
   }
 }
 /** Puts the chosen template in with the values of its fields, and closes the sheet. */
-async function insertTemplate() {
-  const template = templatesShown.find((each) => each.id === templateChosen);
-  if (!(current && template)) {
-    return;
-  }
-  const values = templateValues(new FormData(templateForm));
+/**
+ * Puts a template into the drawing with the values of its fields, where it was or at a
+ * point, selected as one step of the user: its objects, why not, or null without a drawing.
+ */
+async function placeTemplate(
+  template: TemplateView,
+  values: Readonly<Record<string, string>>,
+  at: Parameters<typeof insertTemplateEdit>[4],
+) {
   await readTemplateFonts(template, values);
   if (!current) {
-    return;
+    return null;
   }
   const made = insertTemplateEdit(
     current,
@@ -10310,8 +10313,29 @@ async function insertTemplate() {
         straightLayout(object),
         object.fontFamily,
       ),
+    at,
+  );
+  if (typeof made !== "string") {
+    selection = made.ids;
+    void commit({ label: made.label, operations: made.operations });
+  }
+  return made;
+}
+
+async function insertTemplate() {
+  const template = templatesShown.find((each) => each.id === templateChosen);
+  if (!(current && template)) {
+    return;
+  }
+  const values = templateValues(new FormData(templateForm));
+  const made = await placeTemplate(
+    template,
+    values,
     templateAt ? { x: templateAt[0], y: templateAt[1] } : {},
   );
+  if (made === null) {
+    return;
+  }
   if (typeof made === "string") {
     // A value that isn't one: its field is marked, and the sheet says why.
     const name = made.slice(0, made.indexOf(":"));
@@ -10327,9 +10351,51 @@ async function insertTemplate() {
     return;
   }
   templateSheet.close();
-  selection = made.ids;
-  void commit({ label: made.label, operations: made.operations });
 }
+
+// A recipe or a template that a phone runs with a tap, as a click here runs it: the
+// phone hears at once whether it ran, and a recipe sends its messages after.
+window.app.phone.onRun(async ({ id, kind, shortcut, values }) => {
+  const given = (name: string) =>
+    Object.hasOwn(values, name) ? (values[name] as string).trim() : "";
+  if (kind === "recipe") {
+    const recipe = recipes.find((each) => each.id === shortcut);
+    window.app.phone.answerRun(id, recipe ? null : text("phone.runGone"));
+    if (recipe) {
+      void sendAll(
+        recipePrompts(
+          recipe,
+          Object.fromEntries(
+            recipeFields(recipe).map((field) => [field, given(field)]),
+          ),
+        ),
+      );
+    }
+    return;
+  }
+  const template = (await window.app.templates()).find(
+    (each) => each.id === shortcut,
+  );
+  const made = template
+    ? await placeTemplate(
+        template,
+        Object.fromEntries(
+          Object.keys(values)
+            .filter((name) => given(name) !== "")
+            .map((name) => [name, given(name)]),
+        ),
+        {},
+      )
+    : null;
+  window.app.phone.answerRun(
+    id,
+    made === null
+      ? text("phone.runGone")
+      : typeof made === "string"
+        ? made
+        : null,
+  );
+});
 templateForm.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const act = target.closest<HTMLElement>("[data-template-act]")?.dataset

@@ -9,6 +9,7 @@ import type {
   PhoneCanvas,
   PhoneChat,
   PhoneExtras,
+  PhoneShortcut,
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
@@ -184,6 +185,40 @@ export function projectsHtml(tabs: PhoneExtras["tabs"]): string {
     .map(
       (tab) =>
         `<option value="${tab.id}"${tab.id === tabs.active ? " selected" : ""}>${escapeHtml(tab.dirty ? `${tab.name} •` : tab.name)}</option>`,
+    )
+    .join("");
+}
+
+/** The recipes and the templates as buttons, each kind under its heading; one that asks for something ends with an ellipsis. */
+export function shortcutsHtml(
+  shortcuts: readonly PhoneShortcut[],
+  text: Text,
+): string {
+  return (["recipe", "template"] as const)
+    .map((kind) => {
+      const of = shortcuts.filter((each) => each.kind === kind);
+      if (of.length === 0) {
+        return "";
+      }
+      const heading = text(
+        kind === "recipe" ? "phone.recipes" : "phone.templates",
+      );
+      return `<li class="group">${escapeHtml(heading)}</li>${of
+        .map(
+          (each) =>
+            `<li><button type="button" data-kind="${kind}" data-shortcut="${escapeHtml(each.id)}">${escapeHtml(each.name)}${each.fields.length > 0 ? "…" : ""}</button></li>`,
+        )
+        .join("")}`;
+    })
+    .join("");
+}
+
+/** The fields that a recipe or a template asks for, each with its value where it has one. */
+export function shortcutFieldsHtml(shortcut: PhoneShortcut): string {
+  return shortcut.fields
+    .map(
+      (field) =>
+        `<label class="field"><span>${escapeHtml(field.name)}</span><input data-field="${escapeHtml(field.name)}" value="${escapeHtml(field.value)}" autocomplete="off" enterkeyhint="go"></label>`,
     )
     .join("");
 }

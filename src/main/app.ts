@@ -51,6 +51,7 @@ import {
   lookDpi,
   type NotifyStatus,
   PHONE_PORT,
+  type PhoneRun,
   phoneCanvas,
   turnNote,
 } from "../shared/phone.ts";
@@ -103,10 +104,12 @@ import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { askPage } from "./page.ts";
 import { PhoneControl } from "./phone/control.ts";
 import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
+import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
   chatPictures,
@@ -931,16 +934,12 @@ export function startApp(
     const fonts = fontLibrary(() =>
       fontFolders(platform, environment, homedir()),
     );
+    // The window that answers what only it computes: the first, while there is one.
+    const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
     // The picture of the artboard that the window draws, for the chat and the export.
-    const askPicture = pagePicture(
-      ipcMain,
-      () => BrowserWindow.getAllWindows()[0] ?? null,
-    );
+    const askPicture = pagePicture(ipcMain, pageWindow);
     // The geometry that only the window computes, for the chat and for the export.
-    const askGeometry = pageGeometry(
-      ipcMain,
-      () => BrowserWindow.getAllWindows()[0] ?? null,
-    );
+    const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which add_picture and import_svg alone may read.
     const attached = attachedFiles();
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
@@ -1507,6 +1506,19 @@ export function startApp(
         window.webContents.send(channel, payload);
       }
     };
+    // The recipes and templates that a phone runs with a tap, read anew at most every
+    // few seconds, and at once after the user changes them.
+    const shortcuts = cached(
+      () => phoneShortcuts(recipes, templates.list()),
+      SHORTCUTS_FRESH,
+    );
+    // The window runs one as a click there does: null once it did, else why not.
+    const askRun = askPage<Omit<PhoneRun, "id">, string | null>(
+      ipcMain,
+      pageWindow,
+      "phone-run",
+      (answer) => (typeof answer === "string" ? answer : null),
+    );
     const paired = new PairedPhones(paths.phones ?? null);
     const phone = new PhoneControl(
       paired,
@@ -1538,8 +1550,20 @@ export function startApp(
           turn: openTurn ? { count: openTurn.count } : null,
           laser: laser?.status().paired ?? false,
           tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
+          shortcuts: shortcuts.get(),
         }),
         act: async (action) => {
+          // A recipe or a template with one tap, which the window runs.
+          if (action.type === "run") {
+            const { kind, shortcut, values } = action;
+            const why = await askRun({ kind, shortcut, values });
+            return why === null
+              ? { ok: true }
+              : {
+                  ok: false,
+                  message: typeof why === "string" ? why : why.unavailable,
+                };
+          }
           // A photo of the bed by the far camera of the X1, under the drawing.
           if (action.type === "bed-photo") {
             const shot = await phoneLaser?.photograph();
@@ -1795,6 +1819,7 @@ export function startApp(
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
     const keepRecipes = (next: Recipe[]) => {
       recipes = next;
+      shortcuts.clear();
       if (paths.recipes) {
         writeRecipes(paths.recipes, recipes);
       }
@@ -1818,6 +1843,7 @@ export function startApp(
     const changing = (change: () => void) => {
       try {
         change();
+        shortcuts.clear();
         return listed();
       } catch (error) {
         return { refused: (error as Error).message };
