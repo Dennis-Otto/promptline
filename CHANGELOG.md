@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.3.0](https://github.com/Dennis-Otto/promptline/compare/v1.2.0...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **phone:** notes when done, pointing, keep or discard, bed photo, material look, projects, recipes and templates ([#332](https://github.com/Dennis-Otto/promptline/issues/332)) ([a227564](https://github.com/Dennis-Otto/promptline/commit/a2275641b502af977a419657a41f923e079c8acf))
+
 ## [1.2.0](https://github.com/Dennis-Otto/promptline/compare/v1.1.0...v1.2.0) (2026-12-07)
 
 ### Added
