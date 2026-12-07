@@ -6774,6 +6774,8 @@ const orderSave = orderForm.querySelector(
 let orderDesign: string[] = [];
 // How many plates the view shows side by side, beside the sheet; 0 while it is closed.
 let orderShown = 0;
+// Whether the files of the order are being saved, while the button waits.
+let orderSaving = false;
 /** The view of all the plates side by side, left of the sheet, as their number changes. */
 function showOrderPlates(plates: number) {
   if (!current || plates === orderShown) {
@@ -6839,8 +6841,9 @@ const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
   orderSummary.innerHTML = current
     ? orderSummaryHtml(order, current, locale)
     : "";
-  orderSave.disabled = typeof order === "string";
-  orderSaved.hidden = true;
+  // The note of what was saved stays: a preview drawn anew, as when the field gives
+  // its focus to the button or the document changes, says nothing of new files.
+  orderSave.disabled = orderSaving || typeof order === "string";
   if (typeof order !== "string") {
     showOrderPlates(order.plates.length);
   }
@@ -7043,10 +7046,11 @@ orderForm.addEventListener("submit", (event) => {
     return;
   }
   orderSave.disabled = true;
+  orderSaving = true;
+  orderSaved.hidden = true;
   void window.app
     .orderFiles(order.plates.map((plate) => plate.document))
     .then((count) => {
-      orderSave.disabled = false;
       if (count) {
         orderSaved.textContent =
           count === 1 ? text("order.savedOne") : text("order.saved", { count });
@@ -7054,11 +7058,18 @@ orderForm.addEventListener("submit", (event) => {
       }
     })
     .catch((error: unknown) => {
-      orderSave.disabled = false;
       orderSaved.textContent = text("order.notSaved");
       orderSaved.hidden = false;
       keepProblem(error);
+    })
+    .finally(() => {
+      orderSaving = false;
+      orderSave.disabled = false;
     });
+});
+// What was saved is said until the order changes: a new entry in the form.
+orderForm.addEventListener("input", () => {
+  orderSaved.hidden = true;
 });
 // The material: what the laser does on each layer by its process, as one step.
 const materialSelect = document.querySelector("#material") as HTMLSelectElement;

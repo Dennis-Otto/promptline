@@ -26,13 +26,25 @@ function expect(ok, what) {
  * once on the way; the user's own settings come back at the end, whatever happens.
  */
 export default async function test(page, app) {
-  await page.waitForFunction(
-    () =>
-      document.querySelector("#canvas")?.dataset.objects !== undefined ||
-      document.body.dataset.failure !== undefined,
-    null,
-    { timeout: 20_000 },
-  );
+  // The first start of an installed app on a slow runner of Linux under Xvfb takes a
+  // while; where the canvas never comes, the page says what it shows instead.
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelector("#canvas")?.dataset.objects !== undefined ||
+        document.body.dataset.failure !== undefined,
+      null,
+      { timeout: 60_000 },
+    )
+    .catch(async (error) => {
+      const shown = await page
+        .evaluate(() =>
+          document.body.textContent.replace(/\s+/g, " ").slice(0, 600),
+        )
+        .catch((why) => `no answer: ${why}`);
+      throw new Error(`${error.message}
+The page says: ${JSON.stringify(shown)}`);
+    });
   // Without motion, so that each step finds the page where it ends.
   await page.emulateMedia({ reducedMotion: "reduce" });
   const original = await page.evaluate(() => window.app.settings());
@@ -5421,20 +5433,45 @@ async function steps(page, app) {
       timeout: 60_000,
     })
     .catch(async (error) => {
+      // The sheets open in each window, the button and the note, and the files there.
       const shown = await app.evaluate(({ BrowserWindow }) =>
         Promise.all(
           BrowserWindow.getAllWindows().map((window) =>
-            window.webContents
-              .executeJavaScript("document.body.innerText")
-              .then((said) => String(said).slice(0, 300)),
+            window.webContents.executeJavaScript(`({
+              open: [...document.querySelectorAll("dialog[open]")].map(
+                (sheet) => sheet.id + ": " + sheet.innerText.slice(0, 400),
+              ),
+              save: document.querySelector('#order-form [type="submit"]')?.disabled,
+              note: document.querySelector("#order-form .order-saved")?.hidden,
+              said: document.querySelector("#order-form .order-saved")?.textContent,
+            })`),
           ),
         ),
       );
+      const saved = await app.evaluate(
+        (_electron, folder) =>
+          process.getBuiltinModule("node:fs").readdirSync(folder),
+        orderFolder,
+      );
       throw new Error(
         `${error.message}
-The windows say: ${JSON.stringify(shown)}`,
+The windows show: ${JSON.stringify(shown)}
+The folder holds: ${JSON.stringify(saved)}`,
       );
     });
+  // The note stays when the preview is drawn anew, as when a field gives its focus
+  // away or the document changes: a new entry alone takes it away.
+  await page.dispatchEvent("#order-form", "change");
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  expect(
+    await page.isVisible("#order-form .order-saved"),
+    "The note of the files saved went away as the preview was drawn anew.",
+  );
   const orderFiles = await app.evaluate(
     (_electron, folder) =>
       process.getBuiltinModule("node:fs").readdirSync(folder),
