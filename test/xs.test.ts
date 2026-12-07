@@ -13,6 +13,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, DEFAULT_STYLE } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { movedAcross } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 
@@ -574,6 +575,74 @@ describe("the button Open in xTool Studio", () => {
     assert.match(opened[0] as string, /Untitled \d\d\.\d\d\.\d\d\.xs$/);
     assert.ok(unpack(readFileSync(opened[0] as string))["project.json"]);
     assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
+  });
+
+  it("opens a plate of a drawing of several alone, and saves a file for each that holds something", async () => {
+    const { fake } = dialogs();
+    let into: string | null = mkdtempSync(
+      path.join(tmpdir(), "promptline-each-"),
+    );
+    Object.assign(fake as object, { folder: async () => into });
+    const start = welcomeDocument();
+    const moved = Object.keys(start.objects)[0] as string;
+    // Three plates, the second holding one object of the welcome and the third none.
+    const drawing = applyAll(start, [
+      { type: "set-plates", plates: 3 },
+      ...movedAcross(start, [moved], start.artboard.width + 20),
+    ]).document;
+    const opened: string[] = [];
+    const project = new Project(
+      new History(drawing),
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (file) => {
+        opened.push(file);
+        return null;
+      },
+      folder,
+    );
+    assert.equal(project.plate, 0);
+    assert.equal(await project.openInXtool(1), true);
+    assert.equal(project.plate, 1);
+    assert.match(
+      opened[0] as string,
+      /Untitled – plate 2 of 3 \d\d\.\d\d\.\d\d\.xs$/,
+    );
+    // The menu opens the plate that the window shows.
+    assert.equal(await project.run("open-in-xtool"), true);
+    assert.match(opened[1] as string, /Untitled – plate 2 of 3 /);
+    // A plate past the last is the last; one that is no plate, the first.
+    project.plate = 7;
+    assert.equal(project.plate, 2);
+    project.plate = 1.5;
+    assert.equal(project.plate, 0);
+    project.plate = -1;
+    assert.equal(project.plate, 0);
+    // The files: one for each plate that holds something, the empty third left out.
+    const files = await project.saveXtool();
+    assert.deepEqual(
+      files?.map((file) => path.basename(file)),
+      ["Untitled – plate 1 of 2.xs", "Untitled – plate 2 of 2.xs"],
+    );
+    assert.equal(await project.run("save-xtool"), true);
+    // A drawing with nothing on it is one file all the same; a cancelled folder, none.
+    const empty = new Project(
+      new History(createDocument()),
+      fake,
+      "0.1.0",
+      () => {},
+    );
+    assert.deepEqual(
+      (await empty.saveXtool())?.map((file) => path.basename(file)),
+      ["Untitled.xs"],
+    );
+    into = null;
+    assert.equal(await project.run("save-xtool"), false);
   });
 
   it("saves the plates of an order, saying what they left out", async () => {

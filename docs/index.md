@@ -54,7 +54,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Series from a list of names or a table of orders, nesting by real shapes, the time of the laser and the price per piece.
+    Series from a list of names or a table of orders, nesting by real shapes onto as many plates as the parts need, the time of the laser and the price per piece.
 
 - :material-image-filter-black-white:{ .lg .middle } **Pictures that engrave well**
 

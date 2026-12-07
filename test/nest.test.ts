@@ -215,7 +215,12 @@ describe("nesting", () => {
       moved: string[];
       left: number;
     };
-    assert.deepEqual(result, { moved: ["p2"], left: 0, turned: 0 });
+    assert.deepEqual(result, {
+      moved: ["p2"],
+      left: 0,
+      turned: 0,
+      plates: 1,
+    });
     // The window sees each way that it tries, counted, and that it ended.
     const looks: (NestLook | null)[] = [];
     const watched: Workspace = {

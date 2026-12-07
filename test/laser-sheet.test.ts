@@ -112,6 +112,26 @@ describe("the list of the xTool devices", () => {
     assert.equal(openingDevice(undefined, NONE, undefined), "x1");
   });
 
+  it("says, for a drawing of several plates, which one the laser runs, paired or not", () => {
+    const plate = { at: 1, of: 2, what: "3 part(s) · 1 min 0 s" };
+    const step =
+      /<div class="laser-step laser-plates"><p class="hint"><b>Plate 2 of 2<\/b>/;
+    // The X1, paired; the C1, paired; a device not paired yet.
+    for (const [statuses, device] of [
+      [X1_ONLY, "x1"],
+      [{ x1: UNPAIRED, c1: C1 }, "c1"],
+      [{ x1: UNPAIRED, c1: UNPAIRED }, "x1"],
+    ] as const) {
+      const state = {
+        ...laserSheetState(statuses, null),
+        adding: false,
+        device,
+      };
+      assert.match(laserSheetHtml(state, undefined, "en", device, plate), step);
+      assert.doesNotMatch(laserSheetHtml(state, undefined, "en", device), step);
+    }
+  });
+
   it("lists each device: paired or not, its working area, and the one in use", () => {
     const html = laserSheetHtml(
       laserSheetState(X1_ONLY, null),

@@ -339,7 +339,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -534,8 +534,9 @@ async function steps(page, app) {
 
     // Christmas balls with names, nine for a board of 300 × 213 mm that takes eight:
     // turned, the agent's nesting lays them a quarter round in rows, eight on the
-    // board, and counts eight that fit beside the ninth. They lie on a layer of their
-    // own, the others hidden, as what shows on the board keeps its room in the count.
+    // board and the ninth on a second plate, and counts eight that fit beside the
+    // ninth. They lie on a layer of their own, the others hidden, as what shows on the
+    // board keeps its room in the count.
     const ballsAdded = await page.evaluate(async () => {
       const circle = (cx, cy, r) =>
         `M${cx + r} ${cy} A${r} ${r} 0 1 1 ${cx - r} ${cy} A${r} ${r} 0 1 1 ${cx + r} ${cy} Z`;
@@ -617,7 +618,10 @@ async function steps(page, app) {
       }).length;
     }, ballIds);
     expect(
-      ballsLaid?.left === 1 && ballsLaid.turned === 8 && ballsOnBoard === 8,
+      ballsLaid?.left === 0 &&
+        ballsLaid.plates === 2 &&
+        ballsLaid.turned === 9 &&
+        ballsOnBoard === 8,
       `nest_objects laid ${JSON.stringify(ballsNested)}, ${ballsOnBoard} on the board`,
     );
     await page.evaluate(() => window.app.undo());
@@ -5486,7 +5490,222 @@ The folder holds: ${JSON.stringify(saved)}`,
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
+  await platesSteps(page, app);
   await phoneSteps(page, app);
+}
+
+/**
+ * Several plates, as a user goes: three parts that each take a plate of their own lie
+ * on the artboard; Nest lays the second and the third onto plates beside it; the bar
+ * of the plates shows three, each with its part; a click shows the second; the sheet
+ * of the laser says which plate it runs, and Next Plate opens the third in xTool
+ * Studio, which isn't installed here, so the file it wrote says which plate went;
+ * Save xTool Files saves a file for each plate; an empty plate added goes again.
+ */
+async function platesSteps(page, app) {
+  const started = Date.now();
+  const placed = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const width = Math.round(shown.artboard.width * 0.6);
+    const height = Math.round(shown.artboard.height * 0.6);
+    const refused = await window.app.edit("Parts for plates", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      // No material of a photo, which would keep the first plate to its zone.
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      ...[0, 1, 2].map((at) => ({
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: at,
+        object: {
+          id: `part-${at}`,
+          kind: "rect",
+          name: `Part ${at + 1}`,
+          transform: [1, 0, 0, 1, 10 + at * 5, 10 + at * 5],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width,
+          height,
+          cornerRadius: 0,
+        },
+      })),
+    ]);
+    return refused;
+  });
+  expect(!placed, `The parts for the plates were refused: ${placed}.`);
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  await command("select-all");
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 3,
+  );
+  // One plate: the bar offers only to add one.
+  expect(
+    (await page.$$("#plate-bar .plate")).length === 0 &&
+      (await page.$$("#plate-bar [data-plate-add]")).length === 1,
+    "The bar of the plates shows plates for a drawing of one.",
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="nest"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 3,
+    null,
+    { timeout: 120_000 },
+  );
+  const plates = await page.evaluate(async () => ({
+    plates: (await window.app.document()).plates,
+    said: [...document.querySelectorAll("#plate-bar .plate span")].map(
+      (each) => each.textContent,
+    ),
+    tags: document.querySelectorAll("#plate-tags .plate-tag").length,
+  }));
+  expect(
+    plates.plates === 3 &&
+      plates.tags === 3 &&
+      plates.said.every((each) => /^1 /.test(each)),
+    `Nesting onto plates made ${JSON.stringify(plates)}.`,
+  );
+  // A click shows the second plate, which xTool Studio then opens.
+  await page.click('#plate-bar [data-plate="1"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="1"][aria-pressed="true"]',
+  );
+  expect(
+    (await page.evaluate(() => window.app.plate())) === 1,
+    "The app didn't learn which plate the window shows.",
+  );
+  // xTool Studio is nowhere, so that no real one opens; the file it would open stays.
+  await app.evaluate(() => {
+    globalThis.platesKept = {
+      LOCALAPPDATA: process.env.LOCALAPPDATA,
+      ProgramFiles: process.env.ProgramFiles,
+      "ProgramFiles(x86)": process.env["ProgramFiles(x86)"],
+    };
+    for (const name of Object.keys(globalThis.platesKept)) {
+      process.env[name] = "/promptline-e2e-nowhere";
+    }
+  });
+  // No laser is paired here: the sheet searches for one first, and Back shows the plates.
+  await command("devices");
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
+  await page.waitForSelector("#laser-sheet[open] .laser-plates");
+  const laserSaid = await page.textContent("#laser-sheet .laser-plates");
+  expect(
+    /2 (of|von) 3/.test(laserSaid),
+    `The sheet of the laser says "${laserSaid}".`,
+  );
+  await page.click('#laser-sheet [data-laser="plate-next"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="2"][aria-pressed="true"]',
+  );
+  await page.waitForSelector("#alert[open]");
+  const failed = await page.textContent("#alert-title");
+  expect(
+    /xTool Studio/.test(failed ?? ""),
+    `Opening the plate without xTool Studio says "${failed}".`,
+  );
+  await page.click("#alert .alert-buttons button");
+  await page.waitForSelector("#alert[open]", { state: "detached" });
+  const wentOut = await app.evaluate((_electron, since) => {
+    const fs = process.getBuiltinModule("node:fs");
+    const path = process.getBuiltinModule("node:path");
+    const temporary = process.getBuiltinModule("node:os").tmpdir();
+    return fs
+      .readdirSync(temporary)
+      .filter((name) => name.startsWith("promptline-xtool-"))
+      .flatMap((folder) =>
+        fs
+          .readdirSync(path.join(temporary, folder))
+          .filter(
+            (name) =>
+              fs.statSync(path.join(temporary, folder, name)).mtimeMs >= since,
+          ),
+      );
+  }, started);
+  expect(
+    wentOut.length === 1 && /3 (of|von) 3 /.test(wentOut[0]),
+    `Next Plate opened ${JSON.stringify(wentOut)}.`,
+  );
+  expect(
+    await page.isDisabled('#laser-sheet [data-laser="plate-next"]'),
+    "Next Plate goes on past the last plate.",
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await app.evaluate(() => {
+    for (const [name, value] of Object.entries(globalThis.platesKept)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  });
+  // A file of xTool Studio for each plate, in the folder chosen.
+  const platesFolder = await app.evaluate(({ dialog, shell }) => {
+    const fs = process.getBuiltinModule("node:fs");
+    const folder = fs.mkdtempSync(
+      process
+        .getBuiltinModule("node:path")
+        .join(
+          process.getBuiltinModule("node:os").tmpdir(),
+          "promptline-e2e-plates-",
+        ),
+    );
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [folder],
+    });
+    shell.showItemInFolder = () => {};
+    return folder;
+  });
+  await page.evaluate(() => window.app.project("save-xtool"));
+  const platesFiles = await app.evaluate(
+    (_electron, folder) =>
+      process.getBuiltinModule("node:fs").readdirSync(folder).sort(),
+    platesFolder,
+  );
+  expect(
+    platesFiles.length === 3 &&
+      platesFiles.every((name) => /[123] (of|von) 3\.xs$/.test(name)),
+    `Save xTool Files saved ${JSON.stringify(platesFiles)}.`,
+  );
+  // An empty plate added, and taken away again.
+  await page.click("#plate-bar [data-plate-add]");
+  await page.waitForSelector('#plate-bar [data-plate-remove="3"]');
+  await page.click('#plate-bar [data-plate-remove="3"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 3,
+  );
+  // The drawing of one plate again for what follows.
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the plates", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      { type: "set-plates", plates: 1 },
+    ]);
+  });
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 0,
+  );
 }
 
 /**

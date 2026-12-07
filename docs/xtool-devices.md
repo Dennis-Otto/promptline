@@ -11,6 +11,19 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 | X1 | A photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm | The red dot measures where the user clicks on the picture, at one point or up to nine, after a window of Promptline asks | The measurement by the red dot and the detail photo move the head; the measurement also the bed where the material lies low | The photos on an X1; the red dot and the detail photo not yet |
 | C1 | The last scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps | The C1 measures no height | Nothing: Promptline starts no scan | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio |
 
+## Several plates
+
+Where the parts don't fit onto one sheet of material, the drawing takes several plates: sheets of the size of the artboard side by side on the canvas, 20 mm apart, the first the artboard itself. Each plate is a job of its own.
+
+- **Nesting.** *Nest* in the inspector, and `nest_objects` in the chat, lay what doesn't fit onto the first plate onto the next, and on, with as many new plates as they take, each clear of what lies on it already. The material that the camera found belongs to the first plate; the plates after it are fresh sheets.
+- **The bar of the plates.** In the status bar, each plate says how many parts lie on it and how long the laser runs it. A click shows the plate; **+** adds an empty one, and **×** beside an empty plate takes it away, the plates after it moving up. An object belongs to the plate that the middle of its box lies on, so a drag moves it from one plate to another.
+- **One after the other.** *Open in xTool Studio* opens the plate shown, alone, at the place of the artboard. The sheet *xTool devices* says *Plate 2 of 3* with what lies on it; *Next Plate* opens the next one, once the laser has made this one.
+- **The files.** *File › Save xTool Files…* saves a file for each plate that holds something, *Name – plate 2 of 3.xs*, in a folder that you choose. *Prepare an Order* can put its plates into the drawing too: *Put on the Plates*, in place of the design, which undo takes back.
+- **The check.** Each object is checked on its own plate, so a part on the third plate isn't *beyond the artboard*; one that lies across the space between two plates is.
+- **Variants.** The drafts B and C of variants lie where the second and third plates would, so a drawing has either variants or several plates: start the variants on one plate, and keep one before nesting onto more.
+
+The project file keeps how many plates the drawing takes; a project of before opens with one.
+
 ## The sheet *xTool devices*
 
 The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1 and the C1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.

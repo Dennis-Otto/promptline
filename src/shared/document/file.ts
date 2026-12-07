@@ -77,6 +77,10 @@ export function documentFrom(data: unknown): Document {
       guides: raw.guides as RulerGuide[],
     });
   }
+  // The plates of the drawing, side by side from the artboard.
+  if (raw.plates !== undefined) {
+    operations.push({ type: "set-plates", plates: raw.plates as number });
+  }
   // The bed as the camera of the laser saw it.
   if (raw.bed !== undefined) {
     operations.push({ type: "set-bed", bed: raw.bed as Bed });

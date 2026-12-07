@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { laserPlatesHtml } from "../src/renderer/laser-sheet.ts";
+import { canvasSvg, fitView } from "../src/renderer/phone/view.ts";
+import {
+  plateBarHtml,
+  plateBox,
+  plateTagAt,
+  plateTagsHtml,
+  plateWhat,
+} from "../src/renderer/plate-bar.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { phoneCanvas } from "../src/shared/phone.ts";
+
+const PLATES = [
+  { at: 0, objects: 4, seconds: 200 },
+  { at: 1, objects: 0, seconds: 0 },
+  { at: 2, objects: 1, seconds: 30 },
+];
+
+describe("the bar of the plates", () => {
+  it("is the button that adds a plate alone for a drawing of one plate", () => {
+    const html = plateBarHtml([{ at: 0, objects: 3, seconds: 9 }], 0, "en");
+    assert.match(
+      html,
+      /^<button type="button" class="plate-add" data-plate-add/,
+    );
+    assert.doesNotMatch(html, /data-plate="/);
+    assert.match(
+      plateBarHtml([], 0, "de"),
+      /Eine Platte hinter der letzten hinzufügen/,
+    );
+  });
+
+  it("shows each plate with its parts and its time, the one shown pressed, and takes an empty one away", () => {
+    const html = plateBarHtml(PLATES, 2, "en");
+    assert.equal(html.match(/class="plate"/g)?.length, 3);
+    assert.match(
+      html,
+      /data-plate="0" aria-pressed="false" title="Shows plate 1, which xTool Studio opens: 4 part\(s\) · 3 min 20 s"><b>Plate 1<\/b><span>4 part\(s\) · 3 min 20 s<\/span>/,
+    );
+    assert.match(html, /data-plate="2" aria-pressed="true"/);
+    // Only the empty plate has the button that takes it away.
+    assert.deepEqual(
+      [...html.matchAll(/data-plate-remove="(\d)"/g)].map((match) => match[1]),
+      ["1"],
+    );
+    assert.match(html, /Remove the empty plate 2/);
+    assert.match(html, /class="plate-add"[^>]*>\+<\/button>$/);
+    const german = plateBarHtml(PLATES, 0, "de");
+    assert.match(german, /<b>Platte 2<\/b><span>leer<\/span>/);
+    assert.match(german, /1 Teil\(e\) · 30 s/);
+  });
+
+  it("says what lies on a plate", () => {
+    assert.equal(
+      plateWhat(PLATES[1] as (typeof PLATES)[number], "en"),
+      "empty",
+    );
+    assert.equal(
+      plateWhat(PLATES[2] as (typeof PLATES)[number], "de"),
+      "1 Teil(e) · 30 s",
+    );
+  });
+
+  it("names each plate over its corner, where there are several", () => {
+    const drawing = applyAll(welcomeDocument(), [
+      { type: "set-plates", plates: 3 },
+    ]).document;
+    const width = drawing.artboard.width;
+    assert.equal(plateTagsHtml(1, "en"), "");
+    assert.equal(
+      plateTagsHtml(2, "de"),
+      '<span class="plate-tag" data-plate="0">Platte 1</span><span class="plate-tag" data-plate="1">Platte 2</span>',
+    );
+    assert.deepEqual(plateTagAt(drawing, 2), [2 * (width + 20), 0]);
+    assert.deepEqual(plateBox(drawing, 1), {
+      x: width + 20,
+      y: 0,
+      width,
+      height: drawing.artboard.height,
+    });
+  });
+});
+
+describe("the plates in the sheet of the laser", () => {
+  it("say which plate the laser runs, open it and the next, but past the last", () => {
+    assert.equal(laserPlatesHtml(undefined, "en"), "");
+    assert.equal(laserPlatesHtml({ at: 0, of: 1, what: "x" }, "en"), "");
+    const first = laserPlatesHtml({ at: 0, of: 3, what: "4 part(s)" }, "en");
+    assert.match(first, /<b>Plate 1 of 3<\/b> · 4 part\(s\)/);
+    assert.match(
+      first,
+      /data-laser="plate-open"[^>]*>Open Plate 1 in xTool Studio/,
+    );
+    assert.match(
+      first,
+      /data-laser="plate-next" class="laser-step-button">Next Plate/,
+    );
+    const last = laserPlatesHtml(
+      { at: 2, of: 3, what: "leer" },
+      "de",
+      " disabled",
+    );
+    assert.match(last, /<b>Platte 3 von 3<\/b> · leer/);
+    assert.match(
+      last,
+      /data-laser="plate-open" class="laser-step-button" disabled>Platte 3 in xTool Studio öffnen/,
+    );
+    assert.match(
+      last,
+      /data-laser="plate-next" class="laser-step-button" disabled>Nächste Platte/,
+    );
+  });
+});
+
+describe("the plates on the phone", () => {
+  it("lie side by side on its canvas, which shows them all", () => {
+    const one = phoneCanvas(welcomeDocument());
+    assert.equal("plates" in one, false);
+    const drawing = applyAll(welcomeDocument(), [
+      { type: "set-plates", plates: 2 },
+    ]).document;
+    const canvas = phoneCanvas(drawing);
+    assert.equal(canvas.plates, 2);
+    const { width, height } = drawing.artboard;
+    assert.ok(
+      canvasSvg(canvas).startsWith(
+        `<rect class="artboard" width="${width}" height="${height}"/><rect class="artboard" x="${width + 20}" width="${width}" height="${height}"/>`,
+      ),
+    );
+    // Two plates take twice the width and the space between them.
+    const box = { width: 2 * width + 20 + 32, height: 1000 };
+    assert.equal(fitView(box, canvas).scale, 1);
+    assert.equal(fitView(box, { width, height }).scale > 1, true);
+  });
+});

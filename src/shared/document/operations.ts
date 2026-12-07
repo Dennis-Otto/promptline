@@ -26,6 +26,7 @@ import {
   layerOf,
   objectOf,
   type Parameter,
+  platesProblem,
   type RulerGuide,
 } from "./model.ts";
 import { weedingProblem } from "./weeding.ts";
@@ -82,6 +83,11 @@ export type Operation =
       /** The bed as the camera of the laser saw it, all of it at once, or none. */
       readonly type: "set-bed";
       readonly bed: Bed | null;
+    }
+  | {
+      /** How many plates the drawing takes, side by side from the artboard. */
+      readonly type: "set-plates";
+      readonly plates: number;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -419,6 +425,19 @@ export function apply(document: Document, operation: Operation): Applied {
       return {
         document: { ...document, guides: operation.guides },
         inverse: { type: "set-guides", guides: document.guides ?? [] },
+      };
+    }
+    case "set-plates": {
+      const problem = platesProblem(operation.plates);
+      if (problem) {
+        throw new DocumentError(`The plates are wrong: ${problem}.`);
+      }
+      // One plate is what a document without the field has, so it keeps none.
+      const { plates: _plates, ...rest } = document;
+      return {
+        document:
+          operation.plates === 1 ? rest : { ...rest, plates: operation.plates },
+        inverse: { type: "set-plates", plates: document.plates ?? 1 },
       };
     }
     case "set-bed": {

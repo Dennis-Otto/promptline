@@ -17,7 +17,7 @@
  * the gap, to the cells wholly in it. A plain function, so that the window and the
  * chat nest the same.
  */
-import type { BoxOf } from "./align.ts";
+import type { Box, BoxOf } from "./align.ts";
 import { type Bed, zoneCells } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { latticeSpots, type Spot } from "./lattice.ts";
@@ -345,6 +345,35 @@ export function sheetOf(
   };
 }
 
+/**
+ * The cells of a sheet that what lies there already takes, as boxes in mm: each box
+ * takes every cell that it reaches into, so that the halo of a part keeps the gap to it.
+ */
+export function takenBy(sheet: Sheet, boxes: readonly Box[]): Uint32Array {
+  const { cell, by, columns, rows, stride } = sheet;
+  const taken = new Uint32Array(stride * rows);
+  for (const box of boxes) {
+    // The cell of a column begins (column - by - 1) cells from the corner of the artboard.
+    const from = Math.max(0, Math.floor(box.x / cell) + by + 1);
+    const to = Math.min(
+      columns - 1,
+      Math.ceil((box.x + box.width) / cell) + by,
+    );
+    const top = Math.max(0, Math.floor(box.y / cell) + by + 1);
+    const bottom = Math.min(
+      rows - 1,
+      Math.ceil((box.y + box.height) / cell) + by,
+    );
+    for (let row = top; row <= bottom; row += 1) {
+      for (let column = from; column <= to; column += 1) {
+        const at = row * stride + (column >> 5);
+        taken[at] = (taken[at] as number) | (1 << (column & 31));
+      }
+    }
+  }
+  return taken;
+}
+
 /** Whether the halo of a way, laid at x, y in cells, touches none of the cells taken. */
 export function fitsAt(
   sheet: Sheet,
@@ -448,9 +477,10 @@ export interface NestEdit {
  * The step that nests the objects on the artboard by their shapes, with a gap between
  * them, and how many parts didn't fit, which stay where they are, and how many turned;
  * null without parts. The parts keep to the zone of the material, that of the bed
- * unless another or none (null) is given. Quick, it tries fewer orders and widths, as
- * a search for a size that fits does. Each way that it tries goes to `tried` as soon
- * as it is laid, so that the window can show the search.
+ * unless another or none (null) is given, and their gap to the boxes of what lies
+ * there already. Quick, it tries fewer orders and widths, as a search for a size that
+ * fits does. Each way that it tries goes to `tried` as soon as it is laid, so that the
+ * window can show the search.
  */
 export function shapeNestEdit(
   document: Document,
@@ -462,6 +492,7 @@ export function shapeNestEdit(
   margin: number = NEST_MARGIN,
   quick = false,
   tried?: (edit: NestEdit) => void,
+  around: readonly Box[] = [],
 ): NestEdit | null {
   const steps = shapeNestSteps(
     document,
@@ -472,6 +503,7 @@ export function shapeNestEdit(
     zone,
     margin,
     quick,
+    around,
   );
   for (;;) {
     const next = steps.next();
@@ -496,6 +528,7 @@ export function* shapeNestSteps(
   zone: Bed["zone"] | null = document.bed?.zone,
   margin: number = NEST_MARGIN,
   quick = false,
+  around: readonly Box[] = [],
 ): Generator<NestEdit, NestEdit | null> {
   const side = Math.max(document.artboard.width, document.artboard.height);
   // Without material found, the artboard less its margin is where the parts go.
@@ -522,6 +555,7 @@ export function* shapeNestSteps(
     fine,
     quick ? { orders: 2, widths: 2 } : { orders: 4, widths: 4 },
     area,
+    around,
   );
   if (!(turn && kept)) {
     return kept ? kept.edit : null;
@@ -536,6 +570,7 @@ export function* shapeNestSteps(
     fine,
     { orders: quick ? 1 : 2, widths: 2 },
     area,
+    around,
   )) as Nested;
   // Every 15°, on a little coarser cells as it tries 24 ways; of the three, the one
   // that leaves the fewest parts out, then the least room.
@@ -548,6 +583,7 @@ export function* shapeNestSteps(
     Math.max(0.75, side / 800),
     { orders: 1, widths: 2 },
     area,
+    around,
   )) as Nested;
   return [right, all].reduce(
     (best, next) =>
@@ -578,6 +614,7 @@ function* nested(
   cell: number,
   tries: { orders: number; widths: number },
   zone: Bed["zone"] | null,
+  around: readonly Box[],
 ): Generator<NestEdit, Nested | null> {
   const groups = new Map<Id, Id[]>();
   for (const id of ids) {
@@ -645,6 +682,8 @@ function* nested(
   });
   const sheet = sheetOf(document.artboard, cell, by, zone);
   const { rows, startX, startY, reachX } = sheet;
+  // What lies there already, which each way of laying the parts begins with.
+  const lying = around.length > 0 ? takenBy(sheet, around) : null;
   type Unit = (typeof units)[number];
   /**
    * The parts laid in an order, each where it leaves the box of all of them
@@ -655,7 +694,7 @@ function* nested(
     width: number,
     inRows: readonly { unit: Unit; spot: Spot }[] = [],
   ): Nested => {
-    const taken = new Uint32Array(sheet.stride * rows);
+    const taken = lying ? lying.slice() : new Uint32Array(sheet.stride * rows);
     const operations: Operation[] = [];
     let left = 0;
     let turnedCount = 0;

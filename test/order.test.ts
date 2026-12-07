@@ -9,17 +9,17 @@ import {
 } from "../src/renderer/order-sheet.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { documentFrom } from "../src/shared/document/file.ts";
-import type {
-  Document,
-  DrawObject,
-  Text as TextObject,
+import {
+  type Document,
+  type DrawObject,
+  MAX_PLATES,
+  PLATE_SPACE,
+  type Text as TextObject,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
-  MAX_PLATES,
   orderPlan,
   orderRows,
-  PLATE_SPACE,
   type Plate,
 } from "../src/shared/document/order.ts";
 import { MAX_SERIES } from "../src/shared/document/series.ts";

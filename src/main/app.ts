@@ -35,8 +35,7 @@ import {
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom, unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
-import type { Document } from "../shared/document/model.ts";
-import { MAX_PLATES } from "../shared/document/order.ts";
+import { type Document, MAX_PLATES } from "../shared/document/model.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -348,6 +347,10 @@ export function fileMenu(
     {
       label: text("xtool.open"),
       click: () => run("open-in-xtool"),
+    },
+    {
+      label: text("xtool.save"),
+      click: () => run("save-xtool"),
     },
     ...(prepareOrder
       ? [{ label: text("order.menu"), click: prepareOrder }]
@@ -897,6 +900,13 @@ export function startApp(
     // The plates of an order, each a document that the page laid out: each is built
     // again as a file is, saved as a project of xTool Studio in a folder that the user
     // chooses, and the folder shown. How many files, or null.
+    // The plate that the window shows, which xTool Studio opens.
+    ipcMain.handle("plate", (_event, at: unknown) => {
+      if (typeof at === "number") {
+        opened.plate = at;
+      }
+      return opened.plate;
+    });
     ipcMain.handle("order-files", async (_event, plates: unknown) => {
       if (
         !Array.isArray(plates) ||
@@ -1003,6 +1013,15 @@ export function startApp(
       machines: () => settings.machines,
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
+      // A plate into xTool Studio, and a file for each, as the menu File does.
+      openInXtool: (plate) => opened.openInXtool(plate),
+      saveXtool: async () => {
+        const files = await opened.saveXtool();
+        if (files) {
+          electron.shell.showItemInFolder(files[0] as string);
+        }
+        return files ? files.length : null;
+      },
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
@@ -1765,6 +1784,14 @@ export function startApp(
       }
       if (command === "sample") {
         return tabbed.open(() => opened.openSample());
+      }
+      if (command === "save-xtool") {
+        // The folder of the files, shown where they went, as an order's.
+        const files = await opened.saveXtool();
+        if (files) {
+          electron.shell.showItemInFolder(files[0] as string);
+        }
+        return files !== null;
       }
       return opened.run(command as ProjectCommand);
     };

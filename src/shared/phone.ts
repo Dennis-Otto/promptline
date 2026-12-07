@@ -50,8 +50,11 @@ export interface PhoneStatus {
 
 /** The canvas as the phone draws it: the artboard in mm, the drawing, and the photo of the bed under it. */
 export interface PhoneCanvas {
+  /** The artboard, in mm. */
   readonly width: number;
   readonly height: number;
+  /** How many plates of its size lie side by side, PLATE_SPACE apart, where more than one. */
+  readonly plates?: number;
   /** The inside of an SVG of the drawing in mm, its hidden layers left out. */
   readonly svg: string;
   /** The photo of the bed where the canvas shows it, which the phone loads once by its key. */
@@ -248,9 +251,11 @@ export function phoneCanvas(document: Document): PhoneCanvas {
     svg.lastIndexOf("</svg>"),
   );
   const photo = document.bed?.shown !== false ? document.bed?.photo : undefined;
+  const plates = document.plates ?? 1;
   return {
     width,
     height,
+    ...(plates > 1 ? { plates } : {}),
     svg: inside.trim(),
     photo: photo
       ? {

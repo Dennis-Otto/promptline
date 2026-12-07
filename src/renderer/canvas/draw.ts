@@ -16,13 +16,13 @@ import {
   type Look,
   lookedObject,
 } from "../../shared/document/look.ts";
-import type {
-  Document,
-  DrawObject,
-  Matrix,
-  Picture,
+import {
+  type Document,
+  type DrawObject,
+  type Matrix,
+  type Picture,
+  PLATE_SPACE,
 } from "../../shared/document/model.ts";
-import { PLATE_SPACE } from "../../shared/document/order.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
 import { variantShift, variantsOf } from "../../shared/document/variants.ts";
@@ -413,7 +413,8 @@ export function drawDocument(
         document.artboard.height,
       ),
     );
-  // The further plates of an order that a sheet shows, beside it, each a sheet like it.
+  // The further plates of the drawing, or of an order that a sheet shows, beside it,
+  // each a sheet like it.
   for (let at = 1; at < plates; at += 1) {
     places.push(
       kit.XYWHRect(

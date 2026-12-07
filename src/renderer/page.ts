@@ -201,6 +201,8 @@ export interface AppApi {
   openIssue(): Promise<void>;
   /** Saves each plate of an order as a file of xTool Studio in a folder the user chooses: how many, or null. */
   orderFiles(plates: readonly Document[]): Promise<number | null>;
+  /** Tells the app which plate, counted from 0, the window shows, which xTool Studio opens; the plate it took. */
+  plate(at?: number): Promise<number>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;
