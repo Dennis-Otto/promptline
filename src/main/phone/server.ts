@@ -221,6 +221,10 @@ export function actionOf(raw: unknown): PhoneAction | null {
     case "discard":
     case "bed-photo":
       return { type: body.type };
+    case "tab": {
+      const id = (raw as { id?: unknown }).id;
+      return Number.isInteger(id) ? { type: "tab", id: id as number } : null;
+    }
     default:
       return null;
   }

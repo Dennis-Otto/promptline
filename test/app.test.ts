@@ -2035,7 +2035,7 @@ describe("the chat of the app", () => {
       )?.visible;
     try {
       // No turn yet: nothing to keep, take back or look before.
-      assert.deepEqual(await extras(), { turn: null, laser: false });
+      assert.equal((await extras()).turn, null);
       assert.deepEqual(
         await (await ask("POST", "/api/act", { type: "keep" })).json(),
         {
@@ -2048,7 +2048,7 @@ describe("the chat of the app", () => {
         sender: { send: (...args: unknown[]) => sent.push(args) },
       };
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      assert.deepEqual(await extras(), { turn: { count: 1 }, laser: false });
+      assert.deepEqual((await extras()).turn, { count: 1 });
       // Before, the layer as it was; the drawing stays as it is.
       const before = await (await ask("GET", "/api/before")).json();
       assert.match(before.svg, /id="engrave"/);
@@ -2059,7 +2059,7 @@ describe("the chat of the app", () => {
         { ok: true },
       );
       assert.deepEqual(closed(), { undone: null });
-      assert.deepEqual(await extras(), { turn: null, laser: false });
+      assert.equal((await extras()).turn, null);
       assert.equal(engrave(), false);
       // Taken back on the phone: the steps go, and the window hears how many.
       call("edit", {
@@ -2089,7 +2089,7 @@ describe("the chat of the app", () => {
       // Kept in the window: the phone has nothing to decide on.
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
       call("turn-keep");
-      assert.deepEqual(await extras(), { turn: null, laser: false });
+      assert.equal((await extras()).turn, null);
       // Without a turn, the window looks before the steps of the agent of the chat.
       assert.equal(
         (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
@@ -2200,6 +2200,40 @@ describe("the chat of the app", () => {
         ["far", 3],
       ]);
       assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
+    } finally {
+      await phone.quit();
+    }
+  });
+
+  it("lets a phone choose the project of another tab", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {
+      PROMPTLINE_PHONE_HOST: "127.0.0.1",
+      PROMPTLINE_PHONE_PORT: "0",
+    });
+    await fake.becomeReady();
+    const phone = await pairedPhone(fake);
+    const choose = async (id: number) =>
+      (await phone.ask("POST", "/api/act", { type: "tab", id })).json();
+    try {
+      const one = await phone.extras();
+      assert.equal(one.laser, false);
+      assert.equal(one.tabs.list.length, 1);
+      assert.equal(one.tabs.active, one.tabs.list[0].id);
+      // The project worked on is chosen already.
+      assert.deepEqual(await choose(one.tabs.active), { ok: true });
+      await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+      const two = (await phone.extras()).tabs;
+      assert.equal(two.list.length, 2);
+      assert.notEqual(two.active, one.tabs.active);
+      // The first again, as its tab in the window chooses it.
+      assert.deepEqual(await choose(one.tabs.active), { ok: true });
+      assert.equal((await phone.extras()).tabs.active, one.tabs.active);
+      // One that the window can't choose.
+      assert.deepEqual(await choose(99), {
+        ok: false,
+        message: "Not now: an agent is at work, or the tab was closed.",
+      });
     } finally {
       await phone.quit();
     }

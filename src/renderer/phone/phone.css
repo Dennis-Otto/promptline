@@ -136,6 +136,23 @@ svg {
   background: var(--failure);
 }
 
+/* The projects in the tabs of the window, where there is more than one. */
+.projects {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.projects select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
 /* The steps of the last turn of the agent: kept, taken back, or Before held on the
    canvas to see the drawing as it was. */
 .turn-bar {

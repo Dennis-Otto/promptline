@@ -623,6 +623,8 @@ const EN = {
   "phone.bedPhotoTaken": "The photo of the bed is under the drawing.",
   "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "phone.look": "As lasered, in the material",
+  "phone.project": "Project",
+  "phone.tabRefused": "Not now: an agent is at work, or the tab was closed.",
   "add.shapes": "Shapes",
   "add.parts": "Parts to cut",
   "add.paper": "Paper and board",
@@ -2375,6 +2377,9 @@ const DE: Record<MessageKey, string> = {
   "phone.bedPhotoTaken": "Das Foto des Betts liegt unter der Zeichnung.",
   "phone.bedPhotoFailed": "Kein Foto des Betts: {message}",
   "phone.look": "Wie gelasert, im Material",
+  "phone.project": "Projekt",
+  "phone.tabRefused":
+    "Gerade nicht: Ein Agent arbeitet, oder der Tab wurde geschlossen.",
   "add.shapes": "Formen",
   "add.parts": "Teile zum Schneiden",
   "add.paper": "Papier und Karton",

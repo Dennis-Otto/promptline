@@ -1537,6 +1537,7 @@ export function startApp(
         extras: () => ({
           turn: openTurn ? { count: openTurn.count } : null,
           laser: laser?.status().paired ?? false,
+          tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
         }),
         act: async (action) => {
           // A photo of the bed by the far camera of the X1, under the drawing.
@@ -1545,6 +1546,13 @@ export function startApp(
             return shot?.ok
               ? { ok: true }
               : { ok: false, message: shot?.message ?? "" };
+          }
+          // Another project: refused while an agent works, as in the window.
+          if (action.type === "tab") {
+            return action.id === tabbed.list().active ||
+              tabbed.select(action.id)
+              ? { ok: true }
+              : { ok: false, message: text("phone.tabRefused") };
           }
           // The steps of the last turn, kept or taken back from the phone: the
           // window shows it in its chat as if it was clicked there.

@@ -18,6 +18,7 @@ import {
   objectChipsHtml,
   pickAt,
   picksSvg,
+  projectsHtml,
   toggled,
 } from "../src/renderer/phone/view.ts";
 import { phoneNotifyHtml } from "../src/renderer/phone-sheet.ts";
@@ -425,6 +426,13 @@ describe("the steps of the last turn on the phone", () => {
   it("are what the phone asks besides a message, and nothing else", () => {
     assert.deepEqual(actionOf({ type: "keep" }), { type: "keep" });
     assert.deepEqual(actionOf({ type: "bed-photo" }), { type: "bed-photo" });
+    assert.deepEqual(actionOf({ type: "tab", id: 2, more: 1 }), {
+      type: "tab",
+      id: 2,
+    });
+    for (const id of [undefined, "2", 1.5]) {
+      assert.equal(actionOf({ type: "tab", id }), null);
+    }
     assert.deepEqual(actionOf({ type: "discard", more: 1 }), {
       type: "discard",
     });
@@ -507,5 +515,21 @@ describe("the look of the drawing on the phone", () => {
     );
     assert.match(svg, /<image class="look" href="\/api\/look\?v=3"/);
     assert.match(svg, /preserveAspectRatio="none"\/>$/);
+  });
+});
+
+describe("the projects on the phone", () => {
+  it("are the tabs of the window, the one worked on chosen, with a dot while one has changes", () => {
+    assert.equal(
+      projectsHtml({
+        active: 2,
+        list: [
+          { id: 1, name: "Box <A>", dirty: false },
+          { id: 2, name: "Sign", dirty: true },
+        ],
+      }),
+      '<option value="1">Box &lt;A&gt;</option><option value="2" selected>Sign •</option>',
+    );
+    assert.equal(projectsHtml({ active: 1, list: [] }), "");
   });
 });

@@ -81,6 +81,15 @@ export interface PhoneExtras {
   readonly turn: PhoneTurn | null;
   /** Whether an X1 is paired, whose far camera takes a photo of the bed. */
   readonly laser: boolean;
+  /** The projects in the tabs of the window, and the one worked on. */
+  readonly tabs: {
+    readonly active: number;
+    readonly list: readonly {
+      readonly id: number;
+      readonly name: string;
+      readonly dirty: boolean;
+    }[];
+  };
 }
 
 /** All that the phone shows, which the server sends in parts as they change. */
@@ -95,7 +104,8 @@ export interface PhoneState {
 export type PhoneAction =
   | { readonly type: "keep" }
   | { readonly type: "discard" }
-  | { readonly type: "bed-photo" };
+  | { readonly type: "bed-photo" }
+  | { readonly type: "tab"; readonly id: number };
 
 /** What came of it: done, or why not. */
 export interface PhoneActed {

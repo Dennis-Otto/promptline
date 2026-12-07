@@ -5,7 +5,11 @@
  */
 import type { ChatEntry } from "../../shared/chat-log.ts";
 import type { Text } from "../../shared/i18n.ts";
-import type { PhoneCanvas, PhoneChat } from "../../shared/phone.ts";
+import type {
+  PhoneCanvas,
+  PhoneChat,
+  PhoneExtras,
+} from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
 import { markdownHtml, toolLabel, userMessageHtml } from "../page.ts";
@@ -172,6 +176,16 @@ export function pinchView(
     before > 0 ? apart(to) / before : 1,
   );
   return panView(zoomed, middle(from), middle(to));
+}
+
+/** The projects of the window as the options of a list, the one worked on chosen, each with a dot while it has changes. */
+export function projectsHtml(tabs: PhoneExtras["tabs"]): string {
+  return tabs.list
+    .map(
+      (tab) =>
+        `<option value="${tab.id}"${tab.id === tabs.active ? " selected" : ""}>${escapeHtml(tab.dirty ? `${tab.name} •` : tab.name)}</option>`,
+    )
+    .join("");
 }
 
 /** The six digits that the user typed to pair, without spaces; null for anything else. */

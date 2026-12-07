@@ -26,6 +26,7 @@ import {
   pickAt,
   picksSvg,
   pinchView,
+  projectsHtml,
   type Spot,
   shrunk,
   toggled,
@@ -87,6 +88,7 @@ function localize() {
   for (const [selector, key] of [
     [".photo-button", "phone.photo"],
     ['#pair-form input[name="code"]', "phone.codeLabel"],
+    [".projects select", "phone.project"],
     [".install-close", "phone.installClose"],
     [".ask", "phone.askHint"],
     [".bell", "phone.sound"],
@@ -279,7 +281,31 @@ function take(part: Partial<PhoneState>) {
 
 // The steps of the last turn of the agent: kept, taken back, or, while Before is held
 // on the canvas, the drawing as it was before them.
+// The projects in the tabs of the window, where there is more than one: another is
+// chosen as the tab bar of the window chooses it, unless the agent works.
+const projects = $<HTMLSelectElement>(".projects select");
+function showProjects() {
+  const tabs = extras?.tabs;
+  $<HTMLElement>(".projects").hidden = !tabs || tabs.list.length < 2;
+  // Not while the user chooses.
+  if (tabs && document.activeElement !== projects) {
+    projects.innerHTML = projectsHtml(tabs);
+  }
+}
+projects.addEventListener("change", () => {
+  void post("/api/act", { type: "tab", id: Number(projects.value) })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then((acted) => {
+      if (!acted.ok) {
+        toast(acted.message ?? "");
+      }
+      projects.blur();
+      showProjects();
+    });
+});
+
 function showTurn() {
+  showProjects();
   $<HTMLElement>('[data-act="bed-photo"]').hidden = !extras?.laser;
   const turn = extras?.turn ?? null;
   turnBar.hidden = turn === null;
