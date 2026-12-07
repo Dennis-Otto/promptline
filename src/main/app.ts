@@ -1504,10 +1504,10 @@ export function startApp(
         photo: (key) => photoOf(history.document, key),
         // To the window of the drawing, not another one such as that which asks
         // before the X1 moves.
-        prompt: (prompt, files) =>
+        prompt: (prompt, files, objects) =>
           BrowserWindow.getAllWindows()
             .find((each) => each.webContents.getURL().startsWith(START_URL))
-            ?.webContents.send("phone-prompt", { prompt, files }),
+            ?.webContents.send("phone-prompt", { prompt, files, objects }),
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),

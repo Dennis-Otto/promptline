@@ -6925,7 +6925,12 @@ window.app.phone.onChanged(
   () => void window.app.phone.status().then(showPhone),
 );
 void window.app.phone.status().then(showPhone);
-window.app.phone.onPrompt(async ({ prompt, files }) => {
+window.app.phone.onPrompt(async ({ prompt, files, objects }) => {
+  // The objects that the phone points at, as the chips of the field point at them.
+  const pointed: Pending[] = objects.flatMap((id) => {
+    const object = referenceOf(id);
+    return object ? [{ object }] : [];
+  });
   const items: Pending[] = await Promise.all(
     files.map(async (each) => {
       const file = new File([each.data as Uint8Array<ArrayBuffer>], each.name, {
@@ -6941,11 +6946,11 @@ window.app.phone.onPrompt(async ({ prompt, files }) => {
     pending.push(...items);
     showPending();
     if (prompt) {
-      void send(prompt, []);
+      void send(prompt, pointed);
     }
     return;
   }
-  void send(prompt, items);
+  void send(prompt, [...pointed, ...items]);
 });
 
 function openOrderSheet() {

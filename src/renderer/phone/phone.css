@@ -448,6 +448,7 @@ svg {
   right: 12px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   display: flex;
+  flex-direction: column-reverse;
   gap: 8px;
 }
 .canvas-tools button {
@@ -463,6 +464,34 @@ svg {
 .canvas-tools svg {
   width: 22px;
   height: 22px;
+}
+
+/* The objects that a tap points at, framed, and the button that goes on to the chat
+   to write what to do with them. */
+.drawing-view .pick {
+  fill: rgb(10 132 255 / 12%);
+  stroke: var(--accent);
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.ask {
+  position: absolute;
+  left: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 1;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+}
+.object-chip {
+  background: rgb(10 132 255 / 14%);
 }
 
 /* A page that isn't paired shows the pairing only. */

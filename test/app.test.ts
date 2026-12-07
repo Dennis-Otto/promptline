@@ -3046,7 +3046,7 @@ describe("the phone in the home network", () => {
       assert.equal(sent.status, 202);
       assert.deepEqual(
         fake.sent.find(([channel]) => channel === "phone-prompt"),
-        ["phone-prompt", { prompt: "A star", files: [] }],
+        ["phone-prompt", { prompt: "A star", files: [], objects: [] }],
       );
       // Without the window of the drawing, such as while it reloads, it goes nowhere.
       const window = fake.windows[0] as { url?: string | undefined };

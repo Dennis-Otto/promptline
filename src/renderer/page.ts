@@ -279,9 +279,13 @@ export interface PhoneCalls {
   testNotify(): Promise<string | null>;
   /** Calls the listener as a phone pairs, opens its page or closes it. */
   onChanged(listener: () => void): void;
-  /** Calls the listener with each message of a phone, which the window sends as its own. */
+  /** Calls the listener with each message of a phone and the objects that it points at, which the window sends as its own. */
   onPrompt(
-    listener: (message: { prompt: string; files: PhoneFile[] }) => void,
+    listener: (message: {
+      prompt: string;
+      files: PhoneFile[];
+      objects: string[];
+    }) => void,
   ): void;
 }
 

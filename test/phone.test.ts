@@ -20,6 +20,7 @@ import {
 } from "../src/main/phone/phones.ts";
 import {
   MAX_FILES,
+  MAX_OBJECTS,
   MAX_PROMPT,
   messageOf,
   photoOf,
@@ -426,7 +427,13 @@ describe("a message of the phone", () => {
       {
         prompt: "Make it round",
         files: [],
+        objects: [],
       },
+    );
+    // The objects that it points at, each once.
+    assert.deepEqual(
+      messageOf({ prompt: "Red", objects: ["star", "ring", "star"] })?.objects,
+      ["star", "ring"],
     );
     const message = messageOf({
       prompt: "",
@@ -466,6 +473,14 @@ describe("a message of the phone", () => {
       { prompt: "x", files: [{ name: "a", data: 5 }] },
       { prompt: "x", files: [{ name: "a", data: "not base64!" }] },
       { prompt: "   ", files: [] },
+      { prompt: "x", objects: "star" },
+      { prompt: "x", objects: [5] },
+      { prompt: "x", objects: [""] },
+      { prompt: "x", objects: ["x".repeat(101)] },
+      {
+        prompt: "x",
+        objects: Array.from({ length: MAX_OBJECTS + 1 }, (_, at) => `o${at}`),
+      },
     ]) {
       assert.equal(messageOf(raw), null, JSON.stringify(raw)?.slice(0, 60));
     }

@@ -66,6 +66,9 @@ export const MAX_BODY = 40 * 1024 * 1024;
 /** The longest message, and the most files with it. */
 export const MAX_PROMPT = 20_000;
 export const MAX_FILES = 6;
+/** The most objects of the drawing that a message points at, and the longest id. */
+export const MAX_OBJECTS = 50;
+const MAX_ID = 100;
 /** How often a page that listens hears from the server, so that no proxy or phone drops it, in ms. */
 export const HEARTBEAT = 25_000;
 /** How many ports after the first the server tries, where another program has one. */
@@ -86,8 +89,12 @@ export interface PhoneOptions {
   readonly photo: (
     key: string,
   ) => { readonly type: string; readonly data: Uint8Array } | null;
-  /** A message of the phone to the chat, which the window sends as its own. */
-  readonly prompt: (prompt: string, files: readonly PhoneFile[]) => void;
+  /** A message of the phone to the chat, with the objects that it points at, which the window sends as its own. */
+  readonly prompt: (
+    prompt: string,
+    files: readonly PhoneFile[],
+    objects: readonly string[],
+  ) => void;
   readonly stop: () => void;
   readonly undo: () => void;
   readonly redo: () => void;
@@ -149,14 +156,24 @@ function answer(
 /** A message of the phone, its files decoded; null for one that is no message. */
 export function messageOf(
   raw: unknown,
-): { prompt: string; files: PhoneFile[] } | null {
-  const body = raw as { prompt?: unknown; files?: unknown } | null;
+): { prompt: string; files: PhoneFile[]; objects: string[] } | null {
+  const body = raw as {
+    prompt?: unknown;
+    files?: unknown;
+    objects?: unknown;
+  } | null;
   const files = body?.files ?? [];
+  const objects = body?.objects ?? [];
   if (
     typeof body?.prompt !== "string" ||
     body.prompt.length > MAX_PROMPT ||
     !Array.isArray(files) ||
-    files.length > MAX_FILES
+    files.length > MAX_FILES ||
+    !Array.isArray(objects) ||
+    objects.length > MAX_OBJECTS ||
+    !objects.every(
+      (id) => typeof id === "string" && id.length > 0 && id.length <= MAX_ID,
+    )
   ) {
     return null;
   }
@@ -179,7 +196,9 @@ export function messageOf(
     });
   }
   const prompt = body.prompt.trim();
-  return prompt || decoded.length > 0 ? { prompt, files: decoded } : null;
+  return prompt || decoded.length > 0
+    ? { prompt, files: decoded, objects: [...new Set(objects as string[])] }
+    : null;
 }
 
 /** The photo of the bed of a document by its key, as its bytes; null where the key is another's. */
@@ -355,7 +374,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         if (!message) {
           return answer(response, 400, { error: "message" });
         }
-        options.prompt(message.prompt, message.files);
+        options.prompt(message.prompt, message.files, message.objects);
         return answer(response, 202, { sent: true });
       }
       // The page of the phone is in front, or no more: the push waits for neither.

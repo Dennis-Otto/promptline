@@ -12,6 +12,13 @@ import {
 } from "../src/main/phone/notify.ts";
 import { PairedPhones } from "../src/main/phone/phones.ts";
 import type { RunningPhone } from "../src/main/phone/server.ts";
+import {
+  MAX_PICKS,
+  objectChipsHtml,
+  pickAt,
+  picksSvg,
+  toggled,
+} from "../src/renderer/phone/view.ts";
 import { phoneNotifyHtml } from "../src/renderer/phone-sheet.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -329,5 +336,72 @@ describe("whether the page of the phone is in front", () => {
     addresses = [];
     assert.equal(control.link(), null);
     await control.close();
+  });
+});
+
+describe("the objects that a tap on the canvas points at", () => {
+  const boxes = [
+    { id: "board", left: 0, top: 0, width: 300, height: 200 },
+    { id: "star", left: 100, top: 50, width: 40, height: 40 },
+    // A line, thin to hit.
+    { id: "line", left: 200, top: 120, width: 80, height: 0 },
+  ];
+
+  it("is the smallest box around the spot, a few pixels around it count", () => {
+    assert.equal(pickAt(boxes, [120, 70]), "star");
+    assert.equal(pickAt(boxes, [20, 20]), "board");
+    assert.equal(pickAt(boxes, [240, 128]), "line");
+    assert.equal(pickAt(boxes, [240, 128], 4), "board");
+    assert.equal(pickAt(boxes, [500, 500]), null);
+    assert.equal(pickAt([], [0, 0]), null);
+  });
+
+  it("goes on the list once, and off it at the next tap", () => {
+    assert.deepEqual(toggled([], "star"), ["star"]);
+    assert.deepEqual(toggled(["star", "ring"], "star"), ["ring"]);
+    const many = Array.from({ length: MAX_PICKS }, (_, at) => `o${at}`);
+    assert.deepEqual(toggled(many, "new").slice(-2), ["o49", "new"]);
+    assert.equal(toggled(many, "new").length, MAX_PICKS);
+  });
+
+  it("is framed in mm, and goes over the field of the chat as a chip", () => {
+    assert.equal(
+      picksSvg([{ id: "star", left: 110, top: 70, width: 40, height: 20 }], {
+        scale: 2,
+        x: 10,
+        y: 20,
+      }),
+      '<rect class="pick" x="50" y="25" width="20" height="10"/>',
+    );
+    assert.equal(
+      picksSvg([{ id: "a", left: 1, top: 1, width: 1, height: 1 }], {
+        scale: 3,
+        x: 0,
+        y: 0,
+      }),
+      '<rect class="pick" x="0.33" y="0.33" width="0.33" height="0.33"/>',
+    );
+    assert.equal(
+      objectChipsHtml([{ id: "s<1>", name: "Star & co" }], text),
+      '<li class="photo-chip object-chip"><span class="file-name">Star &amp; co</span><button type="button" data-unpick="s&lt;1&gt;" aria-label="Remove Star &amp; co">×</button></li>',
+    );
+  });
+
+  it("goes with a message of the phone", async () => {
+    const pointed: string[][] = [];
+    const { running, pair } = await served({
+      prompt: (_prompt, _files, objects) => pointed.push([...objects]),
+    });
+    try {
+      const cookie = await pair();
+      const sent = await call(running.port, "POST", "/api/chat", {
+        headers: { cookie },
+        body: JSON.stringify({ prompt: "Red", objects: ["star"] }),
+      });
+      assert.equal(sent.status, 202);
+      assert.deepEqual(pointed, [["star"]]);
+    } finally {
+      await running.close();
+    }
   });
 });

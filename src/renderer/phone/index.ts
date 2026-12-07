@@ -10,17 +10,22 @@ import {
   turnNote,
 } from "../../shared/phone.ts";
 import {
+  type Box,
   canvasSvg,
   fitView,
   installHint,
+  objectChipsHtml,
   pairCodeOf,
   panView,
   phoneChatHtml,
   phoneRepliesHtml,
   photosHtml,
+  pickAt,
+  picksSvg,
   pinchView,
   type Spot,
   shrunk,
+  toggled,
   typedCode,
   type View,
   viewBoxOf,
@@ -60,6 +65,9 @@ let canvas: PhoneCanvas | null = null;
 let view: View | null = null;
 /** The photos for the next message, shrunk, as base64 of JPEG. */
 let photos: { name: string; data: string }[] = [];
+/** The objects of the drawing that the next message points at, by their ids. */
+let picked: readonly string[] = [];
+const ask = $<HTMLButtonElement>(".ask");
 
 /** The texts of the page in the language of the app. */
 function localize() {
@@ -75,6 +83,7 @@ function localize() {
     [".photo-button", "phone.photo"],
     ['#pair-form input[name="code"]', "phone.codeLabel"],
     [".install-close", "phone.installClose"],
+    [".ask", "phone.askHint"],
     [".bell", "phone.sound"],
     ["#replies", "phone.replies"],
     [".send", "phone.send"],
@@ -133,8 +142,66 @@ function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = canvasSvg(canvas);
+  drawing.innerHTML = `${canvasSvg(canvas)}<g class="picks"></g>`;
   placeCanvas();
+  showPicks();
+}
+
+/** The elements of the drawing that a tap may point at: its objects and groups, not its layers. */
+function pickable(): Element[] {
+  return [
+    ...drawing.querySelectorAll(
+      ".drawing [id][data-name]:not(g[data-process])",
+    ),
+  ];
+}
+
+/** The boxes of the elements on the screen, from the corner of the canvas. */
+function boxesOf(elements: readonly Element[]): Box[] {
+  const corner = drawing.getBoundingClientRect();
+  return elements.map((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      id: element.id,
+      left: rect.left - corner.left,
+      top: rect.top - corner.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  });
+}
+
+/** The frames around the objects pointed at, and their chips over the field of the chat. */
+function showPicks() {
+  if (canvas && !$<HTMLElement>("#canvas").hidden) {
+    // An object that the drawing has no more points at nothing.
+    const there = pickable().filter((element) => picked.includes(element.id));
+    picked = picked.filter((id) => there.some((element) => element.id === id));
+    const frames = drawing.querySelector(".picks");
+    if (frames && view) {
+      frames.innerHTML = picksSvg(boxesOf(there), view);
+    }
+  }
+  ask.hidden = picked.length === 0;
+  ask.textContent = text("phone.ask", { count: picked.length });
+  showPhotos();
+}
+
+/** The chips of the next message: the objects pointed at, then the photos. */
+function showPhotos() {
+  const named = picked.map((id) => ({
+    id,
+    name:
+      drawing
+        .querySelector(`[id="${CSS.escape(id)}"]`)
+        ?.getAttribute("data-name") ?? id,
+  }));
+  photoList.innerHTML =
+    objectChipsHtml(named, text) +
+    photosHtml(
+      photos.map((photo) => photo.name),
+      text,
+    );
 }
 
 function placeCanvas() {
@@ -359,11 +426,13 @@ composer.addEventListener("submit", (event) => {
     return;
   }
   const files = photos;
+  const objects = picked;
   photos = [];
-  photoList.innerHTML = "";
+  picked = [];
+  showPicks();
   input.value = "";
   input.style.height = "";
-  void post("/api/chat", { prompt, files }).then((answer) => {
+  void post("/api/chat", { prompt, files, objects }).then((answer) => {
     if (!answer.ok) {
       input.value = prompt;
     }
@@ -399,27 +468,37 @@ photoInput.addEventListener("change", async () => {
   const chosen = [...(photoInput.files ?? [])];
   photoInput.value = "";
   photos = [...photos, ...(await Promise.all(chosen.map(shrink)))].slice(0, 6);
-  photoList.innerHTML = photosHtml(
-    photos.map((photo) => photo.name),
-    text,
-  );
+  showPhotos();
 });
 photoList.addEventListener("click", (event) => {
   const drop = (event.target as Element).closest<HTMLElement>("[data-drop]");
   if (drop) {
     photos = photos.filter((_, at) => at !== Number(drop.dataset.drop));
-    photoList.innerHTML = photosHtml(
-      photos.map((photo) => photo.name),
-      text,
-    );
+    showPhotos();
+  }
+  const unpick = (event.target as Element).closest<HTMLElement>(
+    "[data-unpick]",
+  );
+  if (unpick) {
+    picked = picked.filter((id) => id !== unpick.dataset.unpick);
+    showPicks();
   }
 });
+// The objects pointed at: on to the chat, to write what to do with them.
+ask.addEventListener("click", () => {
+  $<HTMLButtonElement>('[data-tab="chat"]').click();
+  input.focus();
+});
 
-// The canvas: one finger moves it, two zoom it, a double tap fits it; the buttons
-// undo and redo a step, and fit it.
+// The canvas: one finger moves it, two zoom it, a double tap fits it, and a tap points
+// at an object for the next message, or no more; the buttons undo and redo a step,
+// and fit it.
 const touching = new Map<number, Spot>();
 let start: { view: View; spots: Map<number, Spot> } | null = null;
 let lastTap = 0;
+/** Where and when the one finger touched, which is a tap if it lifts soon and near. */
+let tapStart: { spot: Spot; at: number } | null = null;
+let tapTimer: number | undefined;
 const spotOf = (event: MouseEvent): Spot => {
   const rect = drawing.getBoundingClientRect();
   return [event.clientX - rect.left, event.clientY - rect.top];
@@ -431,10 +510,15 @@ drawing.addEventListener("pointerdown", (event) => {
   if (touching.size === 1) {
     const now = Date.now();
     if (now - lastTap < 300 && canvas) {
+      // A double tap fits the canvas, and points at nothing.
+      window.clearTimeout(tapTimer);
       view = fitView(box(), canvas);
       placeCanvas();
     }
     lastTap = now;
+    tapStart = { spot: spotOf(event), at: now };
+  } else {
+    tapStart = null;
   }
 });
 drawing.addEventListener("pointermove", (event) => {
@@ -464,6 +548,25 @@ for (const name of ["pointerup", "pointercancel"] as const) {
   drawing.addEventListener(name, (event) => {
     touching.delete(event.pointerId);
     start = view ? { view, spots: new Map(touching) } : null;
+    const tap = tapStart;
+    tapStart = null;
+    const spot = spotOf(event);
+    if (
+      name === "pointerup" &&
+      tap &&
+      Date.now() - tap.at < 400 &&
+      Math.hypot(spot[0] - tap.spot[0], spot[1] - tap.spot[1]) < 8
+    ) {
+      // A second tap soon after makes it a double tap, which fits the canvas.
+      window.clearTimeout(tapTimer);
+      tapTimer = window.setTimeout(() => {
+        const id = pickAt(boxesOf(pickable()), spot);
+        if (id) {
+          picked = toggled(picked, id);
+          showPicks();
+        }
+      }, 300);
+    }
   });
 }
 drawing.addEventListener(

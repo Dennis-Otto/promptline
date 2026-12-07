@@ -230,3 +230,75 @@ export function photosHtml(names: readonly string[], text: Text): string {
     )
     .join("");
 }
+
+/** The box of an element of the drawing on the screen, in CSS pixels from the corner of the canvas. */
+export interface Box {
+  readonly id: string;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The most objects that a message points at. */
+export const MAX_PICKS = 50;
+
+/**
+ * The object that a tap points at: the smallest box around the spot, each grown by
+ * a few pixels, as a line is thin to hit with a finger; null for none.
+ */
+export function pickAt(
+  boxes: readonly Box[],
+  spot: Spot,
+  slack = 10,
+): string | null {
+  let best: Box | null = null;
+  for (const box of boxes) {
+    const inside =
+      spot[0] >= box.left - slack &&
+      spot[0] <= box.left + box.width + slack &&
+      spot[1] >= box.top - slack &&
+      spot[1] <= box.top + box.height + slack;
+    if (
+      inside &&
+      (!best || box.width * box.height < best.width * best.height)
+    ) {
+      best = box;
+    }
+  }
+  return best?.id ?? null;
+}
+
+/** The objects pointed at, with one more, or without it where it was already. */
+export function toggled(
+  picked: readonly string[],
+  id: string,
+): readonly string[] {
+  return picked.includes(id)
+    ? picked.filter((each) => each !== id)
+    : [...picked, id].slice(-MAX_PICKS);
+}
+
+/** The frames around the objects pointed at, in mm, as the view shows their boxes on the screen. */
+export function picksSvg(boxes: readonly Box[], view: View): string {
+  const mm = (value: number) => Math.round(value * 100) / 100;
+  return boxes
+    .map(
+      (box) =>
+        `<rect class="pick" x="${mm((box.left - view.x) / view.scale)}" y="${mm((box.top - view.y) / view.scale)}" width="${mm(box.width / view.scale)}" height="${mm(box.height / view.scale)}"/>`,
+    )
+    .join("");
+}
+
+/** The objects that go with the next message, each with a button that takes it off. */
+export function objectChipsHtml(
+  objects: readonly { readonly id: string; readonly name: string }[],
+  text: Text,
+): string {
+  return objects
+    .map(
+      (object) =>
+        `<li class="photo-chip object-chip"><span class="file-name">${escapeHtml(object.name)}</span><button type="button" data-unpick="${escapeHtml(object.id)}" aria-label="${escapeHtml(text("phone.dropPhoto", { name: object.name }))}">×</button></li>`,
+    )
+    .join("");
+}

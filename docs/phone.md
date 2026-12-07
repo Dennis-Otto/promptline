@@ -31,9 +31,11 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 | Tab | What it shows | What you do there |
 | --- | --- | --- |
 | Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, tap an answer that the agent offers, stop the agent |
-| Canvas | the artboard with the drawing and the photo of the bed, as the window has them | move it with one finger, zoom it with two, fit it with a double tap; undo and redo a step |
+| Canvas | the artboard with the drawing and the photo of the bed, as the window has them | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; undo and redo a step |
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. The photos go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. Everything changes on the phone as it changes on the computer, within half a second.
+
+A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
 
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
 

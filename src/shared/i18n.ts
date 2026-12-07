@@ -599,6 +599,9 @@ const EN = {
   "phone.noteTestTitle": "Promptline",
   "phone.noteTest": "This is how Promptline tells you that the agent is done.",
   "phone.sound": "Sound and vibration when the agent is done",
+  "phone.ask": "Write about them ({count})",
+  "phone.askHint":
+    "On to the chat, to write what to do with the objects you tapped",
   "phone.notifyTitle": "Push through Home Assistant",
   "phone.notifyHint":
     "When the agent is done or asks while no window and no page of a phone is in front, the Home Assistant app on your phone says so, and a tap opens the page. Make a long-lived token in Home Assistant under your profile, Security; the service is the notify service of your phone.",
@@ -2343,6 +2346,9 @@ const DE: Record<MessageKey, string> = {
   "phone.noteTestTitle": "Promptline",
   "phone.noteTest": "So sagt dir Promptline, dass der Agent fertig ist.",
   "phone.sound": "Ton und Vibration, wenn der Agent fertig ist",
+  "phone.ask": "Dazu schreiben ({count})",
+  "phone.askHint":
+    "Zum Chat, um zu schreiben, was mit den angetippten Objekten passieren soll",
   "phone.notifyTitle": "Push über Home Assistant",
   "phone.notifyHint":
     "Ist der Agent fertig oder fragt er, während kein Fenster und keine Handy-Seite vorne ist, meldet es die Home-Assistant-App auf deinem Handy, und ein Tipp öffnet die Seite. Ein langlebiges Token erstellst du in Home Assistant unter Profil, Sicherheit; der Dienst ist der Benachrichtigungsdienst deines Handys.",
