@@ -779,6 +779,12 @@ let lastInspected = "";
 let gliding = 0;
 /** How many steps the list of the history showed last, so that a new one comes in; -1 before the first. */
 let shownSteps = -1;
+/**
+ * The place in the history of the step of a measurement of the red dot that a click
+ * chose there, whose heights the canvas marks until the history goes elsewhere or
+ * its panel closes; null for none.
+ */
+let heightsAt: number | null = null;
 /** The tabs that the tab bar showed last, so that a new one grows in. */
 let knownTabs = new Set<number>();
 /** The tab whose menu is open, which its commands act on. */
@@ -1847,10 +1853,12 @@ featureList.addEventListener("click", (event) => {
 const historyList = document.querySelector("#history") as HTMLUListElement;
 async function showHistory(list?: HistoryList) {
   if ((document.querySelector("#panel-history") as HTMLElement).hidden) {
+    leaveHeights(null);
     return;
   }
   const shown = list ?? (await window.app.history());
   const steps = shown.done.length;
+  leaveHeights(steps);
   historyList.innerHTML = historyHtml(shown, locale);
   // A step that was just done comes in at the top.
   if (steps > shownSteps && shownSteps >= 0) {
@@ -1861,10 +1869,22 @@ async function showHistory(list?: HistoryList) {
   }
   shownSteps = steps;
 }
+/** Takes the heights off the canvas once the history stands elsewhere than their step. */
+function leaveHeights(position: number | null) {
+  if (heightsAt !== null && heightsAt !== position) {
+    heightsAt = null;
+    repaint();
+  }
+}
 historyList.addEventListener("click", (event) => {
   const step = (event.target as Element).closest<HTMLElement>("[data-step]");
   if (step) {
-    void window.app.goToStep(Number(step.dataset.step)).then(showHistory);
+    const position = Number(step.dataset.step);
+    void window.app.goToStep(position).then((list) => {
+      heightsAt = step.hasAttribute("data-heights") ? position : null;
+      void showHistory(list);
+      repaint();
+    });
   }
 });
 
@@ -7551,9 +7571,10 @@ function showMarks(ratio: number) {
       shown && current
         ? [...followMarks(current, selection, locale), ...picking]
         : [];
-    // Where the red dot measured, each with its height, and the points chosen for it.
+    // The points chosen for the red dot, and where it measured, each with its
+    // height, only while its step, chosen in the history, is the current one.
     const heights = shown
-      ? heightMarks(current?.bed, measurePoints, locale)
+      ? heightMarks(current?.bed, measurePoints, locale, heightsAt !== null)
       : [];
     marksLayer.replaceChildren(
       ...heights.map((mark) => {

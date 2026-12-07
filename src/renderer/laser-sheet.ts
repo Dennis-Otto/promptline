@@ -526,16 +526,20 @@ export interface HeightMark {
 }
 
 /**
- * The marks of the red dot on the canvas: where it measured last for the document, each
- * with its height, numbered where there are several, as long as the canvas shows the
- * bed; and the points chosen for the next measurement, numbered.
+ * The marks of the red dot on the canvas: the points chosen for the next measurement,
+ * numbered; and with `measured`, as the step of the measurement chosen in the history
+ * asks, where it measured last for the document, each with its height, numbered where
+ * there are several, as long as the canvas shows the bed. Else the heights stay off
+ * the canvas, where they would only stand in the way of the drawing.
  */
 export function heightMarks(
   bed: Bed | undefined,
   chosen: readonly Point[] | null,
   locale: Locale = "en",
+  measured = false,
 ): HeightMark[] {
-  const heights = bed && bed.shown !== false ? (bed.heights ?? []) : [];
+  const heights =
+    measured && bed && bed.shown !== false ? (bed.heights ?? []) : [];
   const numbered = heights.length > 1;
   return [
     ...heights.map(({ x, y, height }, index) => ({

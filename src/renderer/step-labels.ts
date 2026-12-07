@@ -26,6 +26,7 @@ const EXACT: Record<string, string> = {
   "Draw a tag": "Anhänger zeichnen",
   "Draw a coaster": "Untersetzer zeichnen",
   "Draw a slot": "Langloch zeichnen",
+  "Draw a puzzle": "Puzzle zeichnen",
   "Change the text": "Text ändern",
   "Change the size of the text": "Schriftgröße ändern",
   "Change the font of the text": "Schrift ändern",
@@ -86,6 +87,31 @@ const EXACT: Record<string, string> = {
   "Align top": "Oben ausrichten",
   "Align middle": "Vertikal zentrieren",
   "Align bottom": "Unten ausrichten",
+  "Add a guide": "Hilfslinie hinzufügen",
+  "Move a guide": "Hilfslinie verschieben",
+  "Remove a guide": "Hilfslinie entfernen",
+  "Add a point": "Punkt hinzufügen",
+  "Delete a point": "Punkt löschen",
+  "Move a point": "Punkt verschieben",
+  "Move a handle": "Anfasser verschieben",
+  "Make a corner": "Punkt zur Ecke machen",
+  "Make a curve": "Punkt zur Kurve machen",
+  "Remove the dimensions": "Maße entfernen",
+  "Pin a point on another object": "Punkt an einem anderen Objekt festhalten",
+  "Keep a point on another": "Punkt auf einem anderen halten",
+  "Keep two points symmetric about a side":
+    "Zwei Punkte symmetrisch zu einer Seite halten",
+  "Keep the curves at a point tangent":
+    "Kurven an einem Punkt tangential halten",
+};
+
+/** The processes of a layer, as `Set the process of … to …` names them. */
+const PROCESSES: Record<string, string> = {
+  cut: "Schneiden",
+  score: "Ritzen",
+  engrave: "Gravieren",
+  "engrave in raster": "Raster",
+  "print and cut": "Drucken & schneiden",
 };
 
 /** The parts of the workshop, as the chat adds or changes them. */
@@ -165,6 +191,21 @@ const FIELDS: Record<string, string> = {
   frame: "Rahmen",
   "artboard width": "Breite der Arbeitsfläche",
   "artboard height": "Höhe der Arbeitsfläche",
+  "point x": "Punkt X",
+  "point y": "Punkt Y",
+  "cap height": "Versalhöhe",
+  "lines per mm": "Linien je mm",
+  board: "Karton",
+  "glue flap": "Lasche",
+  "card width": "Kartenbreite",
+  "card height": "Kartenhöhe",
+  machine: "Maschine",
+  "finest detail": "Feinstes Detail",
+  name: "Name",
+  stakes: "Stäbe",
+  "stake length": "Länge der Stäbe",
+  "stake width": "Breite der Stäbe",
+  point: "Spitze",
 };
 
 const field = (name: string) => FIELDS[name.toLowerCase()] ?? name;
@@ -215,6 +256,32 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,
   ],
   [/^Take the laser of (.+) away$/, (a) => `Laserwerte von ${a} entfernen`],
+  [/^Set the process of (.+) to none$/, (a) => `Prozess von ${a} entfernen`],
+  [
+    /^Set the process of (.+) to (cut|score|engrave|engrave in raster|print and cut)$/,
+    (a, b) => `Prozess von ${a} auf ${PROCESSES[b]} setzen`,
+  ],
+  [/^Set the process of (.+)$/, (a) => `Prozess von ${a} setzen`],
+  [
+    /^Set the kerf of (.+) to (.+) mm$/,
+    (a, b) => `Fuge von ${a} auf ${b} mm setzen`,
+  ],
+  [/^Take the kerf of (.+) away$/, (a) => `Fuge von ${a} entfernen`],
+  [/^Show (.+)$/, (a) => `${a} einblenden`],
+  [/^Hide (.+)$/, (a) => `${a} ausblenden`],
+  [/^Add the icon (.+)$/, (a) => `Symbol ${a} hinzufügen`],
+  [
+    /^Keep two points (.+) mm apart$/,
+    (a) => `Zwei Punkte ${a} mm auseinander halten`,
+  ],
+  [
+    /^Prepare an order of (\d+) on 1 plate$/,
+    (a) => `Auftrag über ${a} Stück auf 1 Platte vorbereiten`,
+  ],
+  [
+    /^Prepare an order of (\d+) on (\d+) plates$/,
+    (a, b) => `Auftrag über ${a} Stück auf ${b} Platten vorbereiten`,
+  ],
   [
     /^Set the cut of (.+) to a kiss cut$/,
     (a) => `${a} im Halbschnitt schneiden`,
@@ -325,6 +392,7 @@ const COUNTS: readonly [RegExp, string][] = [
   [/\b(\d+) path\(s\)/g, "$1 Pfad(e)"],
   [/\b(\d+) corner\(s\)/g, "$1 Ecke(n)"],
   [/\b(\d+) line\(s\)/g, "$1 Linie(n)"],
+  [/\b(\d+) SVG files\b/g, "$1 SVG-Dateien"],
 ];
 
 /** The name of a step in the language of the window; as it is in English, or where none fits. */

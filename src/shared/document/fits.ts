@@ -6,11 +6,14 @@
  * part itself among them, keeps its room. Each copy lands as high and then as far
  * left as it fits by its shape, as the nesting lays parts, and lies as the part lies
  * or half round, which keeps the grain of wood, or where turning is asked for in any
- * step of 15°. The count stops at MAX_FITS. A plain function, so that the window and
- * the chat count the same.
+ * step of 15°. Copies laid in rows, every one in the same way, as a hand lays balls
+ * or coasters (lattice.ts), often fit more: where they do, the rows are the count.
+ * The count stops at MAX_FITS. A plain function, so that the window and the chat
+ * count the same.
  */
 import type { BoxOf } from "./align.ts";
 import type { Bed } from "./bed.ts";
+import { latticeSpots } from "./lattice.ts";
 import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -218,6 +221,8 @@ export function* fitSteps(
     ways.push(wayOf(lines, degrees, cell, gap, by, area !== null));
     yield preparing;
   }
+  // The sheet before the copies, for the rows to try on.
+  const free = taken.slice();
   // Where each way first fitted: as the sheet only fills, no copy of it fits before.
   const from = ways.map(() => ({ x: sheet.startX, y: sheet.startY }));
   /** Where a way first fits from where it last did, from the top and then from the left. */
@@ -253,6 +258,19 @@ export function* fitSteps(
     operations: [...operations],
     ids: [...copies],
   });
+  /** A copy laid at x, y in a way, added onto the document. */
+  const lay = (way: Way, x: number, y: number) => {
+    const made = copiesAt(
+      running,
+      members,
+      [laidTransform(sheet, way, x, y, IDENTITY)],
+      number + count,
+    );
+    operations.push(...made.operations);
+    copies.push(...made.ids);
+    running = applyAll(running, made.operations).document;
+    count += 1;
+  };
   while (count < limit) {
     // Of the ways, the one whose bottom lands highest, then the one furthest left.
     let best: { way: Way; x: number; y: number; bottom: number } | null = null;
@@ -269,24 +287,25 @@ export function* fitSteps(
       }
     });
     if (!best) {
-      return counted(false);
+      break;
     }
     const { way, x, y } = best as { way: Way; x: number; y: number };
     take(sheet, taken, way, x, y);
-    // The move of the part onto its place, which each of its objects takes.
-    const made = copiesAt(
-      running,
-      members,
-      [laidTransform(sheet, way, x, y, IDENTITY)],
-      number + count,
-    );
-    operations.push(...made.operations);
-    copies.push(...made.ids);
-    running = applyAll(running, made.operations).document;
-    count += 1;
+    lay(way, x, y);
     yield counted(false);
   }
-  return counted(true);
+  // Where rows lay more copies, the rows: laid again from the first copy.
+  const rows = count < limit ? latticeSpots(sheet, free, ways, limit) : [];
+  if (rows.length > count) {
+    [running, count] = [document, 0];
+    operations.length = 0;
+    copies.length = 0;
+    for (const spot of rows) {
+      lay(ways[spot.way] as Way, spot.x, spot.y);
+      yield counted(false);
+    }
+  }
+  return counted(count === limit);
 }
 
 /** The count of fitSteps at once, without its steps between. */

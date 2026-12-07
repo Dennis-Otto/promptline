@@ -47,7 +47,7 @@ describe("the panel of the layers", () => {
       [{ visible: false }, "Hide Cut"],
       [{ visible: true, locked: true }, "Lock Cut"],
       [{ locked: false, name: "Outline" }, "Rename Cut"],
-      [{ process: "score" }, "Set the process of Cut"],
+      [{ process: "score" }, "Set the process of Cut to score"],
     ] as const;
     for (const [patch, label] of cases) {
       const edit = layerPatchEdit(document, "layer-1", patch);

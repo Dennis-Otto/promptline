@@ -517,6 +517,120 @@ async function steps(page, app) {
     );
     await page.evaluate(() => window.app.undo());
 
+    // Christmas balls with names, nine for a board of 300 × 213 mm that takes eight:
+    // turned, the agent's nesting lays them a quarter round in rows, eight on the
+    // board, and counts eight that fit beside the ninth. They lie on a layer of their
+    // own, the others hidden, as what shows on the board keeps its room in the count.
+    const ballsAdded = await page.evaluate(async () => {
+      const circle = (cx, cy, r) =>
+        `M${cx + r} ${cy} A${r} ${r} 0 1 1 ${cx - r} ${cy} A${r} ${r} 0 1 1 ${cx + r} ${cy} Z`;
+      const d = `${circle(37, 53.28, 37)} M29.6 18.5 L44.4 18.5 L44.4 11.1 L29.6 11.1 Z ${circle(37, 5.55, 5.55)}`;
+      const before = await window.app.document();
+      const layer = "e2e-balls";
+      const index = 0;
+      return window.app.edit("Add balls", [
+        ...before.layers.map((each) => ({
+          type: "update-layer",
+          id: each.id,
+          patch: { visible: false },
+        })),
+        {
+          type: "add-layer",
+          layer: {
+            ...before.layers[0],
+            id: layer,
+            name: "Balls",
+            visible: true,
+            locked: false,
+            objects: [],
+          },
+          index: 0,
+        },
+        {
+          type: "set-bed",
+          bed: {
+            shown: false,
+            kept: false,
+            zone: [
+              [
+                [20, 20],
+                [320, 20],
+                [320, 233],
+                [20, 233],
+              ],
+            ],
+          },
+        },
+        ...Array.from({ length: 9 }, (_, at) => ({
+          type: "add-object",
+          layer,
+          index: index + at,
+          object: {
+            id: `ball${at}`,
+            name: `Ball ${at}`,
+            kind: "path",
+            d,
+            transform: [1, 0, 0, 1, 1000 + at * 100, 1000],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+          },
+        })),
+      ]);
+    });
+    expect(ballsAdded === null, `The balls weren't added: ${ballsAdded}`);
+    const baller = new Client({ name: "e2e-balls", version: "1.0.0" });
+    await baller.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const ballIds = Array.from({ length: 9 }, (_, at) => `ball${at}`);
+    const ballsNested = await baller.callTool({
+      name: "nest_objects",
+      arguments: { ids: ballIds, turn: true },
+    });
+    const ballsLaid = ballsNested.isError
+      ? null
+      : JSON.parse(ballsNested.content[0].text);
+    const ballsOnBoard = await page.evaluate(async (ids) => {
+      const shown = await window.app.document();
+      return ids.filter((id) => {
+        const [, , , , e, f] = shown.objects[id].transform;
+        return e < 400 && f < 400;
+      }).length;
+    }, ballIds);
+    expect(
+      ballsLaid?.left === 1 && ballsLaid.turned === 8 && ballsOnBoard === 8,
+      `nest_objects laid ${JSON.stringify(ballsNested)}, ${ballsOnBoard} on the board`,
+    );
+    await page.evaluate(() => window.app.undo());
+    // The first ball beside the board, the others far off: eight more fit.
+    await page.evaluate(() =>
+      window.app.edit("Move", [
+        {
+          type: "update-object",
+          id: "ball0",
+          patch: { transform: [1, 0, 0, 1, 330, 40] },
+        },
+      ]),
+    );
+    const ballsCounted = await baller.callTool({
+      name: "count_fits",
+      arguments: { ids: ["ball0"], turn: true },
+    });
+    await baller.close();
+    const ballFits = ballsCounted.isError
+      ? null
+      : JSON.parse(ballsCounted.content[0].text);
+    expect(
+      ballFits?.count === 8,
+      `count_fits of a ball answered ${JSON.stringify(ballsCounted)}`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.evaluate(() => window.app.undo());
+
     // An agent finds the heart by its German word and puts it in, centred on the
     // artboard, as the window computes its outline; undo takes it back.
     const iconAgent = new Client({ name: "e2e-icons", version: "1.0.0" });
@@ -919,10 +1033,11 @@ async function steps(page, app) {
       unmarked === "0",
     `Measuring two points says ${toldPoints} for ${JSON.stringify(pointsMeasured)}, ${unmarked} marks left`,
   );
-  // A measurement in the document, as the main process makes it a step: the canvas
-  // marks each point with its height, the sheet says what photos lie at, and Forget
-  // drops the height as a step of its own; the step of the measurement, chosen in the
-  // history, shows its marks again.
+  // A measurement in the document, as the main process makes it a step: the sheet
+  // says what photos lie at, and the canvas leaves the heights off, where they would
+  // stand in the way of the drawing. The step of the measurement, chosen in the
+  // history, marks each point with its height until the history goes elsewhere or
+  // its panel closes. Forget drops the height as a step of its own.
   await page.evaluate(() =>
     window.app.edit("Measure the height", [
       {
@@ -938,32 +1053,16 @@ async function steps(page, app) {
       },
     ]),
   );
-  await page.waitForSelector('#marks[data-heights="2"]');
   await page.waitForSelector("#laser-sheet[open] .laser-height");
-  const marked = await page.evaluate(() => ({
-    marks: [...document.querySelectorAll("#marks .height-mark")].map(
-      (mark) => mark.textContent,
-    ),
+  const measuredNow = await page.evaluate(() => ({
     kept: document.querySelector("#laser-sheet .laser-height span")
       ?.textContent,
+    marks: document.querySelector("#marks")?.dataset.heights,
   }));
   expect(
-    marked.marks.join("|") === "1 · 49,3 mm|2 · 49,5 mm" &&
-      marked.kept === "Fotos liegen auf der gemessenen Höhe von 49,4 mm.",
-    `A measurement of two points shows ${JSON.stringify(marked)}`,
-  );
-  await page.click('#laser-sheet [data-laser="forget-height"]:not([disabled])');
-  await page.waitForSelector('#marks[data-heights="0"]');
-  const forgotten = await page.evaluate(async () => ({
-    heights: (await window.app.document()).bed?.heights,
-    step: (await window.app.history()).done.at(-1)?.label,
-    row: Boolean(document.querySelector("#laser-sheet .laser-height")),
-  }));
-  expect(
-    forgotten.heights === undefined &&
-      forgotten.step === "Forget the measured height" &&
-      !forgotten.row,
-    `Forget left ${JSON.stringify(forgotten)}`,
+    measuredNow.kept === "Fotos liegen auf der gemessenen Höhe von 49,4 mm." &&
+      measuredNow.marks === "0",
+    `A measurement of two points shows ${JSON.stringify(measuredNow)}`,
   );
   await page.click('#laser-sheet [data-laser="close"]');
   const panelBefore = await page.getAttribute(
@@ -984,10 +1083,38 @@ async function steps(page, app) {
   );
   await page.click(`#history [data-step="${measuredStep}"]`);
   await page.waitForSelector('#marks[data-heights="2"]');
-  await page.evaluate(() => window.app.undo());
+  const marked = await page.evaluate(() =>
+    [...document.querySelectorAll("#marks .height-mark")].map(
+      (mark) => mark.textContent,
+    ),
+  );
+  expect(
+    marked.join("|") === "1 · 49,3 mm|2 · 49,5 mm",
+    `The step of the measurement marks ${JSON.stringify(marked)}`,
+  );
+  // Another step chosen takes them off, and so does another panel.
+  await page.click(`#history [data-step="${measuredStep - 1}"]`);
   await page.waitForSelector('#marks[data-heights="0"]');
+  await page.click(`#history [data-step="${measuredStep}"]`);
+  await page.waitForSelector('#marks[data-heights="2"]');
   await page.click(`[data-panel="${panelBefore}"]`);
+  await page.waitForSelector('#marks[data-heights="0"]');
   await page.click('[data-command="laser"]');
+  await page.click('#laser-sheet [data-laser="forget-height"]:not([disabled])');
+  await page.waitForFunction(
+    () => !document.querySelector("#laser-sheet .laser-height"),
+  );
+  const forgotten = await page.evaluate(async () => ({
+    heights: (await window.app.document()).bed?.heights,
+    step: (await window.app.history()).done.at(-1)?.label,
+    marks: document.querySelector("#marks")?.dataset.heights,
+  }));
+  expect(
+    forgotten.heights === undefined &&
+      forgotten.step === "Forget the measured height" &&
+      forgotten.marks === "0",
+    `Forget left ${JSON.stringify(forgotten)}`,
+  );
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="capture"]:not([disabled])',
     { timeout: 15_000 },

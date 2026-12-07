@@ -100,6 +100,41 @@ describe("the names of the steps in German", () => {
       ["Measure the height", "Höhe messen"],
       ["Forget the measured height", "Gemessene Höhe verwerfen"],
       ["Take a detail photo", "Detailfoto aufnehmen"],
+      // The steps of the layers, the guides, the points and the constraints.
+      [
+        "Set the process of Gravur to cut",
+        "Prozess von Gravur auf Schneiden setzen",
+      ],
+      [
+        "Set the process of Gravur to engrave",
+        "Prozess von Gravur auf Gravieren setzen",
+      ],
+      [
+        "Set the process of Raster to engrave in raster",
+        "Prozess von Raster auf Raster setzen",
+      ],
+      ["Set the process of Cut to none", "Prozess von Cut entfernen"],
+      ["Set the process of Gravur", "Prozess von Gravur setzen"],
+      ["Set the kerf of Cut to 0.1 mm", "Fuge von Cut auf 0.1 mm setzen"],
+      ["Take the kerf of Cut away", "Fuge von Cut entfernen"],
+      ["Show Cut", "Cut einblenden"],
+      ["Hide Cut", "Cut ausblenden"],
+      ["Add the icon heart", "Symbol heart hinzufügen"],
+      ["Add a guide", "Hilfslinie hinzufügen"],
+      ["Move a handle", "Anfasser verschieben"],
+      ["Make a curve", "Punkt zur Kurve machen"],
+      ["Keep two points 12 mm apart", "Zwei Punkte 12 mm auseinander halten"],
+      ["Change the cap height", "Versalhöhe ändern"],
+      ["Change the point x", "Punkt X ändern"],
+      ["Place 3 SVG files", "3 SVG-Dateien platzieren"],
+      [
+        "Prepare an order of 20 on 1 plate",
+        "Auftrag über 20 Stück auf 1 Platte vorbereiten",
+      ],
+      [
+        "Prepare an order of 40 on 2 plates",
+        "Auftrag über 40 Stück auf 2 Platten vorbereiten",
+      ],
       ["Something new", "Something new"],
     ];
     for (const [english, german] of cases) {
