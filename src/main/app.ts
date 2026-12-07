@@ -47,7 +47,14 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
-import { PHONE_PORT } from "../shared/phone.ts";
+import {
+  lookDpi,
+  type NotifyStatus,
+  PHONE_PORT,
+  type PhoneRun,
+  phoneCanvas,
+  turnNote,
+} from "../shared/phone.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -97,9 +104,12 @@ import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { askPage } from "./page.ts";
 import { PhoneControl } from "./phone/control.ts";
+import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
+import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
   chatPictures,
@@ -924,16 +934,12 @@ export function startApp(
     const fonts = fontLibrary(() =>
       fontFolders(platform, environment, homedir()),
     );
+    // The window that answers what only it computes: the first, while there is one.
+    const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
     // The picture of the artboard that the window draws, for the chat and the export.
-    const askPicture = pagePicture(
-      ipcMain,
-      () => BrowserWindow.getAllWindows()[0] ?? null,
-    );
+    const askPicture = pagePicture(ipcMain, pageWindow);
     // The geometry that only the window computes, for the chat and for the export.
-    const askGeometry = pageGeometry(
-      ipcMain,
-      () => BrowserWindow.getAllWindows()[0] ?? null,
-    );
+    const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which add_picture and import_svg alone may read.
     const attached = attachedFiles();
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
@@ -1051,12 +1057,17 @@ export function startApp(
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
     let chatLog: ChatLog = EMPTY_CHAT;
+    // The steps of the last turn of the agent and its client, which the window or a
+    // phone keeps or takes back; none once the chat goes on, or goes with its tab.
+    let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
+      null;
     chatHolder = {
       get: () => chatLog,
       set: (log: ChatLog) => {
         // The chat of the tab goes, and the process of Claude Code with it.
         claude?.close();
         chatLog = log;
+        openTurn = null;
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-replaced", log);
         }
@@ -1198,6 +1209,7 @@ export function startApp(
         };
         // The agent of this message, and what it missed while the other answered.
         const agent: ChatAgent = settings.chatAgent;
+        openTurn = null;
         const missed = missedTurns(chatLog, agent);
         chatLog = logged(chatLog, {
           type: "user",
@@ -1380,6 +1392,7 @@ export function startApp(
         }
         turn = null;
         steering = null;
+        pushTurn();
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
         const made = history.steps
@@ -1389,6 +1402,7 @@ export function startApp(
               step.author.kind === "agent" && step.author.client === client,
           ).length;
         if (made > 0) {
+          openTurn = { count: made, client };
           event.sender.send("chat-event", { type: "changes", count: made });
         }
         // A session that the agent no longer has, such as one of a file from another
@@ -1403,12 +1417,13 @@ export function startApp(
         }
       },
     );
-    // The user's X1: found, paired by its button, and its photos of the bed.
-    if (laser) {
-      laserHandlers(ipcMain, laser, history, changed, (move) =>
-        dialogs.measure(move),
-      );
-    }
+    // The user's X1: found, paired by its button, and its photos of the bed, which a
+    // phone asks for too.
+    const phoneLaser = laser
+      ? laserHandlers(ipcMain, laser, history, changed, (move) =>
+          dialogs.measure(move),
+        )
+      : null;
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
       cutterHandlers(ipcMain, cutter, history, changed, text);
@@ -1449,9 +1464,13 @@ export function startApp(
     });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
     // The drawing before the steps of the turn of the agent, for a look at what it changed.
+    // The client of a turn: that of the last turn, else that of the chat now.
+    const turnClient = () =>
+      openTurn?.client ??
+      (settings.chatAgent === "codex" ? "Codex" : "Claude Code");
     ipcMain.handle("turn-before", (_event, count: unknown) =>
       Number.isInteger(count) && (count as number) > 0
-        ? history.beforeAgent(count as number, "Claude Code")
+        ? history.beforeAgent(count as number, turnClient())
         : history.document,
     );
     // The steps of the turn of the agent in the chat, taken back as long as they are its.
@@ -1459,11 +1478,16 @@ export function startApp(
       if (!(Number.isInteger(count) && (count as number) > 0)) {
         return 0;
       }
-      const undone = history.undoAgent(count as number, "Claude Code");
+      const undone = history.undoAgent(count as number, turnClient());
+      openTurn = null;
       if (undone > 0) {
         changed(history.document);
       }
       return undone;
+    });
+    // The steps kept in the window: the phone has none to decide on any more.
+    ipcMain.handle("turn-keep", () => {
+      openTurn = null;
     });
     const step = (command: "undo" | "redo") => {
       const label = history[command]();
@@ -1482,8 +1506,22 @@ export function startApp(
         window.webContents.send(channel, payload);
       }
     };
+    // The recipes and templates that a phone runs with a tap, read anew at most every
+    // few seconds, and at once after the user changes them.
+    const shortcuts = cached(
+      () => phoneShortcuts(recipes, templates.list()),
+      SHORTCUTS_FRESH,
+    );
+    // The window runs one as a click there does: null once it did, else why not.
+    const askRun = askPage<Omit<PhoneRun, "id">, string | null>(
+      ipcMain,
+      pageWindow,
+      "phone-run",
+      (answer) => (typeof answer === "string" ? answer : null),
+    );
+    const paired = new PairedPhones(paths.phones ?? null);
     const phone = new PhoneControl(
-      new PairedPhones(paths.phones ?? null),
+      paired,
       {
         // Every network of the computer, unless a test keeps it to this one.
         host: environment.PROMPTLINE_PHONE_HOST || "0.0.0.0",
@@ -1501,13 +1539,72 @@ export function startApp(
         photo: (key) => photoOf(history.document, key),
         // To the window of the drawing, not another one such as that which asks
         // before the X1 moves.
-        prompt: (prompt, files) =>
+        prompt: (prompt, files, objects) =>
           BrowserWindow.getAllWindows()
             .find((each) => each.webContents.getURL().startsWith(START_URL))
-            ?.webContents.send("phone-prompt", { prompt, files }),
+            ?.webContents.send("phone-prompt", { prompt, files, objects }),
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),
+        extras: () => ({
+          turn: openTurn ? { count: openTurn.count } : null,
+          laser: laser?.status().paired ?? false,
+          tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
+          shortcuts: shortcuts.get(),
+        }),
+        act: async (action) => {
+          // A recipe or a template with one tap, which the window runs.
+          if (action.type === "run") {
+            const { kind, shortcut, values } = action;
+            const why = await askRun({ kind, shortcut, values });
+            return why === null
+              ? { ok: true }
+              : {
+                  ok: false,
+                  message: typeof why === "string" ? why : why.unavailable,
+                };
+          }
+          // A photo of the bed by the far camera of the X1, under the drawing.
+          if (action.type === "bed-photo") {
+            const shot = await phoneLaser?.photograph();
+            return shot?.ok
+              ? { ok: true }
+              : { ok: false, message: shot?.message ?? "" };
+          }
+          // Another project: refused while an agent works, as in the window.
+          if (action.type === "tab") {
+            return action.id === tabbed.list().active ||
+              tabbed.select(action.id)
+              ? { ok: true }
+              : { ok: false, message: text("phone.tabRefused") };
+          }
+          // The steps of the last turn, kept or taken back from the phone: the
+          // window shows it in its chat as if it was clicked there.
+          const open = openTurn;
+          if (!open) {
+            return { ok: false };
+          }
+          openTurn = null;
+          let undone: number | null = null;
+          if (action.type === "discard") {
+            undone = history.undoAgent(open.count, open.client);
+            if (undone > 0) {
+              changed(history.document);
+            }
+          }
+          toWindows("turn-closed", { undone });
+          return { ok: true };
+        },
+        before: () =>
+          openTurn
+            ? phoneCanvas(history.beforeAgent(openTurn.count, openTurn.client))
+            : null,
+        // The drawing as it looks lasered, as the window draws it for the order.
+        look: async () => {
+          const document = history.document;
+          const picture = await askPicture(document, lookDpi(document), true);
+          return picture instanceof Uint8Array ? picture : null;
+        },
       },
       () => toWindows("phone-changed"),
     );
@@ -1522,6 +1619,72 @@ export function startApp(
       typeof id === "string" ? phone.remove(id) : phone.status(),
     );
     void phone.resume();
+    // The push of Home Assistant, as the agent ends its turn while the user is away:
+    // no window in front and no page of a phone. The sheet of the phone sets where it
+    // goes; the token stays in the keychain.
+    const notifyStatus = (): NotifyStatus => ({
+      url: paired.notify?.url ?? "",
+      service: paired.notify?.service ?? "",
+      token: keys.get("homeassistant") !== null,
+      keychain: keys.available(),
+    });
+    const pushTurn = () => {
+      const home = paired.notify;
+      const token = keys.get("homeassistant");
+      if (
+        home &&
+        token &&
+        !BrowserWindow.getFocusedWindow() &&
+        !phone.watching()
+      ) {
+        void pushNote(
+          fetch,
+          home,
+          token,
+          turnNote(chatLog.entries, text),
+          phone.link(),
+        );
+      }
+    };
+    ipcMain.handle("phone-notify", notifyStatus);
+    ipcMain.handle("phone-notify-set", (_event, raw: unknown) => {
+      // Nothing: the push goes nowhere, and the token leaves the keychain.
+      if (raw === null) {
+        paired.setNotify(null);
+        keys.remove("homeassistant");
+        return notifyStatus();
+      }
+      const home = homeAssistantOf(raw);
+      if (!home) {
+        return { refused: "address" };
+      }
+      const token = (raw as { token?: unknown }).token;
+      if (typeof token === "string" && token.trim()) {
+        const saved = keys.set("homeassistant", token);
+        if (saved !== "saved") {
+          return { refused: saved };
+        }
+      }
+      paired.setNotify(home);
+      return notifyStatus();
+    });
+    // A push to try it: null once Home Assistant took it, else why not.
+    ipcMain.handle("phone-notify-test", async () => {
+      const home = paired.notify;
+      const token = keys.get("homeassistant");
+      return home && token
+        ? pushNote(
+            fetch,
+            home,
+            token,
+            {
+              title: text("phone.noteTestTitle"),
+              message: text("phone.noteTest"),
+            },
+            phone.link(),
+          )
+        : text("phone.notifyMissing");
+    });
     const dialogs = electronDialogs(
       dialog,
       () =>
@@ -1656,6 +1819,7 @@ export function startApp(
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
     const keepRecipes = (next: Recipe[]) => {
       recipes = next;
+      shortcuts.clear();
       if (paths.recipes) {
         writeRecipes(paths.recipes, recipes);
       }
@@ -1679,6 +1843,7 @@ export function startApp(
     const changing = (change: () => void) => {
       try {
         change();
+        shortcuts.clear();
         return listed();
       } catch (error) {
         return { refused: (error as Error).message };

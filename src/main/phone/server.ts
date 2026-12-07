@@ -17,6 +17,10 @@ import type { Document } from "../../shared/document/model.ts";
 import type { Locale } from "../../shared/i18n.ts";
 import {
   type PairedPhone,
+  type PhoneActed,
+  type PhoneAction,
+  type PhoneCanvas,
+  type PhoneExtras,
   type PhoneFile,
   type PhoneState,
   phoneCanvas,
@@ -66,6 +70,9 @@ export const MAX_BODY = 40 * 1024 * 1024;
 /** The longest message, and the most files with it. */
 export const MAX_PROMPT = 20_000;
 export const MAX_FILES = 6;
+/** The most objects of the drawing that a message points at, and the longest id. */
+export const MAX_OBJECTS = 50;
+const MAX_ID = 100;
 /** How often a page that listens hears from the server, so that no proxy or phone drops it, in ms. */
 export const HEARTBEAT = 25_000;
 /** How many ports after the first the server tries, where another program has one. */
@@ -86,11 +93,23 @@ export interface PhoneOptions {
   readonly photo: (
     key: string,
   ) => { readonly type: string; readonly data: Uint8Array } | null;
-  /** A message of the phone to the chat, which the window sends as its own. */
-  readonly prompt: (prompt: string, files: readonly PhoneFile[]) => void;
+  /** A message of the phone to the chat, with the objects that it points at, which the window sends as its own. */
+  readonly prompt: (
+    prompt: string,
+    files: readonly PhoneFile[],
+    objects: readonly string[],
+  ) => void;
   readonly stop: () => void;
   readonly undo: () => void;
   readonly redo: () => void;
+  /** What the phone may do besides, as it changes. */
+  readonly extras: () => PhoneExtras;
+  /** Does what the phone asks besides a message. */
+  readonly act: (action: PhoneAction) => Promise<PhoneActed> | PhoneActed;
+  /** The canvas before the steps of the last turn of the agent; null where there is no turn. */
+  readonly before: () => PhoneCanvas | null;
+  /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
+  readonly look: () => Promise<Uint8Array | null>;
   /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
   readonly changed?: () => void;
   /** How often the server looks for changes while a phone listens, in ms. */
@@ -103,6 +122,8 @@ export interface RunningPhone {
   readonly port: number;
   /** How many pages of phones listen now. */
   connected(): number;
+  /** Whether a page that listens is in front on its phone, as it last said. */
+  watching(): boolean;
   /** Ends the pages of a phone that was taken off the list. */
   drop(id: string): void;
   close(): Promise<void>;
@@ -147,14 +168,24 @@ function answer(
 /** A message of the phone, its files decoded; null for one that is no message. */
 export function messageOf(
   raw: unknown,
-): { prompt: string; files: PhoneFile[] } | null {
-  const body = raw as { prompt?: unknown; files?: unknown } | null;
+): { prompt: string; files: PhoneFile[]; objects: string[] } | null {
+  const body = raw as {
+    prompt?: unknown;
+    files?: unknown;
+    objects?: unknown;
+  } | null;
   const files = body?.files ?? [];
+  const objects = body?.objects ?? [];
   if (
     typeof body?.prompt !== "string" ||
     body.prompt.length > MAX_PROMPT ||
     !Array.isArray(files) ||
-    files.length > MAX_FILES
+    files.length > MAX_FILES ||
+    !Array.isArray(objects) ||
+    objects.length > MAX_OBJECTS ||
+    !objects.every(
+      (id) => typeof id === "string" && id.length > 0 && id.length <= MAX_ID,
+    )
   ) {
     return null;
   }
@@ -177,7 +208,63 @@ export function messageOf(
     });
   }
   const prompt = body.prompt.trim();
-  return prompt || decoded.length > 0 ? { prompt, files: decoded } : null;
+  return prompt || decoded.length > 0
+    ? { prompt, files: decoded, objects: [...new Set(objects as string[])] }
+    : null;
+}
+
+/** What the phone asks besides a message; null for anything else. */
+export function actionOf(raw: unknown): PhoneAction | null {
+  const body = raw as { type?: unknown } | null;
+  switch (body?.type) {
+    case "keep":
+    case "discard":
+    case "bed-photo":
+      return { type: body.type };
+    case "tab": {
+      const id = (raw as { id?: unknown }).id;
+      return Number.isInteger(id) ? { type: "tab", id: id as number } : null;
+    }
+    case "run":
+      return runOf(raw as Record<string, unknown>);
+    default:
+      return null;
+  }
+}
+
+/** The most fields of a shortcut, and characters of the name and the value of each. */
+export const MAX_RUN_FIELDS = 50;
+export const MAX_RUN_NAME = 100;
+export const MAX_RUN_VALUE = 2000;
+
+/** A recipe or a template that the phone runs, with the values of its fields; null for anything else. */
+function runOf(raw: Record<string, unknown>): PhoneAction | null {
+  const { kind, shortcut, values } = raw;
+  const fields =
+    values && typeof values === "object" && !Array.isArray(values)
+      ? Object.entries(values)
+      : null;
+  if (
+    (kind !== "recipe" && kind !== "template") ||
+    typeof shortcut !== "string" ||
+    shortcut.length > MAX_RUN_NAME ||
+    !fields ||
+    fields.length > MAX_RUN_FIELDS ||
+    fields.some(
+      ([name, value]) =>
+        name.length > MAX_RUN_NAME ||
+        typeof value !== "string" ||
+        value.length > MAX_RUN_VALUE,
+    )
+  ) {
+    return null;
+  }
+  return {
+    type: "run",
+    kind,
+    shortcut,
+    values: Object.fromEntries(fields) as Record<string, string>,
+  };
 }
 
 /** The photo of the bed of a document by its key, as its bytes; null where the key is another's. */
@@ -205,9 +292,13 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     log?: ChatLog;
     working?: boolean;
     locale?: Locale;
+    /** The extras as JSON, which change as a whole. */
+    extras?: string;
   } = {};
   let timer: NodeJS.Timeout | null = null;
   let quiet = 0;
+  /** Whether the page of each phone is in front, as it last said; in front until it says otherwise. */
+  const shown = new Map<string, boolean>();
   const write = (response: ServerResponse, part: Partial<PhoneState>) =>
     response.write(`data: ${JSON.stringify(part)}\n\n`);
   /** What changed since the last look, sent to every page that listens. */
@@ -215,6 +306,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const document = options.document();
     const { log, working } = options.chat();
     const locale = options.locale();
+    const extras = options.extras();
+    const shownExtras = JSON.stringify(extras);
     const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
     if (document !== seen.document) {
       part.canvas = phoneCanvas(document);
@@ -225,7 +318,10 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     if (locale !== seen.locale) {
       part.locale = locale;
     }
-    seen = { document, log, working, locale };
+    if (shownExtras !== seen.extras) {
+      part.extras = extras;
+    }
+    seen = { document, log, working, locale, extras: shownExtras };
     quiet += every;
     const changed = Object.keys(part).length > 0;
     for (const { response } of listening) {
@@ -252,15 +348,23 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     // The whole of it first, then each part as it changes.
     const document = options.document();
     const { log, working } = options.chat();
+    const extras = options.extras();
     write(response, {
       locale: options.locale(),
       chat: phoneChat(log, working),
       canvas: phoneCanvas(document),
+      extras,
     });
     const listener = { phone, response };
     listening.add(listener);
     if (!timer) {
-      seen = { document, log, working, locale: options.locale() };
+      seen = {
+        document,
+        log,
+        working,
+        locale: options.locale(),
+        extras: JSON.stringify(extras),
+      };
       timer = setInterval(look, every);
     }
     options.changed?.();
@@ -351,8 +455,47 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         if (!message) {
           return answer(response, 400, { error: "message" });
         }
-        options.prompt(message.prompt, message.files);
+        options.prompt(message.prompt, message.files, message.objects);
         return answer(response, 202, { sent: true });
+      }
+      // The page of the phone is in front, or no more: the push waits for neither.
+      case "POST /api/seen": {
+        const body = (await bodyOf(request, 4096)) as {
+          visible?: unknown;
+        } | null;
+        if (typeof body?.visible !== "boolean") {
+          return answer(response, 400, { error: "visible" });
+        }
+        shown.set(phone.id, body.visible);
+        return answer(response, 204);
+      }
+      case "POST /api/act": {
+        const action = actionOf(await bodyOf(request, 64 * 1024));
+        if (!action) {
+          return answer(response, 400, { error: "action" });
+        }
+        return answer(response, 200, await options.act(action));
+      }
+      // The canvas before the turn, while the phone holds Before.
+      case "GET /api/before": {
+        const before = options.before();
+        return before
+          ? answer(response, 200, before)
+          : answer(response, 404, { error: "turn" });
+      }
+      // The drawing as it looks made, which the window draws.
+      case "GET /api/look": {
+        const picture = await options.look();
+        if (!picture) {
+          return answer(response, 503, { error: "look" });
+        }
+        response
+          .writeHead(200, {
+            "content-type": "image/png",
+            "cache-control": "no-store",
+          })
+          .end(picture);
+        return;
       }
       case "POST /api/stop":
         options.stop();
@@ -413,6 +556,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   return {
     port,
     connected: () => listening.size,
+    watching: () =>
+      [...listening].some(({ phone }) => shown.get(phone.id) !== false),
     drop: (id) => {
       for (const listener of listening) {
         if (listener.phone.id === id) {

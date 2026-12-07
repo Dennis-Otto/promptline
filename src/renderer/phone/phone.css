@@ -105,6 +105,24 @@ svg {
   box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
   font-weight: 600;
 }
+/* The sound and the buzz as the agent is done, crossed out while off. */
+.bell {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.bell svg {
+  width: 20px;
+  height: 20px;
+}
+.bell[aria-pressed="true"] .off {
+  display: none;
+}
 .link {
   width: 10px;
   height: 10px;
@@ -116,6 +134,161 @@ svg {
 }
 .link[data-state="off"] {
   background: var(--failure);
+}
+
+/* The recipes and the templates, run with a tap. */
+.library {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--accent);
+}
+.library svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-sheet {
+  width: min(100% - 24px, 480px);
+  max-height: calc(100% - 48px);
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+}
+.library-sheet::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.library-title {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.shortcuts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shortcuts .group {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.shortcuts button {
+  width: 100%;
+  min-height: 44px;
+  margin: 2px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.shortcut-fields .field {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.shortcut-fields .field span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.shortcut-fields input {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+.library-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.library-buttons button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+.library-buttons .library-run {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* The projects in the tabs of the window, where there is more than one. */
+.projects {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.projects select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+/* The steps of the last turn of the agent: kept, taken back, or Before held on the
+   canvas to see the drawing as it was. */
+.turn-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 14px;
+}
+.turn-text {
+  flex: 1;
+  color: var(--muted);
+}
+.turn-bar button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--bg);
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.turn-bar .keep {
+  background: var(--accent);
+  color: #ffffff;
+}
+.turn-bar .discard {
+  color: var(--failure);
+}
+.turn-bar .before[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+body[data-shown="chat"] .turn-bar .before {
+  display: none;
 }
 
 /* Pairing: what to do where the phone isn't paired, and the code from the window. */
@@ -430,6 +603,7 @@ svg {
   right: 12px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   display: flex;
+  flex-direction: column-reverse;
   gap: 8px;
 }
 .canvas-tools button {
@@ -445,6 +619,63 @@ svg {
 .canvas-tools svg {
   width: 22px;
   height: 22px;
+}
+
+/* What came of a tap, low over the page for a few seconds, clear of the bars at the top. */
+.toast {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom) + 96px);
+  left: 50%;
+  z-index: 2;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgb(0 0 0 / 85%);
+  color: #ffffff;
+  font-size: 14px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+.canvas-tools button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+.canvas-tools button[aria-busy="true"] svg {
+  animation: busy 1s ease-in-out infinite alternate;
+}
+@keyframes busy {
+  to {
+    opacity: 0.3;
+  }
+}
+
+/* The objects that a tap points at, framed, and the button that goes on to the chat
+   to write what to do with them. */
+.drawing-view .pick {
+  fill: rgb(10 132 255 / 12%);
+  stroke: var(--accent);
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.ask {
+  position: absolute;
+  left: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 1;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+}
+.object-chip {
+  background: rgb(10 132 255 / 14%);
 }
 
 /* A page that isn't paired shows the pairing only. */

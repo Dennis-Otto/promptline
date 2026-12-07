@@ -8,7 +8,7 @@
 import type { ChatEntry, ChatLog } from "./chat-log.ts";
 import type { Document } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
-import type { Locale } from "./i18n.ts";
+import type { Locale, Text } from "./i18n.ts";
 
 /** The port that a phone reaches Promptline at, unless another program has it already. */
 export const PHONE_PORT = 47323;
@@ -70,17 +70,164 @@ export interface PhoneChat {
   readonly working: boolean;
 }
 
+/** The steps of the last turn of the agent, which the user keeps or takes back. */
+export interface PhoneTurn {
+  readonly count: number;
+}
+
+/** What the phone may do besides, as the window does. */
+export interface PhoneExtras {
+  /** The turn whose steps wait to be kept or taken back; null for none. */
+  readonly turn: PhoneTurn | null;
+  /** Whether an X1 is paired, whose far camera takes a photo of the bed. */
+  readonly laser: boolean;
+  /** The projects in the tabs of the window, and the one worked on. */
+  readonly tabs: {
+    readonly active: number;
+    readonly list: readonly {
+      readonly id: number;
+      readonly name: string;
+      readonly dirty: boolean;
+    }[];
+  };
+  /** The recipes of the chat and the user's templates, which a tap runs. */
+  readonly shortcuts: readonly PhoneShortcut[];
+}
+
+/** A recipe of the chat or a template of the library, with the fields that it asks for and their values where it has some. */
+export interface PhoneShortcut {
+  readonly kind: "recipe" | "template";
+  readonly id: string;
+  readonly name: string;
+  readonly fields: readonly {
+    readonly name: string;
+    readonly value: string;
+  }[];
+}
+
+/** A shortcut that a phone runs, as the window gets it to run, with the id of the ask. */
+export interface PhoneRun {
+  readonly id: number;
+  readonly kind: PhoneShortcut["kind"];
+  readonly shortcut: string;
+  readonly values: Readonly<Record<string, string>>;
+}
+
 /** All that the phone shows, which the server sends in parts as they change. */
 export interface PhoneState {
   readonly locale: Locale;
   readonly chat: PhoneChat;
   readonly canvas: PhoneCanvas;
+  readonly extras: PhoneExtras;
+}
+
+/** What the phone asks the app to do besides a message. */
+export type PhoneAction =
+  | { readonly type: "keep" }
+  | { readonly type: "discard" }
+  | { readonly type: "bed-photo" }
+  | { readonly type: "tab"; readonly id: number }
+  | {
+      readonly type: "run";
+      readonly kind: PhoneShortcut["kind"];
+      readonly shortcut: string;
+      readonly values: Readonly<Record<string, string>>;
+    };
+
+/** What came of it: done, or why not. */
+export interface PhoneActed {
+  readonly ok: boolean;
+  readonly message?: string;
+}
+
+/**
+ * The push of Home Assistant that tells the phone that the agent is done or asks,
+ * while no window and no page of a phone is in front: the address of Home Assistant,
+ * its service of notify, and whether its token is in the keychain.
+ */
+export interface NotifyStatus {
+  readonly url: string;
+  readonly service: string;
+  readonly token: boolean;
+  /** Whether the system keeps keys at all, which the token needs. */
+  readonly keychain: boolean;
+}
+
+/** What a note says as the agent ends its turn: that it is done, that it asks, or that it failed. */
+export interface TurnNote {
+  readonly kind: "done" | "asks" | "failed";
+  readonly title: string;
+  readonly message: string;
+}
+
+/** The longest message of a note, in characters. */
+export const NOTE_LENGTH = 160;
+
+/** Words as a note shows them: without the marks of Markdown, on one line, cut short. */
+function plain(words: string): string {
+  const flat = words
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#>~|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return flat.length > NOTE_LENGTH
+    ? `${flat.slice(0, NOTE_LENGTH - 1).trimEnd()}…`
+    : flat;
+}
+
+/**
+ * The note of the last turn of the chat: what failed, else the last message of the
+ * agent, which asks where its last paragraph has a question mark.
+ */
+export function turnNote(entries: readonly ChatEntry[], text: Text): TurnNote {
+  let said = "";
+  for (let at = entries.length - 1; at >= 0; at -= 1) {
+    const entry = entries[at] as ChatEntry;
+    if (entry.type === "user" && !entry.steered) {
+      break;
+    }
+    if (entry.type === "error" || (entry.type === "done" && !entry.ok)) {
+      return {
+        kind: "failed",
+        title: text("phone.noteFailed"),
+        message: plain(
+          entry.type === "error"
+            ? entry.message
+            : entry.text || text("chat.stopped"),
+        ),
+      };
+    }
+    if (entry.type === "text" && !said && entry.text.trim()) {
+      said = entry.text;
+    }
+  }
+  const asks = /\?/.test(
+    said
+      .trim()
+      .split(/\n\s*\n/)
+      .pop() as string,
+  );
+  return {
+    kind: asks ? "asks" : "done",
+    title: text(asks ? "phone.noteAsks" : "phone.noteDone"),
+    message: plain(said) || text("phone.noteDoneMessage"),
+  };
 }
 
 /** A photo or a file that the phone sends with a message. */
 export interface PhoneFile {
   readonly name: string;
   readonly data: Uint8Array;
+}
+
+/** The longest side of the picture of the look that the phone gets, in pixels. */
+export const LOOK_PIXELS = 1600;
+
+/** The density of the picture of the look of a document: its longer side LOOK_PIXELS, from 20 to 300 dpi. */
+export function lookDpi(document: Document): number {
+  const longest = Math.max(document.artboard.width, document.artboard.height);
+  return Math.min(300, Math.max(20, (LOOK_PIXELS / longest) * 25.4));
 }
 
 /** The key of a photo of the bed, which changes with each new photo. */

@@ -30,12 +30,39 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 | Tab | What it shows | What you do there |
 | --- | --- | --- |
-| Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, tap an answer that the agent offers, stop the agent |
-| Canvas | the artboard with the drawing and the photo of the bed, as the window has them | move it with one finger, zoom it with two, fit it with a double tap; undo and redo a step |
+| Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, run a recipe or a template, tap an answer that the agent offers, stop the agent |
+| Canvas | the artboard with the drawing and the photo of the bed, as the window has them | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; see it as lasered; take a photo of the bed; undo and redo a step |
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. The photos go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. Everything changes on the phone as it changes on the computer, within half a second.
 
+A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
+
+After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** keeps them, **Discard** takes them back at once, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The window does the same as you tap, and a choice in the window closes the bar on the phone.
+
+Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm.
+
+The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change; a second tap shows the plain drawing again, where you can tap objects.
+
+With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, the project stays as it is.
+
+The book button beside the field of the chat lists your recipes and your own templates. A tap runs one: a recipe sends its messages one after another, as in the window, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first, with the values that the template has.
+
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
+
+## When the agent is done
+
+As the agent ends its turn, the page of the phone tells you, so you can put the phone down while it works:
+
+- **The page in front:** a short sound and a buzz. The bell at the top turns both off and on. A phone plays the sound only after you have tapped the page once.
+- **The page behind another app or tab:** a dot and *Promptline is done* or *Promptline asks you* in the title of the page, until you go back to it.
+
+A phone whose page is closed or asleep hears nothing from it. Where you use [Home Assistant](https://www.home-assistant.io/) and its app on your phone, Promptline can send a push through it instead:
+
+1. In Home Assistant, open your profile, then *Security*, and make a long-lived access token.
+2. In Promptline, open **File > Phone…** and fill in *Push through Home Assistant*: the address of Home Assistant, such as `http://homeassistant.local:8123`, the notify service of your phone, such as `mobile_app_pixel_8`, and the token.
+3. **Save**, then **Try**: your phone shows a push.
+
+From then on, Promptline sends the push as the agent is done, asks you something, or can't go on, but only while no window of Promptline and no page of a phone is in front. The push holds the last words of the agent, and a tap on it opens the page. Promptline keeps the token in the keychain of your system, as it keeps the keys of other providers; **Remove** forgets it.
 
 ## Safety
 
@@ -43,7 +70,9 @@ Each answer of the agent ends with up to four buttons of what you'll likely say 
 - **Your home network only.** The server answers only devices with a private address (192.168.x.x, 10.x.x.x, 172.16–31.x.x and those of IPv6), and only when the phone asks for an address and not a name. A page on the internet can't reach it through your browser.
 - **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; five wrong codes end it, and the sheet shows a new one. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
 - **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
-- **No secrets travel.** The phone sees the chat and the drawing, not your settings, keys, files or the projects of other tabs. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
+- **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
+- **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is.
+- **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 
 ## When it doesn't connect
 

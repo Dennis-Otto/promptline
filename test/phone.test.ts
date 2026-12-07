@@ -1,13 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { type IncomingMessage, request } from "node:http";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
@@ -28,11 +20,10 @@ import {
 } from "../src/main/phone/phones.ts";
 import {
   MAX_FILES,
+  MAX_OBJECTS,
   MAX_PROMPT,
   messageOf,
-  type PhoneOptions,
   photoOf,
-  startPhone,
 } from "../src/main/phone/server.ts";
 import {
   canvasSvg,
@@ -56,11 +47,7 @@ import {
   pictureType,
   qrSvg,
 } from "../src/renderer/phone-sheet.ts";
-import {
-  type ChatEntry,
-  type ChatLog,
-  EMPTY_CHAT,
-} from "../src/shared/chat-log.ts";
+import { type ChatEntry, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -74,146 +61,18 @@ import {
   photoKey,
 } from "../src/shared/phone.ts";
 
+import {
+  call,
+  folder,
+  JPEG,
+  listen,
+  NO_EXTRAS,
+  served,
+  wait,
+  withPhoto,
+} from "./phone-helpers.ts";
+
 const text = textOf("en");
-
-function folder(): string {
-  return mkdtempSync(path.join(tmpdir(), "promptline-phone-"));
-}
-
-/** A tiny JPEG as a data URL, which is all the server looks at. */
-const JPEG = `data:image/jpeg;base64,${Buffer.from([255, 216, 255, 217]).toString("base64")}`;
-
-function withPhoto(document: Document, shown = true): Document {
-  return {
-    ...document,
-    bed: {
-      shown,
-      kept: true,
-      photo: {
-        src: JPEG,
-        x: 1,
-        y: 2,
-        width: 300,
-        height: 200,
-        taken: "2026-12-07T10:00:00.000Z",
-        camera: "far",
-        thickness: 3,
-      },
-    },
-  } as Document;
-}
-
-interface Answer {
-  status: number;
-  headers: IncomingMessage["headers"];
-  body: Buffer;
-}
-
-/** A request of a phone to the server, as node:http makes it: no header that the test doesn't give. */
-function call(
-  port: number,
-  method: string,
-  at: string,
-  options: { headers?: Record<string, string>; body?: string | Buffer } = {},
-): Promise<Answer> {
-  return new Promise((resolve, reject) => {
-    const asked = request(
-      {
-        host: "127.0.0.1",
-        port,
-        method,
-        path: at,
-        headers: { host: `127.0.0.1:${port}`, ...options.headers },
-      },
-      (answer) => {
-        const chunks: Buffer[] = [];
-        answer.on("data", (chunk: Buffer) => chunks.push(chunk));
-        answer.on("end", () =>
-          resolve({
-            status: answer.statusCode as number,
-            headers: answer.headers,
-            body: Buffer.concat(chunks),
-          }),
-        );
-      },
-    );
-    asked.on("error", reject);
-    asked.end(options.body);
-  });
-}
-
-/** The events of a page that listens, as they come; `close` ends it as the phone does. */
-function listen(
-  port: number,
-  cookie: string,
-): Promise<{
-  parts: unknown[];
-  raw: () => string;
-  next: (count: number) => Promise<void>;
-  close: () => void;
-  ended: Promise<void>;
-}> {
-  return new Promise((resolve, reject) => {
-    let raw = "";
-    const parts: unknown[] = [];
-    const waiting: { count: number; done: () => void }[] = [];
-    let ended: () => void = () => {};
-    const endedPromise = new Promise<void>((done) => {
-      ended = done;
-    });
-    const asked = request(
-      {
-        host: "127.0.0.1",
-        port,
-        path: "/api/events",
-        headers: { host: `127.0.0.1:${port}`, cookie },
-      },
-      (answer) => {
-        assert.equal(answer.statusCode, 200);
-        assert.equal(answer.headers["content-type"], "text/event-stream");
-        answer.setEncoding("utf8");
-        answer.on("data", (chunk: string) => {
-          raw += chunk;
-          const events = raw.split("\n\n");
-          const data = events
-            .filter((each) => each.startsWith("data: "))
-            .map((each) => JSON.parse(each.slice(6)));
-          parts.splice(0, parts.length, ...data);
-          for (const wait of [...waiting]) {
-            if (parts.length >= wait.count) {
-              waiting.splice(waiting.indexOf(wait), 1);
-              wait.done();
-            }
-          }
-        });
-        answer.on("end", () => ended());
-        answer.on("error", () => ended());
-        resolve({
-          parts,
-          raw: () => raw,
-          next: (count) =>
-            new Promise((done) => {
-              if (parts.length >= count) {
-                done();
-              } else {
-                waiting.push({ count, done });
-              }
-            }),
-          close: () => asked.destroy(),
-          ended: endedPromise,
-        });
-      },
-    );
-    asked.on("error", (error: NodeJS.ErrnoException) => {
-      if (error.code !== "ECONNRESET") {
-        reject(error);
-      }
-    });
-    asked.end();
-  });
-}
-
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe("the guard of the phone", () => {
   it("lets in only addresses of this computer and of private networks", () => {
@@ -569,7 +428,13 @@ describe("a message of the phone", () => {
       {
         prompt: "Make it round",
         files: [],
+        objects: [],
       },
+    );
+    // The objects that it points at, each once.
+    assert.deepEqual(
+      messageOf({ prompt: "Red", objects: ["star", "ring", "star"] })?.objects,
+      ["star", "ring"],
     );
     const message = messageOf({
       prompt: "",
@@ -609,6 +474,14 @@ describe("a message of the phone", () => {
       { prompt: "x", files: [{ name: "a", data: 5 }] },
       { prompt: "x", files: [{ name: "a", data: "not base64!" }] },
       { prompt: "   ", files: [] },
+      { prompt: "x", objects: "star" },
+      { prompt: "x", objects: [5] },
+      { prompt: "x", objects: [""] },
+      { prompt: "x", objects: ["x".repeat(101)] },
+      {
+        prompt: "x",
+        objects: Array.from({ length: MAX_OBJECTS + 1 }, (_, at) => `o${at}`),
+      },
     ]) {
       assert.equal(messageOf(raw), null, JSON.stringify(raw)?.slice(0, 60));
     }
@@ -639,74 +512,6 @@ describe("a message of the phone", () => {
     );
   });
 });
-
-/** A server of the phone on this computer only, at a free port, with what it was asked. */
-async function served(
-  more: Partial<PhoneOptions> = {},
-  without: readonly (keyof PhoneOptions)[] = [],
-) {
-  const phones = new PairedPhones(null);
-  const asked: string[] = [];
-  let document = startDocument();
-  let chat: { log: ChatLog; working: boolean } = {
-    log: EMPTY_CHAT,
-    working: false,
-  };
-  let locale: "en" | "de" = "en";
-  const prompts: { prompt: string; files: number }[] = [];
-  const options: PhoneOptions = {
-    phones,
-    host: "127.0.0.1",
-    port: 0,
-    asset: (name) =>
-      name === "phone.js" ? null : new TextEncoder().encode(`<!-- ${name} -->`),
-    document: () => document,
-    chat: () => chat,
-    locale: () => locale,
-    photo: (key) => photoOf(document, key),
-    prompt: (prompt, files) => prompts.push({ prompt, files: files.length }),
-    stop: () => asked.push("stop"),
-    undo: () => asked.push("undo"),
-    redo: () => asked.push("redo"),
-    changed: () => asked.push("changed"),
-    every: 10,
-    heartbeat: 30,
-    ...more,
-  };
-  for (const key of without) {
-    delete (options as Partial<PhoneOptions>)[key];
-  }
-  const running = await startPhone(options);
-  /** Pairs one phone, and returns its cookie. */
-  const pair = async (agent = "Mozilla/5.0 (iPhone) Safari/604.1") => {
-    const answer = await call(running.port, "POST", "/api/pair", {
-      headers: { "content-type": "application/json", "user-agent": agent },
-      body: JSON.stringify({ code: phones.code().code }),
-    });
-    assert.equal(answer.status, 200);
-    const cookie = String(answer.headers["set-cookie"]);
-    assert.match(cookie, /HttpOnly; SameSite=Strict/);
-    return cookie.split(";")[0] as string;
-  };
-  return {
-    running,
-    phones,
-    asked,
-    prompts,
-    pair,
-    set: {
-      document: (next: Document) => {
-        document = next;
-      },
-      chat: (next: { log: ChatLog; working: boolean }) => {
-        chat = next;
-      },
-      locale: (next: "en" | "de") => {
-        locale = next;
-      },
-    },
-  };
-}
 
 describe("the server of the phone", () => {
   it("serves the page, packed where the browser takes it", async () => {
@@ -981,6 +786,10 @@ describe("the control of the phone", () => {
     stop: () => {},
     undo: () => {},
     redo: () => {},
+    extras: () => NO_EXTRAS,
+    act: () => ({ ok: false }),
+    before: () => null,
+    look: async () => null,
   };
 
   it("starts the server as the user turns it on, and ends it as they turn it off", async () => {
@@ -1251,7 +1060,8 @@ describe("the sheet of the phone", () => {
     assert.match(html, /<strong class="phone-short">482 913<\/strong>/);
     assert.match(html, /data-remove="p&lt;1&gt;"/);
     assert.match(html, /name="on" checked/);
-    assert.match(html, /class="primary"/);
+    // The button that closes the sheet is in the page, below the push of Home Assistant.
+    assert.doesNotMatch(html, /class="primary"/);
     const one = phoneSheetHtml(
       {
         ...status,

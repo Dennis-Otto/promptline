@@ -34,6 +34,12 @@ contextBridge.exposeInMainWorld("app", {
     // Takes back the steps of the turn of the agent, as many as it made.
     undoTurn: (count: number): Promise<unknown> =>
         ipcRenderer.invoke("undo-turn", count),
+    // The steps of the turn kept, which a phone then has no more to decide on.
+    turnKeep: (): Promise<unknown> => ipcRenderer.invoke("turn-keep"),
+    // The steps of the turn kept or taken back on a phone.
+    onTurnClosed: (listener: (closed: unknown) => void): void => {
+        ipcRenderer.on("turn-closed", (_event, closed) => listener(closed));
+    },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // A message for the turn that runs, which its agent reads at its next step.
@@ -147,6 +153,12 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("phone-set", on),
         remove: (id: string): Promise<unknown> =>
             ipcRenderer.invoke("phone-remove", id),
+        // The push of Home Assistant: where it goes, a change of it, and a try.
+        notify: (): Promise<unknown> => ipcRenderer.invoke("phone-notify"),
+        setNotify: (raw: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("phone-notify-set", raw),
+        testNotify: (): Promise<unknown> =>
+            ipcRenderer.invoke("phone-notify-test"),
         onChanged: (listener: () => void): void => {
             ipcRenderer.on("phone-changed", () => listener());
         },
@@ -155,6 +167,12 @@ contextBridge.exposeInMainWorld("app", {
                 listener(message),
             );
         },
+        // A recipe or a template that a phone runs, and whether the window ran it.
+        onRun: (listener: (asked: unknown) => void): void => {
+            ipcRenderer.on("phone-run", (_event, asked) => listener(asked));
+        },
+        answerRun: (id: number, answer: unknown): void =>
+            ipcRenderer.send("phone-run-answer", id, answer),
     },
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),

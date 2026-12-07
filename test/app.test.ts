@@ -7,7 +7,9 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -38,7 +40,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
-import type { PhoneStatus } from "../src/shared/phone.ts";
+import { lookDpi, type PhoneStatus } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
@@ -799,6 +801,82 @@ describe("the MCP server of the app", () => {
   });
 });
 
+/** A Home Assistant on this computer, which takes each push and answers with a status. */
+async function fakeHomeAssistant() {
+  const asked: { url: string; auth: string; body: unknown }[] = [];
+  const answer = { status: 200 };
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      asked.push({
+        url: String(request.url),
+        auth: String(request.headers.authorization),
+        body: JSON.parse(body),
+      });
+      response.writeHead(answer.status).end();
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    asked,
+    answer,
+    close: () => server.close(),
+  };
+}
+
+/** A keychain that seals nothing, for the tests. */
+const openKeychain = () =>
+  new ProviderKeys(null, {
+    isEncryptionAvailable: () => true,
+    encryptString: (text) => Buffer.from(text, "utf8"),
+    decryptString: (sealed) => sealed.toString("utf8"),
+  });
+
+/** Waits until a test holds, a few seconds at most. */
+/** Turns the phone on in the app and pairs one: its requests, and the extras of its page. */
+async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
+  const on = (await fake.handlers.get("phone-set")?.(
+    ...([{}, true] as never[]),
+  )) as PhoneStatus;
+  const at = `http://127.0.0.1:${on.port}`;
+  const paired = await fetch(`${at}/api/pair`, {
+    method: "POST",
+    body: JSON.stringify({ code: on.code }),
+  });
+  const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
+  const ask = (method: string, where: string, body?: unknown) =>
+    fetch(`${at}${where}`, {
+      method,
+      headers: { cookie: cookie as string },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const extras = async () => {
+    const events = await ask("GET", "/api/events");
+    const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    return JSON.parse(first.slice(6)).extras;
+  };
+  const quit = async () => {
+    fake.appListeners.get("will-quit")?.(
+      ...([{ preventDefault: () => {} }] as never[]),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  return { ask, extras, quit };
+}
+
+async function until(holds: () => boolean) {
+  for (let at = 0; at < 200 && !holds(); at += 1) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  assert.ok(holds());
+}
+
 describe("the chat of the app", () => {
   const recording = readFileSync(
     "test/fixtures/claude-add-ellipse.jsonl",
@@ -931,6 +1009,62 @@ describe("the chat of the app", () => {
       log.entries.find((entry) => entry.type === "text"),
       said,
     );
+  });
+
+  it("tells the phone through Home Assistant as the turn ends while the user is away", async () => {
+    const fake = fakeElectron(false);
+    const home = await fakeHomeAssistant();
+    const { agents } = host(
+      recording
+        .replace('"text": "done"', '"text": "Red or blue?"')
+        .replace('"result": "done"', '"result": "Red or blue?"'),
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      agents,
+      undefined,
+      undefined,
+      openKeychain(),
+    );
+    await fake.becomeReady();
+    try {
+      await fake.handlers.get("phone-notify-set")?.(
+        ...([
+          {},
+          { url: home.url, service: "mobile_app_test", token: "ha-token" },
+        ] as never[]),
+      );
+      const chat = fake.handlers.get("chat");
+      const event = { sender: { send: () => {} } };
+      // The window is in front: the user sees it there.
+      await chat?.(...([event, "A circle"] as never[]));
+      await new Promise((done) => setTimeout(done, 50));
+      assert.equal(home.asked.length, 0);
+      // No window in front and no page of a phone: the note goes.
+      const windows = fake.electron.BrowserWindow as unknown as {
+        getFocusedWindow: () => unknown;
+      };
+      const focused = windows.getFocusedWindow;
+      windows.getFocusedWindow = () => null;
+      try {
+        await chat?.(...([event, "Another"] as never[]));
+        await until(() => home.asked.length === 1);
+      } finally {
+        windows.getFocusedWindow = focused;
+      }
+      assert.deepEqual(home.asked[0], {
+        url: "/api/services/notify/mobile_app_test",
+        auth: "Bearer ha-token",
+        body: { title: "Promptline asks you", message: "Red or blue?" },
+      });
+    } finally {
+      home.close();
+    }
   });
 
   it("ends the process of Claude Code with the chat of its tab, with the window, and before the app quits", async () => {
@@ -1840,6 +1974,399 @@ describe("the chat of the app", () => {
     // Each turn counts its own steps, and taking them back stops at those before it.
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
     assert.equal(undo?.(...([{}, 2] as never[])), 1);
+  });
+
+  it("lets a phone keep the steps of the turn, take them back, or look before them", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    const spawn = agents.spawn;
+    const making: AgentHost = {
+      ...agents,
+      spawn: (args, command) => {
+        fake.served[0]?.history.commit({
+          label: "Hide",
+          author: { kind: "agent", client: "Claude Code" },
+          operations: [
+            { type: "update-layer", id: "engrave", patch: { visible: false } },
+          ],
+        });
+        return spawn(args, command);
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+      making,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const on = (await call("phone-set", true)) as PhoneStatus;
+    const at = `http://127.0.0.1:${on.port}`;
+    const paired = await fetch(`${at}/api/pair`, {
+      method: "POST",
+      body: JSON.stringify({ code: on.code }),
+    });
+    const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
+    const ask = (method: string, where: string, body?: unknown) =>
+      fetch(`${at}${where}`, {
+        method,
+        headers: { cookie: cookie as string },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    /** What the phone may do besides, as the first event of its page says. */
+    const extras = async () => {
+      const events = await ask("GET", "/api/events");
+      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      return JSON.parse(first.slice(6)).extras;
+    };
+    /** What the window last heard of the turn on the phone. */
+    const closed = () =>
+      fake.sent.filter(([channel]) => channel === "turn-closed").at(-1)?.[1];
+    const engrave = () =>
+      fake.served[0]?.history.document.layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible;
+    try {
+      // No turn yet: nothing to keep, take back or look before.
+      assert.equal((await extras()).turn, null);
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "keep" })).json(),
+        {
+          ok: false,
+        },
+      );
+      assert.equal((await ask("GET", "/api/before")).status, 404);
+      const sent: unknown[][] = [];
+      const event = {
+        sender: { send: (...args: unknown[]) => sent.push(args) },
+      };
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.deepEqual((await extras()).turn, { count: 1 });
+      // Before, the layer as it was; the drawing stays as it is.
+      const before = await (await ask("GET", "/api/before")).json();
+      assert.match(before.svg, /id="engrave"/);
+      assert.equal(engrave(), false);
+      // Kept on the phone: the window hears it, and the turn is over.
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "keep" })).json(),
+        { ok: true },
+      );
+      assert.deepEqual(closed(), { undone: null });
+      assert.equal((await extras()).turn, null);
+      assert.equal(engrave(), false);
+      // Taken back on the phone: the steps go, and the window hears how many.
+      call("edit", {
+        label: "Show",
+        operations: [
+          { type: "update-layer", id: "engrave", patch: { visible: true } },
+        ],
+      });
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.equal(engrave(), false);
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "discard" })).json(),
+        { ok: true },
+      );
+      assert.deepEqual(closed(), { undone: 1 });
+      assert.equal(engrave(), true);
+      // A step by hand after the turn: nothing of the turn to take back.
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      call("edit", {
+        label: "Show",
+        operations: [
+          { type: "update-layer", id: "engrave", patch: { visible: true } },
+        ],
+      });
+      await ask("POST", "/api/act", { type: "discard" });
+      assert.deepEqual(closed(), { undone: 0 });
+      // Kept in the window: the phone has nothing to decide on.
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      call("turn-keep");
+      assert.equal((await extras()).turn, null);
+      // Without a turn, the window looks before the steps of the agent of the chat.
+      assert.equal(
+        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
+        true,
+      );
+      call("set-settings", { chatAgent: "codex" });
+      assert.equal(
+        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
+        true,
+      );
+      assert.equal(
+        (await ask("POST", "/api/act", { type: "nap" })).status,
+        400,
+      );
+      // Without an X1, no photo of the bed.
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "bed-photo" })).json(),
+        { ok: false, message: "" },
+      );
+    } finally {
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => {} }] as never[]),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+
+  it("takes a photo of the bed by the far camera of the X1 for the phone", async () => {
+    const fake = fakeElectron(false);
+    const status = {
+      paired: true,
+      ip: null,
+      name: null,
+      serial: null,
+      busy: false,
+    };
+    const taken: unknown[][] = [];
+    let lidOpen = true;
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    const laser: NonNullable<Parameters<typeof startApp>[8]> = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      capture: async (camera, thickness) => {
+        taken.push([camera, thickness]);
+        if (lidOpen) {
+          throw new Error("The lid is open");
+        }
+        return {
+          photo: {
+            src: "data:image/jpeg;base64,AAAA",
+            x: 0,
+            y: 0,
+            width: 615,
+            height: 320,
+            taken: "2026-12-07T10:00:00.000Z",
+            camera,
+            thickness,
+          },
+          zone: [
+            [
+              [0, 0],
+              [10, 0],
+              [10, 10],
+              [0, 10],
+            ],
+          ],
+          pieces: [],
+        };
+      },
+      alignCamera: unused,
+      measureHeights: async () => [],
+      straightAgain: () => null,
+      captureMeasured: unused,
+      captureMosaic: unused,
+      cancelMosaic: () => {},
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+      undefined,
+      undefined,
+      laser,
+    );
+    await fake.becomeReady();
+    const phone = await pairedPhone(fake);
+    const photo = async () =>
+      (await phone.ask("POST", "/api/act", { type: "bed-photo" })).json();
+    try {
+      // The page shows the button while an X1 is paired.
+      assert.equal((await phone.extras()).laser, true);
+      // The X1 says why not; then it takes the photo, which lies under the drawing.
+      assert.deepEqual(await photo(), {
+        ok: false,
+        message: "The lid is open",
+      });
+      lidOpen = false;
+      assert.deepEqual(await photo(), { ok: true });
+      assert.deepEqual(taken, [
+        ["far", 3],
+        ["far", 3],
+      ]);
+      assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
+    } finally {
+      await phone.quit();
+    }
+  });
+
+  it("lists the recipes and templates on the phone, and lets the window run one", async () => {
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(welcomeDocument()),
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const phone = await pairedPhone(fake);
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const runs = () => fake.sent.filter(([channel]) => channel === "phone-run");
+    /** A tap on the phone, as the window answers it. */
+    const run = async (answer: unknown) => {
+      const before = runs().length;
+      const acted = phone.ask("POST", "/api/act", {
+        type: "run",
+        kind: "recipe",
+        shortcut: "plate",
+        values: { Name: "Ada" },
+      });
+      await until(() => runs().length > before);
+      const asked = runs().at(-1)?.[1] as { id: number };
+      fake.ipcListeners.get("phone-run-answer")?.(
+        ...([{ sender: window.webContents }, asked.id, answer] as never[]),
+      );
+      return { asked, acted: await (await acted).json() };
+    };
+    try {
+      assert.deepEqual((await phone.extras()).shortcuts, []);
+      // A recipe saved, then a template: the phone lists them at once.
+      call("recipe-save", { name: "Plate", prompts: ["A plate for {Name}"] });
+      const [recipe] = (await phone.extras()).shortcuts;
+      assert.deepEqual(
+        { ...recipe, id: typeof recipe.id },
+        {
+          kind: "recipe",
+          id: "string",
+          name: "Plate",
+          fields: [{ name: "Name", value: "" }],
+        },
+      );
+      call("template-save", "Tag", []);
+      assert.deepEqual(
+        (await phone.extras()).shortcuts.map(
+          (each: { kind: string; name: string }) => `${each.kind} ${each.name}`,
+        ),
+        ["recipe Plate", "template Tag"],
+      );
+      // The window runs it and says so; or why not; or it isn't open.
+      const done = await run(null);
+      assert.deepEqual(done.asked, {
+        id: done.asked.id,
+        kind: "recipe",
+        shortcut: "plate",
+        values: { Name: "Ada" },
+      });
+      assert.deepEqual(done.acted, { ok: true });
+      assert.deepEqual((await run("It is gone.")).acted, {
+        ok: false,
+        message: "It is gone.",
+      });
+      window.loading = true;
+      assert.deepEqual(
+        await (
+          await phone.ask("POST", "/api/act", {
+            type: "run",
+            kind: "template",
+            shortcut: "tag",
+            values: {},
+          })
+        ).json(),
+        { ok: false, message: "the window of Promptline isn't open" },
+      );
+    } finally {
+      await phone.quit();
+    }
+  });
+
+  it("lets a phone choose the project of another tab", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {
+      PROMPTLINE_PHONE_HOST: "127.0.0.1",
+      PROMPTLINE_PHONE_PORT: "0",
+    });
+    await fake.becomeReady();
+    const phone = await pairedPhone(fake);
+    const choose = async (id: number) =>
+      (await phone.ask("POST", "/api/act", { type: "tab", id })).json();
+    try {
+      const one = await phone.extras();
+      assert.equal(one.laser, false);
+      assert.equal(one.tabs.list.length, 1);
+      assert.equal(one.tabs.active, one.tabs.list[0].id);
+      // The project worked on is chosen already.
+      assert.deepEqual(await choose(one.tabs.active), { ok: true });
+      await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+      const two = (await phone.extras()).tabs;
+      assert.equal(two.list.length, 2);
+      assert.notEqual(two.active, one.tabs.active);
+      // The first again, as its tab in the window chooses it.
+      assert.deepEqual(await choose(one.tabs.active), { ok: true });
+      assert.equal((await phone.extras()).tabs.active, one.tabs.active);
+      // One that the window can't choose.
+      assert.deepEqual(await choose(99), {
+        ok: false,
+        message: "Not now: an agent is at work, or the tab was closed.",
+      });
+    } finally {
+      await phone.quit();
+    }
+  });
+
+  it("draws the look of the drawing for the phone, as the window draws it", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {
+      PROMPTLINE_PHONE_HOST: "127.0.0.1",
+      PROMPTLINE_PHONE_PORT: "0",
+    });
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const phone = await pairedPhone(fake);
+    const pictures = () =>
+      fake.sent.filter(([channel]) => channel === "picture");
+    /** The look that the phone asks for, as the window answers it. */
+    const look = async (picture: unknown) => {
+      const before = pictures().length;
+      const answered = phone.ask("GET", "/api/look");
+      await until(() => pictures().length > before);
+      const asked = pictures().at(-1)?.[1] as {
+        id: number;
+        dpi: number;
+        look: boolean;
+      };
+      fake.ipcListeners.get("picture-answer")?.(
+        ...([{ sender: window.webContents }, asked.id, picture] as never[]),
+      );
+      return { asked, answer: await answered };
+    };
+    try {
+      const png = new Uint8Array([137, 80, 78, 71]);
+      const drawn = await look(png);
+      assert.equal(drawn.asked.look, true);
+      assert.equal(
+        drawn.asked.dpi,
+        lookDpi(fake.served[0]?.history.document as Document),
+      );
+      assert.equal(drawn.answer.status, 200);
+      assert.deepEqual(new Uint8Array(await drawn.answer.arrayBuffer()), png);
+      // Where the window draws none, the phone keeps showing the drawing.
+      assert.equal((await look("too large")).answer.status, 503);
+    } finally {
+      await phone.quit();
+    }
   });
 
   it("ignores an empty message, and a chat without agents", async () => {
@@ -2945,7 +3472,7 @@ describe("the phone in the home network", () => {
       assert.equal(sent.status, 202);
       assert.deepEqual(
         fake.sent.find(([channel]) => channel === "phone-prompt"),
-        ["phone-prompt", { prompt: "A star", files: [] }],
+        ["phone-prompt", { prompt: "A star", files: [], objects: [] }],
       );
       // Without the window of the drawing, such as while it reloads, it goes nowhere.
       const window = fake.windows[0] as { url?: string | undefined };
@@ -2989,6 +3516,102 @@ describe("the phone in the home network", () => {
       JSON.parse(readFileSync(path.join(folder, "phones.json"), "utf8")).on,
       true,
     );
+  });
+});
+
+describe("the push of Home Assistant in the app", () => {
+  const call = (
+    fake: ReturnType<typeof fakeElectron>,
+    channel: string,
+    ...args: unknown[]
+  ) => fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+
+  it("keeps where it goes and its token, tries it, and forgets both", async () => {
+    const home = await fakeHomeAssistant();
+    const fake = fakeElectron(true);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      openKeychain(),
+    );
+    await fake.becomeReady();
+    try {
+      assert.deepEqual(await call(fake, "phone-notify"), {
+        url: "",
+        service: "",
+        token: false,
+        keychain: true,
+      });
+      assert.equal(
+        await call(fake, "phone-notify-test"),
+        "Save the address, the service and the token first.",
+      );
+      assert.deepEqual(
+        await call(fake, "phone-notify-set", { url: "ha", service: "x" }),
+        { refused: "address" },
+      );
+      const set = { url: `${home.url}/`, service: "notify.mobile_app_test" };
+      assert.deepEqual(
+        await call(fake, "phone-notify-set", { ...set, token: "ha-token" }),
+        {
+          url: home.url,
+          service: "mobile_app_test",
+          token: true,
+          keychain: true,
+        },
+      );
+      // A token typed as blanks leaves the one saved.
+      assert.equal(
+        (
+          (await call(fake, "phone-notify-set", { ...set, token: "  " })) as {
+            token: boolean;
+          }
+        ).token,
+        true,
+      );
+      assert.equal(await call(fake, "phone-notify-test"), null);
+      assert.deepEqual(home.asked[0], {
+        url: "/api/services/notify/mobile_app_test",
+        auth: "Bearer ha-token",
+        body: {
+          title: "Promptline",
+          message: "This is how Promptline tells you that the agent is done.",
+        },
+      });
+      home.answer.status = 401;
+      assert.equal(await call(fake, "phone-notify-test"), "HTTP 401");
+      assert.deepEqual(await call(fake, "phone-notify-set", null), {
+        url: "",
+        service: "",
+        token: false,
+        keychain: true,
+      });
+    } finally {
+      home.close();
+    }
+  });
+
+  it("keeps no token without a keychain", async () => {
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const set = { url: "http://ha.test", service: "phone" };
+    assert.deepEqual(
+      await call(fake, "phone-notify-set", { ...set, token: "ha-token" }),
+      { refused: "no-keychain" },
+    );
+    assert.deepEqual(await call(fake, "phone-notify-set", set), {
+      ...set,
+      token: false,
+      keychain: false,
+    });
   });
 });
 

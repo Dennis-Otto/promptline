@@ -92,7 +92,9 @@ describe("the picture of the window", () => {
     const fake = fakePage();
     const ask = pagePicture(fake.ipc, () => fake.page);
     const asked = ask(document, 300);
-    assert.deepEqual(fake.sent, [["picture", { id: 1, document, dpi: 300 }]]);
+    assert.deepEqual(fake.sent, [
+      ["picture", { id: 1, document, dpi: 300, look: false }],
+    ]);
     const png = new Uint8Array([137, 80]);
     fake.answer(fake.webContents, 1, png);
     assert.equal(await asked, png);
@@ -102,6 +104,14 @@ describe("the picture of the window", () => {
     const odd = ask(document, 300);
     fake.answer(fake.webContents, 3, { bytes: [] });
     assert.deepEqual(await odd, { unavailable: "the window drew no picture" });
+    // As it looks made in its material, for the phone.
+    const look = ask(document, 100, true);
+    assert.deepEqual(fake.sent.at(-1), [
+      "picture",
+      { id: 4, document, dpi: 100, look: true },
+    ]);
+    fake.answer(fake.webContents, 4, png);
+    assert.equal(await look, png);
     assert.equal(fake.answers.size, 0);
   });
 });

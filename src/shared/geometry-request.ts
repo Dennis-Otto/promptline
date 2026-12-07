@@ -128,6 +128,8 @@ export interface AskedPicture {
   readonly id: number;
   readonly document: Document;
   readonly dpi: number;
+  /** Whether the picture shows the drawing as it looks made in its material. */
+  readonly look?: boolean;
 }
 
 /** The step that the page computed, or null where nothing would change. */

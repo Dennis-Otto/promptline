@@ -17,6 +17,7 @@ import type { Laser, LaserStatus } from "../src/main/x1/laser.ts";
 import { LaserError } from "../src/main/x1/link.ts";
 import { type BedHeight, MAX_HEIGHTS } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
+import { MATERIALS } from "../src/shared/document/materials.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 
@@ -591,6 +592,47 @@ describe("the calls of the window to the X1", () => {
       ["capture", "far", 9],
       ["align", 1.5],
     ]);
+  });
+
+  it("take the photo that the phone asks for by the far camera, as thick as the material, else the last", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser, calls } = fakeLaser();
+    const history = new History(createDocument());
+    const phone = laserHandlers(ipc, laser, history, () => {});
+    // Nothing says a thickness yet: 3 mm.
+    assert.equal((await phone.photograph()).ok, true);
+    assert.equal(history.document.bed?.photo?.camera, "far");
+    // The window took its last photo at 4 mm.
+    await invoke("laser-capture", "near", 4);
+    await phone.photograph();
+    // The layer of the document cuts with the values of birch plywood of 6 mm.
+    const plywood = MATERIALS.find(({ id }) => id === "plywood-6");
+    history.commit({
+      label: "Plywood",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: { process: "cut", laser: plywood?.laser.cut },
+        },
+      ],
+    });
+    await phone.photograph();
+    // The material wins over the last photo of the window.
+    await invoke("laser-capture", "near", 9);
+    assert.equal((await phone.photograph()).ok, true);
+    assert.deepEqual(
+      calls.filter(([name]) => name === "capture"),
+      [
+        ["capture", "far", 3],
+        ["capture", "near", 4],
+        ["capture", "far", 4],
+        ["capture", "far", 6],
+        ["capture", "near", 9],
+        ["capture", "far", 6],
+      ],
+    );
   });
 
   it("take a photo with its height, measured once the user lets the head move", async () => {

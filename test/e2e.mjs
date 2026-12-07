@@ -327,7 +327,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5413,10 +5413,28 @@ async function steps(page, app) {
     `The sheet of the order says "${orderSaid}".`,
   );
   await page.click('#order-form [type="submit"]');
-  // The files of the plates take a while on a slow runner of Linux under Xvfb.
-  await page.waitForSelector("#order-form .order-saved:not([hidden])", {
-    timeout: 60_000,
-  });
+  // The files of the plates take a while on a slow runner of Linux under Xvfb. Where
+  // they never come, the question of the app, such as why the kerf couldn't be made
+  // up for, says more than the wait.
+  await page
+    .waitForSelector("#order-form .order-saved:not([hidden])", {
+      timeout: 60_000,
+    })
+    .catch(async (error) => {
+      const shown = await app.evaluate(({ BrowserWindow }) =>
+        Promise.all(
+          BrowserWindow.getAllWindows().map((window) =>
+            window.webContents
+              .executeJavaScript("document.body.innerText")
+              .then((said) => String(said).slice(0, 300)),
+          ),
+        ),
+      );
+      throw new Error(
+        `${error.message}
+The windows say: ${JSON.stringify(shown)}`,
+      );
+    });
   const orderFiles = await app.evaluate(
     (_electron, folder) =>
       process.getBuiltinModule("node:fs").readdirSync(folder),
@@ -5618,6 +5636,6 @@ async function phoneSteps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  await page.click('#phone-form [type="submit"]');
+  await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }

@@ -5,8 +5,12 @@
  * A plain function, so that the tests run it without a page.
  */
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
-import { type Locale, textOf } from "../shared/i18n.ts";
-import { type PhoneStatus, pairAddress } from "../shared/phone.ts";
+import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import {
+  type NotifyStatus,
+  type PhoneStatus,
+  pairAddress,
+} from "../shared/phone.ts";
 import { escapeHtml } from "./html.ts";
 
 /** The type of a photo of the phone by its name; none for another file. */
@@ -70,7 +74,72 @@ export function phoneSheetHtml(
   return (
     `${toggle}${body}` +
     `<h3 class="phone-heading">${escapeHtml(text("phone.phones"))}</h3>${phones}` +
-    `<p class="phone-note">${escapeHtml(text("phone.note"))}</p>` +
-    `<div class="sheet-buttons"><button type="submit" class="primary">${escapeHtml(text("phone.done"))}</button></div>`
+    `<p class="phone-note">${escapeHtml(text("phone.note"))}</p>`
+  );
+}
+
+/** What the last change or try of the push came to, as the sheet says it. */
+export type NotifySaid =
+  | { readonly kind: "saved" | "sent" }
+  | {
+      readonly kind: "refused";
+      readonly why: "address" | "empty" | "no-keychain";
+    }
+  | { readonly kind: "failed"; readonly message: string };
+
+/**
+ * The push of Home Assistant in the sheet of the phone: its address, its service and
+ * its token, which the field never shows once saved, and what the last change or try
+ * came to. The values typed stay where a change was refused.
+ */
+export function phoneNotifyHtml(
+  notify: NotifyStatus,
+  locale: Locale = "en",
+  said: NotifySaid | null = null,
+  typed: { readonly url: string; readonly service: string } = notify,
+): string {
+  const text = textOf(locale);
+  const field = (name: string, label: MessageKey, input: string) =>
+    `<label class="phone-field"><span>${escapeHtml(text(label))}</span><input name="${name}" ${input} autocomplete="off" spellcheck="false"></label>`;
+  const ready = notify.url !== "" && notify.token;
+  const message =
+    said === null
+      ? ""
+      : said.kind === "failed"
+        ? text("phone.notifyFailed", { message: said.message })
+        : said.kind === "refused"
+          ? text(
+              said.why === "address"
+                ? "phone.notifyAddress"
+                : said.why === "empty"
+                  ? "keys.empty"
+                  : "keys.noKeychain",
+            )
+          : text(
+              said.kind === "saved" ? "phone.notifySaved" : "phone.notifySent",
+            );
+  const wrong = said?.kind === "failed" || said?.kind === "refused";
+  return (
+    `<h3 class="phone-heading">${escapeHtml(text("phone.notifyTitle"))}</h3>` +
+    `<p class="phone-hint">${escapeHtml(text("phone.notifyHint"))}</p>` +
+    field(
+      "url",
+      "phone.notifyUrl",
+      `type="url" value="${escapeHtml(typed.url)}" placeholder="http://homeassistant.local:8123"`,
+    ) +
+    field(
+      "service",
+      "phone.notifyService",
+      `value="${escapeHtml(typed.service)}" placeholder="mobile_app_…"`,
+    ) +
+    field(
+      "token",
+      "phone.notifyToken",
+      `type="password" placeholder="${escapeHtml(notify.token ? text("phone.notifyTokenSaved") : "")}"${notify.keychain ? "" : " disabled"}`,
+    ) +
+    `<p class="phone-notify-buttons"><button type="submit">${escapeHtml(text("phone.notifySave"))}</button>` +
+    `<button type="button" data-notify="test"${ready ? "" : " disabled"}>${escapeHtml(text("phone.notifyTest"))}</button>` +
+    `<button type="button" data-notify="remove"${notify.url || notify.token ? "" : " disabled"}>${escapeHtml(text("phone.notifyRemove"))}</button></p>` +
+    `<p class="phone-notify-said${wrong ? " refusal" : ""}" role="status">${escapeHtml(message)}</p>`
   );
 }

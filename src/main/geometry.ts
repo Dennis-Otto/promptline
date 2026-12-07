@@ -46,10 +46,14 @@ export function pageGeometry(
   return (request, document) => ask({ request, document });
 }
 
-/** Asks the window for the artboard as PNG at a density; the bytes, or why not. */
+/**
+ * Asks the window for the artboard as PNG at a density, or as it looks made in its
+ * material where `look` says so; the bytes, or why not.
+ */
 export type AskPicture = (
   document: Document,
   dpi: number,
+  look?: boolean,
 ) => Promise<Uint8Array | Unavailable>;
 
 export function pagePicture(
@@ -57,7 +61,10 @@ export function pagePicture(
   window: () => Electron.BrowserWindow | null,
   timeout: number = PAGE_TIMEOUT,
 ): AskPicture {
-  const ask = askPage<{ document: Document; dpi: number }, Uint8Array>(
+  const ask = askPage<
+    { document: Document; dpi: number; look: boolean },
+    Uint8Array
+  >(
     ipc,
     window,
     "picture",
@@ -72,7 +79,7 @@ export function pagePicture(
           },
     timeout,
   );
-  return (document, dpi) => ask({ document, dpi });
+  return (document, dpi, look = false) => ask({ document, dpi, look });
 }
 
 /**

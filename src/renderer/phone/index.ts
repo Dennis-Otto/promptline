@@ -3,19 +3,36 @@
 // come, a message with photos, the answers that the agent offers, and the fingers on
 // the canvas. What decides is in view.ts.
 import { type Locale, textOf } from "../../shared/i18n.ts";
-import type { PhoneCanvas, PhoneChat, PhoneState } from "../../shared/phone.ts";
 import {
+  type PhoneActed,
+  type PhoneCanvas,
+  type PhoneChat,
+  type PhoneExtras,
+  type PhoneShortcut,
+  type PhoneState,
+  turnNote,
+} from "../../shared/phone.ts";
+import {
+  type Box,
   canvasSvg,
   fitView,
   installHint,
+  lookSvg,
+  objectChipsHtml,
   pairCodeOf,
   panView,
   phoneChatHtml,
   phoneRepliesHtml,
   photosHtml,
+  pickAt,
+  picksSvg,
   pinchView,
+  projectsHtml,
   type Spot,
+  shortcutFieldsHtml,
+  shortcutsHtml,
   shrunk,
+  toggled,
   typedCode,
   type View,
   viewBoxOf,
@@ -39,8 +56,12 @@ const pairForm = $<HTMLFormElement>("#pair-form");
 const pairInput = $<HTMLInputElement>('#pair-form input[name="code"]');
 const pairWrong = $<HTMLElement>(".pair-wrong");
 const install = $<HTMLElement>(".install");
+const bell = $<HTMLButtonElement>(".bell");
 /** Where the page keeps that the user closed the tip of the home screen. */
 const INSTALL_CLOSED = "promptline-install-closed";
+/** Where the page keeps that the user turned the sound off. */
+const SOUND_OFF = "promptline-sound-off";
+const TITLE = "Promptline Lite";
 
 let locale: Locale = navigator.language.toLowerCase().startsWith("de")
   ? "de"
@@ -48,9 +69,14 @@ let locale: Locale = navigator.language.toLowerCase().startsWith("de")
 let text = textOf(locale);
 let chat: PhoneChat | null = null;
 let canvas: PhoneCanvas | null = null;
+let extras: PhoneExtras | null = null;
 let view: View | null = null;
+const turnBar = $<HTMLElement>(".turn-bar");
 /** The photos for the next message, shrunk, as base64 of JPEG. */
 let photos: { name: string; data: string }[] = [];
+/** The objects of the drawing that the next message points at, by their ids. */
+let picked: readonly string[] = [];
+const ask = $<HTMLButtonElement>(".ask");
 
 /** The texts of the page in the language of the app. */
 function localize() {
@@ -64,17 +90,35 @@ function localize() {
   }
   for (const [selector, key] of [
     [".photo-button", "phone.photo"],
+    [".library", "phone.library"],
     ['#pair-form input[name="code"]', "phone.codeLabel"],
+    [".projects select", "phone.project"],
     [".install-close", "phone.installClose"],
+    [".ask", "phone.askHint"],
+    [".bell", "phone.sound"],
     ["#replies", "phone.replies"],
     [".send", "phone.send"],
     [".stop", "phone.stop"],
     ['[data-act="undo"]', "phone.undo"],
     ['[data-act="redo"]', "phone.redo"],
     ['[data-act="fit"]', "phone.fit"],
+    ['[data-act="bed-photo"]', "phone.bedPhoto"],
+    ['[data-act="look"]', "phone.look"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
+  for (const [selector, key] of [
+    [".turn-bar .before", "chat.before"],
+    [".turn-bar .keep", "chat.keep"],
+    [".turn-bar .discard", "chat.discard"],
+    [".library-back", "phone.back"],
+    [".library-close", "phone.close"],
+    [".library-run", "phone.run"],
+  ] as const) {
+    $<HTMLElement>(selector).textContent = text(key);
+  }
+  $<HTMLElement>(".turn-bar .before").title = text("chat.beforeHint");
+  showTurn();
   input.placeholder = text("phone.prompt");
   $<HTMLElement>(".pair-text").textContent = text("phone.pairHint");
   $<HTMLElement>(".pair-button").textContent = text("phone.pairButton");
@@ -92,6 +136,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
       each.setAttribute("aria-selected", String(chosen));
       $<HTMLElement>(`#${each.dataset.tab}`).hidden = !chosen;
     }
+    document.body.dataset.shown = tab.dataset.tab;
     if (tab.dataset.tab === "canvas") {
       view = null;
       showCanvas();
@@ -119,12 +164,76 @@ function box() {
   return { width: rect.width, height: rect.height };
 }
 
+/** Whether the canvas shows the drawing as it looks lasered, and the version of its picture. */
+let looking = false;
+let lookVersion = 0;
+let lookTimer: number | undefined;
+
 function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = canvasSvg(canvas);
+  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas)}<g class="picks"></g>`;
   placeCanvas();
+  showPicks();
+}
+
+/** The elements of the drawing that a tap may point at: its objects and groups, not its layers. */
+function pickable(): Element[] {
+  return [
+    ...drawing.querySelectorAll(
+      ".drawing [id][data-name]:not(g[data-process])",
+    ),
+  ];
+}
+
+/** The boxes of the elements on the screen, from the corner of the canvas. */
+function boxesOf(elements: readonly Element[]): Box[] {
+  const corner = drawing.getBoundingClientRect();
+  return elements.map((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      id: element.id,
+      left: rect.left - corner.left,
+      top: rect.top - corner.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  });
+}
+
+/** The frames around the objects pointed at, and their chips over the field of the chat. */
+function showPicks() {
+  // The look has no objects to frame: they wait for the drawing.
+  if (canvas && !$<HTMLElement>("#canvas").hidden && !looking) {
+    // An object that the drawing has no more points at nothing.
+    const there = pickable().filter((element) => picked.includes(element.id));
+    picked = picked.filter((id) => there.some((element) => element.id === id));
+    const frames = drawing.querySelector(".picks");
+    if (frames && view) {
+      frames.innerHTML = picksSvg(boxesOf(there), view);
+    }
+  }
+  ask.hidden = picked.length === 0;
+  ask.textContent = text("phone.ask", { count: picked.length });
+  showPhotos();
+}
+
+/** The chips of the next message: the objects pointed at, then the photos. */
+function showPhotos() {
+  const named = picked.map((id) => ({
+    id,
+    name:
+      drawing
+        .querySelector(`[id="${CSS.escape(id)}"]`)
+        ?.getAttribute("data-name") ?? id,
+  }));
+  photoList.innerHTML =
+    objectChipsHtml(named, text) +
+    photosHtml(
+      photos.map((photo) => photo.name),
+      text,
+    );
 }
 
 function placeCanvas() {
@@ -144,8 +253,16 @@ function take(part: Partial<PhoneState>) {
     localize();
   }
   if (part.chat) {
+    const was = chat?.working === true;
     chat = part.chat;
     showChat();
+    if (was && !chat.working) {
+      signal();
+    }
+  }
+  if (part.extras) {
+    extras = part.extras;
+    showTurn();
   }
   if (part.canvas) {
     const resized =
@@ -156,8 +273,190 @@ function take(part: Partial<PhoneState>) {
     if (resized) {
       view = null;
     }
+    if (looking) {
+      // The window draws the look anew a moment after the drawing stops changing.
+      window.clearTimeout(lookTimer);
+      lookTimer = window.setTimeout(() => {
+        lookVersion += 1;
+        showCanvas();
+      }, 800);
+      return;
+    }
     showCanvas();
   }
+}
+
+// The steps of the last turn of the agent: kept, taken back, or, while Before is held
+// on the canvas, the drawing as it was before them.
+// The projects in the tabs of the window, where there is more than one: another is
+// chosen as the tab bar of the window chooses it, unless the agent works.
+const projects = $<HTMLSelectElement>(".projects select");
+function showProjects() {
+  const tabs = extras?.tabs;
+  $<HTMLElement>(".projects").hidden = !tabs || tabs.list.length < 2;
+  // Not while the user chooses.
+  if (tabs && document.activeElement !== projects) {
+    projects.innerHTML = projectsHtml(tabs);
+  }
+}
+projects.addEventListener("change", () => {
+  void post("/api/act", { type: "tab", id: Number(projects.value) })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then((acted) => {
+      if (!acted.ok) {
+        toast(acted.message ?? "");
+      }
+      projects.blur();
+      showProjects();
+    });
+});
+
+// The recipes of the chat and the user's templates, run with a tap: one that asks for
+// something shows its fields first.
+const library = $<HTMLDialogElement>("#library");
+const libraryButton = $<HTMLButtonElement>("#composer .library");
+const shortcutList = $<HTMLUListElement>("#library .shortcuts");
+const shortcutFields = $<HTMLElement>("#library .shortcut-fields");
+let shortcut: PhoneShortcut | null = null;
+function showLibrary() {
+  const shortcuts = extras?.shortcuts ?? [];
+  libraryButton.hidden = shortcuts.length === 0;
+  if (library.open && !shortcut) {
+    shortcutList.innerHTML = shortcutsHtml(shortcuts, text);
+  }
+}
+function chooseShortcut(chosen: PhoneShortcut | null) {
+  shortcut = chosen;
+  shortcutList.hidden = chosen !== null;
+  shortcutFields.hidden = chosen === null;
+  for (const button of [".library-back", ".library-run"]) {
+    $<HTMLElement>(`#library ${button}`).hidden = chosen === null;
+  }
+  $<HTMLElement>(".library-title").textContent = chosen
+    ? chosen.name
+    : text("phone.library");
+  shortcutFields.innerHTML = chosen ? shortcutFieldsHtml(chosen) : "";
+  showLibrary();
+  shortcutFields.querySelector("input")?.focus();
+}
+function runShortcut(chosen: PhoneShortcut) {
+  const values = Object.fromEntries(
+    [...shortcutFields.querySelectorAll<HTMLInputElement>("input")].map(
+      (field) => [field.dataset.field, field.value],
+    ),
+  );
+  library.close();
+  void post("/api/act", {
+    type: "run",
+    kind: chosen.kind,
+    shortcut: chosen.id,
+    values,
+  })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then(
+      (acted) => {
+        if (!acted.ok) {
+          toast(acted.message ?? "");
+          return;
+        }
+        // A recipe goes on in the chat, a template lies on the canvas.
+        if (chosen.kind === "template") {
+          toast(text("phone.templatePlaced", { name: chosen.name }));
+        }
+        $<HTMLButtonElement>(
+          `[data-tab="${chosen.kind === "recipe" ? "chat" : "canvas"}"]`,
+        ).click();
+      },
+      () => toast(text("phone.runFailed")),
+    );
+}
+libraryButton.addEventListener("click", () => {
+  library.showModal();
+  chooseShortcut(null);
+});
+shortcutList.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    "[data-shortcut]",
+  );
+  const chosen = extras?.shortcuts.find(
+    (each) =>
+      each.kind === button?.dataset.kind && each.id === button.dataset.shortcut,
+  );
+  if (chosen && chosen.fields.length === 0) {
+    runShortcut(chosen);
+  } else if (chosen) {
+    chooseShortcut(chosen);
+  }
+});
+$<HTMLFormElement>("#library .library-form").addEventListener(
+  "submit",
+  (event) => {
+    event.preventDefault();
+    if (shortcut) {
+      runShortcut(shortcut);
+    }
+  },
+);
+$<HTMLButtonElement>("#library .library-back").addEventListener("click", () =>
+  chooseShortcut(null),
+);
+$<HTMLButtonElement>("#library .library-close").addEventListener("click", () =>
+  library.close(),
+);
+
+function showTurn() {
+  showProjects();
+  showLibrary();
+  $<HTMLElement>('[data-act="bed-photo"]').hidden = !extras?.laser;
+  const turn = extras?.turn ?? null;
+  turnBar.hidden = turn === null;
+  if (turn) {
+    $<HTMLElement>(".turn-text").textContent = text("chat.turnSteps", {
+      count: turn.count,
+    });
+  }
+}
+for (const action of ["keep", "discard"] as const) {
+  $<HTMLButtonElement>(`.turn-bar .${action}`).addEventListener("click", () => {
+    turnBar.hidden = true;
+    void post("/api/act", { type: action });
+  });
+}
+const beforeButton = $<HTMLButtonElement>(".turn-bar .before");
+let holding = false;
+beforeButton.addEventListener("pointerdown", (event) => {
+  holding = true;
+  beforeButton.setPointerCapture(event.pointerId);
+  beforeButton.setAttribute("aria-pressed", "true");
+  void fetch("/api/before")
+    .then((answer) => (answer.ok ? answer.json() : null))
+    .then((before: PhoneCanvas | null) => {
+      if (holding && before) {
+        drawing.innerHTML = canvasSvg(before);
+        placeCanvas();
+      }
+    });
+});
+for (const name of ["pointerup", "pointercancel"] as const) {
+  beforeButton.addEventListener(name, () => {
+    holding = false;
+    beforeButton.setAttribute("aria-pressed", "false");
+    showCanvas();
+  });
+}
+// A press, not a menu of the text of the button.
+beforeButton.addEventListener("contextmenu", (event) => event.preventDefault());
+
+// A line over the canvas that says what came of a tap, for a few seconds.
+const toastLine = $<HTMLElement>(".toast");
+let toastTimer: number | undefined;
+function toast(message: string) {
+  toastLine.textContent = message;
+  toastLine.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastLine.hidden = true;
+  }, 4000);
 }
 
 /** Whether the page is paired: the chat and the canvas, or the pairing alone. */
@@ -192,12 +491,77 @@ $<HTMLButtonElement>(".install-close").addEventListener("click", () => {
   showInstall();
 });
 
+// The agent is done or asks: a sound and a buzz where the page is in front, else a
+// dot in its title until it is again. The push of Home Assistant tells a phone whose
+// page is closed or behind another app, as the app on the computer sends it.
+let audio: AudioContext | null = null;
+document.addEventListener("pointerdown", () => {
+  // A browser lets a page sound only after a tap.
+  audio ??= new AudioContext();
+  void audio.resume();
+});
+function showBell() {
+  bell.setAttribute(
+    "aria-pressed",
+    String(localStorage.getItem(SOUND_OFF) !== "true"),
+  );
+}
+bell.addEventListener("click", () => {
+  localStorage.setItem(
+    SOUND_OFF,
+    String(localStorage.getItem(SOUND_OFF) !== "true"),
+  );
+  showBell();
+});
+function beep() {
+  if (!audio) {
+    return;
+  }
+  const now = audio.currentTime;
+  for (const [at, pitch] of [
+    [0, 880],
+    [0.16, 1320],
+  ] as const) {
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    tone.frequency.value = pitch;
+    volume.gain.setValueAtTime(0.0001, now + at);
+    volume.gain.exponentialRampToValueAtTime(0.25, now + at + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.14);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(now + at);
+    tone.stop(now + at + 0.15);
+  }
+}
+function signal() {
+  const note = turnNote(chat?.entries ?? [], text);
+  if (document.hidden) {
+    document.title = `● ${note.title}`;
+    return;
+  }
+  if (localStorage.getItem(SOUND_OFF) !== "true") {
+    beep();
+    navigator.vibrate?.(note.kind === "done" ? 120 : [80, 60, 80]);
+  }
+}
+/** Tells the app whether the page is in front, so that it sends a push only while it isn't. */
+function seen() {
+  void post("/api/seen", { visible: !document.hidden }).catch(() => undefined);
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    document.title = TITLE;
+  }
+  seen();
+});
+
 /** Listens to the app; a phone that isn't paired is asked to scan the QR code or type the code. */
 function connect() {
   const events = new EventSource("/api/events");
   events.addEventListener("open", () => {
     link.dataset.state = "on";
     showPaired(true);
+    seen();
   });
   events.addEventListener("message", (event) => {
     take(JSON.parse((event as MessageEvent<string>).data));
@@ -280,11 +644,13 @@ composer.addEventListener("submit", (event) => {
     return;
   }
   const files = photos;
+  const objects = picked;
   photos = [];
-  photoList.innerHTML = "";
+  picked = [];
+  showPicks();
   input.value = "";
   input.style.height = "";
-  void post("/api/chat", { prompt, files }).then((answer) => {
+  void post("/api/chat", { prompt, files, objects }).then((answer) => {
     if (!answer.ok) {
       input.value = prompt;
     }
@@ -320,27 +686,37 @@ photoInput.addEventListener("change", async () => {
   const chosen = [...(photoInput.files ?? [])];
   photoInput.value = "";
   photos = [...photos, ...(await Promise.all(chosen.map(shrink)))].slice(0, 6);
-  photoList.innerHTML = photosHtml(
-    photos.map((photo) => photo.name),
-    text,
-  );
+  showPhotos();
 });
 photoList.addEventListener("click", (event) => {
   const drop = (event.target as Element).closest<HTMLElement>("[data-drop]");
   if (drop) {
     photos = photos.filter((_, at) => at !== Number(drop.dataset.drop));
-    photoList.innerHTML = photosHtml(
-      photos.map((photo) => photo.name),
-      text,
-    );
+    showPhotos();
+  }
+  const unpick = (event.target as Element).closest<HTMLElement>(
+    "[data-unpick]",
+  );
+  if (unpick) {
+    picked = picked.filter((id) => id !== unpick.dataset.unpick);
+    showPicks();
   }
 });
+// The objects pointed at: on to the chat, to write what to do with them.
+ask.addEventListener("click", () => {
+  $<HTMLButtonElement>('[data-tab="chat"]').click();
+  input.focus();
+});
 
-// The canvas: one finger moves it, two zoom it, a double tap fits it; the buttons
-// undo and redo a step, and fit it.
+// The canvas: one finger moves it, two zoom it, a double tap fits it, and a tap points
+// at an object for the next message, or no more; the buttons undo and redo a step,
+// and fit it.
 const touching = new Map<number, Spot>();
 let start: { view: View; spots: Map<number, Spot> } | null = null;
 let lastTap = 0;
+/** Where and when the one finger touched, which is a tap if it lifts soon and near. */
+let tapStart: { spot: Spot; at: number } | null = null;
+let tapTimer: number | undefined;
 const spotOf = (event: MouseEvent): Spot => {
   const rect = drawing.getBoundingClientRect();
   return [event.clientX - rect.left, event.clientY - rect.top];
@@ -352,10 +728,15 @@ drawing.addEventListener("pointerdown", (event) => {
   if (touching.size === 1) {
     const now = Date.now();
     if (now - lastTap < 300 && canvas) {
+      // A double tap fits the canvas, and points at nothing.
+      window.clearTimeout(tapTimer);
       view = fitView(box(), canvas);
       placeCanvas();
     }
     lastTap = now;
+    tapStart = { spot: spotOf(event), at: now };
+  } else {
+    tapStart = null;
   }
 });
 drawing.addEventListener("pointermove", (event) => {
@@ -385,6 +766,25 @@ for (const name of ["pointerup", "pointercancel"] as const) {
   drawing.addEventListener(name, (event) => {
     touching.delete(event.pointerId);
     start = view ? { view, spots: new Map(touching) } : null;
+    const tap = tapStart;
+    tapStart = null;
+    const spot = spotOf(event);
+    if (
+      name === "pointerup" &&
+      tap &&
+      Date.now() - tap.at < 400 &&
+      Math.hypot(spot[0] - tap.spot[0], spot[1] - tap.spot[1]) < 8
+    ) {
+      // A second tap soon after makes it a double tap, which fits the canvas.
+      window.clearTimeout(tapTimer);
+      tapTimer = window.setTimeout(() => {
+        const id = pickAt(boxesOf(pickable()), spot);
+        if (id) {
+          picked = toggled(picked, id);
+          showPicks();
+        }
+      }, 300);
+    }
   });
 }
 drawing.addEventListener(
@@ -406,6 +806,33 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     if (act === "fit") {
       view = null;
       placeCanvas();
+    } else if (act === "look") {
+      looking = !looking;
+      lookVersion += 1;
+      button.setAttribute("aria-pressed", String(looking));
+      showCanvas();
+    } else if (act === "bed-photo") {
+      // The X1 takes its photo with the far camera; the canvas shows it once it is there.
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      toast(text("phone.bedPhotoTaking"));
+      void post("/api/act", { type: "bed-photo" })
+        .then((answer) => answer.json() as Promise<PhoneActed>)
+        .then(
+          (acted) =>
+            toast(
+              acted.ok
+                ? text("phone.bedPhotoTaken")
+                : text("phone.bedPhotoFailed", {
+                    message: acted.message ?? "",
+                  }),
+            ),
+          () => toast(text("phone.bedPhotoFailed", { message: "" })),
+        )
+        .finally(() => {
+          button.disabled = false;
+          button.removeAttribute("aria-busy");
+        });
     } else {
       void post(`/api/${act}`);
     }
@@ -413,5 +840,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
 }
 new ResizeObserver(() => placeCanvas()).observe(drawing);
 
+document.body.dataset.shown = "chat";
 localize();
+showBell();
 void pair();

@@ -463,7 +463,12 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
-import { phoneSheetHtml, pictureType } from "./phone-sheet.ts";
+import {
+  type NotifySaid,
+  phoneNotifyHtml,
+  phoneSheetHtml,
+  pictureType,
+} from "./phone-sheet.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
@@ -3664,6 +3669,25 @@ window.app.onChatEvent((event) => {
     );
   }
 });
+// The steps of the turn kept or taken back on a phone: the row of the chat as if it
+// was clicked here.
+window.app.onTurnClosed(({ undone }) => {
+  const rows = messages.querySelectorAll<HTMLElement>(".turn-row:not(.done)");
+  const row = rows[rows.length - 1];
+  if (!row) {
+    return;
+  }
+  if (undone === null) {
+    row.remove();
+    return;
+  }
+  row.replaceChildren(
+    Object.assign(document.createElement("span"), {
+      textContent: text("chat.discarded", { count: undone }),
+    }),
+  );
+  row.classList.add("done");
+});
 // While Before is held, the canvas shows the drawing as it was before the turn.
 let showingBefore = false;
 messages.addEventListener("pointerdown", (event) => {
@@ -3711,6 +3735,7 @@ messages.addEventListener("click", (event) => {
   const turnRow = target.closest<HTMLElement>(".turn-row");
   if (turnRow && target.closest(".keep")) {
     turnRow.remove();
+    void window.app.turnKeep();
     return;
   }
   if (turnRow && target.closest(".discard")) {
@@ -6839,12 +6864,58 @@ function showPhone(status: PhoneStatus) {
     phoneForm.innerHTML = phoneSheetHtml(status, locale);
   }
 }
+// The push of Home Assistant, in a form of its own, which the status leaves as it is.
+const phoneNotify = document.querySelector("#phone-notify") as HTMLFormElement;
+async function showNotify(
+  said: NotifySaid | null = null,
+  typed?: { url: string; service: string },
+) {
+  phoneNotify.innerHTML = phoneNotifyHtml(
+    await window.app.phone.notify(),
+    locale,
+    said,
+    typed,
+  );
+}
+phoneNotify.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const data = new FormData(phoneNotify);
+  const typed = {
+    url: String(data.get("url") ?? ""),
+    service: String(data.get("service") ?? ""),
+  };
+  void window.app.phone
+    .setNotify({ ...typed, token: String(data.get("token") ?? "") })
+    .then((saved) =>
+      "refused" in saved
+        ? showNotify({ kind: "refused", why: saved.refused }, typed)
+        : showNotify({ kind: "saved" }),
+    );
+});
+phoneNotify.addEventListener("click", (event) => {
+  const act = (event.target as Element).closest<HTMLElement>("[data-notify]")
+    ?.dataset.notify;
+  if (act === "test") {
+    void window.app.phone
+      .testNotify()
+      .then((problem) =>
+        showNotify(
+          problem === null
+            ? { kind: "sent" }
+            : { kind: "failed", message: problem },
+        ),
+      );
+  } else if (act === "remove") {
+    void window.app.phone.setNotify(null).then(() => showNotify());
+  }
+});
 async function openPhoneSheet() {
   const status = await window.app.phone.status();
   if (!phoneSheet.open) {
     phoneSheet.showModal();
   }
   showPhone(status);
+  void showNotify();
   // The code to pair with changes after a while: the sheet asks anew while it is open.
   window.clearInterval(phoneTimer);
   phoneTimer = window.setInterval(
@@ -6874,7 +6945,12 @@ window.app.phone.onChanged(
   () => void window.app.phone.status().then(showPhone),
 );
 void window.app.phone.status().then(showPhone);
-window.app.phone.onPrompt(async ({ prompt, files }) => {
+window.app.phone.onPrompt(async ({ prompt, files, objects }) => {
+  // The objects that the phone points at, as the chips of the field point at them.
+  const pointed: Pending[] = objects.flatMap((id) => {
+    const object = referenceOf(id);
+    return object ? [{ object }] : [];
+  });
   const items: Pending[] = await Promise.all(
     files.map(async (each) => {
       const file = new File([each.data as Uint8Array<ArrayBuffer>], each.name, {
@@ -6890,11 +6966,11 @@ window.app.phone.onPrompt(async ({ prompt, files }) => {
     pending.push(...items);
     showPending();
     if (prompt) {
-      void send(prompt, []);
+      void send(prompt, pointed);
     }
     return;
   }
-  void send(prompt, items);
+  void send(prompt, [...pointed, ...items]);
 });
 
 function openOrderSheet() {
@@ -8241,8 +8317,11 @@ async function answerOf(asked: Document, request: GeometryRequest) {
 }
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
-window.app.onPicture(({ id, document: asked, dpi }) => {
-  window.app.answerPicture(id, rasterize(kit, asked, dpi));
+window.app.onPicture(({ id, document: asked, dpi, look }) => {
+  window.app.answerPicture(
+    id,
+    rasterize(kit, asked, dpi, look ? lookOf(documentMaterial(asked)) : null),
+  );
 });
 
 // The text tool: a click writes a text there, which the inspector then changes; its
@@ -10210,15 +10289,18 @@ async function readTemplateFonts(
   }
 }
 /** Puts the chosen template in with the values of its fields, and closes the sheet. */
-async function insertTemplate() {
-  const template = templatesShown.find((each) => each.id === templateChosen);
-  if (!(current && template)) {
-    return;
-  }
-  const values = templateValues(new FormData(templateForm));
+/**
+ * Puts a template into the drawing with the values of its fields, where it was or at a
+ * point, selected as one step of the user: its objects, why not, or null without a drawing.
+ */
+async function placeTemplate(
+  template: TemplateView,
+  values: Readonly<Record<string, string>>,
+  at: Parameters<typeof insertTemplateEdit>[4],
+) {
   await readTemplateFonts(template, values);
   if (!current) {
-    return;
+    return null;
   }
   const made = insertTemplateEdit(
     current,
@@ -10231,8 +10313,29 @@ async function insertTemplate() {
         straightLayout(object),
         object.fontFamily,
       ),
+    at,
+  );
+  if (typeof made !== "string") {
+    selection = made.ids;
+    void commit({ label: made.label, operations: made.operations });
+  }
+  return made;
+}
+
+async function insertTemplate() {
+  const template = templatesShown.find((each) => each.id === templateChosen);
+  if (!(current && template)) {
+    return;
+  }
+  const values = templateValues(new FormData(templateForm));
+  const made = await placeTemplate(
+    template,
+    values,
     templateAt ? { x: templateAt[0], y: templateAt[1] } : {},
   );
+  if (made === null) {
+    return;
+  }
   if (typeof made === "string") {
     // A value that isn't one: its field is marked, and the sheet says why.
     const name = made.slice(0, made.indexOf(":"));
@@ -10248,9 +10351,51 @@ async function insertTemplate() {
     return;
   }
   templateSheet.close();
-  selection = made.ids;
-  void commit({ label: made.label, operations: made.operations });
 }
+
+// A recipe or a template that a phone runs with a tap, as a click here runs it: the
+// phone hears at once whether it ran, and a recipe sends its messages after.
+window.app.phone.onRun(async ({ id, kind, shortcut, values }) => {
+  const given = (name: string) =>
+    Object.hasOwn(values, name) ? (values[name] as string).trim() : "";
+  if (kind === "recipe") {
+    const recipe = recipes.find((each) => each.id === shortcut);
+    window.app.phone.answerRun(id, recipe ? null : text("phone.runGone"));
+    if (recipe) {
+      void sendAll(
+        recipePrompts(
+          recipe,
+          Object.fromEntries(
+            recipeFields(recipe).map((field) => [field, given(field)]),
+          ),
+        ),
+      );
+    }
+    return;
+  }
+  const template = (await window.app.templates()).find(
+    (each) => each.id === shortcut,
+  );
+  const made = template
+    ? await placeTemplate(
+        template,
+        Object.fromEntries(
+          Object.keys(values)
+            .filter((name) => given(name) !== "")
+            .map((name) => [name, given(name)]),
+        ),
+        {},
+      )
+    : null;
+  window.app.phone.answerRun(
+    id,
+    made === null
+      ? text("phone.runGone")
+      : typeof made === "string"
+        ? made
+        : null,
+  );
+});
 templateForm.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const act = target.closest<HTMLElement>("[data-template-act]")?.dataset

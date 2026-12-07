@@ -1382,8 +1382,20 @@ describe("mount", () => {
       remove: async () => {
         throw new Error("not in the test");
       },
+      notify: async () => ({
+        url: "",
+        service: "",
+        token: false,
+        keychain: false,
+      }),
+      setNotify: async () => {
+        throw new Error("not in the test");
+      },
+      testNotify: async () => null,
       onChanged: () => {},
       onPrompt: () => {},
+      onRun: () => {},
+      answerRun: () => {},
     },
     readClipboard: async () => ({ svg: null, picture: null }),
     writeClipboard: async () => true,
@@ -1395,6 +1407,8 @@ describe("mount", () => {
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,
+    turnKeep: async () => {},
+    onTurnClosed: () => {},
     turnBefore: async () => document,
     onChatReplaced: () => {},
   });

@@ -5,7 +5,12 @@
  */
 import type { ChatEntry } from "../../shared/chat-log.ts";
 import type { Text } from "../../shared/i18n.ts";
-import type { PhoneCanvas, PhoneChat } from "../../shared/phone.ts";
+import type {
+  PhoneCanvas,
+  PhoneChat,
+  PhoneExtras,
+  PhoneShortcut,
+} from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
 import { markdownHtml, toolLabel, userMessageHtml } from "../page.ts";
@@ -89,6 +94,12 @@ export function canvasSvg(canvas: PhoneCanvas): string {
   return `<rect class="artboard" width="${width}" height="${height}"/>${under}<g class="drawing">${canvas.svg}</g>`;
 }
 
+/** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */
+export function lookSvg(canvas: PhoneCanvas, version: number): string {
+  const { width, height } = canvas;
+  return `<rect class="artboard" width="${width}" height="${height}"/><image class="look" href="/api/look?v=${version}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
+}
+
 /** The viewBox of the SVG that fills a box on the screen, as the view shows the canvas. */
 export function viewBoxOf(
   view: View,
@@ -168,6 +179,50 @@ export function pinchView(
   return panView(zoomed, middle(from), middle(to));
 }
 
+/** The projects of the window as the options of a list, the one worked on chosen, each with a dot while it has changes. */
+export function projectsHtml(tabs: PhoneExtras["tabs"]): string {
+  return tabs.list
+    .map(
+      (tab) =>
+        `<option value="${tab.id}"${tab.id === tabs.active ? " selected" : ""}>${escapeHtml(tab.dirty ? `${tab.name} •` : tab.name)}</option>`,
+    )
+    .join("");
+}
+
+/** The recipes and the templates as buttons, each kind under its heading; one that asks for something ends with an ellipsis. */
+export function shortcutsHtml(
+  shortcuts: readonly PhoneShortcut[],
+  text: Text,
+): string {
+  return (["recipe", "template"] as const)
+    .map((kind) => {
+      const of = shortcuts.filter((each) => each.kind === kind);
+      if (of.length === 0) {
+        return "";
+      }
+      const heading = text(
+        kind === "recipe" ? "phone.recipes" : "phone.templates",
+      );
+      return `<li class="group">${escapeHtml(heading)}</li>${of
+        .map(
+          (each) =>
+            `<li><button type="button" data-kind="${kind}" data-shortcut="${escapeHtml(each.id)}">${escapeHtml(each.name)}${each.fields.length > 0 ? "…" : ""}</button></li>`,
+        )
+        .join("")}`;
+    })
+    .join("");
+}
+
+/** The fields that a recipe or a template asks for, each with its value where it has one. */
+export function shortcutFieldsHtml(shortcut: PhoneShortcut): string {
+  return shortcut.fields
+    .map(
+      (field) =>
+        `<label class="field"><span>${escapeHtml(field.name)}</span><input data-field="${escapeHtml(field.name)}" value="${escapeHtml(field.value)}" autocomplete="off" enterkeyhint="go"></label>`,
+    )
+    .join("");
+}
+
 /** The six digits that the user typed to pair, without spaces; null for anything else. */
 export function typedCode(value: string): string | null {
   const digits = value.replace(/\s/g, "");
@@ -227,6 +282,78 @@ export function photosHtml(names: readonly string[], text: Text): string {
     .map(
       (name, at) =>
         `<li class="photo-chip"><span class="file-name">${escapeHtml(name)}</span><button type="button" data-drop="${at}" aria-label="${escapeHtml(text("phone.dropPhoto", { name }))}">×</button></li>`,
+    )
+    .join("");
+}
+
+/** The box of an element of the drawing on the screen, in CSS pixels from the corner of the canvas. */
+export interface Box {
+  readonly id: string;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The most objects that a message points at. */
+export const MAX_PICKS = 50;
+
+/**
+ * The object that a tap points at: the smallest box around the spot, each grown by
+ * a few pixels, as a line is thin to hit with a finger; null for none.
+ */
+export function pickAt(
+  boxes: readonly Box[],
+  spot: Spot,
+  slack = 10,
+): string | null {
+  let best: Box | null = null;
+  for (const box of boxes) {
+    const inside =
+      spot[0] >= box.left - slack &&
+      spot[0] <= box.left + box.width + slack &&
+      spot[1] >= box.top - slack &&
+      spot[1] <= box.top + box.height + slack;
+    if (
+      inside &&
+      (!best || box.width * box.height < best.width * best.height)
+    ) {
+      best = box;
+    }
+  }
+  return best?.id ?? null;
+}
+
+/** The objects pointed at, with one more, or without it where it was already. */
+export function toggled(
+  picked: readonly string[],
+  id: string,
+): readonly string[] {
+  return picked.includes(id)
+    ? picked.filter((each) => each !== id)
+    : [...picked, id].slice(-MAX_PICKS);
+}
+
+/** The frames around the objects pointed at, in mm, as the view shows their boxes on the screen. */
+export function picksSvg(boxes: readonly Box[], view: View): string {
+  const mm = (value: number) => Math.round(value * 100) / 100;
+  return boxes
+    .map(
+      (box) =>
+        `<rect class="pick" x="${mm((box.left - view.x) / view.scale)}" y="${mm((box.top - view.y) / view.scale)}" width="${mm(box.width / view.scale)}" height="${mm(box.height / view.scale)}"/>`,
+    )
+    .join("");
+}
+
+/** The objects that go with the next message, each with a button that takes it off. */
+export function objectChipsHtml(
+  objects: readonly { readonly id: string; readonly name: string }[],
+  text: Text,
+): string {
+  return objects
+    .map(
+      (object) =>
+        `<li class="photo-chip object-chip"><span class="file-name">${escapeHtml(object.name)}</span><button type="button" data-unpick="${escapeHtml(object.id)}" aria-label="${escapeHtml(text("phone.dropPhoto", { name: object.name }))}">×</button></li>`,
     )
     .join("");
 }

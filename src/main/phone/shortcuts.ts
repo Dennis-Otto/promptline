@@ -1,0 +1,64 @@
+/**
+ * The shortcuts of the phone: the recipes of the chat and the user's templates, each
+ * with the fields that it asks for, read anew at most every few seconds.
+ */
+import {
+  type Template,
+  templateFields,
+} from "../../shared/document/templates.ts";
+import type { PhoneShortcut } from "../../shared/phone.ts";
+import { type Recipe, recipeFields } from "../../shared/recipes.ts";
+
+/** The most templates that the phone lists, by their names. */
+export const MAX_PHONE_TEMPLATES = 100;
+
+/** How long the shortcuts hold before they are read anew, in ms. */
+export const SHORTCUTS_FRESH = 3000;
+
+/** A field without a value of its own. */
+const blank = (name: string) => ({ name, value: "" });
+
+/** The recipes and then the templates, as the phone lists them. */
+export function phoneShortcuts(
+  recipes: readonly Recipe[],
+  templates: readonly Template[],
+): PhoneShortcut[] {
+  return [
+    ...recipes.map((recipe) => ({
+      kind: "recipe" as const,
+      id: recipe.id,
+      name: recipe.name,
+      fields: recipeFields(recipe).map(blank),
+    })),
+    ...templates.slice(0, MAX_PHONE_TEMPLATES).map((template) => {
+      const { texts, parameters } = templateFields(template.document);
+      return {
+        kind: "template" as const,
+        id: template.id,
+        name: template.name,
+        fields: [...texts.map(blank), ...parameters],
+      };
+    }),
+  ];
+}
+
+/** A value read anew at most every `ms`, and at once after it is cleared. */
+export function cached<T>(
+  read: () => T,
+  ms: number,
+  now: () => number = Date.now,
+): { get(): T; clear(): void } {
+  let kept: { value: T; at: number } | null = null;
+  return {
+    get: () => {
+      const at = now();
+      if (!kept || at - kept.at >= ms) {
+        kept = { value: read(), at };
+      }
+      return kept.value;
+    },
+    clear: () => {
+      kept = null;
+    },
+  };
+}

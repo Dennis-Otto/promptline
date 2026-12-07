@@ -3,7 +3,8 @@
  * keychain of the system: Electron's safeStorage, which takes the Keychain on macOS,
  * DPAPI on Windows and the secret service on Linux. The file of the user's data holds
  * only what the keychain sealed; the page never gets a key back, only whether one is
- * saved. Where the system has no keychain, no key is saved.
+ * saved. Where the system has no keychain, no key is saved. The token of Home Assistant,
+ * which the push to the phone takes, is kept the same way, but not listed with them.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -12,6 +13,8 @@ import {
   type KeyProvider,
   type KeySaved,
   type KeysListed,
+  SEALED_KEYS,
+  type SealedKey,
 } from "../shared/keys.ts";
 
 /** What of Electron's safeStorage the keys take. */
@@ -33,7 +36,7 @@ export {
 
 /** The keys of the providers; without a file, they stay in memory, sealed all the same. */
 export class ProviderKeys {
-  private sealed: Partial<Record<KeyProvider, string>>;
+  private sealed: Partial<Record<SealedKey, string>>;
   private readonly file: string | null;
   private readonly sealer: Sealer;
 
@@ -62,7 +65,7 @@ export class ProviderKeys {
   }
 
   /** Seals and saves the key of a provider, in place of one before. */
-  set(provider: KeyProvider, key: string): KeySaved {
+  set(provider: SealedKey, key: string): KeySaved {
     const trimmed = key.trim();
     if (trimmed.length === 0 || trimmed.length > KEY_LIMIT) {
       return "empty";
@@ -79,14 +82,14 @@ export class ProviderKeys {
   }
 
   /** Forgets the key of a provider. */
-  remove(provider: KeyProvider): void {
+  remove(provider: SealedKey): void {
     const { [provider]: _gone, ...rest } = this.sealed;
     this.sealed = rest;
     this.save();
   }
 
   /** The key of a provider, for the main process alone; null where none is saved or it can't be unsealed. */
-  get(provider: KeyProvider): string | null {
+  get(provider: SealedKey): string | null {
     const sealed = this.sealed[provider];
     if (sealed === undefined || !this.available()) {
       return null;
@@ -108,14 +111,14 @@ export class ProviderKeys {
 }
 
 /** The sealed keys in the file, those of known providers alone; none from a file that is missing or broken. */
-function readSealed(file: string): Partial<Record<KeyProvider, string>> {
+function readSealed(file: string): Partial<Record<SealedKey, string>> {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as Record<
       string,
       unknown
     >;
     return Object.fromEntries(
-      KEY_PROVIDERS.flatMap((provider) =>
+      SEALED_KEYS.flatMap((provider) =>
         typeof raw?.[provider] === "string" ? [[provider, raw[provider]]] : [],
       ),
     );

@@ -43,7 +43,12 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
-import type { PhoneFile, PhoneStatus } from "../shared/phone.ts";
+import type {
+  NotifyStatus,
+  PhoneFile,
+  PhoneRun,
+  PhoneStatus,
+} from "../shared/phone.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
@@ -80,6 +85,10 @@ export interface AppApi {
   turnBefore(count: number): Promise<Document>;
   /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
   undoTurn(count: number): Promise<number>;
+  /** Keeps the steps of the turn of the agent, which a phone then has no more to decide on. */
+  turnKeep(): Promise<void>;
+  /** Calls the listener as a phone keeps the steps of the turn, or takes them back: how many, null for kept. */
+  onTurnClosed(listener: (closed: { undone: number | null }) => void): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   /**
@@ -266,12 +275,31 @@ export interface PhoneCalls {
   set(on: boolean): Promise<PhoneStatus>;
   /** Takes a phone off the list. */
   remove(id: string): Promise<PhoneStatus>;
+  /** Where the push of Home Assistant goes, which tells the phone that the agent is done. */
+  notify(): Promise<NotifyStatus>;
+  /**
+   * Sets where it goes, with a token to keep in the keychain where one is typed;
+   * null sends it nowhere and forgets the token. What is refused, and why.
+   */
+  setNotify(
+    raw: { url: string; service: string; token: string } | null,
+  ): Promise<NotifyStatus | { refused: "address" | "empty" | "no-keychain" }>;
+  /** A push to try it: null once Home Assistant took it, else why not. */
+  testNotify(): Promise<string | null>;
   /** Calls the listener as a phone pairs, opens its page or closes it. */
   onChanged(listener: () => void): void;
-  /** Calls the listener with each message of a phone, which the window sends as its own. */
+  /** Calls the listener with each message of a phone and the objects that it points at, which the window sends as its own. */
   onPrompt(
-    listener: (message: { prompt: string; files: PhoneFile[] }) => void,
+    listener: (message: {
+      prompt: string;
+      files: PhoneFile[];
+      objects: string[];
+    }) => void,
   ): void;
+  /** Calls the listener with a recipe or a template that a phone runs with a tap. */
+  onRun(listener: (asked: PhoneRun) => void): void;
+  /** Answers that the window ran it, with null, or why not. */
+  answerRun(id: number, answer: string | null): void;
 }
 
 export type FileCommand =
