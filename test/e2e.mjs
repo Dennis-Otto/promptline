@@ -5413,10 +5413,28 @@ async function steps(page, app) {
     `The sheet of the order says "${orderSaid}".`,
   );
   await page.click('#order-form [type="submit"]');
-  // The files of the plates take a while on a slow runner of Linux under Xvfb.
-  await page.waitForSelector("#order-form .order-saved:not([hidden])", {
-    timeout: 60_000,
-  });
+  // The files of the plates take a while on a slow runner of Linux under Xvfb. Where
+  // they never come, the question of the app, such as why the kerf couldn't be made
+  // up for, says more than the wait.
+  await page
+    .waitForSelector("#order-form .order-saved:not([hidden])", {
+      timeout: 60_000,
+    })
+    .catch(async (error) => {
+      const shown = await app.evaluate(({ BrowserWindow }) =>
+        Promise.all(
+          BrowserWindow.getAllWindows().map((window) =>
+            window.webContents
+              .executeJavaScript("document.body.innerText")
+              .then((said) => String(said).slice(0, 300)),
+          ),
+        ),
+      );
+      throw new Error(
+        `${error.message}
+The windows say: ${JSON.stringify(shown)}`,
+      );
+    });
   const orderFiles = await app.evaluate(
     (_electron, folder) =>
       process.getBuiltinModule("node:fs").readdirSync(folder),
