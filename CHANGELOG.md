@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.1.0](https://github.com/Dennis-Otto/promptline/compare/v1.0.0...v1.1.0) (2026-12-07)
+
+
+### Features
+
+* **chat:** write in between while the agent works ([#325](https://github.com/Dennis-Otto/promptline/issues/325)) ([9681055](https://github.com/Dennis-Otto/promptline/commit/96810553c149cb4b8b13dc9e52fbca31b04a1e1e))
+* nesting in rows, heights on click, the history in German ([#326](https://github.com/Dennis-Otto/promptline/issues/326)) ([e5540a5](https://github.com/Dennis-Otto/promptline/commit/e5540a53723d27ad67926769fe7cca546558f431))
+
 ## [1.0.0](https://github.com/Dennis-Otto/promptline/compare/v0.21.0...v1.0.0) (2026-12-07)
 
 ### Changed
