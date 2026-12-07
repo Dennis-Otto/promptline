@@ -173,6 +173,12 @@ export interface AppApi {
   deleteTemplate(id: string): Promise<TemplateView[] | { refused: string }>;
   /** Whether Claude Code and Codex are there and signed in, for the setup of the first start. */
   agentReadiness(): Promise<NonNullable<AgentReadiness>>;
+  /** Keeps an error of the page with those of the app, scrubbed of the user's data. */
+  reportProblem(problem: { message: string; stack?: string }): Promise<boolean>;
+  /** The report of the last errors, as Markdown for an issue. */
+  problemReport(): Promise<string>;
+  /** Opens the page of a new issue on GitHub, empty. */
+  openIssue(): Promise<void>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;
@@ -854,4 +860,33 @@ export function sidebarWidth(
   return Math.round(
     Math.min(widest, Math.max(SIDEBAR_LIMITS[0], windowWidth - gap - pointerX)),
   );
+}
+
+/**
+ * The tab of the sidebar that a key goes to from the one at `at` of `count`: the arrows
+ * to the next or the one before, round, Home and End to the first and the last; null
+ * for another key, or where no tab has the focus.
+ */
+export function panelTabStep(
+  key: string,
+  at: number,
+  count: number,
+): number | null {
+  if (at < 0 || count === 0) {
+    return null;
+  }
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return (at + 1) % count;
+    case "ArrowLeft":
+    case "ArrowUp":
+      return (at - 1 + count) % count;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
 }

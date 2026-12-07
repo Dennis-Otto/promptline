@@ -160,7 +160,13 @@ import {
   peelable,
   peelEdit,
 } from "../shared/document/peel.ts";
-import { bedPieces, piecesSeriesEdit } from "../shared/document/pieces.ts";
+import {
+  bedPieces,
+  materialDesign,
+  type OnMaterial,
+  onMaterialEdit,
+  piecesSeriesEdit,
+} from "../shared/document/pieces.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -427,6 +433,7 @@ import {
   mount,
   nestLookText,
   type Panel,
+  panelTabStep,
   pendingFilesHtml,
   sidebarWidth,
   type Tool,
@@ -443,6 +450,7 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { quickActions, quickActionsHtml } from "./quick-actions.ts";
@@ -505,6 +513,8 @@ import {
   membersOf,
   renameEdit,
   selectOnCanvas,
+  tabbedSelection,
+  tabbedUnits,
   ungroupEdit,
   withGroups,
 } from "./tools/groups.ts";
@@ -647,13 +657,25 @@ document.body.dataset.platform = appearance.platform;
 let locale: Locale = resolveLocale("system", navigator.language);
 let text: Text = textOf(locale);
 
-// A failure as the page starts shows in the window, and marks it for the E2E test.
-addEventListener("error", (event) =>
-  showFailure(document, event.error ?? event.message, locale),
-);
-addEventListener("unhandledrejection", (event) =>
-  showFailure(document, event.reason, locale),
-);
+// A failure as the page starts shows in the window, and marks it for the E2E test;
+// each error of the page goes into the report of problems as well.
+const keepProblem = (reason: unknown) => {
+  const error = reason instanceof Error ? reason : null;
+  void window.app
+    .reportProblem({
+      message: error ? `${error.name}: ${error.message}` : String(reason),
+      ...(error?.stack ? { stack: error.stack } : {}),
+    })
+    .catch(() => {});
+};
+addEventListener("error", (event) => {
+  keepProblem(event.error ?? event.message);
+  showFailure(document, event.error ?? event.message, locale);
+});
+addEventListener("unhandledrejection", (event) => {
+  keepProblem(event.reason);
+  showFailure(document, event.reason, locale);
+});
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
@@ -1849,6 +1871,8 @@ function showPanel(panel: Panel) {
   const now = tabs.findIndex((tab) => tab.dataset.panel === panel);
   for (const tab of tabs) {
     tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
+    // Tab reaches the chosen one; the arrows go to the others.
+    tab.tabIndex = tab.dataset.panel === panel ? 0 : -1;
     if (panel === "inspector") {
       tab.classList.remove("waiting");
     }
@@ -1931,6 +1955,35 @@ document.querySelector(".segmented")?.addEventListener("click", (event) => {
     showPanel(tab.dataset.panel as Panel);
   }
 });
+// The arrows, Home and End go from tab to tab of the sidebar, as tabs do.
+document.querySelector(".segmented")?.addEventListener("keydown", (event) => {
+  const key = (event as KeyboardEvent).key;
+  const tabs = [...document.querySelectorAll<HTMLElement>("[data-panel]")];
+  const at = tabs.indexOf(document.activeElement as HTMLElement);
+  const to = panelTabStep(key, at, tabs.length);
+  const tab = to === null ? undefined : tabs[to];
+  if (tab?.dataset.panel) {
+    event.preventDefault();
+    showPanel(tab.dataset.panel as Panel);
+    tab.focus();
+  }
+});
+// What Tab selected on the canvas, for a screen reader: its name, and where it is.
+const canvasStatus = document.querySelector("#canvas-status") as HTMLElement;
+function sayTabbed(shown: Document, ids: readonly string[]) {
+  const units = tabbedUnits(shown);
+  const at = units.findIndex((unit) => unit.includes(ids[0] as string));
+  const group = shown.objects[ids[0] as string]?.group;
+  const name =
+    (ids.length > 1 && group ? shown.groups?.[group]?.name : undefined) ??
+    shown.objects[ids[0] as string]?.name ??
+    "";
+  canvasStatus.textContent = text("canvas.tabbed", {
+    name,
+    at: at + 1,
+    of: units.length,
+  });
+}
 /** Fits the artboard into the view, and the photo of the bed where the canvas shows it. */
 function fitArtboard() {
   if (current) {
@@ -2319,6 +2372,27 @@ addEventListener("keydown", (event) => {
       gesture = null;
     } else {
       selection = [];
+    }
+    repaint();
+    return;
+  }
+  // On the canvas, Tab selects the objects one by one, Shift+Tab back; past the last
+  // the focus goes on out of it, so that the keys never stay caught there.
+  if (
+    event.key === "Tab" &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    document.activeElement === canvas &&
+    current &&
+    !gesture
+  ) {
+    const next = tabbedSelection(current, selection, event.shiftKey);
+    selection = next ?? [];
+    if (next) {
+      event.preventDefault();
+      revealInspector();
+      sayTabbed(current, next);
     }
     repaint();
     return;
@@ -4544,6 +4618,9 @@ async function run(command: MenuCommand) {
       return;
     case "shortcuts":
       openShortcuts();
+      return;
+    case "report-problem":
+      void openProblemSheet();
       return;
     case "devices":
       void openLaserSheet();
@@ -8399,12 +8476,112 @@ layeredForm.addEventListener("submit", (event) => {
   void commit(made);
 });
 
+// The live preview of a sheet that makes something: what its numbers make, drawn on
+// the canvas beside the sheet while it is open and as the numbers change; nothing is a
+// step until its button. A refusal shows nothing, and says why only on the button.
+type SheetMade = Edit | string | null;
+let sheetPreview: (() => SheetMade | Promise<SheetMade>) | null = null;
+let sheetPreviewRun = 0;
+let sheetPreviewFrame = 0;
+/** Makes the sheet preview what `made` makes; the returned function shows it now. */
+function previewSheet(
+  sheet: HTMLDialogElement,
+  form: HTMLFormElement,
+  made: () => SheetMade | Promise<SheetMade>,
+): () => void {
+  sheet.classList.add("previews");
+  const show = () => {
+    if (!sheet.open) {
+      return;
+    }
+    sheetPreview = made;
+    if (!sheetPreviewFrame) {
+      sheetPreviewFrame = requestAnimationFrame(() => {
+        sheetPreviewFrame = 0;
+        void showSheetPreview();
+      });
+    }
+  };
+  form.addEventListener("input", show);
+  form.addEventListener("change", show);
+  sheet.addEventListener("close", () => {
+    if (sheetPreview === made) {
+      endSheetPreview();
+    }
+  });
+  return show;
+}
+async function showSheetPreview() {
+  const run = ++sheetPreviewRun;
+  const make = sheetPreview;
+  const base = current;
+  if (!(make && base)) {
+    return;
+  }
+  let shown: Document | null = null;
+  try {
+    const made = await make();
+    shown =
+      made && typeof made === "object"
+        ? applyAll(base, made.operations).document
+        : null;
+  } catch {
+    // What can't be made shows nothing; the button says why.
+  }
+  if (run !== sheetPreviewRun || make !== sheetPreview || base !== current) {
+    return;
+  }
+  looking = shown;
+  draw(looking ?? base);
+  canvas.dataset.previewing = String(looking !== null);
+}
+/** Ends the preview; the canvas shows the document again, unless a step comes at once. */
+function endSheetPreview(repaintNow = true) {
+  sheetPreview = null;
+  sheetPreviewRun += 1;
+  delete canvas.dataset.previewing;
+  if (looking) {
+    looking = null;
+    if (repaintNow) {
+      repaint();
+    }
+  }
+}
+/**
+ * The end of a sheet's button: why it can't, in the sheet, or the step, which the
+ * canvas shows at once in place of the preview, with what it made selected.
+ */
+function sheetDone<T extends Edit>(
+  sheet: HTMLDialogElement,
+  form: HTMLFormElement,
+  made: T | string | null,
+  selected: (made: T) => string[],
+): T | null {
+  if (made === null) {
+    return null;
+  }
+  if (typeof made === "string") {
+    const refusal = form.querySelector<HTMLElement>(".refusal");
+    if (refusal) {
+      refusal.textContent = made;
+      refusal.hidden = false;
+    }
+    return null;
+  }
+  endSheetPreview(false);
+  sheet.close();
+  selection = selected(made);
+  void commit(made);
+  return made;
+}
+
 function openGridSheet(process: Process = "engrave-vector") {
   gridForm.innerHTML = testGridSheetHtml(process, locale);
   showGridSummary();
   if (!gridSheet.open) {
     gridSheet.showModal();
   }
+  showGridPreview();
 }
 gridForm.addEventListener("input", showGridSummary);
 // Another process starts with the values that fit it.
@@ -8419,23 +8596,20 @@ gridForm.addEventListener("click", (event) => {
     gridSheet.close();
   }
 });
-gridForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The grid that the sheet makes, or why it can't. */
+function gridMade(): Edit | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const read = readTestGridSheet(gridValues(), locale);
-  if (typeof read === "string") {
-    const refusal = gridForm.querySelector(".refusal") as HTMLElement;
-    refusal.textContent = read;
-    refusal.hidden = false;
-    return;
-  }
-  gridSheet.close();
-  selection = [];
-  void commit(
-    testGridEdit(current, read, (words, size) => outline(words, size)),
-  );
+  return typeof read === "string"
+    ? read
+    : testGridEdit(current, read, (words, size) => outline(words, size));
+}
+const showGridPreview = previewSheet(gridSheet, gridForm, gridMade);
+gridForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(gridSheet, gridForm, gridMade(), () => []);
 });
 // The sheet of the user's xTool devices: the list of the X1 and the C1, each chosen to
 // set the drawing up for it, paired by its button or removed. Below it, what the device
@@ -8803,6 +8977,58 @@ laserForm.addEventListener("click", (event) => {
           showLaser(measuredShotChanges(shot));
         }
       });
+    } else if (action === "on-material") {
+      // In one go: the photo and the height, then the design onto the middle of the
+      // largest piece, at its own size, then into xTool Studio where it lies wholly on it.
+      const design = current ? materialDesign(current, selection) : [];
+      if (design.length === 0) {
+        showLaser({
+          ...laserFields(),
+          message: text("laser.onMaterialNothing"),
+          failed: true,
+        });
+        return;
+      }
+      void laserCall(
+        "laser.capturingMeasured",
+        () => window.app.laser.captureMeasured(thickness),
+        (shot) => measuredShotText(shot, locale),
+      ).then(async (shot) => {
+        if (!shot || !current) {
+          return;
+        }
+        leaveStart();
+        let laid: OnMaterial;
+        try {
+          laid = onMaterialEdit(current, design);
+        } catch {
+          // No piece on the bed, or a design that draws nothing.
+          fitArtboard();
+          showLaser({
+            ...measuredShotChanges(shot),
+            message: `${measuredShotText(shot, locale)} ${text(
+              bedPieces(current.bed?.zone).length === 0
+                ? "laser.onMaterialNoPiece"
+                : "laser.onMaterialNothing",
+            )}`,
+            failed: true,
+          });
+          return;
+        }
+        selection = design;
+        await commit(laid);
+        fitArtboard();
+        showLaser({
+          ...measuredShotChanges(shot),
+          message: `${measuredShotText(shot, locale)} ${text(
+            laid.fits ? "laser.onMaterialDone" : "laser.onMaterialTooLarge",
+          )}`,
+          failed: !laid.fits,
+        });
+        if (laid.fits) {
+          void window.app.project("open-in-xtool");
+        }
+      });
     } else if (action === "capture-mosaic") {
       // The detail photo of the selection, else of the largest piece, else of the whole
       // bed: the main process asks before the head moves, and it says how far it is.
@@ -8929,6 +9155,42 @@ window.app.onDocumentChanged(() => {
     queueMicrotask(() => showLaser(laserFields()));
   }
 });
+// The sheet that reports a problem: the report of the last errors, to read, then to
+// copy, with the page of a new issue on GitHub, which opens empty.
+const problemSheet = document.querySelector(
+  "#problem-sheet",
+) as HTMLDialogElement;
+const problemForm = document.querySelector("#problem-form") as HTMLFormElement;
+let problemText = "";
+async function openProblemSheet() {
+  problemForm.innerHTML = problemSheetHtml(null, locale);
+  problemSheet.showModal();
+  problemText = await window.app.problemReport();
+  problemForm.innerHTML = problemSheetHtml(problemText, locale);
+  problemForm.querySelector<HTMLButtonElement>("[data-problem=issue]")?.focus();
+}
+async function copyProblem() {
+  await window.app.copyText(problemText);
+  const copied = problemForm.querySelector<HTMLElement>(".problem-copied");
+  if (copied) {
+    copied.hidden = false;
+  }
+}
+problemForm.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLElement>(
+    "[data-problem]",
+  );
+  if (button?.dataset.problem === "close") {
+    problemSheet.close();
+  } else if (button?.dataset.problem === "copy") {
+    void copyProblem();
+  }
+});
+problemForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void copyProblem().then(() => window.app.openIssue());
+});
+
 // The sheet of a QR code: the code comes where the context menu opened, as a filled
 // path on the top open layer, in one step.
 const qrSheet = document.querySelector("#qr-sheet") as HTMLDialogElement;
@@ -8939,17 +9201,18 @@ function openQrSheet() {
   qrForm.innerHTML = qrSheetHtml(locale);
   qrSheet.showModal();
   qrForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+  showQrPreview();
 }
 qrForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-qr="cancel"]')) {
     qrSheet.close();
   }
 });
-qrForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The QR code that the sheet makes, with its id, or why it can't. */
+function qrMade(): (Edit & { ids: string[] }) | string | null {
   const layer = current && topOpenLayer(current);
   if (!(current && layer)) {
-    return;
+    return null;
   }
   const values: Record<string, string> = {};
   for (const field of qrForm.querySelectorAll<
@@ -8957,19 +9220,15 @@ qrForm.addEventListener("submit", (event) => {
   >("input, select")) {
     values[field.name] = field.value;
   }
-  const refusal = qrForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
   const read = readQrSheet(values, locale);
   const modules =
     typeof read === "string" ? null : qrModules(read.text, read.level);
   if (typeof read === "string" || !modules) {
-    refusal.textContent = typeof read === "string" ? read : text("qr.tooLong");
-    refusal.hidden = false;
-    return;
+    return typeof read === "string" ? read : text("qr.tooLong");
   }
   const id = newId(current, "path");
-  qrSheet.close();
-  selection = [id];
-  void commit({
+  return {
+    ids: [id],
     label: "Add a QR code",
     operations: [
       {
@@ -8987,7 +9246,12 @@ qrForm.addEventListener("submit", (event) => {
         },
       },
     ],
-  });
+  };
+}
+const showQrPreview = previewSheet(qrSheet, qrForm, qrMade);
+qrForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(qrSheet, qrForm, qrMade(), (made) => made.ids);
 });
 
 // The sheet that weeds vinyl: the frame and the lines around the selection come on
@@ -9000,16 +9264,17 @@ function openWeedingSheet() {
   weedingForm.innerHTML = weedingSheetHtml(locale);
   weedingSheet.showModal();
   weedingForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
+  showWeedingPreview();
 }
 weedingForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-weeding="cancel"]')) {
     weedingSheet.close();
   }
 });
-weedingForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The frame and the lines of the weeding that the sheet makes, or why it can't. */
+function weedingMade(): ReturnType<typeof weedingEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const values: Record<string, string> = {};
   for (const field of weedingForm.querySelectorAll<
@@ -9017,9 +9282,6 @@ weedingForm.addEventListener("submit", (event) => {
   >("input, select")) {
     values[field.name] = field.value;
   }
-  const refusal = weedingForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const weeding = readWeedingSheet(values, locale);
   let made: ReturnType<typeof weedingEdit> | string;
   try {
@@ -9035,14 +9297,12 @@ weedingForm.addEventListener("submit", (event) => {
   } catch (error) {
     made = (error as Error).message;
   }
-  if (typeof made === "string") {
-    refusal.textContent = made;
-    refusal.hidden = false;
-    return;
-  }
-  weedingSheet.close();
-  selection = made.ids;
-  void commit(made);
+  return made;
+}
+const showWeedingPreview = previewSheet(weedingSheet, weedingForm, weedingMade);
+weedingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(weedingSheet, weedingForm, weedingMade(), (made) => made.ids);
 });
 
 /** The names of the layers and the lines of a peel help, in the language. */
@@ -9156,6 +9416,7 @@ function openStickerSheet() {
   stickerSheetForm
     .querySelector<HTMLSelectElement>('select[name="size"]')
     ?.focus();
+  showStickerPreview();
 }
 stickerSheetForm.addEventListener("change", showStickerSheetParts);
 stickerSheetForm.addEventListener("click", (event) => {
@@ -9163,14 +9424,11 @@ stickerSheetForm.addEventListener("click", (event) => {
     stickerSheetDialog.close();
   }
 });
-stickerSheetForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The sticker sheet that the sheet makes, or why it can't. */
+function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
-  const refusal = stickerSheetForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const marks = (
     stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
   ).checked;
@@ -9205,20 +9463,36 @@ stickerSheetForm.addEventListener("submit", (event) => {
         },
         borders,
       );
-      const { marks: _marks, ...kept } = sheet;
-      localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
     }
   } catch (error) {
     made = (error as Error).message;
   }
-  if (typeof made === "string") {
-    refusal.textContent = made;
-    refusal.hidden = false;
-    return;
+  return made;
+}
+const showStickerPreview = previewSheet(
+  stickerSheetDialog,
+  stickerSheetForm,
+  stickerMade,
+);
+stickerSheetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const marks = (
+    stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
+  ).checked;
+  const sheet = readStickerSheet(stickerSheetValues(), marks, locale);
+  if (
+    sheetDone(
+      stickerSheetDialog,
+      stickerSheetForm,
+      stickerMade(),
+      (made) => made.ids,
+    ) &&
+    typeof sheet !== "string"
+  ) {
+    // The sheet starts with these numbers the next time.
+    const { marks: _marks, ...kept } = sheet;
+    localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
   }
-  stickerSheetDialog.close();
-  selection = made.ids;
-  void commit(made);
 });
 
 // The sheet of a folding box, a card or an envelope: its outline and its folds come
@@ -9239,16 +9513,17 @@ function openFoldingSheet(kind: FoldingKind) {
   foldingForm.innerHTML = foldingSheetHtml(kind, locale);
   foldingSheet.showModal();
   foldingForm.querySelector<HTMLInputElement>("input")?.focus();
+  showFoldingPreview();
 }
 foldingForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-folding="cancel"]')) {
     foldingSheet.close();
   }
 });
-foldingForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The box, card or envelope that the sheet makes, or why it can't. */
+function foldingMade(): ReturnType<typeof foldingEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const values: Record<string, string> = {};
   for (const field of foldingForm.querySelectorAll<
@@ -9256,16 +9531,11 @@ foldingForm.addEventListener("submit", (event) => {
   >("input, select")) {
     values[field.name] = field.value;
   }
-  const refusal = foldingForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const folding = readFoldingSheet(foldingKind, values, locale);
   if (typeof folding === "string") {
-    refusal.textContent = folding;
-    refusal.hidden = false;
-    return;
+    return folding;
   }
-  const made = foldingEdit(
+  return foldingEdit(
     current,
     folding,
     { x: foldingAt[0], y: foldingAt[1] },
@@ -9277,9 +9547,11 @@ foldingForm.addEventListener("submit", (event) => {
       scoreLayer: text("folding.scoreLayer"),
     },
   );
-  foldingSheet.close();
-  selection = made.ids;
-  void commit(made);
+}
+const showFoldingPreview = previewSheet(foldingSheet, foldingForm, foldingMade);
+foldingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(foldingSheet, foldingForm, foldingMade(), (made) => made.ids);
 });
 
 // The sheet of the icons: a search of the icons of Lucide, which the page reads once
@@ -9639,23 +9911,23 @@ function openBoxSheet() {
   boxForm.innerHTML = boxSheetHtml(locale);
   boxSheet.showModal();
   boxForm.querySelector<HTMLInputElement>('input[name="width"]')?.focus();
+  showBoxPreview();
 }
 boxForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-box="cancel"]')) {
     boxSheet.close();
   }
 });
-boxForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The panels of the box that the sheet makes, or why it can't. */
+function boxMade(): ReturnType<typeof boxEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const values: Record<string, string | boolean> = {};
   for (const input of boxForm.querySelectorAll<HTMLInputElement>("input")) {
     values[input.name] =
       input.type === "checkbox" ? input.checked : input.value;
   }
-  const refusal = boxForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
   const size = readBoxSheet(values, locale);
   const layer = topOpenLayer(current);
   let made: ReturnType<typeof boxEdit> | string;
@@ -9667,14 +9939,12 @@ boxForm.addEventListener("submit", (event) => {
   } catch (error) {
     made = (error as Error).message;
   }
-  if (typeof made === "string") {
-    refusal.textContent = made;
-    refusal.hidden = false;
-    return;
-  }
-  boxSheet.close();
-  selection = made.panels;
-  void commit(made);
+  return made;
+}
+const showBoxPreview = previewSheet(boxSheet, boxForm, boxMade);
+boxForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(boxSheet, boxForm, boxMade(), (made) => made.panels);
 });
 
 // The sheet of a cake topper: it comes where the context menu opened, its letters
@@ -9692,6 +9962,7 @@ function openTopperSheet() {
   topperForm.innerHTML = topperSheetHtml(locale);
   topperSheet.showModal();
   topperForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+  showTopperPreview();
 }
 // The font files loaded for the topper of the sheet, which the document keeps with it.
 const topperFonts = new Map<string, Operation[]>();
@@ -9728,6 +9999,7 @@ topperForm.addEventListener("click", (event) => {
       if (shown) {
         shown.textContent = family;
       }
+      showTopperPreview();
     },
   });
 });
@@ -9738,11 +10010,16 @@ topperForm.addEventListener("input", () => {
     refusal.hidden = true;
   }
 });
-topperForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+/**
+ * The cake topper that the sheet makes once its font is read, with a font file loaded
+ * for it, which the document keeps from then on; or why it can't.
+ */
+async function topperMade(): Promise<
+  (Edit & { path: string }) | string | null
+> {
   const layer = current && topOpenLayer(current);
   if (!(current && layer)) {
-    return;
+    return null;
   }
   const values: Record<string, string | boolean> = {};
   for (const field of topperForm.querySelectorAll<
@@ -9753,9 +10030,6 @@ topperForm.addEventListener("submit", async (event) => {
         ? field.checked
         : field.value;
   }
-  const refusal = topperForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const topper = readTopperSheet(values, locale);
   const document = current;
   const font =
@@ -9771,21 +10045,25 @@ topperForm.addEventListener("submit", async (event) => {
         })
       : null;
   if (!made || typeof made === "string") {
-    refusal.textContent =
-      typeof topper === "string" ? topper : text("topper.none");
-    refusal.hidden = false;
+    return typeof topper === "string" ? topper : text("topper.none");
+  }
+  const kept = topperFonts.get((topper as Topper).fontFamily) ?? [];
+  return {
+    label: made.label,
+    operations: [...kept, ...made.operations],
+    path: made.path,
+  };
+}
+const showTopperPreview = previewSheet(topperSheet, topperForm, topperMade);
+topperForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const document = current;
+  const made = await topperMade();
+  if (current !== document) {
+    topperSheet.close();
     return;
   }
-  topperSheet.close();
-  if (current === document) {
-    selection = [made.path];
-    // A font file loaded for it, which the document keeps from now on.
-    const kept = topperFonts.get((topper as Topper).fontFamily) ?? [];
-    void commit({
-      label: made.label,
-      operations: [...kept, ...made.operations],
-    });
-  }
+  sheetDone(topperSheet, topperForm, made, (topper) => [topper.path]);
 });
 /**
  * The cake topper of a group drawn anew with its new numbers, once the page has read

@@ -100,6 +100,7 @@ import {
   pickedPlace,
   pictureUrl,
 } from "./pictures.ts";
+import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -358,6 +359,7 @@ export function appMenu(
   recent: RecentMenu | undefined,
   checkUpdates: () => void,
   showDevices?: () => void,
+  reportProblem?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     ...fileMenu(run, text, recent, showDevices),
@@ -369,6 +371,9 @@ export function appMenu(
     },
     { label: text("file.shortcuts"), accelerator: "F1", click: showShortcuts },
     { label: text("file.updates"), click: checkUpdates },
+    ...(reportProblem
+      ? [{ label: text("file.reportProblem"), click: reportProblem }]
+      : []),
     { type: "separator" },
     { label: text("file.quit"), role: "quit" },
   ];
@@ -385,6 +390,7 @@ export function menuBar(
   recent?: RecentMenu,
   checkUpdates?: () => void,
   showDevices?: () => void,
+  reportProblem?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -448,6 +454,16 @@ export function menuBar(
       ],
     },
     { role: "windowMenu" },
+    ...(reportProblem
+      ? [
+          {
+            role: "help" as const,
+            submenu: [
+              { label: text("file.reportProblem"), click: reportProblem },
+            ],
+          },
+        ]
+      : []),
   ];
 }
 
@@ -587,6 +603,8 @@ export function startApp(
     Cutter,
     "status" | "discover" | "pair" | "forget" | "lastScan" | "picture"
   >,
+  // The errors of the app, kept on this computer for a report the user reads first.
+  problems: Problems = new Problems(null),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -666,6 +684,10 @@ export function startApp(
       if (items.length > 0) {
         Menu.buildFromTemplate(items).popup({ window });
       }
+    });
+    // A page that went away is an error of the report, by the reason alone.
+    window.webContents.on("render-process-gone", (_event, details) => {
+      problems.record("window", `The page went away: ${details.reason}`);
     });
     // F11 switches full screen on and off, on Windows and Linux as on macOS its menu.
     window.webContents.on("before-input-event", (event, input) => {
@@ -812,6 +834,36 @@ export function startApp(
     ipcMain.handle("update-download", () => updates.download());
     ipcMain.handle("update-install", () => updates.install());
     ipcMain.handle("update-page", () => electron.shell.openExternal(RELEASES));
+    // An error of the page, kept with those of the app; the report of them, which
+    // the page shows before the user copies it; and the page of a new issue, which
+    // opens empty, as the user pastes the report there.
+    ipcMain.handle("report-problem", (_event, problem: unknown) => {
+      const { message, stack } = (problem ?? {}) as {
+        message?: unknown;
+        stack?: unknown;
+      };
+      if (typeof message !== "string") {
+        return false;
+      }
+      problems.record("page", {
+        message,
+        ...(typeof stack === "string" ? { stack } : {}),
+      });
+      return true;
+    });
+    ipcMain.handle("problem-report", () =>
+      problemReport(
+        {
+          version: app.getVersion(),
+          platform,
+          arch: process.arch,
+          electron: process.versions.electron ?? "–",
+          locale: localeOf(settings),
+        },
+        problems.list(),
+      ),
+    );
+    ipcMain.handle("open-issue", () => electron.shell.openExternal(ISSUES));
     // The menu looks at once, and opens the sheet of the update to say what it found.
     const checkUpdates = () => {
       for (const window of BrowserWindow.getAllWindows()) {
@@ -1541,6 +1593,7 @@ export function startApp(
           recentMenu,
           checkUpdates,
           () => window?.webContents.send("menu-command", "devices"),
+          () => window?.webContents.send("menu-command", "report-problem"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -1573,6 +1626,11 @@ export function startApp(
                   BrowserWindow.getFocusedWindow()?.webContents.send(
                     "menu-command",
                     "devices",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "report-problem",
                   ),
               ),
             )

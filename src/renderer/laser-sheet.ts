@@ -460,6 +460,11 @@ export function laserSheetHtml(
     `</div>` +
     suggestionHtml(state, locale) +
     step(
+      "laser.onMaterialHint",
+      button("on-material", say("laser.onMaterial"), "laser-step-button"),
+      true,
+    ) +
+    step(
       "laser.measureHint",
       button("measure", say("laser.measure"), "laser-step-button") +
         button(

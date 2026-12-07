@@ -29,6 +29,7 @@ import {
 } from "../src/main/app.ts";
 import { languageNote } from "../src/main/language.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -1895,8 +1896,13 @@ describe("the project of the app", () => {
     };
     assert.deepEqual(
       bar.template.map((item) => item.label),
-      [undefined, "File", "Edit", "View", undefined],
+      [undefined, "File", "Edit", "View", undefined, undefined],
     );
+    // Report a Problem… of the menu Help opens its sheet in the window in front.
+    bar.template[5]?.submenu
+      ?.find((item) => item.label === "Report a Problem…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "report-problem"]);
     // Settings… of the menu of the app opens the settings in the window in front.
     const settingsItem = bar.template[0]?.submenu?.find(
       (item) => item.label === "Settings…",
@@ -1942,6 +1948,7 @@ describe("the project of the app", () => {
         "Settings…",
         "Keyboard Shortcuts",
         "Check for Updates…",
+        "Report a Problem…",
         undefined,
         "Quit",
       ],
@@ -2929,5 +2936,109 @@ describe("the chat without its server", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("the report of a problem", () => {
+  it("keeps the errors of the page and of a page gone, shows them scrubbed, and opens an empty issue", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-problems-"));
+    const problems = new Problems(
+      path.join(folder, "problems.json"),
+      () => new Date("2026-12-07T10:00:00.000Z"),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "win32",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      problems,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.equal(
+      await call("problem-report"),
+      [
+        `**Promptline ${fake.electron.app.getVersion()}** · win32 ${process.arch} · Electron ${process.versions.electron ?? "–"} · en`,
+        "",
+        "No errors were recorded.",
+      ].join("\n"),
+    );
+    // An error of the page, its path and address gone; what isn't one, refused.
+    assert.equal(
+      await call("report-problem", {
+        message: "TypeError: open 'C:/Users/anna/Kunde.svg' at 10.0.0.7",
+        stack:
+          "TypeError\n    at f (file:///C:/Users/anna/app/dist/renderer/index.js:1:2)",
+      }),
+      true,
+    );
+    assert.equal(await call("report-problem", { message: "plain" }), true);
+    assert.equal(await call("report-problem", { message: 3 }), false);
+    assert.equal(await call("report-problem", null), false);
+    // A page that went away.
+    const window = fake.windows[0] as (typeof fake.windows)[number];
+    (
+      window.contentsListeners.get("render-process-gone") as (
+        event: unknown,
+        details: { reason: string },
+      ) => void
+    )({}, { reason: "crashed" });
+    const report = (await call("problem-report")) as string;
+    assert.match(report, /3 recent errors, the newest first:/);
+    assert.match(report, /· window · The page went away: crashed/);
+    assert.match(report, /· page · TypeError: open '<path>' at <ip>/);
+    assert.match(report, /at f \(…\/index\.js:1:2\)/);
+    assert.doesNotMatch(report, /anna|Kunde|10\.0\.0\.7/);
+    await call("open-issue");
+    assert.ok(
+      fake.calls.includes(
+        "open https://github.com/Dennis-Otto/promptline/issues/new",
+      ),
+    );
+    // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Report a Problem…")?.click?.();
+    assert.ok(
+      fake.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "report-problem",
+      ),
+    );
+    let reported = 0;
+    const help = menuBar(
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        reported += 1;
+      },
+    ).find((menu) => menu.role === "help");
+    (
+      (help?.submenu ?? []) as { label?: string; click?: () => void }[]
+    )[0]?.click?.();
+    assert.equal(reported, 1);
+    assert.equal(
+      menuBar(
+        () => {},
+        () => {},
+      ).some((menu) => menu.role === "help"),
+      false,
+    );
   });
 });

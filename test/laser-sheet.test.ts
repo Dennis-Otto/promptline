@@ -388,6 +388,11 @@ describe("the sheet of the X1", () => {
       /<div class="laser-step"><p class="hint"><span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span> Measure the height as xTool Studio does: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Height<\/button><button type="button" data-laser="measure-points" class="laser-step-button">Several Points<\/button><\/div><\/div>/,
     );
     assert.doesNotMatch(html, /measure-bed|measure-material/);
+    // Above them, a design laid onto the material in one go, untried as well.
+    assert.match(
+      html,
+      /<div class="laser-step"><p class="hint"><span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span> In one go: a photo with the height, [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="on-material" class="laser-step-button">Place on Material<\/button><\/div><\/div><div class="laser-step"><p class="hint"><span class="experimental"[^>]*>Experimental<\/span> Measure the height/,
+    );
     // Without a height measured, there is no line of it.
     assert.doesNotMatch(html, /laser-height|forget-height/);
     assert.doesNotMatch(plain, /laser-height/);

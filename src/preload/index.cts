@@ -125,6 +125,11 @@ contextBridge.exposeInMainWorld("app", {
     chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
     agentReadiness: (): Promise<unknown> =>
         ipcRenderer.invoke("agent-readiness"),
+    // The errors of the page, kept with those of the app, and the report of them.
+    reportProblem: (problem: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("report-problem", problem),
+    problemReport: (): Promise<unknown> => ipcRenderer.invoke("problem-report"),
+    openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),
     onSettingsChanged: (listener: (settings: unknown) => void): void => {

@@ -16,10 +16,13 @@
     <!-- The content: the canvas fills the window, beneath everything else. -->
     <canvas
       id="canvas"
+      tabindex="0"
       aria-label="Canvas"
       data-i18n-label="window.canvas"
       data-active-tool="select"
     ></canvas>
+    <!-- What Tab selected on the canvas, said to a screen reader. -->
+    <p id="canvas-status" class="visually-hidden" role="status" aria-live="polite"></p>
     <!-- The start page of an empty tab: the question of the chat first, then ideas, recipes and projects. -->
     <section id="start-page" class="glass" aria-label="Start" hidden></section>
     <!-- The marks of the constraints of the path whose points are edited, above the canvas. -->
@@ -623,6 +626,13 @@
     ></dialog>
     <!-- A box with finger joints, as a sheet above the window. -->
     <!-- A QR code of a text, as a path to engrave, as a sheet above the window. -->
+    <!-- Report a problem: the last errors, scrubbed, to read and to copy. -->
+    <dialog id="problem-sheet" class="glass" aria-labelledby="problem-title">
+      <header>
+        <h2 id="problem-title" data-i18n="problem.title">Report a Problem</h2>
+      </header>
+      <form id="problem-form" method="dialog"></form>
+    </dialog>
     <dialog id="qr-sheet" class="glass" aria-labelledby="qr-title">
       <header>
         <h2 id="qr-title" data-i18n="qr.title">QR code</h2>

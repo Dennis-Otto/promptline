@@ -27,6 +27,7 @@ import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
 import { codec, x1Laser } from "./x1/index.ts";
@@ -187,6 +188,20 @@ function attachments(files: readonly Attachment[]): string[] {
   });
 }
 
+// The errors of the main process, kept for the report of problems: watched only,
+// so that one that is thrown still ends the app as it did; a promise refused and
+// left is kept and said, as before.
+const problems = new Problems(
+  path.join(app.getPath("userData"), "problems.json"),
+);
+process.on("uncaughtExceptionMonitor", (error) =>
+  problems.record("app", error),
+);
+process.on("unhandledRejection", (reason) => {
+  problems.record("app", reason);
+  console.error(reason);
+});
+
 startApp(
   {
     app,
@@ -240,4 +255,5 @@ startApp(
         ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
         : "",
   }),
+  problems,
 );

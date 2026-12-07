@@ -48,6 +48,13 @@ The height comes from the red dot, as in xTool Studio: the height above the dot'
 - **Order.** The overview camera takes the photo, and Promptline finds the largest piece on it. The same window asks; then the red dot measures at the point deepest inside that piece that the dot reaches. The same raw photo is made straight again for the height measured, and the photo, the zone and the height go into the document as one step, *Photograph the bed and measure its height*.
 - **Nothing measured.** Where no piece is found, the user declines, or the dot fails, the photo stays, straight for the height measured last or else for the thickness of the field, and the sheet says why.
 - **The chat.** `capture_bed` with `measure: true` does the same, after the same window, and `measure_height` measures at the points that the agent names.
+
+*Place on Material* goes one step further: from the material on the bed to xTool Studio in one click.
+
+- **Order.** *Photo with Height* as above. Then the selection, else everything drawn in visible layers that aren't locked, without helpers or the variants B and C, goes onto the middle of the largest piece found, as one step, *Place on the material*.
+- **Its size.** The design keeps its size: never larger or smaller. It turns as the piece lies, or a quarter more, wherever it then lies wholly on the piece, 2 mm from its edges; a round piece keeps it upright.
+- **xTool Studio.** Where it lies wholly on the piece, Promptline opens the drawing in xTool Studio at once. Where it is larger than the piece, it stays upright in the middle, and the sheet says to move it or make it smaller first.
+- **Not yet tested** on an X1, as *Photo with Height* is not; the sheet marks it *Experimental*.
 - **Not yet tested** on an X1, as the measurement itself.
 
 *Detail Photo (Close Camera)* joins photos of the close camera into one sharp photo of an area.
@@ -145,7 +152,7 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 
 ## A checklist for the first tests
 
-The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height* and the detail photo. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
+The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material* and the detail photo. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
 
 **X1, with 3 mm plywood on the honeycomb**
 
@@ -159,6 +166,7 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 8. **Detail photo.** Select a design over the plywood, *Detail Photo (Close Camera)*: the window names the stops and the time; the head goes in rows, the bar counts the photos. The seams between them should not show a step of more than half a millimetre; cancel once halfway, and the head should go home and the light back.
 9. **Where it lies.** Draw a 20 mm square on the plywood in the photo, *Open in xTool Studio*: the square should lie on the same spot of the plywood there.
 10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
+11. **Place on Material.** A 40 × 20 mm design on an empty artboard, a smaller offcut and a larger one on the bed, *Place on Material*: one window, then the design lies in the middle of the larger offcut, turned with it, and xTool Studio opens with it on the same spot.
 
 **C1, with a printed sheet on the 12-inch mat**
 

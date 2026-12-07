@@ -2001,6 +2001,7 @@ body[data-guide-drag="x"] {
    of weeding, folding and a sticker sheet the same. */
 #box-sheet,
 #topper-sheet,
+#problem-sheet,
 #qr-sheet,
 #grid-sheet,
 #weeding-sheet,
@@ -2013,6 +2014,7 @@ body[data-guide-drag="x"] {
 
 #box-sheet::backdrop,
 #topper-sheet::backdrop,
+#problem-sheet::backdrop,
 #qr-sheet::backdrop,
 #grid-sheet::backdrop,
 #weeding-sheet::backdrop,
@@ -2021,8 +2023,27 @@ body[data-guide-drag="x"] {
   background: rgb(0 0 0 / 25%);
 }
 
+/* A sheet that previews what it makes stands at the right, over the sidebar, and
+   leaves the canvas clear, so that the preview shows beside it. */
+dialog.previews {
+  margin: 64px 16px auto auto;
+  max-height: calc(100vh - 84px);
+  overflow: auto;
+}
+
+#box-sheet.previews::backdrop,
+#topper-sheet.previews::backdrop,
+#qr-sheet.previews::backdrop,
+#grid-sheet.previews::backdrop,
+#weeding-sheet.previews::backdrop,
+#folding-sheet.previews::backdrop,
+#sticker-sheet.previews::backdrop {
+  background: rgb(0 0 0 / 4%);
+}
+
 #box-sheet header,
 #topper-sheet header,
+#problem-sheet header,
 #qr-sheet header,
 #grid-sheet header,
 #weeding-sheet header,
@@ -2033,6 +2054,7 @@ body[data-guide-drag="x"] {
 
 #box-sheet h2,
 #topper-sheet h2,
+#problem-sheet h2,
 #qr-sheet h2,
 #grid-sheet h2,
 #weeding-sheet h2,
@@ -2055,6 +2077,7 @@ body[data-guide-drag="x"] {
 
 #box-sheet .alert-buttons button,
 #topper-sheet .alert-buttons button,
+#problem-sheet .alert-buttons button,
 #qr-sheet .alert-buttons button,
 #grid-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
@@ -5325,4 +5348,37 @@ svg.sheet-font-icon {
   flex: none;
   width: 14px;
   height: 14px;
+}
+
+/* The report of a problem, as the user will share it: small, fixed-width, to read. */
+#problem-sheet {
+  width: min(560px, calc(100vw - 48px));
+}
+
+#problem-sheet .problem-report {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, rgb(0 0 0 / 12%));
+  border-radius: 8px;
+  background: rgb(127 127 127 / 8%);
+  color: inherit;
+  font:
+    11px / 1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  resize: vertical;
+}
+
+/* The canvas, reached by Tab: a ring inside its edge while the keys go to it. */
+#canvas:focus {
+  outline: none;
+}
+
+#canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

@@ -324,7 +324,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -4314,6 +4314,36 @@ async function steps(page, app) {
   );
   await page.waitForSelector("#box-sheet[open]");
   await page.fill('#box-form input[name="width"]', "60");
+  // While the sheet is open, the canvas shows the box that it makes, beside the sheet,
+  // which stands at the right; Escape takes the preview away with the sheet.
+  const previewing = () =>
+    page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.previewing === "true",
+      null,
+      { timeout: 5_000 },
+    );
+  await previewing();
+  const boxSheetAt = await page.locator("#box-sheet").boundingBox();
+  const innerWide = await page.evaluate(() => innerWidth);
+  expect(
+    boxSheetAt.x > innerWide / 2,
+    `The sheet of the box stands at ${boxSheetAt.x} of ${innerWide}, over the canvas.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.previewing === undefined,
+    null,
+    { timeout: 5_000 },
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Box with Finger Joints…")
+      .click(),
+  );
+  await page.waitForSelector("#box-sheet[open]");
+  await page.fill('#box-form input[name="width"]', "60");
+  await previewing();
   await page.click('#box-form button[type="submit"]');
   await page.waitForSelector("#box-sheet[open]", { state: "detached" });
   await page.waitForFunction(
@@ -4950,4 +4980,73 @@ async function steps(page, app) {
       .map((select) => select.selectedOptions[0]?.textContent);
   });
   expect(cut.length === 0, `The chat cuts off the names ${cut.join(", ")}.`);
+
+  // Tab on the canvas selects the objects one by one and says which; past the last,
+  // the focus goes on out of the canvas.
+  await page.keyboard.press("Escape");
+  await page.focus("#canvas");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected !== "",
+    null,
+    { timeout: 5_000 },
+  );
+  const tabbedSay = await page.textContent("#canvas-status");
+  expect(
+    / selected, 1 of 1$/.test(tabbedSay ?? "") &&
+      (await page.evaluate(() => document.activeElement?.id)) === "canvas",
+    `Tab on the canvas said "${tabbedSay}".`,
+  );
+  await page.keyboard.press("Tab");
+  const tabbedOut = await page.evaluate(() => ({
+    selected: document.querySelector("#canvas").dataset.selected,
+    focus: document.activeElement?.id,
+  }));
+  expect(
+    tabbedOut.selected === "" && tabbedOut.focus !== "canvas",
+    `Tab past the last object left ${JSON.stringify(tabbedOut)}.`,
+  );
+
+  // The arrows go from tab to tab of the sidebar; only the chosen one is in the order of Tab.
+  await page.focus('[data-panel="chat"]');
+  await page.keyboard.press("ArrowRight");
+  const tabbedPanel = await page.evaluate(() => ({
+    chosen: document.querySelector('[data-panel][aria-selected="true"]')
+      ?.dataset.panel,
+    focus: document.activeElement?.dataset?.panel,
+    reachable: [...document.querySelectorAll("[data-panel]")].filter(
+      (tab) => tab.tabIndex === 0,
+    ).length,
+  }));
+  expect(
+    tabbedPanel.chosen === tabbedPanel.focus &&
+      tabbedPanel.chosen !== "chat" &&
+      tabbedPanel.reachable === 1,
+    `The arrows on the tabs of the sidebar gave ${JSON.stringify(tabbedPanel)}.`,
+  );
+  await page.keyboard.press("Home");
+  await page.waitForSelector('[data-panel="chat"][aria-selected="true"]');
+
+  // Report a Problem shows the report, scrubbed, to read and to copy; nothing opens
+  // by itself.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "report-problem",
+    ),
+  );
+  await page.waitForSelector(
+    '#problem-sheet[open] [data-problem="copy"]:not([disabled])',
+    { timeout: 10_000 },
+  );
+  const reportShown = await page.inputValue("#problem-sheet textarea");
+  expect(
+    reportShown.startsWith("**Promptline ") &&
+      !/[A-Za-z]:[\\/]Users/.test(reportShown),
+    `The report of a problem began "${reportShown.slice(0, 80)}".`,
+  );
+  await page.click('#problem-sheet [data-problem="copy"]');
+  await page.waitForSelector("#problem-sheet .problem-copied:not([hidden])");
+  await page.click('#problem-sheet [data-problem="close"]');
+  await page.waitForSelector("#problem-sheet", { state: "hidden" });
 }

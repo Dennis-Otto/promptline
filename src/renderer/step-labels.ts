@@ -67,6 +67,7 @@ const EXACT: Record<string, string> = {
     "Bett fotografieren und Höhe messen",
   "Measure the height": "Höhe messen",
   "Forget the measured height": "Gemessene Höhe verwerfen",
+  "Place on the material": "Aufs Material legen",
   "Take a detail photo": "Detailfoto aufnehmen",
   "Fetch the scan of the C1": "Scan des C1 holen",
   "Find the free material": "Freie Fläche finden",

@@ -1294,6 +1294,16 @@ const EN = {
   "laser.mosaicHint":
     "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera.",
   "laser.captureMosaic": "Detail Photo (Close Camera)",
+  "laser.onMaterial": "Place on Material",
+  "laser.onMaterialHint":
+    "In one go: a photo with the height, then your selection, else the whole drawing, goes onto the middle of the largest piece found, at its own size, and opens in xTool Studio.",
+  "laser.onMaterialDone": "Placed on the material and opened in xTool Studio.",
+  "laser.onMaterialTooLarge":
+    "Placed in the middle of the largest piece, but it is larger than the piece: move it or make it smaller, then open it in xTool Studio.",
+  "laser.onMaterialNothing":
+    "There is nothing to place: draw or select a design first.",
+  "laser.onMaterialNoPiece":
+    "No material was found on the bed, so nothing was placed.",
   "laser.mosaicAsk": "Take a detail photo with the close camera?",
   "laser.mosaicDetail":
     "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
@@ -1447,6 +1457,15 @@ const EN = {
   "takes.chatAgent": "Takes Claude or ChatGPT.",
   "palette.title": "Commands and chat",
   "file.updates": "Check for Updates…",
+  "file.reportProblem": "Report a Problem…",
+  "canvas.tabbed": "{name} selected, {at} of {of}",
+  "problem.title": "Report a Problem",
+  "problem.intro":
+    "Promptline keeps its last errors on this computer only. The report below holds no paths, names of files, addresses or serial numbers: read it, copy it, and paste it into a new issue on GitHub with what you did.",
+  "problem.reading": "Reading the errors…",
+  "problem.copy": "Copy",
+  "problem.issue": "Copy and Open GitHub",
+  "problem.copied": "Copied. Paste it into the issue.",
   "update.title": "Update",
   "update.available": "Promptline {version} is ready to download.",
   "update.button": "Update",
@@ -2923,6 +2942,16 @@ const DE: Record<MessageKey, string> = {
   "laser.mosaicHint":
     "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera.",
   "laser.captureMosaic": "Detailfoto (Nahkamera)",
+  "laser.onMaterial": "Aufs Material legen",
+  "laser.onMaterialHint":
+    "In einem Zug: ein Foto mit Höhe, dann kommt deine Auswahl, sonst die ganze Zeichnung, in Originalgröße mitten auf das größte gefundene Stück und öffnet sich in xTool Studio.",
+  "laser.onMaterialDone": "Aufs Material gelegt und in xTool Studio geöffnet.",
+  "laser.onMaterialTooLarge":
+    "Mitten auf das größte Stück gelegt, aber größer als das Stück: Verschiebe oder verkleinere es, dann öffne es in xTool Studio.",
+  "laser.onMaterialNothing":
+    "Es gibt nichts zu platzieren: Zeichne oder wähle zuerst ein Design.",
+  "laser.onMaterialNoPiece":
+    "Auf der Arbeitsfläche wurde kein Material gefunden, deshalb wurde nichts platziert.",
   "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
   "laser.mosaicDetail":
     "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
@@ -3081,6 +3110,15 @@ const DE: Record<MessageKey, string> = {
   "takes.chatAgent": "Erlaubt ist Claude oder ChatGPT.",
   "palette.title": "Befehle und Chat",
   "file.updates": "Nach Updates suchen …",
+  "file.reportProblem": "Problem melden …",
+  "canvas.tabbed": "{name} ausgewählt, {at} von {of}",
+  "problem.title": "Problem melden",
+  "problem.intro":
+    "Promptline behält seine letzten Fehler nur auf diesem Computer. Der Bericht unten enthält keine Pfade, Dateinamen, Adressen oder Seriennummern: Lies ihn, kopiere ihn und füge ihn mit dem, was du gemacht hast, in ein neues Issue auf GitHub ein.",
+  "problem.reading": "Die Fehler werden gelesen …",
+  "problem.copy": "Kopieren",
+  "problem.issue": "Kopieren und GitHub öffnen",
+  "problem.copied": "Kopiert. Füge ihn in das Issue ein.",
   "update.title": "Update",
   "update.available": "Promptline {version} kann geladen werden.",
   "update.button": "Update",
