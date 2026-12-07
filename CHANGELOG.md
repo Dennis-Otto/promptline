@@ -9,10 +9,14 @@ requests when there is none.
 
 ## [1.2.0](https://github.com/Dennis-Otto/promptline/compare/v1.1.0...v1.2.0) (2026-12-07)
 
+### Added
 
-### Features
+- **Promptline on your phone.** *File > Phone…* shows a QR code. Your phone scans it, and its browser shows the chat and the canvas of Promptline in your home network, with no app and nothing in the cloud. You write to the agent from the phone, add photos from its camera, stop the agent, and see each step on the canvas as it happens, with one finger to move it, two to zoom, and undo and redo. Off until you turn it on, for paired phones in your home network only, and each phone can be removed at any time.
+- **Promptline Lite on the home screen.** The page of the phone goes on the home screen of an iPhone or an Android phone as an app with its own icon, without the bar of the browser. There it pairs by the six digits that the sheet shows beside the QR code.
 
-* Promptline Lite on the phone, and answers that fit the chat ([#328](https://github.com/Dennis-Otto/promptline/issues/328)) ([a465bf0](https://github.com/Dennis-Otto/promptline/commit/a465bf0d22c852592cc58886ebfa8b94d3ffb0f8))
+### Changed
+
+- **Answers that fit the chat.** Each answer of the agent ends with up to four buttons over the field of the chat, built on what it just wrote: when it asks you something, the likely answers to that question, else the likely next steps. A click sends one. They take the place of the quick actions of the selection, which show while the chat has no answer yet, and they show on the phone too.
 
 ## [1.1.0](https://github.com/Dennis-Otto/promptline/compare/v1.0.0...v1.1.0) (2026-12-07)
 
