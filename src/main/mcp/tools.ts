@@ -33,7 +33,9 @@ import {
   type BedPhoto,
   type Point as BedPoint,
   MAX_HEIGHTS,
+  MEASURE_LABEL,
   meanHeight,
+  PHOTO_MEASURE_LABEL,
   photographedBed,
   zoneArea,
 } from "../../shared/document/bed.ts";
@@ -2944,23 +2946,17 @@ export const TOOLS: readonly Tool[] = [
       const heights = now
         ? [{ x: now.at[0], y: now.at[1], height: now.height }]
         : before;
-      step(
-        workspace,
-        now
-          ? "Photograph the bed and measure its height"
-          : "Photograph the bed",
-        [
-          {
-            type: "set-bed",
-            bed: photographedBed(
-              workspace.history.document.bed,
-              capture.photo,
-              capture.zone,
-              heights,
-            ),
-          },
-        ],
-      );
+      step(workspace, now ? PHOTO_MEASURE_LABEL : "Photograph the bed", [
+        {
+          type: "set-bed",
+          bed: photographedBed(
+            workspace.history.document.bed,
+            capture.photo,
+            capture.zone,
+            heights,
+          ),
+        },
+      ]);
       const { photo } = capture;
       const lies = meanHeight(heights);
       const straight =
@@ -3375,7 +3371,7 @@ export const TOOLS: readonly Tool[] = [
         photo?.camera === "far"
           ? laser.straightAgain(photo.taken, height)
           : null;
-      step(workspace, "Measure the height", [
+      step(workspace, MEASURE_LABEL, [
         {
           type: "set-bed",
           bed: again

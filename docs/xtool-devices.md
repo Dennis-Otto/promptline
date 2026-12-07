@@ -30,7 +30,7 @@ After a photo, the largest piece of material suggests its preset, such as *Looks
 - **A guess.** The sheet says *perhaps* where two looks lie close, and suggests nothing where none does; it never switches by itself. Walnut and leather, or white card and white acrylic, look alike, and clear acrylic isn't found at all. The looks are first guesses from the colours of the materials, not yet measured on photos of an X1.
 - **The chat.** `capture_bed` tells the agent the same suggestion with its certainty, and the agent can look at the photo itself.
 
-Nesting keeps the parts on the zone found, and the inspector says how many more of a selected part fit there beside what lies on it already, such as *7× more fit*; *Place* puts the copies there as one step.
+Nesting keeps the parts on the zone found, and the inspector says how many more of a selected part fit there beside what lies on it already, such as *7× more fit*; *Place* puts the copies there as one step. Parts of one shape, such as Christmas balls with a name each, also go in rows as a hand lays them, every one turned the same way, each row sunk into the gaps of the one above; where that fits more, nesting and the count take the rows.
 
 A series can go onto the pieces found, such as wooden tags or slices of a branch laid out on the bed at random. Under *Make the Series* in the inspector, for a design whose texts say `{Name}`, *On the pieces found* lays each line onto a piece of its own.
 
@@ -45,7 +45,7 @@ The height comes from the red dot, as in xTool Studio: the height above the dot'
 - **Several points.** *Several Points*, then up to nine clicks, each marked as it comes, then *Measure* or Enter; at the ninth it measures by itself.
 - **What moves.** A window of Promptline asks first, once for all the points ([decision 0306](decisions/0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md)). Then the bed goes down, the dot measures a block of the X1 precisely as its reference, and the head moves the dot to each point, looks, and measures precisely. Where the material lies far below the dot, the head goes home, the bed rises, and the dot measures again; the bed goes back down before the next point. At the end the head goes home. Points the dot can't reach and an open lid are refused before anything moves.
 - **What it gives.** The sheet shows the height, or for several points their mean and how far they spread. A photo of the overview camera taken before lies at that height at once, made straight again without a second shot; later photos lie at it too, until a new measurement or *Forget*.
-- **In the history.** Each measurement is a step, *Measure the height*, as each photo is, *Photograph the bed*; a click on the step shows where it measured, a mark with its height at each point. *Forget* is a step too.
+- **In the history.** Each measurement is a step, *Measure the height*, as each photo is, *Photograph the bed*. The canvas leaves the heights off, where they would stand in the way of the drawing; a click on the step in the history shows where it measured, a mark with its height at each point, until the history goes to another step or its panel closes. *Forget* is a step too.
 - **Not yet tested** on an X1; the protocol and the numbers follow xTool Studio's log of the user's X1, and the sheet says so.
 
 *Photo with Height* does the photo and the measurement in one go, as xTool Studio's smart measurement.
@@ -168,7 +168,7 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 1. **Pairing.** *Pair a device*, press the X1's button: the row shows the X1 with its IP address, and the title bar names it.
 2. **Photo.** *Take photo* with the lid closed: the photo lies on the artboard, the plywood outlined, and the sheet suggests plywood.
 3. **One point.** *Measure Height*, a click in the middle of the plywood, *Allow* in the window: the head goes there, the dot measures, the head goes home. The height should be the one that xTool Studio shows for the same spot, such as 49.3 mm, within half a millimetre.
-4. **Several points.** *Several Points*, four clicks near the corners of the plywood, *Measure*: the sheet shows their mean and spread, and the canvas a mark with its height at each point. A spread of more than a millimetre on flat plywood is worth an issue.
+4. **Several points.** *Several Points*, four clicks near the corners of the plywood, *Measure*: the sheet shows their mean and spread; a click on the step *Measure the height* in the history shows a mark with its height at each point. A spread of more than a millimetre on flat plywood is worth an issue.
 5. **Low material.** The same on 1 mm card laid straight on the honeycomb: the bed should rise for the dot, and go back down before the next point.
 6. **Refusals.** With the lid open, and with a click outside what the dot reaches: the sheet refuses before anything moves.
 7. **Photo with Height.** *Photo with Height*: one window, then the photo lies at the height measured, and the history shows one step, *Photograph the bed and measure its height*.

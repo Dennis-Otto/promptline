@@ -13,7 +13,9 @@ import {
   type BedCamera,
   type BedHeight,
   MAX_HEIGHTS,
+  MEASURE_LABEL,
   meanHeight,
+  PHOTO_MEASURE_LABEL,
   type Point,
   photographedBed,
   zoneArea,
@@ -362,7 +364,7 @@ export function laserHandlers(
           capture,
           heights,
           measured.result === "measured"
-            ? "Photograph the bed and measure its height"
+            ? PHOTO_MEASURE_LABEL
             : "Photograph the bed",
         ),
         measured,
@@ -431,7 +433,7 @@ export function laserHandlers(
           : null;
       changed(
         history.commit({
-          label: "Measure the height",
+          label: MEASURE_LABEL,
           author: { kind: "user" },
           operations: [
             {

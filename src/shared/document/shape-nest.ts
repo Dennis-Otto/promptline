@@ -5,7 +5,10 @@
  * its holes filled, and a second one grown by the gap; the parts, the largest first,
  * each land as high and then as far left as their grown raster touches no part laid
  * before. A part keeps its grain: it may lie as it is or turned half round, which
- * leaves the grain of wood as it runs; with turning asked for, in steps of 15°. A
+ * leaves the grain of wood as it runs; with turning asked for, a quarter round on
+ * the same fine cells, and in steps of 15° on a little coarser ones. Parts of one
+ * shape, as the balls of a series with their names, are also laid in rows as a hand
+ * lays them (lattice.ts), every one in the same way, and the rest round them. A
  * group moves as one, as a sign with its holes and text does, unless it is all there
  * is or holds the panels of a box: then its parts are nested each on its own, and stay
  * in their group, so that the box keeps its numbers. The parts keep a margin from the
@@ -17,6 +20,7 @@
 import type { BoxOf } from "./align.ts";
 import { type Bed, zoneCells } from "./bed.ts";
 import { polylines } from "./dxf.ts";
+import { latticeSpots, type Spot } from "./lattice.ts";
 import type { Document, DrawObject, Id, Matrix } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import type { Operation } from "./operations.ts";
@@ -24,6 +28,8 @@ import type { Point } from "./path-data.ts";
 
 /** The ways a part may lie: as it is or half round, which keeps the grain, or in steps of 15°. */
 export const KEPT_TURNS: readonly number[] = [0, 180];
+/** The ways a part may lie a quarter round from the next. */
+export const RIGHT_TURNS: readonly number[] = [0, 90, 180, 270];
 export const ALL_TURNS: readonly number[] = [
   0,
   180,
@@ -506,21 +512,33 @@ export function* shapeNestSteps(
           ] as Point[],
         ]
       : null);
+  const fine = Math.max(0.5, side / 1200);
   const kept = yield* nested(
     document,
     ids,
     boxOf,
     gap,
     KEPT_TURNS,
-    Math.max(0.5, side / 1200),
+    fine,
     quick ? { orders: 2, widths: 2 } : { orders: 4, widths: 4 },
     area,
   );
   if (!(turn && kept)) {
     return kept ? kept.edit : null;
   }
-  // Every 15°, on a little coarser cells as it tries 24 ways; where that leaves more
-  // over than the finer way of the grain, that one.
+  // A quarter round on the same fine cells, where a row of parts fits only across.
+  const right = (yield* nested(
+    document,
+    ids,
+    boxOf,
+    gap,
+    RIGHT_TURNS,
+    fine,
+    { orders: quick ? 1 : 2, widths: 2 },
+    area,
+  )) as Nested;
+  // Every 15°, on a little coarser cells as it tries 24 ways; of the three, the one
+  // that leaves the fewest parts out, then the least room.
   const all = (yield* nested(
     document,
     ids,
@@ -531,11 +549,13 @@ export function* shapeNestSteps(
     { orders: 1, widths: 2 },
     area,
   )) as Nested;
-  return (
-    all.edit.left < kept.edit.left ||
-    (all.edit.left === kept.edit.left && all.area < kept.area)
-      ? all
-      : kept
+  return [right, all].reduce(
+    (best, next) =>
+      next.edit.left < best.edit.left ||
+      (next.edit.left === best.edit.left && next.area < best.area)
+        ? next
+        : best,
+    kept,
   ).edit;
 }
 
@@ -579,27 +599,62 @@ function* nested(
       : only;
   // How far the cells that keep the gap reach beyond those of the part.
   const by = Math.ceil(gap / cell + 1);
-  const units = split.flatMap((members) => {
+  // Each part as it lies, and its kind: parts of one silhouette are of one kind.
+  const parts = split.flatMap((members) => {
     const lines = members.flatMap((id) =>
       linesOf(document.objects[id] as DrawObject, boxOf),
     );
     if (lines.length === 0) {
       return [];
     }
-    const ways = turns.map((degrees) =>
-      wayOf(lines, degrees, cell, gap, by, zone !== null),
+    const first = wayOf(
+      lines,
+      turns[0] as number,
+      cell,
+      gap,
+      by,
+      zone !== null,
     );
-    const area = (ways[0] as Way).part.cells.reduce((sum, on) => sum + on, 0);
-    return [{ members, ways, area }];
+    return [{ members, lines, first, kind: kindOf(first.part) }];
   });
-  if (units.length === 0) {
+  if (parts.length === 0) {
     return null;
   }
+  // The other ways of a kind are made once, from its first part, and moved to each
+  // other part of it: the series of a hundred names turns one ball, not a hundred.
+  const kinds = new Map<string, Way[]>();
+  const units = parts.map(({ members, lines, first, kind }) => {
+    let ways = kinds.get(kind);
+    if (!ways) {
+      ways = turns.map((degrees, at) =>
+        at === 0 ? first : wayOf(lines, degrees, cell, gap, by, zone !== null),
+      );
+      kinds.set(kind, ways);
+      return { members, ways, kind, area: areaOf(first.part) };
+    }
+    const [dx, dy] = [
+      first.part.x - (ways[0] as Way).part.x,
+      first.part.y - (ways[0] as Way).part.y,
+    ];
+    return {
+      members,
+      ways: ways.map((way, at) => (at === 0 ? first : moved(way, dx, dy))),
+      kind,
+      area: areaOf(first.part),
+    };
+  });
   const sheet = sheetOf(document.artboard, cell, by, zone);
   const { rows, startX, startY, reachX } = sheet;
   type Unit = (typeof units)[number];
-  /** The parts laid in an order, each where it leaves the box of all of them smallest. */
-  const lay = (order: readonly Unit[], width: number): Nested => {
+  /**
+   * The parts laid in an order, each where it leaves the box of all of them
+   * smallest, after those that rows of one shape laid already.
+   */
+  const lay = (
+    order: readonly Unit[],
+    width: number,
+    inRows: readonly { unit: Unit; spot: Spot }[] = [],
+  ): Nested => {
     const taken = new Uint32Array(sheet.stride * rows);
     const operations: Operation[] = [];
     let left = 0;
@@ -610,39 +665,8 @@ function* nested(
     const score = (way: Way, x: number, y: number) =>
       (Math.max(usedRight, x + by + way.part.width) - startX) *
       (Math.max(usedBottom, y + by + way.part.height) - startY);
-    for (const unit of order) {
-      let best: { way: Way; x: number; y: number; score: number } | null = null;
-      for (const way of unit.ways) {
-        const lastX = width - way.halo.width;
-        const lastY = rows - way.halo.height;
-        // Where it first fits, from the top and then from the left; of the ways the
-        // one that leaves the box of all the parts smallest, then the highest.
-        let found = false;
-        for (let y = startY; y <= lastY && !found; y += 1) {
-          if (best && score(way, startX, y) > best.score) {
-            break;
-          }
-          for (let x = startX; x <= lastX; x += 1) {
-            if (fitsAt(sheet, taken, way, x, y) && keptAt(sheet, way, x, y)) {
-              const scored = score(way, x, y);
-              if (
-                !best ||
-                scored < best.score ||
-                (scored === best.score && y < best.y)
-              ) {
-                best = { way, x, y, score: scored };
-              }
-              found = true;
-              break;
-            }
-          }
-        }
-      }
-      if (!best) {
-        left += 1;
-        continue;
-      }
-      const { way, x, y } = best;
+    /** The part of a unit laid at x, y in a way: it takes its cells, and its objects move there. */
+    const place = (unit: Unit, way: Way, x: number, y: number) => {
       usedRight = Math.max(usedRight, x + by + way.part.width);
       usedBottom = Math.max(usedBottom, y + by + way.part.height);
       take(sheet, taken, way, x, y);
@@ -657,6 +681,52 @@ function* nested(
         );
         operations.push({ type: "update-object", id, patch: { transform } });
       }
+    };
+    for (const { unit, spot } of inRows) {
+      place(unit, unit.ways[spot.way] as Way, spot.x, spot.y);
+    }
+    // Where each way of a kind may first fit: as the sheet only fills, the next part
+    // of the kind fits nowhere before, and where none fitted, none will.
+    const from = new Map<string, { x: number; y: number }[]>();
+    for (const unit of order) {
+      let best: { way: Way; x: number; y: number; score: number } | null = null;
+      const starts =
+        from.get(unit.kind) ?? unit.ways.map(() => ({ x: startX, y: startY }));
+      from.set(unit.kind, starts);
+      unit.ways.forEach((way, at) => {
+        const lastX = width - way.halo.width;
+        const lastY = rows - way.halo.height;
+        const start = starts[at] as { x: number; y: number };
+        // Where it first fits, from the top and then from the left; of the ways the
+        // one that leaves the box of all the parts smallest, then the highest.
+        for (let y = start.y; y <= lastY; y += 1) {
+          if (best && score(way, startX, y) > best.score) {
+            starts[at] = { x: startX, y };
+            return;
+          }
+          for (let x = y === start.y ? start.x : startX; x <= lastX; x += 1) {
+            if (fitsAt(sheet, taken, way, x, y) && keptAt(sheet, way, x, y)) {
+              const scored = score(way, x, y);
+              if (
+                !best ||
+                scored < best.score ||
+                (scored === best.score && y < best.y)
+              ) {
+                best = { way, x, y, score: scored };
+              }
+              starts[at] = { x, y };
+              return;
+            }
+          }
+        }
+        starts[at] = { x: startX, y: lastY + 1 };
+      });
+      if (!best) {
+        left += 1;
+        continue;
+      }
+      const { way, x, y } = best as { way: Way; x: number; y: number };
+      place(unit, way, x, y);
     }
     return {
       edit: {
@@ -700,18 +770,95 @@ function* nested(
     .slice(0, tries.widths)
     .map((share) => startX + Math.floor((reachX - startX) * share));
   let best: Nested | null = null;
+  const tried = (laid: Nested) => {
+    if (
+      !best ||
+      laid.edit.left < best.edit.left ||
+      (laid.edit.left === best.edit.left && laid.area < best.area)
+    ) {
+      best = laid;
+    }
+  };
+  // First the parts of one shape in rows, the most alike first, and the rest round them.
+  const rowed = rowsOf(units, sheet, rows);
+  if (rowed.length > 0) {
+    const placed = new Set(rowed.map(({ unit }) => unit));
+    const laid = lay(
+      (orders[0] as Unit[]).filter((unit) => !placed.has(unit)),
+      reachX,
+      rowed,
+    );
+    yield laid.edit;
+    tried(laid);
+  }
   for (const order of distinct) {
     for (const width of widths) {
       const laid = lay(order, width);
       yield laid.edit;
-      if (
-        !best ||
-        laid.edit.left < best.edit.left ||
-        (laid.edit.left === best.edit.left && laid.area < best.area)
-      ) {
-        best = laid;
-      }
+      tried(laid);
     }
   }
   return best;
+}
+
+/** The kind of a silhouette: its size and a hash of its cells, alike for parts of one shape. */
+function kindOf(part: Raster): string {
+  let hash = 2_166_136_261;
+  part.cells.forEach((on, at) => {
+    if (on) {
+      hash = Math.imul(hash ^ at, 16_777_619);
+    }
+  });
+  return `${part.width}x${part.height}:${hash >>> 0}`;
+}
+
+/** How many cells a silhouette covers. */
+function areaOf(part: Raster): number {
+  return part.cells.reduce((sum, on) => sum + on, 0);
+}
+
+/**
+ * A way of a part moved by dx, dy in mm, for another part of its kind that lies
+ * there: its cells are the same, the place of its rasters, turned with it, is not.
+ */
+function moved(way: Way, dx: number, dy: number): Way {
+  const angle = (way.degrees * Math.PI) / 180;
+  const [x, y] = [
+    Math.cos(angle) * dx - Math.sin(angle) * dy,
+    Math.sin(angle) * dx + Math.cos(angle) * dy,
+  ];
+  return {
+    ...way,
+    part: { ...way.part, x: way.part.x + x, y: way.part.y + y },
+    halo: { ...way.halo, x: way.halo.x + x, y: way.halo.y + y },
+  };
+}
+
+/**
+ * The parts of one shape laid in rows, each kind of shape of two parts or more, the
+ * most alike first, each onto what the rows before left free: the spot of each part.
+ * Parts are alike where their silhouettes are, cell for cell, as balls are whose
+ * names differ inside them.
+ */
+function rowsOf<
+  T extends { readonly ways: readonly Way[]; readonly kind: string },
+>(units: readonly T[], sheet: Sheet, rows: number): { unit: T; spot: Spot }[] {
+  const kinds = new Map<string, T[]>();
+  for (const unit of units) {
+    kinds.set(unit.kind, [...(kinds.get(unit.kind) ?? []), unit]);
+  }
+  const taken = new Uint32Array(sheet.stride * rows);
+  const rowed: { unit: T; spot: Spot }[] = [];
+  for (const alike of [...kinds.values()]
+    .filter((kind) => kind.length > 1)
+    .sort((one, two) => two.length - one.length)) {
+    const first = alike[0] as T;
+    const spots = latticeSpots(sheet, taken, first.ways, alike.length);
+    spots.forEach((spot, at) => {
+      const unit = alike[at] as T;
+      take(sheet, taken, unit.ways[spot.way] as Way, spot.x, spot.y);
+      rowed.push({ unit, spot });
+    });
+  }
+  return rowed;
 }

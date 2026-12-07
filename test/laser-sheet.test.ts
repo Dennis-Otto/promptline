@@ -448,10 +448,12 @@ describe("the sheet of the X1", () => {
     );
   });
 
-  it("marks on the canvas where the red dot measured, and the points chosen to measure", () => {
+  it("marks on the canvas the points chosen to measure, and where the red dot measured when asked", () => {
     const one: Bed = { ...BED, heights: [{ x: 100, y: 50, height: 49.34 }] };
+    // The heights stay off the canvas unless the step of the measurement asks for them.
+    assert.deepEqual(heightMarks(one, null, "de"), []);
     // One height without a number, in the language.
-    assert.deepEqual(heightMarks(one, null, "de"), [
+    assert.deepEqual(heightMarks(one, null, "de", true), [
       { at: [100, 50], text: "49,3 mm", pending: false },
     ]);
     // Several, numbered; the points chosen for the next measurement after them.
@@ -462,26 +464,30 @@ describe("the sheet of the X1", () => {
         { x: 200, y: 60, height: 50 },
       ],
     };
-    assert.deepEqual(
-      heightMarks(several, [
-        [10, 20],
-        [30, 40],
-      ]),
-      [
-        { at: [100, 50], text: "1 · 49.3 mm", pending: false },
-        { at: [200, 60], text: "2 · 50 mm", pending: false },
-        { at: [10, 20], text: "1", pending: true },
-        { at: [30, 40], text: "2", pending: true },
-      ],
-    );
+    const chosen: [number, number][] = [
+      [10, 20],
+      [30, 40],
+    ];
+    assert.deepEqual(heightMarks(several, chosen, "en", true), [
+      { at: [100, 50], text: "1 · 49.3 mm", pending: false },
+      { at: [200, 60], text: "2 · 50 mm", pending: false },
+      { at: [10, 20], text: "1", pending: true },
+      { at: [30, 40], text: "2", pending: true },
+    ]);
+    // The points chosen show always.
+    assert.deepEqual(heightMarks(several, chosen), [
+      { at: [10, 20], text: "1", pending: true },
+      { at: [30, 40], text: "2", pending: true },
+    ]);
     // A bed that the canvas hides, or none, marks only the points chosen.
-    assert.deepEqual(heightMarks({ ...several, shown: false }, [[5, 6]]), [
+    assert.deepEqual(
+      heightMarks({ ...several, shown: false }, [[5, 6]], "en", true),
+      [{ at: [5, 6], text: "1", pending: true }],
+    );
+    assert.deepEqual(heightMarks(undefined, [[5, 6]], "en", true), [
       { at: [5, 6], text: "1", pending: true },
     ]);
-    assert.deepEqual(heightMarks(undefined, [[5, 6]]), [
-      { at: [5, 6], text: "1", pending: true },
-    ]);
-    assert.deepEqual(heightMarks(BED, null), []);
+    assert.deepEqual(heightMarks(BED, null, "en", true), []);
     assert.deepEqual(heightMarks(undefined, []), []);
   });
 

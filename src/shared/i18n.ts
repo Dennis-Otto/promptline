@@ -114,6 +114,8 @@ const EN = {
   "history.start": "Opened",
   "history.you": "You",
   "history.goTo": "Go back or forward to “{label}”",
+  "history.heights":
+    "Go back or forward to “{label}”, and show on the canvas where the red dot measured",
   "chat.intro":
     "Describe what to draw, and Claude Code or Codex draws it on the canvas.",
   "chat.plan":
@@ -1783,6 +1785,8 @@ const DE: Record<MessageKey, string> = {
   "history.start": "Geöffnet",
   "history.you": "Du",
   "history.goTo": "Zurück oder vor zu „{label}“",
+  "history.heights":
+    "Zurück oder vor zu „{label}“ und auf der Arbeitsfläche zeigen, wo der rote Punkt gemessen hat",
   "chat.intro":
     "Beschreibe, was du zeichnen möchtest, und Claude Code oder Codex zeichnet es auf die Zeichenfläche.",
   "chat.plan":

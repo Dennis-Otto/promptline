@@ -213,6 +213,16 @@ function layerOrNull(document: Document, id: Id): Layer | null {
   return document.layers.find((layer) => layer.id === id) ?? null;
 }
 
+/** The processes as the name of a step says them, so that it tells what a layer does now. */
+const PROCESS_WORDS: Record<Process, string> = {
+  cut: "cut",
+  score: "score",
+  "engrave-vector": "engrave",
+  "engrave-raster": "engrave in raster",
+  "print-and-cut": "print and cut",
+  none: "none",
+};
+
 /** The step that changes a layer, or null where it stays as it is, or is gone. */
 export function layerPatchEdit(
   document: Document,
@@ -234,7 +244,7 @@ export function layerPatchEdit(
     visible: patch.visible ? `Show ${layer.name}` : `Hide ${layer.name}`,
     locked: patch.locked ? `Lock ${layer.name}` : `Unlock ${layer.name}`,
     name: `Rename ${layer.name}`,
-    process: `Set the process of ${layer.name}`,
+    process: `Set the process of ${layer.name} to ${PROCESS_WORDS[patch.process as Process]}`,
     kerf: patch.kerf
       ? `Set the kerf of ${layer.name} to ${patch.kerf} mm`
       : `Take the kerf of ${layer.name} away`,

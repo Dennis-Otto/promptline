@@ -73,6 +73,18 @@ export interface BedHeight {
 /** The most points that the red dot measures at a time. */
 export const MAX_HEIGHTS = 9;
 
+/** The label of the step that keeps what the red dot measured, which the history names. */
+export const MEASURE_LABEL = "Measure the height";
+
+/** The label of the step of a photo of the bed whose height the red dot measured with it. */
+export const PHOTO_MEASURE_LABEL = "Photograph the bed and measure its height";
+
+/** The labels of the steps that keep heights, which a click in the history shows. */
+export const HEIGHT_LABELS: readonly string[] = [
+  MEASURE_LABEL,
+  PHOTO_MEASURE_LABEL,
+];
+
 /** The mean of heights that the red dot measured, in mm to 0.01; null for none. */
 export function meanHeight(
   heights: readonly BedHeight[] | undefined,
