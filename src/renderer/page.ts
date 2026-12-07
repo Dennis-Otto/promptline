@@ -80,6 +80,15 @@ export interface AppApi {
   undoTurn(count: number): Promise<number>;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
+  /**
+   * Gives the turn of the agent that runs a message, which it reads at its next step,
+   * with the objects that go with it; false where no turn runs.
+   */
+  steerChat(
+    id: string,
+    prompt: string,
+    references?: readonly ObjectReference[],
+  ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
   /** Calls the listener with the chat of a project that was opened or started. */
@@ -292,6 +301,13 @@ export type ChatEvent =
     }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
   | { readonly type: "error"; readonly message: string }
+  /** The agent read a message that the user wrote while it worked, the one of the id. */
+  | {
+      readonly type: "steered";
+      readonly id: string;
+      readonly prompt: string;
+      readonly chips: readonly ChatChip[];
+    }
   /** New pictures of Codex to choose from, each with its file and its data. */
   | {
       readonly type: "pictures";
@@ -346,11 +362,15 @@ function chipClass(base: string, chip: ChatChip): string {
   return chip.kind ? `${base} object` : base;
 }
 
-/** A message of the user in the chat, with the files and the objects that went with it. */
+/**
+ * A message of the user in the chat, with the files and the objects that went with it;
+ * one that was `steered` says that it was written while the agent worked.
+ */
 export function userMessageHtml(
   prompt: string,
   chips: readonly ChatChip[] = [],
   text?: Text,
+  steered = false,
 ): string {
   const list = chips.length
     ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
@@ -361,9 +381,25 @@ export function userMessageHtml(
     text && prompt.trim()
       ? `<button type="button" class="save-recipe" title="${escapeHtml(text("recipe.save"))}" aria-label="${escapeHtml(text("recipe.save"))}">${iconSvg(Bookmark)}</button><button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button>`
       : "";
+  const note =
+    text && steered
+      ? `<span class="steer-note">${escapeHtml(text("chat.steered"))}</span>`
+      : "";
   return text
-    ? `<li class="message user" data-prompt="${escapeHtml(prompt)}">${escapeHtml(prompt)}${list}${keep}</li>`
+    ? `<li class="message user${steered ? " steered" : ""}" data-prompt="${escapeHtml(prompt)}">${note}${escapeHtml(prompt)}${list}${keep}</li>`
     : `<li class="message user">${escapeHtml(prompt)}${list}</li>`;
+}
+
+/**
+ * A message written while the agent works, which waits over the field until the agent
+ * reads it at its next step, by its id.
+ */
+export function steerHtml(
+  id: string,
+  prompt: string,
+  text: Text = ENGLISH,
+): string {
+  return `<li class="steer" data-steer="${escapeHtml(id)}"><span class="steer-text">${escapeHtml(prompt)}</span><span class="steer-state">${escapeHtml(text("chat.steerWaiting"))}</span></li>`;
 }
 
 /** The files and the objects waiting to go with the next message, each with a button that takes it off. */
@@ -499,6 +535,8 @@ export function chatEventHtml(
       return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
     case "error":
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
+    case "steered":
+      return userMessageHtml(event.prompt, event.chips, text, true);
     case "changes":
       // The steps of the turn, which the user keeps or takes back at once.
       return `<li class="turn-row" data-count="${event.count}"><span>${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><button type="button" class="before" title="${escapeHtml(text("chat.beforeHint"))}">${escapeHtml(text("chat.before"))}</button><button type="button" class="keep">${escapeHtml(text("chat.keep"))}</button><button type="button" class="discard">${escapeHtml(text("chat.discard"))}</button></li>`;

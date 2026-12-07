@@ -510,6 +510,8 @@
           aria-label="Quick actions"
           data-i18n-label="chat.quick"
         ></div>
+        <!-- What the user wrote while the agent works, until the agent reads it at its next step. -->
+        <ul class="steers" aria-live="polite"></ul>
         <!-- Files go with a message by the paperclip, by a drop on the chat, or pasted. -->
         <form class="composer" aria-label="Message" data-i18n-label="chat.message">
           <ul class="pending-files" aria-label="Attach files" data-i18n-label="chat.attach"></ul>

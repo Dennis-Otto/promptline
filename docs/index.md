@@ -36,7 +36,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Claude Code or Codex with your own plan, with the tools of Promptline only. Every step of the agent is a step of the history, kept or taken back at once.
+    Claude Code or Codex with your own plan, with the tools of Promptline only. Write in between while it works to steer it at its next step. Every step of the agent is a step of the history, kept or taken back at once.
 
 - :material-function-variant:{ .lg .middle } **Parametric, like CAD**
 

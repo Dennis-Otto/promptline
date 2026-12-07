@@ -989,10 +989,6 @@ body.sidebar-hidden #sidebar {
   }
 }
 
-body.thinking .composer [type="submit"] {
-  opacity: 0.5;
-}
-
 /* While the agent works, the stop button stands in place of Send. */
 .composer .stop {
   display: none;
@@ -1003,8 +999,50 @@ body.thinking .composer .stop {
   place-items: center;
 }
 
-body.thinking .composer [type="submit"] {
+/* While the agent works, Send comes back beside Stop once there is something to write
+   in between. */
+body.thinking .composer:has(textarea:placeholder-shown) [type="submit"] {
   display: none;
+}
+
+/* A message written while the agent works waits over the field, until the agent reads
+   it at its next step. */
+.steers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.steers:empty {
+  display: none;
+}
+
+.steer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 90%;
+  padding: 6px 11px;
+  border: 1px dashed var(--accent);
+  border-radius: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.steer-state,
+.message.user .steer-note {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.message.user .steer-note {
+  display: block;
+  margin-bottom: 2px;
 }
 
 /* A tool that is still running turns its dot into a small spinning ring. */

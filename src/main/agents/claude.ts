@@ -8,6 +8,7 @@
  */
 
 import { type Text, textOf } from "../../shared/i18n.ts";
+import { type Steer, type Steering, steerPrompt } from "./steer.ts";
 
 /** What the chat shows of a turn of an agent. */
 export type ChatEvent =
@@ -38,7 +39,12 @@ export type ChatEvent =
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
   | { readonly type: "error"; readonly message: string }
   /** After a turn: how many steps the agent made, which the chat keeps or takes back. */
-  | { readonly type: "changes"; readonly count: number };
+  | { readonly type: "changes"; readonly count: number }
+  /**
+   * The agent read a message that the user wrote while it worked: the one of the id,
+   * or, as Claude Code says it of each message, empty for the next one it read.
+   */
+  | { readonly type: "steered"; readonly id: string };
 
 /** The name of the MCP server of Promptline in the configuration of the agent. */
 export const SERVER = "promptline";
@@ -94,6 +100,10 @@ export function parseClaudeLine(line: string): ChatEvent[] {
   }
   if (event.type === "stream_event") {
     return streamEvents(event.event as Record<string, unknown> | undefined);
+  }
+  // A message of the input that Claude Code read now, which it says again.
+  if (event.type === "user" && event.isReplay === true) {
+    return [{ type: "steered", id: "" }];
   }
   const message = event.message as { content?: unknown } | undefined;
   if (
@@ -198,9 +208,10 @@ export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
  * with, if any. Its own tools and skills stay out, as the chat has no use for them and
  * they would make every request ten times as long; the effort sets how long the model
  * thinks. The prompt is not among them; with `lasting`, the messages come as lines
- * of JSON on stdin, one after the other, to the same process. Every message comes as
- * it is written, and with `thoughts`, the thoughts as summaries, which the chat shows
- * live.
+ * of JSON on stdin, one after the other, to the same process, which says each again
+ * as it reads it, so that the chat knows when it read what the user wrote while it
+ * worked. Every message comes as it is written, and with `thoughts`, the thoughts as
+ * summaries, which the chat shows live.
  */
 export function claudeArgs(
   configFile: string,
@@ -218,6 +229,7 @@ export function claudeArgs(
     "stream-json",
     "--verbose",
     "--include-partial-messages",
+    ...(lasting ? ["--replay-user-messages"] : []),
     ...(thoughts ? [THOUGHTS, "summarized"] : []),
     "--mcp-config",
     configFile,
@@ -452,13 +464,15 @@ export class ClaudeChat {
    * that fails to start or ends without a result yields an error that says why; one
    * that the signal stopped ends as a turn that wasn't done, and says no more. A
    * process that waited and ended before it said a word of the message, as one may
-   * just when the message comes, hands it to a new one.
+   * just when the message comes, hands it to a new one. What the user writes while it
+   * works comes from `steering`, and the turn ends once Claude Code read all of it.
    */
   async *turn(
     prompt: string,
     turn: ClaudeTurn,
     text: Text = textOf("en"),
     signal?: AbortSignal,
+    steering?: Steering,
   ): AsyncGenerator<ChatEvent> {
     if (signal?.aborted) {
       yield { type: "done", ok: false, text: "" };
@@ -470,8 +484,9 @@ export class ClaudeChat {
     this.#queue = promise;
     await before;
     try {
-      yield* this.#turn(prompt, turn, text, signal);
+      yield* this.#turn(prompt, turn, text, signal, steering);
     } finally {
+      steering?.listen(null);
       release();
     }
   }
@@ -481,8 +496,11 @@ export class ClaudeChat {
     turn: ClaudeTurn,
     text: Text,
     signal: AbortSignal | undefined,
+    steering: Steering | undefined,
   ): AsyncGenerator<ChatEvent> {
     let live = await this.#ready(turn);
+    // The messages of the user that Claude Code has on its input and didn't read yet.
+    const unread: Steer[] = [];
     for (;;) {
       const asked = live;
       const waited = asked.turns > 0;
@@ -490,6 +508,23 @@ export class ClaudeChat {
       const stop = () => asked.child.kill();
       signal?.addEventListener("abort", stop, { once: true });
       asked.child.stdin.write(userLine(prompt));
+      // A new process gets again what the one before didn't read.
+      for (const steer of unread) {
+        asked.child.stdin.write(userLine(steerPrompt([steer.prompt])));
+      }
+      // Whether Claude Code says each message again as it reads it, as it did with
+      // the message of the turn: only then does what the user writes go to it at once,
+      // as it can't be told apart from a turn of its own else.
+      let replays = false;
+      const give = () => {
+        if (replays) {
+          for (const steer of steering?.take() ?? []) {
+            unread.push(steer);
+            asked.child.stdin.write(userLine(steerPrompt([steer.prompt])));
+          }
+        }
+      };
+      steering?.listen(give);
       let done = false;
       let said = false;
       try {
@@ -499,15 +534,33 @@ export class ClaudeChat {
             break;
           }
           for (const event of parseClaudeLine(next.value)) {
+            if (event.type === "steered") {
+              // The first that it says again is the message of the turn.
+              if (replays) {
+                yield { type: "steered", id: unread.shift()?.id ?? "" };
+              }
+              replays = true;
+              give();
+              continue;
+            }
             if (event.type === "session") {
               asked.session = event.id;
             }
             said = true;
-            done ||= event.type === "done";
+            // A result before it read what the user wrote: it reads it in a turn after.
+            if (event.type === "done" && unread.length > 0) {
+              continue;
+            }
+            if (event.type === "done") {
+              // What the user writes now goes with a message of its own.
+              steering?.listen(null);
+              done = true;
+            }
             yield event;
           }
         }
       } finally {
+        steering?.listen(null);
         signal?.removeEventListener("abort", stop);
       }
       if (done) {

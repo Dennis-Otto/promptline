@@ -124,6 +124,10 @@ const EN = {
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
   "chat.stop": "Stop",
+  "chat.steerPlaceholder":
+    "Write in between: the agent reads it at its next step…",
+  "chat.steerWaiting": "Read at the next step",
+  "chat.steered": "Written while the agent worked",
   "chat.copy": "Copy",
   "chat.picture": "Picture {number} of {count}",
   "chat.slidePrevious": "Previous picture",
@@ -1795,6 +1799,10 @@ const DE: Record<MessageKey, string> = {
   "chat.placeholder": "Zeichne eine Box von 10 × 8 cm …",
   "chat.send": "Senden",
   "chat.stop": "Stoppen",
+  "chat.steerPlaceholder":
+    "Schreib dazwischen: Der Agent liest es beim nächsten Schritt …",
+  "chat.steerWaiting": "Wird beim nächsten Schritt gelesen",
+  "chat.steered": "Während der Arbeit geschrieben",
   "chat.copy": "Kopieren",
   "chat.picture": "Bild {number} von {count}",
   "chat.slidePrevious": "Vorheriges Bild",
