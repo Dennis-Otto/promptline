@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.4.0](https://github.com/Dennis-Otto/promptline/compare/v1.3.1...v1.4.0) (2026-12-07)
+
+
+### Features
+
+* several plates; fix: the phone while Promptline is off ([#339](https://github.com/Dennis-Otto/promptline/issues/339)) ([b147f83](https://github.com/Dennis-Otto/promptline/commit/b147f83b4fe7b03686075b52409bf0f8251a570f))
+
 ## [1.3.1](https://github.com/Dennis-Otto/promptline/compare/v1.3.0...v1.3.1) (2026-12-07)
 
 ### Fixed
