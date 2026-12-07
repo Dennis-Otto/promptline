@@ -576,6 +576,16 @@ describe("the button Open in xTool Studio", () => {
     assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
   });
 
+  it("saves the plates of an order, saying what they left out", async () => {
+    const { fake, asked } = dialogs();
+    const into = mkdtempSync(path.join(tmpdir(), "promptline-left-"));
+    Object.assign(fake as object, { folder: async () => into });
+    const project = new Project(new History(onX1()), fake, "0.1.0", () => {});
+    const files = await project.savePlates([onX1()]);
+    assert.equal(files?.length, 1);
+    assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
+  });
+
   it("says why where xTool Studio is missing, the folder can't be written, or the kerf fails", async () => {
     const plain = new History(welcomeDocument());
     const missing = dialogs();

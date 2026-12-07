@@ -27,12 +27,15 @@ export const MAX_PLATES = 50;
 /** The space between the plates of an order where the canvas shows them side by side, in mm. */
 export const PLATE_SPACE = 20;
 
+/** An order of a design that no plate takes, as it is larger than the artboard. */
+export class NoPlateError extends DocumentError {}
+
 /** A column that says how many of a row are ordered, in English or in German. */
 const QUANTITY =
   /^(?:anzahl|menge|stück|stückzahl|stk\.?|quantity|qty|count|amount)$/i;
 
 /** The cells of the records of a table: a quoted cell keeps its separators and lines, "" a quote. */
-function records(input: string, separator: string): string[][] {
+function records(input: string, separator: string | null): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -59,7 +62,7 @@ function records(input: string, separator: string): string[][] {
       rows.push(row);
       row = [];
       cell = "";
-    } else if (char !== "\r") {
+    } else {
       cell += char;
     }
   }
@@ -82,21 +85,21 @@ function ordered(cell: string | undefined): number {
  * alone, `each` times.
  */
 export function orderRows(
-  input: string,
+  text: string,
   fields: readonly string[],
   each = 1,
 ): Record<string, string>[] {
   const times = Math.max(0, Math.round(each));
+  // The lines of Windows, of old Macs and of the rest alike, without the mark of a BOM.
+  const input = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const lines = input
-    .split(/\r?\n/)
+    .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+  // A first line without a separator is a table of one column, whose cells keep commas.
   const first = lines[0] ?? "";
-  const separator = first.includes("\t")
-    ? "\t"
-    : first.includes(";")
-      ? ";"
-      : ",";
+  const separator =
+    ["\t", ";", ","].find((each) => first.includes(each)) ?? null;
   const table = records(input, separator);
   const header = table[0] ?? [];
   const count = header.findIndex((cell) => QUANTITY.test(cell));
@@ -232,7 +235,7 @@ export function orderPlan(
     remaining = remaining.filter((copy) => !onPlate.includes(copy));
   }
   if (plates.length === 0) {
-    throw new DocumentError(
+    throw new NoPlateError(
       "The design is larger than the artboard, so no plate takes a copy.",
     );
   }

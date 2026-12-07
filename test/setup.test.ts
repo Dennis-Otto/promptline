@@ -58,6 +58,17 @@ describe("whether the agents of the chat are ready", () => {
       null,
     );
     assert.equal(hanging.run.killed, true);
+    // One that ended before the time is up isn't killed when it is.
+    const quick = fakeProcess("quick", 0);
+    let late: () => void = () => {};
+    assert.deepEqual(
+      await finished(quick.child, 5, (go) => {
+        late = go;
+      }),
+      { code: 0, out: "quick" },
+    );
+    late();
+    assert.equal(quick.run.killed, false);
     // A stream that breaks still ends the reading.
     const broken = {
       ...fakeProcess("", 0).child,

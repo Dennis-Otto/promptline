@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { zipSync } from "fflate";
 import {
   documentFrom,
   packProject,
@@ -10,10 +11,25 @@ import { MIGRATIONS, migrated } from "../src/shared/document/migrations.ts";
 import { FORMAT_VERSION } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
+// Each fixture is a folder of the files of a project, which Git keeps as text to
+// read; the tests zip it as Promptline saves a project.
 const FIXTURES = new URL("fixtures/formats/", import.meta.url);
-const fixtures = readdirSync(FIXTURES).filter((name) =>
-  name.endsWith(".promptline"),
-);
+const fixtures = readdirSync(FIXTURES, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+
+/** A fixture as the file of a project: the files of its folder, zipped. */
+function fixtureFile(name: string): Uint8Array {
+  const folder = new URL(`${name}/`, FIXTURES);
+  return zipSync(
+    Object.fromEntries(
+      readdirSync(folder).map((file) => [
+        file,
+        new Uint8Array(readFileSync(new URL(file, folder))),
+      ]),
+    ),
+  );
+}
 
 describe("the files of every format so far", () => {
   it("are kept as fixtures, at least one of each format", () => {
@@ -27,9 +43,7 @@ describe("the files of every format so far", () => {
 
   it("open in this Promptline, and save as they open", () => {
     for (const name of fixtures) {
-      const { document, chat } = unpackProjectFile(
-        readFileSync(new URL(name, FIXTURES)),
-      );
+      const { document, chat } = unpackProjectFile(fixtureFile(name));
       assert.equal(document.version, FORMAT_VERSION, name);
       assert.ok(document.layers.length > 0, name);
       const again = unpackProjectFile(packProject(document, "test", chat));
@@ -39,9 +53,7 @@ describe("the files of every format so far", () => {
   });
 
   it("keep every part of a document: groups, parameters, guides, the bed and the chat", () => {
-    const { document, chat } = unpackProjectFile(
-      readFileSync(new URL("v1-parts.promptline", FIXTURES)),
-    );
+    const { document, chat } = unpackProjectFile(fixtureFile("v1-parts"));
     assert.deepEqual(Object.keys(document.groups ?? {}), ["group-1"]);
     assert.equal(document.objects.frame?.group, "group-1");
     assert.equal(document.parameters?.width?.expression, "40");
@@ -52,9 +64,7 @@ describe("the files of every format so far", () => {
     assert.deepEqual(document.bed?.heights, [{ x: 150, y: 100, height: 49.3 }]);
     assert.equal(chat.entries.length, 3);
     // The start of the C1 keeps its working area.
-    const c1 = unpackProjectFile(
-      readFileSync(new URL("v1-blank-c1.promptline", FIXTURES)),
-    ).document;
+    const c1 = unpackProjectFile(fixtureFile("v1-blank-c1")).document;
     assert.deepEqual(c1.artboard, { width: 304.8, height: 304.8 });
   });
 });

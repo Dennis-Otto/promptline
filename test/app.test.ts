@@ -3077,7 +3077,7 @@ describe("the files of an order", () => {
     assert.ok(
       fake.calls.includes(`show ${path.join(folder, saved[0] as string)}`),
     );
-    // What isn't a list of plates, or holds what isn't a document, saves nothing.
+    // What isn't a list of plates of the right number saves nothing.
     assert.equal(await call("order-files", "plates"), null);
     assert.equal(await call("order-files", []), null);
     assert.equal(
@@ -3087,7 +3087,10 @@ describe("the files of an order", () => {
       ),
       null,
     );
-    assert.equal(await call("order-files", [{ units: "in" }]), null);
+    // A plate that isn't a document is a fault of the page, which it keeps.
+    await assert.rejects(
+      call("order-files", [{ units: "in" }]) as Promise<unknown>,
+    );
     // Nothing chosen, nothing saved.
     chosen = [];
     assert.equal(await call("order-files", [plate]), null);

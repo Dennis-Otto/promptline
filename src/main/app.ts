@@ -882,12 +882,8 @@ export function startApp(
       ) {
         return null;
       }
-      let documents: Document[];
-      try {
-        documents = plates.map((plate) => documentFrom(plate));
-      } catch {
-        return null;
-      }
+      // A plate that isn't a document is a fault of the page, which its report keeps.
+      const documents = plates.map((plate) => documentFrom(plate));
       const files = await opened.savePlates(documents);
       if (!files) {
         return null;

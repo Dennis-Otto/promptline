@@ -761,7 +761,8 @@ describe("the plates of an order, saved", () => {
       undefined,
       async () => ({ unavailable: "no window" }),
     );
-    assert.equal(await refusing.savePlates([kerfed]), null);
+    // The plate written before it goes again: an order is saved whole or not at all.
+    assert.equal(await refusing.savePlates([plate, kerfed]), null);
     assert.ok(
       answered.asked.includes(
         "failed The files of the order couldn't be saved.",

@@ -1,0 +1,20 @@
+{
+  "session": null,
+  "entries": [
+    {
+      "type": "user",
+      "prompt": "Draw a box of 40 × 30 mm",
+      "chips": [],
+      "agent": "claude"
+    },
+    {
+      "type": "text",
+      "text": "Done."
+    },
+    {
+      "type": "done",
+      "ok": true,
+      "text": "Done."
+    }
+  ]
+}

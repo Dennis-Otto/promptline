@@ -11,7 +11,12 @@ import type {
   Text as TextObject,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
-import { type Order, orderPlan, orderRows } from "../shared/document/order.ts";
+import {
+  NoPlateError,
+  type Order,
+  orderPlan,
+  orderRows,
+} from "../shared/document/order.ts";
 import type { Rates } from "../shared/document/price.ts";
 import { MAX_SERIES, placeholders } from "../shared/document/series.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
@@ -56,8 +61,43 @@ export function orderOf(
   }
   try {
     return orderPlan(document, ids, rows, outline, rates, gap, form.turn);
+  } catch (error) {
+    // Anything else is a fault, for the report of problems.
+    if (error instanceof NoPlateError) {
+      return text("order.tooLarge", { size: plateSize(document, locale) });
+    }
+    throw error;
+  }
+}
+
+/**
+ * The font of a text of the design that holds a placeholder, which the page can't
+ * read: its copies would keep the outline of the placeholder. Null where it reads all.
+ */
+export function unreadFont(
+  document: Document,
+  ids: readonly Id[],
+  read: (family: string) => boolean,
+): string | null {
+  for (const id of ids) {
+    const object = document.objects[id];
+    if (
+      object?.kind === "text" &&
+      placeholders(document, [id]).length > 0 &&
+      !read(object.fontFamily)
+    ) {
+      return object.fontFamily;
+    }
+  }
+  return null;
+}
+
+/** The text of a file of orders: UTF-8, else Windows-1252, as Excel in Germany saves a CSV. */
+export function orderFileText(bytes: ArrayBuffer | Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return text("order.tooLarge", { size: plateSize(document, locale) });
+    return new TextDecoder("windows-1252").decode(bytes);
   }
 }
 

@@ -4817,7 +4817,7 @@ async function steps(page, app) {
   // runs off the page, and what the inspector measures is kept. Before, a nudge of
   // everything took half a second here, and seconds in a larger design.
   await page.evaluate(() => document.activeElement?.blur());
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press(`${mod}+a`);
   const settled = () =>
     page.evaluate(
       () =>
@@ -4831,7 +4831,7 @@ async function steps(page, app) {
   const nudged = await page.evaluate(() => performance.now());
   await page.keyboard.press("ArrowRight");
   const nudge = (await settled()) - nudged;
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press(`${mod}+z`);
   await settled();
   expect(
     nudge < 1_000,
@@ -5007,9 +5007,27 @@ async function steps(page, app) {
     `Tab past the last object left ${JSON.stringify(tabbedOut)}.`,
   );
 
-  // The arrows go from tab to tab of the sidebar; only the chosen one is in the order of Tab.
+  // The arrows go from tab to tab of the sidebar; only the chosen one is in the order of
+  // Tab. With an object selected, they move nothing of the drawing.
+  await page.focus("#canvas");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected !== "",
+    null,
+    { timeout: 5_000 },
+  );
+  const sidebarObjects = () =>
+    page.evaluate(async () =>
+      JSON.stringify((await window.app.document()).objects),
+    );
+  const beforeArrows = await sidebarObjects();
   await page.focus('[data-panel="chat"]');
   await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(300);
+  expect(
+    (await sidebarObjects()) === beforeArrows,
+    "The arrows on the tabs of the sidebar moved the selection as well.",
+  );
   const tabbedPanel = await page.evaluate(() => ({
     chosen: document.querySelector('[data-panel][aria-selected="true"]')
       ?.dataset.panel,
@@ -5026,6 +5044,12 @@ async function steps(page, app) {
   );
   await page.keyboard.press("Home");
   await page.waitForSelector('[data-panel="chat"][aria-selected="true"]');
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected === "",
+    null,
+    { timeout: 5_000 },
+  );
 
   // Report a Problem shows the report, scrubbed, to read and to copy; nothing opens
   // by itself.

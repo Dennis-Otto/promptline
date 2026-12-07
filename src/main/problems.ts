@@ -28,13 +28,23 @@ const MAX_STACK = 2000;
 const SOURCES: readonly ProblemSource[] = ["app", "page", "window"];
 
 /**
+ * A path in a frame of a stack, which may hold spaces, as in a folder of a user named
+ * with two words: in brackets up to its line and column, or after `at` to the end of
+ * its line.
+ */
+const FRAME_PATH =
+  /\(((?:[a-z][a-z0-9+.-]*:\/\/\/?|[a-z]:[\\/]|\\\\|\/)[^()\n]*?)((?::\d+)*)\)/gi;
+const FRAME_LINE =
+  /^(\s*at (?:async )?)((?:[a-z][a-z0-9+.-]*:\/\/\/?|[a-z]:[\\/]|\\\\|\/)[^\n]*?)((?::\d+)+)$/gim;
+/**
  * A path or a URL in quotes, which may hold spaces, and one without: each starts with
- * a scheme, a drive, a share, the home or a root.
+ * a scheme, a drive, a share, the home or a root. One without quotes goes on over a
+ * space where the words after it hold a separator, or end as a file does.
  */
 const QUOTED_PATH =
   /(['"`])((?:[a-z][a-z0-9+.-]*:\/\/\/?|[a-z]:[\\/]|\\\\|~[\\/]|(?<![\w.~])\/)[^'"`\n]*)\1/gi;
 const BARE_PATH =
-  /(?:[a-z][a-z0-9+.-]*:\/\/\/?|[a-z]:[\\/]|\\\\|~[\\/]|(?<![\w.~])\/)[^\s()'"<>,;]*/gi;
+  /(?:[a-z][a-z0-9+.-]*:\/\/\/?|[a-z]:[\\/]|\\\\|~[\\/]|(?<![\w.~\u2026])\/)[^\s()'"<>,;]*(?: [^\s()'"<>,;\\/]*[\\/][^\s()'"<>,;]*| [^\s()'"<>,;\\/]+\.[a-z0-9]{1,5}(?![\w.]))*/gi;
 /** The files of the code, which a stack names and which say nothing of the user. */
 const CODE_FILE = /\.(?:[cm]?js|ts|node|html|asar)(?::\d+)*$/;
 
@@ -51,20 +61,42 @@ function shownPath(path: string): string {
  * or a key, not at all.
  */
 export function scrubbed(text: string): string {
-  return text
-    .replace(
-      QUOTED_PATH,
-      (_whole, quote: string, path: string) =>
-        `${quote}${shownPath(path)}${quote}`,
-    )
-    .replace(BARE_PATH, (path) => shownPath(path))
-    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "<email>")
-    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<ip>")
-    .replace(
-      /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
-      "<id>",
-    )
-    .replace(/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{12,}\b/g, "<id>");
+  return (
+    text
+      .replace(
+        FRAME_PATH,
+        (_whole, path: string, place: string) => `(${shownPath(path)}${place})`,
+      )
+      .replace(
+        FRAME_LINE,
+        (_whole, at: string, path: string, place: string) =>
+          `${at}${shownPath(path)}${place}`,
+      )
+      .replace(
+        QUOTED_PATH,
+        (_whole, quote: string, path: string) =>
+          `${quote}${shownPath(path)}${quote}`,
+      )
+      .replace(BARE_PATH, (path) => shownPath(path))
+      .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "<email>")
+      .replace(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/g, "<ip>")
+      // A device's MAC address, and an IPv6 address: with "::", or of eight groups.
+      .replace(/(?<![\w:])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![\w:])/gi, "<id>")
+      .replace(
+        /(?<![\w:.])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:.])/gi,
+        (found) =>
+          found.includes("::") || found.split(":").length === 8
+            ? "<ip>"
+            : found,
+      )
+      // The name of a computer in the network at home.
+      .replace(/\b[\w-]+\.(?:local|lan|fritz\.box|home\.arpa)\b/gi, "<host>")
+      .replace(
+        /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+        "<id>",
+      )
+      .replace(/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{12,}\b/g, "<id>")
+  );
 }
 
 /** An error of any kind as its message and stack, scrubbed and cut to their length. */
@@ -79,13 +111,13 @@ export function problemOf(
       : typeof reason === "object" && reason !== null
         ? (reason as { message?: unknown; stack?: unknown })
         : { message: reason };
-  const message = scrubbed(String(error.message ?? reason)).slice(
-    0,
-    MAX_MESSAGE,
-  );
+  // Cut before it is scrubbed as well, so that a huge text takes no long time.
+  const message = scrubbed(
+    String(error.message ?? reason).slice(0, MAX_MESSAGE * 4),
+  ).slice(0, MAX_MESSAGE);
   const stack =
     typeof error.stack === "string"
-      ? scrubbed(error.stack).slice(0, MAX_STACK)
+      ? scrubbed(error.stack.slice(0, MAX_STACK * 4)).slice(0, MAX_STACK)
       : undefined;
   return {
     at: at.toISOString(),
@@ -174,9 +206,20 @@ export class Problems {
     }
   }
 
-  /** Keeps an error, scrubbed, and writes the file again. */
+  /**
+   * Keeps an error, scrubbed, and writes the file again; an error again as the newest,
+   * as one thrown on each frame, once only, so that it doesn't push out the first.
+   */
   record(where: ProblemSource, reason: unknown): Problem {
     const problem = problemOf(where, reason, this.#now());
+    const newest = this.#problems.at(-1);
+    if (
+      newest?.where === problem.where &&
+      newest.message === problem.message &&
+      newest.stack === problem.stack
+    ) {
+      return newest;
+    }
     this.#problems = [...this.#problems, problem].slice(-MAX_PROBLEMS);
     if (this.#file) {
       try {

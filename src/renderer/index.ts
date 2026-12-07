@@ -421,9 +421,11 @@ import {
 } from "./menu.ts";
 import {
   MAX_ORDER_FILE,
+  orderFileText,
   orderOf,
   orderPreview,
   orderSummaryHtml,
+  unreadFont,
 } from "./order-sheet.ts";
 import {
   type AppApi,
@@ -708,6 +710,12 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 /** The drawing as a nesting of an agent tries it now, which the canvas shows until its step. */
 let looking: Document | null = null;
+// The sheet whose preview the canvas shows, how it makes it, and the document it was
+// last made from (see previewSheet).
+let sheetPreview: (() => SheetMade | Promise<SheetMade>) | null = null;
+let sheetPreviewRun = 0;
+let sheetPreviewFrame = 0;
+let sheetPreviewBase: Document | null = null;
 // Whether the slider of a bent text moves, while the inspector stays as it is.
 let bending = false;
 // The object under the pointer that a click would take while a side, a curve or another
@@ -1286,6 +1294,10 @@ function paint(shown: Document) {
   syncPoints(shown);
   if (shown !== checked) {
     showCheck(shown);
+  }
+  // A document changed under an open sheet, by an agent or by undo: its preview anew.
+  if (sheetPreview && shown !== sheetPreviewBase) {
+    scheduleSheetPreview();
   }
   return draw(looking ?? shown);
 }
@@ -1971,7 +1983,9 @@ document.querySelector(".segmented")?.addEventListener("keydown", (event) => {
   const to = panelTabStep(key, at, tabs.length);
   const tab = to === null ? undefined : tabs[to];
   if (tab?.dataset.panel) {
+    // The key is the tabs' alone: the arrows don't also move the selection.
     event.preventDefault();
+    event.stopPropagation();
     showPanel(tab.dataset.panel as Panel);
     tab.focus();
   }
@@ -6536,7 +6550,12 @@ function openSeriesSheet(fields: readonly string[]) {
 seriesForm
   .querySelector('[value="cancel"]')
   ?.addEventListener("click", () => seriesSheet.close());
-seriesForm.addEventListener("submit", () => {
+seriesForm.addEventListener("submit", async () => {
+  if (!current) {
+    return;
+  }
+  // The fonts of its texts first, so that each copy takes the outline of its words.
+  await readDesignFonts(current, stillThere(current, selection));
   if (!current) {
     return;
   }
@@ -6632,9 +6651,15 @@ function orderNow(): Order | string {
   if (!current) {
     return text("order.nothing");
   }
+  const design = stillThere(current, orderDesign);
+  // A text whose font the page can't read would keep the outline of its placeholder.
+  const font = unreadFont(current, design, (family) => fonts.has(family));
+  if (font) {
+    return text("order.noFont", { font });
+  }
   return orderOf(
     current,
-    stillThere(current, orderDesign),
+    design,
     {
       rows: field("rows").value,
       each: field("each").valueAsNumber,
@@ -6681,6 +6706,27 @@ function openOrderSheet() {
   orderSaved.hidden = true;
   orderSheet.showModal();
   showOrderPreview();
+  // The fonts of its texts, where the page hasn't read them yet: the preview anew.
+  void readDesignFonts(current, orderDesign).then((read) => {
+    if (read) {
+      showOrderPreview();
+    }
+  });
+}
+/** Reads the fonts of the texts of a design that hold placeholders; whether it read one. */
+async function readDesignFonts(shown: Document, ids: readonly string[]) {
+  let read = false;
+  for (const id of ids) {
+    const object = shown.objects[id];
+    if (
+      object?.kind === "text" &&
+      !fonts.has(object.fontFamily) &&
+      placeholders(shown, [id]).length > 0
+    ) {
+      read = (await fontFor(object.fontFamily)) !== null || read;
+    }
+  }
+  return read;
 }
 orderForm
   .querySelector('[value="cancel"]')
@@ -6704,7 +6750,7 @@ orderFile.addEventListener("change", async () => {
     return;
   }
   const rows = orderForm.elements.namedItem("rows") as HTMLTextAreaElement;
-  rows.value = await file.text();
+  rows.value = orderFileText(await file.arrayBuffer());
   rows.dispatchEvent(new Event("input", { bubbles: true }));
 });
 orderForm.addEventListener("submit", (event) => {
@@ -6724,6 +6770,12 @@ orderForm.addEventListener("submit", (event) => {
           count === 1 ? text("order.savedOne") : text("order.saved", { count });
         orderSaved.hidden = false;
       }
+    })
+    .catch((error: unknown) => {
+      orderSave.disabled = false;
+      orderSaved.textContent = text("order.notSaved");
+      orderSaved.hidden = false;
+      keepProblem(error);
     });
 });
 // The material: what the laser does on each layer by its process, as one step.
@@ -8634,9 +8686,15 @@ layeredForm.addEventListener("submit", (event) => {
 // the canvas beside the sheet while it is open and as the numbers change; nothing is a
 // step until its button. A refusal shows nothing, and says why only on the button.
 type SheetMade = Edit | string | null;
-let sheetPreview: (() => SheetMade | Promise<SheetMade>) | null = null;
-let sheetPreviewRun = 0;
-let sheetPreviewFrame = 0;
+/** Makes the preview anew at the next frame, once however often it is asked. */
+function scheduleSheetPreview() {
+  if (!sheetPreviewFrame) {
+    sheetPreviewFrame = requestAnimationFrame(() => {
+      sheetPreviewFrame = 0;
+      void showSheetPreview();
+    });
+  }
+}
 /** Makes the sheet preview what `made` makes; the returned function shows it now. */
 function previewSheet(
   sheet: HTMLDialogElement,
@@ -8649,12 +8707,7 @@ function previewSheet(
       return;
     }
     sheetPreview = made;
-    if (!sheetPreviewFrame) {
-      sheetPreviewFrame = requestAnimationFrame(() => {
-        sheetPreviewFrame = 0;
-        void showSheetPreview();
-      });
-    }
+    scheduleSheetPreview();
   };
   form.addEventListener("input", show);
   form.addEventListener("change", show);
@@ -8672,6 +8725,7 @@ async function showSheetPreview() {
   if (!(make && base)) {
     return;
   }
+  sheetPreviewBase = base;
   let shown: Document | null = null;
   try {
     const made = await make();
@@ -8692,6 +8746,7 @@ async function showSheetPreview() {
 /** Ends the preview; the canvas shows the document again, unless a step comes at once. */
 function endSheetPreview(repaintNow = true) {
   sheetPreview = null;
+  sheetPreviewBase = null;
   sheetPreviewRun += 1;
   delete canvas.dataset.previewing;
   if (looking) {

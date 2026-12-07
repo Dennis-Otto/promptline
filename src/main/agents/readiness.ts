@@ -42,14 +42,23 @@ export async function finished(
       // Nothing to keep.
     }
   })().catch(() => {});
+  // A process that ended is never killed after: Windows may have given its number to
+  // another one by then, which a kill would end with its children.
+  let ended = false;
   return new Promise((resolve) => {
-    child.on("error", () => resolve(null));
+    child.on("error", () => {
+      ended = true;
+      resolve(null);
+    });
     child.on("close", (code) => {
+      ended = true;
       void Promise.all([read, drained]).then(() => resolve({ code, out }));
     });
     wait(() => {
-      child.kill();
-      resolve(null);
+      if (!ended) {
+        child.kill();
+        resolve(null);
+      }
     }, most);
   });
 }

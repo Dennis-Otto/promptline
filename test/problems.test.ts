@@ -87,6 +87,48 @@ describe("an error, before it goes into a report", () => {
       ),
       "3/4 of 0.75 mm, version 0.21.0, run <id>",
     );
+    // A folder of a user named with two words keeps nothing of the name, in a frame
+    // of a stack or outside one.
+    assert.equal(
+      scrubbed(
+        String.raw`    at main (C:\Users\Anna Schmidt\AppData\Local\Programs\Promptline\resources\app.asar\dist\main\app.js:10:2)`,
+      ),
+      "    at main (…/app.js:10:2)",
+    );
+    assert.equal(
+      scrubbed(String.raw`    at C:\Users\Anna Schmidt\app.js:1:2`),
+      "    at …/app.js:1:2",
+    );
+    assert.equal(
+      scrubbed("    at async /Users/Anna Schmidt/p/main.js:3:4"),
+      "    at async …/main.js:3:4",
+    );
+    assert.equal(scrubbed("(/Users/Anna Schmidt/Kunde.svg)"), "(<path>)");
+    assert.equal(
+      scrubbed(
+        String.raw`C:\Users\Anna Schmidt\Desktop\Bestellung Müller.csv was not read`,
+      ),
+      "<path> was not read",
+    );
+    assert.equal(
+      scrubbed("failed /Users/Anna Schmidt/Documents/Kunde.svg here"),
+      "failed <path> here",
+    );
+    assert.equal(
+      scrubbed("at f (<anonymous>) and at Promise.all (index 0)"),
+      "at f (<anonymous>) and at Promise.all (index 0)",
+    );
+    // IPv6 and MAC addresses and the names of computers at home go; times stay.
+    assert.equal(
+      scrubbed(
+        "to fe80::1ff:fe23:4567:890a, 2001:0db8:85a3:0000:0000:8a2e:0370:7334 or ::1 at 12:30:45",
+      ),
+      "to <ip>, <ip> or <ip> at 12:30:45",
+    );
+    assert.equal(
+      scrubbed("host10.0.0.1 of a4:5e:60:c2:11:9b, annas-macbook.local"),
+      "host<ip> of <id>, <host>",
+    );
   });
 
   it("is a message and a stack of any kind, cut to their length", () => {
@@ -140,6 +182,13 @@ describe("the errors kept", () => {
     }
     assert.equal(problems.list().length, MAX_PROBLEMS);
     assert.equal(problems.list()[0]?.message, "error 5");
+    // An error again as the newest, as one thrown on each frame, is kept once.
+    const thrown = new Error("on each frame");
+    const first = problems.record("page", thrown);
+    assert.equal(problems.record("page", thrown), first);
+    assert.equal(problems.list().at(-2)?.message, "error 24");
+    problems.record("app", thrown);
+    assert.equal(problems.list().at(-1)?.where, "app");
     const again = new Problems(file);
     assert.deepEqual(again.list(), problems.list());
     // A file that isn't JSON, or holds strange entries, keeps what fits.

@@ -524,6 +524,8 @@ const EN = {
   "order.savedOne": "Saved: 1 file of xTool Studio. The folder opens.",
   "order.folder": "Choose a Folder for the xTool Files",
   "order.plateFile": "{name} – plate {at} of {of}",
+  "order.noFont":
+    "The font {font} of the design can't be read here, so its texts can't take the words of the orders.",
   "order.notSaved": "The files of the order couldn't be saved.",
   "series.rows": "Lines",
   "series.hint":
@@ -2192,6 +2194,8 @@ const DE: Record<MessageKey, string> = {
     "Gespeichert: 1 Datei für xTool Studio. Der Ordner öffnet sich.",
   "order.folder": "Ordner für die xTool-Dateien wählen",
   "order.plateFile": "{name} – Platte {at} von {of}",
+  "order.noFont":
+    "Die Schrift {font} des Designs lässt sich hier nicht lesen, darum können seine Texte die Wörter der Bestellungen nicht annehmen.",
   "order.notSaved":
     "Die Dateien des Auftrags konnten nicht gespeichert werden.",
   "series.rows": "Zeilen",

@@ -10,6 +10,7 @@ import {
   mkdtemp,
   open as openFile,
   readFile,
+  rm,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -528,7 +529,8 @@ export class Project {
    * user chooses, named after the project and the number of the plate; a file of the
    * name there already stays, and the new one takes a number after it. The files
    * written, or null where the user cancelled or a file couldn't be written, which the
-   * user is told.
+   * user is told, and the plates written before it are taken away again: an order is
+   * saved whole or not at all. What xTool Studio can't take is said after.
    */
   async savePlates(plates: readonly Document[]): Promise<string[] | null> {
     const folder = plates.length > 0 ? await this.#dialogs.folder() : null;
@@ -537,13 +539,18 @@ export class Project {
     }
     const base = this.name.replace(/[\\/:*?"<>|]+/g, "_");
     const files: string[] = [];
+    const left: string[] = [];
+    const undone = async () => {
+      await Promise.all(files.map((file) => rm(file, { force: true })));
+      return null;
+    };
     for (const [at, plate] of plates.entries()) {
       const document = await this.#madeUpForKerf(
         withoutHelpers(plate),
         "order.notSaved",
       );
       if (!document) {
-        return null;
+        return undone();
       }
       const name =
         plates.length === 1
@@ -554,6 +561,7 @@ export class Project {
               of: plates.length,
             });
       const made = documentXs(document, name, Date.now(), randomUUID);
+      left.push(...made.skipped);
       try {
         files.push(await this.#written(folder, name, made.bytes));
       } catch (error) {
@@ -561,8 +569,14 @@ export class Project {
           this.#text("order.notSaved"),
           (error as Error).message,
         );
-        return null;
+        return undone();
       }
+    }
+    if (left.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("xtool.left", { count: left.length }),
+        this.#text("xtool.leftWhy", { names: [...new Set(left)].join(", ") }),
+      );
     }
     return files;
   }

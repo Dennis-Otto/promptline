@@ -154,7 +154,7 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 
 The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material* and the detail photo. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
 
-**X1, with 3 mm plywood on the honeycomb**
+### X1, with 3 mm plywood on the honeycomb
 
 1. **Pairing.** *Pair a device*, press the X1's button: the row shows the X1 with its IP address, and the title bar names it.
 2. **Photo.** *Take photo* with the lid closed: the photo lies on the artboard, the plywood outlined, and the sheet suggests plywood.
@@ -168,7 +168,7 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
 11. **Place on Material.** A 40 × 20 mm design on an empty artboard, a smaller offcut and a larger one on the bed, *Place on Material*: one window, then the design lies in the middle of the larger offcut, turned with it, and xTool Studio opens with it on the same spot.
 
-**C1, with a printed sheet on the 12-inch mat**
+### C1, with a printed sheet on the 12-inch mat
 
 1. **Pairing.** *Pair a device*, press the C1's button: the row shows the C1.
 2. **Last scan.** Scan the sheet in xTool Studio, then *Take photo* in Promptline: the scan lies on the mat, the sheet outlined, within 0.3 mm of where xTool Studio shows it.

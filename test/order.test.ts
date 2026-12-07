@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  orderFileText,
   orderOf,
   orderPreview,
   orderSummaryHtml,
+  unreadFont,
 } from "../src/renderer/order-sheet.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { documentFrom } from "../src/shared/document/file.ts";
@@ -92,6 +94,20 @@ describe("the rows of an order", () => {
     assert.deepEqual(orderRows('Name;Menge\nx"y;1\nShort', ["Name"]), [
       { Name: 'x"y' },
       { Name: "Short" },
+    ]);
+  });
+
+  it("keep commas in a table of one column, and read the lines of any system", () => {
+    // A header without a separator is a table of one column, whose cells keep commas.
+    assert.deepEqual(
+      orderRows("Name\nMüller, Anna\nHappy Birthday, Ben!", ["Name"]),
+      [{ Name: "Müller, Anna" }, { Name: "Happy Birthday, Ben!" }],
+    );
+    // The lines of old Macs, and the mark of a BOM before the header.
+    assert.deepEqual(orderRows("\uFEFFName;Anzahl\rAnna;2\rBen;1", ["Name"]), [
+      { Name: "Anna" },
+      { Name: "Anna" },
+      { Name: "Ben" },
     ]);
   });
 
@@ -299,6 +315,47 @@ describe("the sheet that prepares an order", () => {
       orderOf(tagOn(30.5, 30), ["tag"], form, outline, RATES, "de"),
       "Das Design ist größer als eine Platte von 30,5 × 30 mm.",
     );
+  });
+
+  it("refuses a font it can't read, leaves faults to the report, and reads files of Excel", () => {
+    const document = tagOn(100, 50);
+    const font = (document.objects.title as TextObject).fontFamily;
+    assert.equal(
+      unreadFont(document, ["tag", "title"], () => true),
+      null,
+    );
+    assert.equal(
+      unreadFont(document, ["gone", "tag", "title"], () => false),
+      font,
+    );
+    // A text without a placeholder needs no font of its own.
+    const plain = applyAll(document, [
+      { type: "update-object", id: "title", patch: { text: "Hi" } },
+    ]).document;
+    assert.equal(
+      unreadFont(plain, ["title"], () => false),
+      null,
+    );
+    // A fault in the making is no refusal of the size: it goes to the report of problems.
+    assert.throws(
+      () =>
+        orderOf(
+          document,
+          ["tag", "title"],
+          { ...form, rows: "Anna" },
+          () => {
+            throw new Error("broken outline");
+          },
+          RATES,
+        ),
+      /broken outline/,
+    );
+    // A CSV of Excel in Germany is Windows-1252; one of UTF-8 stays as it is.
+    assert.equal(
+      orderFileText(new Uint8Array([0x53, 0x74, 0xfc, 0x63, 0x6b])),
+      "Stück",
+    );
+    assert.equal(orderFileText(new TextEncoder().encode("Stück")), "Stück");
   });
 
   it("shows the plates alone on the canvas, side by side, as the files hold them", () => {
