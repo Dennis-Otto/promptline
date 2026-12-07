@@ -77,6 +77,9 @@ export function startVariantsEdit(
   if (variantsOf(document).length > 0) {
     return "The drawing has variants already: pick_variant keeps one of them first.";
   }
+  if ((document.plates ?? 1) > 1) {
+    return "The drawing lies on several plates, where the drafts would lie: variants are drafts of a design on one plate.";
+  }
   const chosen = new Set(ids.length > 0 ? ids : Object.keys(document.objects));
   const originals = document.layers.flatMap((layer) =>
     layer.objects

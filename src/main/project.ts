@@ -37,6 +37,11 @@ import {
   withoutHelpers,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import {
+  plateDocument,
+  plateObjects,
+  platesOf,
+} from "../shared/document/plates.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { documentXs } from "../shared/document/xs.ts";
@@ -101,6 +106,7 @@ export const PROJECT_COMMANDS = [
   "export",
   "import",
   "open-in-xtool",
+  "save-xtool",
   "sample",
 ] as const;
 export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
@@ -145,6 +151,8 @@ export class Project {
   #folder: string | null;
   /** The sample project that the menu opens as a copy, if the app brings one. */
   #sample: string | null;
+  /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
+  #plate = 0;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -253,6 +261,8 @@ export class Project {
         return this.import();
       case "open-in-xtool":
         return this.openInXtool();
+      case "save-xtool":
+        return this.saveXtool().then((files) => files !== null);
       case "sample":
         return this.openSample();
     }
@@ -480,22 +490,52 @@ export class Project {
     return true;
   }
 
+  /** The plate, counted from 0, that the window shows and xTool Studio opens. */
+  get plate(): number {
+    return Math.min(this.#plate, platesOf(this.#history.document) - 1);
+  }
+
+  set plate(at: number) {
+    this.#plate = Number.isInteger(at) && at >= 0 ? at : 0;
+  }
+
+  /** The name of a plate of the drawing: the project's alone where it takes one. */
+  #plateName(at: number, of: number): string {
+    const base = this.name.replace(/[\\/:*?"<>|]+/g, "_");
+    return of === 1
+      ? base
+      : this.#text("order.plateFile", { name: base, at: at + 1, of });
+  }
+
   /**
    * Opens the document in xTool Studio, in a tab of its own: as a project of xTool
    * Studio in the folder of the app, without the helpers, the cuts with a kerf made up
    * for; says which objects it lacks, or why it didn't open. The project keeps its
-   * file and its changes.
+   * file and its changes. A drawing of several plates opens the plate that the window
+   * shows, or the one asked for, alone, as each is a job of its own.
    */
-  async openInXtool(): Promise<boolean> {
+  async openInXtool(at?: number): Promise<boolean> {
+    if (at !== undefined) {
+      this.plate = at;
+    }
+    const whole = this.#history.document;
+    const plates = platesOf(whole);
+    const shown = this.plate;
     const document = await this.#madeUpForKerf(
-      withoutHelpers(this.#history.document),
+      withoutHelpers(plates > 1 ? plateDocument(whole, shown) : whole),
     );
     if (!document) {
       return false;
     }
-    const made = documentXs(document, this.name, Date.now(), randomUUID);
+    const plateName = this.#plateName(shown, plates);
+    const made = documentXs(
+      document,
+      plates > 1 ? plateName : this.name,
+      Date.now(),
+      randomUUID,
+    );
     // The name and the time, so that each click opens a tab of its own.
-    const name = `${this.name.replace(/[\\/:*?"<>|]+/g, "_")} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`;
+    const name = `${plateName} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`;
     let file = "";
     try {
       // A folder that only the user may read and write, made at the first click.
@@ -537,7 +577,6 @@ export class Project {
     if (!folder) {
       return null;
     }
-    const base = this.name.replace(/[\\/:*?"<>|]+/g, "_");
     const files: string[] = [];
     const left: string[] = [];
     const undone = async () => {
@@ -552,14 +591,7 @@ export class Project {
       if (!document) {
         return undone();
       }
-      const name =
-        plates.length === 1
-          ? base
-          : this.#text("order.plateFile", {
-              name: base,
-              at: at + 1,
-              of: plates.length,
-            });
+      const name = this.#plateName(at, plates.length);
       const made = documentXs(document, name, Date.now(), randomUUID);
       left.push(...made.skipped);
       try {
@@ -579,6 +611,18 @@ export class Project {
       );
     }
     return files;
+  }
+
+  /**
+   * Saves the drawing for xTool Studio, a file for each plate that holds something, in
+   * a folder that the user chooses, as savePlates does an order; the files, or null.
+   */
+  saveXtool(): Promise<string[] | null> {
+    const document = this.#history.document;
+    const plates = Array.from({ length: platesOf(document) }, (_, at) => at)
+      .filter((at) => plateObjects(document, at).length > 0)
+      .map((at) => plateDocument(document, at));
+    return this.savePlates(plates.length > 0 ? plates : [document]);
   }
 
   /** Writes a new file of a name in a folder, with a number after the name where one is there; its path. */

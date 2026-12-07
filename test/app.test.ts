@@ -2699,6 +2699,7 @@ describe("the project of the app", () => {
         "Import…",
         "Export…",
         "Open in xTool Studio",
+        "Save xTool Files…",
         "Prepare an Order…",
         "xTool Devices…",
         "Phone…",
@@ -4085,6 +4086,20 @@ describe("the files of an order", () => {
     chosen = [];
     assert.equal(await call("order-files", [plate]), null);
     assert.equal(readdirSync(folder).length, 2);
+    // The drawing's own plates: a file for each from the menu File and for the chat,
+    // its folder shown; the plate that the window shows, which xTool Studio opens.
+    chosen = [folder];
+    await call("project", "save-xtool");
+    assert.equal(readdirSync(folder).length, 3);
+    assert.ok(fake.calls.includes(`show ${path.join(folder, "Untitled.xs")}`));
+    assert.equal(await fake.served[0]?.saveXtool?.(), 1);
+    chosen = [];
+    assert.equal(await fake.served[0]?.saveXtool?.(), null);
+    assert.equal(await call("project", "save-xtool"), "Untitled");
+    assert.equal(readdirSync(folder).length, 4);
+    assert.equal(await call("plate", 1), 0);
+    assert.equal(await call("plate", "one"), 0);
+    assert.equal(typeof (await fake.served[0]?.openInXtool?.(0)), "boolean");
     // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
     fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
     const items = fake.menus.at(-1)?.template as {

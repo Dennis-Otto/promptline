@@ -251,6 +251,7 @@ describe("the main process in German", () => {
       "Importieren …",
       "Exportieren …",
       "In xTool Studio öffnen",
+      "xTool-Dateien speichern …",
       undefined,
       "Neuer Tab",
       "Tab schließen",

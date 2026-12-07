@@ -321,19 +321,54 @@ export function deviceButtonText(
     : say("laser.open");
 }
 
+/** The plate that the sheet lasers, of a drawing of several: which, of how many, and what lies on it. */
+export interface LaserPlate {
+  /** Counted from 0. */
+  readonly at: number;
+  readonly of: number;
+  /** What lies on it, in words. */
+  readonly what: string;
+}
+
+/**
+ * The step of a drawing of several plates, which the laser runs one after the other:
+ * the plate shown, with the button that opens it in xTool Studio and the one that
+ * opens the next; nothing for a drawing of one plate.
+ */
+export function laserPlatesHtml(
+  plate: LaserPlate | undefined,
+  locale: Locale,
+  busy = "",
+): string {
+  if (!plate || plate.of <= 1) {
+    return "";
+  }
+  const text = textOf(locale);
+  const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
+  const last = plate.at + 1 >= plate.of;
+  return (
+    `<div class="laser-step laser-plates"><p class="hint"><b>${say("plates.of", { at: plate.at + 1, of: plate.of })}</b> · ${escapeHtml(plate.what)}</p>` +
+    `<div class="laser-step-buttons"><button type="button" data-laser="plate-open" class="laser-step-button"${busy}>${say("plates.openOne", { at: plate.at + 1 })}</button>` +
+    `<button type="button" data-laser="plate-next" class="laser-step-button"${last ? " disabled" : busy}>${say("plates.next")}</button></div></div>`
+  );
+}
+
 /**
  * The form of the sheet as HTML, for its state, the bed of the document and the
- * machine whose working area its artboard is.
+ * machine whose working area its artboard is; for a drawing of several plates, the
+ * plate that the laser runs now.
  */
 export function laserSheetHtml(
   state: LaserSheetState,
   bed: Bed | undefined,
   locale: Locale = "en",
   machine?: string,
+  plate?: LaserPlate,
 ): string {
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
   const busy = state.busy ? " disabled" : "";
+  const plates = laserPlatesHtml(plate, locale, busy);
   const button = (action: string, label: string, kind = "", title = "") =>
     `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${title ? ` title="${title}"` : ""}${busy}>${label}</button>`;
   // A step of the X1 with its own buttons under its hint, which keeps the buttons at
@@ -414,6 +449,7 @@ export function laserSheetHtml(
   if (!state.statuses[state.device].paired) {
     return (
       list +
+      plates +
       `<p class="hint">${say(state.device === "c1" ? "laser.c1Unpaired" : "laser.unpaired")}</p>` +
       message +
       `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("add", say("laser.pair"), "primary")}</div>`
@@ -435,6 +471,7 @@ export function laserSheetHtml(
         : "";
     return (
       list +
+      plates +
       `<p class="hint">${say("laser.scanHint")}</p>` +
       cut +
       scanned +
@@ -453,6 +490,7 @@ export function laserSheetHtml(
   ).join("");
   return (
     list +
+    plates +
     `<div class="settings-group">` +
     `<label class="setting"><span>${say("laser.camera")}</span><select name="camera">${cameras}</select></label>` +
     `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +

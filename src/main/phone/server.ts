@@ -5,6 +5,7 @@
  * canvas as server-sent events, each part as it changes, and sends a message to the
  * chat, with photos, stops the agent, and undoes or redoes a step.
  */
+import { createHash } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -62,8 +63,52 @@ const PAGE_HEADERS = {
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
-  "cache-control": "no-cache",
 };
+/** How long the phone keeps the page, its script and its style: a year. */
+const KEPT = 365 * 24 * 60 * 60;
+
+/**
+ * The build of the page: a short hash of its page, its script and its style. The page
+ * asks for its script and its style by it, so that the phone keeps them; the page that
+ * the phone kept learns from the first message whether the app has a newer one.
+ */
+export function pageBuild(asset: (name: string) => Uint8Array | null): string {
+  const hash = createHash("sha256");
+  for (const name of ["phone.html", "phone.js", "phone.css"]) {
+    hash.update(asset(name) ?? new Uint8Array());
+    hash.update("\0");
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
+/** The page of the phone with its build: in a meta, and in the address of its script and its style. */
+export function builtPage(html: string, build: string): string {
+  return html
+    .replace(
+      '<meta charset="utf-8" />',
+      `<meta charset="utf-8" /><meta name="promptline-build" content="${build}" />`,
+    )
+    .replace('src="/phone.js"', `src="/phone.js?v=${build}"`)
+    .replace('href="/phone.css"', `href="/phone.css?v=${build}"`);
+}
+
+/**
+ * How long the phone keeps a file of the page. The page itself a year, so that the
+ * page on the home screen opens while Promptline is off, and says so: a phone only
+ * keeps the files of a page in the home network, which has no HTTPS, by the cache of
+ * its browser. Its script and its style a year as they are, by the build in their
+ * address; anything else, as an icon, the phone asks for again each time.
+ */
+export function keptFor(
+  file: string,
+  asked: string | null,
+  build: string,
+): string {
+  if (file === "phone.html") {
+    return `private, max-age=${KEPT}`;
+  }
+  return asked === build ? `private, max-age=${KEPT}, immutable` : "no-cache";
+}
 
 /** The largest message with its photos, in bytes of JSON. */
 export const MAX_BODY = 40 * 1024 * 1024;
@@ -350,6 +395,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const { log, working } = options.chat();
     const extras = options.extras();
     write(response, {
+      build: pageBuild(options.asset),
       locale: options.locale(),
       chat: phoneChat(log, working),
       canvas: phoneCanvas(document),
@@ -388,10 +434,15 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const url = new URL(request.url as string, "http://phone");
     const asset = ASSETS[url.pathname];
     if (request.method === "GET" && asset) {
-      const data = options.asset(asset);
-      if (!data) {
+      const read = options.asset(asset);
+      if (!read) {
         return answer(response, 404, { error: "missing" });
       }
+      const build = pageBuild(options.asset);
+      const data =
+        asset === "phone.html"
+          ? Buffer.from(builtPage(Buffer.from(read).toString("utf8"), build))
+          : read;
       // Text packed where the browser takes it, as all of them do: a third of the
       // bytes. A PNG is packed already.
       const packed =
@@ -401,6 +452,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         .writeHead(200, {
           ...PAGE_HEADERS,
           "content-type": TYPES[asset.split(".").pop() as string] as string,
+          "cache-control": keptFor(asset, url.searchParams.get("v"), build),
           vary: "accept-encoding",
           ...(packed ? { "content-encoding": "gzip" } : {}),
         })

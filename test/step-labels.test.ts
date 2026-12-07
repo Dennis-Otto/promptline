@@ -73,6 +73,9 @@ describe("the names of the steps in German", () => {
       ["Break apart 1 object(s)", "1 Objekt(e) zerlegen"],
       ["Join 2 path(s)", "2 Pfad(e) verbinden"],
       ["Nest 4 part(s)", "4 Teil(e) verschachteln"],
+      ["Nest 9 part(s) onto 3 plates", "9 Teil(e) auf 3 Platten verschachteln"],
+      ["Add plate 2", "Platte 2 hinzufügen"],
+      ["Remove plate 3", "Platte 3 entfernen"],
       ["Repeat Star", "Star wiederholen"],
       ["Round 4 corner(s)", "4 Ecke(n) abrunden"],
       [

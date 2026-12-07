@@ -29,6 +29,8 @@
     <div id="marks" aria-hidden="true"></div>
     <!-- The variants of a design beside the artboard, each with the button above it that keeps it. -->
     <div id="variant-picks" role="toolbar" aria-label="Variants" data-i18n-label="variants.title" hidden></div>
+    <!-- The name of each plate of the drawing over its corner, where it takes several. -->
+    <div id="plate-tags" aria-hidden="true" hidden></div>
 
     <!-- The rulers in mm, whose zero is the top left corner of the artboard. -->
     <canvas id="ruler-x" class="ruler" aria-hidden="true"></canvas>
@@ -144,6 +146,14 @@
       >
         <i data-lucide="shield-check"></i><span class="count"></span>
       </button>
+      <span class="divider"></span>
+      <!-- The plates of the drawing, each with its parts and its time, and the one that adds a plate. -->
+      <div
+        id="plate-bar"
+        role="toolbar"
+        aria-label="Plates"
+        data-i18n-label="plates.title"
+      ></div>
     </div>
     <!-- What the check found, above the status bar, each finding selecting its objects. -->
     <div
@@ -913,6 +923,15 @@
         <div class="sheet-buttons">
           <button type="button" value="cancel" data-i18n="order.close">
             Close
+          </button>
+          <button
+            type="button"
+            data-order="plates"
+            title="Lays the copies onto the plates of the drawing in place of the design, to laser plate by plate; Undo takes it back."
+            data-i18n="order.toPlates"
+            data-i18n-title="order.toPlatesHint"
+          >
+            Put on the Plates
           </button>
           <button
             type="submit"

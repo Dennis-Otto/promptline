@@ -145,6 +145,8 @@ contextBridge.exposeInMainWorld("app", {
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
     orderFiles: (plates: unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("order-files", plates),
+    // The plate that the window shows, which xTool Studio opens.
+    plate: (at?: number): Promise<unknown> => ipcRenderer.invoke("plate", at),
     // The phone in the home network: on or off, its QR code, the phones paired, and
     // each message of a phone, which the page sends as its own.
     phone: {

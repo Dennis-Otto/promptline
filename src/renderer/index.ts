@@ -149,12 +149,13 @@ import {
   type ArcFrom,
   MAX_KERF,
   newId,
+  PLATE_SPACE,
   topOpenLayer,
 } from "../shared/document/model.ts";
-import { NEST_GAP } from "../shared/document/nest.ts";
+import { NEST_GAP, NEST_MARGIN } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
-import { type Order, PLATE_SPACE } from "../shared/document/order.ts";
+import type { Order } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
   DEFAULT_TAB,
@@ -169,6 +170,16 @@ import {
   onMaterialEdit,
   piecesSeriesEdit,
 } from "../shared/document/pieces.ts";
+import {
+  addPlateEdit,
+  nestParts,
+  type PlateSummary,
+  plateLeft,
+  plateNestSteps,
+  plateSummaries,
+  platesOf,
+  removePlateEdit,
+} from "../shared/document/plates.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -469,6 +480,13 @@ import {
   phoneSheetHtml,
   pictureType,
 } from "./phone-sheet.ts";
+import {
+  plateBarHtml,
+  plateBox,
+  plateTagAt,
+  plateTagsHtml,
+  plateWhat,
+} from "./plate-bar.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
@@ -1003,6 +1021,104 @@ variantPicks.addEventListener("click", (event) => {
     void commit(made);
   }
 });
+// The plates of the drawing side by side: the bar in the status bar shows each with
+// what lies on it, and a click shows that plate, which xTool Studio then opens; the
+// name of each stands over its corner. When more plates come, the view shows them all.
+const plateBar = document.querySelector("#plate-bar") as HTMLElement;
+const plateTags = document.querySelector("#plate-tags") as HTMLElement;
+/** The plate, counted from 0, that the window shows, which xTool Studio opens. */
+let plateShown = 0;
+/** How many plates the drawing of the tab had; null for a tab chosen again, which keeps its view. */
+let platesSeen: number | null = 1;
+/** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
+function wholeArea(shown: Document) {
+  const area = shownArea(shown.artboard, shown.bed);
+  const right = Math.max(
+    area.x + area.width,
+    plateLeft(shown, platesOf(shown) - 1) + shown.artboard.width,
+  );
+  return { ...area, width: right - area.x };
+}
+function showPlates(at: View, shown: Document) {
+  // What lies on each plate, of the drawing, not of a step being shown.
+  const whole = current ?? shown;
+  const plates = platesOf(whole);
+  plateShown = Math.min(plateShown, plates - 1);
+  const summaries = plates > 1 ? plateSummaries(whole) : [];
+  const key = `${locale}:${plateShown}:${JSON.stringify(summaries)}`;
+  if (plateBar.dataset.shown !== key) {
+    plateBar.innerHTML = plateBarHtml(summaries, plateShown, locale);
+    plateBar.dataset.shown = key;
+    // Where the plates are many, the bar scrolls: to a plate just added at its end,
+    // else to the plate shown.
+    if (summaries.length > Number(plateBar.dataset.count ?? 0)) {
+      plateBar.scrollLeft = plateBar.scrollWidth;
+    } else {
+      plateBar
+        .querySelector('[aria-pressed="true"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    plateBar.dataset.count = String(summaries.length);
+  }
+  const tags = platesOf(shown);
+  plateTags.hidden = tags <= 1;
+  if (plateTags.dataset.shown !== `${locale}:${tags}`) {
+    plateTags.innerHTML = plateTagsHtml(tags, locale);
+    plateTags.dataset.shown = `${locale}:${tags}`;
+  }
+  const box = canvas.getBoundingClientRect();
+  const across = box.width / canvas.width;
+  const down = box.height / canvas.height;
+  for (const tag of plateTags.querySelectorAll<HTMLElement>("[data-plate]")) {
+    const [x, y] = plateTagAt(shown, Number(tag.dataset.plate));
+    tag.style.left = `${box.left + (x * at.scale + at.offsetX) * across}px`;
+    tag.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
+  }
+}
+/** When the drawing takes more plates than before, the view shows them all. */
+function seePlates(shown: Document) {
+  const plates = platesOf(shown);
+  const seen = platesSeen ?? plates;
+  platesSeen = plates;
+  if (plates > seen) {
+    fitArtboard();
+  }
+}
+/** Shows a plate, which xTool Studio then opens, and the view glides to it. */
+function showPlate(at: number) {
+  if (!current) {
+    return;
+  }
+  plateShown = Math.min(Math.max(at, 0), platesOf(current) - 1);
+  void window.app.plate(plateShown);
+  if (laserSheet.open) {
+    showLaser();
+  }
+  glide(
+    fitBox(
+      plateBox(current, plateShown),
+      canvas.width,
+      canvas.height,
+      insets(),
+    ),
+  );
+  repaint();
+}
+plateBar.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>("button");
+  if (!(button && current)) {
+    return;
+  }
+  if (button.dataset.plate !== undefined) {
+    showPlate(Number(button.dataset.plate));
+    return;
+  }
+  void commit(
+    button.dataset.plateRemove === undefined
+      ? addPlateEdit(current)
+      : removePlateEdit(current, Number(button.dataset.plateRemove)),
+  );
+});
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
   shown: Document,
@@ -1175,12 +1291,7 @@ function draw(shown: Document) {
   );
   canvas.dataset.renderer = drawing.renderer;
   if (!view) {
-    view = fitBox(
-      shownArea(shown.artboard, shown.bed),
-      canvas.width,
-      canvas.height,
-      insets(),
-    );
+    view = fitBox(wholeArea(shown), canvas.width, canvas.height, insets());
     autoView = view;
   }
   // The grid follows the zoom in pixels of the screen, not of the canvas.
@@ -1197,7 +1308,7 @@ function draw(shown: Document) {
     outlineView,
     materialView ? lookOf(documentMaterial(shown)) : null,
     true,
-    looking ? Math.max(1, orderShown) : 1,
+    Math.max(platesOf(shown), looking ? orderShown : 1),
   );
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
@@ -1247,6 +1358,7 @@ function draw(shown: Document) {
   }
   showDistanceTags(view);
   showVariantPicks(view, shown);
+  showPlates(view, shown);
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
@@ -1309,6 +1421,7 @@ function draw(shown: Document) {
 function paint(shown: Document) {
   current = shown;
   seeVariants(shown);
+  seePlates(shown);
   showDeviceButton();
   if (pendingText && shown.objects[pendingText]) {
     selection = [pendingText];
@@ -1628,6 +1741,12 @@ function showTabs(list: TabList) {
   selection = kept?.selection ?? [];
   // A tab with a view of its own keeps it; a new one shows all its variants.
   variantsSeen = kept?.view ? null : 0;
+  platesSeen = kept?.view ? null : 1;
+  // The plate that the project of the tab shows.
+  void window.app.plate().then((at) => {
+    plateShown = at;
+    repaint();
+  });
   if (kept?.view) {
     glide(kept.view);
   } else if (!first) {
@@ -1748,12 +1867,26 @@ async function nestLive(turn: boolean, act: HTMLElement) {
   }
   nesting = true;
   const start = current;
-  const steps = shapeNestSteps(
+  // What doesn't fit onto the first plate goes onto the next, and on, each plate
+  // nested clear of what lies there; the material of the camera is that of the first.
+  const steps = plateNestSteps(
     start,
-    stillThere(start, selection),
-    (object) => boundsOf(object, measure),
-    NEST_GAP,
-    turn,
+    nestParts(start, stillThere(start, selection)),
+    (view, ids, at, around) =>
+      shapeNestSteps(
+        view,
+        ids,
+        measuredBox,
+        NEST_GAP,
+        turn,
+        at === 0 ? view.bed?.zone : null,
+        NEST_MARGIN,
+        false,
+        around.flatMap((id) => {
+          const box = measuredBox(view.objects[id] as DrawObject);
+          return box ? [box] : [];
+        }),
+      ),
   );
   let tries = 0;
   try {
@@ -1768,6 +1901,8 @@ async function nestLive(turn: boolean, act: HTMLElement) {
         const made = next.value;
         if (made && made.left > 0) {
           act.title = text("inspector.nestLeft", { count: made.left });
+        } else if (made && made.plates > platesOf(start)) {
+          act.title = text("plates.nested", { plates: made.plates });
         }
         await commit(made);
         return;
@@ -2043,17 +2178,13 @@ function sayTabbed(shown: Document, ids: readonly string[]) {
     of: units.length,
   });
 }
-/** Fits the artboard into the view, and the photo of the bed where the canvas shows it. */
+/**
+ * Fits the artboard into the view, with the plates beside it, and the photo of the bed
+ * where the canvas shows it.
+ */
 function fitArtboard() {
   if (current) {
-    glide(
-      fitBox(
-        shownArea(current.artboard, current.bed),
-        canvas.width,
-        canvas.height,
-        insets(),
-      ),
-    );
+    glide(fitBox(wholeArea(current), canvas.width, canvas.height, insets()));
   }
 }
 
@@ -7016,6 +7147,27 @@ async function readDesignFonts(shown: Document, ids: readonly string[]) {
 orderForm
   .querySelector('[value="cancel"]')
   ?.addEventListener("click", () => orderSheet.close());
+// The plates of the order into the drawing, in place of the design, as one step: the
+// sheet closes, and the bar of the plates takes them on, to laser one after the other.
+orderForm
+  .querySelector('[data-order="plates"]')
+  ?.addEventListener("click", () => {
+    const order = orderNow();
+    if (typeof order === "string" || !current) {
+      return;
+    }
+    const shown = current;
+    orderSheet.close();
+    void commit({
+      label: order.label,
+      operations: [
+        ...orderPreview(shown, order),
+        ...(order.plates.length === platesOf(shown)
+          ? []
+          : [{ type: "set-plates" as const, plates: order.plates.length }]),
+      ],
+    });
+  });
 // Closed, the view goes back to the artboard where it showed several plates.
 orderSheet.addEventListener("close", () => {
   if (orderShown > 1) {
@@ -9154,11 +9306,22 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     return;
   }
   laserState = { ...laserState, ...changes };
+  const plates = current ? platesOf(current) : 1;
   laserForm.innerHTML = laserSheetHtml(
     laserState,
     current?.bed,
     locale,
     documentMachine(),
+    current && plates > 1
+      ? {
+          at: plateShown,
+          of: plates,
+          what: plateWhat(
+            plateSummaries(current)[plateShown] as PlateSummary,
+            locale,
+          ),
+        }
+      : undefined,
   );
 }
 async function openLaserSheet() {
@@ -9448,6 +9611,18 @@ laserForm.addEventListener("click", (event) => {
       selection = [made.id];
       void commit(made);
     }
+  } else if (action === "plate-open" || action === "plate-next") {
+    // The plates one after the other: the one shown, or the next, into xTool Studio,
+    // with a laser paired or none, as no field of the sheet counts for it.
+    if (current) {
+      if (action === "plate-next") {
+        showPlate(plateShown + 1);
+      }
+      void window.app
+        .plate(plateShown)
+        .then(() => window.app.project("open-in-xtool"));
+      showLaser();
+    }
   } else {
     const thickness = readThickness(laserFields().thickness ?? "", locale);
     if (typeof thickness === "string") {
@@ -9534,7 +9709,11 @@ laserForm.addEventListener("click", (event) => {
           failed: !laid.fits,
         });
         if (laid.fits) {
-          void window.app.project("open-in-xtool");
+          // The material that the camera found is that of the first plate.
+          plateShown = 0;
+          void window.app
+            .plate(0)
+            .then(() => window.app.project("open-in-xtool"));
         }
       });
     } else if (action === "capture-mosaic") {

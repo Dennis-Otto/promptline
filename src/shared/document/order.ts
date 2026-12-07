@@ -12,7 +12,9 @@ import {
   type Document,
   DocumentError,
   type Id,
+  MAX_PLATES,
   type Matrix,
+  PLATE_SPACE,
   type Text as TextObject,
   withOnly,
 } from "./model.ts";
@@ -20,12 +22,6 @@ import { NEST_GAP, nestEdit } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { priceOf, type Rates } from "./price.ts";
 import { MAX_SERIES, seriesCopies } from "./series.ts";
-
-/** The most plates that one order lays out. */
-export const MAX_PLATES = 50;
-
-/** The space between the plates of an order where the canvas shows them side by side, in mm. */
-export const PLATE_SPACE = 20;
 
 /** An order of a design that no plate takes, as it is larger than the artboard. */
 export class NoPlateError extends DocumentError {}

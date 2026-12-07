@@ -5699,3 +5699,97 @@ svg.sheet-font-icon {
   background: #2f9e44;
   content: "";
 }
+
+/* The plates of the drawing in the status bar: each its name and what lies on it, the
+   one shown in the accent; the button that adds a plate, and one that takes away an
+   empty plate beside it. */
+#plate-bar {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#plate-bar > * {
+  flex: none;
+}
+
+/* The status bar ends before the sidebar, so that many plates scroll in their bar
+   rather than go under the sidebar. */
+#statusbar {
+  max-width: calc(
+    100vw -
+    var(--ruler) -
+    3 *
+    var(--gap) -
+    var(--sidebar-width, 320px)
+  );
+}
+
+body.sidebar-hidden #statusbar {
+  max-width: calc(100vw - var(--ruler) - 2 * var(--gap));
+}
+
+#statusbar #plate-bar .plate,
+#statusbar #plate-bar .plate-remove,
+#statusbar #plate-bar .plate-add {
+  width: auto;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+#statusbar #plate-bar .plate {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  background: var(--fill);
+}
+
+#plate-bar .plate span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#statusbar #plate-bar .plate[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#plate-bar .plate[aria-pressed="true"] span {
+  color: rgb(255 255 255 / 85%);
+}
+
+#statusbar #plate-bar .plate-remove {
+  min-width: 20px;
+  margin-left: -4px;
+  padding: 0 4px;
+  color: var(--text-secondary);
+}
+
+#statusbar #plate-bar .plate-add {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* The name of each plate over its corner, as the canvas moves and zooms. */
+#plate-tags {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#plate-tags .plate-tag {
+  position: absolute;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  translate: 0 calc(-100% - 4px);
+}

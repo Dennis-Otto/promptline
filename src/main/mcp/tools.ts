@@ -19,6 +19,7 @@ import {
 import {
   ALIGNMENTS,
   alignEdit,
+  type Box,
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
 import {
@@ -169,6 +170,17 @@ import {
 } from "../../shared/document/peel.ts";
 import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
+  addPlateEdit,
+  nestParts,
+  type PlatesNest,
+  plateNestSteps,
+  plateObjects,
+  plateOf,
+  plateSummaries,
+  platesOf,
+  removePlateEdit,
+} from "../../shared/document/plates.ts";
+import {
   DEFAULT_RATES,
   MAX_QUANTITY,
   priceOf,
@@ -200,7 +212,7 @@ import {
   seriesEdit,
   seriesRows,
 } from "../../shared/document/series.ts";
-import { shapeNestEdit } from "../../shared/document/shape-nest.ts";
+import { shapeNestSteps } from "../../shared/document/shape-nest.ts";
 import {
   isSingleLine,
   paintFor,
@@ -338,6 +350,16 @@ export interface Workspace {
    * selection; whether it was saved. Without it, the client saves no file.
    */
   readonly saveSvg?: ((ids: readonly string[]) => Promise<boolean>) | undefined;
+  /**
+   * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
+   * does; whether it opened. Without it, the client opens nothing.
+   */
+  readonly openInXtool?: ((plate: number) => Promise<boolean>) | undefined;
+  /**
+   * Saves a file for xTool Studio for each plate, in a folder that the user chooses;
+   * how many, or null where the user cancelled. Without it, the client saves none.
+   */
+  readonly saveXtool?: (() => Promise<number | null>) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /** The user's own machines, which an artboard may name; none without it. */
@@ -697,11 +719,16 @@ const process = z
     "What the machine does: cut, score, engrave-vector, engrave-raster, print-and-cut or none",
   );
 
-/** A short view of the document: the artboard, and each layer with its objects. */
+/**
+ * A short view of the document: the artboard, how many plates it takes, and each layer
+ * with its objects, each with its plate where there are several.
+ */
 export function summary(document: Document) {
+  const plates = platesOf(document);
   return {
     units: document.units,
     artboard: document.artboard,
+    plates,
     layers: [...document.layers].reverse().map((layer) => ({
       id: layer.id,
       name: layer.name,
@@ -718,6 +745,7 @@ export function summary(document: Document) {
           kind: object.kind,
           name: object.name,
           ...(group ? { group: group.name } : {}),
+          ...(plates > 1 ? { plate: plateOf(document, id) + 1 } : {}),
         };
       }),
     })),
@@ -2578,9 +2606,9 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "nest_objects",
-    title: "Nest objects on the artboard",
+    title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. Parts that don't fit stay where they are. Where the bed has a material zone, from capture_bed or set_material_zone, the parts go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count. Returns the ids that moved, how many parts didn't fit and how many turned.",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over, clear of what lies there already. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. Returns the ids that moved, how many parts no plate took, how many turned and how many plates the drawing takes.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       gap: mm("The space between the parts").nonnegative().optional(),
@@ -2593,49 +2621,179 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether a part may turn in steps of 15° rather than only half round, false unless given",
         ),
+      plates: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether what doesn't fit goes onto further plates, true unless given; false keeps to the first",
+        ),
     },
     readOnly: false,
-    run: (workspace, { ids, gap, margin, turn }) => {
+    run: (workspace, { ids, gap, margin, turn, plates }) => {
       const document = workspace.history.document;
       const found = ids.map((ref) => objectId(document, ref));
       const show = workspace.progress;
       let tries = 0;
-      let made: ReturnType<typeof shapeNestEdit>;
+      const steps = plateNestSteps(
+        document,
+        nestParts(document, found),
+        (view, laid, at, around) =>
+          shapeNestSteps(
+            view,
+            laid,
+            boxOf,
+            gap,
+            turn,
+            at === 0 ? view.bed?.zone : null,
+            margin,
+            false,
+            around
+              .map((id) => boxOf(view.objects[id] as DrawObject))
+              .filter((box): box is Box => box !== null),
+          ),
+        plates === false ? 1 : undefined,
+      );
+      let made: PlatesNest | null = null;
       try {
-        made = shapeNestEdit(
-          document,
-          found,
-          boxOf,
-          gap,
-          turn,
-          undefined,
-          margin,
-          false,
-          show &&
-            ((edit) => {
-              tries += 1;
-              show({
-                kind: "nesting",
-                document: applyAll(document, edit.operations).document,
-                tries,
-              });
-            }),
-        );
-        if (!made) {
+        if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
           throw new DocumentError("None of the objects has a size to nest.");
         }
-        step(workspace, made.label, made.operations);
+        for (;;) {
+          const next = steps.next();
+          if (next.done) {
+            made = next.value;
+            break;
+          }
+          tries += 1;
+          show?.({
+            kind: "nesting",
+            document: applyAll(document, next.value.operations).document,
+            tries,
+          });
+        }
+        if (made && made.operations.length > 0) {
+          step(workspace, made.label, made.operations);
+        }
       } finally {
         show?.(null);
       }
+      // There are parts to nest, as each id names an object.
+      const nested = made as unknown as PlatesNest;
       return {
-        // Each of its operations moves one object.
-        moved: made.operations.map(
-          (operation) => (operation as { id: string }).id,
-        ),
-        left: made.left,
-        turned: made.turned,
+        moved: [
+          ...new Set(
+            nested.operations.flatMap((operation) =>
+              operation.type === "update-object" ? [operation.id] : [],
+            ),
+          ),
+        ],
+        left: nested.left,
+        turned: nested.turned,
+        plates: platesOf(workspace.history.document),
       };
+    },
+  }),
+  tool({
+    name: "list_plates",
+    title: "List the plates",
+    description:
+      "Lists the plates of the drawing: sheets of the size of the artboard side by side, the first the artboard itself and each next one the width of the artboard and 20 mm further right, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns each plate, counted from 1, with the ids of its objects and how long the laser runs it, in seconds.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const document = workspace.history.document;
+      return {
+        plates: plateSummaries(document).map((plate) => ({
+          plate: plate.at + 1,
+          objects: plateObjects(document, plate.at),
+          seconds: Math.round(plate.seconds),
+        })),
+      };
+    },
+  }),
+  tool({
+    name: "add_plate",
+    title: "Add a plate",
+    description:
+      "Adds an empty plate after the last one, the width of the artboard and 20 mm further right, for parts that don't fit onto the others; nest_objects adds the plates that it fills by itself. Not while the drawing has variants, whose drafts lie where the plates would. Returns how many plates the drawing takes.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      const edit = addPlateEdit(workspace.history.document);
+      if (!edit) {
+        throw new DocumentError(
+          "No plate can be added: the drawing takes the most plates already, or has variants, whose drafts lie where a plate would.",
+        );
+      }
+      step(workspace, edit.label, edit.operations);
+      return { plates: platesOf(workspace.history.document) };
+    },
+  }),
+  tool({
+    name: "remove_plate",
+    title: "Remove an empty plate",
+    description:
+      "Removes an empty plate, counted from 1; the plates after it move one place to the left with what lies on them. A plate that holds objects stays: move or delete them first. Returns how many plates the drawing takes.",
+    input: {
+      plate: z.number().int().min(1).describe("The plate, counted from 1"),
+    },
+    readOnly: false,
+    run: (workspace, { plate }) => {
+      const edit = removePlateEdit(workspace.history.document, plate - 1);
+      if (!edit) {
+        throw new DocumentError(
+          `Plate ${plate} can't be removed: only an empty plate of a drawing of several goes.`,
+        );
+      }
+      step(workspace, edit.label, edit.operations);
+      return { plates: platesOf(workspace.history.document) };
+    },
+  }),
+  tool({
+    name: "open_in_xtool",
+    title: "Open a plate in xTool Studio",
+    description:
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the first unless another is named, as each plate is a job of its own; for the next plate, open it after the user lasered this one. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it.",
+    input: {
+      plate: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("The plate, counted from 1, the first unless given"),
+    },
+    readOnly: true,
+    run: async (workspace, { plate }) => {
+      if (!workspace.openInXtool) {
+        throw new DocumentError(
+          "This client opens nothing in xTool Studio: only the window of Promptline does.",
+        );
+      }
+      const plates = platesOf(workspace.history.document);
+      const at = (plate ?? 1) - 1;
+      if (at >= plates) {
+        throw new DocumentError(
+          `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
+        );
+      }
+      return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
+    },
+  }),
+  tool({
+    name: "save_xtool_files",
+    title: "Save the files for xTool Studio",
+    description:
+      "Saves the drawing for xTool Studio, a file for each plate that holds something, in a folder that the user chooses in a dialog, and shows it. Returns how many files were saved, or that the user cancelled.",
+    input: {},
+    readOnly: true,
+    run: async (workspace) => {
+      if (!workspace.saveXtool) {
+        throw new DocumentError(
+          "This client saves no files for xTool Studio: only the window of Promptline does.",
+        );
+      }
+      const saved = await workspace.saveXtool();
+      return saved === null ? { cancelled: true } : { saved };
     },
   }),
   tool({

@@ -375,6 +375,52 @@ export interface Document {
   readonly guides?: readonly RulerGuide[];
   /** The bed of the laser as its camera saw it, and where material lies; none until a photo. */
   readonly bed?: Bed;
+  /**
+   * How many plates of the size of the artboard the drawing takes, side by side from the
+   * artboard to the right, PLATE_SPACE apart: an object belongs to the plate that it lies
+   * on, and the laser runs one plate after the other. One where it says none.
+   */
+  readonly plates?: number;
+}
+
+/** The most plates that a document lays out. */
+export const MAX_PLATES = 50;
+
+/** The space between the plates side by side on the canvas, in mm. */
+export const PLATE_SPACE = 20;
+
+/** Why a number of plates is wrong, or null for one that is right. */
+export function platesProblem(plates: unknown): string | null {
+  return Number.isInteger(plates) &&
+    (plates as number) >= 1 &&
+    (plates as number) <= MAX_PLATES
+    ? null
+    : `they are a whole number from 1 to ${MAX_PLATES}`;
+}
+
+/** How many plates the drawing takes: one where it says none. */
+export function platesOf(document: Document): number {
+  return document.plates ?? 1;
+}
+
+/** How far the left edge of a plate lies from that of the one before it, in mm. */
+export function plateStride(document: Document): number {
+  return document.artboard.width + PLATE_SPACE;
+}
+
+/** The left edge of a plate on the canvas, counted from 0, in mm. */
+export function plateLeft(document: Document, at: number): number {
+  return at * plateStride(document);
+}
+
+/**
+ * The plate, counted from 0, that a place across the canvas lies on: each plate takes
+ * half of the space beside it, the first everything to its left and the last everything
+ * to its right.
+ */
+export function plateAt(document: Document, x: number): number {
+  const at = Math.floor((x + PLATE_SPACE / 2) / plateStride(document));
+  return Math.min(Math.max(at, 0), platesOf(document) - 1);
 }
 
 /** A guide across the artboard: "x" for a vertical line at x = at, "y" for a horizontal one, in mm. */

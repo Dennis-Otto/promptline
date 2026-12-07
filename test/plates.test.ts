@@ -1,0 +1,587 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { boxOf, checkDocument } from "../src/shared/document/check.ts";
+import { packProject, unpackProject } from "../src/shared/document/file.ts";
+import {
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Id,
+  MAX_PLATES,
+  PLATE_SPACE,
+  platesProblem,
+} from "../src/shared/document/model.ts";
+import { nestEdit } from "../src/shared/document/nest.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../src/shared/document/operations.ts";
+import {
+  addPlateEdit,
+  movedAcross,
+  type Nest,
+  type NestSteps,
+  nestParts,
+  plateAt,
+  plateDocument,
+  plateLeft,
+  plateNestEdit,
+  plateNestSteps,
+  plateObjects,
+  plateOf,
+  plateStride,
+  plateSummaries,
+  platesOf,
+  removePlateEdit,
+} from "../src/shared/document/plates.ts";
+import {
+  shapeNestEdit,
+  sheetOf,
+  takenBy,
+} from "../src/shared/document/shape-nest.ts";
+import { startVariantsEdit } from "../src/shared/document/variants.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** A square of a side at a place, cut. */
+function square(id: Id, x: number, y: number, side: number): DrawObject {
+  return {
+    id,
+    kind: "rect",
+    name: id,
+    transform: [1, 0, 0, 1, x, y],
+    style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+    process: null,
+    width: side,
+    height: side,
+    cornerRadius: 0,
+  } as DrawObject;
+}
+
+/** A document of an artboard of 100 × 100 mm with squares, and as many plates as asked. */
+function board(squares: DrawObject[], plates = 1): Document {
+  const welcome = welcomeDocument();
+  const layer = welcome.layers[0]?.id as string;
+  return applyAll(welcome, [
+    { type: "set-artboard", artboard: { width: 100, height: 100 } },
+    // Nothing of the welcome, only the squares.
+    ...Object.keys(welcome.objects).map(
+      (id) => ({ type: "remove-object", id }) as Operation,
+    ),
+    ...squares.map(
+      (object, index) =>
+        ({ type: "add-object", layer, index, object }) as Operation,
+    ),
+    ...(plates > 1 ? [{ type: "set-plates", plates } as Operation] : []),
+  ]).document;
+}
+
+const STRIDE = 100 + PLATE_SPACE;
+
+/** The box nesting of the window, its gap 2 mm. */
+const byBoxes: Nest = (document, ids) =>
+  nestEdit(document, ids, (object) => boxOf(object), 2, false, false);
+
+describe("the plates of a drawing", () => {
+  it("are a whole number from 1 to 50, which the document keeps without one", () => {
+    assert.equal(platesProblem(1), null);
+    assert.equal(platesProblem(MAX_PLATES), null);
+    for (const wrong of [0, MAX_PLATES + 1, 1.5, "2", null]) {
+      assert.match(platesProblem(wrong) ?? "", /whole number from 1 to 50/);
+    }
+    const two = apply(board([]), { type: "set-plates", plates: 2 });
+    assert.equal(two.document.plates, 2);
+    assert.deepEqual(two.inverse, { type: "set-plates", plates: 1 });
+    const one = apply(two.document, { type: "set-plates", plates: 1 });
+    assert.equal("plates" in one.document, false);
+    assert.deepEqual(one.inverse, { type: "set-plates", plates: 2 });
+    assert.throws(
+      () => apply(board([]), { type: "set-plates", plates: 0 }),
+      DocumentError,
+    );
+  });
+
+  it("go into the file and come out of it again", () => {
+    const three = board([], 3);
+    assert.equal(unpackProject(packProject(three, "1.4.0")).plates, 3);
+    assert.equal(
+      unpackProject(packProject(board([]), "1.4.0")).plates,
+      undefined,
+    );
+  });
+
+  it("lie side by side, each taking half of the space beside it", () => {
+    const three = board([], 3);
+    assert.equal(platesOf(board([])), 1);
+    assert.equal(platesOf(three), 3);
+    assert.equal(plateStride(three), STRIDE);
+    assert.equal(plateLeft(three, 2), 2 * STRIDE);
+    assert.equal(plateAt(three, -50), 0);
+    assert.equal(plateAt(three, 100 + PLATE_SPACE / 2 - 0.01), 0);
+    assert.equal(plateAt(three, 100 + PLATE_SPACE / 2), 1);
+    assert.equal(plateAt(three, 2 * STRIDE + 50), 2);
+    // Past the last plate is the last plate, and one plate takes everything.
+    assert.equal(plateAt(three, 10 * STRIDE), 2);
+    assert.equal(plateAt(board([]), 10 * STRIDE), 0);
+  });
+
+  it("hold the objects whose middle lies on them, a text without letters by its origin", () => {
+    const three = board(
+      [
+        square("a", 10, 10, 20),
+        // Its middle lies on the second plate, though it starts on the first.
+        square("b", 90, 10, 40),
+        square("c", 2 * STRIDE + 10, 10, 20),
+      ],
+      3,
+    );
+    assert.deepEqual(plateObjects(three, 0), ["a"]);
+    assert.deepEqual(plateObjects(three, 1), ["b"]);
+    assert.deepEqual(plateObjects(three, 2), ["c"]);
+    assert.equal(plateOf(three, "gone"), 0);
+    // A draft B beside the artboard is a choice, on no plate; a draft A is on the first.
+    const drafts = applyAll(three, [
+      { type: "update-object", id: "b", patch: { variant: "B" } },
+      { type: "update-object", id: "a", patch: { variant: "A" } },
+    ]).document;
+    assert.deepEqual(plateObjects(drafts, 1), []);
+    assert.deepEqual(plateObjects(drafts, 0), ["a"]);
+    const text = applyAll(three, [
+      {
+        type: "add-object",
+        layer: three.layers[0]?.id as string,
+        index: 0,
+        object: {
+          id: "words",
+          kind: "text",
+          name: "words",
+          transform: [1, 0, 0, 1, STRIDE + 5, 5],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "Hi",
+          fontFamily: "Inter",
+          fontSize: 5,
+        } as DrawObject,
+      },
+    ]).document;
+    assert.equal(plateOf(text, "words"), 1);
+  });
+
+  it("each make a document alone, moved onto the artboard, the photo of the bed with the first only", () => {
+    const bed = { shown: true, kept: false, zone: [] };
+    const drawing = applyAll(
+      board([square("a", 10, 10, 20), square("c", 2 * STRIDE + 10, 30, 20)], 3),
+      [{ type: "set-bed", bed } as Operation],
+    ).document;
+    const first = plateDocument(drawing, 0);
+    assert.deepEqual(Object.keys(first.objects), ["a"]);
+    assert.deepEqual(first.bed, bed);
+    assert.equal("plates" in first, false);
+    const third = plateDocument(drawing, 2);
+    assert.deepEqual(Object.keys(third.objects), ["c"]);
+    assert.deepEqual(third.objects.c?.transform, [1, 0, 0, 1, 10, 30]);
+    assert.equal("bed" in third, false);
+    assert.equal(
+      "bed" in plateDocument(board([square("a", 1, 1, 1)]), 0),
+      false,
+    );
+    // An object that isn't there moves nowhere.
+    assert.deepEqual(movedAcross(drawing, ["gone"], 5), []);
+  });
+
+  it("tell how many objects each holds and how long the laser runs it", () => {
+    const drawing = board(
+      [
+        square("a", 10, 10, 20),
+        square("b", 20, 40, 20),
+        square("c", STRIDE, 0, 5),
+      ],
+      3,
+    );
+    const all = plateSummaries(drawing);
+    assert.deepEqual(
+      all.map(({ at, objects }) => [at, objects]),
+      [
+        [0, 2],
+        [1, 1],
+        [2, 0],
+      ],
+    );
+    assert.ok((all[0]?.seconds ?? 0) > (all[1]?.seconds ?? 0));
+    assert.equal(all[2]?.seconds, 0);
+    // The same document, the same answer, counted once.
+    assert.equal(plateSummaries(drawing), all);
+  });
+
+  it("grow by one at the end, up to 50", () => {
+    assert.deepEqual(addPlateEdit(board([])), {
+      label: "Add plate 2",
+      operations: [{ type: "set-plates", plates: 2 }],
+    });
+    assert.equal(addPlateEdit(board([], MAX_PLATES)), null);
+  });
+
+  it("lose an empty plate, those after it moving one place to the left", () => {
+    const drawing = board(
+      [square("a", 10, 10, 20), square("c", 2 * STRIDE + 10, 10, 20)],
+      3,
+    );
+    const edit = removePlateEdit(drawing, 1);
+    assert.equal(edit?.label, "Remove plate 2");
+    const after = applyAll(drawing, edit?.operations ?? []).document;
+    assert.equal(after.plates, 2);
+    assert.deepEqual(after.objects.c?.transform, [1, 0, 0, 1, STRIDE + 10, 10]);
+    assert.deepEqual(after.objects.a?.transform, [1, 0, 0, 1, 10, 10]);
+    // Not a plate that holds something, not the only one, not one that isn't there.
+    assert.equal(removePlateEdit(drawing, 0), null);
+    assert.equal(removePlateEdit(board([]), 0), null);
+    for (const at of [-1, 3, 0.5]) {
+      assert.equal(removePlateEdit(board([], 3), at), null);
+    }
+    // The last plate, with nothing after it.
+    assert.equal(
+      applyAll(drawing, removePlateEdit(board([], 3), 2)?.operations ?? [])
+        .document.plates,
+      2,
+    );
+  });
+});
+
+describe("nesting onto plates", () => {
+  it("lays what doesn't fit on the first plate onto as many more as it takes", () => {
+    // Five squares of 45 mm: four fit on a plate of 100 mm, the fifth takes a second.
+    const drawing = board(
+      Array.from({ length: 5 }, (_, at) =>
+        square(`s${at}`, 300 + at * 50, 300, 45),
+      ),
+    );
+    const edit = plateNestEdit(
+      drawing,
+      Object.keys(drawing.objects).map((id) => [id]),
+      byBoxes,
+    );
+    assert.equal(edit?.plates, 2);
+    assert.equal(edit?.left, 0);
+    assert.equal(edit?.turned, 0);
+    assert.equal(edit?.label, "Nest 5 part(s) onto 2 plates");
+    const after = applyAll(drawing, edit?.operations ?? []).document;
+    assert.equal(after.plates, 2);
+    assert.equal(plateObjects(after, 0).length, 4);
+    assert.equal(plateObjects(after, 1).length, 1);
+    // The one on the second plate lies at its top left, as on an artboard of its own.
+    const [moved] = plateObjects(after, 1);
+    const box = boxOf(after.objects[moved as string] as DrawObject);
+    assert.deepEqual([box?.x, box?.y], [STRIDE, 0]);
+  });
+
+  it("keeps the plates where all fits on the first, and leaves what no plate takes", () => {
+    const drawing = board(
+      [square("a", 300, 0, 10), square("huge", 300, 50, 150)],
+      2,
+    );
+    const edit = plateNestEdit(drawing, [["a"], ["huge"]], byBoxes);
+    assert.equal(edit?.plates, 2);
+    assert.equal(edit?.left, 1);
+    assert.equal(edit?.label, "Nest 2 part(s) onto 2 plates");
+    assert.equal(
+      edit?.operations.some((operation) => operation.type === "set-plates"),
+      false,
+    );
+    const single = plateNestEdit(
+      board([square("a", 300, 0, 10)]),
+      [["a"]],
+      byBoxes,
+    );
+    assert.equal(single?.label, "Nest 1 part(s)");
+    assert.equal(plateNestEdit(drawing, [], byBoxes), null);
+  });
+
+  it("passes a plate that what lies on it fills, and lays each plate as an artboard of its own", () => {
+    // The first plate is full of a square that stays; a nesting that sees it lays nothing
+    // there, and the part goes onto the second plate.
+    const drawing = board([
+      square("full", 0, 0, 100),
+      square("part", 400, 0, 30),
+    ]);
+    const seen: { at: number; ids: string[]; around: string[] }[] = [];
+    const aware: Nest = (view, ids, at, around) => {
+      seen.push({
+        at,
+        ids: Object.keys(view.objects).sort(),
+        around: [...around],
+      });
+      return around.includes("full")
+        ? { operations: [], left: ids.length, turned: 0 }
+        : byBoxes(view, ids, at, around);
+    };
+    const edit = plateNestEdit(drawing, [["part"]], aware);
+    assert.deepEqual(seen, [
+      { at: 0, ids: ["full", "part"], around: ["full"] },
+      { at: 1, ids: ["part"], around: [] },
+    ]);
+    assert.equal(edit?.plates, 2);
+    const after = applyAll(drawing, edit?.operations ?? []).document;
+    assert.deepEqual(plateObjects(after, 1), ["part"]);
+    // A nesting that lays nothing, nowhere, leaves all where it is.
+    const none = plateNestEdit(drawing, [["part"]], () => null);
+    assert.equal(none?.left, 1);
+    assert.deepEqual(none?.operations, []);
+  });
+
+  it("moves only what the nesting laid, a group as one, and counts the turns", () => {
+    const drawing = board([square("a", 300, 0, 10), square("b", 320, 0, 10)]);
+    const turning: Nest = (view, ids, at) => {
+      const nested = byBoxes(view, ids, at, []);
+      return nested
+        ? {
+            ...nested,
+            turned: 1,
+            // A step for an object it didn't lay is no part of the plate.
+            operations: [
+              ...nested.operations,
+              { type: "set-guides", guides: [] } as Operation,
+            ],
+          }
+        : null;
+    };
+    const edit = plateNestEdit(drawing, [["a", "b"]], turning);
+    assert.equal(edit?.turned, 1);
+    assert.equal(edit?.left, 0);
+    const after = applyAll(drawing, edit?.operations ?? []).document;
+    assert.deepEqual(plateObjects(after, 0).sort(), ["a", "b"]);
+  });
+});
+
+describe("plates beside the rest of the drawing", () => {
+  it("check each object on its own plate, and the material of the camera on the first", () => {
+    const zone = [
+      [
+        [0, 0],
+        [50, 0],
+        [50, 50],
+        [0, 50],
+      ] as [number, number][],
+    ];
+    const drawing = applyAll(
+      board(
+        [
+          square("first", 10, 10, 20),
+          square("second", STRIDE + 60, 60, 30),
+          // Across the edge of the second plate, into the space between.
+          square("across", 2 * STRIDE - 15, 10, 20),
+        ],
+        3,
+      ),
+      [
+        {
+          type: "set-bed",
+          bed: { shown: true, kept: false, zone },
+        } as Operation,
+      ],
+    ).document;
+    const findings = checkDocument(drawing);
+    const of = (kind: string) =>
+      findings.find((finding) => finding.kind === kind)?.ids ?? [];
+    assert.deepEqual(of("outside"), ["across"]);
+    // The second plate is fresh material: its square lies off the zone of the first, but
+    // nothing says so.
+    assert.deepEqual(of("off-material"), []);
+    const off = applyAll(drawing, [
+      {
+        type: "update-object",
+        id: "first",
+        patch: { transform: [1, 0, 0, 1, 40, 40] },
+      },
+    ]).document;
+    assert.deepEqual(
+      checkDocument(off).find((finding) => finding.kind === "off-material")
+        ?.ids,
+      ["first"],
+    );
+  });
+
+  it("move an object across without its formula of x, which would put it back", () => {
+    const drawing = applyAll(
+      board([square("a", 0, 0, 10), square("b", 0, 20, 10)]),
+      [
+        {
+          type: "update-object",
+          id: "a",
+          patch: { formulas: { x: "10", y: "5" } },
+        },
+      ],
+    ).document;
+    const [a, b] = movedAcross(drawing, ["a", "b"], STRIDE) as Extract<
+      Operation,
+      { type: "update-object" }
+    >[];
+    assert.deepEqual(a?.patch, {
+      transform: [1, 0, 0, 1, STRIDE, 0],
+      formulas: { y: "5" },
+    });
+    assert.deepEqual(b?.patch, { transform: [1, 0, 0, 1, STRIDE, 20] });
+  });
+
+  it("aren't added while variants lie where they would, and variants want one plate", () => {
+    const drawing = board([square("a", 10, 10, 20)]);
+    const started = startVariantsEdit(drawing, [], 2);
+    assert.notEqual(typeof started, "string");
+    const drafts = applyAll(
+      drawing,
+      (started as { operations: Operation[] }).operations,
+    ).document;
+    assert.equal(addPlateEdit(drafts), null);
+    // A nesting keeps to the one plate while the drafts lie beside it.
+    const big = applyAll(drafts, [
+      {
+        type: "add-object",
+        layer: drafts.layers[0]?.id as string,
+        index: 0,
+        object: square("x", 0, 0, 90),
+      },
+      {
+        type: "add-object",
+        layer: drafts.layers[0]?.id as string,
+        index: 0,
+        object: square("y", 0, 0, 90),
+      },
+    ] as Operation[]).document;
+    const edit = plateNestEdit(big, [["x"], ["y"]], byBoxes);
+    assert.equal(edit?.plates, 1);
+    assert.equal(edit?.left, 1);
+    assert.match(
+      startVariantsEdit(board([square("a", 10, 10, 20)], 2), [], 2) as string,
+      /several plates/,
+    );
+  });
+
+  it("nest by the shapes clear of what lies on the plate already", () => {
+    const drawing = board([
+      square("lying", 3, 3, 60),
+      square("part", 300, 0, 30),
+    ]);
+    const measure = (object: DrawObject) => boxOf(object);
+    const blind = shapeNestEdit(drawing, ["part"], measure, 2, false, null);
+    const aware = shapeNestEdit(
+      drawing,
+      ["part"],
+      measure,
+      2,
+      false,
+      null,
+      3,
+      false,
+      undefined,
+      [{ x: 3, y: 3, width: 60, height: 60 }],
+    );
+    const at = (edit: typeof blind) => {
+      const moved = applyAll(drawing, edit?.operations ?? []).document;
+      return boxOf(moved.objects.part as DrawObject);
+    };
+    // Without what lies there, the part goes into the corner, onto the square.
+    assert.ok((at(blind)?.x ?? 99) < 63);
+    // Aware of it, the part keeps its gap of 2 mm beside or below it.
+    const box = at(aware);
+    assert.ok(
+      (box?.x ?? 0) >= 65 - 1e-6 || (box?.y ?? 0) >= 65 - 1e-6,
+      JSON.stringify(box),
+    );
+    // A box takes the cells it reaches into, and only inside the sheet.
+    const sheet = sheetOf({ width: 10, height: 10 }, 1, 1, null);
+    const taken = takenBy(sheet, [{ x: -50, y: 2, width: 52.5, height: 1 }]);
+    const set: number[][] = [];
+    for (let row = 0; row < sheet.rows; row += 1) {
+      for (let column = 0; column < sheet.columns; column += 1) {
+        if (
+          ((taken[row * sheet.stride + (column >> 5)] as number) >>
+            (column & 31)) &
+          1
+        ) {
+          set.push([column, row]);
+        }
+      }
+    }
+    // Cells begin a cell and the margin of one before the artboard: to 2.5 mm across
+    // reaches into the cells 0 to 4, from 2 mm to 3 mm down into the row 4 alone.
+    assert.deepEqual(set, [
+      [0, 4],
+      [1, 4],
+      [2, 4],
+      [3, 4],
+      [4, 4],
+    ]);
+  });
+});
+
+describe("nesting onto plates way by way", () => {
+  it("groups the parts as the nesting does", () => {
+    const drawing = applyAll(
+      board([
+        square("a", 0, 0, 10),
+        square("b", 0, 20, 10),
+        square("c", 0, 40, 10),
+        square("d", 0, 60, 10),
+      ]),
+      [
+        { type: "add-group", group: { id: "g", name: "Sign" } },
+        {
+          type: "add-group",
+          group: {
+            id: "box",
+            name: "Box",
+            box: { width: 60, depth: 40, height: 40, thickness: 3 },
+          },
+        },
+        { type: "update-object", id: "a", patch: { group: "g" } },
+        { type: "update-object", id: "b", patch: { group: "g" } },
+        { type: "update-object", id: "c", patch: { group: "box" } },
+      ] as Operation[],
+    ).document;
+    assert.deepEqual(nestParts(drawing, ["a", "b", "c", "d", "gone"]), [
+      ["a", "b"],
+      ["c"],
+      ["d"],
+    ]);
+    // A single group nests its members each on its own.
+    assert.deepEqual(nestParts(drawing, ["a", "b"]), [["a"], ["b"]]);
+    assert.deepEqual(nestParts(drawing, ["d"]), [["d"]]);
+  });
+
+  it("shows each way it tries, a new plate with it, and keeps to its limit", () => {
+    const drawing = board(
+      Array.from({ length: 5 }, (_, at) =>
+        square(`s${at}`, 300 + at * 50, 300, 45),
+      ),
+    );
+    const parts = Object.keys(drawing.objects).map((id) => [id]);
+    const trying: NestSteps = function* (view, ids, at, around) {
+      const nested = byBoxes(view, ids, at, around);
+      if (nested) {
+        yield nested;
+      }
+      return nested;
+    };
+    const steps = plateNestSteps(drawing, parts, trying);
+    const tries: { at: number; plates: number[] }[] = [];
+    let next = steps.next();
+    while (!next.done) {
+      tries.push({
+        at: next.value.at,
+        plates: next.value.operations.flatMap((operation) =>
+          operation.type === "set-plates" ? [operation.plates] : [],
+        ),
+      });
+      next = steps.next();
+    }
+    // The way on the second plate shows that plate, which the drawing takes only then.
+    assert.deepEqual(tries, [
+      { at: 0, plates: [] },
+      { at: 1, plates: [2] },
+    ]);
+    assert.equal(next.value?.plates, 2);
+    // Kept to the first plate, the fifth square stays where it is.
+    const kept = plateNestEdit(drawing, parts, byBoxes, 1);
+    assert.equal(kept?.plates, 1);
+    assert.equal(kept?.left, 1);
+  });
+});

@@ -55,6 +55,10 @@ export interface McpOptions {
   readonly machines?: Workspace["machines"];
   /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
   readonly saveSvg?: Workspace["saveSvg"];
+  /** Opening a plate in xTool Studio, for open_in_xtool. */
+  readonly openInXtool?: Workspace["openInXtool"];
+  /** Saving a file for xTool Studio for each plate, for save_xtool_files. */
+  readonly saveXtool?: Workspace["saveXtool"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
   /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
@@ -88,6 +92,7 @@ export const INSTRUCTIONS = [
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
+  "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates beside the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
   "Place SVG files that the user sends with import_svg, without reading them: with fill, it makes them all one size, as large as fits on the material, and nests them there.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
@@ -206,6 +211,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       rates: options.rates,
       machines: options.machines,
       saveSvg: options.saveSvg,
+      openInXtool: options.openInXtool,
+      saveXtool: options.saveXtool,
       laser: options.laser,
       confirmMove: options.confirmMove,
       cutter: options.cutter,

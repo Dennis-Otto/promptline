@@ -212,6 +212,13 @@ const field = (name: string) => FIELDS[name.toLowerCase()] ?? name;
 
 /** Names with the name of an object or a number, by their pattern, the first that fits. */
 const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
+  [/^Add plate (\d+)$/, (a) => `Platte ${a} hinzufügen`],
+  [/^Remove plate (\d+)$/, (a) => `Platte ${a} entfernen`],
+  [
+    // The count is German by then.
+    /^Nest (\d+) Teil\(e\) onto (\d+) plates$/,
+    (a, b) => `${a} Teil(e) auf ${b} Platten verschachteln`,
+  ],
   [/^Move the layer (.+)$/, (a) => `Ebene ${a} verschieben`],
   [/^Move (.+) to (.+)$/, (a, b) => `${a} nach ${b} verschieben`],
   [/^Move (.+)$/, (a) => `${a} verschieben`],

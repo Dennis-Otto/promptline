@@ -1,0 +1,379 @@
+/**
+ * Plates: a drawing that takes more material than one artboard holds lies on several
+ * plates of the size of the artboard, side by side from the artboard to the right,
+ * PLATE_SPACE apart. An object belongs to the plate that the middle of its box lies
+ * on, and each plate is a job of its own: the laser runs one after the other, and each
+ * becomes a file of its own for xTool Studio. Nesting lays what doesn't fit on one
+ * plate onto the next. Plain functions, so that the window, the chat and the phone
+ * count the plates alike.
+ */
+import { boxOf } from "./check.ts";
+import { jobTime } from "./job.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  MAX_PLATES,
+  type Matrix,
+  plateAt,
+  plateLeft,
+  plateStride,
+  platesOf,
+  withOnly,
+} from "./model.ts";
+import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
+import { variantsOf } from "./variants.ts";
+
+export { plateAt, plateLeft, plateStride, platesOf };
+
+/**
+ * The plate, counted from 0, that an object lies on, by the middle of its box; by its
+ * origin where it has no box yet, as a text before its letters are drawn.
+ */
+export function plateOf(document: Document, id: Id): number {
+  const object = document.objects[id];
+  if (!object) {
+    return 0;
+  }
+  const box = boxOf(object);
+  return plateAt(
+    document,
+    box ? box.x + box.width / 2 : (object.transform[4] as number),
+  );
+}
+
+/**
+ * The objects that lie on a plate, from the bottom layer to the top. The drafts B and C
+ * of variants beside the artboard lie on none: they are choices, not parts to make.
+ */
+export function plateObjects(document: Document, at: number): Id[] {
+  return document.layers.flatMap((layer) =>
+    layer.objects.filter((id) => {
+      const variant = document.objects[id]?.variant;
+      return (!variant || variant === "A") && plateOf(document, id) === at;
+    }),
+  );
+}
+
+/** A transform moved across by a distance. */
+function across([a, b, c, d, e, f]: Matrix, by: number): Matrix {
+  return [a, b, c, d, Math.round((e + by) * 10_000) / 10_000 + 0, f];
+}
+
+/** An object moved across, without its formula of x, which would put it back. */
+function acrossPatch(object: DrawObject, by: number): ObjectPatch {
+  const { x, ...formulas } = object.formulas ?? {};
+  return {
+    transform: across(object.transform, by),
+    ...(x === undefined ? {} : { formulas }),
+  };
+}
+
+/** The steps that move objects across by a distance, in mm. */
+export function movedAcross(
+  document: Document,
+  ids: readonly Id[],
+  by: number,
+): Operation[] {
+  return ids.flatMap((id) => {
+    const object = document.objects[id];
+    return object
+      ? [{ type: "update-object" as const, id, patch: acrossPatch(object, by) }]
+      : [];
+  });
+}
+
+/**
+ * A plate alone, as the laser runs it and xTool Studio opens it: its objects moved onto
+ * the artboard, in a document of one plate. Only the first plate keeps the photo of the
+ * bed, as the material on the bed is that of the first plate; each plate after it goes
+ * onto fresh material.
+ */
+export function plateDocument(document: Document, at: number): Document {
+  const ids = plateObjects(document, at);
+  const only = withOnly(document, ids);
+  const moved = applyAll(
+    only,
+    movedAcross(only, ids, -plateLeft(document, at)),
+  ).document;
+  const { plates: _plates, bed, ...alone } = moved;
+  return at === 0 && bed ? { ...alone, bed } : alone;
+}
+
+/** A plate as the bar of plates and the chat tell of it. */
+export interface PlateSummary {
+  /** The plate, counted from 0. */
+  readonly at: number;
+  /** How many objects lie on it. */
+  readonly objects: number;
+  /** How long the laser runs it, in seconds. */
+  readonly seconds: number;
+}
+
+const summaries = new WeakMap<Document, PlateSummary[]>();
+
+/** Each plate of the drawing: how many objects lie on it and how long the laser runs it. */
+export function plateSummaries(document: Document): PlateSummary[] {
+  const known = summaries.get(document);
+  if (known) {
+    return known;
+  }
+  const all = Array.from({ length: platesOf(document) }, (_, at) => {
+    const plate = plateDocument(document, at);
+    return {
+      at,
+      objects: Object.keys(plate.objects).length,
+      seconds: jobTime(plate).seconds,
+    };
+  });
+  summaries.set(document, all);
+  return all;
+}
+
+/** An edit of the drawing: its label for the history and its steps. */
+export interface PlatesEdit {
+  readonly label: string;
+  readonly operations: Operation[];
+}
+
+/**
+ * The step that adds an empty plate after the last one; null where MAX_PLATES lie
+ * already, and while the drawing has variants, whose drafts lie where the plates would.
+ */
+export function addPlateEdit(document: Document): PlatesEdit | null {
+  const plates = platesOf(document);
+  return plates >= MAX_PLATES || variantsOf(document).length > 0
+    ? null
+    : {
+        label: `Add plate ${plates + 1}`,
+        operations: [{ type: "set-plates", plates: plates + 1 }],
+      };
+}
+
+/**
+ * The step that takes an empty plate away, the plates after it moving one place to the
+ * left with what lies on them; null for a plate that holds objects, for the only plate
+ * and for one that doesn't exist.
+ */
+export function removePlateEdit(
+  document: Document,
+  at: number,
+): PlatesEdit | null {
+  const plates = platesOf(document);
+  if (
+    plates === 1 ||
+    !Number.isInteger(at) ||
+    at < 0 ||
+    at >= plates ||
+    plateObjects(document, at).length > 0
+  ) {
+    return null;
+  }
+  const after = Array.from(
+    { length: plates - at - 1 },
+    (_, k) => at + 1 + k,
+  ).flatMap((each) => plateObjects(document, each));
+  return {
+    label: `Remove plate ${at + 1}`,
+    operations: [
+      ...movedAcross(document, after, -plateStride(document)),
+      { type: "set-plates", plates: plates - 1 },
+    ],
+  };
+}
+
+/** What a nesting lays: its steps, and how many parts didn't fit and how many turned. */
+export interface Nested {
+  readonly operations: Operation[];
+  readonly left: number;
+  readonly turned: number;
+}
+
+/**
+ * How a nesting lays parts onto the artboard of a document: the window's nesting by
+ * the boxes or by the shapes, with its gap and its turns, clear of the objects that
+ * lie there already (`around`); the plate, counted from 0, says which material it lays
+ * them on, as the zone that the camera found belongs to the first plate only.
+ */
+export type Nest = (
+  document: Document,
+  ids: readonly Id[],
+  at: number,
+  around: readonly Id[],
+) => Nested | null;
+
+/** A nesting as it searches: each way that it tries as it lays it, and the best at the end. */
+export type NestSteps = (
+  document: Document,
+  ids: readonly Id[],
+  at: number,
+  around: readonly Id[],
+) => Generator<Nested, Nested | null>;
+
+/** A nesting onto the plates. */
+export interface PlatesNest extends PlatesEdit {
+  /** How many plates the drawing takes after it. */
+  readonly plates: number;
+  /** How many parts no plate takes, as they are larger than the artboard or past MAX_PLATES. */
+  readonly left: number;
+  readonly turned: number;
+}
+
+/** A way that the nesting onto the plates tries: the steps of all that it laid so far, on the drawing. */
+export interface PlatesTry {
+  /** The plate that it lays now, counted from 0. */
+  readonly at: number;
+  readonly operations: Operation[];
+}
+
+/**
+ * The parts that a nesting lays, each the ids that move together, as the nesting
+ * groups them: a group as one, the panels of a box each alone, and where all is one
+ * group, its members each alone.
+ */
+export function nestParts(document: Document, ids: readonly Id[]): Id[][] {
+  const groups = new Map<Id, Id[]>();
+  for (const id of ids) {
+    const object = document.objects[id];
+    if (object) {
+      const key =
+        object.group && !document.groups?.[object.group]?.box
+          ? object.group
+          : id;
+      groups.set(key, [...(groups.get(key) ?? []), id]);
+    }
+  }
+  const all = [...groups.values()];
+  return all.length === 1 && (all[0] as Id[]).length > 1
+    ? (all[0] as Id[]).map((id) => [id])
+    : all;
+}
+
+/** Of a nesting of a plate's view, the ids that it laid and the steps that put them onto the plate. */
+function placed(
+  view: Document,
+  nested: Nested,
+  left: number,
+): { moved: Set<Id>; step: Operation[] } {
+  const updates = nested.operations.filter(
+    (operation) => operation.type === "update-object",
+  );
+  const moved = new Set(updates.map((operation) => operation.id));
+  const laid = applyAll(view, updates).document;
+  return { moved, step: movedAcross(laid, [...moved], left) };
+}
+
+/**
+ * The nesting of parts onto the plates: as many as fit onto the first plate, beside
+ * what lies there already, then those left over onto the next, and so on, with as many
+ * new plates as they take. Each plate is nested alone, as its own artboard, clear of
+ * what lies on it; a part that no plate takes stays where it is. The parts are the ids
+ * that nest together, as a group does, each a list of its own (nestParts). Each way
+ * that the nesting tries comes as it is laid, so that the window can show the search.
+ * It lays onto no more than `limit` plates, as the chat may keep to the first.
+ */
+export function* plateNestSteps(
+  document: Document,
+  parts: readonly (readonly Id[])[],
+  nest: NestSteps,
+  limit = MAX_PLATES,
+): Generator<PlatesTry, PlatesNest | null> {
+  if (parts.length === 0) {
+    return null;
+  }
+  const nesting = new Set(parts.flat());
+  // While the drawing has variants, their drafts lie where further plates would.
+  const most =
+    variantsOf(document).length > 0
+      ? Math.min(limit, platesOf(document))
+      : limit;
+  let working = document;
+  let remaining = [...parts];
+  const operations: Operation[] = [];
+  let turned = 0;
+  let used = 0;
+  for (let at = 0; remaining.length > 0 && at < most; at += 1) {
+    const left = plateLeft(document, at);
+    // The plate as an artboard of its own: what lies on it and isn't nested, and the
+    // parts still to lay, all of them moved by as much as the plate lies to the right.
+    const staying =
+      at < platesOf(working)
+        ? plateObjects(working, at).filter((id) => !nesting.has(id))
+        : [];
+    const ids = remaining.flat();
+    const view = applyAll(
+      withOnly(working, [...staying, ...ids]),
+      movedAcross(working, staying, -left),
+    ).document;
+    const steps = nest(view, ids, at, staying);
+    let next = steps.next();
+    while (!next.done) {
+      yield {
+        at,
+        operations: [
+          ...operations,
+          ...placed(view, next.value, left).step,
+          // A plate that the drawing takes only now shows as the nesting fills it.
+          ...(at >= platesOf(document)
+            ? [{ type: "set-plates" as const, plates: at + 1 }]
+            : []),
+        ],
+      };
+      next = steps.next();
+    }
+    const nested = next.value;
+    const { moved, step } = nested
+      ? placed(view, nested, left)
+      : { moved: new Set<Id>(), step: [] };
+    const onPlate = remaining.filter((part) =>
+      part.some((id) => moved.has(id)),
+    );
+    if (onPlate.length === 0) {
+      // A plate that takes nothing of what is left takes nothing on the next one either,
+      // unless what lies on it already is in the way.
+      if (staying.length > 0) {
+        continue;
+      }
+      break;
+    }
+    operations.push(...step);
+    working = applyAll(working, step).document;
+    turned += (nested as Nested).turned;
+    used = at + 1;
+    remaining = remaining.filter((part) => !onPlate.includes(part));
+  }
+  const plates = Math.max(platesOf(document), used);
+  if (plates !== platesOf(document)) {
+    operations.push({ type: "set-plates", plates });
+  }
+  return {
+    label:
+      plates > 1
+        ? `Nest ${parts.length} part(s) onto ${plates} plates`
+        : `Nest ${parts.length} part(s)`,
+    operations,
+    plates,
+    left: remaining.length,
+    turned,
+  };
+}
+
+/** The nesting of plateNestSteps at once, with a nesting that lays each plate at once. */
+export function plateNestEdit(
+  document: Document,
+  parts: readonly (readonly Id[])[],
+  nest: Nest,
+  limit = MAX_PLATES,
+): PlatesNest | null {
+  const steps = plateNestSteps(
+    document,
+    parts,
+    // biome-ignore lint/correctness/useYield: a nesting at once tries no ways to show.
+    function* (view, ids, at, around) {
+      return nest(view, ids, at, around);
+    },
+    limit,
+  );
+  // A nesting at once tries no ways, so the nesting onto the plates shows none either.
+  return (steps.next() as IteratorReturnResult<PlatesNest | null>).value;
+}

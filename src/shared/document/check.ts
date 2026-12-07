@@ -12,7 +12,7 @@ import { polylines } from "./dxf.ts";
 import { crossings, doubleLines, finerThan, type Line } from "./fabrication.ts";
 import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
-import { withoutHelpers } from "./model.ts";
+import { plateAt, plateLeft, withoutHelpers } from "./model.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -394,21 +394,26 @@ export function checkDocument(
         continue;
       }
       const box = boxOf(object);
-      if (
-        box &&
-        (box.x < -1e-6 ||
+      // Each plate is an artboard of its own, as far to the right as it lies; the
+      // material that the camera found lies on the first.
+      let plate = 0;
+      if (box) {
+        plate = plateAt(document, box.x + box.width / 2);
+        const x = box.x - plateLeft(document, plate);
+        if (
+          x < -1e-6 ||
           box.y < -1e-6 ||
-          box.x + box.width > width + 1e-6 ||
-          box.y + box.height > height + 1e-6)
-      ) {
-        outside.push(object.id);
-      } else if (
-        box &&
-        machine &&
-        (box.x + box.width > machine.width + 1e-6 ||
-          box.y + box.height > machine.height + 1e-6)
-      ) {
-        beyond.push(object.id);
+          x + box.width > width + 1e-6 ||
+          box.y + box.height > height + 1e-6
+        ) {
+          outside.push(object.id);
+        } else if (
+          machine &&
+          (x + box.width > machine.width + 1e-6 ||
+            box.y + box.height > machine.height + 1e-6)
+        ) {
+          beyond.push(object.id);
+        }
       }
       if (machine && !machine.processes.includes(process)) {
         notOffered.set(process, [
@@ -426,7 +431,7 @@ export function checkDocument(
           ...placedLines(object),
         ]);
       }
-      if (zone && offZone(object, zone)) {
+      if (zone && plate === 0 && offZone(object, zone)) {
         offMaterial.push(object.id);
       }
       if (CUTTING.includes(process)) {

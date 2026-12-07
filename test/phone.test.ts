@@ -19,10 +19,13 @@ import {
   USE_INTERVAL,
 } from "../src/main/phone/phones.ts";
 import {
+  builtPage,
+  keptFor,
   MAX_FILES,
   MAX_OBJECTS,
   MAX_PROMPT,
   messageOf,
+  pageBuild,
   photoOf,
 } from "../src/main/phone/server.ts";
 import {
@@ -38,6 +41,7 @@ import {
   photosHtml,
   pinchView,
   shrunk,
+  staleBuild,
   typedCode,
   viewBoxOf,
   zoomView,
@@ -513,6 +517,84 @@ describe("a message of the phone", () => {
   });
 });
 
+describe("the page that the phone keeps", () => {
+  const files: Record<string, string> = {
+    "phone.html":
+      '<meta charset="utf-8" /><link rel="stylesheet" href="/phone.css" /><script type="module" src="/phone.js"></script>',
+    "phone.js": "run();",
+    "phone.css": "p {}",
+  };
+  const asset = (name: string) =>
+    name in files ? new TextEncoder().encode(files[name]) : null;
+
+  it("has a build of its page, its script and its style", () => {
+    const build = pageBuild(asset);
+    assert.match(build, /^[0-9a-f]{12}$/);
+    assert.equal(pageBuild(asset), build);
+    assert.notEqual(
+      pageBuild((name) =>
+        name === "phone.js" ? new TextEncoder().encode("ran();") : asset(name),
+      ),
+      build,
+    );
+    // A file that is missing counts as empty.
+    assert.match(
+      pageBuild(() => null),
+      /^[0-9a-f]{12}$/,
+    );
+    assert.equal(
+      builtPage(files["phone.html"] as string, "abc"),
+      '<meta charset="utf-8" /><meta name="promptline-build" content="abc" /><link rel="stylesheet" href="/phone.css?v=abc" /><script type="module" src="/phone.js?v=abc"></script>',
+    );
+  });
+
+  it("is kept a year, its script and its style by their build, and nothing else", () => {
+    assert.equal(
+      keptFor("phone.html", null, "abc"),
+      "private, max-age=31536000",
+    );
+    assert.equal(
+      keptFor("phone.js", "abc", "abc"),
+      "private, max-age=31536000, immutable",
+    );
+    assert.equal(keptFor("phone.css", "old", "abc"), "no-cache");
+    assert.equal(keptFor("phone.js", null, "abc"), "no-cache");
+    assert.equal(keptFor("icon.svg", null, "abc"), "no-cache");
+  });
+
+  it("comes from the server with its build, which the first message says too", async () => {
+    const { running, pair } = await served({ asset });
+    try {
+      const build = pageBuild(asset);
+      const page = await call(running.port, "GET", "/");
+      assert.equal(page.headers["cache-control"], "private, max-age=31536000");
+      assert.match(
+        page.body.toString(),
+        new RegExp(`src="/phone.js\\?v=${build}"`),
+      );
+      const script = await call(running.port, "GET", `/phone.js?v=${build}`);
+      assert.equal(
+        script.headers["cache-control"],
+        "private, max-age=31536000, immutable",
+      );
+      assert.equal(script.body.toString(), "run();");
+      assert.equal(
+        (await call(running.port, "GET", "/phone.css")).headers[
+          "cache-control"
+        ],
+        "no-cache",
+      );
+      const cookie = await pair();
+      const stream = await listen(running.port, cookie);
+      await stream.next(1);
+      assert.equal((stream.parts[0] as { build: string }).build, build);
+      stream.close();
+    } finally {
+      await running.close();
+    }
+  });
+});
+
 describe("the server of the phone", () => {
   it("serves the page, packed where the browser takes it", async () => {
     const { running } = await served();
@@ -974,6 +1056,11 @@ describe("the page of the phone", () => {
     assert.equal(pairCodeOf("#abcdefghijklmnop_-123"), "abcdefghijklmnop_-123");
     assert.equal(pairCodeOf("#short"), null);
     assert.equal(pairCodeOf(""), null);
+    // A page that the phone kept loads the newer one of the app, once.
+    assert.equal(staleBuild("old", "new", null), true);
+    assert.equal(staleBuild("new", "new", null), false);
+    assert.equal(staleBuild("old", "new", "new"), false);
+    assert.equal(staleBuild("", "new", null), false);
     assert.deepEqual(shrunk(4096, 3072), { width: 2048, height: 1536 });
     assert.deepEqual(shrunk(800, 600), { width: 800, height: 600 });
     assert.deepEqual(shrunk(0, 0), { width: 1, height: 1 });

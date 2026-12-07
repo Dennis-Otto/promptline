@@ -4,6 +4,7 @@
  * plain functions; index.ts wires them to the page.
  */
 import type { ChatEntry } from "../../shared/chat-log.ts";
+import { PLATE_SPACE } from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
 import type {
   PhoneCanvas,
@@ -85,13 +86,21 @@ export function phoneChatHtml(
   return rows.join("");
 }
 
-/** The inside of the SVG of the canvas, in mm: the artboard, the photo of the bed under the drawing, and the drawing. */
+/**
+ * The inside of the SVG of the canvas, in mm: the artboard and the plates beside it,
+ * the photo of the bed under the drawing, and the drawing.
+ */
 export function canvasSvg(canvas: PhoneCanvas): string {
   const { width, height, photo } = canvas;
   const under = photo
     ? `<image href="/api/photo?key=${encodeURIComponent(photo.key)}" x="${photo.x}" y="${photo.y}" width="${photo.width}" height="${photo.height}" preserveAspectRatio="none"/>`
     : "";
-  return `<rect class="artboard" width="${width}" height="${height}"/>${under}<g class="drawing">${canvas.svg}</g>`;
+  const sheets = Array.from(
+    { length: canvas.plates ?? 1 },
+    (_, at) =>
+      `<rect class="artboard"${at > 0 ? ` x="${at * (width + PLATE_SPACE)}"` : ""} width="${width}" height="${height}"/>`,
+  ).join("");
+  return `${sheets}${under}<g class="drawing">${canvas.svg}</g>`;
 }
 
 /** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */
@@ -116,21 +125,27 @@ export function viewBoxOf(
     .join(" ");
 }
 
-/** The view that shows the whole artboard in a box, with a margin around it. */
+/** The view that shows the whole artboard in a box, with its plates beside it, and a margin around. */
 export function fitView(
   box: { readonly width: number; readonly height: number },
-  artboard: { readonly width: number; readonly height: number },
+  artboard: {
+    readonly width: number;
+    readonly height: number;
+    readonly plates?: number;
+  },
   margin = 16,
 ): View {
+  const plates = artboard.plates ?? 1;
+  const width = plates * (artboard.width + PLATE_SPACE) - PLATE_SPACE;
   const scale = clamp(
     Math.min(
-      (box.width - 2 * margin) / artboard.width,
+      (box.width - 2 * margin) / width,
       (box.height - 2 * margin) / artboard.height,
     ),
   );
   return {
     scale,
-    x: (box.width - artboard.width * scale) / 2,
+    x: (box.width - width * scale) / 2,
     y: (box.height - artboard.height * scale) / 2,
   };
 }
@@ -256,6 +271,18 @@ export function installHint(phone: {
 /** The answers that the agent offered to its last message, as buttons; none while it works. */
 export function phoneRepliesHtml(chat: PhoneChat): string {
   return chat.working ? "" : repliesHtml(lastReplies(chat.entries));
+}
+
+/**
+ * Whether the page that the phone kept is older than the one that the app serves, and
+ * the phone hasn't loaded that one yet; a page without a build never is.
+ */
+export function staleBuild(
+  own: string,
+  served: string,
+  loaded: string | null,
+): boolean {
+  return own !== "" && own !== served && loaded !== served;
 }
 
 /** The code of the QR code in the fragment of the address, or null for none. */
