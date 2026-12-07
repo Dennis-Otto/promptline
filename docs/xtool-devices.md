@@ -32,7 +32,12 @@ After a photo, the largest piece of material suggests its preset, such as *Looks
 
 Nesting keeps the parts on the zone found, and the inspector says how many more of a selected part fit there beside what lies on it already, such as *7× more fit*; *Place* puts the copies there as one step.
 
-A series can go onto the pieces found, such as wooden tags or slices of a branch laid out on the bed at random. Under *Make the Series* in the inspector, for a design whose texts say `{Name}`, *On the pieces found* lays each line onto a piece of its own, in the order that a reader goes: rows from the top, each from the left. Each copy sits in the middle of its piece, turned as the piece lies, a quarter more where its long side then runs along that of the piece, upright on a round slice, and smaller where the piece is smaller, 2 mm from its edge; never larger. It is one step, which undo takes back. Names left over are said, and pieces left over stay empty; specks smaller than a square centimetre don't count as pieces. The option is greyed out until a photo of the bed has found the material.
+A series can go onto the pieces found, such as wooden tags or slices of a branch laid out on the bed at random. Under *Make the Series* in the inspector, for a design whose texts say `{Name}`, *On the pieces found* lays each line onto a piece of its own.
+
+- **In reading order.** The lines go onto the pieces as a reader goes: rows from the top, each from the left.
+- **In the middle of each piece.** Each copy sits in the middle of its piece, turned as the piece lies, a quarter more where its long side then runs along that of the piece, and upright on a round slice. It is smaller where the piece is smaller, 2 mm from its edge; never larger.
+- **One step.** Undo takes it back. Names left over are said, and pieces left over stay empty; specks smaller than a square centimetre don't count as pieces.
+- **After a photo.** The option is greyed out until a photo of the bed has found the material.
 
 The height comes from the red dot, as in xTool Studio: the height above the dot's zero, as xTool Studio shows it, such as 49.3 mm for 3 mm plywood on the honeycomb ([decision 0253](decisions/0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md), [decision 0306](decisions/0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md)). It depends on what lies under the material, so it isn't the thickness; the thickness field stays the material's, and names its preset.
 
@@ -66,7 +71,11 @@ The height comes from the red dot, as in xTool Studio: the height above the dot'
 - **The chat.** `capture_detail_photo`, with an area or without, after the same window.
 - **Not yet tested** on an X1.
 
-The photo lies where xTool Studio puts its own. xTool Studio's canvas of the X1 is the frame of the overview camera, 782 × 360 mm with the photo from its corner, and the laser's origin lies in it at 92 mm across and 13 mm down, its co2Origin; so the photo lies 92 mm left of and 13 mm above the artboard, and *Open in xTool Studio* moves the objects back by as much, or by where the document's photo lies, so that they lie on the same material there. The photo is made straight for the top of the material: the red dot counts from a zero at the depth of 34.5 mm in the camera's frame, just below its calibration board, as xTool Studio's thick_offset says, and a height measured puts the photo that much above it. Without a height, the photo lies at the thickness of the field above the honeycomb. On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs.
+The photo lies where xTool Studio puts its own.
+
+- **Its place.** xTool Studio's canvas of the X1 is the frame of the overview camera, 782 × 360 mm with the photo from its corner, and the laser's origin lies in it at 92 mm across and 13 mm down, its co2Origin. So the photo lies 92 mm left of and 13 mm above the artboard, and *Open in xTool Studio* moves the objects back by as much, or by where the document's photo lies, so that they lie on the same material there.
+- **Its height.** The photo is made straight for the top of the material: the red dot counts from a zero at the depth of 34.5 mm in the camera's frame, just below its calibration board, as xTool Studio's thick_offset says, and a height measured puts the photo that much above it. Without a height, the photo lies at the thickness of the field above the honeycomb.
+- **How well it matches.** On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs.
 
 ## C1
 
