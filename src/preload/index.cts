@@ -139,6 +139,23 @@ contextBridge.exposeInMainWorld("app", {
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
     orderFiles: (plates: unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("order-files", plates),
+    // The phone in the home network: on or off, its QR code, the phones paired, and
+    // each message of a phone, which the page sends as its own.
+    phone: {
+        status: (): Promise<unknown> => ipcRenderer.invoke("phone-status"),
+        set: (on: boolean): Promise<unknown> =>
+            ipcRenderer.invoke("phone-set", on),
+        remove: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("phone-remove", id),
+        onChanged: (listener: () => void): void => {
+            ipcRenderer.on("phone-changed", () => listener());
+        },
+        onPrompt: (listener: (message: unknown) => void): void => {
+            ipcRenderer.on("phone-prompt", (_event, message) =>
+                listener(message),
+            );
+        },
+    },
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),
     onSettingsChanged: (listener: (settings: unknown) => void): void => {

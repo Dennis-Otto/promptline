@@ -43,6 +43,7 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
+import type { PhoneFile, PhoneStatus } from "../shared/phone.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
@@ -253,6 +254,23 @@ export interface AppApi {
   readonly cutter: CutterCalls;
   /** Calls the listener when the C1 waits for its button to be pressed. */
   onCutterButton(listener: () => void): void;
+  /** The phone in the home network: whether it may reach the app, its QR code, and the phones paired. */
+  readonly phone: PhoneCalls;
+}
+
+/** The calls of the phone, as docs/phone.md describes it. */
+export interface PhoneCalls {
+  status(): Promise<PhoneStatus>;
+  /** Lets phones reach the app, or no more; the status once the server runs or is gone. */
+  set(on: boolean): Promise<PhoneStatus>;
+  /** Takes a phone off the list. */
+  remove(id: string): Promise<PhoneStatus>;
+  /** Calls the listener as a phone pairs, opens its page or closes it. */
+  onChanged(listener: () => void): void;
+  /** Calls the listener with each message of a phone, which the window sends as its own. */
+  onPrompt(
+    listener: (message: { prompt: string; files: PhoneFile[] }) => void,
+  ): void;
 }
 
 export type FileCommand =
@@ -332,7 +350,7 @@ export type ChatEvent =
 const ENGLISH = textOf("en");
 
 /** The label of a tool of Promptline in the chat, or its own name for another. */
-function toolLabel(name: string, text: Text): string {
+export function toolLabel(name: string, text: Text): string {
   const key = `chat.tool.${name}` as MessageKey;
   return key in MESSAGES.en ? text(key) : name;
 }

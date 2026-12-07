@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- The page of the phone, which the app serves in the home network: docs/phone.md. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>Promptline</title>
+    <link rel="stylesheet" href="/phone.css" />
+    <script type="module" src="/phone.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <strong class="name">Promptline</strong>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="chat" aria-selected="true">
+          Chat
+        </button>
+        <button type="button" role="tab" data-tab="canvas" aria-selected="false">
+          Canvas
+        </button>
+      </div>
+      <span class="link" data-state="connecting" role="status"></span>
+    </header>
+    <section id="pair" class="pair" hidden>
+      <p class="pair-text"></p>
+    </section>
+    <section id="chat" class="panel" role="tabpanel">
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+      <p class="working" hidden><span class="dot"></span><span class="working-text"></span></p>
+      <form id="composer" class="composer">
+        <ul id="photos" class="photos"></ul>
+        <div class="row">
+          <label class="photo-button" aria-label="Photo">
+            <input type="file" accept="image/*" multiple hidden />
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+          </label>
+          <textarea name="prompt" rows="1" enterkeyhint="send"></textarea>
+          <button type="button" class="stop" hidden aria-label="Stop">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+          </button>
+          <button type="submit" class="send" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3-6z" /></svg>
+          </button>
+        </div>
+      </form>
+    </section>
+    <section id="canvas" class="panel" role="tabpanel" hidden>
+      <svg id="drawing" class="drawing-view" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" role="img" aria-label="Canvas"></svg>
+      <div class="canvas-tools">
+        <button type="button" data-act="undo" aria-label="Undo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+        </button>
+        <button type="button" data-act="redo" aria-label="Redo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+        </button>
+        <button type="button" data-act="fit" aria-label="Fit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
+        </button>
+      </div>
+    </section>
+  </body>
+</html>

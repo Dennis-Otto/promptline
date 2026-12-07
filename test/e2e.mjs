@@ -327,7 +327,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5408,4 +5408,137 @@ async function steps(page, app) {
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
+  await phoneSteps(page, app);
+}
+
+/**
+ * The phone in the home network: the sheet of the window turns it on, a window of the
+ * size of a phone opens its page by the code of the QR code, sees the canvas, undoes
+ * and redoes a step, and sends a message with a photo, which the chat of the window
+ * sends as its own; taken off the list, the phone is asked to pair again. Only where
+ * the server stays on this computer, in CI or with PROMPTLINE_PHONE_HOST=127.0.0.1,
+ * so that no firewall asks on the computer of a developer.
+ */
+async function phoneSteps(page, app) {
+  if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
+    console.log(
+      "The phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+    );
+    return;
+  }
+  await page.click('#titlebar [data-command="phone"]');
+  await page.waitForSelector('#phone-sheet[open] #phone-form input[name="on"]');
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForSelector("#phone-form .phone-qr, #phone-form .refusal", {
+    timeout: 10_000,
+  });
+  const status = await page.evaluate(() => window.app.phone.status());
+  expect(
+    status.on && status.port > 0 && status.code,
+    `The phone is ${JSON.stringify({ ...status, code: Boolean(status.code) })}.`,
+  );
+  const [phone] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(({ BrowserWindow }, address) => {
+      const window = new BrowserWindow({ width: 390, height: 844 });
+      void window.loadURL(address);
+    }, `http://127.0.0.1:${status.port}/#${status.code}`),
+  ]);
+  try {
+    await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
+    expect(
+      (await phone.evaluate(() => location.hash)) === "",
+      "The page of the phone keeps the code in its address.",
+    );
+    // The sheet of the window counts the phone.
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#phone-form .phone-connected")
+          ?.textContent.endsWith(": 1"),
+      null,
+      { timeout: 10_000 },
+    );
+    // The canvas, fitted to the phone, and undo and redo of a step from there.
+    await phone.click('[data-tab="canvas"]');
+    await phone.waitForSelector("#drawing .artboard");
+    const drawn = await phone.evaluate(() => ({
+      box: document.querySelector("#drawing").getAttribute("viewBox"),
+      shapes: document.querySelectorAll("#drawing .drawing *").length,
+    }));
+    expect(
+      /^-?[\d.]+ -?[\d.]+ [\d.]+ [\d.]+$/.test(drawn.box ?? "") &&
+        drawn.shapes > 0,
+      `The phone draws ${JSON.stringify(drawn)}.`,
+    );
+    const done = async () =>
+      (await page.evaluate(() => window.app.history())).done.length;
+    const steps = await done();
+    await phone.click('[data-act="undo"]');
+    await page.waitForFunction(
+      async (count) => (await window.app.history()).done.length === count,
+      steps - 1,
+      { timeout: 5_000 },
+    );
+    await phone.click('[data-act="redo"]');
+    await page.waitForFunction(
+      async (count) => (await window.app.history()).done.length === count,
+      steps,
+      { timeout: 5_000 },
+    );
+    // A message with a photo of the phone: the window sends it, with the photo.
+    await phone.click('[data-tab="chat"]');
+    const png = await phone.evaluate(() => {
+      const paper = document.createElement("canvas");
+      paper.width = 64;
+      paper.height = 48;
+      const pen = paper.getContext("2d");
+      pen.fillStyle = "#c08040";
+      pen.fillRect(0, 0, 64, 48);
+      return paper.toDataURL("image/png").split(",")[1];
+    });
+    await phone.setInputFiles('#composer input[type="file"]', {
+      name: "bed.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(png, "base64"),
+    });
+    await phone.waitForSelector("#photos .photo-chip");
+    await phone.fill('#composer textarea[name="prompt"]', "From the sofa");
+    await phone.click("#composer .send");
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .message.user")].some(
+          (message) =>
+            message.textContent.includes("From the sofa") &&
+            message.textContent.includes("bed.jpg"),
+        ),
+      null,
+      { timeout: 10_000 },
+    );
+    // The phone shows the message too, as the chat keeps it.
+    await phone.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .message.user")].some(
+          (message) => message.textContent.includes("From the sofa"),
+        ),
+      null,
+      { timeout: 10_000 },
+    );
+    // Taken off the list, the phone is asked to pair again.
+    await page.click("#phone-form .phone-remove");
+    await phone.waitForSelector("#pair:not([hidden])", { timeout: 10_000 });
+    await page.waitForSelector("#phone-form .phone-list", {
+      state: "detached",
+    });
+  } finally {
+    await phone.close();
+  }
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForFunction(
+    async () => !(await window.app.phone.status()).on,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#phone-form [type="submit"]');
+  await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }

@@ -1364,6 +1364,26 @@ describe("mount", () => {
       }),
     },
     onCutterButton: () => {},
+    phone: {
+      status: async () => ({
+        on: false,
+        port: null,
+        addresses: [],
+        code: null,
+        expires: null,
+        phones: [],
+        connected: 0,
+        problem: null,
+      }),
+      set: async () => {
+        throw new Error("not in the test");
+      },
+      remove: async () => {
+        throw new Error("not in the test");
+      },
+      onChanged: () => {},
+      onPrompt: () => {},
+    },
     readClipboard: async () => ({ svg: null, picture: null }),
     writeClipboard: async () => true,
     fonts: async () => [],

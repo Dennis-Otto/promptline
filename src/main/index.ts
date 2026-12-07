@@ -232,6 +232,7 @@ startApp(
     templates: path.join(app.getPath("userData"), "templates"),
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
+    phones: path.join(app.getPath("userData"), "phones.json"),
   },
   undefined,
   undefined,

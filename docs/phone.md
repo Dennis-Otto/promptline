@@ -1,0 +1,44 @@
+---
+description: "Promptline on your phone: the chat and the canvas in the browser of a phone in your home network, paired by a QR code, with no app to install and nothing in the cloud."
+---
+
+# Promptline on your phone
+
+Your phone shows the chat and the canvas of Promptline in its browser and writes to the agent, so you can send the next step from the sofa or from beside the laser. Promptline on your computer serves a page in your home network, and your phone opens it after it scans a QR code. There is no app to install, no account and nothing in the cloud. The phone reaches Promptline only while it is in the same Wi-Fi.
+
+## Set it up
+
+1. Choose **File > Phone…**, or the phone button in the title bar.
+2. Turn on **Phones in the home network may reach Promptline**.
+3. Scan the QR code with the camera of your phone. Its browser opens the page of Promptline.
+
+The first time, Windows may ask whether Promptline may use the network. Allow it for private networks, which is your home network, and leave public networks unticked. macOS may ask whether Promptline may accept incoming connections: allow it.
+
+The phone stays paired. The next time, open the same address on the phone, or keep it on its home screen: in Safari with *Share > Add to Home Screen*, in Chrome with *Add to Home screen*.
+
+## What the phone does
+
+| Tab | What it shows | What you do there |
+| --- | --- | --- |
+| Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, stop the agent |
+| Canvas | the artboard with the drawing and the photo of the bed, as the window has them | move it with one finger, zoom it with two, fit it with a double tap; undo and redo a step |
+
+A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. The photos go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. Everything changes on the phone as it changes on the computer, within half a second.
+
+## Safety
+
+- **Off until you turn it on.** Promptline serves the page only while the switch is on, and remembers the switch for its next start.
+- **Your home network only.** The server answers only devices with a private address (192.168.x.x, 10.x.x.x, 172.16–31.x.x and those of IPv6), and only when the phone asks for an address and not a name. A page on the internet can't reach it through your browser.
+- **Paired phones only.** The code in the QR code pairs one phone and works for 10 minutes. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
+- **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
+- **No secrets travel.** The phone sees the chat and the drawing, not your settings, keys, files or the projects of other tabs. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
+
+## When it doesn't connect
+
+| What you see | What helps |
+| --- | --- |
+| The phone can't open the page | Put the phone in the same Wi-Fi as the computer, not in a guest network. Some routers keep devices of a Wi-Fi apart (client isolation): turn that off, or use the main network. |
+| Windows didn't ask, and the page doesn't open | Allow Promptline for private networks in *Windows Security > Firewall & network protection > Allow an app through firewall*, and make sure the network of the computer is a private one. |
+| The sheet shows other addresses | The computer is in more than one network, such as through a VPN or WSL. Type the address of the network your phone is in. |
+| The page asks to scan the QR code | The phone was removed, or its browser forgot its cookie. Scan a new code in the sheet. |
+| The sheet says the port is taken | Another program uses port 47323 and the nine after it. Close it, or restart Promptline. |

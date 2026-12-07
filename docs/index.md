@@ -62,6 +62,12 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     Raster engraving at the lines per mm of the machine, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
 
+- :material-cellphone:{ .lg .middle } **On your phone**
+
+    ---
+
+    The chat and the canvas in the browser of your phone, in your home network, paired by a QR code: [write to the agent](phone.md) from the sofa, with photos from its camera.
+
 </div>
 
 ## See it work

@@ -33,6 +33,7 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Square,
   SquareDashed,
@@ -236,6 +237,7 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
+import type { PhoneStatus } from "../shared/phone.ts";
 import {
   type Recipe,
   recipeFields,
@@ -460,6 +462,7 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { phoneSheetHtml, pictureType } from "./phone-sheet.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
@@ -624,6 +627,7 @@ declare global {
 createIcons({
   icons: {
     Send,
+    Smartphone,
     ChevronDown,
     ArrowUp,
     Circle,
@@ -2150,6 +2154,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
       return void window.app.project("open-in-xtool");
     case "laser":
       return void openLaserSheet();
+    case "phone":
+      return void openPhoneSheet();
     case "zoom-in":
       return view && glide(zoom(view, 1.25, ...middle));
     case "zoom-out":
@@ -4731,6 +4737,9 @@ async function run(command: MenuCommand) {
     case "prepare-order":
       openOrderSheet();
       return;
+    case "phone":
+      void openPhoneSheet();
+      return;
     case "devices":
       void openLaserSheet();
       return;
@@ -6775,6 +6784,80 @@ const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
     ? order
     : { label: order.label, operations: orderPreview(current, order) };
 });
+// The phone in the home network, as docs/phone.md says: the sheet turns it on, shows
+// the QR code that pairs one more phone, and the phones paired; a message of a phone
+// goes into the chat as if it were typed here.
+const phoneSheet = document.querySelector("#phone-sheet") as HTMLDialogElement;
+const phoneForm = document.querySelector("#phone-form") as HTMLFormElement;
+const phoneButton = document.querySelector(
+  '#titlebar [data-command="phone"]',
+) as HTMLElement;
+let phoneTimer: number | undefined;
+function showPhone(status: PhoneStatus) {
+  phoneButton.dataset.on = String(status.on);
+  phoneButton.dataset.connected = String(status.connected > 0);
+  if (phoneSheet.open) {
+    phoneForm.innerHTML = phoneSheetHtml(status, locale);
+  }
+}
+async function openPhoneSheet() {
+  const status = await window.app.phone.status();
+  if (!phoneSheet.open) {
+    phoneSheet.showModal();
+  }
+  showPhone(status);
+  // The code to pair with changes after a while: the sheet asks anew while it is open.
+  window.clearInterval(phoneTimer);
+  phoneTimer = window.setInterval(
+    () => void window.app.phone.status().then(showPhone),
+    30_000,
+  );
+}
+phoneSheet.addEventListener("close", () => window.clearInterval(phoneTimer));
+phoneForm.addEventListener("change", (event) => {
+  const toggle = (event.target as Element).closest<HTMLInputElement>(
+    'input[name="on"]',
+  );
+  if (toggle) {
+    toggle.disabled = true;
+    void window.app.phone.set(toggle.checked).then(showPhone);
+  }
+});
+phoneForm.addEventListener("click", (event) => {
+  const remove = (event.target as Element).closest<HTMLElement>(
+    "[data-remove]",
+  );
+  if (remove?.dataset.remove) {
+    void window.app.phone.remove(remove.dataset.remove).then(showPhone);
+  }
+});
+window.app.phone.onChanged(
+  () => void window.app.phone.status().then(showPhone),
+);
+void window.app.phone.status().then(showPhone);
+window.app.phone.onPrompt(async ({ prompt, files }) => {
+  const items: Pending[] = await Promise.all(
+    files.map(async (each) => {
+      const file = new File([each.data as Uint8Array<ArrayBuffer>], each.name, {
+        type: pictureType(each.name),
+      });
+      const thumb = await thumbnailOf(file);
+      return thumb ? { file, thumb } : { file };
+    }),
+  );
+  showPanel("chat");
+  // While the agent works, the photos wait for the next message, as those of the field do.
+  if (document.body.classList.contains("thinking") && items.length > 0) {
+    pending.push(...items);
+    showPending();
+    if (prompt) {
+      void send(prompt, []);
+    }
+    return;
+  }
+  void send(prompt, items);
+});
+
 function openOrderSheet() {
   if (!current) {
     return;

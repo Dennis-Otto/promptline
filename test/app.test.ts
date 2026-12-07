@@ -38,6 +38,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import type { PhoneStatus } from "../src/shared/phone.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -103,6 +104,7 @@ function fakeElectron(
         this.contentsListeners.set(event, listener),
       removeListener: (event: string) => this.contentsListeners.delete(event),
       isLoading: () => this.loading,
+      getURL: () => this.url ?? "",
     };
     isDestroyed() {
       return false;
@@ -2090,6 +2092,11 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Prepare an Order…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
+    // Phone… opens the sheet of the phone.
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Phone…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "phone"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -2116,6 +2123,7 @@ describe("the project of the app", () => {
         "Open in xTool Studio",
         "Prepare an Order…",
         "xTool Devices…",
+        "Phone…",
         undefined,
         "New Tab",
         "Close Tab",
@@ -2144,6 +2152,12 @@ describe("the project of the app", () => {
       linux.sent.some(
         ([channel, command]) =>
           channel === "menu-command" && command === "prepare-order",
+      ),
+    );
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "phone",
       ),
     );
     assert.deepEqual(linux.sent.slice(-4), [
@@ -2790,6 +2804,140 @@ describe("the settings of the app", () => {
     assert.equal(kept.gridShown, false);
     assert.equal(kept.mcpPort, 50000);
     assert.equal(kept.theme, "system");
+  });
+});
+
+describe("the phone in the home network", () => {
+  const call = (
+    fake: ReturnType<typeof fakeElectron>,
+    channel: string,
+    ...args: unknown[]
+  ) => fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+  /** A request of a phone, as its browser makes it. */
+  const ask = async (
+    port: number,
+    method: string,
+    at: string,
+    options: { cookie?: string; body?: string } = {},
+  ) =>
+    fetch(`http://127.0.0.1:${port}${at}`, {
+      method,
+      headers: options.cookie ? { cookie: options.cookie } : {},
+      ...(options.body ? { body: options.body } : {}),
+    });
+
+  it("turns on from its sheet, serves its page, and passes on what the phone asks", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-phone-app-"));
+    mkdirSync(path.join(folder, "renderer", "phone"), { recursive: true });
+    writeFileSync(
+      path.join(folder, "renderer", "phone", "phone.html"),
+      "<p>phone</p>",
+    );
+    const fake = fakeElectron(true);
+    const history = new History(welcomeDocument());
+    startApp(
+      fake.electron,
+      {
+        ...paths,
+        renderer: path.join(folder, "renderer"),
+        phones: path.join(folder, "phones.json"),
+      },
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+    );
+    await fake.becomeReady();
+    const off = (await call(fake, "phone-status")) as PhoneStatus;
+    assert.equal(off.on, false);
+    // What is no choice changes nothing; the window hears of it all the same.
+    assert.deepEqual(await call(fake, "phone-set", "yes"), off);
+    assert.deepEqual(fake.sent.at(-1), ["phone-changed", undefined]);
+    const on = (await call(fake, "phone-set", true)) as PhoneStatus;
+    const port = on.port as number;
+    assert.ok(port > 0 && on.code);
+    try {
+      // The page, from the folder of the pages; a file that is missing isn't there.
+      const page = await ask(port, "GET", "/");
+      assert.equal(await page.text(), "<p>phone</p>");
+      assert.equal((await ask(port, "GET", "/phone.js")).status, 404);
+      const paired = await ask(port, "POST", "/api/pair", {
+        body: JSON.stringify({ code: on.code }),
+      });
+      assert.equal(paired.status, 200);
+      assert.deepEqual(fake.sent.at(-1), ["phone-changed", undefined]);
+      const cookie = String(paired.headers.get("set-cookie")).split(
+        ";",
+      )[0] as string;
+      // The first of the events: the language, the chat and the canvas of the window.
+      const events = await ask(port, "GET", "/api/events", { cookie });
+      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      const state = JSON.parse(first.slice(6)) as {
+        locale: string;
+        chat: { working: boolean };
+        canvas: { width: number };
+      };
+      assert.equal(state.locale, "en");
+      assert.equal(state.chat.working, false);
+      assert.equal(state.canvas.width, history.document.artboard.width);
+      await reader.cancel();
+      assert.equal(
+        (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
+        404,
+      );
+      // A message goes to the window, which sends it as its own.
+      const sent = await ask(port, "POST", "/api/chat", {
+        cookie,
+        body: JSON.stringify({ prompt: "A star", files: [] }),
+      });
+      assert.equal(sent.status, 202);
+      assert.deepEqual(
+        fake.sent.find(([channel]) => channel === "phone-prompt"),
+        ["phone-prompt", { prompt: "A star", files: [] }],
+      );
+      // Without the window of the drawing, such as while it reloads, it goes nowhere.
+      const window = fake.windows[0] as { url?: string | undefined };
+      const shown = window.url;
+      window.url = "about:blank";
+      await ask(port, "POST", "/api/chat", {
+        cookie,
+        body: JSON.stringify({ prompt: "Lost", files: [] }),
+      });
+      window.url = shown;
+      assert.equal(
+        fake.sent.filter(([channel]) => channel === "phone-prompt").length,
+        1,
+      );
+      // Stop without a turn, and undo and redo with no step to take.
+      for (const act of ["stop", "undo", "redo"]) {
+        assert.equal(
+          (await ask(port, "POST", `/api/${act}`, { cookie })).status,
+          204,
+        );
+      }
+      // The phone goes off the list; what is no phone changes nothing.
+      const id = (call(fake, "phone-status") as PhoneStatus).phones[0]?.id;
+      assert.equal(
+        (call(fake, "phone-remove", 5) as PhoneStatus).phones.length,
+        1,
+      );
+      assert.equal(
+        (call(fake, "phone-remove", id) as PhoneStatus).phones.length,
+        0,
+      );
+    } finally {
+      // The app quits: the server ends, the choice stays for the next start.
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => {} }] as never[]),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await assert.rejects(ask(port, "GET", "/"));
+    assert.equal(
+      JSON.parse(readFileSync(path.join(folder, "phones.json"), "utf8")).on,
+      true,
+    );
   });
 });
 
