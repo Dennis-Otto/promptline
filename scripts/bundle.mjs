@@ -39,6 +39,16 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
+// The worker that checks a design for the machine off the page, a script of its own.
+await build({
+  entryPoints: ["src/renderer/check/index.ts"],
+  outfile: "dist/renderer/check.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  logLevel: "warning",
+});
 copyFileSync(
   "node_modules/canvaskit-wasm/bin/canvaskit.wasm",
   "dist/renderer/canvaskit.wasm",

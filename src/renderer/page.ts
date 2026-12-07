@@ -51,6 +51,7 @@ import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
+import type { AgentReadiness } from "./setup-sheet.ts";
 
 /** What the main process tells the page about the system. */
 export interface Appearance {
@@ -86,7 +87,11 @@ export interface AppApi {
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
-  edit(label: string, operations: readonly Operation[]): Promise<string | null>;
+  edit(
+    label: string,
+    operations: readonly Operation[],
+    joins?: string,
+  ): Promise<string | null>;
   /** Takes the newest step back, whoever made it; its label, or null without one. */
   undo(): Promise<string | null>;
   /** Applies the step that undo took back last; its label, or null without one. */
@@ -166,6 +171,16 @@ export interface AppApi {
   ): Promise<TemplateView[] | { refused: string }>;
   /** Deletes a template; the templates after. */
   deleteTemplate(id: string): Promise<TemplateView[] | { refused: string }>;
+  /** Whether Claude Code and Codex are there and signed in, for the setup of the first start. */
+  agentReadiness(): Promise<NonNullable<AgentReadiness>>;
+  /** Keeps an error of the page with those of the app, scrubbed of the user's data. */
+  reportProblem(problem: { message: string; stack?: string }): Promise<boolean>;
+  /** The report of the last errors, as Markdown for an issue. */
+  problemReport(): Promise<string>;
+  /** Opens the page of a new issue on GitHub, empty. */
+  openIssue(): Promise<void>;
+  /** Saves each plate of an order as a file of xTool Studio in a folder the user chooses: how many, or null. */
+  orderFiles(plates: readonly Document[]): Promise<number | null>;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;
@@ -683,6 +698,28 @@ export function toolForKey(event: {
  * selection) choose, as in other editors; by the place of the key, so that it holds for
  * each layout of the keyboard.
  */
+/** Zoom in or out by key: Cmd on macOS, Ctrl elsewhere, with + (or =) or −; null for another key. */
+export function zoomStepForKey(
+  event: {
+    key: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    altKey: boolean;
+    inField: boolean;
+  },
+  platform: string,
+): "zoom-in" | "zoom-out" | null {
+  const command = platform === "darwin" ? event.metaKey : event.ctrlKey;
+  if (!command || event.altKey || event.inField) {
+    return null;
+  }
+  return event.key === "+" || event.key === "="
+    ? "zoom-in"
+    : event.key === "-"
+      ? "zoom-out"
+      : null;
+}
+
 export function zoomForKey(event: {
   code: string;
   shiftKey: boolean;
@@ -825,4 +862,33 @@ export function sidebarWidth(
   return Math.round(
     Math.min(widest, Math.max(SIDEBAR_LIMITS[0], windowWidth - gap - pointerX)),
   );
+}
+
+/**
+ * The tab of the sidebar that a key goes to from the one at `at` of `count`: the arrows
+ * to the next or the one before, round, Home and End to the first and the last; null
+ * for another key, or where no tab has the focus.
+ */
+export function panelTabStep(
+  key: string,
+  at: number,
+  count: number,
+): number | null {
+  if (at < 0 || count === 0) {
+    return null;
+  }
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return (at + 1) % count;
+    case "ArrowLeft":
+    case "ArrowUp":
+      return (at - 1 + count) % count;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
 }

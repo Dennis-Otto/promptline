@@ -493,6 +493,40 @@ const EN = {
   "series.title": "Series",
   "series.make": "Make the Series",
   "series.cancel": "Cancel",
+  "order.menu": "Prepare an Order…",
+  "order.title": "Prepare an Order",
+  "order.hint":
+    "The selection, else the whole drawing, is the design. One line per order: columns named like a placeholder fill its texts, and a column Quantity says how many. The plates have the size of the artboard; each is saved as a file of xTool Studio.",
+  "order.fields": "Placeholders: {fields}",
+  "order.noFields":
+    "The design has no placeholder such as {Name}: each line makes one copy, or as many as its column Quantity says.",
+  "order.rows": "Orders",
+  "order.load": "Load CSV…",
+  "order.each": "Copies of each",
+  "order.gap": "Gap (mm)",
+  "order.turn": "May turn",
+  "order.close": "Close",
+  "order.save": "Save xTool Files…",
+  "order.copies": "Copies",
+  "order.plates": "Plates",
+  "order.time": "Laser time",
+  "order.price": "Price",
+  "order.priceEach": "{total} ({each} each)",
+  "order.noPrice": "none: no layer is lasered",
+  "order.plate": "Plate {at}: {copies} pcs., {time}",
+  "order.left":
+    "{count} don't fit on a plate of {size} and are left out: make the artboard larger, or the design smaller.",
+  "order.nothing":
+    "There is nothing to make: draw or select a design, and order at least one.",
+  "order.tooMany": "An order makes at most {max} copies at once.",
+  "order.tooLarge": "The design is larger than a plate of {size}.",
+  "order.saved": "Saved: {count} files of xTool Studio. The folder opens.",
+  "order.savedOne": "Saved: 1 file of xTool Studio. The folder opens.",
+  "order.folder": "Choose a Folder for the xTool Files",
+  "order.plateFile": "{name} – plate {at} of {of}",
+  "order.noFont":
+    "The font {font} of the design can't be read here, so its texts can't take the words of the orders.",
+  "order.notSaved": "The files of the order couldn't be saved.",
   "series.rows": "Lines",
   "series.hint":
     "A copy of the selection for each line, its texts filled where they say {fields}, nested on the artboard",
@@ -1258,8 +1292,11 @@ const EN = {
   "laser.addCross": "Add test cross",
   "laser.aligning": "Looking for the crosses …",
   "laser.measureHint":
-    "Measure the height as xTool Studio does: click Measure Height, then the material in the picture; with Several Points, click up to 9 points, then Measure. The head moves there, measures with the red dot and moves back. Not yet tested on an X1.",
+    "Measure the height as xTool Studio does: click Measure Height, then the material in the picture; with Several Points, click up to 9 points, then Measure. The head moves there, measures with the red dot and moves back.",
   "laser.measure": "Measure Height",
+  "laser.experimental": "Experimental",
+  "laser.experimentalHint":
+    "Not yet tested on a real X1: the head moves. Try it with room above the material, and tell whether it works.",
   "laser.measurePoints": "Several Points",
   "laser.measurePick":
     "Click the material where the red dot should measure, away from its edges.",
@@ -1286,11 +1323,21 @@ const EN = {
   "laser.measureFailed": "Nothing was measured: {problem}",
   "laser.captureMeasured": "Photo with Height",
   "laser.captureMeasuredHint":
-    "Takes a photo with the overview camera, measures the height of the largest piece with the red dot once you allow it, and lays the photo at that height, as xTool Studio does. Not yet tested on an X1.",
+    "Takes a photo with the overview camera, measures the height of the largest piece with the red dot once you allow it, and lays the photo at that height, as xTool Studio does.",
   "laser.capturingMeasured": "Taking the photo and measuring …",
   "laser.mosaicHint":
-    "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera. Not yet tested on an X1.",
+    "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera.",
   "laser.captureMosaic": "Detail Photo (Close Camera)",
+  "laser.onMaterial": "Place on Material",
+  "laser.onMaterialHint":
+    "In one go: a photo with the height, then your selection, else the whole drawing, goes onto the middle of the largest piece found, at its own size, and opens in xTool Studio.",
+  "laser.onMaterialDone": "Placed on the material and opened in xTool Studio.",
+  "laser.onMaterialTooLarge":
+    "Placed in the middle of the largest piece, but it is larger than the piece: move it or make it smaller, then open it in xTool Studio.",
+  "laser.onMaterialNothing":
+    "There is nothing to place: draw or select a design first.",
+  "laser.onMaterialNoPiece":
+    "No material was found on the bed, so nothing was placed.",
   "laser.mosaicAsk": "Take a detail photo with the close camera?",
   "laser.mosaicDetail":
     "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
@@ -1444,6 +1491,15 @@ const EN = {
   "takes.chatAgent": "Takes Claude or ChatGPT.",
   "palette.title": "Commands and chat",
   "file.updates": "Check for Updates…",
+  "file.reportProblem": "Report a Problem…",
+  "canvas.tabbed": "{name} selected, {at} of {of}",
+  "problem.title": "Report a Problem",
+  "problem.intro":
+    "Promptline keeps its last errors on this computer only. The report below holds no paths, names of files, addresses or serial numbers: read it, copy it, and paste it into a new issue on GitHub with what you did.",
+  "problem.reading": "Reading the errors…",
+  "problem.copy": "Copy",
+  "problem.issue": "Copy and Open GitHub",
+  "problem.copied": "Copied. Paste it into the issue.",
   "update.title": "Update",
   "update.available": "Promptline {version} is ready to download.",
   "update.button": "Update",
@@ -1513,9 +1569,9 @@ const EN = {
   "quick.price": "Price of 10 pieces",
   "quick.price.prompt": "What does this cost for 10 pieces?",
   "start.title": "What do you want to make?",
-  "start.placeholder":
-    "Describe it, and the chat draws it: a name plate of oak, 20 × 8 cm, with leaves…",
-  "start.ask": "Start",
+  "start.chat": "Describe it in the chat, and it draws it on the artboard",
+  "start.withChat": "With the chat",
+  "start.atOnce": "At once, without the chat",
   "start.recipes": "Your recipes",
   "start.recent": "Opened last",
   "start.sample": "Open the sample project",
@@ -1528,10 +1584,6 @@ const EN = {
   "start.idea.coaster.hint": "A set of four, patterned",
   "start.idea.coaster.prompt":
     "Make a set of four round coasters of 95 mm, each with its own geometric pattern to engrave, nested on the artboard.",
-  "start.idea.box": "Box",
-  "start.idea.box.hint": "Finger joints, with a lid",
-  "start.idea.box.prompt":
-    "Make a box of 120 × 80 × 60 mm with finger joints and a lid, for plywood of 3 mm, nested on the artboard.",
   "start.idea.sticker": "Sticker from a photo",
   "start.idea.sticker.hint": "Choose a photo first",
   "start.idea.sticker.prompt":
@@ -1590,6 +1642,39 @@ const EN = {
     "Pictures are off in the chat; choose a picture model under the chat.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
   "takes.checkForUpdates": "Takes on or off.",
+  "settings.startMachine": "Machine of new documents",
+  "settings.welcomed": "Setup of the first start done",
+  "takes.startMachine": "Takes the id of a machine, such as x1.",
+  "takes.welcomed": "Takes on or off.",
+  "setup.title": "Welcome to Promptline",
+  "setup.intro":
+    "Everything is set to start; change what doesn't fit. You find it all again in the settings.",
+  "setup.machine": "Your machine",
+  "setup.machine.x1": "laser",
+  "setup.machine.c1": "cutter",
+  "setup.chat": "The chat",
+  "setup.claude": "Claude Code",
+  "setup.claude.checking": "Checking…",
+  "setup.claude.ready": "Ready",
+  "setup.claude.signed-out":
+    "Installed; sign in once in a terminal with: claude",
+  "setup.claude.missing":
+    "Not found. Install it from claude.com/claude-code, then sign in with: claude",
+  "setup.codex": "ChatGPT through Codex",
+  "setup.codex.checking": "Checking…",
+  "setup.codex.ready": "Ready",
+  "setup.codex.signed-out":
+    "Installed; sign in with your ChatGPT in the Codex app",
+  "setup.codex.missing":
+    "Not installed; optional, for ChatGPT in the chat and for pictures",
+  "setup.chat.hint": "The chat needs one of them; Claude Code is the default.",
+  "setup.device": "Your X1 or C1",
+  "setup.device.hint":
+    "Optional: paired, Promptline takes photos of the bed and measures the height of the material. It works without too.",
+  "setup.recheck": "Check again",
+  "setup.pair": "Pair a device…",
+  "setup.start": "Get started",
+  "setup.again": "Setup of the first start…",
   // A failure as the page starts.
   "failure.canvas": "Promptline couldn't start its canvas: {reason}",
 } as const;
@@ -2076,6 +2161,43 @@ const DE: Record<MessageKey, string> = {
   "series.title": "Serie",
   "series.make": "Serie erstellen",
   "series.cancel": "Abbrechen",
+  "order.menu": "Auftrag vorbereiten …",
+  "order.title": "Auftrag vorbereiten",
+  "order.hint":
+    "Die Auswahl, sonst die ganze Zeichnung, ist das Design. Eine Zeile je Bestellung: Spalten mit dem Namen eines Platzhalters füllen die Texte, eine Spalte Anzahl sagt, wie viele. Die Platten haben die Größe der Arbeitsfläche; jede wird als Datei für xTool Studio gespeichert.",
+  "order.fields": "Platzhalter: {fields}",
+  "order.noFields":
+    "Das Design hat keinen Platzhalter wie {Name}: Jede Zeile macht ein Stück, oder so viele, wie ihre Spalte Anzahl sagt.",
+  "order.rows": "Bestellungen",
+  "order.load": "CSV laden …",
+  "order.each": "Stück je Zeile",
+  "order.gap": "Abstand (mm)",
+  "order.turn": "Drehen erlaubt",
+  "order.close": "Schließen",
+  "order.save": "xTool-Dateien speichern …",
+  "order.copies": "Stück",
+  "order.plates": "Platten",
+  "order.time": "Laserzeit",
+  "order.price": "Preis",
+  "order.priceEach": "{total} ({each} je Stück)",
+  "order.noPrice": "keiner: keine Ebene wird gelasert",
+  "order.plate": "Platte {at}: {copies} Stk., {time}",
+  "order.left":
+    "{count} passen auf keine Platte von {size} und fehlen: Vergrößere die Arbeitsfläche oder verkleinere das Design.",
+  "order.nothing":
+    "Es gibt nichts zu fertigen: Zeichne oder wähle ein Design und bestelle mindestens ein Stück.",
+  "order.tooMany": "Ein Auftrag macht höchstens {max} Stück auf einmal.",
+  "order.tooLarge": "Das Design ist größer als eine Platte von {size}.",
+  "order.saved":
+    "Gespeichert: {count} Dateien für xTool Studio. Der Ordner öffnet sich.",
+  "order.savedOne":
+    "Gespeichert: 1 Datei für xTool Studio. Der Ordner öffnet sich.",
+  "order.folder": "Ordner für die xTool-Dateien wählen",
+  "order.plateFile": "{name} – Platte {at} von {of}",
+  "order.noFont":
+    "Die Schrift {font} des Designs lässt sich hier nicht lesen, darum können seine Texte die Wörter der Bestellungen nicht annehmen.",
+  "order.notSaved":
+    "Die Dateien des Auftrags konnten nicht gespeichert werden.",
   "series.rows": "Zeilen",
   "series.hint":
     "Eine Kopie der Auswahl für jede Zeile, ihre Texte gefüllt, wo sie {fields} sagen, auf der Arbeitsfläche verschachtelt",
@@ -2854,8 +2976,11 @@ const DE: Record<MessageKey, string> = {
   "laser.addCross": "Testkreuz hinzufügen",
   "laser.aligning": "Suche die Kreuze …",
   "laser.measureHint":
-    "Miss die Höhe wie in xTool Studio: Klicke auf „Höhe messen“, dann im Bild auf das Material; mit „Mehrere Punkte“ klickst du bis zu 9 Punkte an und dann auf „Messen“. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück. Noch nicht an einem X1 getestet.",
+    "Miss die Höhe wie in xTool Studio: Klicke auf „Höhe messen“, dann im Bild auf das Material; mit „Mehrere Punkte“ klickst du bis zu 9 Punkte an und dann auf „Messen“. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück.",
   "laser.measure": "Höhe messen",
+  "laser.experimental": "Experimentell",
+  "laser.experimentalHint":
+    "Noch nicht an einem echten X1 getestet: Der Kopf fährt dabei. Probier es mit Abstand zum Material und sag Bescheid, ob es klappt.",
   "laser.measurePoints": "Mehrere Punkte",
   "laser.measurePick":
     "Klicke auf das Material, wo der rote Punkt messen soll, nicht an einer Kante.",
@@ -2883,11 +3008,21 @@ const DE: Record<MessageKey, string> = {
   "laser.measureFailed": "Nichts wurde gemessen: {problem}",
   "laser.captureMeasured": "Foto mit Höhe",
   "laser.captureMeasuredHint":
-    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe des größten Stücks mit dem roten Punkt, sobald du es erlaubst, und legt das Foto auf diese Höhe, wie xTool Studio. Noch nicht an einem X1 getestet.",
+    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe des größten Stücks mit dem roten Punkt, sobald du es erlaubst, und legt das Foto auf diese Höhe, wie xTool Studio.",
   "laser.capturingMeasured": "Nehme das Foto auf und messe …",
   "laser.mosaicHint":
-    "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera. Noch nicht an einem X1 getestet.",
+    "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera.",
   "laser.captureMosaic": "Detailfoto (Nahkamera)",
+  "laser.onMaterial": "Aufs Material legen",
+  "laser.onMaterialHint":
+    "In einem Zug: ein Foto mit Höhe, dann kommt deine Auswahl, sonst die ganze Zeichnung, in Originalgröße mitten auf das größte gefundene Stück und öffnet sich in xTool Studio.",
+  "laser.onMaterialDone": "Aufs Material gelegt und in xTool Studio geöffnet.",
+  "laser.onMaterialTooLarge":
+    "Mitten auf das größte Stück gelegt, aber größer als das Stück: Verschiebe oder verkleinere es, dann öffne es in xTool Studio.",
+  "laser.onMaterialNothing":
+    "Es gibt nichts zu platzieren: Zeichne oder wähle zuerst ein Design.",
+  "laser.onMaterialNoPiece":
+    "Auf der Arbeitsfläche wurde kein Material gefunden, deshalb wurde nichts platziert.",
   "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
   "laser.mosaicDetail":
     "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
@@ -3046,6 +3181,15 @@ const DE: Record<MessageKey, string> = {
   "takes.chatAgent": "Erlaubt ist Claude oder ChatGPT.",
   "palette.title": "Befehle und Chat",
   "file.updates": "Nach Updates suchen …",
+  "file.reportProblem": "Problem melden …",
+  "canvas.tabbed": "{name} ausgewählt, {at} von {of}",
+  "problem.title": "Problem melden",
+  "problem.intro":
+    "Promptline behält seine letzten Fehler nur auf diesem Computer. Der Bericht unten enthält keine Pfade, Dateinamen, Adressen oder Seriennummern: Lies ihn, kopiere ihn und füge ihn mit dem, was du gemacht hast, in ein neues Issue auf GitHub ein.",
+  "problem.reading": "Die Fehler werden gelesen …",
+  "problem.copy": "Kopieren",
+  "problem.issue": "Kopieren und GitHub öffnen",
+  "problem.copied": "Kopiert. Füge ihn in das Issue ein.",
   "update.title": "Update",
   "update.available": "Promptline {version} kann geladen werden.",
   "update.button": "Update",
@@ -3118,9 +3262,10 @@ const DE: Record<MessageKey, string> = {
   "quick.price": "Preis für 10 Stück",
   "quick.price.prompt": "Was kostet das bei 10 Stück?",
   "start.title": "Was möchtest du machen?",
-  "start.placeholder":
-    "Beschreib es, und der Chat zeichnet es: ein Namensschild aus Eiche, 20 × 8 cm, mit Blättern …",
-  "start.ask": "Loslegen",
+  "start.chat":
+    "Beschreib es im Chat, und er zeichnet es auf die Arbeitsfläche",
+  "start.withChat": "Mit dem Chat",
+  "start.atOnce": "Sofort, ohne Chat",
   "start.recipes": "Deine Rezepte",
   "start.recent": "Zuletzt geöffnet",
   "start.sample": "Beispielprojekt öffnen",
@@ -3133,10 +3278,6 @@ const DE: Record<MessageKey, string> = {
   "start.idea.coaster.hint": "Ein Set aus vier, gemustert",
   "start.idea.coaster.prompt":
     "Mach ein Set aus vier runden Untersetzern von 95 mm, jeder mit einem eigenen geometrischen Muster zum Gravieren, verschachtelt auf der Arbeitsfläche.",
-  "start.idea.box": "Box",
-  "start.idea.box.hint": "Fingerzinken, mit Deckel",
-  "start.idea.box.prompt":
-    "Mach eine Box von 120 × 80 × 60 mm mit Fingerzinken und Deckel für 3-mm-Sperrholz, verschachtelt auf der Arbeitsfläche.",
   "start.idea.sticker": "Sticker aus Foto",
   "start.idea.sticker.hint": "Erst ein Foto wählen",
   "start.idea.sticker.prompt":
@@ -3196,6 +3337,40 @@ const DE: Record<MessageKey, string> = {
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
   "takes.checkForUpdates": "Erlaubt sind an oder aus.",
+  "settings.startMachine": "Maschine neuer Dokumente",
+  "settings.welcomed": "Einrichtung des ersten Starts erledigt",
+  "takes.startMachine": "Erlaubt ist die Kennung einer Maschine, etwa x1.",
+  "takes.welcomed": "Erlaubt sind an oder aus.",
+  "setup.title": "Willkommen bei Promptline",
+  "setup.intro":
+    "Alles ist zum Loslegen eingestellt; ändere, was nicht passt. Du findest alles später in den Einstellungen wieder.",
+  "setup.machine": "Deine Maschine",
+  "setup.machine.x1": "Laser",
+  "setup.machine.c1": "Schneideplotter",
+  "setup.chat": "Der Chat",
+  "setup.claude": "Claude Code",
+  "setup.claude.checking": "Wird geprüft …",
+  "setup.claude.ready": "Bereit",
+  "setup.claude.signed-out":
+    "Installiert; melde dich einmal im Terminal an mit: claude",
+  "setup.claude.missing":
+    "Nicht gefunden. Installiere es von claude.com/claude-code und melde dich an mit: claude",
+  "setup.codex": "ChatGPT über Codex",
+  "setup.codex.checking": "Wird geprüft …",
+  "setup.codex.ready": "Bereit",
+  "setup.codex.signed-out":
+    "Installiert; melde dich in der Codex-App mit deinem ChatGPT an",
+  "setup.codex.missing":
+    "Nicht installiert; optional, für ChatGPT im Chat und für Bilder",
+  "setup.chat.hint":
+    "Der Chat braucht einen von beiden; Claude Code ist voreingestellt.",
+  "setup.device": "Dein X1 oder C1",
+  "setup.device.hint":
+    "Optional: gekoppelt macht Promptline Fotos vom Arbeitsbereich und misst die Höhe des Materials. Es geht auch ohne.",
+  "setup.recheck": "Erneut prüfen",
+  "setup.pair": "Gerät koppeln …",
+  "setup.start": "Los geht’s",
+  "setup.again": "Einrichtung des ersten Starts …",
   "failure.canvas":
     "Promptline konnte seine Zeichenfläche nicht starten: {reason}",
 };

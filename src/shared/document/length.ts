@@ -24,8 +24,20 @@ export const LINE_PROCESSES = [
 ] as const satisfies readonly Process[];
 export type LineProcess = (typeof LINE_PROCESSES)[number];
 
+/** The lengths measured, by the object, which stays the same value as long as it is unchanged. */
+const measured = new WeakMap<DrawObject, number | null>();
+
 /** The length of the outlines of an object on the artboard, in mm; null for one without, such as a picture. */
 export function outlineLength(object: DrawObject): number | null {
+  if (measured.has(object)) {
+    return measured.get(object) as number | null;
+  }
+  const length = measure(object);
+  measured.set(object, length);
+  return length;
+}
+
+function measure(object: DrawObject): number | null {
   const lines = object.tabs
     ? tabbedPolylines(object, object.tabs)
     : polylines(object);

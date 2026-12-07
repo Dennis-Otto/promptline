@@ -385,9 +385,14 @@ describe("the sheet of the X1", () => {
     // clicks, the other at several points that the user clicks first.
     assert.match(
       html,
-      /<div class="laser-step"><p class="hint">Measure the height as xTool Studio does: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Height<\/button><button type="button" data-laser="measure-points" class="laser-step-button">Several Points<\/button><\/div><\/div>/,
+      /<div class="laser-step"><p class="hint"><span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span> Measure the height as xTool Studio does: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Height<\/button><button type="button" data-laser="measure-points" class="laser-step-button">Several Points<\/button><\/div><\/div>/,
     );
     assert.doesNotMatch(html, /measure-bed|measure-material/);
+    // Above them, a design laid onto the material in one go, untried as well.
+    assert.match(
+      html,
+      /<div class="laser-step"><p class="hint"><span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span> In one go: a photo with the height, [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="on-material" class="laser-step-button">Place on Material<\/button><\/div><\/div><div class="laser-step"><p class="hint"><span class="experimental"[^>]*>Experimental<\/span> Measure the height/,
+    );
     // Without a height measured, there is no line of it.
     assert.doesNotMatch(html, /laser-height|forget-height/);
     assert.doesNotMatch(plain, /laser-height/);
@@ -399,10 +404,13 @@ describe("the sheet of the X1", () => {
     );
     assert.match(
       html,
-      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Takes a photo with the overview camera, [^"]*">Photo with Height<\/button><button type="button" data-laser="capture" class="primary">/,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Experimental: Takes a photo with the overview camera, [^"]*Not yet tested on a real X1[^"]*">Photo with Height<span class="experimental flask" role="img" aria-label="Experimental"><svg [\s\S]*?<\/svg><\/span><\/button><button type="button" data-laser="capture" class="primary">/,
     );
-    assert.match(plain, />Foto mit Höhe</);
-    assert.match(html, /Not yet tested on an X1/);
+    assert.match(
+      plain,
+      />Foto mit Höhe<span class="experimental flask" role="img" aria-label="Experimentell">/,
+    );
+    assert.doesNotMatch(html, /Not yet tested on an X1/);
     assert.match(plain, />Höhe messen<\/button><button [^>]*>Mehrere Punkte</);
   });
 
@@ -481,7 +489,7 @@ describe("the sheet of the X1", () => {
     const html = laserSheetHtml(laserSheetState(X1_ONLY, null), BED, "de");
     assert.match(
       html,
-      /<div class="laser-step"><p class="hint">Detailfoto: Die Nahkamera fotografiert die Auswahl, [^<]*Noch nicht an einem X1 getestet\.<\/p><div class="laser-step-buttons"><button type="button" data-laser="capture-mosaic" class="laser-step-button">Detailfoto \(Nahkamera\)<\/button><\/div><\/div>/,
+      /<div class="laser-step"><p class="hint"><span class="experimental" [^>]*>Experimentell<\/span> Detailfoto: Die Nahkamera fotografiert die Auswahl, [^<]*Übersichtskamera\.<\/p><div class="laser-step-buttons"><button type="button" data-laser="capture-mosaic" class="laser-step-button">Detailfoto \(Nahkamera\)<\/button><\/div><\/div>/,
     );
     // While it runs: its bar, how far it is, and its button that cancels, which works
     // while the others wait.

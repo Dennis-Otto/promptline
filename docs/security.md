@@ -10,6 +10,7 @@ What Promptline protects, what it trusts and which risks remain. [SECURITY.md](h
 - The pages come from `app://bundle/` only, which serves the files of `dist/renderer` and nothing else, under a Content Security Policy without inline script; a page can't navigate elsewhere, open a window or get a permission.
 - The main process checks every value of a call of the page before it acts on it.
 - An installed app updates only from the releases of this repository, to an installer whose sha512 the release names.
+- Errors stay on your computer. *Report a Problem…* keeps the last 20 errors of the app in `problems.json` in its data, with no paths but the names of its own code files, no names of your files, no email or IP addresses and no serial numbers or keys, and shows the report before you copy it; the page of a new issue on GitHub opens empty, and nothing is sent by itself.
 
 ## Trust boundaries
 

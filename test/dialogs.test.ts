@@ -442,3 +442,30 @@ describe("the alerts in the page", () => {
     }
   });
 });
+
+describe("the folder of the files of an order", () => {
+  it("is asked for, with a new one allowed, and nothing where the user cancels", async () => {
+    const { dialog, calls } = fakeDialog({
+      open: { canceled: false, filePaths: ["/a/Orders"] },
+    });
+    assert.equal(
+      await electronDialogs(dialog, () => window, textOf("de")).folder(),
+      "/a/Orders",
+    );
+    assert.deepEqual(calls[0]?.[1], {
+      title: "Ordner für die xTool-Dateien wählen",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    assert.equal(
+      await electronDialogs(fakeDialog({}).dialog, () => null).folder(),
+      null,
+    );
+    assert.equal(
+      await electronDialogs(
+        fakeDialog({ open: { canceled: false, filePaths: [] } }).dialog,
+        () => null,
+      ).folder(),
+      null,
+    );
+  });
+});

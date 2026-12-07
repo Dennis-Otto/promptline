@@ -346,3 +346,43 @@ describe("the check for the machine", () => {
     );
   });
 });
+
+describe("the check of a large design", () => {
+  it("keeps its time to the number of objects, however dense their curves lie", () => {
+    // 400 gears of 240 teeth, each overlapping its neighbours, dense in every cell
+    // that they pass: before, every pair of segments in a cell was kept in a set,
+    // which took seconds for a few hundred objects and ran out of memory beyond.
+    const teeth = 240;
+    const gear = Array.from({ length: teeth * 2 }, (_, at) => {
+      const angle = (at / (teeth * 2)) * 2 * Math.PI;
+      const radius = at % 2 === 0 ? 20 : 19;
+      return `${at === 0 ? "M" : "L"}${(radius * Math.cos(angle)).toFixed(3)} ${(radius * Math.sin(angle)).toFixed(3)}`;
+    }).join(" ");
+    const gears = Array.from({ length: 400 }, (_, at) =>
+      path(`gear${at}`, `${gear} Z`, {
+        transform: [
+          1,
+          0,
+          0,
+          1,
+          25 + (at % 20) * 30,
+          25 + Math.floor(at / 20) * 30,
+        ],
+      }),
+    );
+    const document = applyAll(plate("cut", gears), [
+      {
+        type: "set-artboard",
+        artboard: { width: 650, height: 650 },
+      } as Operation,
+    ]).document;
+    const started = performance.now();
+    const findings = checkDocument(document);
+    const took = performance.now() - started;
+    assert.ok(
+      findings.some((finding) => finding.kind === "crossing"),
+      "The gears overlap, so their outlines cross.",
+    );
+    assert.ok(took < 5_000, `The check took ${Math.round(took)} ms.`);
+  });
+});

@@ -45,6 +45,8 @@ export const MENU_COMMANDS = [
   "import",
   "shortcuts",
   "devices",
+  "report-problem",
+  "prepare-order",
   "tab-close",
   "tab-close-others",
   "tab-duplicate",

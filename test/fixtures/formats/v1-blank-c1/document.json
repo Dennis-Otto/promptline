@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "units": "mm",
+  "artboard": {
+    "width": 304.8,
+    "height": 304.8
+  },
+  "layers": [
+    {
+      "id": "layer-1",
+      "name": "Schnitt",
+      "visible": true,
+      "locked": false,
+      "process": "cut",
+      "objects": []
+    },
+    {
+      "id": "engrave",
+      "name": "Gravur",
+      "visible": true,
+      "locked": false,
+      "process": "engrave-vector",
+      "objects": []
+    }
+  ],
+  "objects": {}
+}

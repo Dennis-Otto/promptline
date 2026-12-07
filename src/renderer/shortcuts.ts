@@ -77,6 +77,8 @@ export const SHORTCUTS: readonly {
     items: [
       { press: "Shift+1", what: "menu.zoomFit" },
       { press: "Shift+2", what: "menu.zoomSelection" },
+      { press: "CmdOrCtrl+=", what: "window.zoomIn" },
+      { press: "CmdOrCtrl+-", what: "window.zoomOut" },
       { press: "CmdOrCtrl+Wheel", what: "shortcuts.zoom" },
       { press: "Middle", what: "shortcuts.pan" },
       { press: "F1", what: "shortcuts.title" },

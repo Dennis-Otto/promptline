@@ -34,6 +34,8 @@ const near = (actual: number | null, expected: number, within = 0.01) =>
 describe("the length of the paths", () => {
   it("measures each outline on the artboard, its transform applied", () => {
     near(outlineLength(rect), 60);
+    // Kept for the object, as long as it stays the same.
+    near(outlineLength(rect), 60);
     near(outlineLength({ ...rect, transform: [2, 0, 0, 2, 0, 0] }), 120);
     near(
       outlineLength({

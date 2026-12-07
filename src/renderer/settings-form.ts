@@ -70,6 +70,16 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         },
       },
       { key: "sidebarWidth", control: { kind: "pixels" } },
+      {
+        key: "startMachine",
+        control: {
+          kind: "choice",
+          options: [
+            ["x1", { as: "xTool X1" }],
+            ["c1", { as: "xTool C1" }],
+          ],
+        },
+      },
     ],
   },
   {

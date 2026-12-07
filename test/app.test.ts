@@ -16,6 +16,7 @@ import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
   type AgentHost,
   accentColor,
+  appMenu,
   type ElectronApi,
   MCP_PORT,
   mcpClients,
@@ -29,6 +30,7 @@ import {
 } from "../src/main/app.ts";
 import { languageNote } from "../src/main/language.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -262,6 +264,7 @@ function fakeElectron(
     },
     shell: {
       openExternal: async (url: string) => calls.push(`open ${url}`),
+      showItemInFolder: (file: string) => calls.push(`show ${file}`),
     },
   } as unknown as ElectronApi;
 
@@ -1218,6 +1221,65 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("tells the setup whether Claude Code and Codex are ready, and starts on its machine", async () => {
+    const fake = fakeElectron(false);
+    const asked: string[] = [];
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: (args, command) => {
+        asked.push([command, ...args].join(" "));
+        const auth = args[0] === "auth";
+        return {
+          stdin: { end: () => {} },
+          stdout: chunks(auth ? '{"loggedIn":true}' : ""),
+          stderr: chunks(""),
+          kill: () => {},
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(auth ? 0 : 1));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("agent-readiness")?.(...([{}] as never[])),
+      { claude: "ready", codex: "signed-out" },
+    );
+    assert.deepEqual(asked, [
+      "claude auth status",
+      `${process.execPath} login status`,
+    ]);
+    // The new document, untouched, takes the machine that the setup chose.
+    const document = () =>
+      fake.handlers.get("document")?.(...([{}] as never[])) as Document;
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { startMachine: "c1" }] as never[]),
+    );
+    assert.deepEqual(document().artboard, { width: 304.8, height: 304.8 });
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { startMachine: "x1" }] as never[]),
+    );
+    assert.deepEqual(document().artboard, { width: 615, height: 320 });
+    // Without a way to start them, neither is there.
+    const bare = fakeElectron(false);
+    startApp(bare.electron, paths, "linux", undefined, bare.mcp);
+    await bare.becomeReady();
+    assert.deepEqual(
+      await bare.handlers.get("agent-readiness")?.(...([{}] as never[])),
+      { claude: "missing", codex: "missing" },
+    );
+  });
+
   it("asks Codex for pictures, shows them, and keeps or places the one chosen", async () => {
     const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
     const run = path.join(home, "generated_images", "t-9");
@@ -1666,6 +1728,32 @@ describe("the steps by hand", () => {
     assert.equal(fake.served[0]?.history.steps.length, 0);
     assert.equal(fake.sent.length, 0);
   });
+
+  it("joins the nudges in a row of the page into one step", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [first, second, third] = Object.values(welcomeDocument().objects);
+    const add = (object: unknown, joins?: unknown) =>
+      fake.handlers.get("edit")?.(
+        ...([
+          {},
+          {
+            label: "Add",
+            operations: [
+              { type: "add-object", layer: "layer-1", index: 0, object },
+            ],
+            joins,
+          },
+        ] as never[]),
+      );
+    assert.equal(add(first, "run-1"), null);
+    assert.equal(add(second, "run-1"), null);
+    assert.equal(fake.served[0]?.history.steps.length, 1);
+    // A key that is no text joins nothing.
+    assert.equal(add(third, 1), null);
+    assert.equal(fake.served[0]?.history.steps.length, 2);
+  });
 });
 
 describe("the fonts of the app", () => {
@@ -1810,8 +1898,13 @@ describe("the project of the app", () => {
     };
     assert.deepEqual(
       bar.template.map((item) => item.label),
-      [undefined, "File", "Edit", "View", undefined],
+      [undefined, "File", "Edit", "View", undefined, undefined],
     );
+    // Report a Problem… of the menu Help opens its sheet in the window in front.
+    bar.template[5]?.submenu
+      ?.find((item) => item.label === "Report a Problem…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "report-problem"]);
     // Settings… of the menu of the app opens the settings in the window in front.
     const settingsItem = bar.template[0]?.submenu?.find(
       (item) => item.label === "Settings…",
@@ -1824,6 +1917,11 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "xTool Devices…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "devices"]);
+    // Prepare an Order… opens its sheet there too.
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Prepare an Order…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -1848,6 +1946,7 @@ describe("the project of the app", () => {
         "Import…",
         "Export…",
         "Open in xTool Studio",
+        "Prepare an Order…",
         "xTool Devices…",
         undefined,
         "New Tab",
@@ -1857,6 +1956,7 @@ describe("the project of the app", () => {
         "Settings…",
         "Keyboard Shortcuts",
         "Check for Updates…",
+        "Report a Problem…",
         undefined,
         "Quit",
       ],
@@ -1872,10 +1972,17 @@ describe("the project of the app", () => {
           channel === "menu-command" && command === "devices",
       ),
     );
-    assert.deepEqual(linux.sent.slice(-3), [
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "prepare-order",
+      ),
+    );
+    assert.deepEqual(linux.sent.slice(-4), [
       ["open-settings"],
       ["menu-command", "shortcuts"],
       ["update-open"],
+      ["menu-command", "report-problem"],
     ]);
     // Without its window, the menu pops up where the pointer is.
     linux.windows.length = 0;
@@ -2092,7 +2199,7 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
   });
 
-  it("opens the sample in the first tab, and gives back each tab that a crash left", async () => {
+  it("starts with one new document, and gives back each tab that a crash left", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-tabs-"));
     const sample = path.join(folder, "Promptline.promptline");
     writeFileSync(sample, packProject(welcomeDocument(), "sample"));
@@ -2123,34 +2230,41 @@ describe("the project of the app", () => {
       fake.handlers.get("tabs")?.(...([{}] as never[])) as {
         tabs: { name: string; dirty: boolean }[];
       };
-    // The sample is read from its file, which takes a moment, longer on a busy runner.
+    // A file is read, which takes a moment, longer on a busy runner.
     const until = async (done: () => boolean) => {
       for (let wait = 0; wait < 1000 && !done(); wait += 1) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     };
-    await until(() => list().tabs.length >= 2);
+    // One new document, with its start page; no sample opened at every start.
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
-      ["Sample Project", "Untitled"],
+      ["Untitled"],
     );
     fake.answer(0);
     const loaded = fake.windows[0]?.contentsListeners.get(
       "did-finish-load",
     ) as () => void;
     loaded();
+    await until(() => list().tabs.length >= 2);
+    assert.deepEqual(
+      list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
+      ["Untitled true", "Untitled true"],
+    );
+    // The sample, from the start page or the menu, comes beside those with changes.
+    await fake.handlers.get("project")?.(...([{}, "sample"] as never[]));
     await until(() => list().tabs.length >= 3);
     assert.deepEqual(
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
-      ["Sample Project false", "Untitled true", "Untitled true"],
+      ["Untitled true", "Untitled true", "Sample Project false"],
     );
     // A tab is chosen and closed by its id; the page names only numbers.
     const select = fake.handlers.get("tab-select");
     const close = fake.handlers.get("tab-close");
-    assert.equal(select?.(...([{}, "1"] as never[])), false);
-    assert.equal(await close?.(...([{}, "1"] as never[])), false);
+    assert.equal(select?.(...([{}, "3"] as never[])), false);
+    assert.equal(await close?.(...([{}, "3"] as never[])), false);
     assert.equal(select?.(...([{}, 1] as never[])), true);
-    assert.equal(await close?.(...([{}, 1] as never[])), true);
+    assert.equal(await close?.(...([{}, 3] as never[])), true);
     assert.equal(list().tabs.length, 2);
     // The menu of a tab copies it, closes the others, and a drag moves it.
     const action = (...args: unknown[]) =>
@@ -2169,7 +2283,7 @@ describe("the project of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
-      ["Untitled", "Untitled", "Untitled", "Promptline"],
+      ["Untitled", "Promptline", "Untitled", "Untitled"],
     );
     // The menu bar of macOS runs the commands of the tabs too.
     const ran: string[] = [];
@@ -2837,5 +2951,190 @@ describe("the chat without its server", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("the report of a problem", () => {
+  it("keeps the errors of the page and of a page gone, shows them scrubbed, and opens an empty issue", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-problems-"));
+    const problems = new Problems(
+      path.join(folder, "problems.json"),
+      () => new Date("2026-12-07T10:00:00.000Z"),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "win32",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      problems,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.equal(
+      await call("problem-report"),
+      [
+        `**Promptline ${fake.electron.app.getVersion()}** · win32 ${process.arch} · Electron ${process.versions.electron ?? "–"} · en`,
+        "",
+        "No errors were recorded.",
+      ].join("\n"),
+    );
+    // An error of the page, its path and address gone; what isn't one, refused.
+    assert.equal(
+      await call("report-problem", {
+        message: "TypeError: open 'C:/Users/anna/Kunde.svg' at 10.0.0.7",
+        stack:
+          "TypeError\n    at f (file:///C:/Users/anna/app/dist/renderer/index.js:1:2)",
+      }),
+      true,
+    );
+    assert.equal(await call("report-problem", { message: "plain" }), true);
+    assert.equal(await call("report-problem", { message: 3 }), false);
+    assert.equal(await call("report-problem", null), false);
+    // A page that went away.
+    const window = fake.windows[0] as (typeof fake.windows)[number];
+    (
+      window.contentsListeners.get("render-process-gone") as (
+        event: unknown,
+        details: { reason: string },
+      ) => void
+    )({}, { reason: "crashed" });
+    const report = (await call("problem-report")) as string;
+    assert.match(report, /3 recent errors, the newest first:/);
+    assert.match(report, /· window · The page went away: crashed/);
+    assert.match(report, /· page · TypeError: open '<path>' at <ip>/);
+    assert.match(report, /at f \(…\/index\.js:1:2\)/);
+    assert.doesNotMatch(report, /anna|Kunde|10\.0\.0\.7/);
+    await call("open-issue");
+    assert.ok(
+      fake.calls.includes(
+        "open https://github.com/Dennis-Otto/promptline/issues/new",
+      ),
+    );
+    // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Report a Problem…")?.click?.();
+    assert.ok(
+      fake.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "report-problem",
+      ),
+    );
+    let reported = 0;
+    const help = menuBar(
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        reported += 1;
+      },
+    ).find((menu) => menu.role === "help");
+    (
+      (help?.submenu ?? []) as { label?: string; click?: () => void }[]
+    )[0]?.click?.();
+    assert.equal(reported, 1);
+    assert.equal(
+      menuBar(
+        () => {},
+        () => {},
+      ).some((menu) => menu.role === "help"),
+      false,
+    );
+  });
+});
+
+describe("the files of an order", () => {
+  it("are saved plate by plate in a folder that the user chooses, which is shown", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-order-"));
+    const fake = fakeElectron(false);
+    let chosen: string[] = [folder];
+    (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
+      async () => ({ canceled: chosen.length === 0, filePaths: chosen });
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const plate = JSON.parse(JSON.stringify(welcomeDocument()));
+    assert.equal(await call("order-files", [plate, plate]), 2);
+    const saved = readdirSync(folder).sort();
+    assert.equal(saved.length, 2);
+    assert.ok(saved.every((name) => name.endsWith(".xs")));
+    assert.ok(
+      fake.calls.includes(`show ${path.join(folder, saved[0] as string)}`),
+    );
+    // What isn't a list of plates of the right number saves nothing.
+    assert.equal(await call("order-files", "plates"), null);
+    assert.equal(await call("order-files", []), null);
+    assert.equal(
+      await call(
+        "order-files",
+        Array.from({ length: 51 }, () => plate),
+      ),
+      null,
+    );
+    // A plate that isn't a document is a fault of the page, which it keeps.
+    await assert.rejects(
+      call("order-files", [{ units: "in" }]) as Promise<unknown>,
+    );
+    // Nothing chosen, nothing saved.
+    chosen = [];
+    assert.equal(await call("order-files", [plate]), null);
+    assert.equal(readdirSync(folder).length, 2);
+    // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Prepare an Order…")?.click?.();
+    assert.ok(
+      fake.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "prepare-order",
+      ),
+    );
+    let prepared = 0;
+    const file = menuBar(
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        prepared += 1;
+      },
+    )[1];
+    ((file?.submenu ?? []) as { label?: string; click?: () => void }[])
+      .find((item) => item.label === "Prepare an Order…")
+      ?.click?.();
+    assert.equal(prepared, 1);
+    // Without the senders of the page, the menu of the title bar has neither item.
+    const plain = appMenu(
+      () => {},
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      () => {},
+    ).map((item) => item.label);
+    assert.ok(!plain.includes("Report a Problem…"));
+    assert.ok(!plain.includes("Prepare an Order…"));
   });
 });

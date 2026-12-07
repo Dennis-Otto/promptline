@@ -23,6 +23,7 @@ import {
   keptAt,
   laidTransform,
   linesOf,
+  type Raster,
   rasterOf,
   type Sheet,
   sheetOf,
@@ -61,13 +62,8 @@ export interface FitOptions {
  * silhouette takes every cell of the sheet that it overlaps, so that a copy keeps
  * its gap from it.
  */
-function cover(
-  sheet: Sheet,
-  taken: Uint32Array,
-  lines: readonly Point[][],
-): void {
+function cover(sheet: Sheet, taken: Uint32Array, raster: Raster): void {
   const { cell, by, columns, rows, stride } = sheet;
-  const raster = rasterOf(lines, cell);
   // The sheet's column `by + 1` begins at 0 mm.
   const column = (mm: number) => Math.floor(mm / cell) + by + 1;
   for (let y = 0; y < raster.height; y += 1) {
@@ -89,6 +85,37 @@ function cover(
       }
     }
   }
+}
+
+/**
+ * The silhouettes of the objects, by the way their boxes are measured and the object,
+ * at the size of cell they were made at: the next count, after a click on another
+ * part, finds those of the objects that stayed as they were.
+ */
+const silhouettes = new WeakMap<
+  BoxOf,
+  WeakMap<DrawObject, { readonly cell: number; readonly raster: Raster | null }>
+>();
+
+/** The silhouette of an object on the artboard at the size of cell; null for one without lines. */
+function silhouetteOf(
+  object: DrawObject,
+  boxOf: BoxOf,
+  cell: number,
+): Raster | null {
+  let byObject = silhouettes.get(boxOf);
+  if (!byObject) {
+    byObject = new WeakMap();
+    silhouettes.set(boxOf, byObject);
+  }
+  const known = byObject.get(object);
+  if (known?.cell === cell) {
+    return known.raster;
+  }
+  const lines = linesOf(object, boxOf);
+  const raster = lines.length > 0 ? rasterOf(lines, cell) : null;
+  byObject.set(object, { cell, raster });
+  return raster;
 }
 
 /**
@@ -120,7 +147,9 @@ function firstNumber(document: Document, ids: readonly Id[]): number {
  * The count of the copies of a part, the objects named as one, that fit onto the free
  * material, copy by copy: each copy laid comes as the count so far, with the step that
  * places the copies laid, so that the window can show it and stay responsive; the
- * count comes at the end. Null for a part without a size.
+ * count comes at the end. Null for a part without a size. Before the first copy, a
+ * count of 0 comes after each object that keeps its room and each way the part may
+ * lie, so that a window spreads the setting up over its frames too.
  */
 export function* fitSteps(
   document: Document,
@@ -162,6 +191,13 @@ export function* fitSteps(
       : null);
   const sheet = sheetOf(document.artboard, cell, by, area);
   const taken = new Uint32Array(sheet.stride * sheet.rows);
+  const preparing: Fits = {
+    count: 0,
+    capped: false,
+    label: "",
+    operations: [],
+    ids: [],
+  };
   // What lies on the artboard already keeps its room: the visible objects that the
   // machine makes, the part among them.
   for (const layer of document.layers) {
@@ -170,15 +206,18 @@ export function* fitSteps(
     }
     for (const id of layer.objects) {
       const object = document.objects[id] as DrawObject;
-      const covered = object.helper ? [] : linesOf(object, boxOf);
-      if (covered.length > 0) {
+      const covered = object.helper ? null : silhouetteOf(object, boxOf, cell);
+      if (covered) {
         cover(sheet, taken, covered);
+        yield preparing;
       }
     }
   }
-  const ways: Way[] = (options.turn ? ALL_TURNS : KEPT_TURNS).map((degrees) =>
-    wayOf(lines, degrees, cell, gap, by, area !== null),
-  );
+  const ways: Way[] = [];
+  for (const degrees of options.turn ? ALL_TURNS : KEPT_TURNS) {
+    ways.push(wayOf(lines, degrees, cell, gap, by, area !== null));
+    yield preparing;
+  }
   // Where each way first fitted: as the sheet only fills, no copy of it fits before.
   const from = ways.map(() => ({ x: sheet.startX, y: sheet.startY }));
   /** Where a way first fits from where it last did, from the top and then from the left. */

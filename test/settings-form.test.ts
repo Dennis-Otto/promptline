@@ -9,6 +9,7 @@ import {
   CHAT_SETTINGS,
   DEFAULT_SETTINGS,
   INSPECTOR_SETTINGS,
+  SETUP_SETTINGS,
   type Settings,
 } from "../src/shared/settings.ts";
 
@@ -17,14 +18,15 @@ describe("the sheet of the settings", () => {
     const keys = SETTINGS_GROUPS.flatMap((group) =>
       group.rows.map((row) => row.key),
     );
-    // All but those that the chat chooses under its field, and the inspector keeps.
+    // All but those that the chat chooses under its field, the inspector and the setup keep.
     assert.deepEqual(
       [...keys].sort(),
       Object.keys(DEFAULT_SETTINGS)
         .filter(
           (key) =>
             !CHAT_SETTINGS.includes(key as keyof Settings) &&
-            !INSPECTOR_SETTINGS.includes(key as keyof Settings),
+            !INSPECTOR_SETTINGS.includes(key as keyof Settings) &&
+            !SETUP_SETTINGS.includes(key as keyof Settings),
         )
         .sort(),
     );
@@ -77,7 +79,8 @@ describe("the sheet of the settings", () => {
       html,
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 17);
+    assert.match(html, /<option value="x1" selected>xTool X1<\/option>/);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 18);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

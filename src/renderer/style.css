@@ -521,16 +521,21 @@ body.sidebar-hidden #sidebar {
 }
 
 /* The models of the chat, small under the field: the one that chats, the one that draws pictures. */
+/* The models under the field as wide as their names: a row that is too narrow wraps,
+   instead of cutting them off. */
 .chat-models {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
   margin-top: 6px;
 }
 
 .chat-models select {
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  field-sizing: content;
   min-width: 0;
+  max-width: 100%;
   height: 26px;
   padding: 0 6px;
   border: 0.5px solid var(--border);
@@ -1996,6 +2001,7 @@ body[data-guide-drag="x"] {
    of weeding, folding and a sticker sheet the same. */
 #box-sheet,
 #topper-sheet,
+#problem-sheet,
 #qr-sheet,
 #grid-sheet,
 #weeding-sheet,
@@ -2008,6 +2014,7 @@ body[data-guide-drag="x"] {
 
 #box-sheet::backdrop,
 #topper-sheet::backdrop,
+#problem-sheet::backdrop,
 #qr-sheet::backdrop,
 #grid-sheet::backdrop,
 #weeding-sheet::backdrop,
@@ -2016,8 +2023,28 @@ body[data-guide-drag="x"] {
   background: rgb(0 0 0 / 25%);
 }
 
+/* A sheet that previews what it makes stands at the right, over the sidebar, and
+   leaves the canvas clear, so that the preview shows beside it. */
+dialog.previews {
+  margin: 64px 16px auto auto;
+  max-height: calc(100vh - 84px);
+  overflow: auto;
+}
+
+#box-sheet.previews::backdrop,
+#topper-sheet.previews::backdrop,
+#qr-sheet.previews::backdrop,
+#grid-sheet.previews::backdrop,
+#weeding-sheet.previews::backdrop,
+#folding-sheet.previews::backdrop,
+#sticker-sheet.previews::backdrop,
+#order-sheet.previews::backdrop {
+  background: rgb(0 0 0 / 4%);
+}
+
 #box-sheet header,
 #topper-sheet header,
+#problem-sheet header,
 #qr-sheet header,
 #grid-sheet header,
 #weeding-sheet header,
@@ -2028,6 +2055,7 @@ body[data-guide-drag="x"] {
 
 #box-sheet h2,
 #topper-sheet h2,
+#problem-sheet h2,
 #qr-sheet h2,
 #grid-sheet h2,
 #weeding-sheet h2,
@@ -2050,11 +2078,13 @@ body[data-guide-drag="x"] {
 
 #box-sheet .alert-buttons button,
 #topper-sheet .alert-buttons button,
+#problem-sheet .alert-buttons button,
 #qr-sheet .alert-buttons button,
 #grid-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
 #folding-sheet .alert-buttons button,
-#sticker-sheet .alert-buttons button {
+#sticker-sheet .alert-buttons button,
+#setup-sheet .alert-buttons button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
@@ -2067,7 +2097,8 @@ body[data-guide-drag="x"] {
 #grid-sheet .alert-buttons button.default,
 #weeding-sheet .alert-buttons button.default,
 #folding-sheet .alert-buttons button.default,
-#sticker-sheet .alert-buttons button.default {
+#sticker-sheet .alert-buttons button.default,
+#setup-sheet .alert-buttons button.default {
   background: var(--accent);
   color: white;
 }
@@ -3995,30 +4026,25 @@ section#start-page {
   display: none;
 }
 
-#start-page .start-ask {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-  padding: 8px;
+/* The button into the chat, where the question is answered: one field to type into. */
+#start-page .start-chat {
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--fill);
+  color: var(--text-secondary);
+  text-align: start;
 }
 
-#start-page .start-ask textarea {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  resize: none;
+#start-page .start-chat:hover {
+  background: var(--fill-strong, var(--fill));
+  color: var(--text);
 }
 
-#start-page .start-send {
-  padding: 6px 14px;
-  border-radius: var(--radius-control);
-  background: var(--accent);
-  color: #ffffff;
+#start-page .start-heading {
+  margin: 4px 0 -6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 #start-page .ideas {
@@ -4040,6 +4066,20 @@ section#start-page {
 #start-page .idea span {
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+/* A part that comes at once: its icon of the + menu beside its name, in one row. */
+#start-page .idea.part {
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+}
+
+svg.start-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
 }
 
 #start-page .start-lists {
@@ -4283,12 +4323,14 @@ body.thinking .quick-actions {
    of a box: a title, the fields, and the buttons at the bottom right. */
 :is(
   #series-sheet,
+  #order-sheet,
   #recipe-sheet,
   #recipe-values,
   #update-sheet,
   #vector-sheet,
   #layered-sheet,
-  #laser-sheet
+  #laser-sheet,
+  #setup-sheet
 ) {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
@@ -4296,24 +4338,28 @@ body.thinking .quick-actions {
 }
 
 #series-sheet::backdrop,
+#order-sheet::backdrop,
 #recipe-sheet::backdrop,
 #recipe-values::backdrop,
 #update-sheet::backdrop,
 #vector-sheet::backdrop,
 #layered-sheet::backdrop,
 #laser-sheet::backdrop,
+#setup-sheet::backdrop,
 #palette::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
     #vector-sheet,
     #layered-sheet,
-    #laser-sheet
+    #laser-sheet,
+    #setup-sheet
   )
   header {
   padding: 16px 0 6px;
@@ -4321,12 +4367,14 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
     #vector-sheet,
     #layered-sheet,
-    #laser-sheet
+    #laser-sheet,
+    #setup-sheet
   )
   h2 {
   margin: 0;
@@ -4334,9 +4382,167 @@ body.thinking .quick-actions {
   font-weight: 600;
 }
 
+/* The setup of the first start: the choices, the agents of the chat with a dot for
+   each state, and the hints, as the groups of the settings. */
+#setup-sheet .setup-intro {
+  margin: 2px 0 12px;
+  color: var(--text-secondary);
+}
+
+.setup-heading {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.setup-agents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-agent {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--fill);
+}
+
+.setup-agent:first-child {
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.setup-agent:last-child {
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.setup-agent + .setup-agent {
+  border-top: 0.5px solid var(--separator);
+}
+
+.setup-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.setup-agent[data-state="ready"] .setup-dot {
+  background: #34c759;
+}
+
+.setup-agent[data-state="signed-out"] .setup-dot {
+  background: #ff9f0a;
+}
+
+.setup-agent[data-agent="claude"][data-state="missing"] .setup-dot {
+  background: #ff3b30;
+}
+
+.setup-state {
+  justify-self: end;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: end;
+}
+
+.setup-hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#settings .open-setup {
+  margin-top: 16px;
+}
+
 #series-sheet.sheet textarea {
   width: 100%;
   margin-top: 8px;
+}
+
+/* The orders, how many of each, the gap and the turn in one row, then what the plates hold. */
+#order-sheet {
+  width: 460px;
+}
+
+#order-sheet.sheet textarea {
+  width: 100%;
+  margin-top: 8px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+#order-sheet .order-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+#order-sheet [data-order="load"] {
+  height: 24px;
+  padding: 0 12px;
+  background: var(--fill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#order-sheet .order-options input[type="number"] {
+  width: 64px;
+}
+
+#order-sheet .order-options input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#order-sheet .order-option {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+#order-sheet dl.order-summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+
+#order-sheet dl.order-summary dt {
+  color: var(--text-secondary);
+}
+
+#order-sheet dl.order-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#order-sheet ol.order-plates {
+  max-height: 96px;
+  margin: 0;
+  padding-left: 20px;
+  overflow: auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+#order-sheet .order-refused {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#order-sheet .order-saved {
+  margin: 8px 0 0;
+  font-size: 13px;
 }
 
 /* Whether the lines go onto the pieces that the camera found, with how many there are. */
@@ -4382,6 +4588,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4399,6 +4606,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4420,6 +4628,7 @@ body.thinking .quick-actions {
 
 :is(
     #series-sheet,
+    #order-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -4909,6 +5118,49 @@ body.thinking .quick-actions {
   margin-top: 10px;
 }
 
+/* What moves the head and never ran on a real X1, until the user tried it. */
+#laser-sheet .experimental {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgb(255 159 10 / 18%);
+  color: #b25000;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+
+/* On a button, the flask sits on its corner, taking no room from the row. */
+#laser-sheet [data-laser="capture-measured"] {
+  position: relative;
+}
+
+#laser-sheet .experimental.flask {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  padding: 1px 3px;
+  background: #fff1dc;
+  box-shadow: 0 0 0 1px rgb(255 159 10 / 45%);
+  line-height: 0;
+}
+
+#laser-sheet #laser-form .experimental.flask svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+  #laser-sheet .experimental {
+    color: #ffb340;
+  }
+
+  #laser-sheet .experimental.flask {
+    background: #3a2a12;
+  }
+}
+
 #laser-sheet .laser-step-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -5185,4 +5437,37 @@ svg.sheet-font-icon {
   flex: none;
   width: 14px;
   height: 14px;
+}
+
+/* The report of a problem, as the user will share it: small, fixed-width, to read. */
+#problem-sheet {
+  width: min(560px, calc(100vw - 48px));
+}
+
+#problem-sheet .problem-report {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, rgb(0 0 0 / 12%));
+  border-radius: 8px;
+  background: rgb(127 127 127 / 8%);
+  color: inherit;
+  font:
+    11px / 1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  resize: vertical;
+}
+
+/* The canvas, reached by Tab: a ring inside its edge while the keys go to it. */
+#canvas:focus {
+  outline: none;
+}
+
+#canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

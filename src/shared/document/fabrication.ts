@@ -71,35 +71,51 @@ function segmentsOf(lines: readonly Line[]): Segment[] {
   return segments;
 }
 
-/** A grid of square cells, each with the segments that pass near it. */
+/**
+ * A grid of square cells, each with the segments that pass near it. Each segment keeps
+ * the range of cells that it passes and the number of its object, so that a pair of
+ * segments is visited once, in the first cell they share, and never within one object,
+ * without a list or a set of all the pairs: a design whose curves lie dense in a few
+ * cells has millions of them.
+ */
 class Grid {
-  readonly #cells = new Map<string, number[]>();
+  readonly #cells = new Map<number, number[]>();
   readonly #size: number;
+  /** The first and last column and row of the cells of each segment, four to a segment. */
+  readonly #ranges: Int32Array;
+  /** The number of the object of each segment. */
+  readonly #objects: Int32Array;
   readonly segments: readonly Segment[];
 
   constructor(segments: readonly Segment[], size: number, reach: number) {
     this.segments = segments;
     this.#size = size;
+    this.#ranges = new Int32Array(segments.length * 4);
+    this.#objects = new Int32Array(segments.length);
+    const objects = new Map<Id, number>();
     segments.forEach((segment, index) => {
-      const [x0, x1] = [
-        Math.min(segment.from[0], segment.to[0]) - reach,
-        Math.max(segment.from[0], segment.to[0]) + reach,
-      ];
-      const [y0, y1] = [
-        Math.min(segment.from[1], segment.to[1]) - reach,
-        Math.max(segment.from[1], segment.to[1]) + reach,
-      ];
-      for (
-        let cx = Math.floor(x0 / size);
-        cx <= Math.floor(x1 / size);
-        cx += 1
-      ) {
-        for (
-          let cy = Math.floor(y0 / size);
-          cy <= Math.floor(y1 / size);
-          cy += 1
-        ) {
-          const key = `${cx},${cy}`;
+      let object = objects.get(segment.id);
+      if (object === undefined) {
+        object = objects.size;
+        objects.set(segment.id, object);
+      }
+      this.#objects[index] = object;
+      const x0 = Math.floor(
+        (Math.min(segment.from[0], segment.to[0]) - reach) / size,
+      );
+      const x1 = Math.floor(
+        (Math.max(segment.from[0], segment.to[0]) + reach) / size,
+      );
+      const y0 = Math.floor(
+        (Math.min(segment.from[1], segment.to[1]) - reach) / size,
+      );
+      const y1 = Math.floor(
+        (Math.max(segment.from[1], segment.to[1]) + reach) / size,
+      );
+      this.#ranges.set([x0, x1, y0, y1], index * 4);
+      for (let cx = x0; cx <= x1; cx += 1) {
+        for (let cy = y0; cy <= y1; cy += 1) {
+          const key = cellKey(cx, cy);
           const cell = this.#cells.get(key);
           if (cell) {
             cell.push(index);
@@ -115,30 +131,51 @@ class Grid {
   near([x, y]: Point): number[] {
     // A point of a segment lies in a cell that the segment passes.
     return this.#cells.get(
-      `${Math.floor(x / this.#size)},${Math.floor(y / this.#size)}`,
+      cellKey(Math.floor(x / this.#size), Math.floor(y / this.#size)),
     ) as number[];
   }
 
-  /** The pairs of indices of segments that share a cell, each pair once, the lower first. */
-  pairs(): [number, number][] {
-    const seen = new Set<string>();
-    const pairs: [number, number][] = [];
-    for (const cell of this.#cells.values()) {
+  /**
+   * Visits each pair of segments of two objects that share a cell once, the lower
+   * index first: in the first cell of both, where the ranges of their cells overlap.
+   */
+  forEachPair(visit: (a: number, b: number) => void): void {
+    const ranges = this.#ranges;
+    const objects = this.#objects;
+    for (const [key, cell] of this.#cells) {
+      const [cx, cy] = cellOf(key);
       for (let i = 0; i < cell.length; i += 1) {
+        const a = cell[i] as number;
         for (let j = i + 1; j < cell.length; j += 1) {
-          const a = Math.min(cell[i] as number, cell[j] as number);
-          const b = Math.max(cell[i] as number, cell[j] as number);
-          const key = `${a},${b}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            pairs.push([a, b]);
+          const b = cell[j] as number;
+          if (
+            objects[a] === objects[b] ||
+            Math.max(ranges[a * 4] as number, ranges[b * 4] as number) !== cx ||
+            Math.max(
+              ranges[a * 4 + 2] as number,
+              ranges[b * 4 + 2] as number,
+            ) !== cy
+          ) {
+            continue;
           }
+          visit(Math.min(a, b), Math.max(a, b));
         }
       }
     }
-    return pairs;
   }
 }
+
+/**
+ * The cells of a design lie within a few thousand of the origin either way: a column
+ * and a row in one number, as a map keys numbers faster than strings.
+ */
+const CELL_SPAN = 1 << 21;
+const cellKey = (cx: number, cy: number) =>
+  (cx + CELL_SPAN / 2) * CELL_SPAN + (cy + CELL_SPAN / 2);
+const cellOf = (key: number): [number, number] => [
+  Math.floor(key / CELL_SPAN) - CELL_SPAN / 2,
+  (key % CELL_SPAN) - CELL_SPAN / 2,
+];
 
 const cross = (a: Point, b: Point, c: Point) =>
   (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -209,12 +246,9 @@ export function doubleLines(lines: readonly Line[]): [Id, Id][] {
   const segments = segmentsOf(lines);
   const grid = new Grid(segments, 5, SAME);
   const shared = new Map<string, number>();
-  for (const [i, j] of grid.pairs()) {
+  grid.forEachPair((i, j) => {
     const a = segments[i] as Segment;
     const b = segments[j] as Segment;
-    if (a.id === b.id) {
-      continue;
-    }
     // The shorter along the longer, which tests both ends of the shorter.
     const [long, short] =
       Math.hypot(a.to[0] - a.from[0], a.to[1] - a.from[1]) >=
@@ -226,7 +260,7 @@ export function doubleLines(lines: readonly Line[]): [Id, Id][] {
       const key = a.id < b.id ? `${a.id}\n${b.id}` : `${b.id}\n${a.id}`;
       shared.set(key, (shared.get(key) ?? 0) + length);
     }
-  }
+  });
   return [...shared]
     .filter(([, length]) => length >= SHARED)
     .map(([key]) => key.split("\n") as [Id, Id]);
@@ -237,14 +271,14 @@ export function crossings(lines: readonly Line[]): [Id, Id][] {
   const segments = segmentsOf(lines.filter((line) => line.closed));
   const grid = new Grid(segments, 5, 0);
   const found = new Map<string, [Id, Id]>();
-  for (const [i, j] of grid.pairs()) {
+  grid.forEachPair((i, j) => {
     const a = segments[i] as Segment;
     const b = segments[j] as Segment;
-    if (a.id !== b.id && crosses([a.from, a.to], [b.from, b.to])) {
+    if (crosses([a.from, a.to], [b.from, b.to])) {
       const pair: [Id, Id] = a.id < b.id ? [a.id, b.id] : [b.id, a.id];
       found.set(pair.join("\n"), pair);
     }
-  }
+  });
   return [...found.values()];
 }
 

@@ -51,6 +51,60 @@ export default async function test(page, app) {
       null,
       { timeout: 5_000 },
     );
+    // The setup of the first start, which a new profile shows and the settings open
+    // again: it asks whether the agents of the chat are ready, a machine chosen gives
+    // the new document its working area at once, and one button starts.
+    if (
+      !(await page.evaluate(() => document.querySelector("#setup-sheet").open))
+    ) {
+      await page.evaluate(() =>
+        document.querySelector("#settings").showModal(),
+      );
+      await page.click("#settings [data-open-setup]");
+    }
+    await page.waitForSelector(
+      '#setup-sheet[open] [data-agent="claude"]:not([data-state="checking"])',
+      { timeout: 40_000 },
+    );
+    const agentStates = await page.$$eval("#setup-sheet .setup-agent", (all) =>
+      all.map((each) => `${each.dataset.agent} ${each.dataset.state}`).join(),
+    );
+    expect(
+      /^claude (ready|signed-out|missing),codex (ready|signed-out|missing)$/.test(
+        agentStates,
+      ),
+      `The setup shows the agents as ${agentStates}.`,
+    );
+    const artboardWidth = async (width) => {
+      for (let tries = 0; tries < 50; tries += 1) {
+        const now = await page.evaluate(
+          async () => (await window.app.document()).artboard.width,
+        );
+        if (now === width) {
+          return now;
+        }
+        await page.waitForTimeout(100);
+      }
+      return page.evaluate(
+        async () => (await window.app.document()).artboard.width,
+      );
+    };
+    await page.selectOption('#setup-sheet select[name="startMachine"]', "c1");
+    const onC1 = await artboardWidth(304.8);
+    await page.selectOption('#setup-sheet select[name="startMachine"]', "x1");
+    const onX1 = await artboardWidth(615);
+    expect(
+      onC1 === 304.8 && onX1 === 615,
+      `The new document is ${onC1} mm wide on the C1 and ${onX1} mm on the X1.`,
+    );
+    await page.click('#setup-sheet [data-setup="done"]');
+    await page.waitForFunction(
+      async () =>
+        !document.querySelector("#setup-sheet").open &&
+        (await window.app.settings()).welcomed === true,
+      null,
+      { timeout: 5_000 },
+    );
     // In the dark appearance the list of a select is dark with light text, not light
     // grey with light text.
     const wasDark = await page.evaluate(
@@ -69,26 +123,60 @@ export default async function test(page, app) {
       `An option of a select in the dark is ${option.join(" on ")}.`,
     );
     await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
-    // The documents in tabs: the sample project first, and an empty one beside it
-    // to work on. A click shows the other, which keeps its own drawing; a new tab
-    // comes beside and goes again with the command that closes it.
+    // Promptline starts with one empty document, its start page with the button into
+    // the chat, the ideas for the chat and the parts that come at once. The sample
+    // opens from it in its place, as the document was untouched; a new tab comes
+    // beside, and a click shows the other, which keeps its own drawing; a tab closed
+    // comes back with the command that reopens it.
+    await page.waitForSelector(
+      '#start-page:not([hidden]) [data-start="chat"]',
+      { timeout: 10_000 },
+    );
+    const start = await page.$$eval("#start-page [data-add]", (all) =>
+      all.map((each) => each.dataset.add).join(),
+    );
+    expect(
+      start === "finger-box,cake-topper,test-grid,qr-code,icon,template" &&
+        (await page.$("#start-page textarea")) === null,
+      `The start page offers ${start} at once, and a field of its own: ${(await page.$("#start-page textarea")) !== null}.`,
+    );
+    const firstNames = await page.$$eval("#doc-tabs .doc-name", (all) =>
+      all.map((each) => each.textContent).join(),
+    );
+    expect(
+      firstNames === "Untitled",
+      `Promptline starts with the tabs ${firstNames}.`,
+    );
+    await page.click('#start-page [data-start="sample"]');
     await page.waitForFunction(
-      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+      () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 1 &&
+        document.querySelector("#title")?.textContent === "Sample Project" &&
+        Number(document.querySelector("#canvas").dataset.objects) > 20,
       null,
       { timeout: 10_000 },
+    );
+    await page.click("#doc-tabs [data-new-tab]");
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
+        document
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
+          ?.getAttribute("aria-selected") === "true" &&
+        document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
     );
     const names = await page.$$eval("#doc-tabs .doc-name", (all) =>
       all.map((each) => each.textContent).join(),
     );
     expect(
       names === "Sample Project,Untitled",
-      `Promptline starts with the tabs ${names}.`,
+      `A new tab came beside the sample, in the tabs ${names}.`,
     );
     await page.click("#doc-tabs [data-tab]:first-child");
     await page.waitForFunction(
-      () =>
-        document.querySelector("#title")?.textContent === "Sample Project" &&
-        Number(document.querySelector("#canvas").dataset.objects) > 20,
+      () => Number(document.querySelector("#canvas").dataset.objects) > 20,
       null,
       { timeout: 5_000 },
     );
@@ -127,7 +215,11 @@ export default async function test(page, app) {
     );
     await page.evaluate(() => window.app.project("close-tab"));
     await page.waitForFunction(
-      () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+      () =>
+        document.querySelectorAll("#doc-tabs [data-tab]").length === 2 &&
+        document
+          .querySelector("#doc-tabs [data-tab]:nth-child(2)")
+          ?.getAttribute("aria-selected") === "true",
       null,
       { timeout: 5_000 },
     );
@@ -232,7 +324,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openRecent,openUpdatePage,pickPicture,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,pickPicture,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -2705,7 +2797,15 @@ async function steps(page, app) {
   await page.waitForFunction(() => document.documentElement.lang === "en");
 
   // The check in the status bar is green while all is ready; with the circle beyond
-  // the artboard it counts an error, its list names it, and a click selects it.
+  // the artboard it counts an error, its list names it, and a click selects it. It
+  // comes from a worker, a moment after the last change.
+  await page
+    .waitForFunction(
+      () => document.querySelector("#check")?.className === "ok",
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
   expect(
     (await page.getAttribute("#check", "class")) === "ok" &&
       (await page.textContent("#check .count")) === "",
@@ -4214,6 +4314,36 @@ async function steps(page, app) {
   );
   await page.waitForSelector("#box-sheet[open]");
   await page.fill('#box-form input[name="width"]', "60");
+  // While the sheet is open, the canvas shows the box that it makes, beside the sheet,
+  // which stands at the right; Escape takes the preview away with the sheet.
+  const previewing = () =>
+    page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.previewing === "true",
+      null,
+      { timeout: 5_000 },
+    );
+  await previewing();
+  const boxSheetAt = await page.locator("#box-sheet").boundingBox();
+  const innerWide = await page.evaluate(() => innerWidth);
+  expect(
+    boxSheetAt.x > innerWide / 2,
+    `The sheet of the box stands at ${boxSheetAt.x} of ${innerWide}, over the canvas.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.previewing === undefined,
+    null,
+    { timeout: 5_000 },
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Box with Finger Joints…")
+      .click(),
+  );
+  await page.waitForSelector("#box-sheet[open]");
+  await page.fill('#box-form input[name="width"]', "60");
+  await previewing();
   await page.click('#box-form button[type="submit"]');
   await page.waitForSelector("#box-sheet[open]", { state: "detached" });
   await page.waitForFunction(
@@ -4681,5 +4811,364 @@ async function steps(page, app) {
       document.querySelectorAll("#doc-tabs [data-tab]").length === count,
     tabsBefore + 1,
     { timeout: 10_000 },
+  );
+
+  // A step on all of the sample comes within a moment: the check for the machine
+  // runs off the page, and what the inspector measures is kept. Before, a nudge of
+  // everything took half a second here, and seconds in a larger design.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+a`);
+  const settled = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => done(performance.now())),
+          ),
+        ),
+    );
+  await settled();
+  const nudged = await page.evaluate(() => performance.now());
+  await page.keyboard.press("ArrowRight");
+  const nudge = (await settled()) - nudged;
+  await page.keyboard.press(`${mod}+z`);
+  await settled();
+  expect(
+    nudge < 1_000,
+    `A nudge of the whole sample took ${Math.round(nudge)} ms.`,
+  );
+  // And the check still comes, a moment later.
+  await page.waitForFunction(
+    () => {
+      const check = document.querySelector("#check");
+      return check && !("checking" in check.dataset);
+    },
+    null,
+    { timeout: 10_000 },
+  );
+
+  // Nudges in a row are one step: one undo takes all three back.
+  await page.waitForTimeout(1_100);
+  const objectsNow = () =>
+    page.evaluate(async () =>
+      JSON.stringify((await window.app.document()).objects),
+    );
+  const beforeNudges = await objectsNow();
+  const stepsBefore = (await page.evaluate(() => window.app.history())).done
+    .length;
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await page.waitForTimeout(300);
+  await settled();
+  const stepsAfter = (await page.evaluate(() => window.app.history())).done
+    .length;
+  await page.evaluate(() => window.app.undo());
+  expect(
+    stepsAfter === stepsBefore + 1 && (await objectsNow()) === beforeNudges,
+    `Three nudges made ${stepsAfter - stepsBefore} steps, and one undo ${(await objectsNow()) === beforeNudges ? "took them back" : "left some"}.`,
+  );
+
+  // A distance typed while dragging puts the selection exactly that far, along the
+  // direction of the drag; the tag shows it.
+  await page.click("#doc-tabs [data-new-tab]");
+  await page.waitForSelector('#start-page:not([hidden]) [data-start="blank"]');
+  await page.click('#start-page [data-start="blank"]');
+  // Without snapping, the outline lies where the pointer drew it, so a press on it
+  // takes it; only an outline is hit, not the inside of a rectangle without a fill.
+  const snapOn =
+    (await page.getAttribute("#toggle-snap", "aria-pressed")) === "true";
+  if (snapOn) await page.click("#toggle-snap");
+  await page.click('[data-tool="rectangle"]');
+  const canvasBox = await page.locator("#canvas").boundingBox();
+  const [mx, my] = [
+    canvasBox.x + canvasBox.width / 2,
+    canvasBox.y + canvasBox.height / 2,
+  ];
+  await page.mouse.move(mx - 60, my - 40);
+  await page.mouse.down();
+  await page.mouse.move(mx + 60, my + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.objects === "1",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-tool="select"]');
+  const shiftOf = () =>
+    page.evaluate(
+      async () =>
+        Object.values((await window.app.document()).objects)[0].transform[4],
+    );
+  const fromX = await shiftOf();
+  // On the left side, away from its handle in the middle, which would scale it.
+  await page.mouse.move(mx - 60, my - 20);
+  await page.mouse.down();
+  await page.mouse.move(mx - 20, my - 17, { steps: 4 });
+  await page.keyboard.type("25");
+  const typedTag = await page.$eval("#size-tag", (tag) => tag.textContent);
+  await page.keyboard.press("Enter");
+  await page.mouse.up();
+  await page.waitForFunction(
+    (from) =>
+      window.app
+        .document()
+        .then(
+          (document) =>
+            Object.values(document.objects)[0].transform[4] !== from,
+        ),
+    fromX,
+    { timeout: 5_000 },
+  );
+  const toX = await shiftOf();
+  // Enter puts it there and does nothing more: the rectangle stays one, not a path
+  // whose points are edited.
+  const kindAfter = await page.evaluate(
+    async () => Object.values((await window.app.document()).objects)[0].kind,
+  );
+  expect(
+    Math.abs(toX - fromX - 25) < 1e-6 &&
+      typedTag === "→ 25 mm ↵" &&
+      kindAfter === "rect",
+    `The ${kindAfter} moved ${toX - fromX} mm with "25" typed, the tag said "${typedTag}".`,
+  );
+  if (snapOn) await page.click("#toggle-snap");
+
+  // The buttons name their shortcuts, and Ctrl or Cmd with = zooms in as the button does.
+  const zoomTitle = await page.$eval(
+    '#titlebar [data-command="zoom-in"]',
+    (button) => button.title,
+  );
+  expect(
+    /\((Ctrl\+=|⌘=)\)$/.test(zoomTitle),
+    `The button that zooms in says "${zoomTitle}".`,
+  );
+  const zoomBefore = await page.$eval("#zoom", (zoom) => zoom.textContent);
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+Equal" : "Control+Equal",
+  );
+  await page.waitForFunction(
+    (before) => document.querySelector("#zoom").textContent !== before,
+    zoomBefore,
+    { timeout: 5_000 },
+  );
+
+  // A copy of a tab has a name of its own.
+  const active = (await page.evaluate(() => window.app.tabs())).active;
+  await page.evaluate((id) => window.app.tabAction("duplicate", id), active);
+  await page.waitForFunction(
+    () => {
+      const names = [...document.querySelectorAll("#doc-tabs .doc-name")].map(
+        (each) => each.textContent,
+      );
+      return names.length > 1 && new Set(names).size === names.length;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+
+  // The models under the chat show their whole names.
+  await page.click('[data-panel="chat"]');
+  const cut = await page.$$eval(".chat-models select", (selects) => {
+    const context = document.createElement("canvas").getContext("2d");
+    return selects
+      .filter((select) => {
+        context.font = getComputedStyle(select).font;
+        const label = select.selectedOptions[0]?.textContent ?? "";
+        return context.measureText(label).width + 8 > select.clientWidth;
+      })
+      .map((select) => select.selectedOptions[0]?.textContent);
+  });
+  expect(cut.length === 0, `The chat cuts off the names ${cut.join(", ")}.`);
+
+  // Tab on the canvas selects the objects one by one and says which; past the last,
+  // the focus goes on out of the canvas.
+  await page.keyboard.press("Escape");
+  await page.focus("#canvas");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected !== "",
+    null,
+    { timeout: 5_000 },
+  );
+  const tabbedSay = await page.textContent("#canvas-status");
+  expect(
+    / selected, 1 of 1$/.test(tabbedSay ?? "") &&
+      (await page.evaluate(() => document.activeElement?.id)) === "canvas",
+    `Tab on the canvas said "${tabbedSay}".`,
+  );
+  await page.keyboard.press("Tab");
+  const tabbedOut = await page.evaluate(() => ({
+    selected: document.querySelector("#canvas").dataset.selected,
+    focus: document.activeElement?.id,
+  }));
+  expect(
+    tabbedOut.selected === "" && tabbedOut.focus !== "canvas",
+    `Tab past the last object left ${JSON.stringify(tabbedOut)}.`,
+  );
+
+  // The arrows go from tab to tab of the sidebar; only the chosen one is in the order of
+  // Tab. With an object selected, they move nothing of the drawing.
+  await page.focus("#canvas");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected !== "",
+    null,
+    { timeout: 5_000 },
+  );
+  const sidebarObjects = () =>
+    page.evaluate(async () =>
+      JSON.stringify((await window.app.document()).objects),
+    );
+  const beforeArrows = await sidebarObjects();
+  await page.focus('[data-panel="chat"]');
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(300);
+  expect(
+    (await sidebarObjects()) === beforeArrows,
+    "The arrows on the tabs of the sidebar moved the selection as well.",
+  );
+  const tabbedPanel = await page.evaluate(() => ({
+    chosen: document.querySelector('[data-panel][aria-selected="true"]')
+      ?.dataset.panel,
+    focus: document.activeElement?.dataset?.panel,
+    reachable: [...document.querySelectorAll("[data-panel]")].filter(
+      (tab) => tab.tabIndex === 0,
+    ).length,
+  }));
+  expect(
+    tabbedPanel.chosen === tabbedPanel.focus &&
+      tabbedPanel.chosen !== "chat" &&
+      tabbedPanel.reachable === 1,
+    `The arrows on the tabs of the sidebar gave ${JSON.stringify(tabbedPanel)}.`,
+  );
+  await page.keyboard.press("Home");
+  await page.waitForSelector('[data-panel="chat"][aria-selected="true"]');
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected === "",
+    null,
+    { timeout: 5_000 },
+  );
+
+  // Report a Problem shows the report, scrubbed, to read and to copy; nothing opens
+  // by itself.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "report-problem",
+    ),
+  );
+  await page.waitForSelector(
+    '#problem-sheet[open] [data-problem="copy"]:not([disabled])',
+    { timeout: 10_000 },
+  );
+  const reportShown = await page.inputValue("#problem-sheet textarea");
+  expect(
+    reportShown.startsWith("**Promptline ") &&
+      !/[A-Za-z]:[\\/]Users/.test(reportShown),
+    `The report of a problem began "${reportShown.slice(0, 80)}".`,
+  );
+  await page.click('#problem-sheet [data-problem="copy"]');
+  await page.waitForSelector("#problem-sheet .problem-copied:not([hidden])");
+  await page.click('#problem-sheet [data-problem="close"]');
+  await page.waitForSelector("#problem-sheet", { state: "hidden" });
+
+  // Prepare an Order: a plate 60 × 40 mm, ordered one more time than a plate takes,
+  // goes onto two plates, shown side by side while the sheet is open; the button saves
+  // a file of xTool Studio for each in the folder chosen, which the dialog answers here.
+  const orderFolder = await app.evaluate(() =>
+    process
+      .getBuiltinModule("node:fs")
+      .mkdtempSync(
+        process
+          .getBuiltinModule("node:path")
+          .join(
+            process.getBuiltinModule("node:os").tmpdir(),
+            "promptline-e2e-order-",
+          ),
+      ),
+  );
+  await app.evaluate(({ dialog, shell }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+    shell.showItemInFolder = () => {};
+  }, orderFolder);
+  const orderedArtboard = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const refused = await window.app.edit("Order design", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "order-plate",
+          kind: "rect",
+          name: "Plate",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 60,
+          height: 40,
+          cornerRadius: 0,
+        },
+      },
+    ]);
+    return { refused, artboard: shown.artboard };
+  });
+  expect(
+    !orderedArtboard.refused,
+    `The design of the order was refused: ${orderedArtboard.refused}.`,
+  );
+  const onePlate =
+    Math.floor((orderedArtboard.artboard.width + 2) / 62) *
+    Math.floor((orderedArtboard.artboard.height + 2) / 42);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "prepare-order",
+    ),
+  );
+  await page.waitForSelector("#order-sheet[open]");
+  await page.fill('#order-form input[name="each"]', String(onePlate + 1));
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#canvas")?.dataset.previewing === "true" &&
+      document.querySelectorAll("#order-summary ol.order-plates li").length ===
+        2,
+    null,
+    { timeout: 20_000 },
+  );
+  const orderSaid = await page.textContent("#order-summary");
+  expect(
+    orderSaid.includes(String(onePlate + 1)) &&
+      orderSaid.includes(
+        `${orderedArtboard.artboard.width} × ${orderedArtboard.artboard.height} mm`,
+      ),
+    `The sheet of the order says "${orderSaid}".`,
+  );
+  await page.click('#order-form [type="submit"]');
+  await page.waitForSelector("#order-form .order-saved:not([hidden])", {
+    timeout: 20_000,
+  });
+  const orderFiles = await app.evaluate(
+    (_electron, folder) =>
+      process.getBuiltinModule("node:fs").readdirSync(folder),
+    orderFolder,
+  );
+  expect(
+    orderFiles.length === 2 && orderFiles.every((name) => name.endsWith(".xs")),
+    `The order saved ${JSON.stringify(orderFiles)}.`,
+  );
+  await page.click('#order-form [value="cancel"]');
+  await page.waitForSelector("#order-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
 }

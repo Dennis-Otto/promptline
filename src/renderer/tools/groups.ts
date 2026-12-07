@@ -255,3 +255,45 @@ export function dropEdit(
   }
   return { label: `Move ${object.name}`, operations };
 }
+
+/**
+ * What Tab selects on the canvas, or Shift+Tab going back: the next object that a click
+ * could select, layer by layer as the document lists them, a group as one; null past
+ * the last, or before the first, where the focus goes on out of the canvas.
+ */
+export function tabbedSelection(
+  document: Document,
+  selection: readonly Id[],
+  back: boolean,
+): Id[] | null {
+  const units = tabbedUnits(document);
+  const last = selection.at(back ? 0 : -1);
+  const at = units.findIndex(
+    (unit) => last !== undefined && unit.includes(last),
+  );
+  const next = at === -1 ? (back ? units.length - 1 : 0) : at + (back ? -1 : 1);
+  return units[next] ?? null;
+}
+
+/** What Tab goes through, in its order: each object a click could select, a group as one. */
+export function tabbedUnits(document: Document): Id[][] {
+  const units: Id[][] = [];
+  const seen = new Set<Id>();
+  for (const layer of document.layers) {
+    if (!layer.visible || layer.locked) {
+      continue;
+    }
+    for (const id of layer.objects) {
+      const object = document.objects[id];
+      if (!object || object.locked || seen.has(id)) {
+        continue;
+      }
+      const unit = withGroups(document, [id]);
+      for (const each of unit) {
+        seen.add(each);
+      }
+      units.push(unit);
+    }
+  }
+  return units;
+}

@@ -16,6 +16,7 @@ import {
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
+  KEPT_PATHS,
   LIGHT,
   PICTURES,
   pathBounds,
@@ -441,6 +442,31 @@ describe("drawDocument", () => {
       false,
       null,
       true,
+    );
+    // The plates of an order beside the artboard, each a sheet like it.
+    const plated = fakeKit();
+    drawDocument(
+      plated.kit,
+      plated.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      3,
+    );
+    for (const x of [40, 80]) {
+      assert.ok(
+        plated.calls.some((call) =>
+          call.startsWith(`rect [${x},0,20,10] fill:${LIGHT.artboard}`),
+        ),
+        `a plate at ${x}`,
+      );
+    }
+    assert.ok(
+      !window.calls.some((call) => call.startsWith("rect [40,0,20,10]")),
     );
     // All of the photo, as xTool Studio shows it; beyond the artboard under a veil.
     const image = window.calls.indexOf("image [0,0,2,1] [0,0,615,320]");
@@ -1071,7 +1097,22 @@ describe("the selection on the canvas", () => {
     const fake = fakeKit();
     assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
     assert.deepEqual(fake.calls, ["path.delete"]);
-    assert.equal(pathBounds(fakeKit(false).kit, "x"), null);
+    const unread = fakeKit(false).kit;
+    assert.equal(pathBounds(unread, "x"), null);
+    // Kept for its data: the same data again takes no new path, nor does data unread.
+    assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
+    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.equal(pathBounds(unread, "x"), null);
+  });
+
+  it("keeps the bounds of so many paths, then starts afresh", () => {
+    const fake = fakeKit();
+    for (let at = 0; at <= KEPT_PATHS; at += 1) {
+      pathBounds(fake.kit, `M${at} 0 L1 1`);
+    }
+    const made = fake.calls.length;
+    pathBounds(fake.kit, "M0 0 L1 1");
+    assert.equal(fake.calls.length, made + 1);
   });
 
   it("outlines each box, and frames them all with eight squares and a circle that turns them", () => {
@@ -1199,6 +1240,14 @@ describe("mount", () => {
     onMenuCommand: () => {},
     settings: async () => DEFAULT_SETTINGS,
     chatModels: async () => ({ codex: null }),
+    agentReadiness: async () => ({
+      claude: "ready" as const,
+      codex: "missing" as const,
+    }),
+    reportProblem: async () => true,
+    problemReport: async () => "No errors were recorded.",
+    openIssue: async () => {},
+    orderFiles: async () => null,
     recentFiles: async () => [],
     updateState: async () => ({ state: "off" as const }),
     checkUpdates: async () => ({ state: "off" as const }),

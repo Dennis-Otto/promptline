@@ -66,7 +66,7 @@ import {
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
-import { checkDocument, type Finding } from "../shared/document/check.ts";
+import type { Finding } from "../shared/document/check.ts";
 import {
   type ConstraintKind,
   constrainEdit,
@@ -153,6 +153,7 @@ import {
 import { NEST_GAP } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
+import { type Order, PLATE_SPACE } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
   DEFAULT_TAB,
@@ -160,7 +161,13 @@ import {
   peelable,
   peelEdit,
 } from "../shared/document/peel.ts";
-import { bedPieces, piecesSeriesEdit } from "../shared/document/pieces.ts";
+import {
+  bedPieces,
+  materialDesign,
+  type OnMaterial,
+  onMaterialEdit,
+  piecesSeriesEdit,
+} from "../shared/document/pieces.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -299,6 +306,7 @@ import {
   workingText,
 } from "./chat-models.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
+import { type CheckWorker, checker } from "./checker.ts";
 import {
   dropIndex,
   type TabList,
@@ -412,6 +420,14 @@ import {
   type MenuState,
 } from "./menu.ts";
 import {
+  MAX_ORDER_FILE,
+  orderFileText,
+  orderOf,
+  orderPreview,
+  orderSummaryHtml,
+  unreadFont,
+} from "./order-sheet.ts";
+import {
   type AppApi,
   accentOf,
   type ChatChip,
@@ -426,6 +442,7 @@ import {
   mount,
   nestLookText,
   type Panel,
+  panelTabStep,
   pendingFilesHtml,
   sidebarWidth,
   type Tool,
@@ -434,6 +451,7 @@ import {
   userMessageHtml,
   writingHtml,
   zoomForKey,
+  zoomStepForKey,
 } from "./page.ts";
 import {
   type PaletteEntry,
@@ -441,12 +459,21 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { quickActions, quickActionsHtml } from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
-import { shortcutsHtml } from "./shortcuts.ts";
-import { distanceText, offsetText, sizeText } from "./size-tag.ts";
+import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
+import { keysOf, shortcutsHtml } from "./shortcuts.ts";
+import {
+  distanceText,
+  offsetText,
+  sizeText,
+  typedDistance,
+  typedMove,
+  typedText,
+} from "./size-tag.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   readStickerSheet,
@@ -495,6 +522,8 @@ import {
   membersOf,
   renameEdit,
   selectOnCanvas,
+  tabbedSelection,
+  tabbedUnits,
   ungroupEdit,
   withGroups,
 } from "./tools/groups.ts";
@@ -548,7 +577,9 @@ import {
 import {
   boundsOf,
   moveEdit,
+  type NudgeRun,
   nudgeOf,
+  nudgeRun,
   objectAt,
   removeEdit,
   stillThere,
@@ -635,18 +666,35 @@ document.body.dataset.platform = appearance.platform;
 let locale: Locale = resolveLocale("system", navigator.language);
 let text: Text = textOf(locale);
 
-// A failure as the page starts shows in the window, and marks it for the E2E test.
-addEventListener("error", (event) =>
-  showFailure(document, event.error ?? event.message, locale),
-);
-addEventListener("unhandledrejection", (event) =>
-  showFailure(document, event.reason, locale),
-);
+// A failure as the page starts shows in the window, and marks it for the E2E test;
+// each error of the page goes into the report of problems as well.
+const keepProblem = (reason: unknown) => {
+  const error = reason instanceof Error ? reason : null;
+  void window.app
+    .reportProblem({
+      message: error ? `${error.name}: ${error.message}` : String(reason),
+      ...(error?.stack ? { stack: error.stack } : {}),
+    })
+    .catch(() => {});
+};
+addEventListener("error", (event) => {
+  keepProblem(event.error ?? event.message);
+  showFailure(document, event.error ?? event.message, locale);
+});
+addEventListener("unhandledrejection", (event) => {
+  keepProblem(event.reason);
+  showFailure(document, event.reason, locale);
+});
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
+);
+// The check for the machine, by a worker off the page a moment after the last change,
+// so that a large design edits as fast as a small one.
+const checkSoon = checker(
+  () => new Worker("check.js") as unknown as CheckWorker,
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -662,6 +710,12 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 /** The drawing as a nesting of an agent tries it now, which the canvas shows until its step. */
 let looking: Document | null = null;
+// The sheet whose preview the canvas shows, how it makes it, and the document it was
+// last made from (see previewSheet).
+let sheetPreview: (() => SheetMade | Promise<SheetMade>) | null = null;
+let sheetPreviewRun = 0;
+let sheetPreviewFrame = 0;
+let sheetPreviewBase: Document | null = null;
 // Whether the slider of a bent text moves, while the inspector stays as it is.
 let bending = false;
 // The object under the pointer that a click would take while a side, a curve or another
@@ -817,6 +871,8 @@ const pen: { draft: Draft | null; dragging: boolean; hover: Point | null } = {
   hover: null,
 };
 const measure = (d: string) => pathBounds(kit, d);
+/** The box of an object on the artboard as the canvas measures it, one function for the counts to keep their silhouettes by. */
+const measuredBox = (object: DrawObject) => boundsOf(object, measure);
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
 locale = resolveLocale(settings.language, navigator.language);
@@ -1118,6 +1174,7 @@ function draw(shown: Document) {
     outlineView,
     materialView ? lookOf(documentMaterial(shown)) : null,
     true,
+    looking ? Math.max(1, orderShown) : 1,
   );
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
@@ -1237,6 +1294,10 @@ function paint(shown: Document) {
   syncPoints(shown);
   if (shown !== checked) {
     showCheck(shown);
+  }
+  // A document changed under an open sheet, by an agent or by undo: its preview anew.
+  if (sheetPreview && shown !== sheetPreviewBase) {
+    scheduleSheetPreview();
   }
   return draw(looking ?? shown);
 }
@@ -1377,7 +1438,7 @@ function startFitting(start: Document, part: string[], key: string) {
     made: null,
   };
   fitting = job;
-  const steps = fitSteps(start, part, (object) => boundsOf(object, measure));
+  const steps = fitSteps(start, part, measuredBox);
   void (async () => {
     while (!job.done) {
       await painted();
@@ -1412,7 +1473,11 @@ async function commit(edit: Edit | null) {
   if (!edit) {
     return;
   }
-  const refused = await window.app.edit(edit.label, edit.operations);
+  const refused = await window.app.edit(
+    edit.label,
+    edit.operations,
+    edit.joins,
+  );
   if (refused) {
     console.warn(`The document refused "${edit.label}":`, refused);
     repaint();
@@ -1467,6 +1532,15 @@ function glide(target: View) {
 }
 
 /** Puts the texts of the language into the page, and its name onto the page. */
+// The buttons with a shortcut name its keys in their tooltips, as the system writes them.
+for (const button of document.querySelectorAll<HTMLElement>(
+  "[data-shortcut]",
+)) {
+  button.dataset.key = keysOf(
+    button.dataset.shortcut as string,
+    appearance.platform,
+  );
+}
 function localizePage() {
   document.documentElement.lang = locale;
   localize(document, text);
@@ -1817,6 +1891,8 @@ function showPanel(panel: Panel) {
   const now = tabs.findIndex((tab) => tab.dataset.panel === panel);
   for (const tab of tabs) {
     tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
+    // Tab reaches the chosen one; the arrows go to the others.
+    tab.tabIndex = tab.dataset.panel === panel ? 0 : -1;
     if (panel === "inspector") {
       tab.classList.remove("waiting");
     }
@@ -1899,6 +1975,37 @@ document.querySelector(".segmented")?.addEventListener("click", (event) => {
     showPanel(tab.dataset.panel as Panel);
   }
 });
+// The arrows, Home and End go from tab to tab of the sidebar, as tabs do.
+document.querySelector(".segmented")?.addEventListener("keydown", (event) => {
+  const key = (event as KeyboardEvent).key;
+  const tabs = [...document.querySelectorAll<HTMLElement>("[data-panel]")];
+  const at = tabs.indexOf(document.activeElement as HTMLElement);
+  const to = panelTabStep(key, at, tabs.length);
+  const tab = to === null ? undefined : tabs[to];
+  if (tab?.dataset.panel) {
+    // The key is the tabs' alone: the arrows don't also move the selection.
+    event.preventDefault();
+    event.stopPropagation();
+    showPanel(tab.dataset.panel as Panel);
+    tab.focus();
+  }
+});
+// What Tab selected on the canvas, for a screen reader: its name, and where it is.
+const canvasStatus = document.querySelector("#canvas-status") as HTMLElement;
+function sayTabbed(shown: Document, ids: readonly string[]) {
+  const units = tabbedUnits(shown);
+  const at = units.findIndex((unit) => unit.includes(ids[0] as string));
+  const group = shown.objects[ids[0] as string]?.group;
+  const name =
+    (ids.length > 1 && group ? shown.groups?.[group]?.name : undefined) ??
+    shown.objects[ids[0] as string]?.name ??
+    "";
+  canvasStatus.textContent = text("canvas.tabbed", {
+    name,
+    at: at + 1,
+    of: units.length,
+  });
+}
 /** Fits the artboard into the view, and the photo of the bed where the canvas shows it. */
 function fitArtboard() {
   if (current) {
@@ -2291,6 +2398,50 @@ addEventListener("keydown", (event) => {
     repaint();
     return;
   }
+  // On the canvas, Tab selects the objects one by one, Shift+Tab back; past the last
+  // the focus goes on out of it, so that the keys never stay caught there.
+  if (
+    event.key === "Tab" &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    document.activeElement === canvas &&
+    current &&
+    !gesture
+  ) {
+    const next = tabbedSelection(current, selection, event.shiftKey);
+    selection = next ?? [];
+    if (next) {
+      event.preventDefault();
+      revealInspector();
+      sayTabbed(current, next);
+    }
+    repaint();
+    return;
+  }
+  // While a drag moves the selection, digits type how far it goes; Enter puts it there.
+  // Both are the drag's alone: no other shortcut sees them, nor the Enter that edits
+  // the points of a rectangle.
+  if (gesture?.kind === "move" && !keys.inField) {
+    const typed = typedDistance(gesture.typed, event.key);
+    if (typed !== null) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      gesture.typed = typed;
+      moveTyped(gesture);
+      return;
+    }
+    if (event.key === "Enter" && gesture.typed !== "") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const done = gesture;
+      gesture = null;
+      sizeTag.hidden = true;
+      void commit(done.edit);
+      repaint();
+      return;
+    }
+  }
   if (current && selection.length > 0 && !keys.inField) {
     const nudge = nudgeOf(
       event.key,
@@ -2298,13 +2449,17 @@ addEventListener("keydown", (event) => {
       settings.nudge,
       settings.bigNudge,
     );
-    if (nudge || event.key === "Delete" || event.key === "Backspace") {
+    if (nudge) {
+      // The nudges in a row of one selection come back with one undo.
       event.preventDefault();
-      void commit(
-        nudge
-          ? moveEdit(current, selection, ...nudge)
-          : removeEdit(current, selection),
-      );
+      nudging = nudgeRun(nudging, selection, performance.now());
+      const moved = moveEdit(current, selection, ...nudge);
+      void commit(moved && { ...moved, joins: nudging.key });
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      void commit(removeEdit(current, selection));
       return;
     }
   }
@@ -2316,6 +2471,14 @@ addEventListener("keydown", (event) => {
   if (command) {
     event.preventDefault();
     void run(command);
+    return;
+  }
+  const zoomStep = zoomStepForKey(keys, appearance.platform);
+  if (zoomStep) {
+    event.preventDefault();
+    document
+      .querySelector<HTMLElement>(`#titlebar [data-command="${zoomStep}"]`)
+      ?.click();
     return;
   }
   const zoomTo = zoomForKey({ ...keys, code: event.code });
@@ -2332,6 +2495,8 @@ addEventListener("keydown", (event) => {
 
 // A drag on the canvas: a shape tool spans a shape, whose preview follows the pointer
 // until letting go commits it as a step; the hand pans the view.
+/** The nudges in a row, which undo takes back as one step. */
+let nudging: NudgeRun | null = null;
 type Gesture =
   | {
       kind: "scale";
@@ -2354,6 +2519,10 @@ type Gesture =
       /** The box of the selection when the move began, and those of the others. */
       start: Box | null;
       others: Box[];
+      /** The distance typed meanwhile, the move as dragged, and where the pointer is. */
+      typed: string;
+      dragged: [number, number];
+      at: [number, number];
     }
   | { kind: "pan"; x: number; y: number }
   | { kind: "measure" }
@@ -2628,6 +2797,9 @@ canvas.addEventListener("pointerdown", (event) => {
       edit: null,
       start: selectionFrame(),
       others,
+      typed: "",
+      dragged: [0, 0],
+      at: [event.clientX, event.clientY],
     };
   } else if (tool === "hand") {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
@@ -2863,6 +3035,13 @@ canvas.addEventListener("pointermove", (event) => {
       dx += lined.dx === 0 ? even.dx : 0;
       dy += lined.dy === 0 ? even.dy : 0;
     }
+    gesture.dragged = [dx, dy];
+    gesture.at = [event.clientX, event.clientY];
+    // A distance typed holds; the pointer gives only the direction.
+    if (gesture.typed !== "") {
+      moveTyped(gesture);
+      return;
+    }
     // How far it lies from those beside it, as lines with their lengths.
     distances =
       snapping && start
@@ -2904,6 +3083,27 @@ canvas.addEventListener("pointermove", (event) => {
       : current,
   );
 });
+/**
+ * The move of a drag at the distance typed, along the direction dragged, as CAD does:
+ * the tag shows the distance, Enter or letting go puts it there.
+ */
+function moveTyped(move: Extract<Gesture, { kind: "move" }>) {
+  if (!current) {
+    return;
+  }
+  const exact = typedMove(...move.dragged, move.typed);
+  const [dx, dy] = exact ?? move.dragged;
+  guides = [];
+  distances = [];
+  move.edit = moveEdit(current, selection, dx, dy, exact !== null);
+  showSizeTag(
+    { clientX: move.at[0], clientY: move.at[1] } as PointerEvent,
+    move.typed === ""
+      ? offsetText(dx, dy, locale)
+      : typedText(move.typed, locale),
+  );
+  draw(move.edit ? applyAll(current, move.edit.operations).document : current);
+}
 const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
@@ -3690,9 +3890,9 @@ valuesForm.addEventListener("submit", () => {
   void sendAll(recipePrompts(recipe, values));
 });
 
-// The start page of an empty tab: the question of the chat first, ideas that start a
-// chat, the recipes, the projects opened last and the sample; the first object drawn
-// or "Start empty" puts it aside.
+// The start page of an empty tab: the question, with a button into the chat, ideas
+// that start a chat, parts that come at once, the recipes, the projects opened last and
+// the sample; the first object drawn or "Start empty" puts it aside.
 function showStartPage(shown: Document) {
   const wanted =
     Object.keys(shown.objects).length === 0 &&
@@ -3712,32 +3912,10 @@ function leaveStart() {
   }
   startPage.hidden = true;
 }
-startPage.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const field = startPage.querySelector(
-    'textarea[name="start-prompt"]',
-  ) as HTMLTextAreaElement;
-  const prompt = field.value.trim();
-  if (prompt) {
-    leaveStart();
-    showPanel("chat");
-    void send(prompt, []);
-  }
-});
-startPage.addEventListener("keydown", (event) => {
-  // Enter sends the question, Shift+Enter starts a new line, as in the chat.
-  if (
-    event.key === "Enter" &&
-    !event.shiftKey &&
-    (event.target as Element).matches("textarea")
-  ) {
-    event.preventDefault();
-    startPage.querySelector("form")?.requestSubmit();
-  }
-});
 startPage.addEventListener("click", (event) => {
   const target = event.target as Element;
   const idea = target.closest<HTMLElement>("[data-idea]")?.dataset.idea;
+  const part = target.closest<HTMLElement>("[data-add]")?.dataset.add;
   const recipe = target.closest<HTMLElement>("[data-recipe]")?.dataset.recipe;
   const recent = target.closest<HTMLElement>("[data-recent]")?.dataset.recent;
   const start = target.closest<HTMLElement>("[data-start]")?.dataset.start;
@@ -3762,9 +3940,17 @@ startPage.addEventListener("click", (event) => {
       return;
     }
     void send(prompt, []);
+  } else if (part) {
+    // A part that comes at once, as from the + menu.
+    leaveStart();
+    void run(part as MenuCommand);
   } else if (recipe) {
     leaveStart();
     runRecipe(recipe);
+  } else if (start === "chat") {
+    // The one field to type into: the chat's.
+    showPanel("chat");
+    input.focus();
   } else if (recent) {
     void window.app.openRecent(recent);
   } else if (start === "sample") {
@@ -4454,6 +4640,12 @@ async function run(command: MenuCommand) {
       return;
     case "shortcuts":
       openShortcuts();
+      return;
+    case "report-problem":
+      void openProblemSheet();
+      return;
+    case "prepare-order":
+      openOrderSheet();
       return;
     case "devices":
       void openLaserSheet();
@@ -5804,6 +5996,7 @@ function applySettings(next: Settings) {
       providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale);
     }
   }
+  showSetup();
   gridShown = next.gridShown;
   snapping = next.snapping;
   gridSetting = next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
@@ -5984,6 +6177,80 @@ settingsSheet.addEventListener("close", () => {
 });
 applySettings(settings);
 window.app.onSettingsChanged(applySettings);
+
+// The setup of the first start: the language, the machine of new documents, whether
+// the agents of the chat are ready, and the way to pair a device. Each choice takes
+// effect at once; once started, it stays away, and the settings open it again.
+let setupAgents: AgentReadiness = null;
+/** The sheet again with the settings and the agents as they are now, where it is open. */
+function showSetup() {
+  const sheet = document.querySelector<HTMLDialogElement>("#setup-sheet");
+  const form = document.querySelector<HTMLFormElement>("#setup-form");
+  if (!(sheet?.open && form)) {
+    return;
+  }
+  const focused = (document.activeElement as HTMLElement | null)?.getAttribute(
+    "name",
+  );
+  form.innerHTML = setupSheetHtml(settings, setupAgents, locale);
+  if (focused) {
+    form.querySelector<HTMLElement>(`[name="${focused}"]`)?.focus();
+  }
+}
+const setupSheet = document.querySelector("#setup-sheet") as HTMLDialogElement;
+const setupForm = document.querySelector("#setup-form") as HTMLFormElement;
+/** Asks again whether Claude Code and Codex are ready, which takes a moment. */
+function checkAgents() {
+  setupAgents = null;
+  showSetup();
+  void window.app.agentReadiness().then((ready) => {
+    setupAgents = ready;
+    showSetup();
+  });
+}
+function openSetup() {
+  if (!setupSheet.open) {
+    setupSheet.showModal();
+  }
+  checkAgents();
+  setupForm.querySelector<HTMLElement>('[data-setup="done"]')?.focus();
+}
+/** Closes the sheet; the next start goes without it. */
+function finishSetup() {
+  setupSheet.close();
+  if (!settings.welcomed) {
+    void window.app.setSettings({ welcomed: true });
+  }
+}
+setupForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLSelectElement;
+  void window.app.setSettings({ [field.name]: field.value });
+});
+setupForm.addEventListener("click", (event) => {
+  const action = (event.target as Element).closest<HTMLElement>("[data-setup]")
+    ?.dataset.setup;
+  if (action === "recheck") {
+    checkAgents();
+  } else if (action === "devices") {
+    finishSetup();
+    void openLaserSheet();
+  }
+});
+setupForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  finishSetup();
+});
+// Escape puts it aside as the button does.
+setupSheet.addEventListener("cancel", () => finishSetup());
+settingsSheet
+  .querySelector("[data-open-setup]")
+  ?.addEventListener("click", () => {
+    settingsSheet.close();
+    openSetup();
+  });
+if (!settings.welcomed) {
+  openSetup();
+}
 window.app.onOpenSettings(openSettings);
 settingsSheet
   .querySelector("[data-close]")
@@ -6283,7 +6550,12 @@ function openSeriesSheet(fields: readonly string[]) {
 seriesForm
   .querySelector('[value="cancel"]')
   ?.addEventListener("click", () => seriesSheet.close());
-seriesForm.addEventListener("submit", () => {
+seriesForm.addEventListener("submit", async () => {
+  if (!current) {
+    return;
+  }
+  // The fonts of its texts first, so that each copy takes the outline of its words.
+  await readDesignFonts(current, stillThere(current, selection));
   if (!current) {
     return;
   }
@@ -6329,6 +6601,182 @@ seriesForm.addEventListener("submit", () => {
       ) as string,
     );
   }
+});
+// An order: the rows of a table of orders, each as often as ordered, made into copies
+// of the design and laid out on as many plates as they take; the canvas shows the
+// plates side by side while the sheet is open, and its button saves a file of xTool
+// Studio for each plate. The document itself doesn't change.
+const orderSheet = document.querySelector("#order-sheet") as HTMLDialogElement;
+const orderForm = document.querySelector("#order-form") as HTMLFormElement;
+const orderSummary = orderForm.querySelector("#order-summary") as HTMLElement;
+const orderSaved = orderForm.querySelector(".order-saved") as HTMLElement;
+const orderSave = orderForm.querySelector(
+  '[type="submit"]',
+) as HTMLButtonElement;
+// The design of the order, chosen as the sheet opens: the selection, else the drawing.
+let orderDesign: string[] = [];
+// How many plates the view shows side by side, beside the sheet; 0 while it is closed.
+let orderShown = 0;
+/** The view of all the plates side by side, left of the sheet, as their number changes. */
+function showOrderPlates(plates: number) {
+  if (!current || plates === orderShown) {
+    return;
+  }
+  orderShown = plates;
+  const room = insets();
+  glide(
+    fitBox(
+      {
+        x: 0,
+        y: 0,
+        width: plates * (current.artboard.width + PLATE_SPACE) - PLATE_SPACE,
+        height: current.artboard.height,
+      },
+      canvas.width,
+      canvas.height,
+      {
+        ...room,
+        right: Math.max(
+          room.right,
+          (innerWidth - orderSheet.getBoundingClientRect().left) *
+            window.devicePixelRatio,
+        ),
+      },
+    ),
+  );
+}
+function orderNow(): Order | string {
+  const field = (name: string) =>
+    orderForm.elements.namedItem(name) as HTMLInputElement;
+  if (!current) {
+    return text("order.nothing");
+  }
+  const design = stillThere(current, orderDesign);
+  // A text whose font the page can't read would keep the outline of its placeholder.
+  const font = unreadFont(current, design, (family) => fonts.has(family));
+  if (font) {
+    return text("order.noFont", { font });
+  }
+  return orderOf(
+    current,
+    design,
+    {
+      rows: field("rows").value,
+      each: field("each").valueAsNumber,
+      gap: field("gap").valueAsNumber,
+      turn: field("turn").checked,
+    },
+    (object, words) =>
+      outline(
+        words,
+        object.fontSize,
+        straightLayout(object),
+        object.fontFamily,
+      ),
+    settings,
+    locale,
+  );
+}
+const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
+  const order = orderNow();
+  orderSummary.innerHTML = current
+    ? orderSummaryHtml(order, current, locale)
+    : "";
+  orderSave.disabled = typeof order === "string";
+  orderSaved.hidden = true;
+  if (typeof order !== "string") {
+    showOrderPlates(order.plates.length);
+  }
+  return typeof order === "string" || !current
+    ? order
+    : { label: order.label, operations: orderPreview(current, order) };
+});
+function openOrderSheet() {
+  if (!current) {
+    return;
+  }
+  orderDesign = materialDesign(current, stillThere(current, selection));
+  const fields = placeholders(current, orderDesign);
+  (orderForm.querySelector("#order-fields") as HTMLElement).textContent =
+    fields.length > 0
+      ? text("order.fields", {
+          fields: fields.map((each) => `{${each}}`).join(", "),
+        })
+      : text("order.noFields");
+  orderSaved.hidden = true;
+  orderSheet.showModal();
+  showOrderPreview();
+  // The fonts of its texts, where the page hasn't read them yet: the preview anew.
+  void readDesignFonts(current, orderDesign).then((read) => {
+    if (read) {
+      showOrderPreview();
+    }
+  });
+}
+/** Reads the fonts of the texts of a design that hold placeholders; whether it read one. */
+async function readDesignFonts(shown: Document, ids: readonly string[]) {
+  let read = false;
+  for (const id of ids) {
+    const object = shown.objects[id];
+    if (
+      object?.kind === "text" &&
+      !fonts.has(object.fontFamily) &&
+      placeholders(shown, [id]).length > 0
+    ) {
+      read = (await fontFor(object.fontFamily)) !== null || read;
+    }
+  }
+  return read;
+}
+orderForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => orderSheet.close());
+// Closed, the view goes back to the artboard where it showed several plates.
+orderSheet.addEventListener("close", () => {
+  if (orderShown > 1) {
+    fitArtboard();
+  }
+  orderShown = 0;
+});
+// A table of orders from a file: its text goes into the field, as if pasted.
+const orderFile = orderForm.elements.namedItem("file") as HTMLInputElement;
+orderForm
+  .querySelector('[data-order="load"]')
+  ?.addEventListener("click", () => orderFile.click());
+orderFile.addEventListener("change", async () => {
+  const file = orderFile.files?.[0];
+  orderFile.value = "";
+  if (!file || file.size > MAX_ORDER_FILE) {
+    return;
+  }
+  const rows = orderForm.elements.namedItem("rows") as HTMLTextAreaElement;
+  rows.value = orderFileText(await file.arrayBuffer());
+  rows.dispatchEvent(new Event("input", { bubbles: true }));
+});
+orderForm.addEventListener("submit", (event) => {
+  // The sheet stays open, and says what was saved.
+  event.preventDefault();
+  const order = orderNow();
+  if (typeof order === "string") {
+    return;
+  }
+  orderSave.disabled = true;
+  void window.app
+    .orderFiles(order.plates.map((plate) => plate.document))
+    .then((count) => {
+      orderSave.disabled = false;
+      if (count) {
+        orderSaved.textContent =
+          count === 1 ? text("order.savedOne") : text("order.saved", { count });
+        orderSaved.hidden = false;
+      }
+    })
+    .catch((error: unknown) => {
+      orderSave.disabled = false;
+      orderSaved.textContent = text("order.notSaved");
+      orderSaved.hidden = false;
+      keepProblem(error);
+    });
 });
 // The material: what the laser does on each layer by its process, as one step.
 const materialSelect = document.querySelector("#material") as HTMLSelectElement;
@@ -6724,10 +7172,20 @@ async function combine(op: BooleanOp) {
 }
 
 // The check for the machine, in the status bar: its button counts what to fix, in the
-// colour of the worst, and opens the list, where a finding selects its objects.
+// colour of the worst, and opens the list, where a finding selects its objects. The
+// worker answers a moment later; an answer for a document since changed doesn't count.
 function showCheck(shown: Document) {
   checked = shown;
-  findings = checkDocument(shown, settings.machines);
+  checkButton.dataset.checking = "";
+  checkSoon(shown, settings.machines, (found) => {
+    if (checked === shown) {
+      showFindings(shown, found);
+    }
+  });
+}
+function showFindings(shown: Document, found: Finding[]) {
+  findings = found;
+  delete checkButton.dataset.checking;
   const count = countOf(findings);
   checkButton.className = worstOf(findings);
   (checkButton.querySelector(".count") as HTMLElement).textContent = count
@@ -7333,8 +7791,10 @@ addEventListener(
         only.length === 1
           ? current?.objects[only[0] as string]?.kind
           : undefined;
+      // Not during a drag, whose Enter puts the selection at the distance typed.
       if (
         event.key === "Enter" &&
+        !gesture &&
         canvas.dataset.activeTool === "select" &&
         (kind === "rect" || kind === "ellipse" || kind === "path")
       ) {
@@ -8222,12 +8682,115 @@ layeredForm.addEventListener("submit", (event) => {
   void commit(made);
 });
 
+// The live preview of a sheet that makes something: what its numbers make, drawn on
+// the canvas beside the sheet while it is open and as the numbers change; nothing is a
+// step until its button. A refusal shows nothing, and says why only on the button.
+type SheetMade = Edit | string | null;
+/** Makes the preview anew at the next frame, once however often it is asked. */
+function scheduleSheetPreview() {
+  if (!sheetPreviewFrame) {
+    sheetPreviewFrame = requestAnimationFrame(() => {
+      sheetPreviewFrame = 0;
+      void showSheetPreview();
+    });
+  }
+}
+/** Makes the sheet preview what `made` makes; the returned function shows it now. */
+function previewSheet(
+  sheet: HTMLDialogElement,
+  form: HTMLFormElement,
+  made: () => SheetMade | Promise<SheetMade>,
+): () => void {
+  sheet.classList.add("previews");
+  const show = () => {
+    if (!sheet.open) {
+      return;
+    }
+    sheetPreview = made;
+    scheduleSheetPreview();
+  };
+  form.addEventListener("input", show);
+  form.addEventListener("change", show);
+  sheet.addEventListener("close", () => {
+    if (sheetPreview === made) {
+      endSheetPreview();
+    }
+  });
+  return show;
+}
+async function showSheetPreview() {
+  const run = ++sheetPreviewRun;
+  const make = sheetPreview;
+  const base = current;
+  if (!(make && base)) {
+    return;
+  }
+  sheetPreviewBase = base;
+  let shown: Document | null = null;
+  try {
+    const made = await make();
+    shown =
+      made && typeof made === "object"
+        ? applyAll(base, made.operations).document
+        : null;
+  } catch {
+    // What can't be made shows nothing; the button says why.
+  }
+  if (run !== sheetPreviewRun || make !== sheetPreview || base !== current) {
+    return;
+  }
+  looking = shown;
+  draw(looking ?? base);
+  canvas.dataset.previewing = String(looking !== null);
+}
+/** Ends the preview; the canvas shows the document again, unless a step comes at once. */
+function endSheetPreview(repaintNow = true) {
+  sheetPreview = null;
+  sheetPreviewBase = null;
+  sheetPreviewRun += 1;
+  delete canvas.dataset.previewing;
+  if (looking) {
+    looking = null;
+    if (repaintNow) {
+      repaint();
+    }
+  }
+}
+/**
+ * The end of a sheet's button: why it can't, in the sheet, or the step, which the
+ * canvas shows at once in place of the preview, with what it made selected.
+ */
+function sheetDone<T extends Edit>(
+  sheet: HTMLDialogElement,
+  form: HTMLFormElement,
+  made: T | string | null,
+  selected: (made: T) => string[],
+): T | null {
+  if (made === null) {
+    return null;
+  }
+  if (typeof made === "string") {
+    const refusal = form.querySelector<HTMLElement>(".refusal");
+    if (refusal) {
+      refusal.textContent = made;
+      refusal.hidden = false;
+    }
+    return null;
+  }
+  endSheetPreview(false);
+  sheet.close();
+  selection = selected(made);
+  void commit(made);
+  return made;
+}
+
 function openGridSheet(process: Process = "engrave-vector") {
   gridForm.innerHTML = testGridSheetHtml(process, locale);
   showGridSummary();
   if (!gridSheet.open) {
     gridSheet.showModal();
   }
+  showGridPreview();
 }
 gridForm.addEventListener("input", showGridSummary);
 // Another process starts with the values that fit it.
@@ -8242,23 +8805,20 @@ gridForm.addEventListener("click", (event) => {
     gridSheet.close();
   }
 });
-gridForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The grid that the sheet makes, or why it can't. */
+function gridMade(): Edit | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const read = readTestGridSheet(gridValues(), locale);
-  if (typeof read === "string") {
-    const refusal = gridForm.querySelector(".refusal") as HTMLElement;
-    refusal.textContent = read;
-    refusal.hidden = false;
-    return;
-  }
-  gridSheet.close();
-  selection = [];
-  void commit(
-    testGridEdit(current, read, (words, size) => outline(words, size)),
-  );
+  return typeof read === "string"
+    ? read
+    : testGridEdit(current, read, (words, size) => outline(words, size));
+}
+const showGridPreview = previewSheet(gridSheet, gridForm, gridMade);
+gridForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(gridSheet, gridForm, gridMade(), () => []);
 });
 // The sheet of the user's xTool devices: the list of the X1 and the C1, each chosen to
 // set the drawing up for it, paired by its button or removed. Below it, what the device
@@ -8626,6 +9186,60 @@ laserForm.addEventListener("click", (event) => {
           showLaser(measuredShotChanges(shot));
         }
       });
+    } else if (action === "on-material") {
+      // In one go: the photo and the height, then the design onto the middle of the
+      // largest piece, at its own size, then into xTool Studio where it lies wholly on it.
+      const design = current
+        ? materialDesign(current, stillThere(current, selection))
+        : [];
+      if (design.length === 0) {
+        showLaser({
+          ...laserFields(),
+          message: text("laser.onMaterialNothing"),
+          failed: true,
+        });
+        return;
+      }
+      void laserCall(
+        "laser.capturingMeasured",
+        () => window.app.laser.captureMeasured(thickness),
+        (shot) => measuredShotText(shot, locale),
+      ).then(async (shot) => {
+        if (!shot || !current) {
+          return;
+        }
+        leaveStart();
+        let laid: OnMaterial;
+        try {
+          laid = onMaterialEdit(current, design);
+        } catch {
+          // No piece on the bed, or a design that draws nothing.
+          fitArtboard();
+          showLaser({
+            ...measuredShotChanges(shot),
+            message: `${measuredShotText(shot, locale)} ${text(
+              bedPieces(current.bed?.zone).length === 0
+                ? "laser.onMaterialNoPiece"
+                : "laser.onMaterialNothing",
+            )}`,
+            failed: true,
+          });
+          return;
+        }
+        selection = design;
+        await commit(laid);
+        fitArtboard();
+        showLaser({
+          ...measuredShotChanges(shot),
+          message: `${measuredShotText(shot, locale)} ${text(
+            laid.fits ? "laser.onMaterialDone" : "laser.onMaterialTooLarge",
+          )}`,
+          failed: !laid.fits,
+        });
+        if (laid.fits) {
+          void window.app.project("open-in-xtool");
+        }
+      });
     } else if (action === "capture-mosaic") {
       // The detail photo of the selection, else of the largest piece, else of the whole
       // bed: the main process asks before the head moves, and it says how far it is.
@@ -8752,6 +9366,42 @@ window.app.onDocumentChanged(() => {
     queueMicrotask(() => showLaser(laserFields()));
   }
 });
+// The sheet that reports a problem: the report of the last errors, to read, then to
+// copy, with the page of a new issue on GitHub, which opens empty.
+const problemSheet = document.querySelector(
+  "#problem-sheet",
+) as HTMLDialogElement;
+const problemForm = document.querySelector("#problem-form") as HTMLFormElement;
+let problemText = "";
+async function openProblemSheet() {
+  problemForm.innerHTML = problemSheetHtml(null, locale);
+  problemSheet.showModal();
+  problemText = await window.app.problemReport();
+  problemForm.innerHTML = problemSheetHtml(problemText, locale);
+  problemForm.querySelector<HTMLButtonElement>("[data-problem=issue]")?.focus();
+}
+async function copyProblem() {
+  await window.app.copyText(problemText);
+  const copied = problemForm.querySelector<HTMLElement>(".problem-copied");
+  if (copied) {
+    copied.hidden = false;
+  }
+}
+problemForm.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLElement>(
+    "[data-problem]",
+  );
+  if (button?.dataset.problem === "close") {
+    problemSheet.close();
+  } else if (button?.dataset.problem === "copy") {
+    void copyProblem();
+  }
+});
+problemForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void copyProblem().then(() => window.app.openIssue());
+});
+
 // The sheet of a QR code: the code comes where the context menu opened, as a filled
 // path on the top open layer, in one step.
 const qrSheet = document.querySelector("#qr-sheet") as HTMLDialogElement;
@@ -8762,17 +9412,18 @@ function openQrSheet() {
   qrForm.innerHTML = qrSheetHtml(locale);
   qrSheet.showModal();
   qrForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+  showQrPreview();
 }
 qrForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-qr="cancel"]')) {
     qrSheet.close();
   }
 });
-qrForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The QR code that the sheet makes, with its id, or why it can't. */
+function qrMade(): (Edit & { ids: string[] }) | string | null {
   const layer = current && topOpenLayer(current);
   if (!(current && layer)) {
-    return;
+    return null;
   }
   const values: Record<string, string> = {};
   for (const field of qrForm.querySelectorAll<
@@ -8780,19 +9431,15 @@ qrForm.addEventListener("submit", (event) => {
   >("input, select")) {
     values[field.name] = field.value;
   }
-  const refusal = qrForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
   const read = readQrSheet(values, locale);
   const modules =
     typeof read === "string" ? null : qrModules(read.text, read.level);
   if (typeof read === "string" || !modules) {
-    refusal.textContent = typeof read === "string" ? read : text("qr.tooLong");
-    refusal.hidden = false;
-    return;
+    return typeof read === "string" ? read : text("qr.tooLong");
   }
   const id = newId(current, "path");
-  qrSheet.close();
-  selection = [id];
-  void commit({
+  return {
+    ids: [id],
     label: "Add a QR code",
     operations: [
       {
@@ -8810,7 +9457,12 @@ qrForm.addEventListener("submit", (event) => {
         },
       },
     ],
-  });
+  };
+}
+const showQrPreview = previewSheet(qrSheet, qrForm, qrMade);
+qrForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(qrSheet, qrForm, qrMade(), (made) => made.ids);
 });
 
 // The sheet that weeds vinyl: the frame and the lines around the selection come on
@@ -8823,16 +9475,17 @@ function openWeedingSheet() {
   weedingForm.innerHTML = weedingSheetHtml(locale);
   weedingSheet.showModal();
   weedingForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
+  showWeedingPreview();
 }
 weedingForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-weeding="cancel"]')) {
     weedingSheet.close();
   }
 });
-weedingForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The frame and the lines of the weeding that the sheet makes, or why it can't. */
+function weedingMade(): ReturnType<typeof weedingEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const values: Record<string, string> = {};
   for (const field of weedingForm.querySelectorAll<
@@ -8840,9 +9493,6 @@ weedingForm.addEventListener("submit", (event) => {
   >("input, select")) {
     values[field.name] = field.value;
   }
-  const refusal = weedingForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const weeding = readWeedingSheet(values, locale);
   let made: ReturnType<typeof weedingEdit> | string;
   try {
@@ -8858,14 +9508,12 @@ weedingForm.addEventListener("submit", (event) => {
   } catch (error) {
     made = (error as Error).message;
   }
-  if (typeof made === "string") {
-    refusal.textContent = made;
-    refusal.hidden = false;
-    return;
-  }
-  weedingSheet.close();
-  selection = made.ids;
-  void commit(made);
+  return made;
+}
+const showWeedingPreview = previewSheet(weedingSheet, weedingForm, weedingMade);
+weedingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(weedingSheet, weedingForm, weedingMade(), (made) => made.ids);
 });
 
 /** The names of the layers and the lines of a peel help, in the language. */
@@ -8979,6 +9627,7 @@ function openStickerSheet() {
   stickerSheetForm
     .querySelector<HTMLSelectElement>('select[name="size"]')
     ?.focus();
+  showStickerPreview();
 }
 stickerSheetForm.addEventListener("change", showStickerSheetParts);
 stickerSheetForm.addEventListener("click", (event) => {
@@ -8986,14 +9635,11 @@ stickerSheetForm.addEventListener("click", (event) => {
     stickerSheetDialog.close();
   }
 });
-stickerSheetForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The sticker sheet that the sheet makes, or why it can't. */
+function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
-  const refusal = stickerSheetForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const marks = (
     stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
   ).checked;
@@ -9028,20 +9674,36 @@ stickerSheetForm.addEventListener("submit", (event) => {
         },
         borders,
       );
-      const { marks: _marks, ...kept } = sheet;
-      localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
     }
   } catch (error) {
     made = (error as Error).message;
   }
-  if (typeof made === "string") {
-    refusal.textContent = made;
-    refusal.hidden = false;
-    return;
+  return made;
+}
+const showStickerPreview = previewSheet(
+  stickerSheetDialog,
+  stickerSheetForm,
+  stickerMade,
+);
+stickerSheetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const marks = (
+    stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
+  ).checked;
+  const sheet = readStickerSheet(stickerSheetValues(), marks, locale);
+  if (
+    sheetDone(
+      stickerSheetDialog,
+      stickerSheetForm,
+      stickerMade(),
+      (made) => made.ids,
+    ) &&
+    typeof sheet !== "string"
+  ) {
+    // The sheet starts with these numbers the next time.
+    const { marks: _marks, ...kept } = sheet;
+    localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
   }
-  stickerSheetDialog.close();
-  selection = made.ids;
-  void commit(made);
 });
 
 // The sheet of a folding box, a card or an envelope: its outline and its folds come
@@ -9062,16 +9724,17 @@ function openFoldingSheet(kind: FoldingKind) {
   foldingForm.innerHTML = foldingSheetHtml(kind, locale);
   foldingSheet.showModal();
   foldingForm.querySelector<HTMLInputElement>("input")?.focus();
+  showFoldingPreview();
 }
 foldingForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-folding="cancel"]')) {
     foldingSheet.close();
   }
 });
-foldingForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The box, card or envelope that the sheet makes, or why it can't. */
+function foldingMade(): ReturnType<typeof foldingEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const values: Record<string, string> = {};
   for (const field of foldingForm.querySelectorAll<
@@ -9079,16 +9742,11 @@ foldingForm.addEventListener("submit", (event) => {
   >("input, select")) {
     values[field.name] = field.value;
   }
-  const refusal = foldingForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const folding = readFoldingSheet(foldingKind, values, locale);
   if (typeof folding === "string") {
-    refusal.textContent = folding;
-    refusal.hidden = false;
-    return;
+    return folding;
   }
-  const made = foldingEdit(
+  return foldingEdit(
     current,
     folding,
     { x: foldingAt[0], y: foldingAt[1] },
@@ -9100,9 +9758,11 @@ foldingForm.addEventListener("submit", (event) => {
       scoreLayer: text("folding.scoreLayer"),
     },
   );
-  foldingSheet.close();
-  selection = made.ids;
-  void commit(made);
+}
+const showFoldingPreview = previewSheet(foldingSheet, foldingForm, foldingMade);
+foldingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(foldingSheet, foldingForm, foldingMade(), (made) => made.ids);
 });
 
 // The sheet of the icons: a search of the icons of Lucide, which the page reads once
@@ -9462,23 +10122,23 @@ function openBoxSheet() {
   boxForm.innerHTML = boxSheetHtml(locale);
   boxSheet.showModal();
   boxForm.querySelector<HTMLInputElement>('input[name="width"]')?.focus();
+  showBoxPreview();
 }
 boxForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[data-box="cancel"]')) {
     boxSheet.close();
   }
 });
-boxForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+/** The panels of the box that the sheet makes, or why it can't. */
+function boxMade(): ReturnType<typeof boxEdit> | string | null {
   if (!current) {
-    return;
+    return null;
   }
   const values: Record<string, string | boolean> = {};
   for (const input of boxForm.querySelectorAll<HTMLInputElement>("input")) {
     values[input.name] =
       input.type === "checkbox" ? input.checked : input.value;
   }
-  const refusal = boxForm.querySelector<HTMLElement>(".refusal") as HTMLElement;
   const size = readBoxSheet(values, locale);
   const layer = topOpenLayer(current);
   let made: ReturnType<typeof boxEdit> | string;
@@ -9490,14 +10150,12 @@ boxForm.addEventListener("submit", (event) => {
   } catch (error) {
     made = (error as Error).message;
   }
-  if (typeof made === "string") {
-    refusal.textContent = made;
-    refusal.hidden = false;
-    return;
-  }
-  boxSheet.close();
-  selection = made.panels;
-  void commit(made);
+  return made;
+}
+const showBoxPreview = previewSheet(boxSheet, boxForm, boxMade);
+boxForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(boxSheet, boxForm, boxMade(), (made) => made.panels);
 });
 
 // The sheet of a cake topper: it comes where the context menu opened, its letters
@@ -9515,6 +10173,7 @@ function openTopperSheet() {
   topperForm.innerHTML = topperSheetHtml(locale);
   topperSheet.showModal();
   topperForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
+  showTopperPreview();
 }
 // The font files loaded for the topper of the sheet, which the document keeps with it.
 const topperFonts = new Map<string, Operation[]>();
@@ -9551,6 +10210,7 @@ topperForm.addEventListener("click", (event) => {
       if (shown) {
         shown.textContent = family;
       }
+      showTopperPreview();
     },
   });
 });
@@ -9561,11 +10221,16 @@ topperForm.addEventListener("input", () => {
     refusal.hidden = true;
   }
 });
-topperForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+/**
+ * The cake topper that the sheet makes once its font is read, with a font file loaded
+ * for it, which the document keeps from then on; or why it can't.
+ */
+async function topperMade(): Promise<
+  (Edit & { path: string }) | string | null
+> {
   const layer = current && topOpenLayer(current);
   if (!(current && layer)) {
-    return;
+    return null;
   }
   const values: Record<string, string | boolean> = {};
   for (const field of topperForm.querySelectorAll<
@@ -9576,9 +10241,6 @@ topperForm.addEventListener("submit", async (event) => {
         ? field.checked
         : field.value;
   }
-  const refusal = topperForm.querySelector<HTMLElement>(
-    ".refusal",
-  ) as HTMLElement;
   const topper = readTopperSheet(values, locale);
   const document = current;
   const font =
@@ -9594,21 +10256,25 @@ topperForm.addEventListener("submit", async (event) => {
         })
       : null;
   if (!made || typeof made === "string") {
-    refusal.textContent =
-      typeof topper === "string" ? topper : text("topper.none");
-    refusal.hidden = false;
+    return typeof topper === "string" ? topper : text("topper.none");
+  }
+  const kept = topperFonts.get((topper as Topper).fontFamily) ?? [];
+  return {
+    label: made.label,
+    operations: [...kept, ...made.operations],
+    path: made.path,
+  };
+}
+const showTopperPreview = previewSheet(topperSheet, topperForm, topperMade);
+topperForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const document = current;
+  const made = await topperMade();
+  if (current !== document) {
+    topperSheet.close();
     return;
   }
-  topperSheet.close();
-  if (current === document) {
-    selection = [made.path];
-    // A font file loaded for it, which the document keeps from now on.
-    const kept = topperFonts.get((topper as Topper).fontFamily) ?? [];
-    void commit({
-      label: made.label,
-      operations: [...kept, ...made.operations],
-    });
-  }
+  sheetDone(topperSheet, topperForm, made, (topper) => [topper.path]);
 });
 /**
  * The cake topper of a group drawn anew with its new numbers, once the page has read

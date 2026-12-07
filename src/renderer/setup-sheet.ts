@@ -1,0 +1,71 @@
+/**
+ * The setup of the first start, as one sheet with everything chosen already: the
+ * language, the machine whose working area a new document starts with, whether Claude
+ * Code and Codex are ready for the chat, and the way to pair the X1 or the C1. Each
+ * choice takes effect at once, so one button starts. As plain functions, so that the
+ * tests run them without a page.
+ */
+import { MACHINES } from "../shared/document/machines.ts";
+import {
+  LANGUAGE_NAMES,
+  type Locale,
+  type MessageKey,
+  textOf,
+} from "../shared/i18n.ts";
+import type { Settings } from "../shared/settings.ts";
+import { escapeHtml } from "./html.ts";
+
+/** Not there, there but not signed in, or ready for the chat. */
+export type AgentState = "missing" | "signed-out" | "ready";
+
+/** Whether the agents of the chat are ready; null while it is asked. */
+export type AgentReadiness = {
+  readonly claude: AgentState;
+  readonly codex: AgentState;
+} | null;
+
+/** The sheet as HTML, with the choices of the settings and the state of the agents. */
+export function setupSheetHtml(
+  settings: Pick<Settings, "language" | "startMachine">,
+  agents: AgentReadiness,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const option = (value: string, label: string, chosen: string) =>
+    `<option value="${escapeHtml(value)}"${value === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  const languages =
+    option("system", text("settings.language.system"), settings.language) +
+    option("de", LANGUAGE_NAMES.de, settings.language) +
+    option("en", LANGUAGE_NAMES.en, settings.language);
+  const machines = MACHINES.map((machine) =>
+    option(
+      machine.id,
+      `${machine.name} · ${text(`setup.machine.${machine.id}` as MessageKey)}`,
+      settings.startMachine,
+    ),
+  ).join("");
+  const agent = (id: "claude" | "codex") => {
+    const state = agents?.[id] ?? "checking";
+    return (
+      `<li class="setup-agent" data-agent="${id}" data-state="${state}"><span class="setup-dot" aria-hidden="true"></span>` +
+      `<strong>${escapeHtml(text(`setup.${id}` as MessageKey))}</strong>` +
+      `<span class="setup-state">${escapeHtml(text(`setup.${id}.${state}` as MessageKey))}</span></li>`
+    );
+  };
+  return (
+    `<p class="setup-intro">${escapeHtml(text("setup.intro"))}</p>` +
+    `<div class="settings-group">` +
+    `<label class="setting"><span>${escapeHtml(text("settings.language"))}</span><select name="language">${languages}</select></label>` +
+    `<label class="setting"><span>${escapeHtml(text("setup.machine"))}</span><select name="startMachine">${machines}</select></label>` +
+    `</div>` +
+    `<h3 class="setup-heading">${escapeHtml(text("setup.chat"))}</h3>` +
+    `<ul class="setup-agents">${agent("claude")}${agent("codex")}</ul>` +
+    `<p class="setup-hint">${escapeHtml(text("setup.chat.hint"))}</p>` +
+    `<h3 class="setup-heading">${escapeHtml(text("setup.device"))}</h3>` +
+    `<p class="setup-hint">${escapeHtml(text("setup.device.hint"))}</p>` +
+    `<div class="alert-buttons">` +
+    `<button type="button" data-setup="recheck"${agents ? "" : " disabled"}>${escapeHtml(text("setup.recheck"))}</button>` +
+    `<button type="button" data-setup="devices">${escapeHtml(text("setup.pair"))}</button>` +
+    `<button type="submit" class="default" data-setup="done">${escapeHtml(text("setup.start"))}</button></div>`
+  );
+}

@@ -174,12 +174,7 @@ export function laidOn(
       (height - 2 * margin) / Math.max(box.height, 1e-9),
     );
   const { width, height } = piece.box;
-  // A round piece, such as a slice of a branch, has no angle of its own: as wide as it
-  // is high, and filling far less of its rectangle than a square would, it stays upright.
-  const round =
-    Math.min(width, height) > ROUND_SIDES * Math.max(width, height) &&
-    zoneArea(piece.loops) < ROUND_FILL * width * height;
-  const angle = round ? 0 : piece.box.angle;
+  const angle = isRound(piece) ? 0 : piece.box.angle;
   const ways = [
     { degrees: angle, scale: fit(width, height) },
     { degrees: angle > 0 ? angle - 90 : angle + 90, scale: fit(height, width) },
@@ -249,52 +244,17 @@ export function piecesSeriesEdit(
   let smaller = 0;
   made.copies.forEach((copy, at) => {
     const objects = copy.map((id) => settled.objects[id] as DrawObject);
-    // The box of the copy: of the boxes of its objects.
-    const box = boundsOf(
-      objects.flatMap((object) => {
-        const own = boxOf(object);
-        return own
-          ? [
-              [
-                [own.x, own.y],
-                [own.x + own.width, own.y],
-                [own.x + own.width, own.y + own.height],
-              ] as Point[],
-            ]
-          : [];
-      }),
-    );
+    const { box, design } = designOf(objects);
     if (!box) {
       throw new DocumentError(
         "The design draws nothing to lay onto the pieces.",
       );
     }
-    const design = objects.reduce<Outlines>(
-      (all, object) => {
-        const own = outlinesOf(object);
-        return {
-          loops: [...all.loops, ...own.loops],
-          lines: [...all.lines, ...own.lines],
-        };
-      },
-      { loops: [], lines: [] },
-    );
     const laid = laidOn(pieces[at] as BedPiece, design, box, margin);
     if (laid.scale < 1 - 1e-9) {
       smaller += 1;
     }
-    // One that keeps to the centre of another turns with it as well, its distance from
-    // that centre turned and scaled the same; the history then brings it back onto it.
-    for (const object of objects) {
-      const transform = times(laid.matrix, object.transform);
-      operations.push({
-        type: "update-object",
-        id: object.id,
-        patch: object.centres
-          ? { transform, centres: turnedCentre(object.centres, laid.matrix) }
-          : { transform },
-      });
-    }
+    operations.push(...laidOperations(objects, laid.matrix));
   });
   return {
     label:
@@ -309,4 +269,152 @@ export function piecesSeriesEdit(
     empty: Math.max(0, pieces.length - rows.length),
     smaller,
   };
+}
+
+/**
+ * Whether a piece is round, such as a slice of a branch, which has no angle of its own:
+ * as wide as it is high, and filling far less of its rectangle than a square would, a
+ * design on it stays upright.
+ */
+function isRound(piece: BedPiece): boolean {
+  const { width, height } = piece.box;
+  return (
+    Math.min(width, height) > ROUND_SIDES * Math.max(width, height) &&
+    zoneArea(piece.loops) < ROUND_FILL * width * height
+  );
+}
+
+/** The box round the objects of a design, of their own boxes, and their outlines. */
+function designOf(objects: readonly DrawObject[]): {
+  readonly box: Bounds | null;
+  readonly design: Outlines;
+} {
+  const box = boundsOf(
+    objects.flatMap((object) => {
+      const own = boxOf(object);
+      return own
+        ? [
+            [
+              [own.x, own.y],
+              [own.x + own.width, own.y],
+              [own.x + own.width, own.y + own.height],
+            ] as Point[],
+          ]
+        : [];
+    }),
+  );
+  const design = objects.reduce<Outlines>(
+    (all, object) => {
+      const own = outlinesOf(object);
+      return {
+        loops: [...all.loops, ...own.loops],
+        lines: [...all.lines, ...own.lines],
+      };
+    },
+    { loops: [], lines: [] },
+  );
+  return { box, design };
+}
+
+/** The operations that put objects where a matrix lays them, those kept to a centre turned with it. */
+function laidOperations(
+  objects: readonly DrawObject[],
+  matrix: Matrix,
+): Operation[] {
+  // One that keeps to the centre of another turns with it as well, its distance from
+  // that centre turned and scaled the same; the history then brings it back onto it.
+  return objects.map((object) => {
+    const transform = times(matrix, object.transform);
+    return {
+      type: "update-object",
+      id: object.id,
+      patch: object.centres
+        ? { transform, centres: turnedCentre(object.centres, matrix) }
+        : { transform },
+    };
+  });
+}
+
+/** A design laid onto the material of the bed: the step, and whether it lies wholly on it. */
+export interface OnMaterial {
+  readonly label: string;
+  readonly operations: Operation[];
+  /** Whether the design lies wholly on the piece, at the margin from its edges. */
+  readonly fits: boolean;
+}
+
+/**
+ * The step that lays a design onto the material found on the bed, as it is to be
+ * lasered: in the middle of the largest piece, at its own size, never larger or
+ * smaller; turned as the piece lies, or a quarter more, where it then lies wholly on
+ * it, else upright. `fits` says whether it lies wholly on the piece at the margin.
+ */
+export function onMaterialEdit(
+  document: Document,
+  ids: readonly Id[],
+  margin = PIECE_MARGIN,
+): OnMaterial {
+  const pieces = bedPieces(document.bed?.zone);
+  if (pieces.length === 0) {
+    throw new DocumentError(
+      "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
+    );
+  }
+  const piece = pieces.reduce((best, each) =>
+    zoneArea(each.loops) > zoneArea(best.loops) ? each : best,
+  );
+  const objects = ids.flatMap((id) => {
+    const object = document.objects[id];
+    return object ? [object] : [];
+  });
+  const { box, design } = designOf(objects);
+  if (!box) {
+    throw new DocumentError(
+      "The design draws nothing to lay onto the material.",
+    );
+  }
+  const from: Point = [box.x + box.width / 2, box.y + box.height / 2];
+  const middle = centroidOf(piece.loops);
+  const to = inZone(piece.loops, middle) ? middle : piece.box.centre;
+  const grid = gridOf({ loops: piece.loops, lines: [] });
+  const angle = piece.box.angle;
+  const ways = isRound(piece)
+    ? [0]
+    : [angle, angle > 0 ? angle - 90 : angle + 90, 0];
+  const fitting = ways
+    .map((degrees) => placing(from, to, degrees, 1))
+    .find((matrix) =>
+      liesInside(piece.loops, movedOutlines(design, matrix), margin, grid),
+    );
+  return {
+    label: "Place on the material",
+    operations: laidOperations(objects, fitting ?? placing(from, to, 0, 1)),
+    fits: fitting !== undefined,
+  };
+}
+
+/**
+ * What goes onto the material: the selection, else every object that is drawn and may
+ * be moved, in visible layers that aren't locked, without helpers or the other variants.
+ */
+export function materialDesign(
+  document: Document,
+  selection: readonly Id[],
+): Id[] {
+  if (selection.length > 0) {
+    return [...selection];
+  }
+  return document.layers
+    .filter((layer) => layer.visible && !layer.locked)
+    .flatMap((layer) => layer.objects)
+    .filter((id) => {
+      const object = document.objects[id];
+      return (
+        object !== undefined &&
+        !object.locked &&
+        object.helper !== true &&
+        object.variant !== "B" &&
+        object.variant !== "C"
+      );
+    });
 }

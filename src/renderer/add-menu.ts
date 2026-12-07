@@ -36,7 +36,7 @@ import { iconSvg } from "./layers.ts";
 import { addMenu, type MenuCommand } from "./menu.ts";
 
 /** The icon of each tile. */
-const ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
+export const ADD_ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
   polygon: Hexagon,
   star: Star,
   "qr-code": QrCode,
@@ -111,7 +111,7 @@ export function addMenuHtml(locale: Locale = "en"): string {
       group.commands
         .map(
           (command) =>
-            `<button type="button" role="menuitem" data-add="${command}"><strong>${escapeHtml(labels.get(command) as string)}</strong><span>${escapeHtml(text(`add.hint.${command}` as MessageKey))}</span>${iconSvg(ICONS[command] as IconNode).replace('class="lucide"', 'class="lucide add-icon"')}</button>`,
+            `<button type="button" role="menuitem" data-add="${command}"><strong>${escapeHtml(labels.get(command) as string)}</strong><span>${escapeHtml(text(`add.hint.${command}` as MessageKey))}</span>${iconSvg(ADD_ICONS[command] as IconNode).replace('class="lucide"', 'class="lucide add-icon"')}</button>`,
         )
         .join("") +
       "</div></div>",

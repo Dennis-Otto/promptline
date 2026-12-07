@@ -2679,11 +2679,14 @@ export const TOOLS: readonly Tool[] = [
             made = next.value;
             break;
           }
-          show?.({
-            kind: "fitting",
-            document: applyAll(document, next.value.operations).document,
-            count: next.value.count,
-          });
+          // The setting up comes as a count of 0, which shows nothing new.
+          if (next.value.count > 0) {
+            show?.({
+              kind: "fitting",
+              document: applyAll(document, next.value.operations).document,
+              count: next.value.count,
+            });
+          }
         }
         if (!made) {
           throw new DocumentError("None of the objects has a size to count.");

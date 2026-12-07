@@ -42,8 +42,12 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.on("chat-replaced", (_event, log) => listener(log));
     },
     // A step by hand, which the main process checks and commits to the history.
-    edit: (label: string, operations: unknown): Promise<string | null> =>
-        ipcRenderer.invoke("edit", { label, operations }),
+    edit: (
+        label: string,
+        operations: unknown,
+        joins?: string,
+    ): Promise<string | null> =>
+        ipcRenderer.invoke("edit", { label, operations, joins }),
     undo: (): Promise<string | null> => ipcRenderer.invoke("undo"),
     redo: (): Promise<string | null> => ipcRenderer.invoke("redo"),
     history: (): Promise<unknown> => ipcRenderer.invoke("history"),
@@ -119,6 +123,15 @@ contextBridge.exposeInMainWorld("app", {
     },
     // The models of Codex that the chat offers, or null without Codex.
     chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
+    agentReadiness: (): Promise<unknown> =>
+        ipcRenderer.invoke("agent-readiness"),
+    // The errors of the page, kept with those of the app, and the report of them.
+    reportProblem: (problem: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("report-problem", problem),
+    problemReport: (): Promise<unknown> => ipcRenderer.invoke("problem-report"),
+    openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
+    orderFiles: (plates: unknown[]): Promise<unknown> =>
+        ipcRenderer.invoke("order-files", plates),
     setSettings: (changes: unknown): Promise<unknown> =>
         ipcRenderer.invoke("set-settings", changes),
     onSettingsChanged: (listener: (settings: unknown) => void): void => {

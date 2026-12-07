@@ -40,6 +40,8 @@ describe("the checks of the settings", () => {
       pictureModel: "off",
       chatEffort: "low",
       selfCheck: false,
+      startMachine: "own-1",
+      welcomed: true,
       machines: [
         {
           id: "own-1",
@@ -92,6 +94,8 @@ describe("the checks of the settings", () => {
           ],
         },
       ],
+      startMachine: "own-1",
+      welcomed: true,
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));

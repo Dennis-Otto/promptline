@@ -32,9 +32,10 @@ import {
   withSession,
 } from "../shared/chat-log.ts";
 import { relinker } from "../shared/document/constraints.ts";
-import { unpackProjectFile } from "../shared/document/file.ts";
+import { documentFrom, unpackProjectFile } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
+import { MAX_PLATES } from "../shared/document/order.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -50,6 +51,7 @@ import {
   checkSettings,
   DEFAULT_SETTINGS,
   type Settings,
+  startMachineOf,
 } from "../shared/settings.ts";
 import { autoModel } from "./agents/auto-model.ts";
 import {
@@ -69,6 +71,7 @@ import {
   type CodexModel,
   codexModels,
 } from "./agents/codex-chat.ts";
+import { readiness } from "./agents/readiness.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -98,6 +101,7 @@ import {
   pickedPlace,
   pictureUrl,
 } from "./pictures.ts";
+import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -263,6 +267,7 @@ export function fileMenu(
   text: Text = textOf("en"),
   recent?: RecentMenu,
   showDevices?: () => void,
+  prepareOrder?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -324,6 +329,9 @@ export function fileMenu(
       label: text("xtool.open"),
       click: () => run("open-in-xtool"),
     },
+    ...(prepareOrder
+      ? [{ label: text("order.menu"), click: prepareOrder }]
+      : []),
     ...(showDevices ? [{ label: text("laser.menu"), click: showDevices }] : []),
     { type: "separator" },
     {
@@ -356,9 +364,11 @@ export function appMenu(
   recent: RecentMenu | undefined,
   checkUpdates: () => void,
   showDevices?: () => void,
+  reportProblem?: () => void,
+  prepareOrder?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    ...fileMenu(run, text, recent, showDevices),
+    ...fileMenu(run, text, recent, showDevices, prepareOrder),
     { type: "separator" },
     {
       label: text("file.settings"),
@@ -367,6 +377,9 @@ export function appMenu(
     },
     { label: text("file.shortcuts"), accelerator: "F1", click: showShortcuts },
     { label: text("file.updates"), click: checkUpdates },
+    ...(reportProblem
+      ? [{ label: text("file.reportProblem"), click: reportProblem }]
+      : []),
     { type: "separator" },
     { label: text("file.quit"), role: "quit" },
   ];
@@ -383,6 +396,8 @@ export function menuBar(
   recent?: RecentMenu,
   checkUpdates?: () => void,
   showDevices?: () => void,
+  reportProblem?: () => void,
+  prepareOrder?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -411,7 +426,7 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text, recent, showDevices),
+        ...fileMenu(run, text, recent, showDevices, prepareOrder),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
         { role: "close", accelerator: "Shift+Cmd+W" },
@@ -446,6 +461,16 @@ export function menuBar(
       ],
     },
     { role: "windowMenu" },
+    ...(reportProblem
+      ? [
+          {
+            role: "help" as const,
+            submenu: [
+              { label: text("file.reportProblem"), click: reportProblem },
+            ],
+          },
+        ]
+      : []),
   ];
 }
 
@@ -585,6 +610,8 @@ export function startApp(
     Cutter,
     "status" | "discover" | "pair" | "forget" | "lastScan" | "picture"
   >,
+  // The errors of the app, kept on this computer for a report the user reads first.
+  problems: Problems = new Problems(null),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -665,6 +692,10 @@ export function startApp(
         Menu.buildFromTemplate(items).popup({ window });
       }
     });
+    // A page that went away is an error of the report, by the reason alone.
+    window.webContents.on("render-process-gone", (_event, details) => {
+      problems.record("window", `The page went away: ${details.reason}`);
+    });
     // F11 switches full screen on and off, on Windows and Linux as on macOS its menu.
     window.webContents.on("before-input-event", (event, input) => {
       if (input.type === "keyDown" && input.key === "F11") {
@@ -737,27 +768,32 @@ export function startApp(
     const localeOf = (chosen: Settings): Locale =>
       resolveLocale(chosen.language, app.getLocale());
     let locale = localeOf(settings);
+    /** A new document as the settings make it: in their language, on the working area of their machine. */
+    const startOf = (chosen: Settings): Document =>
+      startDocument(localeOf(chosen), startMachineOf(chosen));
     // The welcome document, untouched, in the language of the window.
     if (
       history.revision === 0 &&
       JSON.stringify(history.document) === JSON.stringify(startDocument())
     ) {
-      history.reset(startDocument(locale));
+      history.reset(startOf(settings));
     }
     const text: Text = (key, values) => textOf(locale)(key, values);
     windowText = text;
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) => {
       const checked = checkSettings(settings, changes);
+      const before = startOf(settings);
       settings = checked.settings;
       nativeTheme.themeSource = settings.theme;
+      // The welcome document, still untouched, takes a new language or machine too.
+      const after = startOf(settings);
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        project?.translate(before, after);
+        changed(history.document);
+      }
       // A new language renames the menus and the title at once.
       if (localeOf(settings) !== locale) {
-        // The welcome document, still untouched, takes the new language too.
-        project?.translate(
-          startDocument(locale),
-          startDocument(localeOf(settings)),
-        );
         locale = localeOf(settings);
         setMenuBar();
         changed(history.document);
@@ -805,6 +841,56 @@ export function startApp(
     ipcMain.handle("update-download", () => updates.download());
     ipcMain.handle("update-install", () => updates.install());
     ipcMain.handle("update-page", () => electron.shell.openExternal(RELEASES));
+    // An error of the page, kept with those of the app; the report of them, which
+    // the page shows before the user copies it; and the page of a new issue, which
+    // opens empty, as the user pastes the report there.
+    ipcMain.handle("report-problem", (_event, problem: unknown) => {
+      const { message, stack } = (problem ?? {}) as {
+        message?: unknown;
+        stack?: unknown;
+      };
+      if (typeof message !== "string") {
+        return false;
+      }
+      problems.record("page", {
+        message,
+        ...(typeof stack === "string" ? { stack } : {}),
+      });
+      return true;
+    });
+    ipcMain.handle("problem-report", () =>
+      problemReport(
+        {
+          version: app.getVersion(),
+          platform,
+          arch: process.arch,
+          electron: process.versions.electron ?? "–",
+          locale: localeOf(settings),
+        },
+        problems.list(),
+      ),
+    );
+    ipcMain.handle("open-issue", () => electron.shell.openExternal(ISSUES));
+    // The plates of an order, each a document that the page laid out: each is built
+    // again as a file is, saved as a project of xTool Studio in a folder that the user
+    // chooses, and the folder shown. How many files, or null.
+    ipcMain.handle("order-files", async (_event, plates: unknown) => {
+      if (
+        !Array.isArray(plates) ||
+        plates.length === 0 ||
+        plates.length > MAX_PLATES
+      ) {
+        return null;
+      }
+      // A plate that isn't a document is a fault of the page, which its report keeps.
+      const documents = plates.map((plate) => documentFrom(plate));
+      const files = await opened.savePlates(documents);
+      if (!files) {
+        return null;
+      }
+      electron.shell.showItemInFolder(files[0] as string);
+      return files.length;
+    });
     // The menu looks at once, and opens the sheet of the update to say what it found.
     const checkUpdates = () => {
       for (const window of BrowserWindow.getAllWindows()) {
@@ -1003,6 +1089,16 @@ export function startApp(
     );
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
+    // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
+    ipcMain.handle("agent-readiness", () =>
+      agents
+        ? readiness(
+            (args, program) => agents.spawn(args, program),
+            settings.claudeCommand,
+            pictureHost.program(),
+          )
+        : { claude: "missing", codex: "missing" },
+    );
     ipcMain.handle("chat-models", async () => {
       const program = pictureHost.program();
       if (!(program && agents)) {
@@ -1225,13 +1321,22 @@ export function startApp(
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
-      const { label, operations } = (request ?? {}) as Record<string, unknown>;
+      const { label, operations, joins } = (request ?? {}) as Record<
+        string,
+        unknown
+      >;
       if (typeof label !== "string" || !Array.isArray(operations)) {
         return "A step needs a label and a list of operations.";
       }
       try {
         changed(
-          history.commit({ label, author: { kind: "user" }, operations }),
+          history.commit({
+            label,
+            author: { kind: "user" },
+            operations,
+            // The nudges in a row of the page, one step to undo.
+            ...(typeof joins === "string" ? { joins } : {}),
+          }),
         );
         return null;
       } catch (error) {
@@ -1337,7 +1442,7 @@ export function startApp(
       history,
       opened,
       chatHolder as ChatHolder,
-      () => startDocument(locale),
+      () => startOf(settings),
       () => changed(history.document),
       () => turn !== null,
     );
@@ -1515,6 +1620,8 @@ export function startApp(
           recentMenu,
           checkUpdates,
           () => window?.webContents.send("menu-command", "devices"),
+          () => window?.webContents.send("menu-command", "report-problem"),
+          () => window?.webContents.send("menu-command", "prepare-order"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -1547,6 +1654,16 @@ export function startApp(
                   BrowserWindow.getFocusedWindow()?.webContents.send(
                     "menu-command",
                     "devices",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "report-problem",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "prepare-order",
                   ),
               ),
             )
@@ -1597,12 +1714,7 @@ export function startApp(
       accent: accentColor(systemPreferences),
       platform,
     }));
-    // The sample project in the first tab, and a new document beside it to work on.
-    void opened.openSample().then((done) => {
-      if (done) {
-        tabbed.add();
-      }
-    });
+    // One new document to work on; the sample opens from its start page or the menu.
     // A copy that a crash left is offered back once the page shows, then dropped; the
     // changes are kept every two minutes from now on.
     const left = recovery?.load() ?? null;

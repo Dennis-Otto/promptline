@@ -96,7 +96,8 @@ function raised(
 
 /**
  * The step that nests the objects on the artboard with a gap between them, and how
- * many parts didn't fit, which stay where they are; null without parts.
+ * many parts didn't fit, which stay where they are; null without parts. A single
+ * group nests its parts apart, unless `apart` is false.
  */
 export function nestEdit(
   document: Document,
@@ -104,6 +105,7 @@ export function nestEdit(
   boxOf: BoxOf,
   gap: number = NEST_GAP,
   turn = false,
+  apart = true,
 ): {
   label: string;
   operations: Operation[];
@@ -121,7 +123,7 @@ export function nestEdit(
   // A single group nests its parts, as the panels of a box onto the material.
   const only = [...groups.values()];
   const split =
-    only.length === 1 && (only[0] as Id[]).length > 1
+    apart && only.length === 1 && (only[0] as Id[]).length > 1
       ? (only[0] as Id[]).map((id) => [id])
       : only;
   const units: Unit[] = split.flatMap((members) => {

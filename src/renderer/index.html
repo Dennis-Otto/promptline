@@ -16,10 +16,13 @@
     <!-- The content: the canvas fills the window, beneath everything else. -->
     <canvas
       id="canvas"
+      tabindex="0"
       aria-label="Canvas"
       data-i18n-label="window.canvas"
       data-active-tool="select"
     ></canvas>
+    <!-- What Tab selected on the canvas, said to a screen reader. -->
+    <p id="canvas-status" class="visually-hidden" role="status" aria-live="polite"></p>
     <!-- The start page of an empty tab: the question of the chat first, then ideas, recipes and projects. -->
     <section id="start-page" class="glass" aria-label="Start" hidden></section>
     <!-- The marks of the constraints of the path whose points are edited, above the canvas. -->
@@ -229,6 +232,7 @@
         <button
           type="button"
           data-command="zoom-out"
+          data-shortcut="CmdOrCtrl+-"
           aria-label="Zoom out"
           title="Zoom out"
           data-i18n-label="window.zoomOut"
@@ -239,6 +243,7 @@
         <button
           type="button"
           data-command="zoom-fit"
+          data-shortcut="Shift+1"
           aria-label="Fit the artboard"
           title="Fit the artboard"
           data-i18n-label="window.zoomFit"
@@ -249,6 +254,7 @@
         <button
           type="button"
           data-command="zoom-in"
+          data-shortcut="CmdOrCtrl+="
           aria-label="Zoom in"
           title="Zoom in"
           data-i18n-label="window.zoomIn"
@@ -265,6 +271,7 @@
         <button
           type="button"
           data-command="settings"
+          data-shortcut="CmdOrCtrl+,"
           aria-label="Settings"
           title="Settings"
           data-i18n-label="window.settings"
@@ -619,6 +626,13 @@
     ></dialog>
     <!-- A box with finger joints, as a sheet above the window. -->
     <!-- A QR code of a text, as a path to engrave, as a sheet above the window. -->
+    <!-- Report a problem: the last errors, scrubbed, to read and to copy. -->
+    <dialog id="problem-sheet" class="glass" aria-labelledby="problem-title">
+      <header>
+        <h2 id="problem-title" data-i18n="problem.title">Report a Problem</h2>
+      </header>
+      <form id="problem-form" method="dialog"></form>
+    </dialog>
     <dialog id="qr-sheet" class="glass" aria-labelledby="qr-title">
       <header>
         <h2 id="qr-title" data-i18n="qr.title">QR code</h2>
@@ -786,6 +800,13 @@
     </dialog>
     <!-- The sheet that makes a picture into a drawing for the laser. -->
     <!-- The user's xTool devices: the X1 and the photo of its bed, the C1 and the scan of its mat. -->
+    <!-- The setup of the first start, which the settings open again. -->
+    <dialog id="setup-sheet" class="glass sheet" aria-labelledby="setup-title">
+      <header>
+        <h2 id="setup-title" data-i18n="setup.title">Welcome to Promptline</h2>
+      </header>
+      <form id="setup-form" method="dialog"></form>
+    </dialog>
     <dialog id="laser-sheet" class="glass sheet" aria-labelledby="laser-title">
       <header>
         <h2 id="laser-title" data-i18n="laser.title">xTool devices</h2>
@@ -809,6 +830,76 @@
         <h2 id="layered-title" data-i18n="layered.title">Layered Picture</h2>
       </header>
       <form id="layered-form" method="dialog"></form>
+    </dialog>
+    <dialog id="order-sheet" class="glass sheet" aria-labelledby="order-title">
+      <header>
+        <h2 id="order-title" data-i18n="order.title">Prepare an Order</h2>
+      </header>
+      <form id="order-form" method="dialog">
+        <p class="hint" data-i18n="order.hint">
+          The selection, else the whole drawing, is the design.
+        </p>
+        <p class="hint" id="order-fields"></p>
+        <textarea
+          name="rows"
+          rows="6"
+          spellcheck="false"
+          aria-label="Orders"
+          data-i18n-label="order.rows"
+        ></textarea>
+        <div class="order-options">
+          <button type="button" data-order="load" data-i18n="order.load">
+            Load CSV…
+          </button>
+          <input
+            type="file"
+            name="file"
+            accept=".csv,.tsv,.txt,text/csv,text/plain"
+            hidden
+          >
+          <label class="order-option"
+            ><span data-i18n="order.each">Copies of each</span>
+            <input
+              name="each"
+              type="number"
+              min="1"
+              max="500"
+              step="1"
+              value="1"
+            ></label
+          >
+          <label class="order-option"
+            ><span data-i18n="order.gap">Gap (mm)</span>
+            <input
+              name="gap"
+              type="number"
+              min="0"
+              max="50"
+              step="0.5"
+              value="2"
+            ></label
+          >
+          <label class="order-option"
+            ><input type="checkbox" name="turn">
+            <span data-i18n="order.turn">May turn</span></label
+          >
+        </div>
+        <div id="order-summary" aria-live="polite"></div>
+        <p class="order-saved" role="status" hidden></p>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="order.close">
+            Close
+          </button>
+          <button
+            type="submit"
+            value="save"
+            class="primary"
+            data-i18n="order.save"
+          >
+            Save xTool Files…
+          </button>
+        </div>
+      </form>
     </dialog>
     <dialog id="series-sheet" class="glass sheet" aria-labelledby="series-title">
       <header>
@@ -900,6 +991,9 @@
           class="settings-group"
           aria-live="polite"
         ></section>
+        <button type="button" class="open-setup" data-open-setup data-i18n="setup.again">
+          Setup of the first start…
+        </button>
       </div>
     </dialog>
   </body>
