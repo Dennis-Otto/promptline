@@ -143,7 +143,7 @@ Ctrl+K, or ⌘K on a Mac, sends what you type to the chat, or finds any command,
 
 1. Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest); [Releases and installers](releases.md) says what each file is for.
 2. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) and sign in with your own plan.
-3. Start Promptline. A new tab asks *What do you want to make?*, and the sample project in the first tab shows what a finished design looks like.
+3. Start Promptline. At the first start, one sheet sets it up with everything chosen already: the language, your machine, and whether Claude Code or Codex is ready. Then a new tab asks *What do you want to make?*: type it into the chat, or take one of the parts that come without it. *Open the sample project* shows a finished design.
 
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/start.dark.png">

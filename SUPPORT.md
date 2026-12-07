@@ -8,7 +8,7 @@
 | Hear of every new release | the [announcements](https://github.com/Dennis-Otto/promptline/discussions/categories/announcements), or *Watch* → *Custom* → *Releases* |
 | Report a vulnerability | privately, as described in [SECURITY.md](SECURITY.md) |
 
-Please read the [README](README.md) first. For bugs, include the release, the set-up and the steps to reproduce.
+Please read the [README](README.md) first. For bugs, include the release, the set-up and the steps to reproduce. *Report a Problem…* in the menu of Promptline copies its last errors, without paths, addresses or serial numbers, to paste into the report.
 
 English and German are both welcome. This community project has no guaranteed response times and offers no private operational support.
 
