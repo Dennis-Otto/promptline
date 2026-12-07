@@ -39,6 +39,8 @@ A tap on an object of the canvas frames it and points at it, as a selection in t
 
 After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** keeps them, **Discard** takes them back at once, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The window does the same as you tap, and a choice in the window closes the bar on the phone.
 
+Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm.
+
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
 
 ## When the agent is done
@@ -63,6 +65,7 @@ From then on, Promptline sends the push as the agent is done, asks you something
 - **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; five wrong codes end it, and the sheet shows a new one. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
 - **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
 - **No secrets travel.** The phone sees the chat and the drawing, not your settings, keys, files or the projects of other tabs. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
+- **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is.
 - **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 
 ## When it doesn't connect

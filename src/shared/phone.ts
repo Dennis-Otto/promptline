@@ -79,6 +79,8 @@ export interface PhoneTurn {
 export interface PhoneExtras {
   /** The turn whose steps wait to be kept or taken back; null for none. */
   readonly turn: PhoneTurn | null;
+  /** Whether an X1 is paired, whose far camera takes a photo of the bed. */
+  readonly laser: boolean;
 }
 
 /** All that the phone shows, which the server sends in parts as they change. */
@@ -92,7 +94,8 @@ export interface PhoneState {
 /** What the phone asks the app to do besides a message. */
 export type PhoneAction =
   | { readonly type: "keep" }
-  | { readonly type: "discard" };
+  | { readonly type: "discard" }
+  | { readonly type: "bed-photo" };
 
 /** What came of it: done, or why not. */
 export interface PhoneActed {

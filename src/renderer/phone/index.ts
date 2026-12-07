@@ -4,6 +4,7 @@
 // the canvas. What decides is in view.ts.
 import { type Locale, textOf } from "../../shared/i18n.ts";
 import {
+  type PhoneActed,
   type PhoneCanvas,
   type PhoneChat,
   type PhoneExtras,
@@ -94,6 +95,7 @@ function localize() {
     ['[data-act="undo"]', "phone.undo"],
     ['[data-act="redo"]', "phone.redo"],
     ['[data-act="fit"]', "phone.fit"],
+    ['[data-act="bed-photo"]', "phone.bedPhoto"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -261,6 +263,7 @@ function take(part: Partial<PhoneState>) {
 // The steps of the last turn of the agent: kept, taken back, or, while Before is held
 // on the canvas, the drawing as it was before them.
 function showTurn() {
+  $<HTMLElement>('[data-act="bed-photo"]').hidden = !extras?.laser;
   const turn = extras?.turn ?? null;
   turnBar.hidden = turn === null;
   if (turn) {
@@ -299,6 +302,18 @@ for (const name of ["pointerup", "pointercancel"] as const) {
 }
 // A press, not a menu of the text of the button.
 beforeButton.addEventListener("contextmenu", (event) => event.preventDefault());
+
+// A line over the canvas that says what came of a tap, for a few seconds.
+const toastLine = $<HTMLElement>(".toast");
+let toastTimer: number | undefined;
+function toast(message: string) {
+  toastLine.textContent = message;
+  toastLine.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastLine.hidden = true;
+  }, 4000);
+}
 
 /** Whether the page is paired: the chat and the canvas, or the pairing alone. */
 function showPaired(paired: boolean) {
@@ -647,6 +662,28 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     if (act === "fit") {
       view = null;
       placeCanvas();
+    } else if (act === "bed-photo") {
+      // The X1 takes its photo with the far camera; the canvas shows it once it is there.
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      toast(text("phone.bedPhotoTaking"));
+      void post("/api/act", { type: "bed-photo" })
+        .then((answer) => answer.json() as Promise<PhoneActed>)
+        .then(
+          (acted) =>
+            toast(
+              acted.ok
+                ? text("phone.bedPhotoTaken")
+                : text("phone.bedPhotoFailed", {
+                    message: acted.message ?? "",
+                  }),
+            ),
+          () => toast(text("phone.bedPhotoFailed", { message: "" })),
+        )
+        .finally(() => {
+          button.disabled = false;
+          button.removeAttribute("aria-busy");
+        });
     } else {
       void post(`/api/${act}`);
     }

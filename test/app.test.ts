@@ -2002,7 +2002,7 @@ describe("the chat of the app", () => {
       )?.visible;
     try {
       // No turn yet: nothing to keep, take back or look before.
-      assert.deepEqual(await extras(), { turn: null });
+      assert.deepEqual(await extras(), { turn: null, laser: false });
       assert.deepEqual(
         await (await ask("POST", "/api/act", { type: "keep" })).json(),
         {
@@ -2015,7 +2015,7 @@ describe("the chat of the app", () => {
         sender: { send: (...args: unknown[]) => sent.push(args) },
       };
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      assert.deepEqual(await extras(), { turn: { count: 1 } });
+      assert.deepEqual(await extras(), { turn: { count: 1 }, laser: false });
       // Before, the layer as it was; the drawing stays as it is.
       const before = await (await ask("GET", "/api/before")).json();
       assert.match(before.svg, /id="engrave"/);
@@ -2026,7 +2026,7 @@ describe("the chat of the app", () => {
         { ok: true },
       );
       assert.deepEqual(closed(), { undone: null });
-      assert.deepEqual(await extras(), { turn: null });
+      assert.deepEqual(await extras(), { turn: null, laser: false });
       assert.equal(engrave(), false);
       // Taken back on the phone: the steps go, and the window hears how many.
       call("edit", {
@@ -2056,7 +2056,7 @@ describe("the chat of the app", () => {
       // Kept in the window: the phone has nothing to decide on.
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
       call("turn-keep");
-      assert.deepEqual(await extras(), { turn: null });
+      assert.deepEqual(await extras(), { turn: null, laser: false });
       // Without a turn, the window looks before the steps of the agent of the chat.
       assert.equal(
         (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
@@ -2071,6 +2071,122 @@ describe("the chat of the app", () => {
         (await ask("POST", "/api/act", { type: "nap" })).status,
         400,
       );
+      // Without an X1, no photo of the bed.
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "bed-photo" })).json(),
+        { ok: false, message: "" },
+      );
+    } finally {
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => {} }] as never[]),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+
+  it("takes a photo of the bed by the far camera of the X1 for the phone", async () => {
+    const fake = fakeElectron(false);
+    const status = {
+      paired: true,
+      ip: null,
+      name: null,
+      serial: null,
+      busy: false,
+    };
+    const taken: unknown[][] = [];
+    let lidOpen = true;
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    const laser: NonNullable<Parameters<typeof startApp>[8]> = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      capture: async (camera, thickness) => {
+        taken.push([camera, thickness]);
+        if (lidOpen) {
+          throw new Error("The lid is open");
+        }
+        return {
+          photo: {
+            src: "data:image/jpeg;base64,AAAA",
+            x: 0,
+            y: 0,
+            width: 615,
+            height: 320,
+            taken: "2026-12-07T10:00:00.000Z",
+            camera,
+            thickness,
+          },
+          zone: [
+            [
+              [0, 0],
+              [10, 0],
+              [10, 10],
+              [0, 10],
+            ],
+          ],
+          pieces: [],
+        };
+      },
+      alignCamera: unused,
+      measureHeights: async () => [],
+      straightAgain: () => null,
+      captureMeasured: unused,
+      captureMosaic: unused,
+      cancelMosaic: () => {},
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+      undefined,
+      undefined,
+      laser,
+    );
+    await fake.becomeReady();
+    const on = (await fake.handlers.get("phone-set")?.(
+      ...([{}, true] as never[]),
+    )) as PhoneStatus;
+    const at = `http://127.0.0.1:${on.port}`;
+    const paired = await fetch(`${at}/api/pair`, {
+      method: "POST",
+      body: JSON.stringify({ code: on.code }),
+    });
+    const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
+    const photo = async () =>
+      (
+        await fetch(`${at}/api/act`, {
+          method: "POST",
+          headers: { cookie: cookie as string },
+          body: JSON.stringify({ type: "bed-photo" }),
+        })
+      ).json();
+    try {
+      // The page shows the button while an X1 is paired.
+      const events = await fetch(`${at}/api/events`, {
+        headers: { cookie: cookie as string },
+      });
+      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      assert.equal(JSON.parse(first.slice(6)).extras.laser, true);
+      // The X1 says why not; then it takes the photo, which lies under the drawing.
+      assert.deepEqual(await photo(), {
+        ok: false,
+        message: "The lid is open",
+      });
+      lidOpen = false;
+      assert.deepEqual(await photo(), { ok: true });
+      assert.deepEqual(taken, [
+        ["far", 3],
+        ["far", 3],
+      ]);
+      assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
     } finally {
       fake.appListeners.get("will-quit")?.(
         ...([{ preventDefault: () => {} }] as never[]),

@@ -1417,12 +1417,13 @@ export function startApp(
         }
       },
     );
-    // The user's X1: found, paired by its button, and its photos of the bed.
-    if (laser) {
-      laserHandlers(ipcMain, laser, history, changed, (move) =>
-        dialogs.measure(move),
-      );
-    }
+    // The user's X1: found, paired by its button, and its photos of the bed, which a
+    // phone asks for too.
+    const phoneLaser = laser
+      ? laserHandlers(ipcMain, laser, history, changed, (move) =>
+          dialogs.measure(move),
+        )
+      : null;
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
       cutterHandlers(ipcMain, cutter, history, changed, text);
@@ -1534,10 +1535,18 @@ export function startApp(
         redo: () => step("redo"),
         extras: () => ({
           turn: openTurn ? { count: openTurn.count } : null,
+          laser: laser?.status().paired ?? false,
         }),
-        // The steps of the last turn, kept or taken back from the phone: the window
-        // shows it in its chat as if it was clicked there.
-        act: (action) => {
+        act: async (action) => {
+          // A photo of the bed by the far camera of the X1, under the drawing.
+          if (action.type === "bed-photo") {
+            const shot = await phoneLaser?.photograph();
+            return shot?.ok
+              ? { ok: true }
+              : { ok: false, message: shot?.message ?? "" };
+          }
+          // The steps of the last turn, kept or taken back from the phone: the
+          // window shows it in its chat as if it was clicked there.
           const open = openTurn;
           if (!open) {
             return { ok: false };

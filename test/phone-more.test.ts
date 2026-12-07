@@ -24,7 +24,14 @@ import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { NOTE_LENGTH, phoneCanvas, turnNote } from "../src/shared/phone.ts";
-import { call, folder, listen, served, wait } from "./phone-helpers.ts";
+import {
+  call,
+  folder,
+  listen,
+  NO_EXTRAS,
+  served,
+  wait,
+} from "./phone-helpers.ts";
 
 const text = textOf("en");
 
@@ -410,6 +417,7 @@ describe("the objects that a tap on the canvas points at", () => {
 describe("the steps of the last turn on the phone", () => {
   it("are what the phone asks besides a message, and nothing else", () => {
     assert.deepEqual(actionOf({ type: "keep" }), { type: "keep" });
+    assert.deepEqual(actionOf({ type: "bed-photo" }), { type: "bed-photo" });
     assert.deepEqual(actionOf({ type: "discard", more: 1 }), {
       type: "discard",
     });
@@ -424,12 +432,15 @@ describe("the steps of the last turn on the phone", () => {
       const cookie = await pair();
       const page = await listen(running.port, cookie);
       await page.next(1);
-      assert.deepEqual((page.parts[0] as { extras: unknown }).extras, {
-        turn: null,
-      });
-      set.extras({ turn: { count: 2 } });
+      assert.deepEqual(
+        (page.parts[0] as { extras: unknown }).extras,
+        NO_EXTRAS,
+      );
+      set.extras({ ...NO_EXTRAS, turn: { count: 2 } });
       await page.next(2);
-      assert.deepEqual(page.parts[1], { extras: { turn: { count: 2 } } });
+      assert.deepEqual(page.parts[1], {
+        extras: { ...NO_EXTRAS, turn: { count: 2 } },
+      });
       const act = (body: string) =>
         call(running.port, "POST", "/api/act", { headers: { cookie }, body });
       const kept = await act('{"type":"keep"}');

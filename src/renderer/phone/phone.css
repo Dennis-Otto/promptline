@@ -506,6 +506,30 @@ body[data-tab="chat"] .turn-bar .before {
   height: 22px;
 }
 
+/* What came of a tap, over the page for a few seconds. */
+.toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 72px);
+  left: 50%;
+  z-index: 2;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgb(0 0 0 / 75%);
+  color: #ffffff;
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+.canvas-tools button[aria-busy="true"] svg {
+  animation: busy 1s ease-in-out infinite alternate;
+}
+@keyframes busy {
+  to {
+    opacity: 0.3;
+  }
+}
+
 /* The objects that a tap points at, framed, and the button that goes on to the chat
    to write what to do with them. */
 .drawing-view .pick {

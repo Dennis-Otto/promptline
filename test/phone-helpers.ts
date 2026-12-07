@@ -21,7 +21,7 @@ import type {
 } from "../src/shared/phone.ts";
 
 /** What a phone may do besides, where there is nothing to. */
-export const NO_EXTRAS: PhoneExtras = { turn: null };
+export const NO_EXTRAS: PhoneExtras = { turn: null, laser: false };
 
 export function folder(): string {
   return mkdtempSync(path.join(tmpdir(), "promptline-phone-"));

@@ -21,6 +21,8 @@ import {
   zoneArea,
 } from "../../shared/document/bed.ts";
 import type { History } from "../../shared/document/history.ts";
+import { documentMaterial } from "../../shared/document/look.ts";
+import { MATERIALS } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
@@ -259,7 +261,15 @@ export function cameraIn(raw: unknown): BedCamera {
   return raw as BedCamera;
 }
 
-/** The calls of the window to the X1, each on its channel of ipcMain. */
+/** The thickness that a photo takes where nothing says another, in mm. */
+export const DEFAULT_THICKNESS = 3;
+
+/** What the phone asks of the X1: a photo of the bed by its far camera, which moves nothing. */
+export interface PhoneLaser {
+  photograph(): Promise<LaserAnswer<Shot>>;
+}
+
+/** The calls of the window to the X1, each on its channel of ipcMain, and the photo that the phone asks for. */
 export function laserHandlers(
   ipcMain: LaserIpc,
   laser: Pick<
@@ -281,7 +291,7 @@ export function laserHandlers(
   // Whether the user lets the head move, for a measurement or a detail photo; without
   // an alert, never.
   confirm: (move: HeadMove) => Promise<boolean> = async () => false,
-): void {
+): PhoneLaser {
   const measuring = () => confirm({ kind: "measure" });
   ipcMain.handle("laser-status", () => laser.status());
   ipcMain.handle("laser-discover", (_event, addresses) =>
@@ -332,16 +342,19 @@ export function laserHandlers(
       material: capture.material ?? null,
     };
   };
+  // The thickness of the last photo of the window, which the phone takes where the
+  // material of the document has none.
+  let lastThickness: number | null = null;
+  const capture = async (camera: BedCamera, thickness: number) =>
+    photographed(
+      await laser.capture(camera, thickness, heightOf(measuredHeights())),
+    );
   ipcMain.handle("laser-capture", (_event, camera, thickness) =>
-    answered(async () =>
-      photographed(
-        await laser.capture(
-          cameraIn(camera),
-          thicknessIn(thickness),
-          heightOf(measuredHeights()),
-        ),
-      ),
-    ),
+    answered(() => {
+      const chosen = cameraIn(camera);
+      lastThickness = thicknessIn(thickness);
+      return capture(chosen, lastThickness);
+    }),
   );
   // The photo with its height: the main process asks before the head moves, as for a
   // measurement; without a yes, the photo stays at the height measured before, else
@@ -448,4 +461,18 @@ export function laserHandlers(
       return { heights, height, straightened: again !== null };
     });
   });
+  return {
+    // Only the far camera, which takes its photo where the head is: the phone moves
+    // nothing, for the thickness of the material of the document, else the last.
+    photograph: () =>
+      answered(() =>
+        capture(
+          "far",
+          MATERIALS.find(({ id }) => id === documentMaterial(history.document))
+            ?.thickness ??
+            lastThickness ??
+            DEFAULT_THICKNESS,
+        ),
+      ),
+  };
 }

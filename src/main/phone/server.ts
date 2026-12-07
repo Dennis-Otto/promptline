@@ -217,6 +217,7 @@ export function actionOf(raw: unknown): PhoneAction | null {
   switch (body?.type) {
     case "keep":
     case "discard":
+    case "bed-photo":
       return { type: body.type };
     default:
       return null;

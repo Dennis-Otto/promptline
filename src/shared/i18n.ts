@@ -618,6 +618,10 @@ const EN = {
   "phone.notifyAddress":
     "Takes an address such as http://homeassistant.local:8123 and a service such as mobile_app_pixel_8.",
   "phone.notifyMissing": "Save the address, the service and the token first.",
+  "phone.bedPhoto": "Photo of the bed by the X1",
+  "phone.bedPhotoTaking": "The X1 takes a photo of the bed …",
+  "phone.bedPhotoTaken": "The photo of the bed is under the drawing.",
+  "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "add.shapes": "Shapes",
   "add.parts": "Parts to cut",
   "add.paper": "Paper and board",
@@ -2365,6 +2369,10 @@ const DE: Record<MessageKey, string> = {
   "phone.notifyAddress":
     "Braucht eine Adresse wie http://homeassistant.local:8123 und einen Dienst wie mobile_app_pixel_8.",
   "phone.notifyMissing": "Speichere zuerst Adresse, Dienst und Token.",
+  "phone.bedPhoto": "Foto des Betts mit der X1",
+  "phone.bedPhotoTaking": "Die X1 macht ein Foto des Betts …",
+  "phone.bedPhotoTaken": "Das Foto des Betts liegt unter der Zeichnung.",
+  "phone.bedPhotoFailed": "Kein Foto des Betts: {message}",
   "add.shapes": "Formen",
   "add.parts": "Teile zum Schneiden",
   "add.paper": "Papier und Karton",

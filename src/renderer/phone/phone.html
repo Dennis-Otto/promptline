@@ -56,6 +56,7 @@
       <button type="button" class="keep">Keep</button>
       <button type="button" class="discard">Discard</button>
     </div>
+    <p class="toast" role="status" hidden></p>
     <section id="pair" class="pair" hidden>
       <p class="pair-text"></p>
       <form id="pair-form" class="pair-form">
@@ -103,6 +104,13 @@
       <button type="button" class="ask" hidden></button>
       <svg id="drawing" class="drawing-view" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" role="img" aria-label="Canvas"></svg>
       <div class="canvas-tools">
+        <button type="button" data-act="bed-photo" aria-label="Photo of the bed" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="13" rx="2" />
+            <circle cx="12" cy="13.5" r="3.5" />
+            <path d="M8 7l1.5-3h5L16 7" />
+          </svg>
+        </button>
         <button type="button" data-act="undo" aria-label="Undo">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
         </button>
