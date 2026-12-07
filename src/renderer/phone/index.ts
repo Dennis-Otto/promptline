@@ -136,7 +136,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
       each.setAttribute("aria-selected", String(chosen));
       $<HTMLElement>(`#${each.dataset.tab}`).hidden = !chosen;
     }
-    document.body.dataset.tab = tab.dataset.tab;
+    document.body.dataset.shown = tab.dataset.tab;
     if (tab.dataset.tab === "canvas") {
       view = null;
       showCanvas();
@@ -371,8 +371,8 @@ function runShortcut(chosen: PhoneShortcut) {
     );
 }
 libraryButton.addEventListener("click", () => {
-  chooseShortcut(null);
   library.showModal();
+  chooseShortcut(null);
 });
 shortcutList.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
@@ -840,7 +840,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
 }
 new ResizeObserver(() => placeCanvas()).observe(drawing);
 
-document.body.dataset.tab = "chat";
+document.body.dataset.shown = "chat";
 localize();
 showBell();
 void pair();

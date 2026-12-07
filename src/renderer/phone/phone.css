@@ -287,7 +287,7 @@ svg {
   background: var(--accent);
   color: #ffffff;
 }
-body[data-tab="chat"] .turn-bar .before {
+body[data-shown="chat"] .turn-bar .before {
   display: none;
 }
 
@@ -621,19 +621,20 @@ body[data-tab="chat"] .turn-bar .before {
   height: 22px;
 }
 
-/* What came of a tap, over the page for a few seconds. */
+/* What came of a tap, low over the page for a few seconds, clear of the bars at the top. */
 .toast {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 72px);
+  bottom: calc(env(safe-area-inset-bottom) + 96px);
   left: 50%;
   z-index: 2;
   max-width: calc(100% - 24px);
   margin: 0;
   padding: 8px 14px;
   border-radius: 16px;
-  background: rgb(0 0 0 / 75%);
+  background: rgb(0 0 0 / 85%);
   color: #ffffff;
   font-size: 14px;
+  text-align: center;
   transform: translateX(-50%);
 }
 .canvas-tools button[aria-pressed="true"] {
