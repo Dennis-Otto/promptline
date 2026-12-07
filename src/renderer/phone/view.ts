@@ -1,0 +1,232 @@
+/**
+ * The page of the phone, as docs/phone.md describes it: the chat, as the window shows
+ * it, and the canvas, which one finger moves and two zoom. What decides is here, as
+ * plain functions; index.ts wires them to the page.
+ */
+import type { ChatEntry } from "../../shared/chat-log.ts";
+import type { Text } from "../../shared/i18n.ts";
+import type { PhoneCanvas, PhoneChat } from "../../shared/phone.ts";
+import { lastReplies } from "../../shared/replies.ts";
+import { escapeHtml } from "../html.ts";
+import { markdownHtml, toolLabel, userMessageHtml } from "../page.ts";
+import { repliesHtml } from "../quick-actions.ts";
+
+/** A point on the screen in CSS pixels. */
+export type Spot = readonly [number, number];
+
+/** How the canvas lies on the screen: pixels per mm, and where the corner of the artboard is. */
+export interface View {
+  readonly scale: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The least and the most pixels per mm. */
+export const MIN_SCALE = 0.05;
+export const MAX_SCALE = 200;
+
+/** The chat as HTML: the messages, the tools that the agent called with how they ended, and what failed. */
+export function phoneChatHtml(
+  entries: readonly ChatEntry[],
+  text: Text,
+): string {
+  const rows: string[] = [];
+  const calls = new Map<string, number>();
+  for (const entry of entries) {
+    switch (entry.type) {
+      case "user":
+        rows.push(userMessageHtml(entry.prompt, entry.chips));
+        break;
+      case "text":
+        rows.push(`<li class="message agent">${markdownHtml(entry.text)}</li>`);
+        break;
+      case "tool":
+        if (!calls.has(entry.id)) {
+          calls.set(entry.id, rows.length);
+          rows.push(
+            `<li class="tool"><span class="state"></span>${escapeHtml(toolLabel(entry.name, text))}</li>`,
+          );
+        }
+        break;
+      case "tool-result": {
+        const at = calls.get(entry.id);
+        if (at !== undefined) {
+          rows[at] = (rows[at] as string).replace(
+            '<li class="tool">',
+            `<li class="tool" data-ok="${entry.ok}">`,
+          );
+        }
+        break;
+      }
+      case "error":
+        rows.push(
+          `<li class="message failure">${escapeHtml(entry.message)}</li>`,
+        );
+        break;
+      case "done":
+        if (!entry.ok) {
+          rows.push(
+            `<li class="message failure">${escapeHtml(entry.text || text("chat.stopped"))}</li>`,
+          );
+        }
+        break;
+      case "picture":
+        rows.push(
+          `<li class="message note">${escapeHtml(text("phone.picture"))}</li>`,
+        );
+        break;
+    }
+  }
+  return rows.join("");
+}
+
+/** The inside of the SVG of the canvas, in mm: the artboard, the photo of the bed under the drawing, and the drawing. */
+export function canvasSvg(canvas: PhoneCanvas): string {
+  const { width, height, photo } = canvas;
+  const under = photo
+    ? `<image href="/api/photo?key=${encodeURIComponent(photo.key)}" x="${photo.x}" y="${photo.y}" width="${photo.width}" height="${photo.height}" preserveAspectRatio="none"/>`
+    : "";
+  return `<rect class="artboard" width="${width}" height="${height}"/>${under}<g class="drawing">${canvas.svg}</g>`;
+}
+
+/** The viewBox of the SVG that fills a box on the screen, as the view shows the canvas. */
+export function viewBoxOf(
+  view: View,
+  box: { readonly width: number; readonly height: number },
+): string {
+  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  return [
+    -view.x / view.scale,
+    -view.y / view.scale,
+    box.width / view.scale,
+    box.height / view.scale,
+  ]
+    .map(tidy)
+    .join(" ");
+}
+
+/** The view that shows the whole artboard in a box, with a margin around it. */
+export function fitView(
+  box: { readonly width: number; readonly height: number },
+  artboard: { readonly width: number; readonly height: number },
+  margin = 16,
+): View {
+  const scale = clamp(
+    Math.min(
+      (box.width - 2 * margin) / artboard.width,
+      (box.height - 2 * margin) / artboard.height,
+    ),
+  );
+  return {
+    scale,
+    x: (box.width - artboard.width * scale) / 2,
+    y: (box.height - artboard.height * scale) / 2,
+  };
+}
+
+function clamp(scale: number): number {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale || MIN_SCALE));
+}
+
+/** The view zoomed by a factor about a spot of the screen, which stays where it is. */
+export function zoomView(view: View, at: Spot, factor: number): View {
+  const scale = clamp(view.scale * factor);
+  const kept = scale / view.scale;
+  return {
+    scale,
+    x: at[0] - (at[0] - view.x) * kept,
+    y: at[1] - (at[1] - view.y) * kept,
+  };
+}
+
+/** The view moved by a distance on the screen. */
+export function panView(view: View, from: Spot, to: Spot): View {
+  return { ...view, x: view.x + to[0] - from[0], y: view.y + to[1] - from[1] };
+}
+
+/**
+ * The view as two fingers move it from where they touched: zoomed as far as they
+ * spread or pinch, about the middle between them, which follows them.
+ */
+export function pinchView(
+  start: View,
+  from: readonly [Spot, Spot],
+  to: readonly [Spot, Spot],
+): View {
+  const apart = (spots: readonly [Spot, Spot]) =>
+    Math.hypot(spots[1][0] - spots[0][0], spots[1][1] - spots[0][1]);
+  const middle = (spots: readonly [Spot, Spot]): Spot => [
+    (spots[0][0] + spots[1][0]) / 2,
+    (spots[0][1] + spots[1][1]) / 2,
+  ];
+  const before = apart(from);
+  const zoomed = zoomView(
+    start,
+    middle(from),
+    before > 0 ? apart(to) / before : 1,
+  );
+  return panView(zoomed, middle(from), middle(to));
+}
+
+/** The six digits that the user typed to pair, without spaces; null for anything else. */
+export function typedCode(value: string): string | null {
+  const digits = value.replace(/\s/g, "");
+  return /^\d{6}$/.test(digits) ? digits : null;
+}
+
+/**
+ * The tip that puts the page on the home screen: that of an iPhone or an iPad, that
+ * of Android, or none where the page runs from the home screen already, where the tip
+ * was closed, or on a computer.
+ */
+export function installHint(phone: {
+  readonly agent: string;
+  readonly touch: boolean;
+  readonly standalone: boolean;
+  readonly closed: boolean;
+}): "ios" | "android" | null {
+  if (phone.standalone || phone.closed) {
+    return null;
+  }
+  // An iPad says it is a Mac, but one with a touch screen.
+  if (
+    /iPhone|iPad|iPod/.test(phone.agent) ||
+    (/Macintosh/.test(phone.agent) && phone.touch)
+  ) {
+    return "ios";
+  }
+  return /Android/.test(phone.agent) ? "android" : null;
+}
+
+/** The answers that the agent offered to its last message, as buttons; none while it works. */
+export function phoneRepliesHtml(chat: PhoneChat): string {
+  return chat.working ? "" : repliesHtml(lastReplies(chat.entries));
+}
+
+/** The code of the QR code in the fragment of the address, or null for none. */
+export function pairCodeOf(hash: string): string | null {
+  return /^#([A-Za-z0-9_-]{16,64})$/.exec(hash)?.[1] ?? null;
+}
+
+/** The size that a photo of the phone goes as: its longer side at most `longest` pixels. */
+export function shrunk(
+  width: number,
+  height: number,
+  longest = 2048,
+): { readonly width: number; readonly height: number } {
+  const factor = Math.min(1, longest / Math.max(width, height, 1));
+  return {
+    width: Math.max(1, Math.round(width * factor)),
+    height: Math.max(1, Math.round(height * factor)),
+  };
+}
+
+/** The photos that go with the next message, each with a button that takes it off. */
+export function photosHtml(names: readonly string[], text: Text): string {
+  return names
+    .map(
+      (name, at) =>
+        `<li class="photo-chip"><span class="file-name">${escapeHtml(name)}</span><button type="button" data-drop="${at}" aria-label="${escapeHtml(text("phone.dropPhoto", { name }))}">×</button></li>`,
+    )
+    .join("");
+}

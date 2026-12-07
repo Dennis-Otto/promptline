@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -47,7 +47,9 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
+import { PHONE_PORT } from "../shared/phone.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
+import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
   checkSettings,
   DEFAULT_SETTINGS,
@@ -95,6 +97,9 @@ import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { PhoneControl } from "./phone/control.ts";
+import { PairedPhones } from "./phone/phones.ts";
+import { photoOf } from "./phone/server.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
   chatPictures,
@@ -188,6 +193,8 @@ export interface AppPaths {
   mcpClients?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
   sample?: string;
+  /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
+  phones?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -270,6 +277,7 @@ export function fileMenu(
   recent?: RecentMenu,
   showDevices?: () => void,
   prepareOrder?: () => void,
+  showPhone?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -335,6 +343,7 @@ export function fileMenu(
       ? [{ label: text("order.menu"), click: prepareOrder }]
       : []),
     ...(showDevices ? [{ label: text("laser.menu"), click: showDevices }] : []),
+    ...(showPhone ? [{ label: text("phone.menu"), click: showPhone }] : []),
     { type: "separator" },
     {
       label: text("tabs.new"),
@@ -368,9 +377,10 @@ export function appMenu(
   showDevices?: () => void,
   reportProblem?: () => void,
   prepareOrder?: () => void,
+  showPhone?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    ...fileMenu(run, text, recent, showDevices, prepareOrder),
+    ...fileMenu(run, text, recent, showDevices, prepareOrder, showPhone),
     { type: "separator" },
     {
       label: text("file.settings"),
@@ -400,6 +410,7 @@ export function menuBar(
   showDevices?: () => void,
   reportProblem?: () => void,
   prepareOrder?: () => void,
+  showPhone?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -428,7 +439,7 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text, recent, showDevices, prepareOrder),
+        ...fileMenu(run, text, recent, showDevices, prepareOrder, showPhone),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
         { role: "close", accelerator: "Shift+Cmd+W" },
@@ -1119,14 +1130,18 @@ export function startApp(
     const chatting = claude;
     // The app goes once the process of the chat ended, or a few seconds after.
     app.on("will-quit", (event: { preventDefault(): void }) => {
+      // The server of the phone ends with the app; the user's choice stays for the next start.
+      void phone.close();
       if (chatting?.running) {
         event.preventDefault();
         void chatting.end().then(() => app.quit());
       }
     });
-    ipcMain.handle("chat-stop", () => {
+    // The stop button of the chat, in the window or on the phone.
+    const stopTurn = () => {
       turn?.abort();
-    });
+    };
+    ipcMain.handle("chat-stop", stopTurn);
     // The message of the chat that runs: what the user writes meanwhile, which its
     // agent reads at its next step, and how the chat shows each.
     let steering: {
@@ -1155,7 +1170,8 @@ export function startApp(
           id,
           prompt:
             withReferences(prompt.trim(), references) +
-            languageNote(messageLanguage(prompt, locale)),
+            languageNote(messageLanguage(prompt, locale)) +
+            REPLIES_NOTE,
         });
         return true;
       },
@@ -1174,7 +1190,9 @@ export function startApp(
           return;
         }
         const references = referencesOf(pointed);
-        const emit = (chat: unknown) => {
+        // What the agent says, its answers to send next beside its message.
+        const emit = (raw: unknown) => {
+          const chat = withReplies(raw);
           chatLog = logged(chatLog, chat);
           event.sender.send("chat-event", chat);
         };
@@ -1304,8 +1322,10 @@ export function startApp(
                 stopping.signal,
                 steers,
               );
-        // Every message of the turn in the language that the user writes in.
-        const language = languageNote(messageLanguage(prompt, locale));
+        // Every message of the turn in the language that the user writes in, the last
+        // with answers for the user to send next.
+        const language =
+          languageNote(messageLanguage(prompt, locale)) + REPLIES_NOTE;
         let message =
           missed +
           withLinks(
@@ -1445,15 +1465,63 @@ export function startApp(
       }
       return undone;
     });
+    const step = (command: "undo" | "redo") => {
+      const label = history[command]();
+      if (label !== null) {
+        changed(history.document);
+      }
+      return label;
+    };
     for (const command of ["undo", "redo"] as const) {
-      ipcMain.handle(command, () => {
-        const label = history[command]();
-        if (label !== null) {
-          changed(history.document);
-        }
-        return label;
-      });
+      ipcMain.handle(command, () => step(command));
     }
+    // The phone in the home network, as docs/phone.md says: its page shows the chat and
+    // the canvas, and a message of it goes to the window, which sends it as its own.
+    const toWindows = (channel: string, payload?: unknown) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send(channel, payload);
+      }
+    };
+    const phone = new PhoneControl(
+      new PairedPhones(paths.phones ?? null),
+      {
+        // Every network of the computer, unless a test keeps it to this one.
+        host: environment.PROMPTLINE_PHONE_HOST || "0.0.0.0",
+        port: Number(environment.PROMPTLINE_PHONE_PORT || PHONE_PORT),
+        asset: (name) => {
+          try {
+            return readFileSync(path.join(paths.renderer, "phone", name));
+          } catch {
+            return null;
+          }
+        },
+        document: () => history.document,
+        chat: () => ({ log: chatLog, working: turn !== null }),
+        locale: () => locale,
+        photo: (key) => photoOf(history.document, key),
+        // To the window of the drawing, not another one such as that which asks
+        // before the X1 moves.
+        prompt: (prompt, files) =>
+          BrowserWindow.getAllWindows()
+            .find((each) => each.webContents.getURL().startsWith(START_URL))
+            ?.webContents.send("phone-prompt", { prompt, files }),
+        stop: stopTurn,
+        undo: () => step("undo"),
+        redo: () => step("redo"),
+      },
+      () => toWindows("phone-changed"),
+    );
+    ipcMain.handle("phone-status", () => phone.status());
+    ipcMain.handle("phone-set", async (_event, on: unknown) => {
+      const status =
+        typeof on === "boolean" ? await phone.set(on) : phone.status();
+      toWindows("phone-changed");
+      return status;
+    });
+    ipcMain.handle("phone-remove", (_event, id: unknown) =>
+      typeof id === "string" ? phone.remove(id) : phone.status(),
+    );
+    void phone.resume();
     const dialogs = electronDialogs(
       dialog,
       () =>
@@ -1696,6 +1764,7 @@ export function startApp(
           () => window?.webContents.send("menu-command", "devices"),
           () => window?.webContents.send("menu-command", "report-problem"),
           () => window?.webContents.send("menu-command", "prepare-order"),
+          () => window?.webContents.send("menu-command", "phone"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -1738,6 +1807,11 @@ export function startApp(
                   BrowserWindow.getFocusedWindow()?.webContents.send(
                     "menu-command",
                     "prepare-order",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "phone",
                   ),
               ),
             )

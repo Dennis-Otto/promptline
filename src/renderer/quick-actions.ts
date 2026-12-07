@@ -2,7 +2,8 @@
  * The quick actions over the field of the chat: a few messages that fit what is
  * selected, such as "Remove the background" for a picture, one click each. They go to
  * the chat like a message typed, with the selection, as Promptline is made around the
- * chat. Plain functions, so that the tests run them without a page.
+ * chat. After an answer of the agent, the answers that it offered take their place
+ * (src/shared/replies.ts). Plain functions, so that the tests run them without a page.
  */
 import type { Document, Id } from "../shared/document/model.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
@@ -57,6 +58,16 @@ export function quickActions(
     prompt: text(`quick.${id}.prompt` as MessageKey),
     withSelection: kind !== "drawing",
   }));
+}
+
+/** The answers that the agent offered to its last message, as chips like those of the quick actions. */
+export function repliesHtml(replies: readonly string[]): string {
+  return replies
+    .map(
+      (reply, at) =>
+        `<button type="button" class="quick reply" data-reply="${at}" title="${escapeHtml(reply)}">${escapeHtml(reply)}</button>`,
+    )
+    .join("");
 }
 
 /** The quick actions as chips. */

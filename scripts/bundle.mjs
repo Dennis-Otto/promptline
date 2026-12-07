@@ -29,6 +29,18 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
+// The page of the phone, which the app serves in the home network: docs/phone.md.
+await build({
+  entryPoints: ["src/renderer/phone/index.ts"],
+  outfile: "dist/renderer/phone/phone.js",
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  // The browsers of phones of a few years ago: Safari 16 and Chrome 110.
+  target: ["safari16", "chrome110"],
+  minify: true,
+  logLevel: "warning",
+});
 // The worker that engraves the dots of a picture off the page, a script of its own.
 await build({
   entryPoints: ["src/renderer/dither/index.ts"],

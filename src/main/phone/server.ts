@@ -1,0 +1,437 @@
+/**
+ * The server of the phone: the page of the phone and what it asks, in the home network
+ * only, as guard.ts keeps it. A phone pairs by the code of the QR code of the window,
+ * then its browser holds a key in a cookie; with it, the page gets the chat and the
+ * canvas as server-sent events, each part as it changes, and sends a message to the
+ * chat, with photos, stops the agent, and undoes or redoes a step.
+ */
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
+import type { ChatLog } from "../../shared/chat-log.ts";
+import type { Document } from "../../shared/document/model.ts";
+import type { Locale } from "../../shared/i18n.ts";
+import {
+  type PairedPhone,
+  type PhoneFile,
+  type PhoneState,
+  phoneCanvas,
+  phoneChat,
+  photoKey,
+} from "../../shared/phone.ts";
+import {
+  COOKIE,
+  cookieOf,
+  hostAllowed,
+  phoneName,
+  privateAddress,
+} from "./guard.ts";
+import type { PairedPhones } from "./phones.ts";
+
+/** The files of the page, by the path that the phone asks for. */
+export const ASSETS: Readonly<Record<string, string>> = {
+  "/": "phone.html",
+  "/phone.js": "phone.js",
+  "/phone.css": "phone.css",
+  // What puts the page on the home screen of a phone, as an app of its own.
+  "/manifest.webmanifest": "manifest.webmanifest",
+  "/icon.svg": "icon.svg",
+  "/apple-touch-icon.png": "icon-180.png",
+  "/icon-192.png": "icon-192.png",
+  "/icon-512.png": "icon-512.png",
+};
+const TYPES: Readonly<Record<string, string>> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  webmanifest: "application/manifest+json; charset=utf-8",
+  svg: "image/svg+xml; charset=utf-8",
+  png: "image/png",
+};
+/** The page runs only its own script, and shows nothing of elsewhere. */
+const PAGE_HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-cache",
+};
+
+/** The largest message with its photos, in bytes of JSON. */
+export const MAX_BODY = 40 * 1024 * 1024;
+/** The longest message, and the most files with it. */
+export const MAX_PROMPT = 20_000;
+export const MAX_FILES = 6;
+/** How often a page that listens hears from the server, so that no proxy or phone drops it, in ms. */
+export const HEARTBEAT = 25_000;
+/** How many ports after the first the server tries, where another program has one. */
+export const PORT_TRIES = 10;
+
+export interface PhoneOptions {
+  readonly phones: PairedPhones;
+  /** Where the server listens: 0.0.0.0 for every network of the computer. */
+  readonly host: string;
+  /** The first port it tries, such as PHONE_PORT; 0 takes a free one. */
+  readonly port: number;
+  /** The bytes of a file of the page, such as phone.js; null for one that is missing. */
+  readonly asset: (name: string) => Uint8Array | null;
+  readonly document: () => Document;
+  readonly chat: () => { readonly log: ChatLog; readonly working: boolean };
+  readonly locale: () => Locale;
+  /** The photo of the bed by its key, as the canvas of the phone asks for it. */
+  readonly photo: (
+    key: string,
+  ) => { readonly type: string; readonly data: Uint8Array } | null;
+  /** A message of the phone to the chat, which the window sends as its own. */
+  readonly prompt: (prompt: string, files: readonly PhoneFile[]) => void;
+  readonly stop: () => void;
+  readonly undo: () => void;
+  readonly redo: () => void;
+  /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
+  readonly changed?: () => void;
+  /** How often the server looks for changes while a phone listens, in ms. */
+  readonly every?: number;
+  /** How long a page that listens hears nothing before the server says it is still there, in ms. */
+  readonly heartbeat?: number;
+}
+
+export interface RunningPhone {
+  readonly port: number;
+  /** How many pages of phones listen now. */
+  connected(): number;
+  /** Ends the pages of a phone that was taken off the list. */
+  drop(id: string): void;
+  close(): Promise<void>;
+}
+
+/** A body larger than the server takes. */
+class TooLarge extends Error {}
+
+/** The body of a request as JSON, at most `limit` bytes; null for none. */
+async function bodyOf(
+  request: IncomingMessage,
+  limit: number,
+): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > limit) {
+      throw new TooLarge();
+    }
+    chunks.push(chunk as Buffer);
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text ? JSON.parse(text) : null;
+}
+
+function answer(
+  response: ServerResponse,
+  status: number,
+  body: unknown = null,
+  headers: Record<string, string> = {},
+): void {
+  response
+    .writeHead(status, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      ...headers,
+    })
+    .end(body === null ? undefined : JSON.stringify(body));
+}
+
+/** A message of the phone, its files decoded; null for one that is no message. */
+export function messageOf(
+  raw: unknown,
+): { prompt: string; files: PhoneFile[] } | null {
+  const body = raw as { prompt?: unknown; files?: unknown } | null;
+  const files = body?.files ?? [];
+  if (
+    typeof body?.prompt !== "string" ||
+    body.prompt.length > MAX_PROMPT ||
+    !Array.isArray(files) ||
+    files.length > MAX_FILES
+  ) {
+    return null;
+  }
+  const decoded: PhoneFile[] = [];
+  for (const file of files as { name?: unknown; data?: unknown }[]) {
+    if (
+      typeof file?.name !== "string" ||
+      typeof file.data !== "string" ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data)
+    ) {
+      return null;
+    }
+    decoded.push({
+      // Only the last part of a path, and no characters that a file system refuses.
+      name:
+        (file.name.split(/[\\/]/).pop() as string)
+          .replace(/[<>:"|?*\p{Cc}]/gu, "_")
+          .slice(0, 120) || "photo.jpg",
+      data: new Uint8Array(Buffer.from(file.data, "base64")),
+    });
+  }
+  const prompt = body.prompt.trim();
+  return prompt || decoded.length > 0 ? { prompt, files: decoded } : null;
+}
+
+/** The photo of the bed of a document by its key, as its bytes; null where the key is another's. */
+export function photoOf(
+  document: Document,
+  key: string,
+): { type: string; data: Uint8Array } | null {
+  const photo = document.bed?.photo;
+  const parts = photo?.src.match(/^data:(image\/(?:jpeg|png));base64,(.*)$/);
+  return photo && parts && photoKey(photo.src, photo.taken) === key
+    ? {
+        type: parts[1] as string,
+        data: new Uint8Array(Buffer.from(parts[2] as string, "base64")),
+      }
+    : null;
+}
+
+/** Starts the server, at the first port of PORT_TRIES that is free, and resolves once it listens. */
+export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
+  const every = options.every ?? 400;
+  const heartbeat = options.heartbeat ?? HEARTBEAT;
+  const listening = new Set<{ phone: PairedPhone; response: ServerResponse }>();
+  let seen: {
+    document?: Document;
+    log?: ChatLog;
+    working?: boolean;
+    locale?: Locale;
+  } = {};
+  let timer: NodeJS.Timeout | null = null;
+  let quiet = 0;
+  const write = (response: ServerResponse, part: Partial<PhoneState>) =>
+    response.write(`data: ${JSON.stringify(part)}\n\n`);
+  /** What changed since the last look, sent to every page that listens. */
+  const look = () => {
+    const document = options.document();
+    const { log, working } = options.chat();
+    const locale = options.locale();
+    const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
+    if (document !== seen.document) {
+      part.canvas = phoneCanvas(document);
+    }
+    if (log !== seen.log || working !== seen.working) {
+      part.chat = phoneChat(log, working);
+    }
+    if (locale !== seen.locale) {
+      part.locale = locale;
+    }
+    seen = { document, log, working, locale };
+    quiet += every;
+    const changed = Object.keys(part).length > 0;
+    for (const { response } of listening) {
+      if (changed) {
+        write(response, part);
+      } else if (quiet >= heartbeat) {
+        response.write(": still here\n\n");
+      }
+    }
+    if (changed || quiet >= heartbeat) {
+      quiet = 0;
+    }
+  };
+  const listen = (
+    phone: PairedPhone,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => {
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-store",
+      connection: "keep-alive",
+    });
+    // The whole of it first, then each part as it changes.
+    const document = options.document();
+    const { log, working } = options.chat();
+    write(response, {
+      locale: options.locale(),
+      chat: phoneChat(log, working),
+      canvas: phoneCanvas(document),
+    });
+    const listener = { phone, response };
+    listening.add(listener);
+    if (!timer) {
+      seen = { document, log, working, locale: options.locale() };
+      timer = setInterval(look, every);
+    }
+    options.changed?.();
+    request.on("close", () => {
+      listening.delete(listener);
+      if (listening.size === 0 && timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      options.changed?.();
+    });
+  };
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const { port } = http.address() as AddressInfo;
+    if (
+      !privateAddress(request.socket.remoteAddress) ||
+      !hostAllowed(request.headers.host, port)
+    ) {
+      return answer(response, 403, { error: "network" });
+    }
+    const url = new URL(request.url as string, "http://phone");
+    const asset = ASSETS[url.pathname];
+    if (request.method === "GET" && asset) {
+      const data = options.asset(asset);
+      if (!data) {
+        return answer(response, 404, { error: "missing" });
+      }
+      // Text packed where the browser takes it, as all of them do: a third of the
+      // bytes. A PNG is packed already.
+      const packed =
+        !asset.endsWith(".png") &&
+        /\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""));
+      response
+        .writeHead(200, {
+          ...PAGE_HEADERS,
+          "content-type": TYPES[asset.split(".").pop() as string] as string,
+          vary: "accept-encoding",
+          ...(packed ? { "content-encoding": "gzip" } : {}),
+        })
+        .end(packed ? gzipSync(data) : data);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/pair") {
+      const body = (await bodyOf(request, 4096)) as { code?: unknown } | null;
+      const paired = options.phones.pair(
+        typeof body?.code === "string" ? body.code : "",
+        phoneName(request.headers["user-agent"]),
+      );
+      if (!paired) {
+        return answer(response, 403, { error: "code" });
+      }
+      answer(
+        response,
+        200,
+        { name: paired.phone.name },
+        {
+          "set-cookie": `${COOKIE}=${paired.key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+        },
+      );
+      options.changed?.();
+      return;
+    }
+    const key = cookieOf(request.headers.cookie, COOKIE);
+    const phone = key ? options.phones.phone(key) : undefined;
+    if (!phone) {
+      return answer(response, 401, { error: "pair" });
+    }
+    switch (`${request.method} ${url.pathname}`) {
+      case "GET /api/hello":
+        return answer(response, 204);
+      case "GET /api/events":
+        return listen(phone, request, response);
+      case "GET /api/photo": {
+        const found = options.photo(url.searchParams.get("key") ?? "");
+        if (!found) {
+          return answer(response, 404, { error: "photo" });
+        }
+        response
+          .writeHead(200, {
+            "content-type": found.type,
+            "cache-control": "private, max-age=31536000, immutable",
+          })
+          .end(found.data);
+        return;
+      }
+      case "POST /api/chat": {
+        const message = messageOf(await bodyOf(request, MAX_BODY));
+        if (!message) {
+          return answer(response, 400, { error: "message" });
+        }
+        options.prompt(message.prompt, message.files);
+        return answer(response, 202, { sent: true });
+      }
+      case "POST /api/stop":
+        options.stop();
+        return answer(response, 204);
+      case "POST /api/undo":
+        options.undo();
+        return answer(response, 204);
+      case "POST /api/redo":
+        options.redo();
+        return answer(response, 204);
+      default:
+        return answer(response, 404, { error: "missing" });
+    }
+  };
+  const http = createServer((request, response) => {
+    handle(request, response).catch((error: unknown) => {
+      if (response.headersSent) {
+        response.end();
+      } else {
+        answer(response, error instanceof TooLarge ? 413 : 400, {
+          error: error instanceof TooLarge ? "large" : "body",
+        });
+      }
+      // The rest of a body too large goes unread.
+      request.resume();
+    });
+  });
+  const tryPort = (port: number) =>
+    new Promise<number>((resolve, reject) => {
+      const failed = (error: Error) => {
+        http.off("listening", ready);
+        reject(error);
+      };
+      const ready = () => {
+        http.off("error", failed);
+        resolve((http.address() as AddressInfo).port);
+      };
+      http.once("error", failed);
+      http.once("listening", ready);
+      http.listen(port, options.host);
+    });
+  const first = options.port;
+  let port = -1;
+  for (let at = 0; port < 0; at += 1) {
+    try {
+      port = await tryPort(first === 0 ? 0 : first + at);
+    } catch (error) {
+      // Another program has the port: the next one, a few times.
+      if (
+        (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ||
+        first === 0 ||
+        at + 1 >= PORT_TRIES
+      ) {
+        throw error;
+      }
+    }
+  }
+  return {
+    port,
+    connected: () => listening.size,
+    drop: (id) => {
+      for (const listener of listening) {
+        if (listener.phone.id === id) {
+          listener.response.end();
+        }
+      }
+    },
+    close: () =>
+      new Promise<void>((done) => {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+        for (const { response } of listening) {
+          response.end();
+        }
+        listening.clear();
+        http.closeAllConnections();
+        http.close(() => done());
+      }),
+  };
+}

@@ -213,6 +213,18 @@
           <span class="device-button-name">xTool devices</span
           ><i data-lucide="chevron-down"></i>
         </button>
+        <button
+          type="button"
+          data-command="phone"
+          class="phone-button"
+          aria-haspopup="dialog"
+          aria-label="Phone"
+          title="Phone"
+          data-i18n-label="phone.title"
+          data-i18n-title="phone.title"
+        >
+          <i data-lucide="smartphone"></i>
+        </button>
       </div>
       <div id="documents">
         <h1 id="title" class="visually-hidden">Promptline</h1>
@@ -832,6 +844,12 @@
         <h2 id="layered-title" data-i18n="layered.title">Layered Picture</h2>
       </header>
       <form id="layered-form" method="dialog"></form>
+    </dialog>
+    <dialog id="phone-sheet" class="glass sheet" aria-labelledby="phone-title">
+      <header>
+        <h2 id="phone-title" data-i18n="phone.title">Phone</h2>
+      </header>
+      <form id="phone-form" method="dialog"></form>
     </dialog>
     <dialog id="order-sheet" class="glass sheet" aria-labelledby="order-title">
       <header>

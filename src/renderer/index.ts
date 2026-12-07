@@ -33,6 +33,7 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Square,
   SquareDashed,
@@ -236,12 +237,14 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
+import type { PhoneStatus } from "../shared/phone.ts";
 import {
   type Recipe,
   recipeFields,
   recipeName,
   recipePrompts,
 } from "../shared/recipes.ts";
+import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { addMenuHtml } from "./add-menu.ts";
@@ -460,10 +463,15 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { phoneSheetHtml, pictureType } from "./phone-sheet.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
-import { quickActions, quickActionsHtml } from "./quick-actions.ts";
+import {
+  quickActions,
+  quickActionsHtml,
+  repliesHtml,
+} from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
 import { keysOf, shortcutsHtml } from "./shortcuts.ts";
@@ -624,6 +632,7 @@ declare global {
 createIcons({
   icons: {
     Send,
+    Smartphone,
     ChevronDown,
     ArrowUp,
     Circle,
@@ -896,6 +905,8 @@ let materialView = false;
 /** The quick actions over the field of the chat, as they were last shown. */
 const quickBox = document.querySelector(".quick-actions") as HTMLElement;
 let quickShown = "";
+/** The answers that the agent offered to its last message, which the quick actions show in place of those of the selection. */
+let chatReplies: readonly string[] = [];
 /** The start page of an empty tab, and the tabs where it was put aside. */
 const startPage = document.querySelector("#start-page") as HTMLElement;
 const startDismissed = new Set<number>();
@@ -2150,6 +2161,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
       return void window.app.project("open-in-xtool");
     case "laser":
       return void openLaserSheet();
+    case "phone":
+      return void openPhoneSheet();
     case "zoom-in":
       return view && glide(zoom(view, 1.25, ...middle));
     case "zoom-out":
@@ -3550,8 +3563,9 @@ function showDelta(kind: "thinking" | "text", words: string) {
   }
   // Only the words change, so that a thought that the user closed stays closed.
   growing.dataset.text = said;
-  (growing.querySelector(".thought-text") ?? growing).innerHTML =
-    markdownHtml(said);
+  (growing.querySelector(".thought-text") ?? growing).innerHTML = markdownHtml(
+    kind === "text" ? shownWords(said) : said,
+  );
   keepPinned();
 }
 /** A whole thought: in place of the one that grew, closed, or a new one where none did. */
@@ -3576,6 +3590,7 @@ function endLive() {
 }
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
+  offerReplies(entry);
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
     return;
@@ -3768,6 +3783,8 @@ async function send(prompt: string, waiting: readonly Pending[]) {
       : [],
   );
   show(userMessageHtml(prompt, chips, text));
+  // The answers offered to the message before are answered now.
+  offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
   showWorking(true);
   try {
@@ -3843,13 +3860,41 @@ function selectionItems(): Pending[] {
     : [];
 }
 function showQuickActions(shown: Document, selected: readonly string[]) {
-  const html = quickActionsHtml(quickActions(shown, selected, locale));
+  // After an answer of the agent, the answers that it offered: they fit the chat.
+  const html =
+    chatReplies.length > 0
+      ? repliesHtml(chatReplies)
+      : quickActionsHtml(quickActions(shown, selected, locale));
   if (html !== quickShown) {
     quickShown = html;
     quickBox.innerHTML = html;
   }
 }
+/** The answers of a message of the agent, gone once the user writes or the turn fails. */
+function offerReplies(entry: ChatEntry | ChatEvent) {
+  const offered =
+    entry.type === "text"
+      ? (entry.replies ?? [])
+      : entry.type === "user" ||
+          entry.type === "steered" ||
+          entry.type === "error" ||
+          (entry.type === "done" && !entry.ok)
+        ? []
+        : chatReplies;
+  if (offered !== chatReplies) {
+    chatReplies = offered;
+    if (current) {
+      showQuickActions(current, stillThere(current, selection));
+    }
+  }
+}
 quickBox.addEventListener("click", (event) => {
+  const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
+  const answer = reply ? chatReplies[Number(reply.dataset.reply)] : undefined;
+  if (answer) {
+    void send(answer, []);
+    return;
+  }
   const chosen = (event.target as Element).closest<HTMLElement>("[data-quick]");
   if (!(chosen && current)) {
     return;
@@ -4730,6 +4775,9 @@ async function run(command: MenuCommand) {
       return;
     case "prepare-order":
       openOrderSheet();
+      return;
+    case "phone":
+      void openPhoneSheet();
       return;
     case "devices":
       void openLaserSheet();
@@ -6775,6 +6823,80 @@ const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
     ? order
     : { label: order.label, operations: orderPreview(current, order) };
 });
+// The phone in the home network, as docs/phone.md says: the sheet turns it on, shows
+// the QR code that pairs one more phone, and the phones paired; a message of a phone
+// goes into the chat as if it were typed here.
+const phoneSheet = document.querySelector("#phone-sheet") as HTMLDialogElement;
+const phoneForm = document.querySelector("#phone-form") as HTMLFormElement;
+const phoneButton = document.querySelector(
+  '#titlebar [data-command="phone"]',
+) as HTMLElement;
+let phoneTimer: number | undefined;
+function showPhone(status: PhoneStatus) {
+  phoneButton.dataset.on = String(status.on);
+  phoneButton.dataset.connected = String(status.connected > 0);
+  if (phoneSheet.open) {
+    phoneForm.innerHTML = phoneSheetHtml(status, locale);
+  }
+}
+async function openPhoneSheet() {
+  const status = await window.app.phone.status();
+  if (!phoneSheet.open) {
+    phoneSheet.showModal();
+  }
+  showPhone(status);
+  // The code to pair with changes after a while: the sheet asks anew while it is open.
+  window.clearInterval(phoneTimer);
+  phoneTimer = window.setInterval(
+    () => void window.app.phone.status().then(showPhone),
+    30_000,
+  );
+}
+phoneSheet.addEventListener("close", () => window.clearInterval(phoneTimer));
+phoneForm.addEventListener("change", (event) => {
+  const toggle = (event.target as Element).closest<HTMLInputElement>(
+    'input[name="on"]',
+  );
+  if (toggle) {
+    toggle.disabled = true;
+    void window.app.phone.set(toggle.checked).then(showPhone);
+  }
+});
+phoneForm.addEventListener("click", (event) => {
+  const remove = (event.target as Element).closest<HTMLElement>(
+    "[data-remove]",
+  );
+  if (remove?.dataset.remove) {
+    void window.app.phone.remove(remove.dataset.remove).then(showPhone);
+  }
+});
+window.app.phone.onChanged(
+  () => void window.app.phone.status().then(showPhone),
+);
+void window.app.phone.status().then(showPhone);
+window.app.phone.onPrompt(async ({ prompt, files }) => {
+  const items: Pending[] = await Promise.all(
+    files.map(async (each) => {
+      const file = new File([each.data as Uint8Array<ArrayBuffer>], each.name, {
+        type: pictureType(each.name),
+      });
+      const thumb = await thumbnailOf(file);
+      return thumb ? { file, thumb } : { file };
+    }),
+  );
+  showPanel("chat");
+  // While the agent works, the photos wait for the next message, as those of the field do.
+  if (document.body.classList.contains("thinking") && items.length > 0) {
+    pending.push(...items);
+    showPending();
+    if (prompt) {
+      void send(prompt, []);
+    }
+    return;
+  }
+  void send(prompt, items);
+});
+
 function openOrderSheet() {
   if (!current) {
     return;

@@ -3,8 +3,8 @@
 // stdin, says each again as it reads it, as Claude Code does with
 // --replay-user-messages, and answers in a stream of JSON. Its first message starts a
 // tool and waits for a message written meanwhile, which it reads after the tool and
-// answers with what it said; one that says "hold" it keeps unread, as a long tool
-// would, until the chat stops it.
+// answers with what it said, and two answers for the user to send next; one that
+// says "hold" it keeps unread, as a long tool would, until the chat stops it.
 
 import { createInterface } from "node:readline";
 
@@ -74,9 +74,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   replay(row);
   // What the user wrote, between what the chat says of it and the note of the language.
   const said = textOf(row).split("\n\n")[1] ?? "";
+  const answer = `Steered: ${said}\n\n<replies>\nMake it red\nKeep it\n</replies>`;
   write({
     type: "assistant",
-    message: { content: [{ type: "text", text: `Steered: ${said}` }] },
+    message: { content: [{ type: "text", text: answer }] },
   });
-  result(`Steered: ${said}`);
+  result(answer);
 }

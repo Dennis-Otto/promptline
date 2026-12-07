@@ -46,6 +46,7 @@ nav:
   - Parametric design: parametric.md
   - xTool devices: xtool-devices.md
   - Agents over MCP: mcp.md
+  - On your phone: phone.md
   - Releases and installers: releases.md
   - Security design: security.md
   - automation.md

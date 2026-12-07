@@ -1,0 +1,107 @@
+/**
+ * The phone as the window turns it on and off: the server of server.ts while the user
+ * wants it, the phones of phones.ts, and the status that the sheet of the window
+ * shows, with the QR code that pairs one more phone. docs/phone.md
+ */
+import type { PhoneStatus } from "../../shared/phone.ts";
+import { homeAddresses } from "./addresses.ts";
+import type { PairedPhones } from "./phones.ts";
+import { type PhoneOptions, type RunningPhone, startPhone } from "./server.ts";
+
+/** What the server needs of the app, without the phones and without what the control adds. */
+export type PhoneHost = Omit<PhoneOptions, "phones" | "changed">;
+
+export class PhoneControl {
+  private running: RunningPhone | null = null;
+  /** The start or the stop under way, which the next waits for; it never fails. */
+  private busy: Promise<unknown> = Promise.resolve();
+  private problem: string | null = null;
+
+  private readonly phones: PairedPhones;
+  private readonly host: PhoneHost;
+  private readonly changed: () => void;
+  private readonly addresses: () => string[];
+  private readonly start: typeof startPhone;
+
+  constructor(
+    phones: PairedPhones,
+    host: PhoneHost,
+    /** Called as the status changes: a phone paired, connected or gone. */
+    changed: () => void,
+    addresses: () => string[] = homeAddresses,
+    start: typeof startPhone = startPhone,
+  ) {
+    this.phones = phones;
+    this.host = host;
+    this.changed = changed;
+    this.addresses = addresses;
+    this.start = start;
+  }
+
+  /** Starts the server where the user left it on at the last start of the app. */
+  resume(): Promise<PhoneStatus> {
+    return this.set(this.phones.on);
+  }
+
+  /** Lets phones reach the app, or no more; the status once the server runs or is gone. */
+  set(on: boolean): Promise<PhoneStatus> {
+    const next = this.busy.then(async () => {
+      if (on !== this.phones.on) {
+        this.phones.setOn(on);
+      }
+      if (on && !this.running) {
+        try {
+          this.running = await this.start({
+            ...this.host,
+            phones: this.phones,
+            changed: this.changed,
+          });
+          this.problem = null;
+        } catch (error) {
+          this.problem = (error as Error).message;
+        }
+      } else if (!on) {
+        this.problem = null;
+        const running = this.running;
+        this.running = null;
+        await running?.close();
+      }
+      return this.status();
+    });
+    this.busy = next;
+    return next;
+  }
+
+  /** Takes a phone off the list, and closes its page where it is open. */
+  remove(id: string): PhoneStatus {
+    if (this.phones.remove(id)) {
+      this.running?.drop(id);
+    }
+    return this.status();
+  }
+
+  /** What the sheet shows: the code to pair with only while the server runs. */
+  status(): PhoneStatus {
+    const running = this.running;
+    const pairing = running ? this.phones.code() : null;
+    return {
+      on: this.phones.on,
+      port: running?.port ?? null,
+      addresses: running ? this.addresses() : [],
+      code: pairing?.code ?? null,
+      short: pairing?.short ?? null,
+      expires: pairing?.expires ?? null,
+      phones: this.phones.list(),
+      connected: running?.connected() ?? 0,
+      problem: this.phones.on ? this.problem : null,
+    };
+  }
+
+  /** Ends the server, as the app quits; the choice of the user stays for the next start. */
+  async close(): Promise<void> {
+    await this.busy;
+    const running = this.running;
+    this.running = null;
+    await running?.close();
+  }
+}

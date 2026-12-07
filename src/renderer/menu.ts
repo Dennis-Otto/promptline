@@ -47,6 +47,7 @@ export const MENU_COMMANDS = [
   "devices",
   "report-problem",
   "prepare-order",
+  "phone",
   "tab-close",
   "tab-close-others",
   "tab-duplicate",

@@ -1,0 +1,1294 @@
+import assert from "node:assert/strict";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { type IncomingMessage, request } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { gunzipSync } from "node:zlib";
+import { homeAddresses } from "../src/main/phone/addresses.ts";
+import { PhoneControl } from "../src/main/phone/control.ts";
+import {
+  COOKIE,
+  cookieOf,
+  hostAllowed,
+  phoneName,
+  privateAddress,
+} from "../src/main/phone/guard.ts";
+import {
+  MAX_MISSES,
+  MAX_PHONES,
+  PairedPhones,
+  USE_INTERVAL,
+} from "../src/main/phone/phones.ts";
+import {
+  MAX_FILES,
+  MAX_PROMPT,
+  messageOf,
+  type PhoneOptions,
+  photoOf,
+  startPhone,
+} from "../src/main/phone/server.ts";
+import {
+  canvasSvg,
+  fitView,
+  installHint,
+  MAX_SCALE,
+  MIN_SCALE,
+  pairCodeOf,
+  panView,
+  phoneChatHtml,
+  phoneRepliesHtml,
+  photosHtml,
+  pinchView,
+  shrunk,
+  typedCode,
+  viewBoxOf,
+  zoomView,
+} from "../src/renderer/phone/view.ts";
+import {
+  phoneSheetHtml,
+  pictureType,
+  qrSvg,
+} from "../src/renderer/phone-sheet.ts";
+import {
+  type ChatEntry,
+  type ChatLog,
+  EMPTY_CHAT,
+} from "../src/shared/chat-log.ts";
+import type { Document } from "../src/shared/document/model.ts";
+import { startDocument } from "../src/shared/document/start.ts";
+import { textOf } from "../src/shared/i18n.ts";
+import {
+  PAIR_TIME,
+  PHONE_ENTRIES,
+  type PhoneStatus,
+  pairAddress,
+  phoneCanvas,
+  phoneChat,
+  photoKey,
+} from "../src/shared/phone.ts";
+
+const text = textOf("en");
+
+function folder(): string {
+  return mkdtempSync(path.join(tmpdir(), "promptline-phone-"));
+}
+
+/** A tiny JPEG as a data URL, which is all the server looks at. */
+const JPEG = `data:image/jpeg;base64,${Buffer.from([255, 216, 255, 217]).toString("base64")}`;
+
+function withPhoto(document: Document, shown = true): Document {
+  return {
+    ...document,
+    bed: {
+      shown,
+      kept: true,
+      photo: {
+        src: JPEG,
+        x: 1,
+        y: 2,
+        width: 300,
+        height: 200,
+        taken: "2026-12-07T10:00:00.000Z",
+        camera: "far",
+        thickness: 3,
+      },
+    },
+  } as Document;
+}
+
+interface Answer {
+  status: number;
+  headers: IncomingMessage["headers"];
+  body: Buffer;
+}
+
+/** A request of a phone to the server, as node:http makes it: no header that the test doesn't give. */
+function call(
+  port: number,
+  method: string,
+  at: string,
+  options: { headers?: Record<string, string>; body?: string | Buffer } = {},
+): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const asked = request(
+      {
+        host: "127.0.0.1",
+        port,
+        method,
+        path: at,
+        headers: { host: `127.0.0.1:${port}`, ...options.headers },
+      },
+      (answer) => {
+        const chunks: Buffer[] = [];
+        answer.on("data", (chunk: Buffer) => chunks.push(chunk));
+        answer.on("end", () =>
+          resolve({
+            status: answer.statusCode as number,
+            headers: answer.headers,
+            body: Buffer.concat(chunks),
+          }),
+        );
+      },
+    );
+    asked.on("error", reject);
+    asked.end(options.body);
+  });
+}
+
+/** The events of a page that listens, as they come; `close` ends it as the phone does. */
+function listen(
+  port: number,
+  cookie: string,
+): Promise<{
+  parts: unknown[];
+  raw: () => string;
+  next: (count: number) => Promise<void>;
+  close: () => void;
+  ended: Promise<void>;
+}> {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    const parts: unknown[] = [];
+    const waiting: { count: number; done: () => void }[] = [];
+    let ended: () => void = () => {};
+    const endedPromise = new Promise<void>((done) => {
+      ended = done;
+    });
+    const asked = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/api/events",
+        headers: { host: `127.0.0.1:${port}`, cookie },
+      },
+      (answer) => {
+        assert.equal(answer.statusCode, 200);
+        assert.equal(answer.headers["content-type"], "text/event-stream");
+        answer.setEncoding("utf8");
+        answer.on("data", (chunk: string) => {
+          raw += chunk;
+          const events = raw.split("\n\n");
+          const data = events
+            .filter((each) => each.startsWith("data: "))
+            .map((each) => JSON.parse(each.slice(6)));
+          parts.splice(0, parts.length, ...data);
+          for (const wait of [...waiting]) {
+            if (parts.length >= wait.count) {
+              waiting.splice(waiting.indexOf(wait), 1);
+              wait.done();
+            }
+          }
+        });
+        answer.on("end", () => ended());
+        answer.on("error", () => ended());
+        resolve({
+          parts,
+          raw: () => raw,
+          next: (count) =>
+            new Promise((done) => {
+              if (parts.length >= count) {
+                done();
+              } else {
+                waiting.push({ count, done });
+              }
+            }),
+          close: () => asked.destroy(),
+          ended: endedPromise,
+        });
+      },
+    );
+    asked.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ECONNRESET") {
+        reject(error);
+      }
+    });
+    asked.end();
+  });
+}
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+describe("the guard of the phone", () => {
+  it("lets in only addresses of this computer and of private networks", () => {
+    for (const address of [
+      "10.1.2.3",
+      "127.0.0.1",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.168.178.20",
+      "169.254.1.1",
+      "::ffff:192.168.1.5",
+      "::1",
+      "fd12:3456::1",
+      "fc00::1",
+      "fe80::1",
+    ]) {
+      assert.equal(privateAddress(address), true, address);
+    }
+    for (const address of [
+      undefined,
+      "",
+      "8.8.8.8",
+      "172.15.0.1",
+      "172.32.0.1",
+      "192.169.0.1",
+      "169.253.0.1",
+      "300.1.1.1",
+      "2001:db8::1",
+      "::ffff:8.8.8.8",
+    ]) {
+      assert.equal(privateAddress(address), false, String(address));
+    }
+  });
+
+  it("answers only a Host that is an address or localhost, at its port", () => {
+    assert.equal(hostAllowed("192.168.1.2:47323", 47323), true);
+    assert.equal(hostAllowed("[::1]:47323", 47323), true);
+    assert.equal(hostAllowed("localhost:47323", 47323), true);
+    assert.equal(hostAllowed("192.168.1.2:47324", 47323), false);
+    assert.equal(hostAllowed("evil.example:47323", 47323), false);
+    assert.equal(hostAllowed("192.168.1.2", 47323), false);
+    assert.equal(hostAllowed(undefined, 47323), false);
+  });
+
+  it("reads a cookie by its name", () => {
+    assert.equal(cookieOf(`a=1; ${COOKIE}= key `, COOKIE), "key");
+    assert.equal(cookieOf("=no; other", COOKIE), undefined);
+    assert.equal(cookieOf(undefined, COOKIE), undefined);
+  });
+
+  it("names a phone by its kind and its browser", () => {
+    const cases: [string | undefined, string][] = [
+      [
+        "Mozilla/5.0 (iPad; CPU OS 17_0) Version/17.0 Safari/604.1",
+        "iPad · Safari",
+      ],
+      [
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) CriOS/120 Safari/604.1",
+        "iPhone · Chrome",
+      ],
+      [
+        "Mozilla/5.0 (Linux; Android 14) SamsungBrowser/23.0 Chrome/115",
+        "Android · Samsung Internet",
+      ],
+      [
+        "Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36 Edg/120",
+        "Windows · Edge",
+      ],
+      [
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X) Firefox/121.0",
+        "Mac · Firefox",
+      ],
+      ["Mozilla/5.0 (X11; Linux x86_64)", "Linux"],
+      ["Safari/604.1", "Safari"],
+      ["curl/8.5", "Browser"],
+      [undefined, "Browser"],
+    ];
+    for (const [agent, name] of cases) {
+      assert.equal(phoneName(agent), name);
+    }
+  });
+});
+
+describe("the addresses of the home network", () => {
+  it("are the private IPv4 addresses, those of a Wi-Fi first, virtual ones last", () => {
+    const info = (address: string, family = "IPv4", internal = false) =>
+      ({ address, family, internal }) as never;
+    assert.deepEqual(
+      homeAddresses({
+        "vEthernet (WSL)": [info("172.20.0.1")],
+        Ethernet: [info("10.0.0.5")],
+        WLAN: [info("fe80::1", "IPv6"), info("192.168.1.20")],
+        Again: [info("192.168.1.20")],
+        lo: [info("127.0.0.1", "IPv4", true)],
+        Odd: [info("127.0.0.2")],
+        APIPA: [info("169.254.3.4")],
+        Public: [info("8.8.8.8")],
+        Gone: undefined,
+      }),
+      ["192.168.1.20", "10.0.0.5", "172.20.0.1"],
+    );
+    // Of the computer itself, whatever its networks are.
+    assert.ok(Array.isArray(homeAddresses()));
+  });
+});
+
+describe("the phones paired", () => {
+  it("pair by the code of the QR code, once, and keep only the hash of the key", () => {
+    const file = path.join(folder(), "phones.json");
+    let time = Date.parse("2026-12-07T10:00:00Z");
+    const phones = new PairedPhones(file, () => new Date(time));
+    assert.equal(phones.on, false);
+    phones.setOn(true);
+    assert.equal(phones.on, true);
+    // No code asked for yet: nothing pairs.
+    assert.equal(phones.pair("x".repeat(24), "iPhone"), null);
+    const { code, expires } = phones.code();
+    assert.equal(expires, time + PAIR_TIME);
+    assert.match(code, /^[A-Za-z0-9_-]{24}$/);
+    // The same code while more than half of its time is left, a new one after.
+    time += PAIR_TIME / 2 - 1;
+    assert.equal(phones.code().code, code);
+    time += 2;
+    const fresh = phones.code().code;
+    assert.notEqual(fresh, code);
+    assert.equal(phones.pair(code, "iPhone"), null);
+    assert.equal(phones.pair(`${fresh}x`, "iPhone"), null);
+    assert.equal(
+      phones.pair(
+        `${fresh.slice(0, -1)}${fresh.endsWith("A") ? "B" : "A"}`,
+        "iPhone",
+      ),
+      null,
+    );
+    const paired = phones.pair(fresh, "iPhone · Safari");
+    assert.ok(paired);
+    assert.equal(paired.phone.name, "iPhone · Safari");
+    assert.equal(paired.phone.created, new Date(time).toISOString());
+    // Once only.
+    assert.equal(phones.pair(fresh, "Android"), null);
+    const saved = readFileSync(file, "utf8");
+    assert.equal(saved.includes(paired.key), false);
+    assert.match(saved, /"hash": "[0-9a-f]{64}"/);
+    assert.equal(JSON.parse(saved).on, true);
+    if (process.platform !== "win32") {
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+    }
+    // The file brings them back.
+    const again = new PairedPhones(file, () => new Date(time));
+    assert.equal(again.on, true);
+    assert.deepEqual(again.list(), [paired.phone]);
+    assert.deepEqual(again.phone(paired.key)?.id, paired.phone.id);
+  });
+
+  it("pair by the six digits too, which five wrong codes end", () => {
+    let time = Date.parse("2026-12-07T10:00:00Z");
+    const phones = new PairedPhones(null, () => new Date(time));
+    const { code, short } = phones.code();
+    assert.match(short, /^\d{6}$/);
+    const wrong = short === "000000" ? "000001" : "000000";
+    // Four wrong codes, of either kind, leave the pairing as it is.
+    for (const each of [wrong, `${code}x`, wrong, "12 34"]) {
+      assert.equal(phones.pair(each, "iPhone"), null);
+    }
+    assert.equal(phones.code().short, short);
+    // Typed with a space, as the window shows them.
+    const paired = phones.pair(
+      ` ${short.slice(0, 3)} ${short.slice(3)} `,
+      "iPhone",
+    );
+    assert.ok(paired);
+    assert.equal(phones.pair(short, "iPhone"), null);
+    // The fifth wrong code ends the pairing: the right one pairs no more.
+    const next = phones.code();
+    assert.notEqual(next.code, code);
+    const miss = next.short === "000000" ? "000001" : "000000";
+    for (let at = 0; at < MAX_MISSES; at += 1) {
+      assert.equal(phones.pair(miss, "Android"), null);
+    }
+    assert.equal(phones.pair(next.short, "Android"), null);
+    assert.equal(phones.pair(next.code, "Android"), null);
+    // A new pairing counts its misses afresh.
+    const fresh = phones.code();
+    assert.notEqual(fresh.code, next.code);
+    for (let at = 0; at < MAX_MISSES - 1; at += 1) {
+      assert.equal(
+        phones.pair(miss === fresh.short ? "000002" : miss, "Android"),
+        null,
+      );
+    }
+    assert.ok(phones.pair(fresh.short, "Android"));
+    // A code that ran out pairs nothing, right or wrong.
+    const late = phones.code();
+    time += PAIR_TIME;
+    assert.equal(phones.pair(late.short, "Android"), null);
+  });
+
+  it("note when a phone was last used, at most once a minute", () => {
+    const where = folder();
+    const file = path.join(where, "phones.json");
+    let time = Date.parse("2026-12-07T10:00:00Z");
+    const phones = new PairedPhones(file, () => new Date(time));
+    const paired = phones.pair(phones.code().code, "Android") as {
+      key: string;
+      phone: { id: string };
+    };
+    assert.equal(phones.phone("not a key"), undefined);
+    assert.equal(
+      phones.phone(paired.key)?.lastUsed,
+      new Date(time).toISOString(),
+    );
+    const first = phones.phone(paired.key)?.lastUsed;
+    time += USE_INTERVAL - 1;
+    assert.equal(phones.phone(paired.key)?.lastUsed, first);
+    time += 1;
+    assert.equal(
+      phones.phone(paired.key)?.lastUsed,
+      new Date(time).toISOString(),
+    );
+    // A file that can't be written keeps the phones in memory.
+    rmSync(where, { recursive: true, force: true });
+    time += USE_INTERVAL;
+    assert.equal(
+      phones.phone(paired.key)?.lastUsed,
+      new Date(time).toISOString(),
+    );
+  });
+
+  it("keep the newest ten, and take a phone off the list", () => {
+    const phones = new PairedPhones(null);
+    const ids: string[] = [];
+    for (let at = 0; at <= MAX_PHONES; at += 1) {
+      ids.push(
+        (
+          phones.pair(phones.code().code, `Phone ${at}`) as {
+            phone: { id: string };
+          }
+        ).phone.id,
+      );
+    }
+    const listed = phones.list();
+    assert.equal(listed.length, MAX_PHONES);
+    assert.equal(listed[0]?.name, "Phone 1");
+    assert.equal(phones.remove(ids[0] as string), false);
+    assert.equal(phones.remove(ids[1] as string), true);
+    assert.equal(phones.list().length, MAX_PHONES - 1);
+    // In memory only: no file.
+    phones.setOn(true);
+    assert.equal(phones.on, true);
+  });
+
+  it("read a file that is missing, broken or odd as off and none", () => {
+    const where = folder();
+    assert.equal(new PairedPhones(path.join(where, "none.json")).on, false);
+    const broken = path.join(where, "broken.json");
+    writeFileSync(broken, "{");
+    assert.deepEqual(new PairedPhones(broken).list(), []);
+    const empty = path.join(where, "null.json");
+    writeFileSync(empty, "null");
+    assert.equal(new PairedPhones(empty).on, false);
+    const odd = path.join(where, "odd.json");
+    const good = {
+      id: "a",
+      name: "iPhone",
+      created: "2026-12-07T10:00:00.000Z",
+      hash: "0".repeat(64),
+    };
+    writeFileSync(
+      odd,
+      JSON.stringify({
+        on: "yes",
+        phones: [
+          null,
+          good,
+          { ...good, id: 5 },
+          { ...good, name: 5 },
+          { ...good, created: 5 },
+          { ...good, hash: 5 },
+          { ...good, hash: "x" },
+          { ...good, lastUsed: 5 },
+          { ...good, id: "b", lastUsed: "2026-12-07T11:00:00.000Z" },
+        ],
+      }),
+    );
+    const read = new PairedPhones(odd);
+    assert.equal(read.on, false);
+    assert.deepEqual(
+      read.list().map((phone) => phone.id),
+      ["a", "b"],
+    );
+    writeFileSync(odd, JSON.stringify({ on: true, phones: "none" }));
+    assert.equal(new PairedPhones(odd).on, true);
+    assert.deepEqual(new PairedPhones(odd).list(), []);
+  });
+
+  it("forget the code when the phone is turned off", () => {
+    const phones = new PairedPhones(null);
+    const { code } = phones.code();
+    phones.setOn(false);
+    assert.equal(phones.pair(code, "iPhone"), null);
+  });
+});
+
+describe("what the phone sees", () => {
+  it("is the drawing as an SVG in mm, with the photo of the bed by its key", () => {
+    const document = startDocument();
+    const canvas = phoneCanvas(document);
+    assert.equal(canvas.width, document.artboard.width);
+    assert.equal(canvas.height, document.artboard.height);
+    assert.equal(canvas.svg.includes("<svg"), false);
+    assert.equal(canvas.photo, null);
+    const photographed = phoneCanvas(withPhoto(document));
+    assert.deepEqual(photographed.photo, {
+      key: photoKey(JPEG, "2026-12-07T10:00:00.000Z"),
+      x: 1,
+      y: 2,
+      width: 300,
+      height: 200,
+    });
+    assert.equal(phoneCanvas(withPhoto(document, false)).photo, null);
+    assert.notEqual(photoKey(JPEG, "a"), photoKey(JPEG, "b"));
+    assert.notEqual(photoKey(JPEG, "a"), photoKey(`${JPEG}AAAA`, "a"));
+  });
+
+  it("is the newest of the chat, each picture without its data", () => {
+    const entries: ChatEntry[] = [
+      ...Array.from({ length: PHONE_ENTRIES }, (_, at) => ({
+        type: "text" as const,
+        text: `${at}`,
+      })),
+      { type: "picture", src: JPEG },
+    ];
+    const chat = phoneChat({ session: null, entries }, true);
+    assert.equal(chat.working, true);
+    assert.equal(chat.entries.length, PHONE_ENTRIES);
+    assert.deepEqual(chat.entries[0], { type: "text", text: "1" });
+    assert.deepEqual(chat.entries.at(-1), { type: "picture", src: "" });
+  });
+
+  it("pairs by an address with the code in its fragment", () => {
+    assert.equal(
+      pairAddress("192.168.1.20", 47323, "abc"),
+      "http://192.168.1.20:47323/#abc",
+    );
+  });
+});
+
+describe("a message of the phone", () => {
+  it("takes a prompt and photos, their names made safe", () => {
+    const data = Buffer.from("photo").toString("base64");
+    assert.deepEqual(
+      messageOf({ prompt: "  Make it round ", files: undefined }),
+      {
+        prompt: "Make it round",
+        files: [],
+      },
+    );
+    const message = messageOf({
+      prompt: "",
+      files: [
+        { name: "C:\\Users\\me\\IMG<1>.jpg", data },
+        { name: "", data },
+        { name: "a/b/\u0001x?.png", data },
+      ],
+    });
+    assert.deepEqual(
+      message?.files.map((file) => file.name),
+      ["IMG_1_.jpg", "photo.jpg", "_x_.png"],
+    );
+    assert.equal(
+      Buffer.from(message?.files[0]?.data as Uint8Array).toString(),
+      "photo",
+    );
+  });
+
+  it("refuses what is no message", () => {
+    const data = "AAAA";
+    for (const raw of [
+      null,
+      {},
+      { prompt: 5 },
+      { prompt: "x".repeat(MAX_PROMPT + 1) },
+      { prompt: "x", files: "no" },
+      {
+        prompt: "x",
+        files: Array.from({ length: MAX_FILES + 1 }, () => ({
+          name: "a",
+          data,
+        })),
+      },
+      { prompt: "x", files: [null] },
+      { prompt: "x", files: [{ name: 5, data }] },
+      { prompt: "x", files: [{ name: "a", data: 5 }] },
+      { prompt: "x", files: [{ name: "a", data: "not base64!" }] },
+      { prompt: "   ", files: [] },
+    ]) {
+      assert.equal(messageOf(raw), null, JSON.stringify(raw)?.slice(0, 60));
+    }
+  });
+
+  it("finds the photo of the bed by its key", () => {
+    const document = withPhoto(startDocument());
+    const key = phoneCanvas(document).photo?.key as string;
+    assert.deepEqual(photoOf(document, key), {
+      type: "image/jpeg",
+      data: new Uint8Array([255, 216, 255, 217]),
+    });
+    assert.equal(photoOf(document, "other"), null);
+    assert.equal(photoOf(startDocument(), key), null);
+    const odd = {
+      ...document,
+      bed: {
+        ...document.bed,
+        photo: { ...document.bed?.photo, src: "data:image/gif;base64,AAAA" },
+      },
+    } as Document;
+    assert.equal(
+      photoOf(
+        odd,
+        photoKey("data:image/gif;base64,AAAA", "2026-12-07T10:00:00.000Z"),
+      ),
+      null,
+    );
+  });
+});
+
+/** A server of the phone on this computer only, at a free port, with what it was asked. */
+async function served(
+  more: Partial<PhoneOptions> = {},
+  without: readonly (keyof PhoneOptions)[] = [],
+) {
+  const phones = new PairedPhones(null);
+  const asked: string[] = [];
+  let document = startDocument();
+  let chat: { log: ChatLog; working: boolean } = {
+    log: EMPTY_CHAT,
+    working: false,
+  };
+  let locale: "en" | "de" = "en";
+  const prompts: { prompt: string; files: number }[] = [];
+  const options: PhoneOptions = {
+    phones,
+    host: "127.0.0.1",
+    port: 0,
+    asset: (name) =>
+      name === "phone.js" ? null : new TextEncoder().encode(`<!-- ${name} -->`),
+    document: () => document,
+    chat: () => chat,
+    locale: () => locale,
+    photo: (key) => photoOf(document, key),
+    prompt: (prompt, files) => prompts.push({ prompt, files: files.length }),
+    stop: () => asked.push("stop"),
+    undo: () => asked.push("undo"),
+    redo: () => asked.push("redo"),
+    changed: () => asked.push("changed"),
+    every: 10,
+    heartbeat: 30,
+    ...more,
+  };
+  for (const key of without) {
+    delete (options as Partial<PhoneOptions>)[key];
+  }
+  const running = await startPhone(options);
+  /** Pairs one phone, and returns its cookie. */
+  const pair = async (agent = "Mozilla/5.0 (iPhone) Safari/604.1") => {
+    const answer = await call(running.port, "POST", "/api/pair", {
+      headers: { "content-type": "application/json", "user-agent": agent },
+      body: JSON.stringify({ code: phones.code().code }),
+    });
+    assert.equal(answer.status, 200);
+    const cookie = String(answer.headers["set-cookie"]);
+    assert.match(cookie, /HttpOnly; SameSite=Strict/);
+    return cookie.split(";")[0] as string;
+  };
+  return {
+    running,
+    phones,
+    asked,
+    prompts,
+    pair,
+    set: {
+      document: (next: Document) => {
+        document = next;
+      },
+      chat: (next: { log: ChatLog; working: boolean }) => {
+        chat = next;
+      },
+      locale: (next: "en" | "de") => {
+        locale = next;
+      },
+    },
+  };
+}
+
+describe("the server of the phone", () => {
+  it("serves the page, packed where the browser takes it", async () => {
+    const { running } = await served();
+    try {
+      const page = await call(running.port, "GET", "/");
+      assert.equal(page.status, 200);
+      assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
+      assert.match(
+        String(page.headers["content-security-policy"]),
+        /script-src 'self'/,
+      );
+      assert.equal(page.body.toString(), "<!-- phone.html -->");
+      const packed = await call(running.port, "GET", "/phone.css", {
+        headers: { "accept-encoding": "gzip, deflate, br" },
+      });
+      assert.equal(packed.headers["content-encoding"], "gzip");
+      assert.equal(gunzipSync(packed.body).toString(), "<!-- phone.css -->");
+      assert.equal((await call(running.port, "GET", "/phone.js")).status, 404);
+      // What puts it on the home screen: the manifest packed, a PNG as it is.
+      const manifest = await call(
+        running.port,
+        "GET",
+        "/manifest.webmanifest",
+        {
+          headers: { "accept-encoding": "gzip" },
+        },
+      );
+      assert.equal(
+        manifest.headers["content-type"],
+        "application/manifest+json; charset=utf-8",
+      );
+      assert.equal(manifest.headers["content-encoding"], "gzip");
+      const icon = await call(running.port, "GET", "/apple-touch-icon.png", {
+        headers: { "accept-encoding": "gzip" },
+      });
+      assert.equal(icon.headers["content-type"], "image/png");
+      assert.equal(icon.headers["content-encoding"], undefined);
+      assert.equal(icon.body.toString(), "<!-- icon-180.png -->");
+      assert.equal(
+        (await call(running.port, "GET", "/icon.svg")).headers["content-type"],
+        "image/svg+xml; charset=utf-8",
+      );
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("answers only a Host that is an address, and a phone only once it is paired", async () => {
+    const { running, phones, asked } = await served();
+    try {
+      const elsewhere = await call(running.port, "GET", "/", {
+        headers: { host: `evil.example:${running.port}` },
+      });
+      assert.equal(elsewhere.status, 403);
+      assert.deepEqual(JSON.parse(elsewhere.body.toString()), {
+        error: "network",
+      });
+      assert.equal((await call(running.port, "GET", "/api/hello")).status, 401);
+      assert.equal(
+        (
+          await call(running.port, "GET", "/api/hello", {
+            headers: { cookie: `${COOKIE}=wrong` },
+          })
+        ).status,
+        401,
+      );
+      // A wrong code, none, a body that is no JSON, and one too large.
+      phones.code();
+      for (const [body, status] of [
+        [JSON.stringify({ code: "wrong" }), 403],
+        ["", 403],
+        ["{", 400],
+        [JSON.stringify({ code: "x".repeat(5000) }), 413],
+      ] as const) {
+        assert.equal(
+          (await call(running.port, "POST", "/api/pair", { body })).status,
+          status,
+          body.slice(0, 20),
+        );
+      }
+      const answer = await call(running.port, "POST", "/api/pair", {
+        body: JSON.stringify({ code: phones.code().code }),
+      });
+      assert.equal(answer.status, 200);
+      assert.deepEqual(JSON.parse(answer.body.toString()), { name: "Browser" });
+      assert.deepEqual(asked, ["changed"]);
+      const cookie = String(answer.headers["set-cookie"]).split(
+        ";",
+      )[0] as string;
+      assert.equal(
+        (await call(running.port, "GET", "/api/hello", { headers: { cookie } }))
+          .status,
+        204,
+      );
+      assert.equal(
+        (
+          await call(running.port, "GET", "/api/nothing", {
+            headers: { cookie },
+          })
+        ).status,
+        404,
+      );
+      assert.equal(phones.list()[0]?.name, "Browser");
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("sends the whole of what the phone shows, then each part as it changes", async () => {
+    const { running, pair, set, asked } = await served();
+    try {
+      const cookie = await pair();
+      const page = await listen(running.port, cookie);
+      await page.next(1);
+      const first = page.parts[0] as {
+        locale: string;
+        chat: unknown;
+        canvas: { svg: string };
+      };
+      assert.equal(first.locale, "en");
+      assert.deepEqual(first.chat, { entries: [], working: false });
+      assert.ok(first.canvas.svg.length > 0);
+      assert.equal(running.connected(), 1);
+      set.chat({
+        log: { session: null, entries: [{ type: "text", text: "Hi" }] },
+        working: true,
+      });
+      await page.next(2);
+      assert.deepEqual(page.parts[1], {
+        chat: { entries: [{ type: "text", text: "Hi" }], working: true },
+      });
+      set.locale("de");
+      await page.next(3);
+      assert.deepEqual(page.parts[2], { locale: "de" });
+      set.document(withPhoto(startDocument()));
+      await page.next(4);
+      assert.deepEqual(Object.keys(page.parts[3] as object), ["canvas"]);
+      // Nothing changes: now and then a line that says the server is still there.
+      await wait(80);
+      assert.match(page.raw(), /: still here/);
+      // A second page of the same phone, then both close.
+      const second = await listen(running.port, cookie);
+      await second.next(1);
+      assert.equal(running.connected(), 2);
+      page.close();
+      second.close();
+      await wait(50);
+      assert.equal(running.connected(), 0);
+      assert.ok(asked.filter((each) => each === "changed").length >= 5);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("gives the photo of the bed, and takes a message, a stop, an undo and a redo", async () => {
+    const { running, pair, set, asked, prompts } = await served({}, [
+      "changed",
+    ]);
+    try {
+      const cookie = await pair();
+      const document = withPhoto(startDocument());
+      set.document(document);
+      const key = phoneCanvas(document).photo?.key as string;
+      const photo = await call(running.port, "GET", `/api/photo?key=${key}`, {
+        headers: { cookie },
+      });
+      assert.equal(photo.status, 200);
+      assert.equal(photo.headers["content-type"], "image/jpeg");
+      assert.deepEqual([...photo.body], [255, 216, 255, 217]);
+      assert.equal(
+        (await call(running.port, "GET", "/api/photo", { headers: { cookie } }))
+          .status,
+        404,
+      );
+      const sent = await call(running.port, "POST", "/api/chat", {
+        headers: { cookie },
+        body: JSON.stringify({
+          prompt: "A star",
+          files: [{ name: "a.jpg", data: "AAAA" }],
+        }),
+      });
+      assert.equal(sent.status, 202);
+      assert.deepEqual(prompts, [{ prompt: "A star", files: 1 }]);
+      assert.equal(
+        (
+          await call(running.port, "POST", "/api/chat", {
+            headers: { cookie },
+            body: "{}",
+          })
+        ).status,
+        400,
+      );
+      for (const act of ["stop", "undo", "redo"]) {
+        assert.equal(
+          (
+            await call(running.port, "POST", `/api/${act}`, {
+              headers: { cookie },
+            })
+          ).status,
+          204,
+        );
+      }
+      assert.deepEqual(asked, ["stop", "undo", "redo"]);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("ends the pages of a phone taken off the list, and all as it closes", async () => {
+    const { running, pair, phones } = await served({}, ["every", "heartbeat"]);
+    const one = await pair("iPhone Safari");
+    const other = await pair("Android Chrome");
+    const first = await listen(running.port, one);
+    const second = await listen(running.port, other);
+    await first.next(1);
+    await second.next(1);
+    running.drop(phones.list()[0]?.id as string);
+    await first.ended;
+    assert.equal(running.connected(), 1);
+    await running.close();
+    await second.ended;
+    assert.equal(running.connected(), 0);
+  });
+
+  it("closes a page whose answer fails once it began", async () => {
+    let fail = false;
+    const { running, pair } = await served({
+      document: () => {
+        if (fail) {
+          throw new Error("no document");
+        }
+        return startDocument();
+      },
+    });
+    try {
+      const cookie = await pair();
+      fail = true;
+      const answer = await call(running.port, "GET", "/api/events", {
+        headers: { cookie },
+      });
+      assert.equal(answer.status, 200);
+      assert.equal(answer.body.length, 0);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("takes the next port where another program has the first, and says what else fails", async () => {
+    const { running: first } = await served();
+    const { running: second } = await served({ port: first.port });
+    try {
+      assert.equal(second.port, first.port + 1);
+      await assert.rejects(served({ host: "256.1.1.1" }));
+    } finally {
+      await second.close();
+      await first.close();
+    }
+  });
+});
+
+describe("the control of the phone", () => {
+  const host = {
+    host: "127.0.0.1",
+    port: 0,
+    asset: () => null,
+    document: startDocument,
+    chat: () => ({ log: EMPTY_CHAT, working: false }),
+    locale: () => "en" as const,
+    photo: () => null,
+    prompt: () => {},
+    stop: () => {},
+    undo: () => {},
+    redo: () => {},
+  };
+
+  it("starts the server as the user turns it on, and ends it as they turn it off", async () => {
+    const file = path.join(folder(), "phones.json");
+    const phones = new PairedPhones(file);
+    let changes = 0;
+    const control = new PhoneControl(
+      phones,
+      host,
+      () => {
+        changes += 1;
+      },
+      () => ["192.168.1.20"],
+    );
+    const off = await control.resume();
+    assert.deepEqual(off, {
+      on: false,
+      port: null,
+      addresses: [],
+      code: null,
+      short: null,
+      expires: null,
+      phones: [],
+      connected: 0,
+      problem: null,
+    });
+    const on = await control.set(true);
+    assert.equal(on.on, true);
+    assert.ok((on.port as number) > 0);
+    assert.deepEqual(on.addresses, ["192.168.1.20"]);
+    assert.ok(on.code && on.expires);
+    assert.match(String(on.short), /^\d{6}$/);
+    // Again: the server that runs stays.
+    assert.equal((await control.set(true)).port, on.port);
+    // The next start of the app starts it again.
+    const later = new PhoneControl(
+      new PairedPhones(file),
+      host,
+      () => {},
+      () => [],
+    );
+    assert.equal((await later.resume()).on, true);
+    await later.close();
+    // A phone pairs, then goes off the list.
+    const paired = await call(on.port as number, "POST", "/api/pair", {
+      body: JSON.stringify({ code: on.code }),
+    });
+    assert.equal(paired.status, 200);
+    assert.equal(changes, 1);
+    const id = control.status().phones[0]?.id as string;
+    assert.equal(control.remove("other").phones.length, 1);
+    assert.equal(control.remove(id).phones.length, 0);
+    const gone = await control.set(false);
+    assert.equal(gone.on, false);
+    assert.equal(gone.port, null);
+    await control.close();
+  });
+
+  it("says why the server didn't start, and runs the next start or stop all the same", async () => {
+    const where = folder();
+    const phones = new PairedPhones(path.join(where, "phones.json"));
+    const control = new PhoneControl(
+      phones,
+      host,
+      () => {},
+      () => [],
+      async () => {
+        throw new Error("the port is taken");
+      },
+    );
+    const failed = await control.set(true);
+    assert.equal(failed.problem, "the port is taken");
+    assert.equal(failed.port, null);
+    assert.equal((await control.set(false)).problem, null);
+    // A file that can't be written: the phones stay in memory, the control goes on.
+    rmSync(where, { recursive: true, force: true });
+    assert.equal((await control.set(true)).problem, "the port is taken");
+    assert.equal((await control.set(false)).on, false);
+    await control.close();
+  });
+
+  it("runs the real server, at the addresses of this computer", async () => {
+    const control = new PhoneControl(new PairedPhones(null), host, () => {});
+    const on = await control.set(true);
+    assert.ok(Array.isArray(on.addresses));
+    assert.ok((on.port as number) > 0);
+    await control.close();
+    assert.equal(control.status().port, null);
+  });
+});
+
+describe("the page of the phone", () => {
+  it("shows the chat: messages, the tools with how they ended, and what failed", () => {
+    const html = phoneChatHtml(
+      [
+        { type: "user", prompt: "A <star>", chips: [{ name: "a.jpg" }] },
+        { type: "text", text: "**Done**" },
+        { type: "tool", id: "1", name: "add_shape", input: null },
+        { type: "tool", id: "1", name: "add_shape", input: null },
+        { type: "tool", id: "2", name: "no_such_tool", input: null },
+        { type: "tool-result", id: "1", ok: true },
+        { type: "tool-result", id: "9", ok: false },
+        { type: "error", message: "It broke" },
+        { type: "done", ok: true, text: "" },
+        { type: "done", ok: false, text: "" },
+        { type: "done", ok: false, text: "Out of turns" },
+        { type: "picture", src: "" },
+      ],
+      text,
+    );
+    assert.match(html, /A &lt;star&gt;/);
+    assert.match(html, /<strong>Done<\/strong>/);
+    // One row for each call, however often the agent names it.
+    assert.equal(html.match(/<li class="tool/g)?.length, 2);
+    assert.match(html, /data-ok="true"/);
+    assert.match(html, /no_such_tool/);
+    assert.match(html, /It broke/);
+    assert.match(html, new RegExp(text("chat.stopped")));
+    assert.match(html, /Out of turns/);
+    assert.match(html, new RegExp(text("phone.picture")));
+  });
+
+  it("draws the canvas with the photo of the bed under the drawing", () => {
+    const canvas = phoneCanvas(withPhoto(startDocument()));
+    const svg = canvasSvg(canvas);
+    assert.match(svg, /<rect class="artboard"/);
+    assert.match(svg, /<image href="\/api\/photo\?key=/);
+    assert.match(svg, /<g class="drawing">/);
+    assert.equal(
+      canvasSvg({ ...canvas, photo: null }).includes("<image"),
+      false,
+    );
+  });
+
+  it("fits, zooms, moves and pinches the view", () => {
+    const box = { width: 400, height: 300 };
+    const view = fitView(box, { width: 184, height: 134 });
+    assert.equal(viewBoxOf(view, box).split(" ").length, 4);
+    assert.equal(fitView(box, { width: 0, height: 0 }, 200).scale, MIN_SCALE);
+    assert.equal(fitView(box, { width: 0, height: 0 }).scale, MAX_SCALE);
+    const zoomed = zoomView({ scale: 1, x: 0, y: 0 }, [100, 100], 2);
+    assert.deepEqual(zoomed, { scale: 2, x: -100, y: -100 });
+    assert.equal(
+      zoomView({ scale: MAX_SCALE, x: 0, y: 0 }, [0, 0], 10).scale,
+      MAX_SCALE,
+    );
+    assert.deepEqual(panView({ scale: 1, x: 0, y: 0 }, [0, 0], [5, -5]), {
+      scale: 1,
+      x: 5,
+      y: -5,
+    });
+    const pinched = pinchView(
+      { scale: 1, x: 0, y: 0 },
+      [
+        [0, 0],
+        [100, 0],
+      ],
+      [
+        [0, 0],
+        [200, 0],
+      ],
+    );
+    assert.equal(pinched.scale, 2);
+    assert.deepEqual(
+      pinchView(
+        { scale: 1, x: 0, y: 0 },
+        [
+          [5, 5],
+          [5, 5],
+        ],
+        [
+          [10, 5],
+          [10, 5],
+        ],
+      ),
+      { scale: 1, x: 5, y: 0 },
+    );
+    assert.equal(viewBoxOf({ scale: 2, x: 10, y: -20 }, box), "-5 10 200 150");
+  });
+
+  it("reads the code of the address, shrinks photos and lists them", () => {
+    assert.equal(pairCodeOf("#abcdefghijklmnop_-123"), "abcdefghijklmnop_-123");
+    assert.equal(pairCodeOf("#short"), null);
+    assert.equal(pairCodeOf(""), null);
+    assert.deepEqual(shrunk(4096, 3072), { width: 2048, height: 1536 });
+    assert.deepEqual(shrunk(800, 600), { width: 800, height: 600 });
+    assert.deepEqual(shrunk(0, 0), { width: 1, height: 1 });
+    const html = photosHtml(["a<b>.jpg"], text);
+    assert.match(html, /a&lt;b&gt;\.jpg/);
+    assert.match(html, /data-drop="0"/);
+  });
+
+  it("reads the six digits typed, and gives the tip of the home screen where it helps", () => {
+    assert.equal(typedCode(" 482 913 "), "482913");
+    assert.equal(typedCode("48291"), null);
+    assert.equal(typedCode("48a913"), null);
+    const phone = { agent: "", touch: true, standalone: false, closed: false };
+    const iphone =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1";
+    const ipad =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
+    const android =
+      "Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/131.0 Mobile";
+    assert.equal(installHint({ ...phone, agent: iphone }), "ios");
+    assert.equal(installHint({ ...phone, agent: ipad }), "ios");
+    assert.equal(installHint({ ...phone, agent: ipad, touch: false }), null);
+    assert.equal(installHint({ ...phone, agent: android }), "android");
+    assert.equal(
+      installHint({ ...phone, agent: "Mozilla/5.0 (Windows NT 10.0)" }),
+      null,
+    );
+    assert.equal(
+      installHint({ ...phone, agent: iphone, standalone: true }),
+      null,
+    );
+    assert.equal(installHint({ ...phone, agent: android, closed: true }), null);
+  });
+
+  it("offers the answers of the agent's last message, while it doesn't work", () => {
+    const entries: ChatEntry[] = [
+      { type: "user", prompt: "A coaster", chips: [] },
+      {
+        type: "text",
+        text: "Round or square?",
+        replies: ["Round", "Square <b>"],
+      },
+    ];
+    const html = phoneRepliesHtml({ entries, working: false });
+    assert.match(html, /data-reply="0"[^>]*>Round<\/button>/);
+    assert.match(html, /Square &lt;b&gt;/);
+    assert.equal(phoneRepliesHtml({ entries, working: true }), "");
+    assert.equal(
+      phoneRepliesHtml({
+        entries: [...entries, { type: "user", prompt: "Round", chips: [] }],
+        working: false,
+      }),
+      "",
+    );
+  });
+});
+
+describe("the sheet of the phone", () => {
+  const status: PhoneStatus = {
+    on: true,
+    port: 47323,
+    addresses: ["192.168.1.20", "10.0.0.5"],
+    code: "abcdefghijklmnopqrstuvwx",
+    short: "482913",
+    expires: Date.parse("2026-12-07T10:10:00Z"),
+    phones: [
+      {
+        id: "p<1>",
+        name: "iPhone · Safari",
+        created: "2026-12-07T09:00:00.000Z",
+      },
+    ],
+    connected: 1,
+    problem: null,
+  };
+  const now = Date.parse("2026-12-07T10:00:00Z");
+
+  it("shows the QR code, the address and the phones", () => {
+    const html = phoneSheetHtml(status, "de", now);
+    assert.match(html, /<svg class="phone-qr"/);
+    assert.match(html, /<code>http:\/\/192\.168\.1\.20:47323<\/code>/);
+    assert.match(html, /10\.0\.0\.5:47323/);
+    assert.match(html, /10 Min/);
+    assert.match(html, /<strong class="phone-short">482 913<\/strong>/);
+    assert.match(html, /data-remove="p&lt;1&gt;"/);
+    assert.match(html, /name="on" checked/);
+    assert.match(html, /class="primary"/);
+    const one = phoneSheetHtml(
+      {
+        ...status,
+        addresses: ["192.168.1.20"],
+        short: null,
+        expires: null,
+        phones: [],
+      },
+      "en",
+      now,
+    );
+    assert.equal(one.includes("phone-others"), false);
+    assert.equal(one.includes("phone-short"), false);
+    assert.match(one, /1 min/);
+    assert.match(one, new RegExp(text("phone.none")));
+  });
+
+  it("says why there is no QR code", () => {
+    assert.match(
+      phoneSheetHtml({ ...status, problem: "EADDRINUSE" }),
+      /EADDRINUSE/,
+    );
+    const off = phoneSheetHtml({ ...status, on: false, code: null });
+    assert.match(off, new RegExp(text("phone.offHint").slice(0, 20)));
+    assert.equal(off.includes(" checked"), false);
+    assert.match(
+      phoneSheetHtml({ ...status, addresses: [] }),
+      new RegExp(text("phone.noNetwork")),
+    );
+  });
+
+  it("draws a QR code that scanners read, and knows the photos by their names", () => {
+    const svg = qrSvg("http://192.168.1.20:47323/#abc");
+    assert.match(svg, /viewBox="-4 -4 \d+ \d+"/);
+    assert.equal(pictureType("A.JPG"), "image/jpeg");
+    assert.equal(pictureType("a.jpeg"), "image/jpeg");
+    assert.equal(pictureType("a.png"), "image/png");
+    assert.equal(pictureType("a.heic"), "");
+  });
+});
