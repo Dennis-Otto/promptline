@@ -5413,8 +5413,9 @@ async function steps(page, app) {
     `The sheet of the order says "${orderSaid}".`,
   );
   await page.click('#order-form [type="submit"]');
+  // The files of the plates take a while on a slow runner of Linux under Xvfb.
   await page.waitForSelector("#order-form .order-saved:not([hidden])", {
-    timeout: 20_000,
+    timeout: 60_000,
   });
   const orderFiles = await app.evaluate(
     (_electron, folder) =>

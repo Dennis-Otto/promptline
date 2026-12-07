@@ -108,6 +108,14 @@ describe("the answers that the agent offers", () => {
       { type: "done", ok: true, text: "Round or square?" },
     ];
     assert.deepEqual(lastReplies(asked), ["Round", "Square"]);
+    // Past what came after the message in the same turn.
+    assert.deepEqual(
+      lastReplies([
+        ...asked,
+        { type: "tool", id: "2", name: "render_preview", input: null },
+      ]),
+      ["Round", "Square"],
+    );
     assert.deepEqual(
       lastReplies([...asked, { type: "user", prompt: "Round", chips: [] }]),
       [],
