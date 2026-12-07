@@ -14,6 +14,14 @@ import {
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { startDocument } from "../src/shared/document/start.ts";
+import type {
+  PhoneAction,
+  PhoneCanvas,
+  PhoneExtras,
+} from "../src/shared/phone.ts";
+
+/** What a phone may do besides, where there is nothing to. */
+export const NO_EXTRAS: PhoneExtras = { turn: null };
 
 export function folder(): string {
   return mkdtempSync(path.join(tmpdir(), "promptline-phone-"));
@@ -167,7 +175,10 @@ export async function served(
     working: false,
   };
   let locale: "en" | "de" = "en";
+  let extras: PhoneExtras = NO_EXTRAS;
+  let before: PhoneCanvas | null = null;
   const prompts: { prompt: string; files: number }[] = [];
+  const acted: PhoneAction[] = [];
   const options: PhoneOptions = {
     phones,
     host: "127.0.0.1",
@@ -182,6 +193,12 @@ export async function served(
     stop: () => asked.push("stop"),
     undo: () => asked.push("undo"),
     redo: () => asked.push("redo"),
+    extras: () => extras,
+    act: (action) => {
+      acted.push(action);
+      return { ok: true };
+    },
+    before: () => before,
     changed: () => asked.push("changed"),
     every: 10,
     heartbeat: 30,
@@ -207,8 +224,15 @@ export async function served(
     phones,
     asked,
     prompts,
+    acted,
     pair,
     set: {
+      extras: (next: PhoneExtras) => {
+        extras = next;
+      },
+      before: (next: PhoneCanvas | null) => {
+        before = next;
+      },
       document: (next: Document) => {
         document = next;
       },

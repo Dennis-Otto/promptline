@@ -1943,6 +1943,142 @@ describe("the chat of the app", () => {
     assert.equal(undo?.(...([{}, 2] as never[])), 1);
   });
 
+  it("lets a phone keep the steps of the turn, take them back, or look before them", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    const spawn = agents.spawn;
+    const making: AgentHost = {
+      ...agents,
+      spawn: (args, command) => {
+        fake.served[0]?.history.commit({
+          label: "Hide",
+          author: { kind: "agent", client: "Claude Code" },
+          operations: [
+            { type: "update-layer", id: "engrave", patch: { visible: false } },
+          ],
+        });
+        return spawn(args, command);
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
+      making,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const on = (await call("phone-set", true)) as PhoneStatus;
+    const at = `http://127.0.0.1:${on.port}`;
+    const paired = await fetch(`${at}/api/pair`, {
+      method: "POST",
+      body: JSON.stringify({ code: on.code }),
+    });
+    const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
+    const ask = (method: string, where: string, body?: unknown) =>
+      fetch(`${at}${where}`, {
+        method,
+        headers: { cookie: cookie as string },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    /** What the phone may do besides, as the first event of its page says. */
+    const extras = async () => {
+      const events = await ask("GET", "/api/events");
+      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      return JSON.parse(first.slice(6)).extras;
+    };
+    /** What the window last heard of the turn on the phone. */
+    const closed = () =>
+      fake.sent.filter(([channel]) => channel === "turn-closed").at(-1)?.[1];
+    const engrave = () =>
+      fake.served[0]?.history.document.layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible;
+    try {
+      // No turn yet: nothing to keep, take back or look before.
+      assert.deepEqual(await extras(), { turn: null });
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "keep" })).json(),
+        {
+          ok: false,
+        },
+      );
+      assert.equal((await ask("GET", "/api/before")).status, 404);
+      const sent: unknown[][] = [];
+      const event = {
+        sender: { send: (...args: unknown[]) => sent.push(args) },
+      };
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.deepEqual(await extras(), { turn: { count: 1 } });
+      // Before, the layer as it was; the drawing stays as it is.
+      const before = await (await ask("GET", "/api/before")).json();
+      assert.match(before.svg, /id="engrave"/);
+      assert.equal(engrave(), false);
+      // Kept on the phone: the window hears it, and the turn is over.
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "keep" })).json(),
+        { ok: true },
+      );
+      assert.deepEqual(closed(), { undone: null });
+      assert.deepEqual(await extras(), { turn: null });
+      assert.equal(engrave(), false);
+      // Taken back on the phone: the steps go, and the window hears how many.
+      call("edit", {
+        label: "Show",
+        operations: [
+          { type: "update-layer", id: "engrave", patch: { visible: true } },
+        ],
+      });
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.equal(engrave(), false);
+      assert.deepEqual(
+        await (await ask("POST", "/api/act", { type: "discard" })).json(),
+        { ok: true },
+      );
+      assert.deepEqual(closed(), { undone: 1 });
+      assert.equal(engrave(), true);
+      // A step by hand after the turn: nothing of the turn to take back.
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      call("edit", {
+        label: "Show",
+        operations: [
+          { type: "update-layer", id: "engrave", patch: { visible: true } },
+        ],
+      });
+      await ask("POST", "/api/act", { type: "discard" });
+      assert.deepEqual(closed(), { undone: 0 });
+      // Kept in the window: the phone has nothing to decide on.
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      call("turn-keep");
+      assert.deepEqual(await extras(), { turn: null });
+      // Without a turn, the window looks before the steps of the agent of the chat.
+      assert.equal(
+        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
+        true,
+      );
+      call("set-settings", { chatAgent: "codex" });
+      assert.equal(
+        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
+        true,
+      );
+      assert.equal(
+        (await ask("POST", "/api/act", { type: "nap" })).status,
+        400,
+      );
+    } finally {
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => {} }] as never[]),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+
   it("ignores an empty message, and a chat without agents", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);

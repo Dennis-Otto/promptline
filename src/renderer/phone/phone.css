@@ -136,6 +136,46 @@ svg {
   background: var(--failure);
 }
 
+/* The steps of the last turn of the agent: kept, taken back, or Before held on the
+   canvas to see the drawing as it was. */
+.turn-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 14px;
+}
+.turn-text {
+  flex: 1;
+  color: var(--muted);
+}
+.turn-bar button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--bg);
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.turn-bar .keep {
+  background: var(--accent);
+  color: #ffffff;
+}
+.turn-bar .discard {
+  color: var(--failure);
+}
+.turn-bar .before[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+body[data-tab="chat"] .turn-bar .before {
+  display: none;
+}
+
 /* Pairing: what to do where the phone isn't paired, and the code from the window. */
 .pair {
   padding: 32px 24px;

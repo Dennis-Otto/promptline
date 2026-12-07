@@ -3669,6 +3669,25 @@ window.app.onChatEvent((event) => {
     );
   }
 });
+// The steps of the turn kept or taken back on a phone: the row of the chat as if it
+// was clicked here.
+window.app.onTurnClosed(({ undone }) => {
+  const rows = messages.querySelectorAll<HTMLElement>(".turn-row:not(.done)");
+  const row = rows[rows.length - 1];
+  if (!row) {
+    return;
+  }
+  if (undone === null) {
+    row.remove();
+    return;
+  }
+  row.replaceChildren(
+    Object.assign(document.createElement("span"), {
+      textContent: text("chat.discarded", { count: undone }),
+    }),
+  );
+  row.classList.add("done");
+});
 // While Before is held, the canvas shows the drawing as it was before the turn.
 let showingBefore = false;
 messages.addEventListener("pointerdown", (event) => {
@@ -3716,6 +3735,7 @@ messages.addEventListener("click", (event) => {
   const turnRow = target.closest<HTMLElement>(".turn-row");
   if (turnRow && target.closest(".keep")) {
     turnRow.remove();
+    void window.app.turnKeep();
     return;
   }
   if (turnRow && target.closest(".discard")) {

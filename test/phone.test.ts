@@ -66,6 +66,7 @@ import {
   folder,
   JPEG,
   listen,
+  NO_EXTRAS,
   served,
   wait,
   withPhoto,
@@ -785,6 +786,9 @@ describe("the control of the phone", () => {
     stop: () => {},
     undo: () => {},
     redo: () => {},
+    extras: () => NO_EXTRAS,
+    act: () => ({ ok: false }),
+    before: () => null,
   };
 
   it("starts the server as the user turns it on, and ends it as they turn it off", async () => {

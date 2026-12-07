@@ -70,11 +70,34 @@ export interface PhoneChat {
   readonly working: boolean;
 }
 
+/** The steps of the last turn of the agent, which the user keeps or takes back. */
+export interface PhoneTurn {
+  readonly count: number;
+}
+
+/** What the phone may do besides, as the window does. */
+export interface PhoneExtras {
+  /** The turn whose steps wait to be kept or taken back; null for none. */
+  readonly turn: PhoneTurn | null;
+}
+
 /** All that the phone shows, which the server sends in parts as they change. */
 export interface PhoneState {
   readonly locale: Locale;
   readonly chat: PhoneChat;
   readonly canvas: PhoneCanvas;
+  readonly extras: PhoneExtras;
+}
+
+/** What the phone asks the app to do besides a message. */
+export type PhoneAction =
+  | { readonly type: "keep" }
+  | { readonly type: "discard" };
+
+/** What came of it: done, or why not. */
+export interface PhoneActed {
+  readonly ok: boolean;
+  readonly message?: string;
 }
 
 /**

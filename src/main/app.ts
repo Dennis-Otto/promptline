@@ -47,7 +47,12 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
-import { type NotifyStatus, PHONE_PORT, turnNote } from "../shared/phone.ts";
+import {
+  type NotifyStatus,
+  PHONE_PORT,
+  phoneCanvas,
+  turnNote,
+} from "../shared/phone.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -1052,12 +1057,17 @@ export function startApp(
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
     let chatLog: ChatLog = EMPTY_CHAT;
+    // The steps of the last turn of the agent and its client, which the window or a
+    // phone keeps or takes back; none once the chat goes on, or goes with its tab.
+    let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
+      null;
     chatHolder = {
       get: () => chatLog,
       set: (log: ChatLog) => {
         // The chat of the tab goes, and the process of Claude Code with it.
         claude?.close();
         chatLog = log;
+        openTurn = null;
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-replaced", log);
         }
@@ -1199,6 +1209,7 @@ export function startApp(
         };
         // The agent of this message, and what it missed while the other answered.
         const agent: ChatAgent = settings.chatAgent;
+        openTurn = null;
         const missed = missedTurns(chatLog, agent);
         chatLog = logged(chatLog, {
           type: "user",
@@ -1391,6 +1402,7 @@ export function startApp(
               step.author.kind === "agent" && step.author.client === client,
           ).length;
         if (made > 0) {
+          openTurn = { count: made, client };
           event.sender.send("chat-event", { type: "changes", count: made });
         }
         // A session that the agent no longer has, such as one of a file from another
@@ -1451,9 +1463,13 @@ export function startApp(
     });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
     // The drawing before the steps of the turn of the agent, for a look at what it changed.
+    // The client of a turn: that of the last turn, else that of the chat now.
+    const turnClient = () =>
+      openTurn?.client ??
+      (settings.chatAgent === "codex" ? "Codex" : "Claude Code");
     ipcMain.handle("turn-before", (_event, count: unknown) =>
       Number.isInteger(count) && (count as number) > 0
-        ? history.beforeAgent(count as number, "Claude Code")
+        ? history.beforeAgent(count as number, turnClient())
         : history.document,
     );
     // The steps of the turn of the agent in the chat, taken back as long as they are its.
@@ -1461,11 +1477,16 @@ export function startApp(
       if (!(Number.isInteger(count) && (count as number) > 0)) {
         return 0;
       }
-      const undone = history.undoAgent(count as number, "Claude Code");
+      const undone = history.undoAgent(count as number, turnClient());
+      openTurn = null;
       if (undone > 0) {
         changed(history.document);
       }
       return undone;
+    });
+    // The steps kept in the window: the phone has none to decide on any more.
+    ipcMain.handle("turn-keep", () => {
+      openTurn = null;
     });
     const step = (command: "undo" | "redo") => {
       const label = history[command]();
@@ -1511,6 +1532,31 @@ export function startApp(
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),
+        extras: () => ({
+          turn: openTurn ? { count: openTurn.count } : null,
+        }),
+        // The steps of the last turn, kept or taken back from the phone: the window
+        // shows it in its chat as if it was clicked there.
+        act: (action) => {
+          const open = openTurn;
+          if (!open) {
+            return { ok: false };
+          }
+          openTurn = null;
+          let undone: number | null = null;
+          if (action.type === "discard") {
+            undone = history.undoAgent(open.count, open.client);
+            if (undone > 0) {
+              changed(history.document);
+            }
+          }
+          toWindows("turn-closed", { undone });
+          return { ok: true };
+        },
+        before: () =>
+          openTurn
+            ? phoneCanvas(history.beforeAgent(openTurn.count, openTurn.client))
+            : null,
       },
       () => toWindows("phone-changed"),
     );

@@ -1405,6 +1405,8 @@ describe("mount", () => {
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,
+    turnKeep: async () => {},
+    onTurnClosed: () => {},
     turnBefore: async () => document,
     onChatReplaced: () => {},
   });

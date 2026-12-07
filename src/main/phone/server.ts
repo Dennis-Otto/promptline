@@ -17,6 +17,10 @@ import type { Document } from "../../shared/document/model.ts";
 import type { Locale } from "../../shared/i18n.ts";
 import {
   type PairedPhone,
+  type PhoneActed,
+  type PhoneAction,
+  type PhoneCanvas,
+  type PhoneExtras,
   type PhoneFile,
   type PhoneState,
   phoneCanvas,
@@ -98,6 +102,12 @@ export interface PhoneOptions {
   readonly stop: () => void;
   readonly undo: () => void;
   readonly redo: () => void;
+  /** What the phone may do besides, as it changes. */
+  readonly extras: () => PhoneExtras;
+  /** Does what the phone asks besides a message. */
+  readonly act: (action: PhoneAction) => Promise<PhoneActed> | PhoneActed;
+  /** The canvas before the steps of the last turn of the agent; null where there is no turn. */
+  readonly before: () => PhoneCanvas | null;
   /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
   readonly changed?: () => void;
   /** How often the server looks for changes while a phone listens, in ms. */
@@ -201,6 +211,18 @@ export function messageOf(
     : null;
 }
 
+/** What the phone asks besides a message; null for anything else. */
+export function actionOf(raw: unknown): PhoneAction | null {
+  const body = raw as { type?: unknown } | null;
+  switch (body?.type) {
+    case "keep":
+    case "discard":
+      return { type: body.type };
+    default:
+      return null;
+  }
+}
+
 /** The photo of the bed of a document by its key, as its bytes; null where the key is another's. */
 export function photoOf(
   document: Document,
@@ -226,6 +248,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     log?: ChatLog;
     working?: boolean;
     locale?: Locale;
+    /** The extras as JSON, which change as a whole. */
+    extras?: string;
   } = {};
   let timer: NodeJS.Timeout | null = null;
   let quiet = 0;
@@ -238,6 +262,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const document = options.document();
     const { log, working } = options.chat();
     const locale = options.locale();
+    const extras = options.extras();
+    const shownExtras = JSON.stringify(extras);
     const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
     if (document !== seen.document) {
       part.canvas = phoneCanvas(document);
@@ -248,7 +274,10 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     if (locale !== seen.locale) {
       part.locale = locale;
     }
-    seen = { document, log, working, locale };
+    if (shownExtras !== seen.extras) {
+      part.extras = extras;
+    }
+    seen = { document, log, working, locale, extras: shownExtras };
     quiet += every;
     const changed = Object.keys(part).length > 0;
     for (const { response } of listening) {
@@ -275,15 +304,23 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     // The whole of it first, then each part as it changes.
     const document = options.document();
     const { log, working } = options.chat();
+    const extras = options.extras();
     write(response, {
       locale: options.locale(),
       chat: phoneChat(log, working),
       canvas: phoneCanvas(document),
+      extras,
     });
     const listener = { phone, response };
     listening.add(listener);
     if (!timer) {
-      seen = { document, log, working, locale: options.locale() };
+      seen = {
+        document,
+        log,
+        working,
+        locale: options.locale(),
+        extras: JSON.stringify(extras),
+      };
       timer = setInterval(look, every);
     }
     options.changed?.();
@@ -387,6 +424,20 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         }
         shown.set(phone.id, body.visible);
         return answer(response, 204);
+      }
+      case "POST /api/act": {
+        const action = actionOf(await bodyOf(request, 64 * 1024));
+        if (!action) {
+          return answer(response, 400, { error: "action" });
+        }
+        return answer(response, 200, await options.act(action));
+      }
+      // The canvas before the turn, while the phone holds Before.
+      case "GET /api/before": {
+        const before = options.before();
+        return before
+          ? answer(response, 200, before)
+          : answer(response, 404, { error: "turn" });
       }
       case "POST /api/stop":
         options.stop();

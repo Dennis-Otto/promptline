@@ -34,6 +34,12 @@ contextBridge.exposeInMainWorld("app", {
     // Takes back the steps of the turn of the agent, as many as it made.
     undoTurn: (count: number): Promise<unknown> =>
         ipcRenderer.invoke("undo-turn", count),
+    // The steps of the turn kept, which a phone then has no more to decide on.
+    turnKeep: (): Promise<unknown> => ipcRenderer.invoke("turn-keep"),
+    // The steps of the turn kept or taken back on a phone.
+    onTurnClosed: (listener: (closed: unknown) => void): void => {
+        ipcRenderer.on("turn-closed", (_event, closed) => listener(closed));
+    },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // A message for the turn that runs, which its agent reads at its next step.

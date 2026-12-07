@@ -6,6 +6,7 @@ import { type Locale, textOf } from "../../shared/i18n.ts";
 import {
   type PhoneCanvas,
   type PhoneChat,
+  type PhoneExtras,
   type PhoneState,
   turnNote,
 } from "../../shared/phone.ts";
@@ -62,7 +63,9 @@ let locale: Locale = navigator.language.toLowerCase().startsWith("de")
 let text = textOf(locale);
 let chat: PhoneChat | null = null;
 let canvas: PhoneCanvas | null = null;
+let extras: PhoneExtras | null = null;
 let view: View | null = null;
+const turnBar = $<HTMLElement>(".turn-bar");
 /** The photos for the next message, shrunk, as base64 of JPEG. */
 let photos: { name: string; data: string }[] = [];
 /** The objects of the drawing that the next message points at, by their ids. */
@@ -94,6 +97,15 @@ function localize() {
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
+  for (const [selector, key] of [
+    [".turn-bar .before", "chat.before"],
+    [".turn-bar .keep", "chat.keep"],
+    [".turn-bar .discard", "chat.discard"],
+  ] as const) {
+    $<HTMLElement>(selector).textContent = text(key);
+  }
+  $<HTMLElement>(".turn-bar .before").title = text("chat.beforeHint");
+  showTurn();
   input.placeholder = text("phone.prompt");
   $<HTMLElement>(".pair-text").textContent = text("phone.pairHint");
   $<HTMLElement>(".pair-button").textContent = text("phone.pairButton");
@@ -111,6 +123,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
       each.setAttribute("aria-selected", String(chosen));
       $<HTMLElement>(`#${each.dataset.tab}`).hidden = !chosen;
     }
+    document.body.dataset.tab = tab.dataset.tab;
     if (tab.dataset.tab === "canvas") {
       view = null;
       showCanvas();
@@ -228,6 +241,10 @@ function take(part: Partial<PhoneState>) {
       signal();
     }
   }
+  if (part.extras) {
+    extras = part.extras;
+    showTurn();
+  }
   if (part.canvas) {
     const resized =
       !canvas ||
@@ -240,6 +257,48 @@ function take(part: Partial<PhoneState>) {
     showCanvas();
   }
 }
+
+// The steps of the last turn of the agent: kept, taken back, or, while Before is held
+// on the canvas, the drawing as it was before them.
+function showTurn() {
+  const turn = extras?.turn ?? null;
+  turnBar.hidden = turn === null;
+  if (turn) {
+    $<HTMLElement>(".turn-text").textContent = text("chat.turnSteps", {
+      count: turn.count,
+    });
+  }
+}
+for (const action of ["keep", "discard"] as const) {
+  $<HTMLButtonElement>(`.turn-bar .${action}`).addEventListener("click", () => {
+    turnBar.hidden = true;
+    void post("/api/act", { type: action });
+  });
+}
+const beforeButton = $<HTMLButtonElement>(".turn-bar .before");
+let holding = false;
+beforeButton.addEventListener("pointerdown", (event) => {
+  holding = true;
+  beforeButton.setPointerCapture(event.pointerId);
+  beforeButton.setAttribute("aria-pressed", "true");
+  void fetch("/api/before")
+    .then((answer) => (answer.ok ? answer.json() : null))
+    .then((before: PhoneCanvas | null) => {
+      if (holding && before) {
+        drawing.innerHTML = canvasSvg(before);
+        placeCanvas();
+      }
+    });
+});
+for (const name of ["pointerup", "pointercancel"] as const) {
+  beforeButton.addEventListener(name, () => {
+    holding = false;
+    beforeButton.setAttribute("aria-pressed", "false");
+    showCanvas();
+  });
+}
+// A press, not a menu of the text of the button.
+beforeButton.addEventListener("contextmenu", (event) => event.preventDefault());
 
 /** Whether the page is paired: the chat and the canvas, or the pairing alone. */
 function showPaired(paired: boolean) {
@@ -595,6 +654,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
 }
 new ResizeObserver(() => placeCanvas()).observe(drawing);
 
+document.body.dataset.tab = "chat";
 localize();
 showBell();
 void pair();

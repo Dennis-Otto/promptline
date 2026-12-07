@@ -80,6 +80,10 @@ export interface AppApi {
   turnBefore(count: number): Promise<Document>;
   /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
   undoTurn(count: number): Promise<number>;
+  /** Keeps the steps of the turn of the agent, which a phone then has no more to decide on. */
+  turnKeep(): Promise<void>;
+  /** Calls the listener as a phone keeps the steps of the turn, or takes them back: how many, null for kept. */
+  onTurnClosed(listener: (closed: { undone: number | null }) => void): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   /**
