@@ -9,10 +9,19 @@ requests when there is none.
 
 ## [1.3.0](https://github.com/Dennis-Otto/promptline/compare/v1.2.0...v1.3.0) (2026-12-07)
 
+### Added
 
-### Features
+- **A photo of the bed from the phone.** Where an X1 is paired, the camera button on the canvas of Promptline Lite takes a photo of the bed with the overview camera and lays it under the drawing. It moves nothing and never starts the laser.
+- **The phone tells you when the agent is done.** Promptline Lite plays a short sound and buzzes as the agent ends its turn, and puts a dot in its title where it is behind another app. Where you use Home Assistant, Promptline can send a push to its app on your phone while no window and no page of a phone is in front: when the agent is done, asks you something or can't go on. *File > Phone…* sets it up, with the token kept in the keychain.
+- **The material preview on the phone.** A button on the canvas of Promptline Lite shows the drawing as it will look lasered in its material, as drawn by the window, and follows each change.
+- **Point at objects from the phone.** A tap on an object of the canvas of Promptline Lite frames it, and the next message points at it, as a selection in the window does: "make these red" goes to the objects you tapped.
+- **Choose the project on the phone.** With more than one tab open, Promptline Lite shows a list of the projects at the top and works on the one you choose, as a click on its tab does.
+- **Recipes and templates on the phone.** A button beside the field of the chat in Promptline Lite lists your recipes and your own templates. A tap runs a recipe or puts a template on the canvas, after asking for its fields where it has any.
+- **Keep or discard the agent's changes from the phone.** After a turn that changed the drawing, Promptline Lite shows how many steps the agent made, with *Keep*, *Discard* and, on the canvas, *Before*, which shows the drawing as it was while you hold it. The chat of the window follows what you choose.
 
-* **phone:** notes when done, pointing, keep or discard, bed photo, material look, projects, recipes and templates ([#332](https://github.com/Dennis-Otto/promptline/issues/332)) ([a227564](https://github.com/Dennis-Otto/promptline/commit/a2275641b502af977a419657a41f923e079c8acf))
+### Fixed
+
+- *Before* and *Discard* in the chat now work for a turn of Codex too; they only looked for the steps of Claude Code.
 
 ## [1.2.0](https://github.com/Dennis-Otto/promptline/compare/v1.1.0...v1.2.0) (2026-12-07)
 
