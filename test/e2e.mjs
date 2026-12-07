@@ -4816,4 +4816,138 @@ async function steps(page, app) {
     null,
     { timeout: 10_000 },
   );
+
+  // Nudges in a row are one step: one undo takes all three back.
+  await page.waitForTimeout(1_100);
+  const objectsNow = () =>
+    page.evaluate(async () =>
+      JSON.stringify((await window.app.document()).objects),
+    );
+  const beforeNudges = await objectsNow();
+  const stepsBefore = (await page.evaluate(() => window.app.history())).done
+    .length;
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await page.waitForTimeout(300);
+  await settled();
+  const stepsAfter = (await page.evaluate(() => window.app.history())).done
+    .length;
+  await page.evaluate(() => window.app.undo());
+  expect(
+    stepsAfter === stepsBefore + 1 && (await objectsNow()) === beforeNudges,
+    `Three nudges made ${stepsAfter - stepsBefore} steps, and one undo ${(await objectsNow()) === beforeNudges ? "took them back" : "left some"}.`,
+  );
+
+  // A distance typed while dragging puts the selection exactly that far, along the
+  // direction of the drag; the tag shows it.
+  await page.click("#doc-tabs [data-new-tab]");
+  await page.waitForSelector('#start-page:not([hidden]) [data-start="blank"]');
+  await page.click('#start-page [data-start="blank"]');
+  // Without snapping, the outline lies where the pointer drew it, so a press on it
+  // takes it; only an outline is hit, not the inside of a rectangle without a fill.
+  const snapOn =
+    (await page.getAttribute("#toggle-snap", "aria-pressed")) === "true";
+  if (snapOn) await page.click("#toggle-snap");
+  await page.click('[data-tool="rectangle"]');
+  const canvasBox = await page.locator("#canvas").boundingBox();
+  const [mx, my] = [
+    canvasBox.x + canvasBox.width / 2,
+    canvasBox.y + canvasBox.height / 2,
+  ];
+  await page.mouse.move(mx - 60, my - 40);
+  await page.mouse.down();
+  await page.mouse.move(mx + 60, my + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.objects === "1",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-tool="select"]');
+  const shiftOf = () =>
+    page.evaluate(
+      async () =>
+        Object.values((await window.app.document()).objects)[0].transform[4],
+    );
+  const fromX = await shiftOf();
+  // On the left side, away from its handle in the middle, which would scale it.
+  await page.mouse.move(mx - 60, my - 20);
+  await page.mouse.down();
+  await page.mouse.move(mx - 20, my - 17, { steps: 4 });
+  await page.keyboard.type("25");
+  const typedTag = await page.$eval("#size-tag", (tag) => tag.textContent);
+  await page.keyboard.press("Enter");
+  await page.mouse.up();
+  await page.waitForFunction(
+    (from) =>
+      window.app
+        .document()
+        .then(
+          (document) =>
+            Object.values(document.objects)[0].transform[4] !== from,
+        ),
+    fromX,
+    { timeout: 5_000 },
+  );
+  const toX = await shiftOf();
+  // Enter puts it there and does nothing more: the rectangle stays one, not a path
+  // whose points are edited.
+  const kindAfter = await page.evaluate(
+    async () => Object.values((await window.app.document()).objects)[0].kind,
+  );
+  expect(
+    Math.abs(toX - fromX - 25) < 1e-6 &&
+      typedTag === "→ 25 mm ↵" &&
+      kindAfter === "rect",
+    `The ${kindAfter} moved ${toX - fromX} mm with "25" typed, the tag said "${typedTag}".`,
+  );
+  if (snapOn) await page.click("#toggle-snap");
+
+  // The buttons name their shortcuts, and Ctrl or Cmd with = zooms in as the button does.
+  const zoomTitle = await page.$eval(
+    '#titlebar [data-command="zoom-in"]',
+    (button) => button.title,
+  );
+  expect(
+    /\((Ctrl\+=|⌘=)\)$/.test(zoomTitle),
+    `The button that zooms in says "${zoomTitle}".`,
+  );
+  const zoomBefore = await page.$eval("#zoom", (zoom) => zoom.textContent);
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+Equal" : "Control+Equal",
+  );
+  await page.waitForFunction(
+    (before) => document.querySelector("#zoom").textContent !== before,
+    zoomBefore,
+    { timeout: 5_000 },
+  );
+
+  // A copy of a tab has a name of its own.
+  const active = (await page.evaluate(() => window.app.tabs())).active;
+  await page.evaluate((id) => window.app.tabAction("duplicate", id), active);
+  await page.waitForFunction(
+    () => {
+      const names = [...document.querySelectorAll("#doc-tabs .doc-name")].map(
+        (each) => each.textContent,
+      );
+      return names.length > 1 && new Set(names).size === names.length;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+
+  // The models under the chat show their whole names.
+  await page.click('[data-panel="chat"]');
+  const cut = await page.$$eval(".chat-models select", (selects) => {
+    const context = document.createElement("canvas").getContext("2d");
+    return selects
+      .filter((select) => {
+        context.font = getComputedStyle(select).font;
+        const label = select.selectedOptions[0]?.textContent ?? "";
+        return context.measureText(label).width + 8 > select.clientWidth;
+      })
+      .map((select) => select.selectedOptions[0]?.textContent);
+  });
+  expect(cut.length === 0, `The chat cuts off the names ${cut.join(", ")}.`);
 }

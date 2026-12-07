@@ -435,6 +435,7 @@ import {
   userMessageHtml,
   writingHtml,
   zoomForKey,
+  zoomStepForKey,
 } from "./page.ts";
 import {
   type PaletteEntry,
@@ -447,8 +448,15 @@ import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import { quickActions, quickActionsHtml } from "./quick-actions.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
-import { shortcutsHtml } from "./shortcuts.ts";
-import { distanceText, offsetText, sizeText } from "./size-tag.ts";
+import { keysOf, shortcutsHtml } from "./shortcuts.ts";
+import {
+  distanceText,
+  offsetText,
+  sizeText,
+  typedDistance,
+  typedMove,
+  typedText,
+} from "./size-tag.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   readStickerSheet,
@@ -550,7 +558,9 @@ import {
 import {
   boundsOf,
   moveEdit,
+  type NudgeRun,
   nudgeOf,
+  nudgeRun,
   objectAt,
   removeEdit,
   stillThere,
@@ -1421,7 +1431,11 @@ async function commit(edit: Edit | null) {
   if (!edit) {
     return;
   }
-  const refused = await window.app.edit(edit.label, edit.operations);
+  const refused = await window.app.edit(
+    edit.label,
+    edit.operations,
+    edit.joins,
+  );
   if (refused) {
     console.warn(`The document refused "${edit.label}":`, refused);
     repaint();
@@ -1476,6 +1490,15 @@ function glide(target: View) {
 }
 
 /** Puts the texts of the language into the page, and its name onto the page. */
+// The buttons with a shortcut name its keys in their tooltips, as the system writes them.
+for (const button of document.querySelectorAll<HTMLElement>(
+  "[data-shortcut]",
+)) {
+  button.dataset.key = keysOf(
+    button.dataset.shortcut as string,
+    appearance.platform,
+  );
+}
 function localizePage() {
   document.documentElement.lang = locale;
   localize(document, text);
@@ -2300,6 +2323,29 @@ addEventListener("keydown", (event) => {
     repaint();
     return;
   }
+  // While a drag moves the selection, digits type how far it goes; Enter puts it there.
+  // Both are the drag's alone: no other shortcut sees them, nor the Enter that edits
+  // the points of a rectangle.
+  if (gesture?.kind === "move" && !keys.inField) {
+    const typed = typedDistance(gesture.typed, event.key);
+    if (typed !== null) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      gesture.typed = typed;
+      moveTyped(gesture);
+      return;
+    }
+    if (event.key === "Enter" && gesture.typed !== "") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const done = gesture;
+      gesture = null;
+      sizeTag.hidden = true;
+      void commit(done.edit);
+      repaint();
+      return;
+    }
+  }
   if (current && selection.length > 0 && !keys.inField) {
     const nudge = nudgeOf(
       event.key,
@@ -2307,13 +2353,17 @@ addEventListener("keydown", (event) => {
       settings.nudge,
       settings.bigNudge,
     );
-    if (nudge || event.key === "Delete" || event.key === "Backspace") {
+    if (nudge) {
+      // The nudges in a row of one selection come back with one undo.
       event.preventDefault();
-      void commit(
-        nudge
-          ? moveEdit(current, selection, ...nudge)
-          : removeEdit(current, selection),
-      );
+      nudging = nudgeRun(nudging, selection, performance.now());
+      const moved = moveEdit(current, selection, ...nudge);
+      void commit(moved && { ...moved, joins: nudging.key });
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      void commit(removeEdit(current, selection));
       return;
     }
   }
@@ -2325,6 +2375,14 @@ addEventListener("keydown", (event) => {
   if (command) {
     event.preventDefault();
     void run(command);
+    return;
+  }
+  const zoomStep = zoomStepForKey(keys, appearance.platform);
+  if (zoomStep) {
+    event.preventDefault();
+    document
+      .querySelector<HTMLElement>(`#titlebar [data-command="${zoomStep}"]`)
+      ?.click();
     return;
   }
   const zoomTo = zoomForKey({ ...keys, code: event.code });
@@ -2341,6 +2399,8 @@ addEventListener("keydown", (event) => {
 
 // A drag on the canvas: a shape tool spans a shape, whose preview follows the pointer
 // until letting go commits it as a step; the hand pans the view.
+/** The nudges in a row, which undo takes back as one step. */
+let nudging: NudgeRun | null = null;
 type Gesture =
   | {
       kind: "scale";
@@ -2363,6 +2423,10 @@ type Gesture =
       /** The box of the selection when the move began, and those of the others. */
       start: Box | null;
       others: Box[];
+      /** The distance typed meanwhile, the move as dragged, and where the pointer is. */
+      typed: string;
+      dragged: [number, number];
+      at: [number, number];
     }
   | { kind: "pan"; x: number; y: number }
   | { kind: "measure" }
@@ -2637,6 +2701,9 @@ canvas.addEventListener("pointerdown", (event) => {
       edit: null,
       start: selectionFrame(),
       others,
+      typed: "",
+      dragged: [0, 0],
+      at: [event.clientX, event.clientY],
     };
   } else if (tool === "hand") {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
@@ -2872,6 +2939,13 @@ canvas.addEventListener("pointermove", (event) => {
       dx += lined.dx === 0 ? even.dx : 0;
       dy += lined.dy === 0 ? even.dy : 0;
     }
+    gesture.dragged = [dx, dy];
+    gesture.at = [event.clientX, event.clientY];
+    // A distance typed holds; the pointer gives only the direction.
+    if (gesture.typed !== "") {
+      moveTyped(gesture);
+      return;
+    }
     // How far it lies from those beside it, as lines with their lengths.
     distances =
       snapping && start
@@ -2913,6 +2987,27 @@ canvas.addEventListener("pointermove", (event) => {
       : current,
   );
 });
+/**
+ * The move of a drag at the distance typed, along the direction dragged, as CAD does:
+ * the tag shows the distance, Enter or letting go puts it there.
+ */
+function moveTyped(move: Extract<Gesture, { kind: "move" }>) {
+  if (!current) {
+    return;
+  }
+  const exact = typedMove(...move.dragged, move.typed);
+  const [dx, dy] = exact ?? move.dragged;
+  guides = [];
+  distances = [];
+  move.edit = moveEdit(current, selection, dx, dy, exact !== null);
+  showSizeTag(
+    { clientX: move.at[0], clientY: move.at[1] } as PointerEvent,
+    move.typed === ""
+      ? offsetText(dx, dy, locale)
+      : typedText(move.typed, locale),
+  );
+  draw(move.edit ? applyAll(current, move.edit.operations).document : current);
+}
 const finish = async (event: PointerEvent) => {
   const done = gesture;
   gesture = null;
@@ -7413,8 +7508,10 @@ addEventListener(
         only.length === 1
           ? current?.objects[only[0] as string]?.kind
           : undefined;
+      // Not during a drag, whose Enter puts the selection at the distance typed.
       if (
         event.key === "Enter" &&
+        !gesture &&
         canvas.dataset.activeTool === "select" &&
         (kind === "rect" || kind === "ellipse" || kind === "path")
       ) {

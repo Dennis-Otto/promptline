@@ -521,16 +521,21 @@ body.sidebar-hidden #sidebar {
 }
 
 /* The models of the chat, small under the field: the one that chats, the one that draws pictures. */
+/* The models under the field as wide as their names: a row that is too narrow wraps,
+   instead of cutting them off. */
 .chat-models {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
   margin-top: 6px;
 }
 
 .chat-models select {
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  field-sizing: content;
   min-width: 0;
+  max-width: 100%;
   height: 26px;
   padding: 0 6px;
   border: 0.5px solid var(--border);
@@ -4999,6 +5004,49 @@ body.thinking .quick-actions {
    hint, then its buttons, each on one line, the row breaking between them. */
 #laser-sheet .laser-step {
   margin-top: 10px;
+}
+
+/* What moves the head and never ran on a real X1, until the user tried it. */
+#laser-sheet .experimental {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgb(255 159 10 / 18%);
+  color: #b25000;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+
+/* On a button, the flask sits on its corner, taking no room from the row. */
+#laser-sheet [data-laser="capture-measured"] {
+  position: relative;
+}
+
+#laser-sheet .experimental.flask {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  padding: 1px 3px;
+  background: #fff1dc;
+  box-shadow: 0 0 0 1px rgb(255 159 10 / 45%);
+  line-height: 0;
+}
+
+#laser-sheet #laser-form .experimental.flask svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+  #laser-sheet .experimental {
+    color: #ffb340;
+  }
+
+  #laser-sheet .experimental.flask {
+    background: #3a2a12;
+  }
 }
 
 #laser-sheet .laser-step-buttons {

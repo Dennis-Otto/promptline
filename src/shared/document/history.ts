@@ -20,6 +20,11 @@ export interface Transaction {
   readonly label: string;
   readonly author: Author;
   readonly operations: readonly Operation[];
+  /**
+   * Steps that go together, such as the nudges of one selection in a row: a step with
+   * the same key as the newest joins it, so that undo takes them back as one.
+   */
+  readonly joins?: string | undefined;
 }
 
 export interface Step {
@@ -172,7 +177,26 @@ export class History {
     }
     const { document, inverses } = applied;
     this.#document = document;
-    this.#done.push({ transaction: { ...transaction, operations }, inverses });
+    const newest = this.#done.at(-1);
+    if (
+      transaction.joins !== undefined &&
+      newest?.transaction.joins === transaction.joins &&
+      this.#undone.length === 0
+    ) {
+      // One step with the newest: its operations then these, undone the other way round.
+      this.#done[this.#done.length - 1] = {
+        transaction: {
+          ...newest.transaction,
+          operations: [...newest.transaction.operations, ...operations],
+        },
+        inverses: [...inverses, ...newest.inverses],
+      };
+    } else {
+      this.#done.push({
+        transaction: { ...transaction, operations },
+        inverses,
+      });
+    }
     this.#undone.length = 0;
     this.#revision += 1;
     return document;

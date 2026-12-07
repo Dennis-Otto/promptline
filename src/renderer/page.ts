@@ -87,7 +87,11 @@ export interface AppApi {
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
-  edit(label: string, operations: readonly Operation[]): Promise<string | null>;
+  edit(
+    label: string,
+    operations: readonly Operation[],
+    joins?: string,
+  ): Promise<string | null>;
   /** Takes the newest step back, whoever made it; its label, or null without one. */
   undo(): Promise<string | null>;
   /** Applies the step that undo took back last; its label, or null without one. */
@@ -686,6 +690,28 @@ export function toolForKey(event: {
  * selection) choose, as in other editors; by the place of the key, so that it holds for
  * each layout of the keyboard.
  */
+/** Zoom in or out by key: Cmd on macOS, Ctrl elsewhere, with + (or =) or −; null for another key. */
+export function zoomStepForKey(
+  event: {
+    key: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    altKey: boolean;
+    inField: boolean;
+  },
+  platform: string,
+): "zoom-in" | "zoom-out" | null {
+  const command = platform === "darwin" ? event.metaKey : event.ctrlKey;
+  if (!command || event.altKey || event.inField) {
+    return null;
+  }
+  return event.key === "+" || event.key === "="
+    ? "zoom-in"
+    : event.key === "-"
+      ? "zoom-out"
+      : null;
+}
+
 export function zoomForKey(event: {
   code: string;
   shiftKey: boolean;

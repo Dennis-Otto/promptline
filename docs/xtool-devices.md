@@ -143,6 +143,30 @@ The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greet
 
 The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where the document has none. The C1 presses the folds with its scoring tool (`DQ_PRESS_LINE` in the project of xTool Studio); the X1 engraves them as lines, as it engraves any line that the layer scores. The two come as a group that keeps the numbers: selected, the inspector shows them, and a new number, or `update_folding`, draws both again where they are.
 
+## A checklist for the first tests
+
+The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height* and the detail photo. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
+
+**X1, with 3 mm plywood on the honeycomb**
+
+1. **Pairing.** *Pair a device*, press the X1's button: the row shows the X1 with its IP address, and the title bar names it.
+2. **Photo.** *Take photo* with the lid closed: the photo lies on the artboard, the plywood outlined, and the sheet suggests plywood.
+3. **One point.** *Measure Height*, a click in the middle of the plywood, *Allow* in the window: the head goes there, the dot measures, the head goes home. The height should be the one that xTool Studio shows for the same spot, such as 49.3 mm, within half a millimetre.
+4. **Several points.** *Several Points*, four clicks near the corners of the plywood, *Measure*: the sheet shows their mean and spread, and the canvas a mark with its height at each point. A spread of more than a millimetre on flat plywood is worth an issue.
+5. **Low material.** The same on 1 mm card laid straight on the honeycomb: the bed should rise for the dot, and go back down before the next point.
+6. **Refusals.** With the lid open, and with a click outside what the dot reaches: the sheet refuses before anything moves.
+7. **Photo with Height.** *Photo with Height*: one window, then the photo lies at the height measured, and the history shows one step, *Photograph the bed and measure its height*.
+8. **Detail photo.** Select a design over the plywood, *Detail Photo (Close Camera)*: the window names the stops and the time; the head goes in rows, the bar counts the photos. The seams between them should not show a step of more than half a millimetre; cancel once halfway, and the head should go home and the light back.
+9. **Where it lies.** Draw a 20 mm square on the plywood in the photo, *Open in xTool Studio*: the square should lie on the same spot of the plywood there.
+10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
+
+**C1, with a printed sheet on the 12-inch mat**
+
+1. **Pairing.** *Pair a device*, press the C1's button: the row shows the C1.
+2. **Last scan.** Scan the sheet in xTool Studio, then *Take photo* in Promptline: the scan lies on the mat, the sheet outlined, within 0.3 mm of where xTool Studio shows it.
+3. **After a restart.** Turn the C1 off and on, *Take photo* again: the same scan comes back, or the sheet says that there is none.
+4. **Cut what is printed.** Trace a printed shape, *Open in xTool Studio*: its cut should lie on the print.
+
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and whether its height matches the one that xTool Studio shows on the same material.

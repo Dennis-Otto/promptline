@@ -82,6 +82,8 @@ export function dragBox(drag: Drag): Box | null {
 export interface Edit {
   readonly label: string;
   readonly operations: readonly Operation[];
+  /** The key that joins it to the step before, as the nudges in a row of one selection. */
+  readonly joins?: string;
 }
 
 /**

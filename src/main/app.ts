@@ -1242,13 +1242,22 @@ export function startApp(
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
-      const { label, operations } = (request ?? {}) as Record<string, unknown>;
+      const { label, operations, joins } = (request ?? {}) as Record<
+        string,
+        unknown
+      >;
       if (typeof label !== "string" || !Array.isArray(operations)) {
         return "A step needs a label and a list of operations.";
       }
       try {
         changed(
-          history.commit({ label, author: { kind: "user" }, operations }),
+          history.commit({
+            label,
+            author: { kind: "user" },
+            operations,
+            // The nudges in a row of the page, one step to undo.
+            ...(typeof joins === "string" ? { joins } : {}),
+          }),
         );
         return null;
       } catch (error) {

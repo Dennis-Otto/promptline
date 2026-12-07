@@ -1258,8 +1258,11 @@ const EN = {
   "laser.addCross": "Add test cross",
   "laser.aligning": "Looking for the crosses …",
   "laser.measureHint":
-    "Measure the height as xTool Studio does: click Measure Height, then the material in the picture; with Several Points, click up to 9 points, then Measure. The head moves there, measures with the red dot and moves back. Not yet tested on an X1.",
+    "Measure the height as xTool Studio does: click Measure Height, then the material in the picture; with Several Points, click up to 9 points, then Measure. The head moves there, measures with the red dot and moves back.",
   "laser.measure": "Measure Height",
+  "laser.experimental": "Experimental",
+  "laser.experimentalHint":
+    "Not yet tested on a real X1: the head moves. Try it with room above the material, and tell whether it works.",
   "laser.measurePoints": "Several Points",
   "laser.measurePick":
     "Click the material where the red dot should measure, away from its edges.",
@@ -1286,10 +1289,10 @@ const EN = {
   "laser.measureFailed": "Nothing was measured: {problem}",
   "laser.captureMeasured": "Photo with Height",
   "laser.captureMeasuredHint":
-    "Takes a photo with the overview camera, measures the height of the largest piece with the red dot once you allow it, and lays the photo at that height, as xTool Studio does. Not yet tested on an X1.",
+    "Takes a photo with the overview camera, measures the height of the largest piece with the red dot once you allow it, and lays the photo at that height, as xTool Studio does.",
   "laser.capturingMeasured": "Taking the photo and measuring …",
   "laser.mosaicHint":
-    "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera. Not yet tested on an X1.",
+    "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera.",
   "laser.captureMosaic": "Detail Photo (Close Camera)",
   "laser.mosaicAsk": "Take a detail photo with the close camera?",
   "laser.mosaicDetail":
@@ -2883,8 +2886,11 @@ const DE: Record<MessageKey, string> = {
   "laser.addCross": "Testkreuz hinzufügen",
   "laser.aligning": "Suche die Kreuze …",
   "laser.measureHint":
-    "Miss die Höhe wie in xTool Studio: Klicke auf „Höhe messen“, dann im Bild auf das Material; mit „Mehrere Punkte“ klickst du bis zu 9 Punkte an und dann auf „Messen“. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück. Noch nicht an einem X1 getestet.",
+    "Miss die Höhe wie in xTool Studio: Klicke auf „Höhe messen“, dann im Bild auf das Material; mit „Mehrere Punkte“ klickst du bis zu 9 Punkte an und dann auf „Messen“. Der Kopf fährt hin, misst mit dem roten Punkt und fährt zurück.",
   "laser.measure": "Höhe messen",
+  "laser.experimental": "Experimentell",
+  "laser.experimentalHint":
+    "Noch nicht an einem echten X1 getestet: Der Kopf fährt dabei. Probier es mit Abstand zum Material und sag Bescheid, ob es klappt.",
   "laser.measurePoints": "Mehrere Punkte",
   "laser.measurePick":
     "Klicke auf das Material, wo der rote Punkt messen soll, nicht an einer Kante.",
@@ -2912,10 +2918,10 @@ const DE: Record<MessageKey, string> = {
   "laser.measureFailed": "Nichts wurde gemessen: {problem}",
   "laser.captureMeasured": "Foto mit Höhe",
   "laser.captureMeasuredHint":
-    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe des größten Stücks mit dem roten Punkt, sobald du es erlaubst, und legt das Foto auf diese Höhe, wie xTool Studio. Noch nicht an einem X1 getestet.",
+    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe des größten Stücks mit dem roten Punkt, sobald du es erlaubst, und legt das Foto auf diese Höhe, wie xTool Studio.",
   "laser.capturingMeasured": "Nehme das Foto auf und messe …",
   "laser.mosaicHint":
-    "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera. Noch nicht an einem X1 getestet.",
+    "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera.",
   "laser.captureMosaic": "Detailfoto (Nahkamera)",
   "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
   "laser.mosaicDetail":

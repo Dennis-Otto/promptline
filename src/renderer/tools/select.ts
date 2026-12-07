@@ -241,6 +241,31 @@ export function removeEdit(
       };
 }
 
+/** How long a pause may be between nudges that undo takes back as one step, in ms. */
+export const NUDGE_PAUSE = 1000;
+
+/** The nudges in a row: the key that joins them, when the last came, and of which selection. */
+export interface NudgeRun {
+  readonly key: string;
+  readonly at: number;
+  readonly ids: string;
+}
+
+/**
+ * The run of nudges that a nudge at a time belongs to: the one before, where it moved
+ * the same selection a moment ago at most, otherwise a new one.
+ */
+export function nudgeRun(
+  last: NudgeRun | null,
+  ids: readonly string[],
+  now: number,
+): NudgeRun {
+  const selected = ids.join();
+  return last && last.ids === selected && now - last.at <= NUDGE_PAUSE
+    ? { ...last, at: now }
+    : { key: `nudge-${now}`, at: now, ids: selected };
+}
+
 /**
  * How far an arrow key nudges, in mm: by the step of the settings, 1 unless the user
  * changed it, or the big one with Shift, 10; null for another key.

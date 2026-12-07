@@ -27,15 +27,39 @@ export type TabKeyCommand =
   | "previous-tab"
   | "reopen-tab";
 
+/**
+ * The names of the tabs told apart: a second of the same name gets 2, a third 3, as
+ * "Sample Project 2", where no other tab has that name already.
+ */
+export function distinctNames(names: readonly string[]): string[] {
+  const taken = new Set(names);
+  const seen = new Set<string>();
+  return names.map((name) => {
+    if (!seen.has(name)) {
+      seen.add(name);
+      return name;
+    }
+    let count = 2;
+    while (taken.has(`${name} ${count}`)) {
+      count += 1;
+    }
+    const distinct = `${name} ${count}`;
+    taken.add(distinct);
+    return distinct;
+  });
+}
+
 /** The tab bar as HTML. */
 export function tabsHtml(list: TabList, locale: Locale = "en"): string {
   const text = textOf(locale);
+  const names = distinctNames(list.tabs.map((tab) => tab.name));
   return (
     list.tabs
-      .map((tab) => {
+      .map((tab, index) => {
         const active = tab.id === list.active;
-        const name = escapeHtml(tab.name);
-        const close = escapeHtml(text("tabs.closeNamed", { name: tab.name }));
+        const shown = names[index] as string;
+        const name = escapeHtml(shown);
+        const close = escapeHtml(text("tabs.closeNamed", { name: shown }));
         return (
           `<div class="doc-tab" role="tab" data-tab="${tab.id}" aria-selected="${active}" tabindex="${active ? 0 : -1}"` +
           ` title="${name}${tab.dirty ? ` — ${escapeHtml(text("tabs.edited"))}` : ""}">` +

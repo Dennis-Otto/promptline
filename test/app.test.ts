@@ -1725,6 +1725,32 @@ describe("the steps by hand", () => {
     assert.equal(fake.served[0]?.history.steps.length, 0);
     assert.equal(fake.sent.length, 0);
   });
+
+  it("joins the nudges in a row of the page into one step", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [first, second, third] = Object.values(welcomeDocument().objects);
+    const add = (object: unknown, joins?: unknown) =>
+      fake.handlers.get("edit")?.(
+        ...([
+          {},
+          {
+            label: "Add",
+            operations: [
+              { type: "add-object", layer: "layer-1", index: 0, object },
+            ],
+            joins,
+          },
+        ] as never[]),
+      );
+    assert.equal(add(first, "run-1"), null);
+    assert.equal(add(second, "run-1"), null);
+    assert.equal(fake.served[0]?.history.steps.length, 1);
+    // A key that is no text joins nothing.
+    assert.equal(add(third, 1), null);
+    assert.equal(fake.served[0]?.history.steps.length, 2);
+  });
 });
 
 describe("the fonts of the app", () => {

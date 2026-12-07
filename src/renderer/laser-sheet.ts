@@ -9,7 +9,7 @@
  * mat. For both, whether the canvas shows the picture and the project keeps it. Plain functions, so that the tests run them without
  * a page; index.ts wires them to the DOM and to the calls of the main process.
  */
-import { Camera, Check, Plus, ScanLine, Trash2 } from "lucide";
+import { Camera, Check, FlaskConical, Plus, ScanLine, Trash2 } from "lucide";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type {
   LaserAnswer,
@@ -338,8 +338,13 @@ export function laserSheetHtml(
     `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${title ? ` title="${title}"` : ""}${busy}>${label}</button>`;
   // A step of the X1 with its own buttons under its hint, which keeps the buttons at
   // the bottom to closing and the photo.
-  const step = (hint: MessageKey, buttons: string) =>
-    `<div class="laser-step"><p class="hint">${say(hint)}</p><div class="laser-step-buttons">${buttons}</div></div>`;
+  // What moves the head of the X1 and never ran on a real one is marked, until the
+  // user tried it.
+  const experimental = `<span class="experimental" title="${say("laser.experimentalHint")}">${say("laser.experimental")}</span>`;
+  // In the row at the bottom, where the words would crowd it, a flask on the corner says as much.
+  const flask = `<span class="experimental flask" role="img" aria-label="${say("laser.experimental")}">${iconSvg(FlaskConical)}</span>`;
+  const step = (hint: MessageKey, buttons: string, untried = false) =>
+    `<div class="laser-step"><p class="hint">${untried ? `${experimental} ` : ""}${say(hint)}</p><div class="laser-step-buttons">${buttons}</div></div>`;
   // While a detail photo runs, how far it is, and its button that cancels it.
   const message =
     state.busy && state.mosaic
@@ -462,11 +467,13 @@ export function laserSheetHtml(
           say("laser.measurePoints"),
           "laser-step-button",
         ),
+      true,
     ) +
     heightHtml(bed, locale, busy) +
     step(
       "laser.mosaicHint",
       button("capture-mosaic", say("laser.captureMosaic"), "laser-step-button"),
+      true,
     ) +
     shown +
     step(
@@ -475,7 +482,7 @@ export function laserSheetHtml(
         button("align", say("laser.align"), "laser-step-button"),
     ) +
     message +
-    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture-measured", say("laser.captureMeasured"), "", say("laser.captureMeasuredHint"))}${button("capture", say("laser.capture"), "primary")}</div>`
+    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture-measured", `${say("laser.captureMeasured")}${flask}`, "", `${say("laser.experimental")}: ${say("laser.captureMeasuredHint")} ${say("laser.experimentalHint")}`)}${button("capture", say("laser.capture"), "primary")}</div>`
   );
 }
 
