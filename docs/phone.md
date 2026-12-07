@@ -24,7 +24,7 @@ Promptline Lite goes on the home screen of your phone as an app with its own ico
 2. On an iPhone or an iPad, tap *Share > Add to Home Screen* in Safari. On Android, tap *⋮ > Add to Home screen* in Chrome.
 3. Open Promptline Lite from the home screen. On an iPhone it asks for the code once, as an app on the home screen keeps its own cookies: type the six digits that the sheet shows beside the QR code, such as *482 913*.
 
-On Android, the icon may open the page with the bar of Chrome. Promptline Lite needs the computer: it works only while Promptline runs there with the switch on, and it has no offline mode.
+On Android, the icon may open the page with the bar of Chrome. Promptline Lite needs the computer: it works only while Promptline runs there with the switch on. The phone keeps the page itself, so the app on the home screen opens while Promptline is closed or the computer is off, says that Promptline can't be reached, and connects by itself once Promptline runs again. After an update of Promptline, the phone loads the new page by itself.
 
 ## What the phone does
 
@@ -83,4 +83,5 @@ From then on, Promptline sends the push as the agent is done, asks you something
 | The sheet shows other addresses | The computer is in more than one network, such as through a VPN or WSL. Type the address of the network your phone is in. |
 | The page asks to scan the QR code | The phone was removed, or its browser forgot its cookie. Scan a new code in the sheet, or type its six digits. |
 | The app on the home screen says the code is wrong | Type the six digits that the sheet shows now: each code pairs one phone, for 10 minutes. |
+| The page says that Promptline can't be reached | Start Promptline on the computer, with the switch in **File > Phone…** on, as it stays from the last time. The page connects by itself; *Try Again* tries at once. |
 | The sheet says the port is taken | Another program uses port 47323 and the nine after it. Close it, or restart Promptline. |

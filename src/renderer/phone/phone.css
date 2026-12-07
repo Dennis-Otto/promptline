@@ -330,6 +330,33 @@ body[data-shown="chat"] .turn-bar .before {
   color: var(--failure);
 }
 /* The tip that puts the page on the home screen, until it is closed. */
+/* Promptline on the computer can't be reached, as while it is closed: the page says so,
+   and tries again by itself. */
+.away {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  box-shadow: inset 3px 0 0 var(--failure);
+}
+.away-text {
+  flex: 1;
+}
+.away-retry {
+  flex: none;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .install {
   display: flex;
   align-items: flex-start;

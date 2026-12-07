@@ -273,6 +273,18 @@ export function phoneRepliesHtml(chat: PhoneChat): string {
   return chat.working ? "" : repliesHtml(lastReplies(chat.entries));
 }
 
+/**
+ * Whether the page that the phone kept is older than the one that the app serves, and
+ * the phone hasn't loaded that one yet; a page without a build never is.
+ */
+export function staleBuild(
+  own: string,
+  served: string,
+  loaded: string | null,
+): boolean {
+  return own !== "" && own !== served && loaded !== served;
+}
+
 /** The code of the QR code in the fragment of the address, or null for none. */
 export function pairCodeOf(hash: string): string | null {
   return /^#([A-Za-z0-9_-]{16,64})$/.exec(hash)?.[1] ?? null;

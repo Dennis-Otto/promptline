@@ -118,6 +118,11 @@ export interface PhoneRun {
 
 /** All that the phone shows, which the server sends in parts as they change. */
 export interface PhoneState {
+  /**
+   * The build of the page that the app serves, in the first message only: a page that
+   * the phone kept, of an older build, loads the new one.
+   */
+  readonly build?: string;
   readonly locale: Locale;
   readonly chat: PhoneChat;
   readonly canvas: PhoneCanvas;

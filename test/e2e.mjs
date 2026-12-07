@@ -5883,15 +5883,54 @@ async function phoneSteps(page, app) {
         manifest.link.endsWith("/manifest.webmanifest"),
       `The manifest of the phone: ${JSON.stringify(manifest)}.`,
     );
+    // The page carries its build: in a meta, and in the addresses of its script and
+    // its style, which the phone keeps.
+    const kept = await phone.evaluate(() => ({
+      build: document.querySelector('meta[name="promptline-build"]')?.content,
+      script: document
+        .querySelector('script[type="module"]')
+        ?.getAttribute("src"),
+      style: document
+        .querySelector('link[rel="stylesheet"]')
+        ?.getAttribute("href"),
+    }));
+    expect(
+      /^[0-9a-f]{12}$/.test(kept.build ?? "") &&
+        kept.script === `/phone.js?v=${kept.build}` &&
+        kept.style === `/phone.css?v=${kept.build}`,
+      `The page of the phone carries ${JSON.stringify(kept)}.`,
+    );
+    // Promptline stops serving the phone, as when it is closed: after a moment the
+    // page says that it can't reach it. Opened then, from the home screen, the page
+    // comes from what the phone kept, not black, and says so too.
+    await page.click('#phone-form input[name="on"]');
+    await page.waitForFunction(
+      async () => !(await window.app.phone.status()).on,
+      null,
+      { timeout: 5_000 },
+    );
+    await phone.waitForSelector(".away:not([hidden])", { timeout: 15_000 });
+    await phone.goto(`http://127.0.0.1:${status.port}/`);
+    await phone.waitForSelector(".away:not([hidden])", { timeout: 15_000 });
+    const away = await phone.evaluate(() => ({
+      said: document.querySelector(".away-text")?.textContent,
+      build: document.querySelector('meta[name="promptline-build"]')?.content,
+    }));
+    expect(
+      /Promptline/.test(away.said ?? "") && away.build === kept.build,
+      `The page opened while Promptline is off shows ${JSON.stringify(away)}.`,
+    );
   } finally {
     await phone.close();
   }
-  await page.click('#phone-form input[name="on"]');
-  await page.waitForFunction(
-    async () => !(await window.app.phone.status()).on,
-    null,
-    { timeout: 5_000 },
-  );
+  if ((await page.evaluate(() => window.app.phone.status())).on) {
+    await page.click('#phone-form input[name="on"]');
+    await page.waitForFunction(
+      async () => !(await window.app.phone.status()).on,
+      null,
+      { timeout: 5_000 },
+    );
+  }
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }

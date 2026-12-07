@@ -32,6 +32,7 @@ import {
   shortcutFieldsHtml,
   shortcutsHtml,
   shrunk,
+  staleBuild,
   toggled,
   typedCode,
   type View,
@@ -57,11 +58,20 @@ const pairInput = $<HTMLInputElement>('#pair-form input[name="code"]');
 const pairWrong = $<HTMLElement>(".pair-wrong");
 const install = $<HTMLElement>(".install");
 const bell = $<HTMLButtonElement>(".bell");
+const away = $<HTMLElement>(".away");
 /** Where the page keeps that the user closed the tip of the home screen. */
 const INSTALL_CLOSED = "promptline-install-closed";
 /** Where the page keeps that the user turned the sound off. */
 const SOUND_OFF = "promptline-sound-off";
 const TITLE = "Promptline Lite";
+/** The build of this page, as the app wrote it into the page that the phone keeps. */
+const BUILD =
+  document.querySelector<HTMLMetaElement>('meta[name="promptline-build"]')
+    ?.content ?? "";
+/** Where the page keeps the newer build that it loaded already, so that it loads each once. */
+const BUILD_LOADED = "promptline-build-loaded";
+/** How long the page goes without the app before it says so, in ms: a short break, as the phone wakes, says nothing. */
+const AWAY_AFTER = 1500;
 
 let locale: Locale = navigator.language.toLowerCase().startsWith("de")
   ? "de"
@@ -85,6 +95,8 @@ function localize() {
     ['[data-tab="chat"]', "phone.chat"],
     ['[data-tab="canvas"]', "phone.canvas"],
     [".working-text", "chat.thinking"],
+    [".away-text", "phone.away"],
+    [".away-retry", "phone.awayRetry"],
   ] as const) {
     $<HTMLElement>(selector).textContent = text(key);
   }
@@ -247,6 +259,9 @@ function placeCanvas() {
 }
 
 function take(part: Partial<PhoneState>) {
+  if (part.build) {
+    renew(part.build);
+  }
   if (part.locale && part.locale !== locale) {
     locale = part.locale;
     text = textOf(locale);
@@ -551,38 +566,92 @@ function seen() {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     document.title = TITLE;
+    // Back in front, as after Promptline was started on the computer: at once, not
+    // only at the next try.
+    if (link.dataset.state !== "on") {
+      connect();
+    }
   }
   seen();
 });
 
+/**
+ * The app serves a newer page than the one that the phone kept: the phone fetches it
+ * anew and loads it, once for each build, so that a page can't load again and again.
+ */
+function renew(build: string) {
+  if (!staleBuild(BUILD, build, sessionStorage.getItem(BUILD_LOADED))) {
+    return;
+  }
+  sessionStorage.setItem(BUILD_LOADED, build);
+  void fetch("/", { cache: "reload" })
+    .catch(() => undefined)
+    .finally(() => location.reload());
+}
+
+/** The stream of the app, the next try where it broke off, and the note that waits. */
+let events: EventSource | null = null;
+let again: ReturnType<typeof setTimeout> | undefined;
+let awayAfter: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Whether the page hears the app, as the dot in the bar shows; and whether the app
+ * answers at all, as it does to a phone that isn't paired. After a moment without an
+ * answer the page says that Promptline on the computer can't be reached, as while it
+ * is closed or the computer is off; it tries again by itself.
+ */
+function reached(on: boolean, answers = on) {
+  link.dataset.state = on ? "on" : "off";
+  if (answers) {
+    clearTimeout(awayAfter);
+    awayAfter = undefined;
+    away.hidden = true;
+  } else if (away.hidden && awayAfter === undefined) {
+    awayAfter = setTimeout(() => {
+      awayAfter = undefined;
+      away.hidden = false;
+    }, AWAY_AFTER);
+  }
+}
+
 /** Listens to the app; a phone that isn't paired is asked to scan the QR code or type the code. */
 function connect() {
-  const events = new EventSource("/api/events");
-  events.addEventListener("open", () => {
-    link.dataset.state = "on";
+  clearTimeout(again);
+  events?.close();
+  const source = new EventSource("/api/events");
+  events = source;
+  source.addEventListener("open", () => {
+    reached(true);
     showPaired(true);
     seen();
   });
-  events.addEventListener("message", (event) => {
+  source.addEventListener("message", (event) => {
     take(JSON.parse((event as MessageEvent<string>).data));
   });
-  events.addEventListener("error", () => {
-    link.dataset.state = "off";
-    if (events.readyState === EventSource.CLOSED) {
+  source.addEventListener("error", () => {
+    reached(false);
+    if (source.readyState === EventSource.CLOSED) {
       // The server said no: is the phone still paired?
       void fetch("/api/hello").then(
         (answer) => {
           if (answer.status === 401) {
+            reached(false, true);
             showPaired(false);
           } else {
-            setTimeout(connect, 3000);
+            again = setTimeout(connect, 3000);
           }
         },
-        () => setTimeout(connect, 3000),
+        () => {
+          again = setTimeout(connect, 3000);
+        },
       );
     }
   });
 }
+$<HTMLButtonElement>(".away-retry").addEventListener("click", () => {
+  link.dataset.state = "connecting";
+  connect();
+});
 
 async function pair() {
   const code = pairCodeOf(location.hash);

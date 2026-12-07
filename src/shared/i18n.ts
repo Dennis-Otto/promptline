@@ -599,6 +599,9 @@ const EN = {
   "phone.installAndroid":
     "Tip: ⋮ → Add to Home screen puts Promptline Lite on your home screen.",
   "phone.installClose": "Close the tip",
+  "phone.away":
+    "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
+  "phone.awayRetry": "Try Again",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
   "phone.noteAsks": "Promptline asks you",
@@ -2382,6 +2385,9 @@ const DE: Record<MessageKey, string> = {
   "phone.installAndroid":
     "Tipp: Mit ⋮ → Zum Startbildschirm hinzufügen liegt Promptline Lite auf deinem Startbildschirm.",
   "phone.installClose": "Tipp schließen",
+  "phone.away":
+    "Promptline auf dem Computer ist nicht erreichbar. Sobald es dort wieder läuft, verbindet sich diese Seite von selbst.",
+  "phone.awayRetry": "Erneut versuchen",
   "phone.replies": "Antworten zum Senden",
   "phone.noteDone": "Promptline ist fertig",
   "phone.noteAsks": "Promptline fragt dich",
