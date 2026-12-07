@@ -5635,6 +5635,51 @@ svg.sheet-font-icon {
   font-size: 12px;
 }
 
+/* The push of Home Assistant in the sheet of the phone: three fields and their buttons. */
+#phone-sheet .phone-field {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+#phone-sheet #phone-notify .phone-field input {
+  height: 26px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+}
+
+#phone-sheet .phone-notify-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 8px 0 0;
+}
+
+#phone-sheet #phone-notify .phone-notify-buttons button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+}
+
+#phone-sheet .phone-notify-said {
+  min-height: 16px;
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#phone-sheet .phone-notify-said.refusal {
+  color: #e03131;
+}
+
 /* The button of the phone in the title bar, with a green dot while a phone has the page open. */
 #titlebar .phone-button {
   position: relative;

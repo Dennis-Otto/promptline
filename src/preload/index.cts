@@ -147,6 +147,12 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("phone-set", on),
         remove: (id: string): Promise<unknown> =>
             ipcRenderer.invoke("phone-remove", id),
+        // The push of Home Assistant: where it goes, a change of it, and a try.
+        notify: (): Promise<unknown> => ipcRenderer.invoke("phone-notify"),
+        setNotify: (raw: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("phone-notify-set", raw),
+        testNotify: (): Promise<unknown> =>
+            ipcRenderer.invoke("phone-notify-test"),
         onChanged: (listener: () => void): void => {
             ipcRenderer.on("phone-changed", () => listener());
         },

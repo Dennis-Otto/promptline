@@ -80,6 +80,18 @@ export class PhoneControl {
     return this.status();
   }
 
+  /** Whether the page of a phone is open and in front. */
+  watching(): boolean {
+    return this.running?.watching() ?? false;
+  }
+
+  /** The address of the page, as a push opens it; null while the server is off or there is no network. */
+  link(): string | null {
+    const running = this.running;
+    const first = running ? this.addresses()[0] : undefined;
+    return running && first ? `http://${first}:${running.port}/` : null;
+  }
+
   /** What the sheet shows: the code to pair with only while the server runs. */
   status(): PhoneStatus {
     const running = this.running;

@@ -3,7 +3,12 @@
 // come, a message with photos, the answers that the agent offers, and the fingers on
 // the canvas. What decides is in view.ts.
 import { type Locale, textOf } from "../../shared/i18n.ts";
-import type { PhoneCanvas, PhoneChat, PhoneState } from "../../shared/phone.ts";
+import {
+  type PhoneCanvas,
+  type PhoneChat,
+  type PhoneState,
+  turnNote,
+} from "../../shared/phone.ts";
 import {
   canvasSvg,
   fitView,
@@ -39,8 +44,12 @@ const pairForm = $<HTMLFormElement>("#pair-form");
 const pairInput = $<HTMLInputElement>('#pair-form input[name="code"]');
 const pairWrong = $<HTMLElement>(".pair-wrong");
 const install = $<HTMLElement>(".install");
+const bell = $<HTMLButtonElement>(".bell");
 /** Where the page keeps that the user closed the tip of the home screen. */
 const INSTALL_CLOSED = "promptline-install-closed";
+/** Where the page keeps that the user turned the sound off. */
+const SOUND_OFF = "promptline-sound-off";
+const TITLE = "Promptline Lite";
 
 let locale: Locale = navigator.language.toLowerCase().startsWith("de")
   ? "de"
@@ -66,6 +75,7 @@ function localize() {
     [".photo-button", "phone.photo"],
     ['#pair-form input[name="code"]', "phone.codeLabel"],
     [".install-close", "phone.installClose"],
+    [".bell", "phone.sound"],
     ["#replies", "phone.replies"],
     [".send", "phone.send"],
     [".stop", "phone.stop"],
@@ -144,8 +154,12 @@ function take(part: Partial<PhoneState>) {
     localize();
   }
   if (part.chat) {
+    const was = chat?.working === true;
     chat = part.chat;
     showChat();
+    if (was && !chat.working) {
+      signal();
+    }
   }
   if (part.canvas) {
     const resized =
@@ -192,12 +206,77 @@ $<HTMLButtonElement>(".install-close").addEventListener("click", () => {
   showInstall();
 });
 
+// The agent is done or asks: a sound and a buzz where the page is in front, else a
+// dot in its title until it is again. The push of Home Assistant tells a phone whose
+// page is closed or behind another app, as the app on the computer sends it.
+let audio: AudioContext | null = null;
+document.addEventListener("pointerdown", () => {
+  // A browser lets a page sound only after a tap.
+  audio ??= new AudioContext();
+  void audio.resume();
+});
+function showBell() {
+  bell.setAttribute(
+    "aria-pressed",
+    String(localStorage.getItem(SOUND_OFF) !== "true"),
+  );
+}
+bell.addEventListener("click", () => {
+  localStorage.setItem(
+    SOUND_OFF,
+    String(localStorage.getItem(SOUND_OFF) !== "true"),
+  );
+  showBell();
+});
+function beep() {
+  if (!audio) {
+    return;
+  }
+  const now = audio.currentTime;
+  for (const [at, pitch] of [
+    [0, 880],
+    [0.16, 1320],
+  ] as const) {
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    tone.frequency.value = pitch;
+    volume.gain.setValueAtTime(0.0001, now + at);
+    volume.gain.exponentialRampToValueAtTime(0.25, now + at + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.14);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(now + at);
+    tone.stop(now + at + 0.15);
+  }
+}
+function signal() {
+  const note = turnNote(chat?.entries ?? [], text);
+  if (document.hidden) {
+    document.title = `● ${note.title}`;
+    return;
+  }
+  if (localStorage.getItem(SOUND_OFF) !== "true") {
+    beep();
+    navigator.vibrate?.(note.kind === "done" ? 120 : [80, 60, 80]);
+  }
+}
+/** Tells the app whether the page is in front, so that it sends a push only while it isn't. */
+function seen() {
+  void post("/api/seen", { visible: !document.hidden }).catch(() => undefined);
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    document.title = TITLE;
+  }
+  seen();
+});
+
 /** Listens to the app; a phone that isn't paired is asked to scan the QR code or type the code. */
 function connect() {
   const events = new EventSource("/api/events");
   events.addEventListener("open", () => {
     link.dataset.state = "on";
     showPaired(true);
+    seen();
   });
   events.addEventListener("message", (event) => {
     take(JSON.parse((event as MessageEvent<string>).data));
@@ -414,4 +493,5 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
 new ResizeObserver(() => placeCanvas()).observe(drawing);
 
 localize();
+showBell();
 void pair();

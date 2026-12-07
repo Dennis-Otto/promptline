@@ -73,6 +73,19 @@ describe("the keys of other providers of pictures", () => {
     assert.equal(keys.set("openai", "x".repeat(KEY_LIMIT + 1)), "empty");
   });
 
+  it("keep the token of Home Assistant the same way, which the settings don't list", () => {
+    const file = path.join(folder(), "provider-keys.json");
+    const keys = new ProviderKeys(file, keychain());
+    assert.equal(keys.set("homeassistant", "ha-token"), "saved");
+    assert.deepEqual(keys.listed(), { available: true, openai: false });
+    assert.equal(
+      new ProviderKeys(file, keychain()).get("homeassistant"),
+      "ha-token",
+    );
+    keys.remove("homeassistant");
+    assert.equal(new ProviderKeys(file, keychain()).get("homeassistant"), null);
+  });
+
   it("aren't kept without a keychain, nor where Linux would only write them down", () => {
     const none = new ProviderKeys(null, keychain(false));
     assert.deepEqual(none.listed(), { available: false, openai: false });

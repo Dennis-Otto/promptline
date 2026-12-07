@@ -7,6 +7,13 @@
 export const KEY_PROVIDERS = ["openai"] as const;
 export type KeyProvider = (typeof KEY_PROVIDERS)[number];
 
+/**
+ * What the keychain keeps besides: the token of Home Assistant, which the push to the
+ * phone takes, and which the sheet of the phone sets.
+ */
+export const SEALED_KEYS = [...KEY_PROVIDERS, "homeassistant"] as const;
+export type SealedKey = (typeof SEALED_KEYS)[number];
+
 /** Which providers have a key saved, and whether the system keeps keys at all. */
 export type KeysListed = { readonly available: boolean } & Readonly<
   Record<KeyProvider, boolean>

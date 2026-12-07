@@ -16,6 +16,7 @@ import {
 } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { PAIR_TIME, type PairedPhone } from "../../shared/phone.ts";
+import { type HomeAssistant, homeAssistantOf } from "./notify.ts";
 
 /** The most phones that stay paired; a new one beyond takes the place of the one paired first. */
 export const MAX_PHONES = 10;
@@ -29,10 +30,11 @@ interface Kept extends PairedPhone {
   readonly hash: string;
 }
 
-/** What the file keeps: whether the server runs, and the phones. */
+/** What the file keeps: whether the server runs, the phones, and where the push goes. */
 interface Stored {
   readonly on: boolean;
   readonly phones: readonly Kept[];
+  readonly notify?: HomeAssistant;
 }
 
 function hashOf(key: string): Buffer {
@@ -60,9 +62,11 @@ function readStored(file: string): Stored {
       string,
       unknown
     > | null;
+    const notify = homeAssistantOf(raw?.notify);
     return {
       on: raw?.on === true,
       phones: Array.isArray(raw?.phones) ? raw.phones.filter(isKept) : [],
+      ...(notify ? { notify } : {}),
     };
   } catch {
     return { on: false, phones: [] };
@@ -105,6 +109,17 @@ export class PairedPhones {
   setOn(on: boolean): void {
     this.stored = { ...this.stored, on };
     this.pairing = null;
+    this.save();
+  }
+
+  /** Where the push of Home Assistant goes, which tells the phone that the agent is done; null for nowhere. */
+  get notify(): HomeAssistant | null {
+    return this.stored.notify ?? null;
+  }
+
+  setNotify(notify: HomeAssistant | null): void {
+    const { notify: _before, ...rest } = this.stored;
+    this.stored = notify ? { ...rest, notify } : rest;
     this.save();
   }
 

@@ -47,7 +47,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
-import { PHONE_PORT } from "../shared/phone.ts";
+import { type NotifyStatus, PHONE_PORT, turnNote } from "../shared/phone.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -98,6 +98,7 @@ import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
 import { PhoneControl } from "./phone/control.ts";
+import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
 import { PictureJobs } from "./picture-jobs.ts";
@@ -1380,6 +1381,7 @@ export function startApp(
         }
         turn = null;
         steering = null;
+        pushTurn();
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
         const made = history.steps
@@ -1482,8 +1484,9 @@ export function startApp(
         window.webContents.send(channel, payload);
       }
     };
+    const paired = new PairedPhones(paths.phones ?? null);
     const phone = new PhoneControl(
-      new PairedPhones(paths.phones ?? null),
+      paired,
       {
         // Every network of the computer, unless a test keeps it to this one.
         host: environment.PROMPTLINE_PHONE_HOST || "0.0.0.0",
@@ -1522,6 +1525,72 @@ export function startApp(
       typeof id === "string" ? phone.remove(id) : phone.status(),
     );
     void phone.resume();
+    // The push of Home Assistant, as the agent ends its turn while the user is away:
+    // no window in front and no page of a phone. The sheet of the phone sets where it
+    // goes; the token stays in the keychain.
+    const notifyStatus = (): NotifyStatus => ({
+      url: paired.notify?.url ?? "",
+      service: paired.notify?.service ?? "",
+      token: keys.get("homeassistant") !== null,
+      keychain: keys.available(),
+    });
+    const pushTurn = () => {
+      const home = paired.notify;
+      const token = keys.get("homeassistant");
+      if (
+        home &&
+        token &&
+        !BrowserWindow.getFocusedWindow() &&
+        !phone.watching()
+      ) {
+        void pushNote(
+          fetch,
+          home,
+          token,
+          turnNote(chatLog.entries, text),
+          phone.link(),
+        );
+      }
+    };
+    ipcMain.handle("phone-notify", notifyStatus);
+    ipcMain.handle("phone-notify-set", (_event, raw: unknown) => {
+      // Nothing: the push goes nowhere, and the token leaves the keychain.
+      if (raw === null) {
+        paired.setNotify(null);
+        keys.remove("homeassistant");
+        return notifyStatus();
+      }
+      const home = homeAssistantOf(raw);
+      if (!home) {
+        return { refused: "address" };
+      }
+      const token = (raw as { token?: unknown }).token;
+      if (typeof token === "string" && token.trim()) {
+        const saved = keys.set("homeassistant", token);
+        if (saved !== "saved") {
+          return { refused: saved };
+        }
+      }
+      paired.setNotify(home);
+      return notifyStatus();
+    });
+    // A push to try it: null once Home Assistant took it, else why not.
+    ipcMain.handle("phone-notify-test", async () => {
+      const home = paired.notify;
+      const token = keys.get("homeassistant");
+      return home && token
+        ? pushNote(
+            fetch,
+            home,
+            token,
+            {
+              title: text("phone.noteTestTitle"),
+              message: text("phone.noteTest"),
+            },
+            phone.link(),
+          )
+        : text("phone.notifyMissing");
+    });
     const dialogs = electronDialogs(
       dialog,
       () =>

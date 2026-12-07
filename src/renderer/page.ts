@@ -43,7 +43,7 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
-import type { PhoneFile, PhoneStatus } from "../shared/phone.ts";
+import type { NotifyStatus, PhoneFile, PhoneStatus } from "../shared/phone.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
@@ -266,6 +266,17 @@ export interface PhoneCalls {
   set(on: boolean): Promise<PhoneStatus>;
   /** Takes a phone off the list. */
   remove(id: string): Promise<PhoneStatus>;
+  /** Where the push of Home Assistant goes, which tells the phone that the agent is done. */
+  notify(): Promise<NotifyStatus>;
+  /**
+   * Sets where it goes, with a token to keep in the keychain where one is typed;
+   * null sends it nowhere and forgets the token. What is refused, and why.
+   */
+  setNotify(
+    raw: { url: string; service: string; token: string } | null,
+  ): Promise<NotifyStatus | { refused: "address" | "empty" | "no-keychain" }>;
+  /** A push to try it: null once Home Assistant took it, else why not. */
+  testNotify(): Promise<string | null>;
   /** Calls the listener as a phone pairs, opens its page or closes it. */
   onChanged(listener: () => void): void;
   /** Calls the listener with each message of a phone, which the window sends as its own. */

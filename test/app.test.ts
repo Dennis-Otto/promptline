@@ -7,7 +7,9 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -799,6 +801,49 @@ describe("the MCP server of the app", () => {
   });
 });
 
+/** A Home Assistant on this computer, which takes each push and answers with a status. */
+async function fakeHomeAssistant() {
+  const asked: { url: string; auth: string; body: unknown }[] = [];
+  const answer = { status: 200 };
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      asked.push({
+        url: String(request.url),
+        auth: String(request.headers.authorization),
+        body: JSON.parse(body),
+      });
+      response.writeHead(answer.status).end();
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    asked,
+    answer,
+    close: () => server.close(),
+  };
+}
+
+/** A keychain that seals nothing, for the tests. */
+const openKeychain = () =>
+  new ProviderKeys(null, {
+    isEncryptionAvailable: () => true,
+    encryptString: (text) => Buffer.from(text, "utf8"),
+    decryptString: (sealed) => sealed.toString("utf8"),
+  });
+
+/** Waits until a test holds, a few seconds at most. */
+async function until(holds: () => boolean) {
+  for (let at = 0; at < 200 && !holds(); at += 1) {
+    await new Promise((done) => setTimeout(done, 10));
+  }
+  assert.ok(holds());
+}
+
 describe("the chat of the app", () => {
   const recording = readFileSync(
     "test/fixtures/claude-add-ellipse.jsonl",
@@ -931,6 +976,62 @@ describe("the chat of the app", () => {
       log.entries.find((entry) => entry.type === "text"),
       said,
     );
+  });
+
+  it("tells the phone through Home Assistant as the turn ends while the user is away", async () => {
+    const fake = fakeElectron(false);
+    const home = await fakeHomeAssistant();
+    const { agents } = host(
+      recording
+        .replace('"text": "done"', '"text": "Red or blue?"')
+        .replace('"result": "done"', '"result": "Red or blue?"'),
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      agents,
+      undefined,
+      undefined,
+      openKeychain(),
+    );
+    await fake.becomeReady();
+    try {
+      await fake.handlers.get("phone-notify-set")?.(
+        ...([
+          {},
+          { url: home.url, service: "mobile_app_test", token: "ha-token" },
+        ] as never[]),
+      );
+      const chat = fake.handlers.get("chat");
+      const event = { sender: { send: () => {} } };
+      // The window is in front: the user sees it there.
+      await chat?.(...([event, "A circle"] as never[]));
+      await new Promise((done) => setTimeout(done, 50));
+      assert.equal(home.asked.length, 0);
+      // No window in front and no page of a phone: the note goes.
+      const windows = fake.electron.BrowserWindow as unknown as {
+        getFocusedWindow: () => unknown;
+      };
+      const focused = windows.getFocusedWindow;
+      windows.getFocusedWindow = () => null;
+      try {
+        await chat?.(...([event, "Another"] as never[]));
+        await until(() => home.asked.length === 1);
+      } finally {
+        windows.getFocusedWindow = focused;
+      }
+      assert.deepEqual(home.asked[0], {
+        url: "/api/services/notify/mobile_app_test",
+        auth: "Bearer ha-token",
+        body: { title: "Promptline asks you", message: "Red or blue?" },
+      });
+    } finally {
+      home.close();
+    }
   });
 
   it("ends the process of Claude Code with the chat of its tab, with the window, and before the app quits", async () => {
@@ -2989,6 +3090,102 @@ describe("the phone in the home network", () => {
       JSON.parse(readFileSync(path.join(folder, "phones.json"), "utf8")).on,
       true,
     );
+  });
+});
+
+describe("the push of Home Assistant in the app", () => {
+  const call = (
+    fake: ReturnType<typeof fakeElectron>,
+    channel: string,
+    ...args: unknown[]
+  ) => fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+
+  it("keeps where it goes and its token, tries it, and forgets both", async () => {
+    const home = await fakeHomeAssistant();
+    const fake = fakeElectron(true);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      openKeychain(),
+    );
+    await fake.becomeReady();
+    try {
+      assert.deepEqual(await call(fake, "phone-notify"), {
+        url: "",
+        service: "",
+        token: false,
+        keychain: true,
+      });
+      assert.equal(
+        await call(fake, "phone-notify-test"),
+        "Save the address, the service and the token first.",
+      );
+      assert.deepEqual(
+        await call(fake, "phone-notify-set", { url: "ha", service: "x" }),
+        { refused: "address" },
+      );
+      const set = { url: `${home.url}/`, service: "notify.mobile_app_test" };
+      assert.deepEqual(
+        await call(fake, "phone-notify-set", { ...set, token: "ha-token" }),
+        {
+          url: home.url,
+          service: "mobile_app_test",
+          token: true,
+          keychain: true,
+        },
+      );
+      // A token typed as blanks leaves the one saved.
+      assert.equal(
+        (
+          (await call(fake, "phone-notify-set", { ...set, token: "  " })) as {
+            token: boolean;
+          }
+        ).token,
+        true,
+      );
+      assert.equal(await call(fake, "phone-notify-test"), null);
+      assert.deepEqual(home.asked[0], {
+        url: "/api/services/notify/mobile_app_test",
+        auth: "Bearer ha-token",
+        body: {
+          title: "Promptline",
+          message: "This is how Promptline tells you that the agent is done.",
+        },
+      });
+      home.answer.status = 401;
+      assert.equal(await call(fake, "phone-notify-test"), "HTTP 401");
+      assert.deepEqual(await call(fake, "phone-notify-set", null), {
+        url: "",
+        service: "",
+        token: false,
+        keychain: true,
+      });
+    } finally {
+      home.close();
+    }
+  });
+
+  it("keeps no token without a keychain", async () => {
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const set = { url: "http://ha.test", service: "phone" };
+    assert.deepEqual(
+      await call(fake, "phone-notify-set", { ...set, token: "ha-token" }),
+      { refused: "no-keychain" },
+    );
+    assert.deepEqual(await call(fake, "phone-notify-set", set), {
+      ...set,
+      token: false,
+      keychain: false,
+    });
   });
 });
 

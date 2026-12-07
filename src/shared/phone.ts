@@ -8,7 +8,7 @@
 import type { ChatEntry, ChatLog } from "./chat-log.ts";
 import type { Document } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
-import type { Locale } from "./i18n.ts";
+import type { Locale, Text } from "./i18n.ts";
 
 /** The port that a phone reaches Promptline at, unless another program has it already. */
 export const PHONE_PORT = 47323;
@@ -75,6 +75,81 @@ export interface PhoneState {
   readonly locale: Locale;
   readonly chat: PhoneChat;
   readonly canvas: PhoneCanvas;
+}
+
+/**
+ * The push of Home Assistant that tells the phone that the agent is done or asks,
+ * while no window and no page of a phone is in front: the address of Home Assistant,
+ * its service of notify, and whether its token is in the keychain.
+ */
+export interface NotifyStatus {
+  readonly url: string;
+  readonly service: string;
+  readonly token: boolean;
+  /** Whether the system keeps keys at all, which the token needs. */
+  readonly keychain: boolean;
+}
+
+/** What a note says as the agent ends its turn: that it is done, that it asks, or that it failed. */
+export interface TurnNote {
+  readonly kind: "done" | "asks" | "failed";
+  readonly title: string;
+  readonly message: string;
+}
+
+/** The longest message of a note, in characters. */
+export const NOTE_LENGTH = 160;
+
+/** Words as a note shows them: without the marks of Markdown, on one line, cut short. */
+function plain(words: string): string {
+  const flat = words
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#>~|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return flat.length > NOTE_LENGTH
+    ? `${flat.slice(0, NOTE_LENGTH - 1).trimEnd()}…`
+    : flat;
+}
+
+/**
+ * The note of the last turn of the chat: what failed, else the last message of the
+ * agent, which asks where its last paragraph has a question mark.
+ */
+export function turnNote(entries: readonly ChatEntry[], text: Text): TurnNote {
+  let said = "";
+  for (let at = entries.length - 1; at >= 0; at -= 1) {
+    const entry = entries[at] as ChatEntry;
+    if (entry.type === "user" && !entry.steered) {
+      break;
+    }
+    if (entry.type === "error" || (entry.type === "done" && !entry.ok)) {
+      return {
+        kind: "failed",
+        title: text("phone.noteFailed"),
+        message: plain(
+          entry.type === "error"
+            ? entry.message
+            : entry.text || text("chat.stopped"),
+        ),
+      };
+    }
+    if (entry.type === "text" && !said && entry.text.trim()) {
+      said = entry.text;
+    }
+  }
+  const asks = /\?/.test(
+    said
+      .trim()
+      .split(/\n\s*\n/)
+      .pop() as string,
+  );
+  return {
+    kind: asks ? "asks" : "done",
+    title: text(asks ? "phone.noteAsks" : "phone.noteDone"),
+    message: plain(said) || text("phone.noteDoneMessage"),
+  };
 }
 
 /** A photo or a file that the phone sends with a message. */

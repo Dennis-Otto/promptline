@@ -463,7 +463,12 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
-import { phoneSheetHtml, pictureType } from "./phone-sheet.ts";
+import {
+  type NotifySaid,
+  phoneNotifyHtml,
+  phoneSheetHtml,
+  pictureType,
+} from "./phone-sheet.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
 import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
@@ -6839,12 +6844,58 @@ function showPhone(status: PhoneStatus) {
     phoneForm.innerHTML = phoneSheetHtml(status, locale);
   }
 }
+// The push of Home Assistant, in a form of its own, which the status leaves as it is.
+const phoneNotify = document.querySelector("#phone-notify") as HTMLFormElement;
+async function showNotify(
+  said: NotifySaid | null = null,
+  typed?: { url: string; service: string },
+) {
+  phoneNotify.innerHTML = phoneNotifyHtml(
+    await window.app.phone.notify(),
+    locale,
+    said,
+    typed,
+  );
+}
+phoneNotify.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const data = new FormData(phoneNotify);
+  const typed = {
+    url: String(data.get("url") ?? ""),
+    service: String(data.get("service") ?? ""),
+  };
+  void window.app.phone
+    .setNotify({ ...typed, token: String(data.get("token") ?? "") })
+    .then((saved) =>
+      "refused" in saved
+        ? showNotify({ kind: "refused", why: saved.refused }, typed)
+        : showNotify({ kind: "saved" }),
+    );
+});
+phoneNotify.addEventListener("click", (event) => {
+  const act = (event.target as Element).closest<HTMLElement>("[data-notify]")
+    ?.dataset.notify;
+  if (act === "test") {
+    void window.app.phone
+      .testNotify()
+      .then((problem) =>
+        showNotify(
+          problem === null
+            ? { kind: "sent" }
+            : { kind: "failed", message: problem },
+        ),
+      );
+  } else if (act === "remove") {
+    void window.app.phone.setNotify(null).then(() => showNotify());
+  }
+});
 async function openPhoneSheet() {
   const status = await window.app.phone.status();
   if (!phoneSheet.open) {
     phoneSheet.showModal();
   }
   showPhone(status);
+  void showNotify();
   // The code to pair with changes after a while: the sheet asks anew while it is open.
   window.clearInterval(phoneTimer);
   phoneTimer = window.setInterval(

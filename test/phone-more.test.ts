@@ -1,0 +1,333 @@
+// The phone beyond the chat and the canvas, as docs/phone.md describes it: the note as
+// the agent is done or asks, and the push of Home Assistant.
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { PhoneControl } from "../src/main/phone/control.ts";
+import {
+  type HomeAssistant,
+  homeAssistantOf,
+  pushNote,
+} from "../src/main/phone/notify.ts";
+import { PairedPhones } from "../src/main/phone/phones.ts";
+import type { RunningPhone } from "../src/main/phone/server.ts";
+import { phoneNotifyHtml } from "../src/renderer/phone-sheet.ts";
+import type { ChatEntry } from "../src/shared/chat-log.ts";
+import { textOf } from "../src/shared/i18n.ts";
+import { NOTE_LENGTH, turnNote } from "../src/shared/phone.ts";
+import { call, folder, listen, served, wait } from "./phone-helpers.ts";
+
+const text = textOf("en");
+
+describe("the note as the agent ends its turn", () => {
+  it("says that it is done, with its last message as plain words", () => {
+    const entries: ChatEntry[] = [
+      { type: "user", prompt: "A star", chips: [] },
+      { type: "text", text: "First I **look**." },
+      { type: "tool", id: "1", name: "add_shape", input: {} },
+      { type: "text", text: "Here is a [star](https://x.test) in `red`.\n" },
+      { type: "done", ok: true, text: "" },
+    ];
+    assert.deepEqual(turnNote(entries, text), {
+      kind: "done",
+      title: "Promptline is done",
+      message: "Here is a star in red.",
+    });
+  });
+
+  it("says that it asks where its last paragraph has a question mark", () => {
+    const asked: ChatEntry[] = [
+      { type: "user", prompt: "A star", chips: [] },
+      {
+        type: "text",
+        text: "Done with the outline.\n\nRed or blue? I can also leave it.",
+      },
+      // A message written while it worked doesn't end the turn.
+      { type: "user", prompt: "Hurry", chips: [], steered: true },
+    ];
+    assert.equal(turnNote(asked, text).kind, "asks");
+    assert.equal(turnNote(asked, text).title, "Promptline asks you");
+    // A question before the last paragraph is no question to the user.
+    const told: ChatEntry[] = [
+      { type: "text", text: "Red or blue?\n\nI took red." },
+    ];
+    assert.equal(turnNote(told, textOf("de")).kind, "done");
+    assert.equal(turnNote(told, textOf("de")).title, "Promptline ist fertig");
+  });
+
+  it("says what failed, and cuts a long message short", () => {
+    assert.deepEqual(
+      turnNote([{ type: "error", message: "No *server*" }], text),
+      {
+        kind: "failed",
+        title: "Promptline couldn't go on",
+        message: "No server",
+      },
+    );
+    assert.equal(
+      turnNote([{ type: "done", ok: false, text: "" }], text).message,
+      text("chat.stopped"),
+    );
+    assert.equal(
+      turnNote([{ type: "done", ok: false, text: "Out of time" }], text)
+        .message,
+      "Out of time",
+    );
+    const long = turnNote([{ type: "text", text: "word ".repeat(100) }], text);
+    assert.equal(long.message.length, NOTE_LENGTH);
+    assert.ok(long.message.endsWith("…"));
+    // No words at all: that it is done.
+    assert.equal(
+      turnNote(
+        [
+          { type: "user", prompt: "Go", chips: [] },
+          { type: "text", text: "  " },
+        ],
+        text,
+      ).message,
+      "The agent finished its turn.",
+    );
+  });
+});
+
+describe("the push of Home Assistant", () => {
+  it("takes an address and a service of notify, and nothing else", () => {
+    assert.deepEqual(
+      homeAssistantOf({
+        url: " http://homeassistant.local:8123/ ",
+        service: "notify.mobile_app_pixel_8",
+      }),
+      { url: "http://homeassistant.local:8123", service: "mobile_app_pixel_8" },
+    );
+    assert.deepEqual(
+      homeAssistantOf({ url: "https://ha.test/base/", service: "phone" }),
+      { url: "https://ha.test/base", service: "phone" },
+    );
+    for (const wrong of [
+      null,
+      { url: 1, service: "phone" },
+      { url: "http://ha.test" },
+      { url: "not an address", service: "phone" },
+      { url: "ftp://ha.test", service: "phone" },
+      { url: "http://me@ha.test", service: "phone" },
+      { url: "http://me:secret@ha.test", service: "phone" },
+      { url: "http://ha.test/?a=1", service: "phone" },
+      { url: "http://ha.test/#top", service: "phone" },
+      { url: `http://ha.test/${"a".repeat(300)}`, service: "phone" },
+      { url: "http://ha.test", service: "Phone 1" },
+      { url: "http://ha.test", service: "" },
+    ]) {
+      assert.equal(homeAssistantOf(wrong), null, JSON.stringify(wrong));
+    }
+  });
+
+  it("sends the note with the address of the page, and says why where it isn't taken", async () => {
+    const home: HomeAssistant = { url: "http://ha.test", service: "phone" };
+    const asked: { url: string; init: RequestInit }[] = [];
+    const answering =
+      (status: number): typeof fetch =>
+      async (url, init) => {
+        asked.push({ url: String(url), init: init as RequestInit });
+        return new Response(null, { status });
+      };
+    const note = { title: "Promptline is done", message: "A star" };
+    assert.equal(
+      await pushNote(
+        answering(200),
+        home,
+        "token",
+        note,
+        "http://192.168.1.20:47323/",
+      ),
+      null,
+    );
+    assert.equal(asked[0]?.url, "http://ha.test/api/services/notify/phone");
+    assert.equal(asked[0]?.init.method, "POST");
+    assert.deepEqual(asked[0]?.init.headers, {
+      authorization: "Bearer token",
+      "content-type": "application/json",
+    });
+    assert.deepEqual(JSON.parse(String(asked[0]?.init.body)), {
+      ...note,
+      data: {
+        url: "http://192.168.1.20:47323/",
+        clickAction: "http://192.168.1.20:47323/",
+      },
+    });
+    // Without the page, the note alone; a token that is wrong, its status.
+    assert.equal(
+      await pushNote(answering(401), home, "wrong", note, null),
+      "HTTP 401",
+    );
+    assert.deepEqual(JSON.parse(String(asked[1]?.init.body)), note);
+    assert.equal(
+      await pushNote(
+        async () => {
+          throw new Error("ECONNREFUSED");
+        },
+        home,
+        "token",
+        note,
+        null,
+      ),
+      "ECONNREFUSED",
+    );
+    // One that takes too long is given up.
+    assert.match(
+      String(
+        await pushNote(
+          (_url, init) =>
+            new Promise((_done, fail) =>
+              init?.signal?.addEventListener("abort", () =>
+                fail(new Error("timed out")),
+              ),
+            ),
+          home,
+          "token",
+          note,
+          null,
+          10,
+        ),
+      ),
+      /timed out/,
+    );
+  });
+
+  it("is kept in the file of the phones, and forgotten", () => {
+    const file = path.join(folder(), "phones.json");
+    const phones = new PairedPhones(file);
+    assert.equal(phones.notify, null);
+    phones.setNotify({ url: "http://ha.test", service: "phone" });
+    assert.deepEqual(new PairedPhones(file).notify, {
+      url: "http://ha.test",
+      service: "phone",
+    });
+    phones.setNotify(null);
+    assert.equal(new PairedPhones(file).notify, null);
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).notify, undefined);
+    // One that the file holds wrong is none.
+    writeFileSync(
+      file,
+      JSON.stringify({ on: true, phones: [], notify: { url: "ftp://x" } }),
+    );
+    assert.equal(new PairedPhones(file).notify, null);
+  });
+
+  it("goes in the sheet of the phone, with what the last change came to", () => {
+    const none = phoneNotifyHtml(
+      { url: "", service: "", token: false, keychain: true },
+      "en",
+    );
+    assert.match(none, /Push through Home Assistant/);
+    assert.match(none, /name="url" type="url" value=""/);
+    assert.match(none, /data-notify="test" disabled/);
+    assert.match(none, /data-notify="remove" disabled/);
+    assert.match(none, /name="token" type="password" placeholder=""/);
+    assert.match(none, /<p class="phone-notify-said" role="status"><\/p>/);
+    const set = phoneNotifyHtml(
+      {
+        url: "http://ha.test",
+        service: "phone",
+        token: true,
+        keychain: true,
+      },
+      "de",
+      { kind: "saved" },
+    );
+    assert.match(set, /value="http:\/\/ha.test"/);
+    assert.match(set, /value="phone"/);
+    assert.match(set, /placeholder="Im Schlüsselbund gespeichert"/);
+    assert.doesNotMatch(set, /disabled/);
+    assert.match(set, /Gespeichert\./);
+    // Without a keychain, no token; what was typed stays where it was refused.
+    const refused = phoneNotifyHtml(
+      { url: "", service: "", token: false, keychain: false },
+      "en",
+      { kind: "refused", why: "address" },
+      { url: "ha.test", service: "a b" },
+    );
+    assert.match(
+      refused,
+      /name="token" type="password" placeholder="" disabled/,
+    );
+    assert.match(refused, /value="ha.test"/);
+    assert.match(refused, /class="phone-notify-said refusal"/);
+    assert.match(refused, /Takes an address such as/);
+    const missing = { url: "", service: "", token: false, keychain: true };
+    assert.match(
+      phoneNotifyHtml(missing, "en", { kind: "refused", why: "empty" }),
+      /Takes a key of 1 to 400 characters/,
+    );
+    assert.match(
+      phoneNotifyHtml(missing, "en", { kind: "refused", why: "no-keychain" }),
+      /no keychain/,
+    );
+    assert.match(
+      phoneNotifyHtml(missing, "en", { kind: "sent" }),
+      /Sent: look at your phone/,
+    );
+    assert.match(
+      phoneNotifyHtml(missing, "en", { kind: "failed", message: "HTTP 401" }),
+      /didn&#39;t take it: HTTP 401|didn't take it: HTTP 401/,
+    );
+  });
+});
+
+describe("whether the page of the phone is in front", () => {
+  it("is so while a page listens, until it says otherwise", async () => {
+    const { running, pair } = await served();
+    try {
+      assert.equal(running.watching(), false);
+      const cookie = await pair();
+      const page = await listen(running.port, cookie);
+      await page.next(1);
+      assert.equal(running.watching(), true);
+      const seen = (body: string) =>
+        call(running.port, "POST", "/api/seen", {
+          headers: { cookie },
+          body,
+        });
+      assert.equal((await seen('{"visible":false}')).status, 204);
+      assert.equal(running.watching(), false);
+      assert.equal((await seen('{"visible":"no"}')).status, 400);
+      assert.equal((await seen("")).status, 400);
+      assert.equal((await seen('{"visible":true}')).status, 204);
+      assert.equal(running.watching(), true);
+      page.close();
+      await wait(30);
+      assert.equal(running.watching(), false);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("is told by the control, with the address that a push opens", async () => {
+    let watching = true;
+    const start = async (): Promise<RunningPhone> => ({
+      port: 47323,
+      connected: () => 1,
+      watching: () => watching,
+      drop: () => {},
+      close: async () => {},
+    });
+    let addresses = ["192.168.1.20", "10.0.0.5"];
+    const control = new PhoneControl(
+      new PairedPhones(null),
+      {} as never,
+      () => {},
+      () => addresses,
+      start,
+    );
+    assert.equal(control.watching(), false);
+    assert.equal(control.link(), null);
+    await control.set(true);
+    assert.equal(control.watching(), true);
+    watching = false;
+    assert.equal(control.watching(), false);
+    assert.equal(control.link(), "http://192.168.1.20:47323/");
+    addresses = [];
+    assert.equal(control.link(), null);
+    await control.close();
+  });
+});

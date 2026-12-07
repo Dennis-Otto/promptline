@@ -5618,6 +5618,6 @@ async function phoneSteps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  await page.click('#phone-form [type="submit"]');
+  await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }

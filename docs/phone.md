@@ -37,6 +37,21 @@ A message from the phone goes into the chat of the window as if you typed it the
 
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
 
+## When the agent is done
+
+As the agent ends its turn, the page of the phone tells you, so you can put the phone down while it works:
+
+- **The page in front:** a short sound and a buzz. The bell at the top turns both off and on. A phone plays the sound only after you have tapped the page once.
+- **The page behind another app or tab:** a dot and *Promptline is done* or *Promptline asks you* in the title of the page, until you go back to it.
+
+A phone whose page is closed or asleep hears nothing from it. Where you use [Home Assistant](https://www.home-assistant.io/) and its app on your phone, Promptline can send a push through it instead:
+
+1. In Home Assistant, open your profile, then *Security*, and make a long-lived access token.
+2. In Promptline, open **File > Phone…** and fill in *Push through Home Assistant*: the address of Home Assistant, such as `http://homeassistant.local:8123`, the notify service of your phone, such as `mobile_app_pixel_8`, and the token.
+3. **Save**, then **Try**: your phone shows a push.
+
+From then on, Promptline sends the push as the agent is done, asks you something, or can't go on, but only while no window of Promptline and no page of a phone is in front. The push holds the last words of the agent, and a tap on it opens the page. Promptline keeps the token in the keychain of your system, as it keeps the keys of other providers; **Remove** forgets it.
+
 ## Safety
 
 - **Off until you turn it on.** Promptline serves the page only while the switch is on, and remembers the switch for its next start.
@@ -44,6 +59,7 @@ Each answer of the agent ends with up to four buttons of what you'll likely say 
 - **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; five wrong codes end it, and the sheet shows a new one. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
 - **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
 - **No secrets travel.** The phone sees the chat and the drawing, not your settings, keys, files or the projects of other tabs. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
+- **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 
 ## When it doesn't connect
 

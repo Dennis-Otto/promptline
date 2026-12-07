@@ -103,6 +103,8 @@ export interface RunningPhone {
   readonly port: number;
   /** How many pages of phones listen now. */
   connected(): number;
+  /** Whether a page that listens is in front on its phone, as it last said. */
+  watching(): boolean;
   /** Ends the pages of a phone that was taken off the list. */
   drop(id: string): void;
   close(): Promise<void>;
@@ -208,6 +210,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   } = {};
   let timer: NodeJS.Timeout | null = null;
   let quiet = 0;
+  /** Whether the page of each phone is in front, as it last said; in front until it says otherwise. */
+  const shown = new Map<string, boolean>();
   const write = (response: ServerResponse, part: Partial<PhoneState>) =>
     response.write(`data: ${JSON.stringify(part)}\n\n`);
   /** What changed since the last look, sent to every page that listens. */
@@ -354,6 +358,17 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         options.prompt(message.prompt, message.files);
         return answer(response, 202, { sent: true });
       }
+      // The page of the phone is in front, or no more: the push waits for neither.
+      case "POST /api/seen": {
+        const body = (await bodyOf(request, 4096)) as {
+          visible?: unknown;
+        } | null;
+        if (typeof body?.visible !== "boolean") {
+          return answer(response, 400, { error: "visible" });
+        }
+        shown.set(phone.id, body.visible);
+        return answer(response, 204);
+      }
       case "POST /api/stop":
         options.stop();
         return answer(response, 204);
@@ -413,6 +428,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   return {
     port,
     connected: () => listening.size,
+    watching: () =>
+      [...listening].some(({ phone }) => shown.get(phone.id) !== false),
     drop: (id) => {
       for (const listener of listening) {
         if (listener.phone.id === id) {
