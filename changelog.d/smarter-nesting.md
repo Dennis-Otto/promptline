@@ -1,0 +1,3 @@
+### Added
+
+- **Smarter nesting.** *Nest* and the chat's `nest_objects` lay the parts much tighter: with *Turn parts* they turn by the degree, so a rectangle drawn askew lies flat, L and T shapes lock into each other, and small parts go into the holes that the laser cuts out of a large one, with the gap kept. Of the layouts that leave out the fewest parts on the fewest plates, nesting keeps the one with the largest free rectangle, so that the rest of the sheet stays as large as it can for the next job. The same parts always give the same layout. Helpers and reserved areas on the plate stay free.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Box } from "../src/shared/document/align.ts";
 import { inZone } from "../src/shared/document/bed.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { polylines } from "../src/shared/document/dxf.ts";
@@ -20,6 +21,7 @@ import {
   shapeNestSteps,
   sheetOf,
   take,
+  takenOf,
   type Way,
   wayOf,
 } from "../src/shared/document/shape-nest.ts";
@@ -183,15 +185,21 @@ describe("parts of one shape in rows", () => {
     const laid = onBoard(done, 9);
     assert.equal(laid.length, 8);
     laidWell(done, laid);
-    // Every one lies the same way: a quarter round, either way.
+    // The rows come first, every ball in them the same way: a quarter round, either way.
+    const rows = shapeNestSteps(document, ids, boxOf, 2, true).next()
+      .value as NonNullable<typeof made>;
+    assert.equal(rows.left, 1);
+    const inRows = applyAll(document, rows.operations).document;
     const turns = new Set(
-      laid.map((id) => {
-        const [a, b] = (done.objects[id] as DrawObject).transform;
+      onBoard(inRows, 9).map((id) => {
+        const [a, b] = (inRows.objects[id] as DrawObject).transform;
         return Math.round((Math.atan2(b, a) * 180) / Math.PI);
       }),
     );
     assert.equal(turns.size, 1);
     assert.ok([90, -90].includes([...turns][0] as number));
+    // Of the ways that lay as many, the nesting keeps the one with the largest rest.
+    assert.ok((made?.remnant ?? 0) >= rows.remnant);
   });
 
   it("knows balls by their outline, whatever name is inside", () => {
@@ -228,6 +236,47 @@ describe("parts of one shape in rows", () => {
     laidWell(done, copies);
     // Keeping the grain, as many as part by part.
     assert.equal(countFits(document, ["b0"], boxOf)?.count, 7);
+  });
+
+  it("counts the copies in rows where rows lay more than one by one", () => {
+    const board = { ...createDocument(), artboard: { width: 80, height: 80 } };
+    const document = applyAll(board, [
+      {
+        type: "add-object",
+        layer: board.layers[0]?.id as string,
+        index: 0,
+        object: {
+          id: "p",
+          name: "Probe",
+          kind: "path",
+          // A circle of 20 mm as 36 straight sides, whose box is exact.
+          d: `M${Array.from({ length: 36 }, (_, at) => {
+            const angle = (at * Math.PI) / 18;
+            return `${10 + 10 * Math.cos(angle)} ${10 + 10 * Math.sin(angle)}`;
+          }).join(" L")} Z`,
+          transform: [1, 0, 0, 1, 130, 0],
+          style: STYLE,
+          process: null,
+        } as DrawObject,
+      },
+    ]).document;
+    // One by one, eight circles of 20 mm; in rows, nine.
+    const fits = countFits(document, ["p"], boxOf);
+    assert.equal(fits?.count, 9);
+    const done = applyAll(document, fits?.operations ?? []).document;
+    // Each on the artboard, and apart from the others by at least the gap of 2 mm.
+    const boxes = (fits?.ids ?? []).map(
+      (id) => boxOf(done.objects[id] as DrawObject) as Box,
+    );
+    assert.equal(boxes.length, 9);
+    for (const box of boxes) {
+      assert.ok(box.x >= 0 && box.x + box.width <= 80, `x ${box.x}`);
+      assert.ok(box.y >= 0 && box.y + box.height <= 80, `y ${box.y}`);
+      for (const other of boxes) {
+        const apart = Math.hypot(other.x - box.x, other.y - box.y);
+        assert.ok(other === box || apart >= 21.9, `${apart} mm apart`);
+      }
+    }
   });
 
   it("lays each kind of shape in its rows, the most alike first, and the rest round them", () => {
@@ -295,19 +344,19 @@ function squareWay(side: number): Way {
       [0, 0],
     ],
   ];
-  return wayOf(lines, 0, 0.5, 1, 3, true);
+  return wayOf(lines, 0, 0.5, 1, 3);
 }
 
 describe("the spots of rows", () => {
   it("fills a sheet with squares in rows, and as many as needed", () => {
     const sheet = sheetOf({ width: 40, height: 40 }, 0.5, 3, null);
-    const taken = new Uint32Array(sheet.stride * sheet.rows);
+    const taken = takenOf(sheet);
     const way = squareWay(8);
     // Squares of 8 mm a millimetre apart: four by four.
     assert.equal(latticeSpots(sheet, taken, [way], 100).length, 16);
     assert.equal(latticeSpots(sheet, taken, [way], 2).length, 2);
     // The taken cells stay as they were.
-    assert.ok(taken.every((word) => word === 0));
+    assert.ok(taken.bits.every((word) => word === 0));
     // Nothing fits that is larger than the sheet.
     assert.deepEqual(latticeSpots(sheet, taken, [squareWay(60)], 5), []);
   });
@@ -322,7 +371,7 @@ describe("the spots of rows", () => {
       ],
     ];
     const sheet = sheetOf({ width: 40, height: 40 }, 0.5, 3, zone);
-    const taken = new Uint32Array(sheet.stride * sheet.rows);
+    const taken = takenOf(sheet);
     const way = squareWay(8);
     // Only the left of the sheet: two columns of three, as the last row needs its halo
     // within the sheet.
@@ -348,9 +397,9 @@ describe("the spots of rows", () => {
       ],
     ];
     const sheet = sheetOf({ width: 14, height: 60 }, 0.5, 3, null);
-    const free = () => new Uint32Array(sheet.stride * sheet.rows);
+    const free = () => takenOf(sheet);
     const ways = (turns: readonly number[]) =>
-      turns.map((degrees) => wayOf(bar, degrees, 0.5, 1, 3, false));
+      turns.map((degrees) => wayOf(bar, degrees, 0.5, 1, 3));
     const upright = latticeSpots(sheet, free(), ways(RIGHT_TURNS), 100);
     assert.equal(upright.length, 4);
     assert.ok(upright.every((spot) => spot.way === 1));

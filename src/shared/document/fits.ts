@@ -5,8 +5,8 @@
  * material, or else the artboard less its margin; every object on it already, the
  * part itself among them, keeps its room. Each copy lands as high and then as far
  * left as it fits by its shape, as the nesting lays parts, and lies as the part lies
- * or half round, which keeps the grain of wood, or where turning is asked for in any
- * step of 15°. Copies laid in rows, every one in the same way, as a hand lays balls
+ * or half round, which keeps the grain of wood, or where turning is asked for at any
+ * whole degree that lays it flat (turnsOf). Copies laid in rows, every one in the same way, as a hand lays balls
  * or coasters (lattice.ts), often fit more: where they do, the rows are the count.
  * The count stops at MAX_FITS. A plain function, so that the window and the chat
  * count the same.
@@ -18,19 +18,21 @@ import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
+import { blocksNesting } from "./plates.ts";
 import { copiesAt } from "./repeat.ts";
 import {
-  ALL_TURNS,
-  fitsAt,
-  KEPT_TURNS,
-  keptAt,
+  copyTaken,
+  cover,
+  firstFit,
   laidTransform,
   linesOf,
   type Raster,
   rasterOf,
-  type Sheet,
+  shapeOf,
   sheetOf,
   take,
+  takenOf,
+  turnsOf,
   type Way,
   wayOf,
 } from "./shape-nest.ts";
@@ -58,36 +60,6 @@ export interface FitOptions {
   readonly zone?: Bed["zone"] | null | undefined;
   /** The most copies to count, MAX_FITS unless given. */
   readonly limit?: number | undefined;
-}
-
-/**
- * Marks the cells that an object on the artboard covers as taken: each cell of its
- * silhouette takes every cell of the sheet that it overlaps, so that a copy keeps
- * its gap from it.
- */
-function cover(sheet: Sheet, taken: Uint32Array, raster: Raster): void {
-  const { cell, by, columns, rows, stride } = sheet;
-  // The sheet's column `by + 1` begins at 0 mm.
-  const column = (mm: number) => Math.floor(mm / cell) + by + 1;
-  for (let y = 0; y < raster.height; y += 1) {
-    const top = raster.y + y * cell;
-    const fromRow = Math.max(0, column(top));
-    const toRow = Math.min(rows - 1, column(top + cell * 0.999));
-    for (let x = 0; x < raster.width; x += 1) {
-      if (!raster.cells[y * raster.width + x]) {
-        continue;
-      }
-      const left = raster.x + x * cell;
-      const fromColumn = Math.max(0, column(left));
-      const toColumn = Math.min(columns - 1, column(left + cell * 0.999));
-      for (let row = fromRow; row <= toRow; row += 1) {
-        for (let at = fromColumn; at <= toColumn; at += 1) {
-          const word = row * stride + (at >> 5);
-          taken[word] = (taken[word] as number) | (1 << (at & 31));
-        }
-      }
-    }
-  }
 }
 
 /**
@@ -161,9 +133,7 @@ export function* fitSteps(
   options: FitOptions = {},
 ): Generator<Fits, Fits | null> {
   const members = ids.filter((id) => document.objects[id]);
-  const lines = members.flatMap((id) =>
-    linesOf(document.objects[id] as DrawObject, boxOf),
-  );
+  const { lines, bounds } = shapeOf(document, members, boxOf);
   if (lines.length === 0) {
     return null;
   }
@@ -174,10 +144,8 @@ export function* fitSteps(
   const limit = options.limit ?? MAX_FITS;
   const { width, height } = document.artboard;
   const side = Math.max(width, height);
-  // On the cells of the nesting: a little coarser where 24 ways are tried.
-  const cell = options.turn
-    ? Math.max(0.75, side / 800)
-    : Math.max(0.5, side / 1200);
+  // On the cells of the nesting.
+  const cell = Math.max(0.5, side / 1200);
   const by = Math.ceil(gap / cell + 1);
   // Without material found, the artboard less its margin is where the copies go.
   const area =
@@ -193,7 +161,7 @@ export function* fitSteps(
         ]
       : null);
   const sheet = sheetOf(document.artboard, cell, by, area);
-  const taken = new Uint32Array(sheet.stride * sheet.rows);
+  const taken = takenOf(sheet);
   const preparing: Fits = {
     count: 0,
     capped: false,
@@ -201,15 +169,13 @@ export function* fitSteps(
     operations: [],
     ids: [],
   };
-  // What lies on the artboard already keeps its room: the visible objects that the
-  // machine makes, the part among them.
+  // What lies on the artboard already keeps its room, the part among them: what the
+  // machine makes, and the helpers that keep a place free (blocksNesting).
   for (const layer of document.layers) {
-    if (!layer.visible) {
-      continue;
-    }
     for (const id of layer.objects) {
-      const object = document.objects[id] as DrawObject;
-      const covered = object.helper ? null : silhouetteOf(object, boxOf, cell);
+      const covered = blocksNesting(document, id)
+        ? silhouetteOf(document.objects[id] as DrawObject, boxOf, cell)
+        : null;
       if (covered) {
         cover(sheet, taken, covered);
         yield preparing;
@@ -217,29 +183,20 @@ export function* fitSteps(
     }
   }
   const ways: Way[] = [];
-  for (const degrees of options.turn ? ALL_TURNS : KEPT_TURNS) {
-    ways.push(wayOf(lines, degrees, cell, gap, by, area !== null));
+  for (const degrees of turnsOf(lines, options.turn ?? false)) {
+    ways.push(wayOf(lines, degrees, cell, gap, by, bounds));
     yield preparing;
   }
   // The sheet before the copies, for the rows to try on.
-  const free = taken.slice();
+  const free = copyTaken(taken);
   // Where each way first fitted: as the sheet only fills, no copy of it fits before.
   const from = ways.map(() => ({ x: sheet.startX, y: sheet.startY }));
   /** Where a way first fits from where it last did, from the top and then from the left. */
   const first = (way: Way, at: number) => {
-    const lastX = sheet.reachX - way.halo.width;
-    const lastY = sheet.rows - way.halo.height;
     const start = from[at] as { x: number; y: number };
-    for (let y = start.y; y <= lastY; y += 1) {
-      for (let x = y === start.y ? start.x : sheet.startX; x <= lastX; x += 1) {
-        if (fitsAt(sheet, taken, way, x, y) && keptAt(sheet, way, x, y)) {
-          from[at] = { x, y };
-          return { x, y };
-        }
-      }
-    }
-    from[at] = { x: sheet.startX, y: lastY + 1 };
-    return null;
+    const spot = firstFit(sheet, taken, way, start.x, start.y);
+    from[at] = spot.resume;
+    return spot.fits ? { x: spot.x, y: spot.y } : null;
   };
   const number = firstNumber(document, members);
   const name =
@@ -295,7 +252,8 @@ export function* fitSteps(
     yield counted(false);
   }
   // Where rows lay more copies, the rows: laid again from the first copy.
-  const rows = count < limit ? latticeSpots(sheet, free, ways, limit) : [];
+  const rows =
+    count < limit ? latticeSpots(sheet, free, ways.slice(0, 8), limit) : [];
   if (rows.length > count) {
     [running, count] = [document, 0];
     operations.length = 0;

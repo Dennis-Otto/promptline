@@ -341,7 +341,7 @@ export function centroidOf(area: readonly (readonly Point[])[]): Point {
 }
 
 /** The hull of points, the way round that the screen shows clockwise. */
-function hullOf(points: readonly Point[]): Point[] {
+export function hullOf(points: readonly Point[]): Point[] {
   const sorted = [...points].sort(
     (one, two) => one[0] - two[0] || one[1] - two[1],
   );

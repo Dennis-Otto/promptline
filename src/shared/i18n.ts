@@ -1023,7 +1023,7 @@ const EN = {
   "hint.nest":
     "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
   "hint.nestTurn":
-    "Let the parts turn in steps of 15°; without it they turn only half round, which keeps the grain of wood",
+    "Let the parts turn by the degree, so that they lie as tightly as they can; without it they turn only half round, which keeps the grain of wood",
   "hint.fitText":
     "Make the text as large as it fits into the shape, 2 mm from its edge, in its middle",
   "hint.fitTextLines":
@@ -2822,7 +2822,7 @@ const DE: Record<MessageKey, string> = {
   "hint.nest":
     "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
   "hint.nestTurn":
-    "Die Teile dürfen sich in 15°-Schritten drehen; ohne nur um 180°, was die Maserung des Holzes erhält",
+    "Die Teile dürfen sich gradweise drehen, damit sie so eng wie möglich liegen; ohne nur um 180°, was die Maserung des Holzes erhält",
   "hint.fitText":
     "Den Text so groß machen, wie er in die Form passt, 2 mm vom Rand, in ihrer Mitte",
   "hint.fitTextLines":

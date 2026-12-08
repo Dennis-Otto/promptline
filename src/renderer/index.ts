@@ -1882,10 +1882,7 @@ async function nestLive(turn: boolean, act: HTMLElement) {
         at === 0 ? view.bed?.zone : null,
         NEST_MARGIN,
         false,
-        around.flatMap((id) => {
-          const box = measuredBox(view.objects[id] as DrawObject);
-          return box ? [box] : [];
-        }),
+        around,
       ),
   );
   let tries = 0;
@@ -5728,7 +5725,7 @@ inspector.addEventListener("click", (event) => {
         });
       }
     } else if (what === "nest") {
-      // By their shapes, interlocked; turned in steps of 15° where the box beside it says.
+      // By their shapes, interlocked; turned by the degree where the box beside it says.
       const turn =
         inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
           ?.checked === true;

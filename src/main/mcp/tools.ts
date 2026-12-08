@@ -19,7 +19,6 @@ import {
 import {
   ALIGNMENTS,
   alignEdit,
-  type Box,
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
 import {
@@ -2608,7 +2607,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over, clear of what lies there already. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. Returns the ids that moved, how many parts no plate took, how many turned and how many plates the drawing takes.",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over, clear of what lies there already. L shapes lock into each other and small parts lie in the holes that the laser cuts out of a large one. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest, and the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. Returns the ids that moved, how many parts no plate took, how many turned and how many plates the drawing takes.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
       gap: mm("The space between the parts").nonnegative().optional(),
@@ -2619,7 +2618,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a part may turn in steps of 15° rather than only half round, false unless given",
+          "Whether a part may turn by the degree rather than only half round, false unless given",
         ),
       plates: z
         .boolean()
@@ -2647,9 +2646,7 @@ export const TOOLS: readonly Tool[] = [
             at === 0 ? view.bed?.zone : null,
             margin,
             false,
-            around
-              .map((id) => boxOf(view.objects[id] as DrawObject))
-              .filter((box): box is Box => box !== null),
+            around,
           ),
         plates === false ? 1 : undefined,
       );
@@ -2816,7 +2813,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a copy may turn in steps of 15° rather than only half round, false unless given",
+          "Whether a copy may turn by the degree rather than only half round, false unless given",
         ),
       place: z
         .boolean()
@@ -4883,7 +4880,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a drawing may turn in steps of 15° while it is nested rather than only half round, false unless given",
+          "Whether a drawing may turn by the degree while it is nested rather than only half round, false unless given",
         ),
     },
     readOnly: false,

@@ -36,9 +36,11 @@ import {
   removePlateEdit,
 } from "../src/shared/document/plates.ts";
 import {
+  cover,
+  rasterOf,
   shapeNestEdit,
   sheetOf,
-  takenBy,
+  takenOf,
 } from "../src/shared/document/shape-nest.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -472,7 +474,7 @@ describe("plates beside the rest of the drawing", () => {
       3,
       false,
       undefined,
-      [{ x: 3, y: 3, width: 60, height: 60 }],
+      ["lying"],
     );
     const at = (edit: typeof blind) => {
       const moved = applyAll(drawing, edit?.operations ?? []).document;
@@ -486,14 +488,30 @@ describe("plates beside the rest of the drawing", () => {
       (box?.x ?? 0) >= 65 - 1e-6 || (box?.y ?? 0) >= 65 - 1e-6,
       JSON.stringify(box),
     );
-    // A box takes the cells it reaches into, and only inside the sheet.
+    // An object takes the cells it reaches into, and only inside the sheet.
     const sheet = sheetOf({ width: 10, height: 10 }, 1, 1, null);
-    const taken = takenBy(sheet, [{ x: -50, y: 2, width: 52.5, height: 1 }]);
+    const taken = takenOf(sheet);
+    cover(
+      sheet,
+      taken,
+      rasterOf(
+        [
+          [
+            [-50, 2.2],
+            [2.5, 2.2],
+            [2.5, 2.8],
+            [-50, 2.8],
+            [-50, 2.2],
+          ],
+        ],
+        1,
+      ),
+    );
     const set: number[][] = [];
     for (let row = 0; row < sheet.rows; row += 1) {
       for (let column = 0; column < sheet.columns; column += 1) {
         if (
-          ((taken[row * sheet.stride + (column >> 5)] as number) >>
+          ((taken.bits[row * sheet.stride + (column >> 5)] as number) >>
             (column & 31)) &
           1
         ) {
@@ -501,15 +519,20 @@ describe("plates beside the rest of the drawing", () => {
         }
       }
     }
-    // Cells begin a cell and the margin of one before the artboard: to 2.5 mm across
-    // reaches into the cells 0 to 4, from 2 mm to 3 mm down into the row 4 alone.
-    assert.deepEqual(set, [
-      [0, 4],
-      [1, 4],
-      [2, 4],
-      [3, 4],
-      [4, 4],
-    ]);
+    // Cells begin a cell and the margin of one before the artboard: the silhouette,
+    // a cell larger all round than the bar, reaches from the left edge of the sheet
+    // to 3.5 mm across and from 1 mm to 4 mm down.
+    assert.ok(set.length > 0);
+    assert.ok(
+      set.every(
+        ([column, row]) =>
+          (column as number) <= 5 &&
+          (row as number) >= 3 &&
+          (row as number) <= 5,
+      ),
+      JSON.stringify(set),
+    );
+    assert.ok(set.some(([column]) => column === 0));
   });
 });
 
