@@ -50,6 +50,7 @@ import {
   X1_ORIGIN,
 } from "../../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../../shared/document/machines.ts";
+import type { Material } from "../../shared/document/materials.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
 import {
   type Clock,
@@ -295,6 +296,11 @@ export interface Codec {
 
 /** What the service takes from the system, so that the tests give fakes. */
 export interface LaserDeps {
+  /**
+   * The user's library of materials, whose example photos and presets the recognition
+   * of a photo suggests; Promptline's without it.
+   */
+  readonly materials?: () => readonly Material[];
   /** A link to the laser at an address, which refuses a certificate other than one pinned. */
   link(
     ip: string,
@@ -912,7 +918,13 @@ export class Laser {
         zone,
         pieces: summary(found.pieces, corner),
         material: largest
-          ? pieceMaterial(image, scale, largest, thickness)
+          ? pieceMaterial(
+              image,
+              scale,
+              largest,
+              thickness,
+              this.deps.materials?.(),
+            )
           : null,
       },
       pieces: found.pieces,

@@ -45,6 +45,7 @@ export const MENU_COMMANDS = [
   "import",
   "shortcuts",
   "devices",
+  "materials",
   "report-problem",
   "prepare-order",
   "phone",

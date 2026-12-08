@@ -339,7 +339,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5492,6 +5492,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await phoneSteps(page, app);
+  await materialsSteps(page, app);
 }
 
 /**
@@ -5933,4 +5934,212 @@ async function phoneSteps(page, app) {
   }
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * The user's materials, as a user goes: Edit Materials at the end of the material menu
+ * opens the library, where a new material is named and learns an example photo from a
+ * picture file; chosen for the drawing, the values of a layer changed by hand are kept
+ * as a preset, which the other layer then takes from its menu as one step that undo
+ * takes back; deleted, the material stays the drawing's by its name.
+ */
+async function materialsSteps(page, app) {
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const first = shown.layers[0];
+    return window.app.edit("Layers for presets", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...shown.layers.slice(1).map((layer) => ({
+        type: "remove-layer",
+        id: layer.id,
+      })),
+      {
+        type: "update-layer",
+        id: first.id,
+        patch: { process: "engrave-vector", name: "Logo" },
+      },
+      {
+        type: "add-layer",
+        layer: {
+          id: "layer-text",
+          name: "Text",
+          visible: true,
+          locked: false,
+          process: "engrave-vector",
+          objects: [],
+        },
+        index: 1,
+      },
+      ...[first.id, "layer-text"].map((layer, at) => ({
+        type: "add-object",
+        layer,
+        index: 0,
+        object: {
+          id: `square-${at}`,
+          kind: "rect",
+          name: `Square ${at + 1}`,
+          transform: [1, 0, 0, 1, 20 + at * 60, 20],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 40,
+          height: 40,
+          cornerRadius: 0,
+        },
+      })),
+    ]);
+  });
+  expect(!refused, `The layers for the presets were refused: ${refused}.`);
+  await page.click('[data-panel="layers"]');
+  await page.waitForSelector('#layers li.layer[data-layer="layer-text"]');
+  // A new material in the sheet, named, with an example photo from a picture file.
+  await page.selectOption("#material", "::edit");
+  await page.waitForSelector(
+    '#materials-sheet[open] [data-materials-act="new"]',
+  );
+  await page.click('#materials-sheet [data-materials-act="new"]');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('.material-item[aria-selected="true"]')
+        ?.dataset.material.startsWith("own-") &&
+      document.activeElement?.getAttribute("name") === "name",
+  );
+  await page.fill('#materials-form [name="name"]', "Probe Kork");
+  await page.press('#materials-form [name="name"]', "Enter");
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.material-item[aria-selected="true"]')
+      ?.textContent.includes("Probe Kork"),
+  );
+  const id = await page.$eval(
+    '.material-item[aria-selected="true"]',
+    (item) => item.dataset.material,
+  );
+  const png = await app.evaluate(({ nativeImage }) => {
+    const size = 64;
+    const bitmap = Buffer.alloc(size * size * 4);
+    for (let at = 0; at < size * size; at += 1) {
+      bitmap.set([90, 140, 200 + (at % 7), 255], at * 4);
+    }
+    return nativeImage
+      .createFromBitmap(bitmap, { width: size, height: size })
+      .toPNG()
+      .toString("base64");
+  });
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-sample-"));
+  const file = path.join(folder, "sample.png");
+  writeFileSync(file, Buffer.from(png, "base64"));
+  try {
+    await page.setInputFiles("#material-sample-file", file);
+    await page.waitForSelector("#materials-sheet .material-sample img", {
+      timeout: 10_000,
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  const kept = await page.evaluate(
+    async (id) =>
+      (await window.app.materials()).materials.find((each) => each.id === id),
+    id,
+  );
+  expect(
+    kept?.name.en === "Probe Kork" &&
+      kept.origin === "own" &&
+      kept.samples?.length === 1 &&
+      kept.samples[0].source === "file",
+    `The new material is ${JSON.stringify({ ...kept, samples: kept?.samples?.length })}.`,
+  );
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  await page.waitForSelector("#materials-sheet", { state: "hidden" });
+  // Chosen for the drawing, the values of a layer changed by hand become a preset.
+  await page.selectOption("#material", id);
+  await page.waitForFunction(
+    async (id) => (await window.app.document()).material?.id === id,
+    id,
+  );
+  const top = '#layers li.layer[data-layer="layer-text"]';
+  await page.fill(`${top} [name="laser-power"]`, "35");
+  await page.press(`${top} [name="laser-power"]`, "Tab");
+  await page.waitForFunction(
+    (top) =>
+      document.querySelector(`${top} select.preset`)?.selectedOptions[0]
+        ?.value === "",
+    top,
+  );
+  await page.selectOption(`${top} select.preset`, "::save");
+  await page.waitForSelector('#preset-sheet[open] [name="preset-name"]');
+  await page.fill('#preset-form [name="preset-name"]', "Dark");
+  await page.press('#preset-form [name="preset-name"]', "Enter");
+  await page.waitForSelector("#preset-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    (top) =>
+      (
+        document.querySelector(`${top} select.preset`)?.selectedOptions[0]
+          ?.value ?? ""
+      ).startsWith("preset-"),
+    top,
+  );
+  const preset = await page.$eval(
+    `${top} select.preset`,
+    (select) => select.value,
+  );
+  // The other layer takes it from its menu, as one step that undo takes back.
+  const before = await page.evaluate(
+    async () => (await window.app.document()).layers[0],
+  );
+  await page.selectOption(
+    `#layers li.layer[data-layer="${before.id}"] select.preset`,
+    preset,
+  );
+  await page.waitForFunction(
+    async () => (await window.app.document()).layers[0].laser?.power === 35,
+  );
+  const taken = await page.evaluate(
+    async () => (await window.app.document()).layers,
+  );
+  expect(
+    JSON.stringify(taken[0].laser) === JSON.stringify(taken[1].laser),
+    `The preset set ${JSON.stringify(taken[0].laser)} for ${JSON.stringify(taken[1].laser)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async (power) =>
+      (await window.app.document()).layers[0].laser?.power === power,
+    before.laser?.power,
+  );
+  // Deleted, the material stays the drawing's by its name, and its values stay.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "materials",
+    ),
+  );
+  await page.waitForFunction(
+    (id) =>
+      document.querySelector("#materials-sheet")?.open &&
+      document.querySelector('.material-item[aria-selected="true"]')?.dataset
+        .material === id,
+    id,
+  );
+  await page.click('#materials-sheet [data-materials-act="delete"]');
+  await page.waitForSelector("#alert[open]");
+  await page.click("#alert button.default");
+  await page.waitForFunction(
+    async (id) =>
+      !(await window.app.materials()).materials.some((each) => each.id === id),
+    id,
+  );
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  await page.waitForSelector("#materials-sheet", { state: "hidden" });
+  const unknown = await page.$eval("#material", (select) => ({
+    value: select.value,
+    text: select.selectedOptions[0]?.textContent,
+  }));
+  expect(
+    unknown.value === id && unknown.text?.includes("Probe Kork"),
+    `The menu of the material shows ${JSON.stringify(unknown)} once it is deleted.`,
+  );
 }

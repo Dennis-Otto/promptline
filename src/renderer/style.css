@@ -597,14 +597,15 @@ body.sidebar-hidden #sidebar {
 }
 
 /* Each layer on its lines: the name in the full width with the number of its objects,
-   the process below it as a chip as wide as its text, and what the laser does on it;
-   the grip, the eye, the lock and the bin stand beside them. */
+   the process below it as a chip as wide as its text, the preset of the material, and
+   what the laser does on it; the grip, the eye, the lock and the bin stand beside them. */
 .layer {
   display: grid;
   grid-template-columns: 14px 24px 24px minmax(0, 1fr) auto 24px;
   grid-template-areas:
     "grip visible locked name count remove"
     "grip visible locked process kerf remove"
+    "grip visible locked preset preset remove"
     "grip visible locked laser laser remove";
   column-gap: 4px;
   row-gap: 2px;
@@ -4006,6 +4007,22 @@ body.resizing-sidebar {
   font: inherit;
 }
 
+/* The preset of the material on a layer, as wide as its name, above its values. */
+#layers .layer .preset {
+  grid-area: preset;
+  justify-self: start;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  field-sizing: content;
+}
+
 /* What the laser does on a layer, on a line of its own under its process. */
 #layers .layer .laser {
   display: flex;
@@ -5792,4 +5809,333 @@ body.sidebar-hidden #statusbar {
   font-weight: 600;
   white-space: nowrap;
   translate: 0 calc(-100% - 4px);
+}
+
+/* The sheet of the materials: the library as a list on the left with its buttons below
+   it, the details of the one chosen on the right, which scroll, and the buttons of the
+   sheet at the bottom. Its parts have classes of their own, as the rules of the page for
+   inputs and icons are more specific. */
+#materials-sheet {
+  width: min(780px, calc(100vw - 48px));
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#materials-sheet::backdrop,
+#preset-sheet::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+:is(#materials-sheet, #preset-sheet) header {
+  padding: 16px 0 10px;
+}
+
+:is(#materials-sheet, #preset-sheet) h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.materials-body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+  height: min(500px, calc(100vh - 190px));
+}
+
+.materials-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.materials-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+.material-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  place-items: center stretch;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+}
+
+.material-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.material-item-thickness {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.material-item-origin {
+  color: var(--accent);
+  font-size: 8px;
+}
+
+.material-item[aria-selected="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+.material-item[aria-selected="true"] > .material-item-thickness,
+.material-item[aria-selected="true"] > .material-item-origin {
+  color: rgb(255 255 255 / 80%);
+}
+
+.materials-list-buttons,
+.material-sample-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* The buttons of the sheets of the materials: an icon and a word on the fill. */
+.material-button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  background: var(--fill);
+  white-space: nowrap;
+}
+
+.material-button.wide {
+  min-width: 88px;
+}
+
+.material-button.other {
+  margin-right: auto;
+}
+
+.material-button.default {
+  background: var(--accent);
+  color: white;
+}
+
+.material-button:disabled,
+.material-add-preset:disabled {
+  opacity: 0.5;
+}
+
+.material-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.materials-detail {
+  min-height: 0;
+  padding-right: 6px;
+  overflow-y: auto;
+}
+
+.material-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.material-field {
+  display: grid;
+  gap: 3px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.material-name,
+.material-origin {
+  grid-column: 1 / -1;
+}
+
+/* The fields of the sheets, as those of the settings. */
+.material-input {
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+.material-input[aria-invalid="true"] {
+  outline: 1px solid #ff3b30;
+}
+
+.material-number {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.material-input.number {
+  width: 72px;
+  text-align: right;
+}
+
+.material-origin,
+.material-hint,
+.material-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.material-hint {
+  margin: 10px 0 0;
+}
+
+.material-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.material-add-preset {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.material-preset {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) repeat(3, auto) 20px;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.material-preset-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.material-input.small {
+  height: 22px;
+  font-size: 12px;
+}
+
+.material-value {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.material-input.value {
+  width: 6ch;
+  padding: 0 5px;
+  text-align: right;
+}
+
+.material-icon-button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.material-icon-button:hover,
+.material-icon-button:focus-visible {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.material-icon.small {
+  width: 13px;
+  height: 13px;
+}
+
+.material-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.material-sample {
+  position: relative;
+  margin: 0;
+}
+
+.material-thumbnail {
+  display: block;
+  width: 72px;
+  height: 72px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.material-icon-button.on-sample {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: var(--material-solid);
+}
+
+.material-sample:not(:hover, :focus-within) > .material-icon-button {
+  opacity: 0;
+}
+
+.material-refusal {
+  margin: 10px 0 0;
+  color: #ff3b30;
+  font-size: 12px;
+}
+
+/* The small sheet that names a preset: what it keeps, and the name. */
+#preset-sheet {
+  width: min(400px, calc(100vw - 48px));
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+.preset-detail {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.preset-name {
+  display: grid;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
 }

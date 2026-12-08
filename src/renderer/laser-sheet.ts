@@ -32,6 +32,7 @@ import {
 import { MACHINES, type Machine } from "../shared/document/machines.ts";
 import {
   MATERIALS,
+  type Material,
   materialEdit,
   materialOf,
 } from "../shared/document/materials.ts";
@@ -102,8 +103,9 @@ export function laserSheetState(
   statuses: DeviceStatuses,
   material: string | null,
   device: SheetDevice = "x1",
+  library: readonly Material[] = MATERIALS,
 ): LaserSheetState {
-  const preset = MATERIALS.find(({ id }) => id === material);
+  const preset = library.find(({ id }) => id === material);
   return {
     device,
     statuses,
@@ -364,6 +366,7 @@ export function laserSheetHtml(
   locale: Locale = "en",
   machine?: string,
   plate?: LaserPlate,
+  library: readonly Material[] = MATERIALS,
 ): string {
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
@@ -480,10 +483,12 @@ export function laserSheetHtml(
       `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("scan", say("laser.scan"), "primary")}</div>`
     );
   }
-  const options = MATERIALS.map(
-    ({ id, name, thickness }) =>
-      `<option value="${id}"${id === state.material ? " selected" : ""}>${escapeHtml(name[locale])} · ${formatNumber(locale, thickness)} mm</option>`,
-  ).join("");
+  const options = library
+    .map(
+      ({ id, name, thickness }) =>
+        `<option value="${id}"${id === state.material ? " selected" : ""}>${escapeHtml(name[locale])} · ${formatNumber(locale, thickness)} mm</option>`,
+    )
+    .join("");
   const cameras = BED_CAMERAS.map(
     (camera) =>
       `<option value="${camera}"${camera === state.camera ? " selected" : ""}>${say(CAMERA_KEYS[camera])}</option>`,
@@ -605,8 +610,11 @@ export function suggestionText(
   locale: Locale = "en",
 ): string {
   const text = textOf(locale);
+  // A material of the user's, known by its example photos, says its own name.
   return text(guess.certainty >= SURE ? "laser.looksLike" : "laser.mayBe", {
-    material: text(`laser.kind.${guess.kind}` as MessageKey),
+    material: guess.name
+      ? guess.name[locale]
+      : text(`laser.kind.${guess.kind}` as MessageKey),
   });
 }
 
@@ -643,8 +651,10 @@ export function takenSuggestion(
   state: LaserSheetState,
   document: Document,
   locale: Locale = "en",
+  library: readonly Material[] = MATERIALS,
 ): { changes: Partial<LaserSheetState>; edit: Edit | null } {
-  const preset = state.suggestion && materialOf(state.suggestion.material);
+  const preset =
+    state.suggestion && materialOf(state.suggestion.material, library);
   if (!preset) {
     return { changes: { suggestion: null }, edit: null };
   }
@@ -682,8 +692,11 @@ export function readThickness(
 }
 
 /** The thickness of a preset of material, as the field of the sheet shows it. */
-export function presetThickness(material: string): string | null {
-  const preset = MATERIALS.find(({ id }) => id === material);
+export function presetThickness(
+  material: string,
+  library: readonly Material[] = MATERIALS,
+): string | null {
+  const preset = library.find(({ id }) => id === material);
   return preset ? String(preset.thickness) : null;
 }
 

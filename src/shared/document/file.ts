@@ -15,7 +15,9 @@ import {
   type Document,
   DocumentError,
   type DocumentFont,
+  type DocumentMaterial,
   type DrawObject,
+  documentMaterialProblem,
   FORMAT_VERSION,
   type Group,
   type Layer,
@@ -80,6 +82,14 @@ export function documentFrom(data: unknown): Document {
   // The plates of the drawing, side by side from the artboard.
   if (raw.plates !== undefined) {
     operations.push({ type: "set-plates", plates: raw.plates as number });
+  }
+  // The material that the user chose; one that is wrong only goes, as it names the
+  // material alone and the layers keep their values.
+  if (raw.material !== undefined && !documentMaterialProblem(raw.material)) {
+    operations.push({
+      type: "set-material",
+      material: raw.material as DocumentMaterial,
+    });
   }
   // The bed as the camera of the laser saw it.
   if (raw.bed !== undefined) {

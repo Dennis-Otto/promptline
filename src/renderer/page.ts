@@ -23,8 +23,11 @@ import type {
   ObjectReference,
   ReferenceKind,
 } from "../shared/attachments.ts";
+import type { Box } from "../shared/camera/samples.ts";
 import type { ChatLog } from "../shared/chat-log.ts";
 import type { HistoryList } from "../shared/document/history.ts";
+import type { LibraryView } from "../shared/document/material-library.ts";
+import type { Material } from "../shared/document/materials.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type { TemplateView } from "../shared/document/templates.ts";
@@ -177,6 +180,32 @@ export interface AppApi {
   saveRecipe(recipe: { name: string; prompts: string[] }): Promise<Recipe[]>;
   /** Deletes a recipe; the recipes after. */
   deleteRecipe(id: string): Promise<Recipe[]>;
+  /** The user's library of materials, for every project. */
+  materials(): Promise<LibraryView>;
+  /** Keeps a material in place of the one of its id; the library after, or why not. */
+  saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
+  /**
+   * A new material of the user's under a name, with the values of another, else none;
+   * the library after with the id of the new one, or why not.
+   */
+  addMaterial(
+    name: string,
+    from: string,
+  ): Promise<(LibraryView & { added: string }) | { refused: string }>;
+  /** Deletes a material, or hides one of Promptline's; the library after, or why not. */
+  deleteMaterial(id: string): Promise<LibraryView | { refused: string }>;
+  /** Brings Promptline's materials back as they came; the library after. */
+  restoreMaterials(): Promise<LibraryView | { refused: string }>;
+  /**
+   * Keeps an example photo of a material: from the photo of the bed, the box marked or
+   * else the zone, or from the bytes of a picture file; the library after, or why not.
+   */
+  addMaterialSample(
+    id: string,
+    request: { box?: Box | null } | { bytes: Uint8Array },
+  ): Promise<LibraryView | { refused: string }>;
+  /** Hears of each change of the library, an agent's too. */
+  onMaterials(listener: (view: LibraryView) => void): void;
   /** The user's templates, by their names, with their fields and pictures. */
   templates(): Promise<TemplateView[]>;
   /** Keeps the objects, or the drawing where none, as a template; the templates after, or why not. */

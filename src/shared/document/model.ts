@@ -376,11 +376,35 @@ export interface Document {
   /** The bed of the laser as its camera saw it, and where material lies; none until a photo. */
   readonly bed?: Bed;
   /**
+   * The material that the user chose for the drawing, by its id in the user's library
+   * of materials and its name as it was then, so that a computer without it still says
+   * which it was; none until one is chosen.
+   */
+  readonly material?: DocumentMaterial;
+  /**
    * How many plates of the size of the artboard the drawing takes, side by side from the
    * artboard to the right, PLATE_SPACE apart: an object belongs to the plate that it lies
    * on, and the laser runs one plate after the other. One where it says none.
    */
   readonly plates?: number;
+}
+
+/** The material of a drawing: its id in the library, and its name when it was chosen. */
+export interface DocumentMaterial {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Why the material of a document is wrong, or null for one that is right. */
+export function documentMaterialProblem(material: unknown): string | null {
+  const raw = (material ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    /^[a-z0-9][a-z0-9-]{0,63}$/.test(raw.id) &&
+    typeof raw.name === "string" &&
+    raw.name.trim() !== "" &&
+    raw.name.length <= 80
+    ? null
+    : "it is the id of a material, of lower case letters, digits and dashes, and its name of 1 to 80 characters";
 }
 
 /** The most plates that a document lays out. */

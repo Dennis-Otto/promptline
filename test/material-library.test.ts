@@ -1,0 +1,643 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  builtIn,
+  chosenMaterial,
+  EMPTY_LIBRARY,
+  freeName,
+  libraryFrom,
+  libraryMaterials,
+  libraryView,
+  MAX_OWN_MATERIALS,
+  MAX_PRESETS,
+  MAX_SAMPLES,
+  matchingPreset,
+  materialFrom,
+  materialName,
+  newMaterial,
+  newMaterialId,
+  presetEdit,
+  presetName,
+  presetNamed,
+  presetsOf,
+  renamedPreset,
+  restoredLibrary,
+  surfaceFrom,
+  withMaterial,
+  withoutMaterial,
+  withoutPreset,
+  withoutSample,
+  withPreset,
+  withSample,
+} from "../src/shared/document/material-library.ts";
+import {
+  MATERIALS,
+  type Material,
+  type Sample,
+} from "../src/shared/document/materials.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+const PLYWOOD = MATERIALS[0] as Material;
+const THUMBNAIL = "data:image/png;base64,iVBORw0KGgo=";
+const SURFACE = { hue: 40, chroma: 0.2, lightness: 0.7, texture: 4 };
+
+/** A material of the user's own, of cork, with values for engraving alone. */
+function cork(overrides: Partial<Material> = {}): Material {
+  return {
+    id: "own-cork",
+    name: { en: "Cork 3 mm", de: "Kork 3 mm" },
+    thickness: 3,
+    laser: { "engrave-vector": { power: 15, speed: 250, passes: 1 } },
+    ...overrides,
+  };
+}
+
+function sample(id: string, overrides: Partial<Sample> = {}): Sample {
+  return {
+    id,
+    surface: SURFACE,
+    source: "bed",
+    thumbnail: THUMBNAIL,
+    taken: "2026-12-08T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("the library of materials", () => {
+  it("tells Promptline's materials from the user's own", () => {
+    assert.equal(builtIn("plywood-3"), true);
+    assert.equal(builtIn("own-cork"), false);
+  });
+
+  it("tidies the names that the user types", () => {
+    assert.equal(materialName("  Oak   4 mm "), "Oak 4 mm");
+    assert.equal(materialName("x".repeat(80)).length, 60);
+    assert.equal(presetName("  Very   dark "), "Very dark");
+    assert.equal(presetName(" ".repeat(5)), "");
+  });
+
+  it("reads how a material looks only where every number is right", () => {
+    assert.deepEqual(surfaceFrom({ ...SURFACE, extra: 1 }), SURFACE);
+    assert.equal(surfaceFrom({ ...SURFACE, hue: 400 }), null);
+    assert.equal(surfaceFrom({ ...SURFACE, texture: Number.NaN }), null);
+    assert.equal(surfaceFrom(null), null);
+  });
+
+  it("reads a material leniently: wrong parts go and the rest stays", () => {
+    const read = materialFrom({
+      id: "own-cork",
+      name: "  Cork   3 mm ",
+      thickness: 3,
+      kerf: 0.1,
+      laser: {
+        cut: { power: 40, speed: 20, passes: 1 },
+        score: { power: 0, speed: 20, passes: 1 },
+        "print-and-cut": { power: 40, speed: 20, passes: 1 },
+      },
+      presets: {
+        cut: [
+          {
+            id: "preset-1",
+            name: "Deep",
+            laser: { power: 60, speed: 10, passes: 2 },
+            kerf: 0.2,
+          },
+          {
+            id: "preset-2",
+            name: "deep",
+            laser: { power: 60, speed: 10, passes: 1 },
+          },
+          {
+            id: "preset-1",
+            name: "Again",
+            laser: { power: 60, speed: 10, passes: 1 },
+          },
+          {
+            id: "standard",
+            name: "Standard",
+            laser: { power: 60, speed: 10, passes: 1 },
+          },
+          {
+            id: "Wrong Id",
+            name: "Wrong",
+            laser: { power: 60, speed: 10, passes: 1 },
+          },
+          { id: 7, name: "Number", laser: { power: 60, speed: 10, passes: 1 } },
+          {
+            id: "preset-3",
+            name: " ",
+            laser: { power: 60, speed: 10, passes: 1 },
+          },
+          { id: "preset-4", name: "No laser" },
+          null,
+        ],
+        "engrave-vector": [
+          {
+            id: "preset-5",
+            name: "Dark",
+            laser: { power: 30, speed: 200, passes: 1 },
+            kerf: 0.2,
+          },
+        ],
+        score: "not a list",
+      },
+      samples: [
+        sample("sample-1"),
+        sample("sample-1"),
+        null,
+        sample("sample-2", { source: "file" }),
+        { ...sample("sample-3"), surface: { hue: 1 } },
+        { ...sample("sample-4"), source: "phone" },
+        { ...sample("sample-5"), thumbnail: "https://example.com/x.png" },
+        {
+          ...sample("sample-6"),
+          thumbnail: `data:image/png;base64,${"A".repeat(60_000)}`,
+        },
+        { ...sample("sample-7"), thumbnail: 7 },
+        { ...sample("sample-8"), taken: 7 },
+        { ...sample("sample-9"), taken: "x".repeat(41) },
+        { ...sample("sample-10"), id: "Wrong" },
+        { ...sample("sample-11"), id: 7 },
+      ],
+    });
+    assert.deepEqual(read, {
+      id: "own-cork",
+      name: { en: "Cork 3 mm", de: "Cork 3 mm" },
+      thickness: 3,
+      laser: { cut: { power: 40, speed: 20, passes: 1 } },
+      kerf: 0.1,
+      presets: {
+        cut: [
+          {
+            id: "preset-1",
+            name: "Deep",
+            laser: { power: 60, speed: 10, passes: 2 },
+            kerf: 0.2,
+          },
+        ],
+        // Only a cut keeps a kerf.
+        "engrave-vector": [
+          {
+            id: "preset-5",
+            name: "Dark",
+            laser: { power: 30, speed: 200, passes: 1 },
+          },
+        ],
+      },
+      samples: [sample("sample-1"), sample("sample-2", { source: "file" })],
+    });
+  });
+
+  it("keeps a material without presets, samples or kerf as small as it is", () => {
+    assert.deepEqual(
+      materialFrom({
+        id: "own-felt",
+        name: { en: "Felt", de: "Filz" },
+        thickness: 2,
+        kerf: 5,
+      }),
+      {
+        id: "own-felt",
+        name: { en: "Felt", de: "Filz" },
+        thickness: 2,
+        laser: {},
+      },
+    );
+  });
+
+  it("refuses a material whose id, name or thickness is wrong", () => {
+    const right = { id: "own-felt", name: "Felt", thickness: 2, laser: {} };
+    assert.notEqual(materialFrom(right), null);
+    for (const wrong of [
+      { ...right, id: "Felt" },
+      { ...right, id: 7 },
+      { ...right, name: " " },
+      { ...right, name: { en: "Felt" } },
+      { ...right, name: { en: "Felt", de: 7 } },
+      { ...right, name: 7 },
+      { ...right, thickness: 0 },
+      { ...right, thickness: 61 },
+      { ...right, thickness: "2" },
+    ]) {
+      assert.equal(materialFrom(wrong), null, JSON.stringify(wrong));
+    }
+    assert.equal(materialFrom(null), null);
+  });
+
+  it("reads the file of a library leniently", () => {
+    const edited = { ...PLYWOOD, thickness: 3.2 };
+    const stored = libraryFrom({
+      materials: [cork(), cork(), edited, { id: "Broken" }, MATERIALS[1]],
+      hidden: ["plywood-6", "plywood-6", "own-cork", 7, "nothing"],
+    });
+    // The edit of a material that is also deleted stays deleted.
+    assert.deepEqual(stored, {
+      materials: [cork(), edited],
+      hidden: ["plywood-6"],
+    });
+    assert.deepEqual(libraryFrom(null), EMPTY_LIBRARY);
+    assert.deepEqual(
+      libraryFrom({ materials: "x", hidden: "y" }),
+      EMPTY_LIBRARY,
+    );
+  });
+
+  it("keeps at most so many of the user's own materials", () => {
+    const many = Array.from({ length: MAX_OWN_MATERIALS + 5 }, (_, at) =>
+      cork({ id: `own-${at}`, name: { en: `M ${at}`, de: `M ${at}` } }),
+    );
+    const stored = libraryFrom({ materials: [...many, PLYWOOD] });
+    assert.equal(stored.materials.length, MAX_OWN_MATERIALS + 1);
+    assert.throws(
+      () => withMaterial(stored, cork({ id: "own-more" })),
+      /at most 200 materials/,
+    );
+    // An edit of one of Promptline's and of one that is there is no new one.
+    withMaterial(stored, { ...(MATERIALS[2] as Material), thickness: 3.1 });
+    withMaterial(stored, cork({ id: "own-0" }));
+  });
+
+  it("lists Promptline's materials as edited, without those deleted, then the user's own", () => {
+    const edited = { ...PLYWOOD, thickness: 3.2 };
+    const stored = { materials: [cork(), edited], hidden: ["slate"] };
+    const listed = libraryMaterials(stored);
+    assert.equal(listed[0], edited);
+    assert.equal(listed.at(-1), stored.materials[0]);
+    assert.equal(
+      listed.some((each) => each.id === "slate"),
+      false,
+    );
+    assert.equal(listed.length, MATERIALS.length);
+    const view = libraryView(stored);
+    assert.deepEqual(
+      view.materials
+        .map((each) => each.origin)
+        .filter((each) => each !== "built-in"),
+      ["edited", "own"],
+    );
+    assert.equal(view.restorable, true);
+    assert.equal(
+      libraryView({ materials: [], hidden: ["slate"] }).restorable,
+      true,
+    );
+    assert.equal(
+      libraryView({ materials: [cork()], hidden: [] }).restorable,
+      false,
+    );
+  });
+
+  it("edits, deletes and restores materials", () => {
+    let stored = withMaterial(EMPTY_LIBRARY, cork());
+    stored = withMaterial(stored, cork({ thickness: 4 }));
+    assert.deepEqual(stored.materials, [cork({ thickness: 4 })]);
+    // Deleting one of Promptline's hides it; editing it brings it back.
+    stored = withoutMaterial(stored, "slate");
+    stored = withoutMaterial(stored, "slate");
+    assert.deepEqual(stored.hidden, ["slate"]);
+    const slate = MATERIALS.find((each) => each.id === "slate") as Material;
+    stored = withMaterial(stored, { ...slate, thickness: 6 });
+    assert.deepEqual(stored.hidden, []);
+    stored = withoutMaterial(stored, "own-cork");
+    stored = withoutMaterial(stored, "plywood-6");
+    assert.deepEqual(stored, {
+      materials: [{ ...slate, thickness: 6 }],
+      hidden: ["plywood-6"],
+    });
+    stored = withMaterial(stored, cork());
+    assert.deepEqual(restoredLibrary(stored), {
+      materials: [cork()],
+      hidden: [],
+    });
+  });
+
+  it("makes ids of new materials from their names", () => {
+    assert.equal(
+      newMaterialId("Eiche geölt 4 mm", []),
+      "own-eiche-geoelt-4-mm",
+    );
+    assert.equal(newMaterialId("Größe Übung", []), "own-groesse-uebung");
+    assert.equal(newMaterialId("Crème brûlée", []), "own-creme-brulee");
+    assert.equal(newMaterialId("!!!", []), "own-material");
+    assert.equal(newMaterialId("Oak", ["own-oak", "own-oak-2"]), "own-oak-3");
+  });
+
+  it("makes a new material from a name and values", () => {
+    const made = newMaterial(
+      " Kork ",
+      { thickness: 3, laser: PLYWOOD.laser, kerf: 0.1 },
+      ["own-kork"],
+    );
+    assert.deepEqual(made, {
+      id: "own-kork-2",
+      name: { en: "Kork", de: "Kork" },
+      thickness: 3,
+      laser: PLYWOOD.laser,
+      kerf: 0.1,
+    });
+    assert.equal(
+      "kerf" in newMaterial("Felt", { thickness: 2, laser: {} }, []),
+      false,
+    );
+    assert.throws(
+      () => newMaterial(" ", { thickness: 2, laser: {} }, []),
+      /needs a name/,
+    );
+  });
+
+  it("finds a name that no material has", () => {
+    assert.equal(freeName("Cork", MATERIALS), "Cork");
+    assert.equal(freeName("schiefer", MATERIALS), "schiefer 2");
+    assert.equal(
+      freeName("Kork 3 mm", [
+        cork(),
+        cork({ id: "x", name: { en: "Kork 3 mm 2", de: "y" } }),
+      ]),
+      "Kork 3 mm 3",
+    );
+  });
+});
+
+describe("the presets of a material", () => {
+  const dark = {
+    id: "preset-1",
+    name: "Dark",
+    laser: { power: 35, speed: 300, passes: 1 },
+  };
+  const deep = {
+    id: "preset-2",
+    name: "Deep",
+    laser: { power: 70, speed: 10, passes: 1 },
+    kerf: 0.25,
+  };
+  const plywood = {
+    ...PLYWOOD,
+    presets: { "engrave-vector": [dark], cut: [deep] },
+  };
+
+  it("list the standard values first, with the kerf for a cut, then the user's", () => {
+    assert.deepEqual(presetsOf(plywood, "cut"), [
+      { id: "standard", name: null, laser: PLYWOOD.laser.cut, kerf: 0.15 },
+      deep,
+    ]);
+    assert.deepEqual(presetsOf(plywood, "engrave-vector"), [
+      { id: "standard", name: null, laser: PLYWOOD.laser["engrave-vector"] },
+      dark,
+    ]);
+    assert.deepEqual(presetsOf(cork(), "cut"), []);
+    const { kerf: _kerf, ...noKerf } = plywood;
+    assert.deepEqual(presetsOf(noKerf, "cut")[0], {
+      id: "standard",
+      name: null,
+      laser: PLYWOOD.laser.cut,
+    });
+  });
+
+  it("find the preset whose values a layer has", () => {
+    const layer = {
+      process: "engrave-vector" as const,
+      laser: { power: 35, speed: 300, passes: 1 },
+    };
+    assert.equal(matchingPreset(plywood, layer), dark);
+    assert.equal(
+      matchingPreset(plywood, {
+        ...layer,
+        laser: PLYWOOD.laser["engrave-vector"],
+      })?.id,
+      "standard",
+    );
+    assert.equal(
+      matchingPreset(plywood, {
+        ...layer,
+        laser: { power: 36, speed: 300, passes: 1 },
+      }),
+      null,
+    );
+    assert.equal(matchingPreset(plywood, { process: "cut" }), null);
+    // A cut matches where its kerf does too.
+    const cut = { process: "cut" as const, laser: deep.laser };
+    assert.equal(matchingPreset(plywood, { ...cut, kerf: 0.25 }), deep);
+    assert.equal(matchingPreset(plywood, { ...cut, kerf: 0.15 }), null);
+    assert.equal(
+      matchingPreset(plywood, {
+        ...cut,
+        laser: PLYWOOD.laser.cut,
+        speed: 0,
+      } as never)?.id,
+      undefined,
+    );
+  });
+
+  it("find a preset by its id or its name in any case", () => {
+    assert.equal(presetNamed(plywood, "engrave-vector", "preset-1"), dark);
+    assert.equal(presetNamed(plywood, "engrave-vector", " dARK "), dark);
+    assert.equal(
+      presetNamed(plywood, "engrave-vector", "Standard")?.id,
+      "standard",
+    );
+    assert.equal(presetNamed(plywood, "engrave-vector", "Light"), undefined);
+  });
+
+  it("set a layer to a preset in one step, which undo takes back", () => {
+    const document = welcomeDocument();
+    const step = presetEdit(document, "engrave", plywood, "preset-1");
+    assert.equal(step.label, "Set Engrave to Dark of Birch plywood 3 mm");
+    assert.deepEqual(step.operations, [
+      { type: "update-layer", id: "engrave", patch: { laser: dark.laser } },
+    ]);
+    const cut = presetEdit(document, "layer-1", plywood, "standard");
+    assert.equal(
+      cut.label,
+      "Set Cut to the standard values of Birch plywood 3 mm",
+    );
+    assert.deepEqual(cut.operations[0], {
+      type: "update-layer",
+      id: "layer-1",
+      patch: { laser: PLYWOOD.laser.cut, kerf: 0.15 },
+    });
+    const after = applyAll(document, cut.operations).document;
+    assert.equal(after.layers[0]?.kerf, 0.15);
+    assert.throws(
+      () => presetEdit(document, "nothing", plywood, "standard"),
+      /no layer nothing/,
+    );
+    assert.throws(
+      () => presetEdit(document, "engrave", plywood, "preset-2"),
+      /no preset preset-2 for engrave-vector/,
+    );
+  });
+
+  it("keep the values of a layer under a name, in place of one of the same name", () => {
+    const light = { power: 12, speed: 300, passes: 1 };
+    const first = withPreset(cork(), "engrave-vector", "  Light ", light);
+    assert.deepEqual(first.preset, {
+      id: "preset-1",
+      name: "Light",
+      laser: light,
+    });
+    assert.deepEqual(first.material.presets, {
+      "engrave-vector": [first.preset],
+    });
+    // The same name again changes that preset; another gets the next free id.
+    const again = withPreset(first.material, "engrave-vector", "light", {
+      ...light,
+      power: 14,
+    });
+    assert.deepEqual(again.material.presets?.["engrave-vector"], [
+      { id: "preset-1", name: "light", laser: { ...light, power: 14 } },
+    ]);
+    const cut = withPreset(
+      again.material,
+      "cut",
+      "Through",
+      { power: 80, speed: 8, passes: 1, extra: 1 } as never,
+      0.2,
+    );
+    assert.deepEqual(cut.preset, {
+      id: "preset-2",
+      name: "Through",
+      laser: { power: 80, speed: 8, passes: 1 },
+      kerf: 0.2,
+    });
+    assert.equal(
+      "kerf" in withPreset(cork(), "cut", "No kerf", light, 5).preset,
+      false,
+    );
+    assert.equal(
+      "kerf" in withPreset(cork(), "score", "Line", light, 0.2).preset,
+      false,
+    );
+  });
+
+  it("refuse a preset without a name, named Standard, of wrong values, or one too many", () => {
+    const light = { power: 12, speed: 300, passes: 1 };
+    assert.throws(() => withPreset(cork(), "cut", " ", light), /needs a name/);
+    assert.throws(
+      () => withPreset(cork(), "cut", "standard", light),
+      /Standard names/,
+    );
+    assert.throws(
+      () => withPreset(cork(), "cut", "Hot", { ...light, power: 200 }),
+      /values of the preset are wrong: its power/,
+    );
+    let full = cork();
+    for (let at = 0; at < MAX_PRESETS; at += 1) {
+      full = withPreset(full, "cut", `P ${at}`, light).material;
+    }
+    assert.throws(
+      () => withPreset(full, "cut", "One more", light),
+      /at most 20 presets/,
+    );
+    // One of a name it has stays possible.
+    withPreset(full, "cut", "P 3", light);
+  });
+
+  it("rename and delete the user's presets", () => {
+    const light = { power: 12, speed: 300, passes: 1 };
+    let material = withPreset(
+      cork(),
+      "engrave-vector",
+      "Light",
+      light,
+    ).material;
+    material = withPreset(material, "engrave-vector", "Dark", {
+      ...light,
+      power: 30,
+    }).material;
+    material = withPreset(material, "cut", "Through", light).material;
+    const renamed = renamedPreset(
+      material,
+      "engrave-vector",
+      "preset-1",
+      " Pale ",
+    );
+    assert.equal(renamed.presets?.["engrave-vector"]?.[0]?.name, "Pale");
+    assert.throws(
+      () => renamedPreset(material, "engrave-vector", "preset-1", "dark"),
+      /has a preset Dark for engrave-vector already/,
+    );
+    assert.throws(
+      () => renamedPreset(material, "engrave-vector", "preset-9", "X"),
+      /no preset preset-9 of the user's/,
+    );
+    assert.throws(
+      () => renamedPreset(material, "score", "preset-1", "X"),
+      /no preset preset-1/,
+    );
+    // Renaming a preset to its own name in another case is no clash.
+    renamedPreset(material, "engrave-vector", "preset-2", "DARK");
+    const fewer = withoutPreset(material, "engrave-vector", "preset-1");
+    assert.deepEqual(
+      fewer.presets?.["engrave-vector"]?.map((each) => each.id),
+      ["preset-2"],
+    );
+    const noEngraving = withoutPreset(fewer, "engrave-vector", "preset-2");
+    assert.deepEqual(Object.keys(noEngraving.presets ?? {}), ["cut"]);
+    const none = withoutPreset(noEngraving, "cut", "preset-3");
+    assert.equal("presets" in none, false);
+    assert.deepEqual(none, cork());
+  });
+});
+
+describe("the example photos of a material", () => {
+  it("are kept up to a number and deleted one by one", () => {
+    let material = cork();
+    for (let at = 1; at <= MAX_SAMPLES; at += 1) {
+      material = withSample(material, sample(`sample-${at}`));
+    }
+    assert.throws(
+      () => withSample(material, sample("sample-99")),
+      /at most 12 example photos/,
+    );
+    const fewer = withoutSample(material, "sample-1");
+    assert.equal(fewer.samples?.length, MAX_SAMPLES - 1);
+    const one = withSample(cork(), sample("sample-1"));
+    assert.deepEqual(withoutSample(one, "sample-1"), cork());
+    assert.deepEqual(withoutSample(cork(), "sample-1"), cork());
+  });
+});
+
+describe("the material of a drawing", () => {
+  it("is the one that it names, by its name where the library lacks it", () => {
+    const document = welcomeDocument();
+    assert.equal(chosenMaterial(document, MATERIALS), null);
+    const named = {
+      ...document,
+      material: { id: "own-cork", name: "Kork vom Markt" },
+    };
+    assert.deepEqual(chosenMaterial(named, [cork()]), {
+      id: "own-cork",
+      name: "Kork vom Markt",
+      material: cork(),
+    });
+    // On another computer, without the material: the name it keeps.
+    assert.deepEqual(chosenMaterial(named, MATERIALS), {
+      id: "own-cork",
+      name: "Kork vom Markt",
+      material: null,
+    });
+  });
+
+  it("is the one its layers say for a drawing of an older Promptline", () => {
+    const document = welcomeDocument();
+    const older = {
+      ...document,
+      layers: document.layers.map((layer) =>
+        layer.process === "cut"
+          ? { ...layer, laser: PLYWOOD.laser.cut }
+          : layer,
+      ),
+    };
+    assert.deepEqual(chosenMaterial(older, MATERIALS, "de"), {
+      id: "plywood-3",
+      name: "Birkensperrholz 3 mm",
+      material: PLYWOOD,
+    });
+    // Deleted from the library, it keeps its name.
+    assert.deepEqual(chosenMaterial(older, []), {
+      id: "plywood-3",
+      name: "Birch plywood 3 mm",
+      material: null,
+    });
+  });
+});

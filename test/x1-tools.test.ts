@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { MaterialStore } from "../src/main/material-store.ts";
 import { INSTRUCTIONS, startMcp } from "../src/main/mcp/server.ts";
 import {
   type BedCutter,
@@ -264,7 +265,7 @@ describe("the tools of the X1's bed", () => {
     // The material that the photo suggests, a guess that the user confirms.
     assert.match(
       result.text,
-      /looks like poplar \(preset poplar-6, certainty 0.72; hue 41.5°, chroma 0.21, lightness 0.7, texture 3.9\): a guess/,
+      /looks like poplar \(material poplar-6, certainty 0.72; hue 41.5°, chroma 0.21, lightness 0.7, texture 3.9\): a guess/,
     );
     // A photo that finds no material leaves no zone of the older one.
     assert.equal(space.history.document.bed?.zone, undefined);
@@ -917,6 +918,44 @@ describe("the tool of the C1's scan", () => {
         )
       ).c1Paired,
       false,
+    );
+  });
+});
+
+describe("the tools of the bed with the user's library", () => {
+  it("take the thickness of the user's material, and name it where its example photos suggest it", async () => {
+    const { laser, calls } = fakeLaser(true, {
+      zone: [],
+      pieces: [],
+      material: {
+        kind: "sample",
+        material: "own-felt",
+        name: { en: "Felt", de: "Filz" },
+        certainty: 0.9,
+        surface: { hue: 130, chroma: 0.3, lightness: 0.4, texture: 5 },
+      },
+    });
+    const materials = new MaterialStore(null);
+    materials.add("Felt", {
+      thickness: 4,
+      laser: { "engrave-vector": { power: 12, speed: 200, passes: 1 } },
+    });
+    const space: Workspace = {
+      history: new History(createDocument({ width: 615, height: 320 })),
+      client: "Test agent",
+      changed: () => {},
+      laser,
+      materials,
+    };
+    const capture = TOOLS.find((each) => each.name === "capture_bed");
+    const result = (await capture?.run(space, {
+      camera: "near",
+      material: "own-felt",
+    } as never)) as ToolImage;
+    assert.deepEqual(calls, [["capture", "near", 4]]);
+    assert.match(
+      result.text,
+      /looks like the user's material Felt, by its example photos \(material own-felt, certainty 0.9;/,
     );
   });
 });
