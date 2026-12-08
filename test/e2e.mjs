@@ -3,7 +3,14 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5492,6 +5499,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await phoneSteps(page, app);
+  await sizesSteps(page, app);
 }
 
 /**
@@ -5933,4 +5941,158 @@ async function phoneSteps(page, app) {
   }
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * The tools of sizes, as an agent uses them over MCP: an SVG of a bauble with its
+ * hanger, sent with a message of the chat, is placed at an outer diameter of 107 mm;
+ * measure finds 107 mm and the hanger above it; the group is scaled to 80 mm; its
+ * layer takes a red stroke as one step, which one undo takes back. The inspector shows
+ * the diameter of the group, and a diameter typed there scales it.
+ */
+async function sizesSteps(page, app) {
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("Sizes test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  const cleared = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit("Clear for the bauble", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...Object.keys(shown.groups ?? {}).map((id) => ({
+        type: "remove-group",
+        id,
+      })),
+    ]);
+  });
+  expect(!cleared, `The drawing wasn't cleared for the bauble: ${cleared}.`);
+  // A bauble of 40 mm round (50, 60) with a hanger on top, in a file of 200 mm.
+  const top = 60 - Math.sqrt(40 * 40 - 4 * 4);
+  const bauble = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200mm" height="200mm"><path d="M54 ${top} A40 40 0 1 1 46 ${top} L46 ${top - 12} L54 ${top - 12} Z" fill="none" stroke="#000"/></svg>`;
+  // The file goes with a message of the chat, which only import_svg reads; the agent
+  // of this test doesn't start, and the file is kept all the same.
+  await page.setInputFiles('.composer input[name="files"]', {
+    name: "Kugel.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(bauble),
+  });
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill('.composer textarea[name="prompt"]', "Place this bauble");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const sent = readdirSync(attachments)
+    .map((folder) => path.join(attachments, folder, "Kugel.svg"))
+    .filter((file) => existsSync(file))
+    .at(-1);
+  expect(sent, `The chat kept no Kugel.svg in ${attachments}.`);
+  const agent = new Client({ name: "e2e-sizes", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  const call = async (name, args) => {
+    const answer = await agent.callTool({ name, arguments: args });
+    expect(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
+    return JSON.parse(answer.content[0].text);
+  };
+  const placed = await call("import_svg", { files: [sent], diameter: 107 });
+  const group = placed.groups[0];
+  const near = (value, expected) => Math.abs(value - expected) < 0.2;
+  const measured = await call("measure", { ids: [group], diameter: true });
+  const ball = measured.parts[0];
+  expect(
+    near(ball.diameter, 107) && near(ball.width, 107) && ball.height > 120,
+    `measure found ${JSON.stringify(measured)} for the bauble of 107 mm.`,
+  );
+  const scaled = await call("transform_objects", {
+    ids: [group],
+    diameter: 80,
+  });
+  const again = await call("measure", { ids: ["Kugel"], diameter: true });
+  expect(
+    near(scaled.parts[0].width, 80) && near(again.parts[0].diameter, 80),
+    `Scaled to 80 mm, the bauble measures ${JSON.stringify(again)}.`,
+  );
+  const shown = await page.evaluate(() => window.app.document());
+  const layer = shown.layers.find((each) =>
+    each.objects.includes(Object.keys(shown.objects)[0]),
+  );
+  const steps = (await page.evaluate(() => window.app.history())).done.length;
+  const restyled = await call("update_object", {
+    ids: [layer.name],
+    stroke: "#ff0000",
+    strokeWidth: 0.2,
+  });
+  const red = await page.evaluate(() => window.app.document());
+  expect(
+    restyled.ids.length === layer.objects.length &&
+      layer.objects.every(
+        (id) =>
+          red.objects[id].style.stroke === "#ff0000" &&
+          red.objects[id].style.strokeWidth === 0.2,
+      ) &&
+      (await page.evaluate(() => window.app.history())).done.length ===
+        steps + 1,
+    `The layer wasn't restyled in one step: ${JSON.stringify(restyled)}`,
+  );
+  await page.evaluate(() => window.app.undo());
+  const back = await page.evaluate(() => window.app.document());
+  expect(
+    layer.objects.every(
+      (id) => back.objects[id].style.stroke === shown.objects[id].style.stroke,
+    ),
+    "One undo didn't take the stroke of the whole layer back.",
+  );
+  await agent.close();
+  // The inspector shows the diameter of the selected group, and takes one typed.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.click('[data-panel="inspector"]');
+  const field = '#panel-inspector input[name="roundDiameter"]';
+  await page.waitForSelector(field, { timeout: 5_000 });
+  const typed = (selector) =>
+    Number(document.querySelector(selector)?.value.replace(",", "."));
+  const shownDiameter = await page.evaluate(typed, field);
+  expect(
+    near(shownDiameter, 80),
+    `The inspector shows Ø ${shownDiameter} for the bauble of 80 mm.`,
+  );
+  await page.fill(field, "90");
+  await page.press(field, "Enter");
+  await page.waitForFunction(
+    (selector) =>
+      Math.abs(
+        Number(document.querySelector(selector)?.value.replace(",", ".")) - 90,
+      ) < 0.2,
+    field,
+    { timeout: 5_000 },
+  );
 }
