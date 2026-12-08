@@ -1487,6 +1487,15 @@ function showInspector(shown: Document, selected: readonly string[]) {
       : null;
   // One part selected: how many more of it fit, as counted so far.
   const fits = fitsState(shown, selected);
+  // A box beside an action, such as Turn parts, stays as the user ticked it while the
+  // inspector draws anew, as a nesting ended with Escape or a step of the drawing has it.
+  const ticked = new Set(
+    [
+      ...inspector.querySelectorAll<HTMLInputElement>(
+        ".action-check input:checked",
+      ),
+    ].map((input) => input.dataset.act),
+  );
   inspector.innerHTML =
     selectedPointHtml(shown) +
     inspectorHtml(
@@ -1505,6 +1514,11 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (inspected !== lastInspected) {
     lastInspected = inspected;
     animate(inspector, "refresh");
+  }
+  for (const input of inspector.querySelectorAll<HTMLInputElement>(
+    ".action-check input",
+  )) {
+    input.checked = ticked.has(input.dataset.act);
   }
   paintSwatches(inspector);
   paintGradient(inspector);

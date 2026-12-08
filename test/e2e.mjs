@@ -5498,17 +5498,17 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await phoneSteps(page, app);
-  await nestLiveSteps(page);
+  await nestLiveSteps(page, app);
 }
 
 /**
  * A nesting that takes a while, as the user watches it: the chat's nest_objects lays
  * twenty parts by the degree beside the main process, and the window shows the ways
  * that it tries while it searches, counted and with the best rest, and stays
- * responsive; the one step comes at the end. The window's own Nest, ended with
- * Escape, moves nothing.
+ * responsive; the one step comes at the end. The window's own Nest, with Turn parts
+ * ticked and ended with Escape, moves nothing, and the box stays ticked.
  */
-async function nestLiveSteps(page) {
+async function nestLiveSteps(page, app) {
   const started = Date.now();
   const refused = await page.evaluate(async () => {
     const shown = await window.app.document();
@@ -5646,32 +5646,52 @@ async function nestLiveSteps(page) {
     );
     await page.evaluate(() => window.app.undo());
   }
-  // The window's own Nest, ended with Escape: the parts stay where they were.
+  // The window's own Nest, as the user goes: all selected, Turn parts ticked, Nest,
+  // then Escape: the parts stay where they were, and the box stays ticked.
   await page.evaluate(() => {
     globalThis.liveLooks = [];
   });
-  await page.evaluate((ids) => {
-    globalThis.windowNest = window.app.nest(ids, true);
-  }, ids);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 20,
+  );
+  await page.click('[data-panel="inspector"]');
+  const turnBox = '#panel-inspector input[data-act="nest:turn"]';
+  await page.click(turnBox);
+  await page.click('#panel-inspector [data-act="nest"]');
   await page.waitForFunction(
     () => globalThis.liveLooks.some((look) => look?.tries > 0),
     null,
     { timeout: 60_000 },
   );
   await page.keyboard.press("Escape");
-  const ended = await page.evaluate(() => globalThis.windowNest);
-  const kept = await page.evaluate(async (ids) => {
-    const shown = await window.app.document();
-    return {
-      unmoved: ids.filter((id) => shown.objects[id].transform[4] >= 2000)
-        .length,
-      bar: document.querySelector("#nest-look")?.hidden,
-      window: globalThis.liveLooks.some((look) => look?.window),
-    };
-  }, ids);
+  await page.waitForFunction(() => globalThis.liveLooks.at(-1) === null, null, {
+    timeout: 10_000,
+  });
+  const kept = await page.evaluate(
+    async ({ ids, turnBox }) => {
+      const shown = await window.app.document();
+      return {
+        unmoved: ids.filter((id) => shown.objects[id].transform[4] >= 2000)
+          .length,
+        bar: document.querySelector("#nest-look")?.hidden,
+        window: globalThis.liveLooks.some((look) => look?.window),
+        ticked: document.querySelector(turnBox)?.checked,
+      };
+    },
+    { ids, turnBox },
+  );
   expect(
-    ended === null && kept.unmoved === 20 && kept.bar === true && kept.window,
-    `Escape didn't end the nesting of the window: ${JSON.stringify({ ended, kept })}`,
+    kept.unmoved === 20 && kept.bar === true && kept.window && kept.ticked,
+    `Escape didn't end the nesting of the window: ${JSON.stringify(kept)}`,
   );
   console.log(`Live nesting checked in ${Date.now() - started} ms.`);
 }
