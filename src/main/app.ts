@@ -62,7 +62,12 @@ import {
   type Settings,
   startMachineOf,
 } from "../shared/settings.ts";
-import { autoModel } from "./agents/auto-model.ts";
+import {
+  autoModel,
+  FAST_MODEL,
+  offeredReplies,
+  quickReply,
+} from "./agents/auto-model.ts";
 import {
   CLAUDE_ENVIRONMENT,
   ClaudeChat,
@@ -1245,6 +1250,8 @@ export function startApp(
         const agent: ChatAgent = settings.chatAgent;
         openTurn = null;
         const missed = missedTurns(chatLog, agent);
+        // The answers that the agent offered last, which a click sends as they are.
+        const offered = offeredReplies(chatLog);
         chatLog = logged(chatLog, {
           type: "user",
           agent,
@@ -1319,15 +1326,17 @@ export function startApp(
         const before = history.steps.length;
         const drawn = history.document;
         let done = false;
-        // The model of the message, where the chat leaves it to the message.
-        const model =
+        // The model of the message, where the chat leaves it to the message. A click on
+        // an answer that only goes on with what is there goes fast, where the process
+        // takes another model without a restart: the default of Claude Code has no
+        // alias to go back to, and a new process takes longer than the fast model saves.
+        const asked = { prompt, followUp: resumed !== null, files: all.length };
+        const quick = quickReply(asked, offered);
+        const chosen =
           settings.claudeModel === "auto"
-            ? autoModel({
-                prompt,
-                followUp: resumed !== null,
-                files: all.length,
-              })
+            ? autoModel(asked)
             : settings.claudeModel;
+        const model = quick && chosen !== "" ? FAST_MODEL : chosen;
         // The pictures of the message go with its first turn only.
         let images = paths.filter((file) =>
           /\.(png|jpe?g|gif|webp)$/i.test(file),
@@ -1345,7 +1354,7 @@ export function startApp(
                   url: running.url,
                   session: sessionOf(chatLog, agent),
                   model: settings.codexModel,
-                  effort: settings.chatEffort,
+                  effort: quick ? "low" : settings.chatEffort,
                   images,
                 },
                 text,

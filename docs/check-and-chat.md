@@ -1,10 +1,10 @@
 ---
-description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work and waits for it."
+description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work, waits for it and answers a click fast."
 ---
 
 # The check and the chat
 
-The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, and what the chat does when the agent is done or hangs.
+The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, and what the chat does when the agent is done, hangs, or only has to do a small thing.
 
 ## Findings with their places
 
@@ -50,6 +50,10 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 ## A turn that hangs
 
 Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **Keine Antwort seit 60 s** ("No answer for 60 s"), counting on, with **Erneut versuchen** ("Try again") and **Abbrechen** ("Stop"). Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does.
+
+## A click answered fast
+
+The buttons under an answer of the agent, such as **Öffne es in xTool Studio**, send what they say. A click on one that only goes on with what is there, as the rule of [the model Automatic](mcp.md#the-model-automatic) says, goes to the fastest model, Haiku, from any model that the list under the chat chose, and with Codex at the low effort. With the default of Claude Code it stays, as switching from it would start Claude Code anew, which takes longer than Haiku saves. A button that starts something new, such as **Erstelle eine neue Version**, goes as the chat chose.
 
 ## Rules for the agent
 

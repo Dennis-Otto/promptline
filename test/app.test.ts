@@ -1009,6 +1009,16 @@ describe("the chat of the app", () => {
       log.entries.find((entry) => entry.type === "text"),
       said,
     );
+    // A click on one of them stays with the default of Claude Code, which a new
+    // process would take, and goes to the fast model from a model the chat chose.
+    await fake.handlers.get("chat")?.(...([event, "Red"] as never[]));
+    assert.ok(!runs[1]?.args.includes("--model"));
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { claudeModel: "opus" }] as never[]),
+    );
+    await fake.handlers.get("chat")?.(...([event, "Blue"] as never[]));
+    const quick = runs[2]?.args ?? [];
+    assert.equal(quick[quick.indexOf("--model") + 1], "haiku");
   });
 
   it("tells the phone through Home Assistant as the turn ends while the user is away", async () => {
@@ -1164,9 +1174,13 @@ describe("the chat of the app", () => {
   });
 
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
+    // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
       "test/fixtures/codex-add-rect.jsonl",
       "utf8",
+    ).replace(
+      "lies in the middle.",
+      "lies in the middle.\\n<replies>\\nOpen it in xTool Studio\\n</replies>",
     );
     const catalog = JSON.stringify({
       models: [
@@ -1286,6 +1300,10 @@ describe("the chat of the app", () => {
       runs.at(-1)?.prompt,
       `And another${languageNote("en")}${REPLIES_NOTE}`,
     );
+    // A click on the answer that it offered goes at low effort, at once.
+    await chat?.(...([event, "Open it in xTool Studio"] as never[]));
+    const quick = runs.at(-1)?.args ?? [];
+    assert.ok(quick.includes("model_reasoning_effort=low"));
     // A picture that goes with a message goes to Codex as a picture.
     await chat?.(
       ...([

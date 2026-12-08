@@ -195,6 +195,8 @@ The list of models has **Automatic**, which chooses a model for each message by 
 - **Opus**, the strongest, for the first message of a chat, a message with files or links, a message longer than 160 characters, and a message that starts something new. These words count as starting something new, in English and German: draw, create, design, generate, build, new, picture, photo, box, series; zeichne, erstelle, entwirf, gestalte, generiere, baue, neu, Bild, Foto, Box, Schachtel, Serie, with their endings.
 - **Haiku**, the fastest, for any other message: a short change in a chat that goes on, such as "Make it 10 mm wider" or "Round its corners with 3 mm".
 
+A click on an answer that the agent offered as a button, such as "Open it in xTool Studio", that is such a small change by this rule goes to Haiku from any model that the list chose, such as Opus, and to Codex at the low effort. With the default of Claude Code it stays as it is: that model has no alias to switch back to, and a new process takes longer than Haiku saves.
+
 The process of the chat switches between them by `set_model` without a restart. The rule lives in `src/main/agents/auto-model.ts`. Measured on six follow-ups in one process (three small changes, twice), the median answer took 4.0 s with Haiku, 4.6 s with Opus and 5.6 s with Sonnet, which is why Sonnet is not the fast one.
 
 The instructions of the server ask the agent to work in few rounds: the calls that don't depend on each other in one message, the document read once, and one preview at the end. Each round of the model is a wait for the user.
