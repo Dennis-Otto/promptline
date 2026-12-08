@@ -297,6 +297,14 @@ import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
+import {
+  DETAIL_PAGE,
+  LONGEST_DATA,
+  MAX_PAGE,
+  PAGE,
+  readDocument,
+  SUMMARY_OBJECTS,
+} from "./reading.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -1147,21 +1155,57 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description:
-      "The artboard and the layers of the open document, from the top, with the id, kind and name of each object. With detail, every property of every object, in mm.",
+    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
         .optional()
-        .describe("Also every property of every object"),
+        .describe("Also every property of the objects given"),
+      summary: z
+        .boolean()
+        .optional()
+        .describe(
+          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects; false for every object at once, however many`,
+        ),
+      layer: z
+        .string()
+        .optional()
+        .describe("Lists the objects of this layer, by its id or name"),
+      group: z
+        .string()
+        .optional()
+        .describe("Lists the objects of this group, by its id or name"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe("Lists these objects, by ids or names, or those of groups"),
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe("Where the page of objects starts, from 0"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_PAGE)
+        .optional()
+        .describe(
+          `How many objects a page lists: ${PAGE} unless given, ${DETAIL_PAGE} with detail`,
+        ),
+      fields: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Only these properties of each object listed, such as transform, style, d, width, process; also layer, group, plate and box (on the artboard, in mm)",
+        ),
     },
     readOnly: true,
-    run: (workspace, { detail }) => {
-      const document = workspace.history.document;
-      return detail
-        ? { ...summary(document), objects: document.objects }
-        : summary(document);
-    },
+    run: (workspace, request) =>
+      readDocument(workspace.history.document, request, summary, partIds),
   }),
   tool({
     name: "get_feature_tree",

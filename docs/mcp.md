@@ -10,7 +10,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 
 | Tool | What it does |
 | --- | --- |
-| `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
+| `get_document` | below 150 objects, the artboard and the layers from the top, with their objects and groups; every property with `detail`. From 150 objects, or with `summary`, a summary: each layer and group with how many objects of which kinds it holds and its box in mm. `layer`, `group` or `ids` list objects a page at a time (`offset`, `limit`, `next`), each with its layer, group and box; `fields` picks properties. Pictures come as their type and size in bytes and pixels, never their pixels; path data over 20,000 characters only where `fields` names `d` |
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
 | `render_preview` | a picture of the artboard as the window draws it, at most 768 pixels on its longer side, or of some objects alone, as an image for the agent |
 | `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
