@@ -9,10 +9,11 @@
  * lies well for itself leaves the next no room for a row of its own.
  */
 import {
+  copyTaken,
   fitsAt,
-  keptAt,
   type Raster,
   type Sheet,
+  type Taken,
   take,
   type Way,
 } from "./shape-nest.ts";
@@ -276,12 +277,14 @@ class Room {
  */
 export function latticeSpots(
   sheet: Sheet,
-  taken: Uint32Array,
+  taken: Taken,
   ways: readonly Way[],
   needed: number,
 ): Spot[] {
   const blocked = sums(sheet, sheet.blocked);
-  const busy = taken.some((word) => word !== 0) ? sums(sheet, taken) : null;
+  const busy = taken.bits.some((word) => word !== 0)
+    ? sums(sheet, taken.bits)
+    : null;
   const { columns, by } = sheet;
   /** A first guess of how a lattice does from an origin, by the boxes of the parts. */
   const guess = (lattice: Lattice, x: number, y: number): Laid => {
@@ -377,12 +380,12 @@ export function latticeSpots(
   // its halo clears what lies there, the spots before among it.
   let best: { laid: Laid; spots: Spot[] } | null = null;
   for (const top of tops) {
-    const own = taken.slice();
+    const own = copyTaken(taken);
     const spots: Spot[] = [];
     const way = ways[top.lattice.way] as Way;
     const room = new Room();
     walk(sheet, way, top.lattice, top.x, top.y, (x, y) => {
-      if (fitsAt(sheet, own, way, x, y) && keptAt(sheet, way, x, y)) {
+      if (fitsAt(sheet, own, way, x, y)) {
         take(sheet, own, way, x, y);
         spots.push({ way: top.lattice.way, x, y });
         room.add(x, y, way.halo.width, way.halo.height);

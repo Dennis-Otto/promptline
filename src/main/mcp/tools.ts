@@ -19,7 +19,6 @@ import {
 import {
   ALIGNMENTS,
   alignEdit,
-  type Box,
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
 import {
@@ -173,12 +172,15 @@ import {
   type Path,
   PROCESSES,
   type Process,
+  plateAt,
+  plateLeft,
   type Style,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
   withoutHelpers,
 } from "../../shared/document/model.ts";
+import type { NestAsk, NestResult } from "../../shared/document/nest-job.ts";
 import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
 import {
   apply,
@@ -210,8 +212,6 @@ import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   addPlateEdit,
   nestParts,
-  type PlatesNest,
-  plateNestSteps,
   plateObjects,
   plateOf,
   plateSummaries,
@@ -261,7 +261,6 @@ import {
   seriesEdit,
   seriesRows,
 } from "../../shared/document/series.ts";
-import { shapeNestSteps } from "../../shared/document/shape-nest.ts";
 import {
   isSingleLine,
   paintFor,
@@ -293,13 +292,7 @@ import {
   removeSubpathsEdit,
 } from "../../shared/document/subpaths.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
-import {
-  type Filled,
-  fillEdit,
-  largestSize,
-  type SvgFile,
-  svgFilesEdit,
-} from "../../shared/document/svg-files.ts";
+import { type SvgFile, svgFilesEdit } from "../../shared/document/svg-files.ts";
 import {
   insertTemplateEdit,
   MAX_TEMPLATE_NAME,
@@ -340,6 +333,7 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { fillShown, inProcessThread, Nesting, nestShown } from "../nesting.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
@@ -472,6 +466,13 @@ export interface Workspace {
    * lays it; null when it ends. Without it, the search shows nothing.
    */
   readonly progress?: ((look: NestLook | null) => void) | undefined;
+  /**
+   * The nestings of the app, in a worker beside the main process, so that the app
+   * stays responsive while nest_objects and import_svg with fill search; Escape in the
+   * window and each step of the drawing end the one that runs. Without it, the tools
+   * nest in their own process, a slice at a time.
+   */
+  readonly nesting?: Nesting | undefined;
   /** The icons of the library, read once they are first asked for; without them, the client finds none. */
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
@@ -836,11 +837,10 @@ function chatSvg(workspace: Workspace, file: string): SvgFile {
   return { name, markup: Buffer.from(bytes).toString("utf8") };
 }
 
-/** Lets the app answer between the steps of a long search. */
-const breathe = () =>
-  new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  });
+/** The nestings of the workspace, or of the tool alone, which shows each way that it tries. */
+function nestingOf(workspace: Workspace): Nesting {
+  return workspace.nesting ?? new Nesting(() => inProcessThread(25, 0));
+}
 
 /** The largest picture that an agent places, as the import takes it. */
 export const MAX_PICTURE = 20 * 1024 * 1024;
@@ -1080,6 +1080,14 @@ function idsOf(
   layers = false,
 ): string[] {
   return memberIds(document, refs, { layers });
+}
+
+/** The group that a call names by its id or its name, where no object has it. */
+function groupNamed(document: Document, ref: string) {
+  return document.objects[ref] === undefined
+    ? (document.groups?.[ref] ??
+        Object.values(document.groups ?? {}).find((each) => each.name === ref))
+    : undefined;
 }
 
 /** How a list of ids describes itself, for the tools that take groups. */
@@ -3474,9 +3482,12 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over, clear of what lies there already. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. Returns the ids that moved, how many parts no plate took, how many turned and how many plates the drawing takes.",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of objects, or of groups to move as one"),
       gap: mm("The space between the parts").nonnegative().optional(),
       margin: mm("The space from the edges of the artboard, 3 mm unless given")
         .nonnegative()
@@ -3485,7 +3496,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a part may turn in steps of 15° rather than only half round, false unless given",
+          "Whether a part may turn by the degree rather than only half round, false unless given",
         ),
       plates: z
         .boolean()
@@ -3495,67 +3506,69 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, { ids, gap, margin, turn, plates }) => {
+    run: async (workspace, { ids, gap, margin, turn, plates }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
-      const show = workspace.progress;
-      let tries = 0;
-      const steps = plateNestSteps(
-        document,
-        nestParts(document, found),
-        (view, laid, at, around) =>
-          shapeNestSteps(
-            view,
-            laid,
-            boxOf,
-            gap,
-            turn,
-            at === 0 ? view.bed?.zone : null,
-            margin,
-            false,
-            around
-              .map((id) => boxOf(view.objects[id] as DrawObject))
-              .filter((box): box is Box => box !== null),
-          ),
-        plates === false ? 1 : undefined,
+      const found = idsOf(document, ids);
+      if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
+        throw new DocumentError("None of the objects has a size to nest.");
+      }
+      const whole = new Set(
+        ids.flatMap((ref) => {
+          const group = groupNamed(document, ref);
+          return group ? [group.id] : [];
+        }),
       );
-      let made: PlatesNest | null = null;
-      try {
-        if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
-          throw new DocumentError("None of the objects has a size to nest.");
-        }
-        for (;;) {
-          const next = steps.next();
-          if (next.done) {
-            made = next.value;
-            break;
-          }
-          tries += 1;
-          show?.({
-            kind: "nesting",
-            document: applyAll(document, next.value.operations).document,
-            tries,
-          });
-        }
-        if (made && made.operations.length > 0) {
+      const ask: NestAsk = {
+        parts: nestParts(document, found, whole),
+        gap,
+        margin,
+        turn,
+        limit: plates === false ? 1 : undefined,
+      };
+      const commit = (made: NestResult) => {
+        if (made.operations.length > 0) {
           step(workspace, made.label, made.operations);
         }
-      } finally {
-        show?.(null);
+      };
+      const outcome = await nestShown(
+        nestingOf(workspace),
+        workspace.history,
+        ask,
+        (look) => workspace.progress?.(look),
+        commit,
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The nesting ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing moved; nest again if the user still wants it.",
+        );
       }
       // There are parts to nest, as each id names an object.
-      const nested = made as unknown as PlatesNest;
+      const made = outcome.result as NestResult;
+      const after = workspace.history.document;
+      const rest = made.rest;
+      const restPlate = rest ? plateAt(after, rest.x + rest.width / 2) : 0;
       return {
         moved: [
           ...new Set(
-            nested.operations.flatMap((operation) =>
+            made.operations.flatMap((operation) =>
               operation.type === "update-object" ? [operation.id] : [],
             ),
           ),
         ],
-        left: nested.left,
-        turned: nested.turned,
-        plates: platesOf(workspace.history.document),
+        left: made.left,
+        turned: made.turned,
+        plates: platesOf(after),
+        parts: made.placed.map((part) => ({ ...part, plate: part.plate + 1 })),
+        remnant: rest
+          ? {
+              plate: restPlate + 1,
+              x: Math.round((rest.x - plateLeft(after, restPlate)) * 100) / 100,
+              y: rest.y,
+              width: rest.width,
+              height: rest.height,
+              percent: Math.round((made.remnant as number) * 1000) / 10,
+            }
+          : null,
       };
     },
   }),
@@ -3682,7 +3695,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a copy may turn in steps of 15° rather than only half round, false unless given",
+          "Whether a copy may turn by the degree rather than only half round, false unless given",
         ),
       place: z
         .boolean()
@@ -6025,7 +6038,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a drawing may turn in steps of 15° while it is nested rather than only half round, false unless given",
+          "Whether a drawing may turn by the degree while it is nested rather than only half round, false unless given",
         ),
     },
     readOnly: false,
@@ -6070,32 +6083,22 @@ export const TOOLS: readonly Tool[] = [
           boxes: drawnBoxes(after, made.groups),
         };
       }
-      const show = workspace.progress;
-      let made: Filled;
-      try {
-        // The search pauses after each try, which the window shows; the drawings go
-        // into the drawing as it is then, which the user may have changed meanwhile.
-        const size = await largestSize(
-          workspace.history.document,
-          files,
-          options,
-          async (look) => {
-            show?.(look);
-            await breathe();
-          },
+      // The search runs beside the app, which shows each size that it tries; the step
+      // comes before the window shows the drawing again.
+      const outcome = await fillShown(
+        nestingOf(workspace),
+        workspace.history,
+        files,
+        options,
+        (look) => workspace.progress?.(look),
+        (filled) => step(workspace, filled.label, [...filled.operations]),
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The search for the size ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing came in; import again if the user still wants it.",
         );
-        made = fillEdit(
-          workspace.history.document,
-          files,
-          size,
-          options,
-          show && ((document) => show({ kind: "placing", document, size })),
-        );
-        step(workspace, made.label, [...made.operations]);
-      } finally {
-        // After the step, so that the window goes from the last try to the drawing.
-        show?.(null);
       }
+      const made = outcome.result;
       return {
         groups: made.groups,
         size: made.size,

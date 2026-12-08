@@ -61,6 +61,17 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
+// The worker that nests off the main process, a script of its own, which the main
+// process reads and runs as text (src/main/nesting.ts), from the app's archive too.
+await build({
+  entryPoints: ["src/main/nest-worker/index.ts"],
+  outfile: "dist/main/nest-worker.cjs",
+  bundle: true,
+  format: "cjs",
+  platform: "node",
+  target: "node22",
+  logLevel: "warning",
+});
 copyFileSync(
   "node_modules/canvaskit-wasm/bin/canvaskit.wasm",
   "dist/renderer/canvaskit.wasm",

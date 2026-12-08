@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -41,7 +42,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
-import { lookDpi, type PhoneStatus } from "../src/shared/phone.ts";
+import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
@@ -785,6 +786,125 @@ describe("the MCP server of the app", () => {
       ),
       { unavailable: "the window of Promptline isn't open" },
     );
+  });
+
+  it("nests the window's selection beside it, shows each way, and ends where asked", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    const history = options.history;
+    const layer = history.document.layers[0]?.id as string;
+    history.commit({
+      label: "Squares",
+      author: { kind: "user" },
+      operations: [0, 1, 2].map((at) => ({
+        type: "add-object",
+        layer,
+        index: at,
+        object: {
+          id: `n${at}`,
+          kind: "rect",
+          name: `Sample ${at}`,
+          transform: [1, 0, 0, 1, 900 + at * 50, 900],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 30,
+          height: 20,
+          cornerRadius: 0,
+        },
+      })) as never,
+    });
+    const steps = history.steps.length;
+    const nest = (ids: unknown, turn: unknown) =>
+      fake.handlers.get("nest")?.(
+        ...([{}, { ids, turn }] as never[]),
+      ) as Promise<{
+        left: number;
+        plates: number;
+      } | null>;
+    fake.sent.length = 0;
+    const made = await nest(["n0", "n1", "n2", "gone", 3], false);
+    assert.deepEqual(made, { left: 0, plates: 1 });
+    // One step of the user, and each way shown in the window, not in the chat.
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    const looks = fake.sent.filter(([channel]) => channel === "nest-progress");
+    assert.ok(looks.length > 1);
+    assert.ok(
+      looks
+        .slice(0, -1)
+        .every(([, look]) => (look as { window?: boolean }).window === true),
+    );
+    assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Nothing to nest makes no step, nor does a call without a request.
+    assert.equal(await nest("all", true), null);
+    assert.equal(
+      await (fake.handlers.get("nest")?.(
+        ...([{}] as never[]),
+      ) as Promise<null>),
+      null,
+    );
+    // A step of the drawing ends the nesting, as Escape does, and nothing moves.
+    const ended = nest(["n0", "n1", "n2"], true);
+    options.changed({ ...history.document });
+    assert.equal(await ended, null);
+    const escaped = nest(["n0", "n1", "n2"], true);
+    assert.equal(fake.handlers.get("nest-cancel")?.(), true);
+    assert.equal(await escaped, null);
+    assert.equal(fake.handlers.get("nest-cancel")?.(), false);
+    assert.equal(history.steps.length, steps + 1);
+    // The phone shows the drawing as the way that a nesting tries now lays it.
+    const phone = await pairedPhone(fake);
+    try {
+      const tried = {
+        ...history.document,
+        artboard: { width: 123, height: 45 },
+      };
+      options.progress?.({ kind: "nesting", document: tried, tries: 2 });
+      const events = await phone.ask("GET", "/api/events");
+      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      assert.deepEqual(
+        JSON.parse(first.slice(6)).canvas,
+        JSON.parse(JSON.stringify(phoneCanvas(tried))),
+      );
+      options.progress?.(null);
+    } finally {
+      await phone.quit();
+    }
+  });
+
+  it("nests in the worker that the app brings", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-worker-"));
+    const worker = path.join(folder, "nest-worker.cjs");
+    // A worker that has nothing to lay, as the real one for no parts.
+    writeFileSync(
+      worker,
+      'const { parentPort } = require("node:worker_threads"); parentPort.once("message", () => parentPort.postMessage({ type: "done", result: null }));',
+    );
+    try {
+      const fake = fakeElectron(false);
+      startApp(
+        fake.electron,
+        { ...paths, nestWorker: worker },
+        "linux",
+        undefined,
+        fake.mcp,
+        {},
+      );
+      await fake.becomeReady();
+      assert.equal(
+        await fake.handlers.get("nest")?.(
+          ...([{}, { ids: [], turn: false }] as never[]),
+        ),
+        null,
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("takes another port and the token of a developer from the environment", async () => {

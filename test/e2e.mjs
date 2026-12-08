@@ -348,7 +348,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -524,10 +524,16 @@ async function steps(page, app) {
     expect(!nested.isError, `nest_objects failed: ${JSON.stringify(nested)}`);
     await page.waitForFunction(() => globalThis.looks.at(-1) === null);
     const looks = await page.evaluate(() => globalThis.looks);
-    const tries = looks.filter((look) => look?.kind === "nesting");
+    // The ways that it tries, a few each second, each later than the one before.
+    const tries = looks.filter(
+      (look) => look?.kind === "nesting" && look.tries > 0,
+    );
     expect(
-      tries.length > 1 && tries.every((look, at) => look.tries === at + 1),
-      `The nesting showed no tries, one by one: ${JSON.stringify(looks)}`,
+      tries.length > 0 &&
+        tries.every(
+          (look, at) => at === 0 || look.tries > (tries[at - 1]?.tries ?? 0),
+        ),
+      `The nesting showed no tries, one after the other: ${JSON.stringify(looks)}`,
     );
     const bar = await page.evaluate(() => {
       const shown = document.querySelector("#nest-look");
@@ -542,8 +548,8 @@ async function steps(page, app) {
     await page.evaluate(() => window.app.undo());
 
     // Christmas balls with names, nine for a board of 300 × 213 mm that takes eight:
-    // turned, the agent's nesting lays them a quarter round in rows, eight on the
-    // board and the ninth on a second plate, and counts eight that fit beside the
+    // turned, the agent's nesting lays eight on the board, the way that leaves the
+    // largest rest, and the ninth on a second plate, and counts eight that fit beside the
     // ninth. They lie on a layer of their own, the others hidden, as what shows on the
     // board keeps its room in the count.
     const ballsAdded = await page.evaluate(async () => {
@@ -629,7 +635,7 @@ async function steps(page, app) {
     expect(
       ballsLaid?.left === 0 &&
         ballsLaid.plates === 2 &&
-        ballsLaid.turned === 9 &&
+        ballsLaid.turned >= 8 &&
         ballsOnBoard === 8,
       `nest_objects laid ${JSON.stringify(ballsNested)}, ${ballsOnBoard} on the board`,
     );
@@ -5509,6 +5515,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await materialsSteps(page, app);
   await sizesSteps(page, app);
   await editSteps(page, app);
+  await nestLiveSteps(page, app);
 }
 
 /**
@@ -7432,4 +7439,199 @@ async function layerSteps(page) {
   } finally {
     await client.close();
   }
+}
+
+/**
+ * A nesting that takes a while, as the user watches it: the chat's nest_objects lays
+ * twenty parts by the degree beside the main process, and the window shows the ways
+ * that it tries while it searches, counted and with the best rest, and stays
+ * responsive; the one step comes at the end. The window's own Nest, with Turn parts
+ * ticked and ended with Escape, moves nothing, and the box stays ticked.
+ */
+async function nestLiveSteps(page, app) {
+  const started = Date.now();
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    const ell = (width, height, bar) =>
+      `M0 0 L${width} 0 L${width} ${bar} L${bar} ${bar} L${bar} ${height} L0 ${height} Z`;
+    const rectangle = (width, height) =>
+      `M0 0 L${width} 0 L${width} ${height} L0 ${height} Z`;
+    return window.app.edit("Parts to nest", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      ...Array.from({ length: 20 }, (_, at) => ({
+        type: "add-object",
+        layer: layer.id,
+        index: at,
+        object: {
+          id: `live-${at}`,
+          kind: "path",
+          name: `Sample ${at + 1}`,
+          d:
+            at % 2 ? ell(30 + at, 25 + at, 8) : rectangle(25 + 2 * at, 12 + at),
+          transform: [1, 0, 0, 1, 3000 + at * 100, 3000],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+        },
+      })),
+    ]);
+  });
+  expect(!refused, `The parts to nest were refused: ${refused}.`);
+  const ids = Array.from({ length: 20 }, (_, at) => `live-${at}`);
+  await page.evaluate(() => {
+    globalThis.liveLooks = [];
+    window.app.onNestProgress((look) =>
+      globalThis.liveLooks.push(
+        look?.kind === "nesting"
+          ? {
+              tries: look.tries,
+              of: look.of ?? 0,
+              window: look.window === true,
+              at: performance.now(),
+              detail: document.querySelector("#nest-look .try")?.textContent,
+              stop: !document.querySelector("#nest-look .nest-stop")?.hidden,
+              laid: Object.values(look.document.objects).filter(
+                (object) => object.transform[4] < 2000,
+              ).length,
+            }
+          : null,
+      ),
+    );
+  });
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("Live nesting"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url !== null) {
+    const client = new Client({ name: "e2e-live-nest", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const asked = Date.now();
+    const call = client.callTool({
+      name: "nest_objects",
+      arguments: { ids, turn: true },
+    });
+    await page.waitForFunction(
+      () => globalThis.liveLooks.some((look) => look?.tries > 0),
+      null,
+      { timeout: 60_000 },
+    );
+    const firstSeen = Date.now() - asked;
+    // While it searches, the window gets its answers at once, and the drawing is as
+    // it was: the ways are previews, not steps.
+    const before = Date.now();
+    const unmoved = await page.evaluate(async (ids) => {
+      const shown = await window.app.document();
+      return ids.filter((id) => shown.objects[id].transform[4] >= 2000).length;
+    }, ids);
+    const answered = Date.now() - before;
+    const searching = await page.evaluate(
+      () => globalThis.liveLooks.at(-1) !== null,
+    );
+    const nested = await call;
+    const took = Date.now() - asked;
+    await client.close();
+    expect(!nested.isError, `nest_objects failed: ${JSON.stringify(nested)}`);
+    const made = JSON.parse(nested.content[0].text);
+    await page.waitForFunction(() => globalThis.liveLooks.at(-1) === null);
+    const looks = await page.evaluate(() => globalThis.liveLooks);
+    const ways = looks.filter((look) => look && look.tries > 0);
+    expect(
+      ways.length >= 2 &&
+        ways.every(
+          (look, at) =>
+            !look.window &&
+            look.stop &&
+            look.of >= look.tries &&
+            look.laid > 0 &&
+            /\d+ (of|von) \d+/.test(look.detail ?? "") &&
+            (at === 0 || look.tries > (ways[at - 1]?.tries ?? 0)),
+        ),
+      `The window didn't follow the ways of the nesting: ${JSON.stringify(looks)}`,
+    );
+    expect(
+      firstSeen < took - 200,
+      `The first way showed only at the end: after ${firstSeen} of ${took} ms.`,
+    );
+    expect(
+      !searching || (unmoved === 20 && answered < 1500),
+      `While nesting, the window waited ${answered} ms and saw ${unmoved} parts unmoved.`,
+    );
+    const laid = await page.evaluate(async (ids) => {
+      const shown = await window.app.document();
+      return ids.filter((id) => shown.objects[id].transform[4] < 2000).length;
+    }, ids);
+    expect(
+      made.left === 0 &&
+        made.parts.length === 20 &&
+        made.parts.every((part) => part.plate >= 1 && part.degrees >= 0) &&
+        made.remnant?.percent > 0 &&
+        laid === 20,
+      `nest_objects laid ${JSON.stringify(made)}, ${laid} on the plates.`,
+    );
+    console.log(
+      `Live nesting: ${ways.length} ways shown, the first after ${firstSeen} ms of ${took} ms; the window answered in ${answered} ms.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  }
+  // The window's own Nest, as the user goes: all selected, Turn parts ticked, Nest,
+  // then Escape: the parts stay where they were, and the box stays ticked.
+  await page.evaluate(() => {
+    globalThis.liveLooks = [];
+  });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 20,
+  );
+  await page.click('[data-panel="inspector"]');
+  const turnBox = '#panel-inspector input[data-act="nest:turn"]';
+  await page.click(turnBox);
+  await page.click('#panel-inspector [data-act="nest"]');
+  await page.waitForFunction(
+    () => globalThis.liveLooks.some((look) => look?.tries > 0),
+    null,
+    { timeout: 60_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => globalThis.liveLooks.at(-1) === null, null, {
+    timeout: 10_000,
+  });
+  const kept = await page.evaluate(
+    async ({ ids, turnBox }) => {
+      const shown = await window.app.document();
+      return {
+        unmoved: ids.filter((id) => shown.objects[id].transform[4] >= 2000)
+          .length,
+        bar: document.querySelector("#nest-look")?.hidden,
+        window: globalThis.liveLooks.some((look) => look?.window),
+        ticked: document.querySelector(turnBox)?.checked,
+      };
+    },
+    { ids, turnBox },
+  );
+  expect(
+    kept.unmoved === 20 && kept.bar === true && kept.window && kept.ticked,
+    `Escape didn't end the nesting of the window: ${JSON.stringify(kept)}`,
+  );
+  console.log(`Live nesting checked in ${Date.now() - started} ms.`);
 }

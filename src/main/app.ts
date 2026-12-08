@@ -36,7 +36,12 @@ import { leanDocument } from "../shared/document/check.ts";
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
-import { type Document, MAX_PLATES } from "../shared/document/model.ts";
+import {
+  type Document,
+  type Id,
+  MAX_PLATES,
+} from "../shared/document/model.ts";
+import { nestParts } from "../shared/document/plates.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -47,6 +52,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
+import type { NestLook } from "../shared/nest-look.ts";
 import {
   lookDpi,
   type NotifyStatus,
@@ -106,6 +112,7 @@ import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { inProcessThread, Nesting, nestShown, threadOf } from "./nesting.ts";
 import { askPage } from "./page.ts";
 import { PhoneControl } from "./phone/control.ts";
 import { homeAssistantOf, pushNote } from "./phone/notify.ts";
@@ -208,6 +215,11 @@ export interface AppPaths {
   sample?: string;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
   phones?: string;
+  /**
+   * The worker that nests beside the main process, dist/main/nest-worker.cjs; without
+   * it, the main process nests itself, a slice at a time.
+   */
+  nestWorker?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -868,7 +880,24 @@ export function startApp(
     // Each window draws the document again after each step, and shows the title of
     // the project; on macOS the window marks its changes and its file too.
     let recent = paths.recent ? readRecent(paths.recent) : [];
+    // The nesting, beside the main process, and the drawing as the way that it tries
+    // now lays it, which each window and the phone show until its step comes.
+    const nestWorker = paths.nestWorker;
+    const nesting = new Nesting(
+      nestWorker ? () => threadOf(nestWorker) : () => inProcessThread(),
+    );
+    let looking: Document | null = null;
+    const showLook = (look: NestLook | null) => {
+      looking = look?.document ?? null;
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("nest-progress", look);
+      }
+    };
     const changed = (document: Document) => {
+      // A step of the drawing ends the nesting of the drawing before it.
+      if (nesting.drawing && nesting.drawing !== document) {
+        nesting.cancel();
+      }
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("document-changed", document);
         window.webContents.send("project-changed", project?.title);
@@ -1022,12 +1051,9 @@ export function startApp(
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
-      // Each window shows what a nesting tries, until its step comes.
-      progress: (look) => {
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("nest-progress", look);
-        }
-      },
+      // Each window and the phone show what a nesting tries, until its step comes.
+      progress: showLook,
+      nesting,
       // No pictures where the chat says so.
       generate: async (prompt, count, from) =>
         settings.pictureModel === "off"
@@ -1519,6 +1545,39 @@ export function startApp(
         return (error as Error).message;
       }
     });
+    // The nesting of the window's button, beside the main process: each way that it
+    // tries shows, its result is one step of the user, and Escape ends it.
+    ipcMain.handle("nest", async (_event, request: unknown) => {
+      const { ids, turn } = (request ?? {}) as Record<string, unknown>;
+      const document = history.document;
+      const found = (Array.isArray(ids) ? ids : []).filter(
+        (id): id is Id => typeof id === "string" && id in document.objects,
+      );
+      let result: { left: number; plates: number } | null = null;
+      await nestShown(
+        nesting,
+        history,
+        { parts: nestParts(document, found), turn: turn === true },
+        (look) =>
+          showLook(
+            look && look.kind === "nesting" ? { ...look, window: true } : look,
+          ),
+        (made) => {
+          result = { left: made.left, plates: made.plates };
+          if (made.operations.length > 0) {
+            changed(
+              history.commit({
+                label: made.label,
+                author: { kind: "user" },
+                operations: made.operations,
+              }),
+            );
+          }
+        },
+      );
+      return result;
+    });
+    ipcMain.handle("nest-cancel", () => nesting.cancel());
     // The list of the history: the steps done and undone, each with its author, and
     // a click on one goes back or forward to it.
     ipcMain.handle("history", () => historyList(history));
@@ -1615,7 +1674,8 @@ export function startApp(
             return null;
           }
         },
-        document: () => history.document,
+        // While a nesting searches, the drawing as the way that it tries lays it.
+        document: () => looking ?? history.document,
         chat: () => ({ log: chatLog, working: turn !== null }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
