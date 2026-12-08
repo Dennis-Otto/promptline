@@ -114,6 +114,13 @@ const EN = {
   "history.start": "Opened",
   "history.you": "You",
   "history.goTo": "Go back or forward to “{label}”",
+  "history.keep": "Keep a checkpoint",
+  "history.keepHint":
+    "Keeps the drawing as it is now under a name, to come back to it in one step",
+  "history.checkpointName": "Checkpoint {count}",
+  "history.checkpoint": "Checkpoint",
+  "history.backTo":
+    "Go back to the checkpoint “{name}”, as one step that undo takes back",
   "history.heights":
     "Go back or forward to “{label}”, and show on the canvas where the red dot measured",
   "chat.intro":
@@ -288,6 +295,9 @@ const EN = {
   "chat.tool.list_machines": "List the machines",
   "chat.tool.undo": "Undo",
   "chat.tool.redo": "Redo",
+  "chat.tool.checkpoint": "Keep a checkpoint",
+  "chat.tool.restore_checkpoint": "Go back to a checkpoint",
+  "chat.tool.list_checkpoints": "List the checkpoints",
   "layers.objects": "{count} objects",
   "layers.show": "Show {name}",
   "layers.hide": "Hide {name}",
@@ -1904,6 +1914,13 @@ const DE: Record<MessageKey, string> = {
   "history.start": "Geöffnet",
   "history.you": "Du",
   "history.goTo": "Zurück oder vor zu „{label}“",
+  "history.keep": "Zwischenstand merken",
+  "history.keepHint":
+    "Merkt sich die Zeichnung, wie sie jetzt ist, um mit einem Schritt zu ihr zurückzukehren",
+  "history.checkpointName": "Zwischenstand {count}",
+  "history.checkpoint": "Zwischenstand",
+  "history.backTo":
+    "Zurück zum Zwischenstand „{name}“, als ein Schritt, den Rückgängig zurücknimmt",
   "history.heights":
     "Zurück oder vor zu „{label}“ und auf der Arbeitsfläche zeigen, wo der rote Punkt gemessen hat",
   "chat.intro":
@@ -2078,6 +2095,9 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.list_machines": "Maschinen auflisten",
   "chat.tool.undo": "Rückgängig",
   "chat.tool.redo": "Wiederholen",
+  "chat.tool.checkpoint": "Zwischenstand merken",
+  "chat.tool.restore_checkpoint": "Zu einem Zwischenstand zurück",
+  "chat.tool.list_checkpoints": "Zwischenstände auflisten",
   "layers.objects": "{count} Objekte",
   "layers.show": "{name} einblenden",
   "layers.hide": "{name} ausblenden",

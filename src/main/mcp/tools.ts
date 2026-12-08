@@ -84,7 +84,11 @@ import {
 } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
-import type { History, Transaction } from "../../shared/document/history.ts";
+import {
+  type History,
+  historyList,
+  type Transaction,
+} from "../../shared/document/history.ts";
 import {
   ICON_SIZE,
   type Icon,
@@ -5783,6 +5787,82 @@ export const TOOLS: readonly Tool[] = [
       const label = workspace.history.redo();
       workspace.changed(workspace.history.document);
       return { redone: label };
+    },
+  }),
+  tool({
+    name: "checkpoint",
+    title: "Keep a checkpoint",
+    description:
+      "Keeps the document as it is now under a name, a safe point to come back to with restore_checkpoint in one step, instead of a long row of undo: take one before a risky change, such as combining many shapes or nesting. A checkpoint of the same name is replaced. It isn't a step of the history; the history panel shows it, and the user can go back to it there too. Kept with the open document while Promptline runs, not in the project file; the last 30.",
+    input: {
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .describe("A short name, such as before nesting"),
+    },
+    readOnly: false,
+    run: (workspace, { name }) => {
+      const history = workspace.history;
+      const replaced = history.checkpoints.some((each) => each.name === name);
+      history.checkpoint(name);
+      // The history panel shows it, as a change of the history.
+      workspace.changed(history.document);
+      return {
+        name,
+        replaced,
+        steps: history.steps.length,
+        checkpoints: history.checkpoints.length,
+      };
+    },
+  }),
+  tool({
+    name: "restore_checkpoint",
+    title: "Go back to a checkpoint",
+    description:
+      "Brings back the document as a checkpoint kept it, as one step, which undo takes back like any other: whatever was done since, by the agent or the user. Returns whether anything changed.",
+    input: {
+      name: z.string().min(1).describe("The name of the checkpoint"),
+    },
+    readOnly: false,
+    run: (workspace, { name }) => {
+      const history = workspace.history;
+      const before = history.document;
+      const restored = history.restore(name, {
+        kind: "agent",
+        client: workspace.client,
+      });
+      if (!restored) {
+        const names = history.checkpoints.map((each) => each.name);
+        throw new DocumentError(
+          names.length === 0
+            ? `There is no checkpoint ${name}: none was kept; checkpoint keeps one.`
+            : `There is no checkpoint ${name}; there are ${names.join(", ")}.`,
+        );
+      }
+      workspace.changed(restored);
+      return { restored: name, changed: restored !== before };
+    },
+  }),
+  tool({
+    name: "list_checkpoints",
+    title: "List the checkpoints",
+    description:
+      "The checkpoints of the open document, the oldest first: each with its name, when it was kept, how many steps of the history were done then (null where the history since went another way), and how many objects it holds.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const history = workspace.history;
+      const positions = historyList(history).checkpoints ?? [];
+      return {
+        checkpoints: history.checkpoints.map((each, at) => ({
+          name: each.name,
+          kept: new Date(each.at).toISOString(),
+          steps: positions[at]?.position ?? null,
+          objects: Object.keys(each.document.objects).length,
+        })),
+      };
     },
   }),
 ];

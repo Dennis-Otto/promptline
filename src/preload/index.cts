@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld("app", {
     history: (): Promise<unknown> => ipcRenderer.invoke("history"),
     goToStep: (position: number): Promise<unknown> =>
         ipcRenderer.invoke("history-go", position),
+    // A checkpoint kept under a name, or brought back as one step.
+    checkpoint: (
+        request: { keep: string } | { restore: string },
+    ): Promise<unknown> => ipcRenderer.invoke("history-checkpoint", request),
     // The project: its title, a command of the menu File, and that menu itself.
     project: (command?: string): Promise<string> =>
         ipcRenderer.invoke("project", command),

@@ -1481,6 +1481,22 @@ export function startApp(
       }
       return historyList(history);
     });
+    // A checkpoint that the user keeps under a name, or goes back to as one step.
+    ipcMain.handle("history-checkpoint", (_event, request: unknown) => {
+      const { keep, restore } = (request ?? {}) as Record<string, unknown>;
+      const named = (name: unknown) =>
+        typeof name === "string" && name.trim() !== "" && name.length <= 80;
+      if (named(keep)) {
+        history.checkpoint((keep as string).trim());
+      } else if (named(restore)) {
+        const before = history.document;
+        const after = history.restore(restore as string, { kind: "user" });
+        if (after && after !== before) {
+          changed(after);
+        }
+      }
+      return historyList(history);
+    });
     // Undo and redo take the newest step, whoever made it, by hand or an agent.
     // The drawing before the steps of the turn of the agent, for a look at what it changed.
     // The client of a turn: that of the last turn, else that of the chat now.

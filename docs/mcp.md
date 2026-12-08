@@ -87,6 +87,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
+| `checkpoint` | the document as it is now kept under a name, a safe point before a risky change; not a step, a checkpoint of the same name replaced; kept with the open document while Promptline runs, not in the project file, the last 30 |
+| `restore_checkpoint` | the document of a checkpoint brought back as one step, which undo takes back, instead of a long row of undo; says which checkpoints there are where the name is unknown |
+| `list_checkpoints` | the checkpoints of the open document: name, when kept, how many steps were done then, how many objects |
 
 The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry; it has a minute for one step, as many detailed shapes take it some seconds. Where nothing would change, the error says why: shapes that don't overlap, an open line without an area, a picture or a text without an outline, or a contour inside that leaves nothing of shapes thinner than twice its distance, with their size.
 

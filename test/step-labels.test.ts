@@ -138,6 +138,13 @@ describe("the names of the steps in German", () => {
         "Prepare an order of 40 on 2 plates",
         "Auftrag über 40 Stück auf 2 Platten vorbereiten",
       ],
+      // The parts of paths, and a checkpoint brought back.
+      ["Fill 1 hole(s)", "1 Loch füllen"],
+      ["Fill 3 hole(s)", "3 Löcher füllen"],
+      ["Remove 1 subpath(s)", "1 Teilpfad entfernen"],
+      ["Remove 2 subpath(s)", "2 Teilpfade entfernen"],
+      ["Back to Zwischenstand 1", "Zurück zu Zwischenstand 1"],
+      ["Merge Gravur into Cut", "Gravur mit Cut zusammenführen"],
       ["Something new", "Something new"],
     ];
     for (const [english, german] of cases) {

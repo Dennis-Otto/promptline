@@ -339,7 +339,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -6079,7 +6079,51 @@ async function editSteps(page, app) {
   await partsBecome(2, "Remove This Part");
   await command("fill-holes");
   await partsBecome(1, "Fill Holes");
+  await checkpointSteps(page, command);
   await layerSteps(page);
+}
+
+/**
+ * A checkpoint, as the user keeps one in the history panel: the star is kept, then
+ * deleted; a click on the checkpoint brings it back as one step, which undo takes back.
+ */
+async function checkpointSteps(page, command) {
+  await page.click('[data-panel="history"]');
+  await page.click("#keep-checkpoint");
+  await page.waitForSelector(
+    '#history .checkpoint [data-checkpoint="Checkpoint 1"]',
+    { timeout: 5_000 },
+  );
+  await command("select-all");
+  await command("delete");
+  const star = () =>
+    page.evaluate(
+      async () =>
+        (await window.app.document()).objects["star-ring"] !== undefined,
+    );
+  const starBecomes = async (there, what) => {
+    let now = await star();
+    for (let tries = 0; tries < 50 && now !== there; tries += 1) {
+      await page.waitForTimeout(100);
+      now = await star();
+    }
+    expect(now === there, `${what} left the star ${now ? "there" : "gone"}.`);
+  };
+  await starBecomes(false, "Delete");
+  await page.click('#history [data-checkpoint="Checkpoint 1"]');
+  await starBecomes(true, "The checkpoint");
+  // The newest step of the list goes back to the checkpoint.
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#history .step[aria-current="step"] .label')
+        ?.textContent === "Back to Checkpoint 1",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await starBecomes(false, "Undo of the checkpoint");
+  await page.evaluate(() => window.app.redo());
+  await starBecomes(true, "Redo of the checkpoint");
 }
 
 /**

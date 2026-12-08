@@ -319,6 +319,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Change (.+)$/, (a) => `${a} ändern`],
   [/^Remove the parameter (.+)$/, (a) => `Parameter ${a} entfernen`],
   [
+    /^Remove (\d+) subpath\(s\)$/,
+    (a) => `${a} ${a === "1" ? "Teilpfad" : "Teilpfade"} entfernen`,
+  ],
+  [
     /^Remove the formula of the (.+)$/,
     (a) => `Formel von ${field(a)} entfernen`,
   ],
@@ -347,6 +351,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Take variant ([ABC])$/, (a) => `Variante ${a} nehmen`],
   [/^Write (.+)$/, (a) => `${a} schreiben`],
   [/^Crop (.+)$/, (a) => `${a} zuschneiden`],
+  [/^Back to (.+)$/, (a) => `Zurück zu ${a}`],
   [/^Restore (.+)$/, (a) => `${a} wiederherstellen`],
   [/^Engrave (.+) \((.+)\)$/, (a, b) => `${a} gravieren (${b})`],
   [/^Vectorize (.+) \(outline\)$/, (a) => `${a} als Umrisse vektorisieren`],
@@ -367,6 +372,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a) => `Kontur von ${a} in Fläche umwandeln`,
   ],
   [/^Break apart (.+)$/, (a) => `${a} zerlegen`],
+  [
+    /^Fill (\d+) hole\(s\)$/,
+    (a) => `${a} ${a === "1" ? "Loch" : "Löcher"} füllen`,
+  ],
   [/^Join (.+)$/, (a) => `${a} verbinden`],
   [/^Nest (.+)$/, (a) => `${a} verschachteln`],
   [/^Repeat (.+)$/, (a) => `${a} wiederholen`],

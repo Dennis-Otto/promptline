@@ -1224,6 +1224,7 @@ describe("mount", () => {
     exportSelection: async () => false,
     history: async () => ({ done: [], undone: [] }),
     goToStep: async () => ({ done: [], undone: [] }),
+    checkpoint: async () => ({ done: [], undone: [] }),
     project: async () => "Untitled",
     onProjectChanged: () => {},
     tabs: async () => ({

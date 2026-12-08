@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Circle,
   createIcons,
+  Flag,
   FolderOpen,
   Grid3x3,
   Hand,
@@ -674,6 +675,7 @@ createIcons({
     X,
     Hand,
     History: HistoryIcon,
+    Flag,
     Layers,
     ListTree,
     Plus,
@@ -2021,6 +2023,7 @@ async function showHistory(list?: HistoryList) {
     return;
   }
   const shown = list ?? (await window.app.history());
+  historyShown = shown;
   const steps = shown.done.length;
   leaveHeights(steps);
   historyList.innerHTML = historyHtml(shown, locale);
@@ -2040,7 +2043,32 @@ function leaveHeights(position: number | null) {
     repaint();
   }
 }
+/** The list of the history as the panel shows it last, whose checkpoints name the next. */
+let historyShown: HistoryList | null = null;
+// Keep a checkpoint: the drawing as it is now, under the next free name.
+document.querySelector("#keep-checkpoint")?.addEventListener("click", () => {
+  const taken = new Set(
+    (historyShown?.checkpoints ?? []).map((each) => each.name),
+  );
+  let count = taken.size + 1;
+  while (taken.has(text("history.checkpointName", { count }))) {
+    count += 1;
+  }
+  void window.app
+    .checkpoint({ keep: text("history.checkpointName", { count }) })
+    .then((list) => showHistory(list));
+});
 historyList.addEventListener("click", (event) => {
+  // A checkpoint brings its drawing back, as one step.
+  const kept = (event.target as Element).closest<HTMLElement>(
+    "[data-checkpoint]",
+  );
+  if (kept) {
+    void window.app
+      .checkpoint({ restore: kept.dataset.checkpoint as string })
+      .then((list) => showHistory(list));
+    return;
+  }
   const step = (event.target as Element).closest<HTMLElement>("[data-step]");
   if (step) {
     const position = Number(step.dataset.step);
