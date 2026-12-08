@@ -29,7 +29,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `pick_variant` | keeps the variant that the user chose, such as "take B", on the artboard, and removes the others, as one step |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
-| `remove_objects` | objects, as one step |
+| `remove_objects` | objects, or groups with all their objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
 | `nest_objects` | packs objects onto the artboard with a gap and a margin from its edges (3 mm unless given), the tallest first, turning parts where asked, clear of what lies there already; parts of one outline also go in rows, all turned alike, which often fits more; a single group nests its parts, and the panels of a box nest each apart and stay in their group; what doesn't fit goes onto further plates beside the artboard, unless `plates` is false; the window shows each way that it tries |
@@ -85,7 +85,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. A tool that takes a list of ids also takes a group by its id or its name, such as the `group-1` that `import_svg` returns, which stands for all its objects; `render_preview` also takes a layer for all of its objects. A tool that takes one object takes a group of one object too. Where a name is unknown, the error lists the groups, layers and objects of the document, at most 30, so that the next call finds the right one. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

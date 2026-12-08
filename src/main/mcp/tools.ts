@@ -203,6 +203,11 @@ import {
   qrModules,
   qrPathData,
 } from "../../shared/document/qr.ts";
+import {
+  emptiedGroups,
+  memberIds,
+  namedOf,
+} from "../../shared/document/refs.ts";
 import { outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
@@ -808,47 +813,35 @@ async function outlinesAround(
 }
 
 /**
- * The id of an object that a call names by its id or by its name, which is an alias:
- * a DocumentError where no object, or more than one, has it.
+ * The id of an object that a call names by its id or by its name, which is an alias, or
+ * by a group that holds that one object alone: a DocumentError where none or more than
+ * one has it, which lists what there is, or where the group holds several.
  */
 export function objectId(document: Document, ref: string): string {
-  if (document.objects[ref]) {
-    return ref;
+  const named = namedOf(document, ref);
+  if (named.ids.length !== 1) {
+    throw new DocumentError(
+      `${named.name} is a group of ${named.ids.length} objects, and this takes one: name one of ${named.ids.join(", ")}.`,
+    );
   }
-  const named = Object.values(document.objects).filter(
-    (object) => object.name === ref,
-  );
-  if (named.length === 1) {
-    return (named[0] as DrawObject).id;
-  }
-  throw new DocumentError(
-    named.length === 0
-      ? `The document has no object with the id or the name ${ref}.`
-      : `${named.length} objects have the name ${ref}: ${named.map((object) => object.id).join(", ")}; name one by its id.`,
-  );
+  return named.ids[0] as string;
 }
 
-/** The objects of a part, named by their ids or names, or by the id or the name of their group. */
-function partIds(document: Document, refs: readonly string[]): string[] {
-  return [
-    ...new Set(
-      refs.flatMap((ref) => {
-        const group =
-          document.objects[ref] === undefined
-            ? (document.groups?.[ref] ??
-              Object.values(document.groups ?? {}).find(
-                (each) => each.name === ref,
-              ))
-            : undefined;
-        return group
-          ? Object.values(document.objects)
-              .filter((object) => object.group === group.id)
-              .map((object) => object.id)
-          : [objectId(document, ref)];
-      }),
-    ),
-  ];
+/**
+ * The objects that a call names by their ids or names, each once: a group stands for
+ * all its objects, and where the call takes them, a layer for all of its objects.
+ */
+function idsOf(
+  document: Document,
+  refs: readonly string[],
+  layers = false,
+): string[] {
+  return memberIds(document, refs, { layers });
 }
+
+/** How a list of ids describes itself, for the tools that take groups. */
+const GROUPED =
+  "Ids or names of objects, or of groups, which stand for all their objects";
 
 /** Refuses a name that another object or group has, as names are aliases. */
 function checkFreeName(document: Document, name: string, id: string): void {
@@ -1559,17 +1552,19 @@ export const TOOLS: readonly Tool[] = [
     name: "remove_objects",
     title: "Remove objects",
     description:
-      "Removes the objects with the ids, as one step that undo takes back.",
-    input: { ids: z.array(z.string()).min(1).describe("Ids or names") },
+      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back.",
+    input: { ids: z.array(z.string()).min(1).describe(GROUPED) },
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
-      step(
-        workspace,
-        `Remove ${found.length} object(s)`,
-        found.map((id) => ({ type: "remove-object", id })),
-      );
+      const found = idsOf(document, ids);
+      step(workspace, `Remove ${found.length} object(s)`, [
+        ...found.map((id): Operation => ({ type: "remove-object", id })),
+        // A group that holds nothing then goes as well.
+        ...emptiedGroups(document, found).map(
+          (id): Operation => ({ type: "remove-group", id }),
+        ),
+      ]);
       return { removed: found };
     },
   }),
@@ -1700,17 +1695,16 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects, else all of them"),
+        .describe(
+          "Ids or names of the objects or their groups, else all of them",
+        ),
     },
     readOnly: false,
     run: (workspace, { name, ids }) => {
       const document = workspace.history.document;
       const saved = templatesOf(workspace).save(
         name,
-        templateOf(
-          document,
-          (ids ?? []).map((each) => objectId(document, each)),
-        ),
+        templateOf(document, idsOf(document, ids ?? [])),
       );
       return { name: saved.name, ...templateFields(saved.document) };
     },
@@ -1725,14 +1719,16 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the design, else all objects"),
+        .describe(
+          "Ids or names of the objects of the design or their groups, else all objects",
+        ),
     },
     readOnly: false,
     run: (workspace, { count, ids }) => {
       const document = workspace.history.document;
       const made = startVariantsEdit(
         document,
-        (ids ?? []).map((ref) => objectId(document, ref)),
+        idsOf(document, ids ?? []),
         count as 2 | 3,
       );
       if (typeof made === "string") {
@@ -1751,12 +1747,12 @@ export const TOOLS: readonly Tool[] = [
       "Puts objects into a variant as one step, each moved across by as far as the place of the variant lies from where it is: objects drawn on the artboard into the place of B or C beside it, or from one variant into another. Returns their ids.",
     input: {
       variant: z.enum(VARIANTS),
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { variant, ids }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const made = putInVariantEdit(document, found, variant);
       step(workspace, made.label, made.operations);
       return { ids: found };
@@ -1787,7 +1783,7 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the design"),
+        .describe("Ids or names of the objects of the design, or of its group"),
       lines: z.string().optional().describe("The names, or a table of orders"),
       file: z
         .string()
@@ -1805,9 +1801,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, lines, file, onPieces }) => {
       const document = workspace.history.document;
-      const design = (ids ?? Object.keys(document.objects)).map((each) =>
-        objectId(document, each),
-      );
+      const design = idsOf(document, ids ?? Object.keys(document.objects));
       if (file !== undefined && !workspace.attachment) {
         throw new DocumentError("Only the chat of Promptline sends files.");
       }
@@ -1881,7 +1875,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
         .positive()
         .optional(),
@@ -1889,7 +1883,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, distance }) => {
       const document = workspace.history.document;
-      const own = ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, ids);
       if (!workspace.geometry) {
         throw new DocumentError(
           "This takes the window of Promptline, which computes the geometry.",
@@ -1922,7 +1916,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Weeds a design of vinyl, named by ids or names: a frame around it at the margin, and lines through the empty space between its parts, across, down or both, halfway between two parts that lie one above the other or side by side, which run from the frame to the frame but stop the margin before any part, so that the waste around the design peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else the first layer that cuts, else a new one. Returns the group, the frame and the lines.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       margin: mm(
         "How far the frame and the lines keep from the parts, 3 unless given",
       )
@@ -1939,14 +1933,10 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, margin, lines }) => {
       const document = workspace.history.document;
-      const made = weedingEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        {
-          margin: margin ?? DEFAULT_WEEDING.margin,
-          lines: lines ?? DEFAULT_WEEDING.lines,
-        },
-      );
+      const made = weedingEdit(document, idsOf(document, ids), {
+        margin: margin ?? DEFAULT_WEEDING.margin,
+        lines: lines ?? DEFAULT_WEEDING.lines,
+      });
       step(workspace, made.label, made.operations);
       const [frame, path] = made.ids;
       return { group: made.group, frame, lines: path ?? null };
@@ -1958,7 +1948,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. Returns how many stickers, whether they turned, and the ids added.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       size: z
         .enum(SHEET_SIZES)
         .optional()
@@ -2003,7 +1993,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, input) => {
       const document = workspace.history.document;
-      const own = input.ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, input.ids);
       if (
         input.size === "custom" &&
         (input.width === undefined || input.height === undefined)
@@ -2043,7 +2033,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Helps closed shapes, named by ids or names, peel as die-cut stickers that the C1 cuts through their backing. kind tab: the outline cut through gets a small round tab at its sharpest corner under 120°, else at its point farthest to the lower right, and a kiss cut across the tab's base closes the shape's own contour; a tab keeps 1 mm from the other outlines that cut, or takes the next spot; a shape where none fits stays. kind border: the shape becomes the kiss cut, and its outline at the distance is cut through. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. One step. Returns the ids added or moved, and the names of the shapes without a tab.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       kind: z
         .enum(["tab", "border"])
         .optional()
@@ -2064,7 +2054,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, kind, width, depth, border }) => {
       const document = workspace.history.document;
-      const own = ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, ids);
       const help: PeelHelp =
         kind === "border"
           ? { kind, border: border ?? DEFAULT_BORDER }
@@ -2323,7 +2313,10 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Adds dimension lines to objects, as in a workshop drawing: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. Returns the group of the dimension lines.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names of the objects"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects, or of their groups"),
       offset: z
         .number()
         .min(2)
@@ -2339,7 +2332,7 @@ export const TOOLS: readonly Tool[] = [
           const document = workspace.history.document;
           const made = dimensionEdit(
             document,
-            ids.map((each) => objectId(document, each)),
+            idsOf(document, ids),
             (words, size) => outlineOf(font, words, size, {}),
             (mm) => `${Math.round(mm * 10) / 10} mm`,
             DIMENSION_LAYERS[0],
@@ -2540,7 +2533,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
       gap: mm(
         "For horizontal or vertical: the space between the objects, instead of spreading them between the outer two",
@@ -2551,7 +2544,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, how, gap }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const made = alignEdit(document, found, how, boxOf, gap);
       if (!made) {
         return { moved: [] };
@@ -2571,7 +2564,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       columns: z.number().int().min(1).optional(),
       rows: z.number().int().min(1).optional(),
       gap: mm("The space between the copies of a grid").optional(),
@@ -2586,7 +2579,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, columns, rows, gap, count, radius }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const repeat: Repeat =
         count === undefined
           ? {
@@ -2828,7 +2821,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, gap, margin, turn, place }) => {
       const document = workspace.history.document;
-      const found = partIds(document, ids);
+      const found = idsOf(document, ids);
       const show = workspace.progress;
       let made: Fits | null;
       try {
@@ -2918,7 +2911,7 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .min(1)
-        .describe("Ids or names of the texts and paths"),
+        .describe("Ids or names of the texts and paths, or of their groups"),
       width: mm("The width of the bridges").positive().optional(),
     },
     readOnly: false,
@@ -3578,13 +3571,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Moves objects onto a layer, above its other objects, in the order of the ids; the objects keep their place on the artboard and take the process of that layer unless they have their own.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       layer: z.string().describe("The id of the layer to move them to"),
     },
     readOnly: false,
     run: (workspace, { ids: refs, layer }) => {
       let document = workspace.history.document;
-      const ids = refs.map((ref) => objectId(document, ref));
+      const ids = idsOf(document, refs);
       const operations: Operation[] = [];
       for (const id of ids) {
         const target = document.layers.find((each) => each.id === layer);
@@ -3608,13 +3601,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group.",
     input: {
-      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      ids: z.array(z.string()).min(2).describe(GROUPED),
       name: z.string().min(1),
     },
     readOnly: false,
     run: (workspace, { ids: refs, name }) => {
       let document = workspace.history.document;
-      const ids = refs.map((ref) => objectId(document, ref));
+      const ids = idsOf(document, refs);
       checkFreeName(document, name, "");
       const order = document.layers.flatMap((layer) =>
         layer.objects.filter((id) => ids.includes(id)),
@@ -3894,7 +3887,9 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects to show alone"),
+        .describe(
+          "Ids or names of the objects to show alone, or of their groups or layers",
+        ),
     },
     readOnly: true,
     run: async (workspace, { ids }) => {
@@ -3905,10 +3900,7 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const shown = ids
-        ? withOnly(
-            document,
-            ids.map((ref) => objectId(document, ref)),
-          )
+        ? withOnly(document, idsOf(document, ids, true))
         : document;
       const { width, height } = shown.artboard;
       // The density that fits the longer side into the pixels of a preview.
@@ -4222,7 +4214,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Joins the paths named by ids or names whose ends meet, either way round, into one path, and closes a path whose end meets its start, such as the single lines and arcs of a DXF drawing, so that the laser cuts one outline and a fill or a contour takes it. Ends within the tolerance count as one point. Returns the id of the path.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       tolerance: mm(
         "How near two ends lie that they count as one, 0.05 unless given",
       )
@@ -4232,11 +4224,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, tolerance }) => {
       const document = workspace.history.document;
-      const made = joinEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        tolerance,
-      );
+      const made = joinEdit(document, idsOf(document, ids), tolerance);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: no ends of these paths meet, or none is a path.",
@@ -4252,17 +4240,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Rounds the sharp corners of the paths named by ids or names, where two straight sides meet, by a radius in mm, as arcs; a radius that the sides can't hold shrinks to fit, and corners at curves and the ends of open paths stay. A polygon or a star becomes a plain path. Returns the ids that changed.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       radius: mm("The radius of the corners").positive(),
     },
     readOnly: false,
     run: (workspace, { ids, radius }) => {
       const document = workspace.history.document;
-      const made = roundEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        radius,
-      );
+      const made = roundEdit(document, idsOf(document, ids), radius);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these is a path with a sharp corner.",
@@ -4282,15 +4266,12 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Breaks each path or text named by ids or names that has several parts into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it. Returns the ids of the pieces.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
-      const made = breakApartEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-      );
+      const made = breakApartEdit(document, idsOf(document, ids));
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these has several parts.",
@@ -4306,7 +4287,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id.",
     input: {
-      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
     },
     readOnly: false,
@@ -4319,7 +4300,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: z
         .number()
         .describe(
@@ -5065,7 +5046,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { ids }) =>
@@ -5577,7 +5558,7 @@ async function geometryStep(
   nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
 ): Promise<{ added: string[] }> {
   const document = workspace.history.document;
-  const ids = request.ids.map((ref) => objectId(document, ref));
+  const ids = idsOf(document, request.ids);
   if (!workspace.geometry) {
     throw new DocumentError(
       "This takes the window of Promptline, which computes the geometry.",
