@@ -732,8 +732,15 @@ describe("the server of the phone", () => {
       set.document(withPhoto(startDocument()));
       await page.next(4);
       assert.deepEqual(Object.keys(page.parts[3] as object), ["canvas"]);
-      // Nothing changes: now and then a line that says the server is still there.
-      await wait(80);
+      // Nothing changes: now and then a line that says the server is still there. It
+      // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
+      for (
+        let waited = 0;
+        waited < 2_000 && !page.raw().includes(": still here");
+        waited += 20
+      ) {
+        await wait(20);
+      }
       assert.match(page.raw(), /: still here/);
       // A second page of the same phone, then both close.
       const second = await listen(running.port, cookie);
