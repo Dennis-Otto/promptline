@@ -3550,6 +3550,27 @@ body.resizing-sidebar {
   opacity: 0.85;
 }
 
+/* The button that ends a nesting, as Escape does: the bar takes clicks only there. */
+#nest-look .nest-stop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.22);
+  color: white;
+  pointer-events: auto;
+  cursor: default;
+}
+
+#nest-look .nest-stop[hidden] {
+  display: none;
+}
+
 #pick-hint .pick-cancel {
   height: 24px;
   padding: 0 10px;

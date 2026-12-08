@@ -152,7 +152,6 @@ import {
   PLATE_SPACE,
   topOpenLayer,
 } from "../shared/document/model.ts";
-import { NEST_GAP, NEST_MARGIN } from "../shared/document/nest.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
@@ -172,10 +171,8 @@ import {
 } from "../shared/document/pieces.ts";
 import {
   addPlateEdit,
-  nestParts,
   type PlateSummary,
   plateLeft,
-  plateNestSteps,
   plateSummaries,
   platesOf,
   removePlateEdit,
@@ -196,7 +193,6 @@ import {
   seriesEdit,
   seriesRows,
 } from "../shared/document/series.ts";
-import { shapeNestSteps } from "../shared/document/shape-nest.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -1856,10 +1852,12 @@ docTabs.addEventListener("keydown", (event) => {
 });
 /** Whether the window nests the selection now, which a second click then leaves be. */
 let nesting = false;
+/** Whether a nesting searches now, of the window or of an agent, which Escape ends. */
+let nestSearching = false;
 /**
- * Nests the selection by its shapes and shows each way that it tries on the canvas,
- * a frame apart, so that the window stays responsive while it searches; where the
- * drawing changes meanwhile, it ends without a step.
+ * Nests the selection by its shapes beside the main process, which shows each way that
+ * it tries on the canvas (onNestProgress) and makes the best one step; the button then
+ * says what didn't fit, or onto how many plates it went.
  */
 async function nestLive(turn: boolean, act: HTMLElement) {
   if (nesting || !current) {
@@ -1867,55 +1865,15 @@ async function nestLive(turn: boolean, act: HTMLElement) {
   }
   nesting = true;
   const start = current;
-  // What doesn't fit onto the first plate goes onto the next, and on, each plate
-  // nested clear of what lies there; the material of the camera is that of the first.
-  const steps = plateNestSteps(
-    start,
-    nestParts(start, stillThere(start, selection)),
-    (view, ids, at, around) =>
-      shapeNestSteps(
-        view,
-        ids,
-        measuredBox,
-        NEST_GAP,
-        turn,
-        at === 0 ? view.bed?.zone : null,
-        NEST_MARGIN,
-        false,
-        around,
-      ),
-  );
-  let tries = 0;
   try {
-    showNestLook({ kind: "nesting", document: start, tries }, false);
-    for (;;) {
-      await painted();
-      if (current !== start) {
-        return;
-      }
-      const next = steps.next();
-      if (next.done) {
-        const made = next.value;
-        if (made && made.left > 0) {
-          act.title = text("inspector.nestLeft", { count: made.left });
-        } else if (made && made.plates > platesOf(start)) {
-          act.title = text("plates.nested", { plates: made.plates });
-        }
-        await commit(made);
-        return;
-      }
-      tries += 1;
-      looking = applyAll(start, next.value.operations).document;
-      showNestLook({ kind: "nesting", document: looking, tries }, false);
-      draw(looking);
+    const made = await window.app.nest(stillThere(start, selection), turn);
+    if (made && made.left > 0) {
+      act.title = text("inspector.nestLeft", { count: made.left });
+    } else if (made && made.plates > platesOf(start)) {
+      act.title = text("plates.nested", { plates: made.plates });
     }
   } finally {
     nesting = false;
-    looking = null;
-    showNestLook(null, false);
-    if (current) {
-      draw(current);
-    }
   }
 }
 /** Once the window painted what it shows now, so that a search can go on. */
@@ -1934,12 +1892,18 @@ function showNestLook(look: NestLook | null, chat = true) {
     bar = document.createElement("div");
     bar.id = "nest-look";
     bar.setAttribute("role", "status");
-    bar.innerHTML =
-      '<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="try"></span>';
+    bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="try"></span><button type="button" class="nest-stop" data-tip="${escapeHtml(text("nest.look.stop"))}" aria-label="${escapeHtml(text("nest.look.stop"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
+    (bar.querySelector(".nest-stop") as HTMLElement).addEventListener(
+      "click",
+      () => void window.app.nestCancel(),
+    );
     canvas.parentElement?.append(bar);
   }
   const words = look ? nestLookText(look, locale, text) : null;
   bar.hidden = words === null;
+  // Only a nesting can be ended; a search for a size ends with its tool.
+  (bar.querySelector(".nest-stop") as HTMLElement).hidden =
+    look?.kind !== "nesting";
   (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
   (bar.querySelector(".try") as HTMLElement).textContent = words?.detail ?? "";
   const running = messages.querySelectorAll<HTMLElement>(
@@ -1957,11 +1921,12 @@ function showNestLook(look: NestLook | null, chat = true) {
     detail.textContent = words?.detail ?? "";
   }
 }
-// While a nesting of an agent searches, the canvas shows each try and says which; the
-// step that follows takes its place.
+// While a nesting searches, the canvas shows each try and says which; the step that
+// follows takes its place. One of the window's button shows nothing in the chat.
 window.app.onNestProgress((look) => {
   looking = look?.document ?? null;
-  showNestLook(look);
+  nestSearching = look?.kind === "nesting";
+  showNestLook(look, !(look?.kind === "nesting" && look.window));
   const shown = looking ?? current;
   if (shown) {
     draw(shown);
@@ -2545,6 +2510,11 @@ addEventListener("keydown", (event) => {
   if (step) {
     event.preventDefault();
     void window.app[step]();
+    return;
+  }
+  // Escape ends a nesting that searches, and the parts stay where they were.
+  if (event.key === "Escape" && nestSearching) {
+    void window.app.nestCancel();
     return;
   }
   // Escape ends cropping before it does anything else.

@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
 import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { Nesting, type NestThread } from "../src/main/nesting.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -503,8 +504,8 @@ function placing(files: Record<string, Uint8Array | string>, reader = true) {
   };
   const tool = TOOLS.find((each) => each.name === "import_svg");
   assert.ok(tool);
-  const call = async (args: Record<string, unknown>) =>
-    (await tool.run(space, args as never)) as {
+  const call = async (args: Record<string, unknown>, nesting?: Nesting) =>
+    (await tool.run({ ...space, nesting }, args as never)) as {
       groups: string[];
       size: number;
       turned: number;
@@ -580,6 +581,24 @@ describe("the chat tool import_svg", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Place Star.svg");
     const object = Object.values(document.objects)[0] as DrawObject;
     assert.equal(object.group, placed.groups[0]);
+  });
+
+  it("brings nothing in where the user ended the search for the size", async () => {
+    const { space, call } = placing({ "/chat/1/A.svg": square });
+    const nesting = new Nesting(() => {
+      setImmediate(() => nesting.cancel());
+      return {
+        postMessage: () => {},
+        on: () => {},
+        terminate: () => {},
+      } as unknown as NestThread;
+    });
+    const before = space.history.document;
+    await assert.rejects(
+      call({ files: ["/chat/1/A.svg"] }, nesting),
+      /The search for the size ended before its result/,
+    );
+    assert.equal(space.history.document, before);
   });
 
   it("takes a size or fill, and only files of the chat of at most 20 MB", async () => {

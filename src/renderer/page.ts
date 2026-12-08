@@ -73,8 +73,19 @@ export interface AppApi {
   appearance(): Promise<Appearance>;
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
-  /** Calls the listener with what a nesting of an agent tries, then with null. */
+  /** Calls the listener with what a nesting tries, then with null. */
   onNestProgress(listener: (look: NestLook | null) => void): void;
+  /**
+   * Nests objects by their shapes beside the main process, as one step of the user:
+   * how many parts no plate took and how many plates the drawing takes; null where it
+   * was ended, or had nothing to nest.
+   */
+  nest(
+    ids: readonly string[],
+    turn: boolean,
+  ): Promise<{ left: number; plates: number } | null>;
+  /** Ends the nesting that searches, of the window or of an agent; whether one did. */
+  nestCancel(): Promise<boolean>;
   /** Sends a message to the agent of the chat, with the files that go with it. */
   chat(
     prompt: string,
@@ -671,11 +682,21 @@ export function nestLookText(
   text: Text = textOf(locale),
 ): { readonly title: string; readonly detail: string } {
   if (look.kind === "nesting") {
-    return {
-      title: text("nest.look.nesting"),
-      detail:
-        look.tries > 0 ? text("nest.look.try", { tries: look.tries }) : "",
-    };
+    const parts =
+      look.tries === 0
+        ? []
+        : look.of === undefined
+          ? [text("nest.look.try", { tries: look.tries })]
+          : [
+              ...(look.plate
+                ? [text("nest.look.plate", { plate: look.plate + 1 })]
+                : []),
+              text("nest.look.ways", { tries: look.tries, of: look.of }),
+              text("nest.look.rest", {
+                rest: formatNumber(locale, Math.round((look.best ?? 0) * 100)),
+              }),
+            ];
+    return { title: text("nest.look.nesting"), detail: parts.join(" · ") };
   }
   if (look.kind === "fitting") {
     return {

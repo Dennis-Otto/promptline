@@ -148,7 +148,7 @@ describe("nesting", () => {
     );
   });
 
-  it("moves a group as one, and comes from the inspector and the chat", () => {
+  it("moves a group as one, and comes from the inspector and the chat", async () => {
     const grouped = applyAll(
       parts([
         [10, 10],
@@ -207,20 +207,29 @@ describe("nesting", () => {
     };
     const tool = TOOLS.find((each) => each.name === "nest_objects");
     assert.ok(tool);
-    const result = tool.run(space, {
+    const result = (await tool.run(space, {
       ids: ["p2"],
       gap: 0,
       margin: 0,
-    } as never) as {
+    } as never)) as {
       moved: string[];
       left: number;
     };
-    assert.deepEqual(result, {
-      moved: ["p2"],
-      left: 0,
-      turned: 0,
-      plates: 1,
-    });
+    assert.deepEqual(
+      {
+        ...result,
+        parts: undefined,
+        remnant: undefined,
+      },
+      {
+        moved: ["p2"],
+        left: 0,
+        turned: 0,
+        plates: 1,
+        parts: undefined,
+        remnant: undefined,
+      },
+    );
     // The window sees each way that it tries, counted, and that it ended.
     const looks: (NestLook | null)[] = [];
     const watched: Workspace = {
@@ -229,10 +238,10 @@ describe("nesting", () => {
       changed: () => {},
       progress: (look) => looks.push(look),
     };
-    tool.run(watched, { ids: ["p0", "p1", "p2"] } as never);
+    await tool.run(watched, { ids: ["p0", "p1", "p2"] } as never);
     assert.equal(looks.at(-1), null);
     const tries = looks.flatMap((look) =>
-      look?.kind === "nesting" ? [look.tries] : [],
+      look?.kind === "nesting" && look.tries > 0 ? [look.tries] : [],
     );
     assert.deepEqual(
       tries,
@@ -266,19 +275,19 @@ describe("nesting", () => {
         },
       ],
     });
-    assert.throws(
-      () => tool.run(space, { ids: ["t"] } as never),
+    await assert.rejects(
+      async () => tool.run(space, { ids: ["t"] } as never),
       /size to nest/,
     );
-    // Also where it fails, the window learns that the nesting ended.
+    // Where it refuses at once, the window sees no nesting at all.
     looks.length = 0;
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         tool.run({ ...watched, history: space.history }, {
           ids: ["t"],
         } as never),
       /size to nest/,
     );
-    assert.deepEqual(looks, [null]);
+    assert.deepEqual(looks, []);
   });
 });

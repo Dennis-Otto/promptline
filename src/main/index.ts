@@ -233,6 +233,7 @@ startApp(
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
     phones: path.join(app.getPath("userData"), "phones.json"),
+    nestWorker: path.join(here, "nest-worker.cjs"),
   },
   undefined,
   undefined,

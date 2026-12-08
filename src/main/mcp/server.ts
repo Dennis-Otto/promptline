@@ -66,6 +66,8 @@ export interface McpOptions {
   readonly cutter?: Workspace["cutter"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
+  /** The nestings beside the main process, for nest_objects and import_svg. */
+  readonly nesting?: Workspace["nesting"];
   /** The icons of the library, for search_icons and add_icon. */
   readonly icons?: Workspace["icons"];
   /** The user's templates, for list_templates, insert_template and save_template. */
@@ -217,6 +219,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       confirmMove: options.confirmMove,
       cutter: options.cutter,
       progress: options.progress,
+      nesting: options.nesting,
       icons: options.icons,
       templates: options.templates,
     });
