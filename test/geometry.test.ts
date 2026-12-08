@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
-import { pageGeometry, pagePicture } from "../src/main/geometry.ts";
+import {
+  GEOMETRY_TIMEOUT,
+  pageGeometry,
+  pagePicture,
+} from "../src/main/geometry.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { PAGE_TIMEOUT } from "../src/main/page.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   DocumentError,
@@ -81,9 +86,17 @@ describe("the geometry of the window", () => {
     const silent = fakePage();
     assert.deepEqual(
       await pageGeometry(silent.ipc, () => silent.page, 5)(request, document),
-      { unavailable: "the window didn't answer in time" },
+      {
+        unavailable:
+          "the window didn't answer within 0.005 s, as the shapes are too detailed for one step: take fewer at once, or simpler ones",
+      },
     );
     assert.equal(silent.answers.size, 0);
+  });
+
+  it("gives the window a minute for geometry, as detailed shapes take CanvasKit some seconds", () => {
+    assert.equal(GEOMETRY_TIMEOUT, 60_000);
+    assert.ok(GEOMETRY_TIMEOUT > PAGE_TIMEOUT);
   });
 });
 

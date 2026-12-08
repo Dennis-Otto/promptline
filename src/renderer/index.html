@@ -627,6 +627,17 @@
         data-i18n-label="panels.history"
         hidden
       >
+        <div class="history-bar">
+          <button
+            type="button"
+            id="keep-checkpoint"
+            title="Keeps the drawing as it is now under a name, to come back to it in one step"
+            data-i18n-title="history.keepHint"
+          >
+            <i data-lucide="flag"></i>
+            <span data-i18n="history.keep">Keep a checkpoint</span>
+          </button>
+        </div>
         <ul id="history" class="list"></ul>
       </section>
       <!-- The feature tree: the parameters, and the parametric objects in the order they are made. -->

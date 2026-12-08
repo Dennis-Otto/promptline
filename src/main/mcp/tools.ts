@@ -84,7 +84,11 @@ import {
 } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
-import type { History } from "../../shared/document/history.ts";
+import {
+  type History,
+  historyList,
+  type Transaction,
+} from "../../shared/document/history.ts";
 import {
   ICON_SIZE,
   type Icon,
@@ -98,6 +102,12 @@ import {
 } from "../../shared/document/image.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
+import {
+  agentLayers,
+  deleteLayerEdit,
+  emptiedLayers,
+  mergeLayerEdit,
+} from "../../shared/document/layer-removal.ts";
 import {
   LAYERED_DEFAULTS,
   LAYERED_LIMITS,
@@ -266,6 +276,12 @@ import {
   stickerOf,
   stickerSheetEdit,
 } from "../../shared/document/sticker-sheet.ts";
+import {
+  fillHolesEdit,
+  missedParts,
+  partAreas,
+  removeSubpathsEdit,
+} from "../../shared/document/subpaths.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   type Filled,
@@ -310,11 +326,20 @@ import {
   WEEDING_LINES,
   weedingEdit,
 } from "../../shared/document/weeding.ts";
+import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import {
+  DETAIL_PAGE,
+  LONGEST_DATA,
+  MAX_PAGE,
+  PAGE,
+  readDocument,
+  SUMMARY_OBJECTS,
+} from "./reading.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -1173,13 +1198,72 @@ function step(
   label: string,
   operations: Operation[],
 ): Document {
-  const document = workspace.history.commit({
+  const transaction: Transaction = {
     label,
     author: { kind: "agent", client: workspace.client },
     operations,
+  };
+  const document = workspace.history.commit({
+    ...transaction,
+    operations: [
+      ...operations,
+      ...emptiedByStep(workspace.history, transaction),
+    ],
   });
   workspace.changed(document);
   return document;
+}
+
+/**
+ * The layers that an agent made, in this step or before, and that the step leaves
+ * empty, as a layer of a picture that was vectorized: they go with the step, which
+ * undo brings back with them. Only a step that takes objects away or moves them can.
+ */
+function emptiedByStep(
+  history: History,
+  transaction: Transaction,
+): Operation[] {
+  const { operations } = transaction;
+  if (
+    !operations.some(
+      (operation) =>
+        operation.type === "remove-object" || operation.type === "move-object",
+    )
+  ) {
+    return [];
+  }
+  const made = agentLayers([...history.steps, transaction]);
+  if (made.size === 0) {
+    return [];
+  }
+  const before = history.document;
+  // A step that doesn't apply changes nothing here: the commit says why.
+  let after: Document;
+  try {
+    after = applyAll(before, operations).document;
+  } catch {
+    return [];
+  }
+  return emptiedLayers(before, after, made).map((id) => ({
+    type: "remove-layer",
+    id,
+  }));
+}
+
+/** The id of a layer that a call names by its id or its name. */
+function layerId(document: Document, ref: string): string {
+  if (document.layers.some((layer) => layer.id === ref)) {
+    return ref;
+  }
+  const named = document.layers.filter((layer) => layer.name === ref);
+  if (named.length === 1) {
+    return (named[0] as Document["layers"][number]).id;
+  }
+  throw new DocumentError(
+    named.length === 0
+      ? `The document has no layer with the id or the name ${ref}.`
+      : `${named.length} layers have the name ${ref}: ${named.map((layer) => layer.id).join(", ")}; name one by its id.`,
+  );
 }
 
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
@@ -1242,21 +1326,57 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description:
-      "The artboard and the layers of the open document, from the top, with the id, kind and name of each object. With detail, every property of every object, in mm.",
+    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
         .optional()
-        .describe("Also every property of every object"),
+        .describe("Also every property of the objects given"),
+      summary: z
+        .boolean()
+        .optional()
+        .describe(
+          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects; false for every object at once, however many`,
+        ),
+      layer: z
+        .string()
+        .optional()
+        .describe("Lists the objects of this layer, by its id or name"),
+      group: z
+        .string()
+        .optional()
+        .describe("Lists the objects of this group, by its id or name"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe("Lists these objects, by ids or names, or those of groups"),
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe("Where the page of objects starts, from 0"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_PAGE)
+        .optional()
+        .describe(
+          `How many objects a page lists: ${PAGE} unless given, ${DETAIL_PAGE} with detail`,
+        ),
+      fields: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Only these properties of each object listed, such as transform, style, d, width, process; also layer, group, plate and box (on the artboard, in mm)",
+        ),
     },
     readOnly: true,
-    run: (workspace, { detail }) => {
-      const document = workspace.history.document;
-      return detail
-        ? { ...summary(document), objects: document.objects }
-        : summary(document);
-    },
+    run: (workspace, request) =>
+      readDocument(workspace.history.document, request, summary, idsOf),
   }),
   tool({
     name: "get_feature_tree",
@@ -3177,6 +3297,70 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "remove_layer",
+    title: "Remove a layer",
+    description:
+      "Removes a layer, named by its id or its name. An empty one simply goes. One that holds objects needs to say what happens to them: objects delete deletes them with it; objects move moves them, in their order, onto the top of the layer to (its id or name), the layer below it unless given (above it for the bottom layer), each object without a process of its own keeping that of its old layer. A document keeps one layer at least. One step, which undo takes back. Layers that an agent made and its tools leave empty go by themselves.",
+    input: {
+      id: z.string().describe("The id or the name of the layer"),
+      objects: z
+        .enum(["delete", "move"])
+        .optional()
+        .describe(
+          "What happens to its objects: deleted with it, or moved onto another layer",
+        ),
+      to: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer that takes its objects, with objects move",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id: ref, objects, to }) => {
+      const document = workspace.history.document;
+      const id = layerId(document, ref);
+      const index = document.layers.findIndex((layer) => layer.id === id);
+      const layer = document.layers[index] as Document["layers"][number];
+      if (document.layers.length === 1) {
+        throw new DocumentError(
+          `${layer.name} is the only layer, which a document keeps: add another first, or remove its objects.`,
+        );
+      }
+      const count = layer.objects.length;
+      const how = to === undefined ? objects : "move";
+      if (count > 0 && how === undefined) {
+        throw new DocumentError(
+          `${layer.name} holds ${count} object(s): say whether they go with it (objects delete) or onto another layer (objects move, to).`,
+        );
+      }
+      if (count === 0 || how === "delete") {
+        const edit = deleteLayerEdit(document, id) as {
+          label: string;
+          operations: Operation[];
+        };
+        step(workspace, edit.label, edit.operations);
+        return { removed: id, deleted: count };
+      }
+      const into =
+        to === undefined
+          ? (
+              document.layers[
+                index > 0 ? index - 1 : index + 1
+              ] as Document["layers"][number]
+            ).id
+          : layerId(document, to);
+      const edit = mergeLayerEdit(document, id, into);
+      if (!edit) {
+        throw new DocumentError(
+          "The layer that takes the objects is the layer that goes: name another.",
+        );
+      }
+      step(workspace, edit.label, edit.operations);
+      return { removed: id, moved: count, to: into };
+    },
+  }),
+  tool({
     name: "align_objects",
     title: "Align or distribute objects",
     description:
@@ -4918,14 +5102,20 @@ export const TOOLS: readonly Tool[] = [
     name: "break_apart",
     title: "Break apart",
     description:
-      "Breaks each path or text named by ids or names that has several parts into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it. Returns the ids of the pieces.",
+      "Breaks each path or text named by ids or names that has several parts (subpaths, as a compound path has them) into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it, unless holes is true, which makes each hole a path of its own too. Returns the ids of the pieces.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
+      holes: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each hole becomes a path of its own too, rather than staying with the part around it",
+        ),
     },
     readOnly: false,
-    run: (workspace, { ids }) => {
+    run: (workspace, { ids, holes }) => {
       const document = workspace.history.document;
-      const made = breakApartEdit(document, idsOf(document, ids));
+      const made = breakApartEdit(document, idsOf(document, ids), holes);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these has several parts.",
@@ -4933,6 +5123,83 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.edit.label, made.edit.operations);
       return { ids: made.ids };
+    },
+  }),
+  tool({
+    name: "fill_holes",
+    title: "Fill holes",
+    description:
+      "Fills the holes of paths and texts named by ids or names, or by a group: takes away the parts that lie inside another part, such as the inside of an outlined star, the opening of a ring or the counter of an O, so that the shape is solid there; what lies inside a hole goes with it. All holes, or only the hole around each point of at, or those smaller than an area in mm² (below). A text becomes a path. Returns the ids of the paths and how many holes were filled.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe(
+          "Points on the artboard in mm: fills the smallest hole around each",
+        ),
+      below: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "An area in mm² on the artboard: fills the holes that enclose less",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, at, below }) => {
+      const document = workspace.history.document;
+      const parts = idsOf(document, ids);
+      const pick = { at: at?.map(({ x, y }) => [x, y] as const), below };
+      const made = fillHolesEdit(document, parts, pick);
+      if (!made) {
+        throw new DocumentError(
+          missedParts(partAreas(document, parts, true), true, pick),
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids, filled: made.parts };
+    },
+  }),
+  tool({
+    name: "remove_subpaths",
+    title: "Remove parts of paths",
+    description:
+      "Removes parts (subpaths) of paths and texts named by ids or names, or by a group: the part at each point of at (the smallest closed part around it, else an open line within 1 mm), and the closed parts smaller than an area in mm² (below), holes or not, such as the specks that a traced picture leaves; what lies inside a part goes with it. A path of which nothing is left goes; a text becomes a path. Returns the ids of the paths left and how many parts went.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe("Points on the artboard in mm: removes the part at each"),
+      below: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "An area in mm² on the artboard: removes the closed parts that enclose less",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, at, below }) => {
+      if (at === undefined && below === undefined) {
+        throw new DocumentError(
+          "Say which parts go: points (at), an area (below), or both.",
+        );
+      }
+      const document = workspace.history.document;
+      const parts = idsOf(document, ids);
+      const pick = { at: at?.map(({ x, y }) => [x, y] as const), below };
+      const made = removeSubpathsEdit(document, parts, pick);
+      if (!made) {
+        throw new DocumentError(
+          missedParts(partAreas(document, parts), false, pick),
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids, removed: made.parts };
     },
   }),
   tool({
@@ -6265,16 +6532,94 @@ export const TOOLS: readonly Tool[] = [
       return { redone: label };
     },
   }),
+  tool({
+    name: "checkpoint",
+    title: "Keep a checkpoint",
+    description:
+      "Keeps the document as it is now under a name, a safe point to come back to with restore_checkpoint in one step, instead of a long row of undo: take one before a risky change, such as combining many shapes or nesting. A checkpoint of the same name is replaced. It isn't a step of the history; the history panel shows it, and the user can go back to it there too. Kept with the open document while Promptline runs, not in the project file; the last 30.",
+    input: {
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .describe("A short name, such as before nesting"),
+    },
+    readOnly: false,
+    run: (workspace, { name }) => {
+      const history = workspace.history;
+      const replaced = history.checkpoints.some((each) => each.name === name);
+      history.checkpoint(name);
+      // The history panel shows it, as a change of the history.
+      workspace.changed(history.document);
+      return {
+        name,
+        replaced,
+        steps: history.steps.length,
+        checkpoints: history.checkpoints.length,
+      };
+    },
+  }),
+  tool({
+    name: "restore_checkpoint",
+    title: "Go back to a checkpoint",
+    description:
+      "Brings back the document as a checkpoint kept it, as one step, which undo takes back like any other: whatever was done since, by the agent or the user. Returns whether anything changed.",
+    input: {
+      name: z.string().min(1).describe("The name of the checkpoint"),
+    },
+    readOnly: false,
+    run: (workspace, { name }) => {
+      const history = workspace.history;
+      const before = history.document;
+      const restored = history.restore(name, {
+        kind: "agent",
+        client: workspace.client,
+      });
+      if (!restored) {
+        const names = history.checkpoints.map((each) => each.name);
+        throw new DocumentError(
+          names.length === 0
+            ? `There is no checkpoint ${name}: none was kept; checkpoint keeps one.`
+            : `There is no checkpoint ${name}; there are ${names.join(", ")}.`,
+        );
+      }
+      workspace.changed(restored);
+      return { restored: name, changed: restored !== before };
+    },
+  }),
+  tool({
+    name: "list_checkpoints",
+    title: "List the checkpoints",
+    description:
+      "The checkpoints of the open document, the oldest first: each with its name, when it was kept, how many steps of the history were done then (null where the history since went another way), and how many objects it holds.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const history = workspace.history;
+      const positions = historyList(history).checkpoints ?? [];
+      return {
+        checkpoints: history.checkpoints.map((each, at) => ({
+          name: each.name,
+          kept: new Date(each.at).toISOString(),
+          steps: positions[at]?.position ?? null,
+          objects: Object.keys(each.document.objects).length,
+        })),
+      };
+    },
+  }),
 ];
 
 /**
  * A step of geometry that the window computes, as the main process has no CanvasKit:
- * the shapes named by ids or names, the step committed as one of the agent.
+ * the shapes named by ids or names, the step committed as one of the agent. Where
+ * nothing would change, the error says why: the message given, or for shapes combined
+ * or a contour what the document shows, such as shapes that don't overlap.
  */
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
-  nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
+  nothing?: string,
   more?: (after: Document, added: string[]) => readonly Operation[],
 ): Promise<{ added: string[] }> {
   const document = workspace.history.document;
@@ -6291,7 +6636,12 @@ async function geometryStep(
     );
   }
   if (!answer) {
-    throw new DocumentError(nothing);
+    throw new DocumentError(
+      nothing ??
+        (request.kind === "combine" || request.kind === "contour"
+          ? whyNothing(document, { ...request, ids })
+          : "Nothing would change: nothing is left of the shapes, or none has an outline."),
+    );
   }
   const added = answer.operations.flatMap((operation) =>
     operation.type === "add-object" ? [operation.object.id] : [],

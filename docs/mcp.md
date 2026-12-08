@@ -10,7 +10,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 
 | Tool | What it does |
 | --- | --- |
-| `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
+| `get_document` | below 150 objects, the artboard and the layers from the top, with their objects and groups; every property with `detail`. From 150 objects, or with `summary`, a summary: each layer and group with how many objects of which kinds it holds and its box in mm. `layer`, `group` or `ids` list objects a page at a time (`offset`, `limit`, `next`), each with its layer, group and box; `fields` picks properties. Pictures come as their type and size in bytes and pixels, never their pixels; path data over 20,000 characters only where `fields` names `d` |
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
 | `render_preview` | a picture of the artboard as the window draws it, at most 768 pixels on its longer side, or of some objects alone, as an image for the agent |
 | `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
@@ -57,7 +57,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `update_folding` | changes the numbers of such a box, card or envelope, whose outline and folds it draws again where they are |
 | `add_cake_topper` | a cake topper to cut: a name in a font, its capitals as high as given (30 mm unless given), welded into one piece on one stake or two, with their length, width and point, and a bar under the letters unless not; a group that keeps its numbers, with one path |
 | `update_cake_topper` | changes the numbers of such a topper, the name and the font included, whose path it draws again |
-| `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
+| `combine_shapes` | shapes united, subtracted, intersected or excluded into one path; holes stay holes, also in a union, and many shapes combine in pairs, which is fast |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
 | `constrain_side` | a point pinned, also on another object; kept on, at a distance from or symmetric to another point; curves kept tangent; or a side kept as a direction, a length or another side says. Returns the degrees of freedom left |
@@ -67,7 +67,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `text_along` | a text run along another path, rectangle or ellipse, which it follows as that one changes; where, how far above it, flipped; or let go |
 | `text_radius_from` | a text bent where it stands by the radius of a circle, ellipse or curved path, which it follows; plus a distance, up or down; or kept |
 | `spread_along_side` | an object that follows a side, and copies of it, spread evenly along the side, each following it |
-| `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
+| `break_apart` | a path or a text of several parts (subpaths, as a compound path has them) broken into one path for each, holes staying with their part, or each hole a path of its own too with `holes` |
+| `fill_holes` | the holes of paths and texts filled, such as the inside of an outlined star, the opening of a ring or the counter of an O: all of them, the one around each point of `at`, or those smaller than an area in mm² (`below`); a text becomes a path; where none is filled, says why, with the size of the smallest hole |
+| `remove_subpaths` | parts of paths and texts removed: the one at each point of `at`, and the closed ones smaller than an area in mm² (`below`), such as the specks of a traced picture; what lies inside a part goes with it, and a path of which nothing is left goes |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `add_weeding` | weeds vinyl: a frame at a margin (3 mm unless given) and lines across, down or both between its parts, stopping the margin before each part, on its cut layer |
@@ -89,11 +91,15 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_peel_tabs` | closed shapes cut through with a round peel tab and a kiss cut across its base, or kiss cut with a border cut through around them |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock, kerf for the export of SVG and DXF, or the kiss or die cut of the C1; its place |
+| `remove_layer` | a layer removed: an empty one simply, one with objects with them deleted or moved onto another layer, the one below unless named, each keeping its process; a document keeps one layer. A layer that an agent made, such as that of a picture which was vectorized, goes by itself with the step that empties it; a layer of the user stays |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
+| `checkpoint` | the document as it is now kept under a name, a safe point before a risky change; not a step, a checkpoint of the same name replaced; kept with the open document while Promptline runs, not in the project file, the last 30 |
+| `restore_checkpoint` | the document of a checkpoint brought back as one step, which undo takes back, instead of a long row of undo; says which checkpoints there are where the name is unknown |
+| `list_checkpoints` | the checkpoints of the open document: name, when kept, how many steps were done then, how many objects |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. A tool that takes a list of ids also takes a group by its id or its name, such as the `group-1` that `import_svg` returns, which stands for all its objects; `render_preview`, `measure`, `transform_objects` and `update_object` also take a layer for all of its objects. A tool that takes one object takes a group of one object too. Where a name is unknown, the error lists the groups, layers and objects of the document, at most 30, so that the next call finds the right one. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. A tool that takes a list of ids also takes a group by its id or its name, such as the `group-1` that `import_svg` returns, which stands for all its objects; `render_preview`, `measure`, `transform_objects` and `update_object` also take a layer for all of its objects. A tool that takes one object takes a group of one object too. Where a name is unknown, the error lists the groups, layers and objects of the document, at most 30, so that the next call finds the right one. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry; it has a minute for one step, as many detailed shapes take it some seconds. Where nothing would change, the error says why: shapes that don't overlap, an open line without an area, a picture or a text without an outline, or a contour inside that leaves nothing of shapes thinner than twice its distance, with their size.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

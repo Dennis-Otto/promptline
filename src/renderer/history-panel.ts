@@ -4,9 +4,11 @@
  * back stand above the current one, paler, until a new step drops them. A click on a
  * step goes back or forward to it, and the bottom row is the document as it opened.
  * A step that measured the height with the red dot shows, once clicked, where it
- * measured and what (data-heights).
+ * measured and what (data-heights). A checkpoint stands right above the step after
+ * which it was kept, marked with a flag, and a click on it brings its drawing back as
+ * a new step; one whose place the history no longer has stands at the top.
  */
-import { FolderOpen, Sparkles, User } from "lucide";
+import { Flag, FolderOpen, Sparkles, User } from "lucide";
 import { HEIGHT_LABELS } from "../shared/document/bed.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import { type Locale, textOf } from "../shared/i18n.ts";
@@ -44,16 +46,34 @@ export function historyHtml(list: HistoryList, locale: Locale = "en"): string {
       undone,
       HEIGHT_LABELS.includes(entry.label),
     );
+  // The checkpoints by their place, the newest first.
+  const marks = new Map<number | null, string>();
+  for (const { name, position } of list.checkpoints ?? []) {
+    marks.set(
+      position,
+      `<li class="checkpoint">` +
+        `<button type="button" data-checkpoint="${escapeHtml(name)}" title="${escapeHtml(text("history.backTo", { name }))}">` +
+        `<span class="icon" aria-hidden="true">${iconSvg(Flag)}</span>` +
+        `<span class="label">${escapeHtml(name)}</span>` +
+        `<span class="who">${escapeHtml(text("history.checkpoint"))}</span></button></li>` +
+        (marks.get(position) ?? ""),
+    );
+  }
+  const marked = (position: number, html: string) =>
+    (marks.get(position) ?? "") + html;
   // The undone steps from the farthest down to the next, then the done ones from the newest.
   const undone = list.undone
-    .map((entry, at) => step(entry, current + at + 1, true))
+    .map((entry, at) =>
+      marked(current + at + 1, step(entry, current + at + 1, true)),
+    )
     .reverse();
   const done = list.done
-    .map((entry, at) => step(entry, at + 1, false))
+    .map((entry, at) => marked(at + 1, step(entry, at + 1, false)))
     .reverse();
   return [
+    marks.get(null) ?? "",
     ...undone,
     ...done,
-    row(0, text("history.start"), iconSvg(FolderOpen), "", false),
+    marked(0, row(0, text("history.start"), iconSvg(FolderOpen), "", false)),
   ].join("");
 }

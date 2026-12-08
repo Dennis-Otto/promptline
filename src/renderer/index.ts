@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Circle,
   createIcons,
+  Flag,
   FolderOpen,
   Grid3x3,
   Hand,
@@ -220,6 +221,12 @@ import {
   stickerOf,
   stickerSheetEdit,
 } from "../shared/document/sticker-sheet.ts";
+import {
+  fillHolesEdit,
+  hasHoles,
+  pickable,
+  removeSubpathsEdit,
+} from "../shared/document/subpaths.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   insertTemplateEdit,
@@ -301,6 +308,7 @@ import {
   pictureVectorized,
   rasterEdit,
 } from "./canvas/engrave.ts";
+import { kitGeometry } from "./canvas/geometry.ts";
 import {
   formatPosition,
   type GridSetting,
@@ -312,7 +320,6 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
-import type { Path as CanvasPath, PathBuilder } from "./canvas/kit.ts";
 import { rasterize } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
@@ -694,6 +701,7 @@ createIcons({
     X,
     Hand,
     History: HistoryIcon,
+    Flag,
     Layers,
     ListTree,
     Plus,
@@ -1420,6 +1428,12 @@ function draw(shown: Document) {
   }
   showMarks(ratio);
   canvas.dataset.selected = selected.join(" ");
+  // Where the artboard is, in pixels of the page: a mm, and where its origin lies.
+  if (view) {
+    canvas.dataset.view = [view.scale, view.offsetX, view.offsetY]
+      .map((value) => value / ratio)
+      .join(",");
+  }
   markTree(selected);
   // The points being edited: how many, and where the first is in pixels of the page.
   const editing = pointsOverlay();
@@ -2061,6 +2075,7 @@ async function showHistory(list?: HistoryList) {
     return;
   }
   const shown = list ?? (await window.app.history());
+  historyShown = shown;
   const steps = shown.done.length;
   leaveHeights(steps);
   historyList.innerHTML = historyHtml(shown, locale);
@@ -2080,7 +2095,32 @@ function leaveHeights(position: number | null) {
     repaint();
   }
 }
+/** The list of the history as the panel shows it last, whose checkpoints name the next. */
+let historyShown: HistoryList | null = null;
+// Keep a checkpoint: the drawing as it is now, under the next free name.
+document.querySelector("#keep-checkpoint")?.addEventListener("click", () => {
+  const taken = new Set(
+    (historyShown?.checkpoints ?? []).map((each) => each.name),
+  );
+  let count = taken.size + 1;
+  while (taken.has(text("history.checkpointName", { count }))) {
+    count += 1;
+  }
+  void window.app
+    .checkpoint({ keep: text("history.checkpointName", { count }) })
+    .then((list) => showHistory(list));
+});
 historyList.addEventListener("click", (event) => {
+  // A checkpoint brings its drawing back, as one step.
+  const kept = (event.target as Element).closest<HTMLElement>(
+    "[data-checkpoint]",
+  );
+  if (kept) {
+    void window.app
+      .checkpoint({ restore: kept.dataset.checkpoint as string })
+      .then((list) => showHistory(list));
+    return;
+  }
   const step = (event.target as Element).closest<HTMLElement>("[data-step]");
   if (step) {
     const position = Number(step.dataset.step);
@@ -4952,6 +4992,27 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "fill-holes":
+    case "fill-hole-here":
+    case "remove-subpath-here": {
+      // All the holes of the selection, or the hole or the part of the right click.
+      const at = command === "fill-holes" ? null : menuPoint;
+      if (command !== "fill-holes" && at === null) {
+        return;
+      }
+      const selected = stillThere(current, selection);
+      const pick = at === null ? {} : { at: [at] };
+      const made =
+        command === "remove-subpath-here"
+          ? removeSubpathsEdit(current, selected, pick)
+          : fillHolesEdit(current, selected, pick);
+      if (made) {
+        // A text whose holes are filled becomes a path in its place.
+        selection = [...new Set([...selected, ...made.ids])];
+        await commit(made.edit);
+      }
+      return;
+    }
     case "peel-tabs":
       addPeelTabs();
       return;
@@ -5419,10 +5480,25 @@ canvas.addEventListener("contextmenu", (event) => {
     selection = hit === null ? [] : withGroups(current, [hit]);
     repaint();
   }
-  void window.app.contextMenu(contextMenu(canvasMenuState(current), locale));
+  menuPoint = pointIn(event, view);
+  void window.app.contextMenu(
+    contextMenu(canvasMenuState(current, menuPoint), locale),
+  );
 });
-/** What the context menu of the canvas depends on, which the palette lists too. */
-function canvasMenuState(shown: Document): MenuState {
+/**
+ * Where the last right click on the canvas was, in mm: the hole or the part of a path
+ * there is the one that the menu fills or removes.
+ */
+let menuPoint: [number, number] | null = null;
+/**
+ * What the context menu of the canvas depends on, which the palette lists too: with the
+ * point of a right click, whether a hole or a part of a path lies there.
+ */
+function canvasMenuState(
+  shown: Document,
+  at: [number, number] | null = null,
+): MenuState {
+  const selected = stillThere(shown, selection);
   return {
     selected: selection.length,
     canPaste: copied.length > 0,
@@ -5434,6 +5510,9 @@ function canvasMenuState(shown: Document): MenuState {
     materialView,
     grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
     breakable: breakable(shown, selection),
+    holes: hasHoles(shown, selected),
+    holeHere: at !== null && pickable(shown, selected, at, true),
+    partHere: at !== null && pickable(shown, selected, at, false),
     joinable: joinable(shown, selection),
     peelable:
       shown.artboard.machine === "c1" &&
@@ -8021,111 +8100,8 @@ async function engraveAs(id: string, raster: Raster | null) {
   }
 }
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
-const PATH_OPS = {
-  union: "Union",
-  subtract: "Difference",
-  intersect: "Intersect",
-  exclude: "XOR",
-} as const;
-/** Path data of a path of CanvasKit, which it deletes; null for an empty one. */
-function dataOf(path: CanvasPath | null): string | null {
-  if (!path) {
-    return null;
-  }
-  const empty = path.isEmpty();
-  const data = path.toSVGString();
-  path.delete();
-  return empty ? null : data;
-}
-const geometry: Geometry = {
-  outline(object) {
-    let builder: PathBuilder;
-    if (object.kind === "rect") {
-      builder = new kit.PathBuilder();
-      const rect = kit.XYWHRect(0, 0, object.width, object.height);
-      if (object.cornerRadius > 0) {
-        builder.addRRect(
-          kit.RRectXY(rect, object.cornerRadius, object.cornerRadius),
-        );
-      } else {
-        builder.addRect(rect);
-      }
-    } else if (object.kind === "ellipse") {
-      builder = new kit.PathBuilder();
-      builder.addOval(
-        kit.XYWHRect(
-          -object.radiusX,
-          -object.radiusY,
-          2 * object.radiusX,
-          2 * object.radiusY,
-        ),
-      );
-    } else if (object.kind === "path" || (object.kind === "text" && object.d)) {
-      // A text takes part by its outline, as a path.
-      const path = kit.Path.MakeFromSVGString(object.d as string);
-      if (!path) {
-        return null;
-      }
-      builder = new kit.PathBuilder(path);
-      path.delete();
-    } else {
-      return null;
-    }
-    const [a, b, c, d, e, f] = object.transform;
-    builder.transform([a, c, e, b, d, f, 0, 0, 1]);
-    return dataOf(builder.detachAndDelete());
-  },
-  combine(a, b, op) {
-    const one = kit.Path.MakeFromSVGString(a);
-    const two = kit.Path.MakeFromSVGString(b);
-    const combined =
-      one && two
-        ? kit.Path.MakeFromOp(one, two, kit.PathOp[PATH_OPS[op]])
-        : null;
-    one?.delete();
-    two?.delete();
-    return dataOf(combined);
-  },
-  offset(d, distance) {
-    const path = kit.Path.MakeFromSVGString(d);
-    if (!path) {
-      return null;
-    }
-    // The outline of a stroke twice as wide as the distance, with round corners:
-    // with the shape, it grows it; taken from the shape, it shrinks it.
-    const ring = path.makeStroked({
-      width: 2 * Math.abs(distance),
-      join: kit.StrokeJoin.Round,
-      cap: kit.StrokeCap.Round,
-    });
-    const grown = ring
-      ? kit.Path.MakeFromOp(
-          path,
-          ring,
-          distance > 0 ? kit.PathOp.Union : kit.PathOp.Difference,
-        )
-      : null;
-    ring?.delete();
-    path.delete();
-    return dataOf(grown);
-  },
-  stroke(d, width, round = false) {
-    const path = kit.Path.MakeFromSVGString(d);
-    // As the canvas draws a stroke: sharp corners and flat ends, or round ones as an
-    // icon has them; its overlaps united.
-    const stroked = path?.makeStroked({
-      width,
-      join: round ? kit.StrokeJoin.Round : kit.StrokeJoin.Miter,
-      cap: round ? kit.StrokeCap.Round : kit.StrokeCap.Butt,
-    });
-    const area = stroked
-      ? kit.Path.MakeFromOp(stroked, stroked, kit.PathOp.Union)
-      : null;
-    stroked?.delete();
-    path?.delete();
-    return dataOf(area);
-  },
-};
+/** The geometry that CanvasKit does, its results with their holes kept as holes. */
+const geometry: Geometry = kitGeometry(kit);
 
 /** The geometry of an icon: its lines with round ends and corners, its filled parts united with them. */
 const iconGeometry: IconGeometry = {

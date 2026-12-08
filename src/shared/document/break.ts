@@ -56,11 +56,17 @@ function inside(inner: Bounds, outer: Bounds): boolean {
   );
 }
 
-/** The parts of a path as shapes of their own, each with its holes; null for one part. */
-export function pieces(d: string): string[] | null {
+/**
+ * The parts of a path as shapes of their own, each with its holes, or each hole a shape
+ * of its own too where `holes` says so; null for one part.
+ */
+export function pieces(d: string, holes = false): string[] | null {
   const parts = (parsePath(d) ?? []).filter((part) => part.anchors.length > 0);
   if (parts.length < 2) {
     return null;
+  }
+  if (holes) {
+    return parts.map((part) => toPathData([part]));
   }
   const bounds = parts.map(boundsOf);
   // Each part's depth, and the part right around it: the smallest that holds it.
@@ -105,12 +111,13 @@ export function breakable(document: Document, ids: readonly Id[]): boolean {
 
 /**
  * The step that breaks the selected paths and texts apart, each piece in the place of
- * the object; null where none has several parts. It also gives the ids of the pieces,
- * which become the selection.
+ * the object, and each hole a piece too where `holes` says so; null where none has
+ * several parts. It also gives the ids of the pieces, which become the selection.
  */
 export function breakApartEdit(
   document: Document,
   ids: readonly Id[],
+  holes = false,
 ): { edit: Edit; ids: Id[] } | null {
   let running = document;
   const operations: Operation[] = [];
@@ -120,7 +127,7 @@ export function breakApartEdit(
     const object = document.objects[id] as DrawObject;
     const d =
       object.kind === "path" || object.kind === "text" ? object.d : undefined;
-    const shapes = d === undefined ? null : pieces(d);
+    const shapes = d === undefined ? null : pieces(d, holes);
     if (!shapes) {
       continue;
     }

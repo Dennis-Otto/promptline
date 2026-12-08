@@ -348,7 +348,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5504,6 +5504,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await speedSteps(page, app);
   await materialsSteps(page, app);
   await sizesSteps(page, app);
+  await editSteps(page, app);
 }
 
 /**
@@ -6584,4 +6585,282 @@ async function sizesSteps(page, app) {
     field,
     { timeout: 5_000 },
   );
+}
+
+/**
+ * Editing as a user does it, with the right click and the menu of the canvas: a star
+ * with a star-shaped hole, and a speck beside it as tracing leaves one; a right click
+ * in the hole fills that hole, which undo takes back; one on the speck removes the
+ * speck alone; Fill Holes fills what is left.
+ */
+async function editSteps(page, app) {
+  await app.evaluate(({ Menu }) => {
+    globalThis.recordedMenus = [];
+    Menu.buildFromTemplate = (template) => {
+      globalThis.recordedMenus.push(template);
+      return { popup() {} };
+    };
+  });
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  /** A star of five points about a centre; the other way round for a hole. */
+  const star = (x, y, outer, inner, back) => {
+    const points = Array.from({ length: 10 }, (_, at) => {
+      const angle = ((at * 36 - 90) * Math.PI) / 180;
+      const radius = at % 2 === 0 ? outer : inner;
+      return `${(x + radius * Math.cos(angle)).toFixed(3)} ${(y + radius * Math.sin(angle)).toFixed(3)}`;
+    });
+    return `M${(back ? points.reverse() : points).join(" L")} Z`;
+  };
+  const d = `${star(100, 100, 40, 16, false)} ${star(100, 100, 20, 8, true)} M160 60 H162 V62 H160 Z`;
+  const refused = await page.evaluate(async (d) => {
+    const shown = await window.app.document();
+    return window.app.edit("A star with a hole", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "star-ring",
+          kind: "path",
+          name: "Sample star",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d,
+        },
+      },
+    ]);
+  }, d);
+  expect(!refused, `The star with a hole was refused: ${refused}.`);
+  const parts = async () =>
+    (
+      (await page.evaluate(() => window.app.document())).objects["star-ring"]
+        ?.d ?? ""
+    ).match(/M/gi)?.length ?? 0;
+  const partsBecome = async (count, what) => {
+    let now = await parts();
+    for (let tries = 0; tries < 50 && now !== count; tries += 1) {
+      await page.waitForTimeout(100);
+      now = await parts();
+    }
+    expect(
+      now === count,
+      `${what} left ${now} parts of the star, not ${count}.`,
+    );
+  };
+  await command("select-all");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "star-ring",
+    null,
+    { timeout: 5_000 },
+  );
+  await command("zoom-selection");
+  await page.waitForTimeout(500);
+  /** Where a point of the artboard is on the page, as the canvas shows it now. */
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  /** The labels of the menu that a right click at a point of the artboard opens. */
+  const rightClick = async (x, y) => {
+    const before = await app.evaluate(() => globalThis.recordedMenus.length);
+    const [left, top] = await onPage(x, y);
+    await page.mouse.click(left, top, { button: "right" });
+    for (
+      let tries = 0;
+      tries < 50 &&
+      (await app.evaluate(() => globalThis.recordedMenus.length)) === before;
+      tries += 1
+    ) {
+      await page.waitForTimeout(100);
+    }
+    return app.evaluate(() =>
+      (globalThis.recordedMenus.at(-1) ?? []).map((item) => item.label ?? "—"),
+    );
+  };
+  const choose = (label) =>
+    app.evaluate(
+      (_electron, label) =>
+        globalThis.recordedMenus
+          .at(-1)
+          .find((item) => item.label === label)
+          .click(),
+      label,
+    );
+  let labels = await rightClick(100, 100);
+  expect(
+    ["Fill This Hole", "Fill Holes", "Remove This Part"].every((label) =>
+      labels.includes(label),
+    ),
+    `A right click in the hole of the star offers ${labels.join(", ")}.`,
+  );
+  await choose("Fill This Hole");
+  await partsBecome(2, "Fill This Hole");
+  await page.evaluate(() => window.app.undo());
+  await partsBecome(3, "Undo of Fill This Hole");
+  // On the solid part of the star, no hole is there to fill alone.
+  labels = await rightClick(100, 70);
+  expect(
+    !labels.includes("Fill This Hole") && labels.includes("Fill Holes"),
+    `A right click on the star itself offers ${labels.join(", ")}.`,
+  );
+  labels = await rightClick(161, 61);
+  expect(
+    labels.includes("Remove This Part"),
+    `A right click on the speck offers ${labels.join(", ")}.`,
+  );
+  await choose("Remove This Part");
+  await partsBecome(2, "Remove This Part");
+  await command("fill-holes");
+  await partsBecome(1, "Fill Holes");
+  await checkpointSteps(page, command);
+  await layerSteps(page);
+}
+
+/**
+ * A checkpoint, as the user keeps one in the history panel: the star is kept, then
+ * deleted; a click on the checkpoint brings it back as one step, which undo takes back.
+ */
+async function checkpointSteps(page, command) {
+  await page.click('[data-panel="history"]');
+  await page.click("#keep-checkpoint");
+  await page.waitForSelector(
+    '#history .checkpoint [data-checkpoint="Checkpoint 1"]',
+    { timeout: 5_000 },
+  );
+  await command("select-all");
+  await command("delete");
+  const star = () =>
+    page.evaluate(
+      async () =>
+        (await window.app.document()).objects["star-ring"] !== undefined,
+    );
+  const starBecomes = async (there, what) => {
+    let now = await star();
+    for (let tries = 0; tries < 50 && now !== there; tries += 1) {
+      await page.waitForTimeout(100);
+      now = await star();
+    }
+    expect(now === there, `${what} left the star ${now ? "there" : "gone"}.`);
+  };
+  await starBecomes(false, "Delete");
+  await page.click('#history [data-checkpoint="Checkpoint 1"]');
+  await starBecomes(true, "The checkpoint");
+  // The newest step of the list goes back to the checkpoint.
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#history .step[aria-current="step"] .label')
+        ?.textContent === "Back to Checkpoint 1",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await starBecomes(false, "Undo of the checkpoint");
+  await page.evaluate(() => window.app.redo());
+  await starBecomes(true, "Redo of the checkpoint");
+}
+
+/**
+ * Layers that go: one added in the panel goes again by its bin; one that an agent made
+ * goes by itself once the agent removes its last object, which undo brings back; and
+ * remove_layer moves the objects of a layer onto the one below.
+ */
+async function layerSteps(page) {
+  const layers = () =>
+    page.evaluate(async () =>
+      (await window.app.document()).layers.map((layer) => ({
+        id: layer.id,
+        name: layer.name,
+        objects: layer.objects.length,
+      })),
+    );
+  const layersBecome = async (count, what) => {
+    let now = await layers();
+    for (let tries = 0; tries < 50 && now.length !== count; tries += 1) {
+      await page.waitForTimeout(100);
+      now = await layers();
+    }
+    expect(
+      now.length === count,
+      `${what} left the layers ${JSON.stringify(now)}, not ${count}.`,
+    );
+    return now;
+  };
+  await page.click('[data-panel="layers"]');
+  const start = await layers();
+  await page.click("#add-layer");
+  const added = (await layersBecome(start.length + 1, "Add Layer")).at(-1);
+  await page.click(`#layers li[data-layer="${added.id}"] [data-act="remove"]`);
+  await layersBecome(start.length, "The bin of the new layer");
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("End-to-end layers"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    return;
+  }
+  const client = new Client({ name: "e2e-layers", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  try {
+    const call = async (name, args) => {
+      const result = await client.callTool({ name, arguments: args });
+      const said = result.content?.[0]?.text ?? "";
+      expect(!result.isError, `${name} failed: ${said}`);
+      return JSON.parse(said);
+    };
+    const { id: layer } = await call("add_layer", {
+      name: "Probe layer",
+      process: "engrave-vector",
+    });
+    const { id: shape } = await call("add_shape", {
+      kind: "rect",
+      x: 10,
+      y: 10,
+      width: 20,
+      height: 10,
+      layer,
+    });
+    await layersBecome(start.length + 1, "add_layer");
+    await call("remove_objects", { ids: [shape] });
+    await layersBecome(start.length, "Removing the last object of its layer");
+    await page.evaluate(() => window.app.undo());
+    const back = await layersBecome(start.length + 1, "Undo");
+    expect(
+      back.at(-1)?.objects === 1,
+      `Undo brought back ${JSON.stringify(back.at(-1))}.`,
+    );
+    const below = back.at(-2);
+    const removed = await call("remove_layer", {
+      id: "Probe layer",
+      objects: "move",
+    });
+    const after = await layersBecome(start.length, "remove_layer");
+    expect(
+      removed.to === below.id && after.at(-1)?.objects === below.objects + 1,
+      `remove_layer gave ${JSON.stringify(removed)} and left ${JSON.stringify(after)}.`,
+    );
+  } finally {
+    await client.close();
+  }
 }

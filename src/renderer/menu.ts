@@ -30,6 +30,9 @@ export const MENU_COMMANDS = [
   "flip-vertical",
   "edit-points",
   "break-apart",
+  "fill-holes",
+  "fill-hole-here",
+  "remove-subpath-here",
   "join",
   "peel-tabs",
   "finger-box",
@@ -120,6 +123,12 @@ export interface MenuState {
   readonly materialView?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
+  /** Whether the selection has a path or a text with holes, which it can fill. */
+  readonly holes?: boolean;
+  /** Whether the right click was in a hole of the selection, which it can fill alone. */
+  readonly holeHere?: boolean;
+  /** Whether the right click was on a part of a path of several, which it can remove alone. */
+  readonly partHere?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
   readonly joinable?: boolean;
   /** Whether the selection has closed shapes on the artboard of the C1, which peel tabs help peel. */
@@ -207,13 +216,38 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
-      ...(state.editable || state.breakable || state.joinable || state.peelable
+      ...(state.editable ||
+      state.breakable ||
+      state.holes ||
+      state.partHere ||
+      state.joinable ||
+      state.peelable
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
               : []),
             ...(state.breakable
               ? [{ id: "break-apart", label: text("menu.breakApart") } as const]
+              : []),
+            // The parts of a path: its holes filled, or the one under the pointer.
+            ...(state.holeHere
+              ? [
+                  {
+                    id: "fill-hole-here",
+                    label: text("menu.fillHoleHere"),
+                  } as const,
+                ]
+              : []),
+            ...(state.holes
+              ? [{ id: "fill-holes", label: text("menu.fillHoles") } as const]
+              : []),
+            ...(state.partHere
+              ? [
+                  {
+                    id: "remove-subpath-here",
+                    label: text("menu.removeSubpathHere"),
+                  } as const,
+                ]
               : []),
             ...(state.joinable
               ? [

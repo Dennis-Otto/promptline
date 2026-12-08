@@ -115,7 +115,12 @@ export type Operation =
         readonly folding?: Folding | undefined;
         readonly topper?: Topper | undefined;
       };
-    };
+    }
+  /**
+   * The whole document in place of the one there is, as a checkpoint brings back a
+   * state that the history kept; its inverse brings back the one there was.
+   */
+  | { readonly type: "set-document"; readonly document: Document };
 
 export interface Applied {
   readonly document: Document;
@@ -196,9 +201,61 @@ function checkGroupOf(document: Document, object: DrawObject): void {
   }
 }
 
+/**
+ * Refuses a whole document that isn't one, as the file of a project is refused: each
+ * layer and each object as its own operations check them, every object on one layer,
+ * and the groups that the objects name.
+ */
+function checkWhole(document: Document): void {
+  if (
+    typeof document !== "object" ||
+    document === null ||
+    document.units !== "mm" ||
+    !Array.isArray(document.layers) ||
+    document.layers.length === 0 ||
+    typeof document.objects !== "object" ||
+    document.objects === null
+  ) {
+    throw new DocumentError(
+      "A whole document measures in mm and has its layers and its objects.",
+    );
+  }
+  checkArtboard(document.artboard);
+  const held = new Set<Id>();
+  const layers = new Set<Id>();
+  for (const layer of document.layers) {
+    checkLayer(layer);
+    if (layers.has(layer.id)) {
+      throw new DocumentError(`The document has two layers ${layer.id}.`);
+    }
+    layers.add(layer.id);
+    for (const id of layer.objects) {
+      const object = document.objects[id];
+      if (!object || object.id !== id || held.has(id)) {
+        throw new DocumentError(
+          `The layer ${layer.id} names the object ${id}, which the document lacks or another layer holds.`,
+        );
+      }
+      held.add(id);
+      checkObject(object);
+      checkGroupOf(document, object);
+    }
+  }
+  if (held.size !== Object.keys(document.objects).length) {
+    throw new DocumentError("Every object of a document lies on a layer.");
+  }
+}
+
 /** Applies an operation, or throws a DocumentError and changes nothing. */
 export function apply(document: Document, operation: Operation): Applied {
   switch (operation.type) {
+    case "set-document": {
+      checkWhole(operation.document);
+      return {
+        document: operation.document,
+        inverse: { type: "set-document", document },
+      };
+    }
     case "add-layer": {
       checkLayer(operation.layer);
       if (document.layers.some((layer) => layer.id === operation.layer.id)) {

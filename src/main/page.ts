@@ -14,6 +14,9 @@ export interface Unavailable {
 /** How long the page has to answer, in milliseconds. */
 export const PAGE_TIMEOUT = 10_000;
 
+/** Why the page couldn't answer when it took too long. */
+export const LATE = "the window didn't answer in time";
+
 /**
  * Asks the page of the window on a channel; the answer is read by `read`, which turns
  * whatever the page sent into what the asker takes.
@@ -51,10 +54,7 @@ export function askPage<Request extends object, Answer>(
         }
         finish(read(answer));
       };
-      const timer = setTimeout(
-        () => finish({ unavailable: "the window didn't answer in time" }),
-        timeout,
-      );
+      const timer = setTimeout(() => finish({ unavailable: LATE }), timeout);
       ipc.on(answers, listener);
       page.webContents.send(channel, { id, ...request });
     });

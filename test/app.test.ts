@@ -2451,6 +2451,37 @@ describe("the steps by hand", () => {
     assert.equal(fake.sent.length, 12);
     call("history-go", 1);
     assert.ok(history.document.objects["rect-9"]);
+    // A checkpoint that the user keeps stands in the list; going back to it is a step
+    // of the user, which each window draws; a request of another shape does nothing.
+    for (const request of [
+      undefined,
+      { keep: " " },
+      { keep: 5 },
+      { keep: "x".repeat(81) },
+      { restore: "Nowhere" },
+    ]) {
+      call("history-checkpoint", request);
+    }
+    assert.equal(history.checkpoints.length, 0);
+    assert.deepEqual(
+      call("history-checkpoint", { keep: " With the rectangle " }),
+      {
+        done: [{ label: "Draw a rectangle", agent: null }],
+        undone: [],
+        checkpoints: [{ name: "With the rectangle", position: 1 }],
+      },
+    );
+    call("history-go", 0);
+    const sent = fake.sent.length;
+    call("history-checkpoint", { restore: "With the rectangle" });
+    assert.ok(history.document.objects["rect-9"]);
+    assert.equal(history.steps.at(-1)?.label, "Back to With the rectangle");
+    assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
+    assert.ok(fake.sent.length > sent);
+    // Where the drawing is as the checkpoint kept it, nothing goes to the windows.
+    const again = fake.sent.length;
+    call("history-checkpoint", { restore: "With the rectangle" });
+    assert.equal(fake.sent.length, again);
   });
 
   it("says why it refuses a step, and changes nothing", async () => {

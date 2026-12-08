@@ -577,7 +577,8 @@ body.sidebar-hidden #sidebar {
   list-style: none;
 }
 
-.layers-bar {
+.layers-bar,
+.history-bar {
   display: flex;
   justify-content: flex-end;
   padding: 0 0 6px;
@@ -2817,8 +2818,26 @@ body.resizing-sidebar {
   }
 }
 
-/* The list of the history: the newest step at the top, those undone paler above it. */
-#history .step button {
+/* The button that keeps a checkpoint, above the list of the history. */
+#keep-checkpoint {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+#panel-history .history-bar svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The list of the history: the newest step at the top, those undone paler above it;
+   a checkpoint is a row with a flag, in the colour of the accent. */
+#history .step button,
+#history .checkpoint button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 6px;
@@ -2833,26 +2852,39 @@ body.resizing-sidebar {
   text-align: start;
 }
 
-#history .step button:hover {
+#history .step button:hover,
+#history .checkpoint button:hover {
   background: var(--fill);
 }
 
-#history .step .icon {
+#history .step .icon,
+#history .checkpoint .icon {
   display: grid;
   color: var(--text-secondary);
 }
 
-#history .step .icon svg {
+#history .checkpoint .icon {
+  color: var(--accent);
+}
+
+#history .step .icon svg,
+#history .checkpoint .icon svg {
   width: 14px;
   height: 14px;
 }
 
-#history .step .label {
+#history .step .label,
+#history .checkpoint .label {
   overflow-wrap: anywhere;
   text-align: start;
 }
 
-#history .step .who {
+#history .checkpoint .label {
+  font-style: italic;
+}
+
+#history .step .who,
+#history .checkpoint .who {
   color: var(--text-secondary);
   font-size: 11px;
 }

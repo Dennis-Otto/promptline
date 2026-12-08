@@ -11,7 +11,7 @@ import type {
   GeometryAnswer,
   GeometryRequest,
 } from "../shared/geometry-request.ts";
-import { askPage, PAGE_TIMEOUT, type Unavailable } from "./page.ts";
+import { askPage, LATE, PAGE_TIMEOUT, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
@@ -20,10 +20,17 @@ export type AskGeometry = (
   document: Document,
 ) => Promise<GeometryAnswer | Unavailable>;
 
+/**
+ * How long the page has to compute geometry, in milliseconds: shapes united or traced
+ * from a large picture take CanvasKit some seconds, and many detailed ones more than
+ * the ten seconds that the page has for a picture.
+ */
+export const GEOMETRY_TIMEOUT = 60_000;
+
 export function pageGeometry(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
-  timeout: number = PAGE_TIMEOUT,
+  timeout: number = GEOMETRY_TIMEOUT,
 ): AskGeometry {
   const ask = askPage<
     { request: GeometryRequest; document: Document },
@@ -43,7 +50,15 @@ export function pageGeometry(
     },
     timeout,
   );
-  return (request, document) => ask({ request, document });
+  return async (request, document) => {
+    const answer = await ask({ request, document });
+    // Too long, which says what to do about it.
+    return answer && "unavailable" in answer && answer.unavailable === LATE
+      ? {
+          unavailable: `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
+        }
+      : answer;
+  };
 }
 
 /**

@@ -123,6 +123,10 @@ export interface AppApi {
   history(): Promise<HistoryList>;
   /** Goes back or forward to as many steps done, 0 for the document as it opened; the list then. */
   goToStep(position: number): Promise<HistoryList>;
+  /** Keeps the drawing under a name, or brings back that of a checkpoint as one step; the list then. */
+  checkpoint(
+    request: { readonly keep: string } | { readonly restore: string },
+  ): Promise<HistoryList>;
   /** Runs a command of the menu File, if any, and gives the title of the project. */
   project(command?: FileCommand): Promise<string>;
   /** Exports the objects named alone, as SVG, DXF or PNG; false where nothing was written. */
