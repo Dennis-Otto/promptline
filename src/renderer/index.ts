@@ -65,6 +65,7 @@ import {
   straightLayout,
   takenArc,
 } from "../shared/document/along.ts";
+import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
@@ -115,7 +116,12 @@ import {
   iconsFrom,
   searchIcons,
 } from "../shared/document/icons.ts";
-import { type CropArea, cropArea, cropEdit } from "../shared/document/image.ts";
+import {
+  backgroundEdit,
+  type CropArea,
+  cropArea,
+  cropEdit,
+} from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import {
@@ -166,6 +172,7 @@ import {
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { NEST_GAP, NEST_MARGIN } from "../shared/document/nest.ts";
+import { normalizeEdit } from "../shared/document/normalize.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
@@ -214,6 +221,7 @@ import {
   isSingleLine,
   singleLineFont,
 } from "../shared/document/single-line.ts";
+import { smoothEdit } from "../shared/document/smooth-path.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import {
@@ -298,6 +306,7 @@ import {
   RULER_GUIDE_COLOR,
 } from "./canvas/draw.ts";
 import {
+  clearedPicture,
   croppedPicture,
   engravePicture,
   engravePictureBy,
@@ -2873,6 +2882,36 @@ function cropStep(shown: Document, id: string, area: CropArea): Edit | null {
     : null;
   return cropEdit(shown, id, area, cropped, engraved);
 }
+/**
+ * The step that makes the plain background of a picture clear, made larger first where
+ * asked, engraved again where it was engraved; null where it has none or CanvasKit can't.
+ */
+function backgroundStep(
+  shown: Document,
+  id: string,
+  tolerance: number,
+  upscale: number,
+): Edit | null {
+  const picture = shown.objects[id];
+  const cleared =
+    picture?.kind === "image"
+      ? clearedPicture(kit, picture, tolerance, upscale)
+      : null;
+  if (!(picture?.kind === "image" && cleared)) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src: cleared.src }))(
+          picture,
+        ),
+        picture.raster,
+        machineLines(shown),
+      )
+    : null;
+  return backgroundEdit(shown, id, cleared.src, engraved);
+}
 function cropTo(from: [number, number], to: [number, number]) {
   const picture = current && cropping ? current.objects[cropping] : undefined;
   const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
@@ -5024,6 +5063,36 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "normalize-paths": {
+      // Holes open, ends joined, and no line twice; a path left without a line goes.
+      const made = normalizeEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = stillThere(current, selection).filter(
+          (id) => !made.removed.includes(id),
+        );
+        await commit(made);
+      }
+      return;
+    }
+    case "remove-background": {
+      const only = stillThere(current, selection);
+      const made =
+        only.length === 1
+          ? backgroundStep(current, only[0] as string, BACKGROUND_TOLERANCE, 1)
+          : null;
+      if (made) {
+        await commit(made);
+      }
+      return;
+    }
+    case "smooth-paths": {
+      // The steps of pixels and jagged lines become curves, within a tolerance from their steps.
+      const made = smoothEdit(current, stillThere(current, selection));
+      if (made && made.operations.length > 0) {
+        await commit(made);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -5514,6 +5583,10 @@ function canvasMenuState(
     holeHere: at !== null && pickable(shown, selected, at, true),
     partHere: at !== null && pickable(shown, selected, at, false),
     joinable: joinable(shown, selection),
+    paths: selection.some((id) => shown.objects[id]?.kind === "path"),
+    picture:
+      selection.length === 1 &&
+      shown.objects[selection[0] as string]?.kind === "image",
     peelable:
       shown.artboard.machine === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
@@ -6119,6 +6192,16 @@ inspector.addEventListener("click", (event) => {
         return;
       }
       selection = made.ids;
+      void commit(made);
+    } else if (what === "background") {
+      // The plain background clear, from the edges inwards; else why not.
+      const id = stillThere(current, selection)[0] as string;
+      const made = backgroundStep(current, id, BACKGROUND_TOLERANCE, 1);
+      if (!made) {
+        act.title = text("inspector.removeBackgroundNothing");
+        act.setAttribute("aria-invalid", "true");
+        return;
+      }
       void commit(made);
     } else if (what === "layered") {
       const id = stillThere(current, selection)[0] as string;
@@ -8949,6 +9032,13 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
+  } else if (request.kind === "background") {
+    edit = backgroundStep(
+      asked,
+      request.ids[0] as string,
+      request.tolerance,
+      request.upscale,
+    );
   } else if (request.kind === "trace" && request.colors) {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];

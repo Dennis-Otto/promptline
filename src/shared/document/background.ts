@@ -1,0 +1,145 @@
+/**
+ * The plain background of a picture made clear, here on the computer, without the
+ * picture model: the colour that most of its edge shares, white, near-uniform or any
+ * other, and everything of that colour within a tolerance that the edge reaches,
+ * from the edges inwards, so that the inside of a letter of that colour stays. The
+ * pixels along the line between them become partly clear, so that the edge stays
+ * smooth. Plain functions on pixels in RGBA, for the window and the tests.
+ */
+
+/** The least share of the edge of a picture that one colour must cover to be a plain background. */
+export const PLAIN_SHARE = 0.6;
+
+/** The tolerance where none is given: how far a colour may lie from that of the background, as a share of the whole range. */
+export const BACKGROUND_TOLERANCE = 0.12;
+
+/** The least and the most tolerance. */
+export const BACKGROUND_LIMITS = [0.01, 0.5] as const;
+
+/** Below this alpha a pixel counts as clear already. */
+const CLEAR = 8;
+
+type Colour = readonly [number, number, number];
+
+/** How far a pixel lies from a colour, in the largest difference of its red, green and blue. */
+function distance(rgba: Uint8Array, pixel: number, colour: Colour): number {
+  const at = pixel * 4;
+  return Math.max(
+    Math.abs((rgba[at] as number) - colour[0]),
+    Math.abs((rgba[at + 1] as number) - colour[1]),
+    Math.abs((rgba[at + 2] as number) - colour[2]),
+  );
+}
+
+/** The pixels along the edge of a picture, each once. */
+function edgeOf(width: number, height: number): number[] {
+  const edge = new Set<number>();
+  for (let x = 0; x < width; x += 1) {
+    edge.add(x);
+    edge.add((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y += 1) {
+    edge.add(y * width);
+    edge.add(y * width + width - 1);
+  }
+  return [...edge];
+}
+
+/** The middle one of numbers. */
+function median(values: number[]): number {
+  values.sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)] as number;
+}
+
+/**
+ * The colour of the plain background of a picture: the middle colour of the opaque
+ * pixels of its edge, where at least PLAIN_SHARE of them lie within a tolerance of
+ * it, in 0 to 255; null where its edge is clear already or shows no one colour.
+ */
+export function backgroundOf(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  tolerance: number,
+): Colour | null {
+  const opaque = edgeOf(width, height).filter(
+    (pixel) => (rgba[pixel * 4 + 3] as number) >= CLEAR,
+  );
+  if (opaque.length === 0) {
+    return null;
+  }
+  const middle = (channel: number) =>
+    median(opaque.map((pixel) => rgba[pixel * 4 + channel] as number));
+  const colour: Colour = [middle(0), middle(1), middle(2)];
+  const near = opaque.filter(
+    (pixel) => distance(rgba, pixel, colour) <= tolerance,
+  ).length;
+  return near >= PLAIN_SHARE * opaque.length ? colour : null;
+}
+
+/**
+ * A picture in RGBA with its plain background made clear: from each pixel of its edge
+ * of the colour of its background, within a tolerance as a share of the whole range,
+ * or clear already, on to each neighbour that is so too; and the neighbours of what
+ * went, up to twice the tolerance off, partly clear by how near they lie. Null where
+ * it has no plain background. What went, as a share of the pixels.
+ */
+export function clearedBackground(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  tolerance = BACKGROUND_TOLERANCE,
+): { rgba: Uint8Array; share: number } | null {
+  const reach = tolerance * 255;
+  const colour = backgroundOf(rgba, width, height, reach);
+  if (!colour) {
+    return null;
+  }
+  const inside = (pixel: number) =>
+    (rgba[pixel * 4 + 3] as number) < CLEAR ||
+    distance(rgba, pixel, colour) <= reach;
+  const gone = new Uint8Array(width * height);
+  const queue = edgeOf(width, height).filter(inside);
+  for (const pixel of queue) {
+    gone[pixel] = 1;
+  }
+  const neighbours = (pixel: number) => {
+    const [x, y] = [pixel % width, Math.floor(pixel / width)];
+    return [
+      x > 0 ? pixel - 1 : -1,
+      x < width - 1 ? pixel + 1 : -1,
+      y > 0 ? pixel - width : -1,
+      y < height - 1 ? pixel + width : -1,
+    ].filter((next) => next >= 0);
+  };
+  for (let at = 0; at < queue.length; at += 1) {
+    for (const next of neighbours(queue[at] as number)) {
+      if (!gone[next] && inside(next)) {
+        gone[next] = 1;
+        queue.push(next);
+      }
+    }
+  }
+  // Clear already, they don't count as gone; the edge of the colour of the background does.
+  const went = queue.filter(
+    (pixel) => (rgba[pixel * 4 + 3] as number) >= CLEAR,
+  ).length;
+  const made = Uint8Array.from(rgba);
+  for (const pixel of queue) {
+    made[pixel * 4 + 3] = 0;
+  }
+  // The line between them partly clear, by how near each pixel along it lies.
+  for (const pixel of queue) {
+    for (const next of neighbours(pixel)) {
+      if (!gone[next]) {
+        const off = distance(rgba, next, colour);
+        const kept = Math.min(1, (off - reach) / reach);
+        made[next * 4 + 3] = Math.min(
+          made[next * 4 + 3] as number,
+          Math.round((rgba[next * 4 + 3] as number) * kept),
+        );
+      }
+    }
+  }
+  return { rgba: made, share: went / (width * height) };
+}

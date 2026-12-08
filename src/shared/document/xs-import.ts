@@ -27,6 +27,7 @@ import {
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { transformedPath } from "./path-data.ts";
+import { evenOdd } from "./winding.ts";
 import { XS_MACHINES } from "./xs.ts";
 
 /**
@@ -482,7 +483,9 @@ function objectOf(
     };
   }
   if (text(display.dPath)) {
-    return path(transformedPath(String(display.dPath), matrix));
+    const d = transformedPath(String(display.dPath), matrix);
+    // A path that xTool Studio fills by even and odd keeps its holes open here too.
+    return path(d && display.fillRule === "evenodd" ? evenOdd(d) : d);
   }
   if (list(display.points).length > 0) {
     return path(

@@ -5500,6 +5500,10 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await fillRuleSteps(page);
+  await cleanUpSteps(page, app);
+  await roundTraceSteps(page, app);
+  await backgroundSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
   await materialsSteps(page, app);
@@ -5719,6 +5723,571 @@ async function platesSteps(page, app) {
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 0,
   );
+}
+
+/**
+ * A client of the MCP server of the app, allowed under its name; null where another
+ * Promptline open on this computer holds the port, which only the CI rules out.
+ */
+async function mcpClient(page, name) {
+  const allowed = await page.evaluate(
+    (who) => window.app.allowMcpClient(who),
+    name,
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    return null;
+  }
+  const client = new Client({ name, version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  return client;
+}
+
+/** What a tool of the MCP server answers, as JSON, or why it failed. */
+async function callTool(client, name, input = {}) {
+  const answer = await client.callTool({ name, arguments: input });
+  const text = answer.content.find((each) => each.type === "text")?.text;
+  expect(!answer.isError, `${name} failed: ${text}`);
+  return text?.startsWith("{") ? JSON.parse(text) : answer;
+}
+
+/**
+ * The colours of a picture of PNG at points given as parts of its width and height,
+ * each [red, green, blue], on white where it is clear.
+ */
+function coloursAt(page, png, points) {
+  return page.evaluate(
+    async ({ png, points }) => {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("The picture didn't load."));
+        image.src = `data:image/png;base64,${png}`;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, image.width, image.height);
+      context.drawImage(image, 0, 0);
+      return points.map(([x, y]) => [
+        ...context.getImageData(
+          Math.floor(x * image.width),
+          Math.floor(y * image.height),
+          1,
+          1,
+        ).data,
+      ]);
+    },
+    { png, points },
+  );
+}
+
+/** Drops a file of the disk onto the window, as one dragged from the Explorer or the Finder. */
+async function dropFile(page, file) {
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "file-drop";
+    input.hidden = true;
+    document.body.append(input);
+  });
+  await page.setInputFiles("#file-drop", file);
+  await page.evaluate(() => {
+    const input = document.querySelector("#file-drop");
+    const transfer = new DataTransfer();
+    transfer.items.add(input.files[0]);
+    input.remove();
+    document.querySelector("#canvas").dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: transfer,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+}
+
+/**
+ * A drawing that fills by the rule of even and odd, as a user drops it onto the
+ * window: a ball with a star and letters cut out, all its parts turning the same way.
+ * It comes in on a layer of its own, and the canvas shows the star and the counters of
+ * the letters as holes rather than black; undo takes it away again.
+ */
+async function fillRuleSteps(page) {
+  const objects = await page.$eval("#canvas", (canvas) =>
+    Number(canvas.dataset.objects),
+  );
+  await dropFile(
+    page,
+    fileURLToPath(new URL("fixtures/evenodd-ball.svg", import.meta.url)),
+  );
+  await page.waitForFunction(
+    (count) =>
+      Number(document.querySelector("#canvas").dataset.objects) > count,
+    objects,
+    { timeout: 10_000 },
+  );
+  const ball = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const found = Object.values(shown.objects).find(
+      (object) => object.name === "Probe ball",
+    );
+    return found && { id: found.id, artboard: shown.artboard };
+  });
+  expect(ball, "The ball of the dropped drawing isn't in the document.");
+  const client = await mcpClient(page, "e2e-fill-rule");
+  if (client) {
+    const preview = await client.callTool({
+      name: "render_preview",
+      arguments: { ids: [ball.id] },
+    });
+    await client.close();
+    const png = preview.content.find((each) => each.type === "image")?.data;
+    expect(png, "render_preview gave no picture of the ball.");
+    // The drawing measures 100 × 120 mm from the top left of the artboard.
+    const { width, height } = ball.artboard;
+    const [star, body, counter] = await coloursAt(page, png, [
+      [50 / width, 45 / height],
+      [20 / width, 65 / height],
+      [35 / width, 80 / height],
+    ]);
+    const light = (colour) => (colour[0] + colour[1] + colour[2]) / 3;
+    expect(
+      light(star) > 200 && light(body) < 120 && light(counter) < 120,
+      `The ball shows the star ${star}, the ball ${body} and the counter of the O ${counter}: the star should be clear.`,
+    );
+  }
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (count) =>
+      Number(document.querySelector("#canvas").dataset.objects) === count,
+    objects,
+  );
+}
+
+/**
+ * Clean Up Paths, as a user goes: a square, the same square drawn the other way round
+ * on top of it and a line along its top; Select All and the command leave the square
+ * alone in one step, and the chat's check right after it finds no line on another.
+ */
+async function cleanUpSteps(page, app) {
+  const square = "M20 20 L80 20 L80 80 L20 80 Z";
+  const refused = await page.evaluate(
+    async (paths) => {
+      const shown = await window.app.document();
+      return window.app.edit("Lines twice", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        ...paths.map(([id, d], index) => ({
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index,
+          object: {
+            id,
+            kind: "path",
+            name: id,
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            d,
+          },
+        })),
+      ]);
+    },
+    [
+      ["clean-square", square],
+      ["clean-copy", "M80 20 L20 20 L20 80 L80 80 Z"],
+      ["clean-line", "M30 20 L70 20"],
+    ],
+  );
+  expect(!refused, `The lines twice were refused: ${refused}.`);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 3,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "normalize-paths",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.objects === "1",
+    null,
+    { timeout: 5_000 },
+  );
+  const left = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return {
+      ids: Object.keys(shown.objects),
+      d: shown.objects["clean-square"]?.d,
+    };
+  });
+  expect(
+    left.ids.join() === "clean-square" &&
+      left.d === "M20 20 L80 20 L80 80 L20 80 Z",
+    `Clean Up Paths left ${JSON.stringify(left.ids)}, the square ${left.d}.`,
+  );
+  const client = await mcpClient(page, "e2e-clean-up");
+  if (client) {
+    const checked = await callTool(client, "normalize_paths", { check: true });
+    await client.close();
+    expect(
+      checked.left === 0 && checked.duplicates === 0 && checked.overlaps === 0,
+      `Right after Clean Up Paths, the check finds ${JSON.stringify(checked)}.`,
+    );
+  }
+  // One step: undo brings the copy and the line back.
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.objects === "3",
+  );
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the lines", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
+}
+
+/** How far path data of lines and curves lies off a circle at most, at its anchors and the middles of its curves. */
+function offCircle(d, cx, cy, r) {
+  let off = 0;
+  let from = [0, 0];
+  const reach = ([x, y]) => {
+    off = Math.max(off, Math.abs(Math.hypot(x - cx, y - cy) - r));
+  };
+  for (const [, command, rest] of d.matchAll(/([MLCZ])([^MLCZ]*)/g)) {
+    const numbers = (rest.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    if (command === "C") {
+      const [ax, ay, bx, by, x, y] = numbers;
+      reach([
+        (from[0] + 3 * ax + 3 * bx + x) / 8,
+        (from[1] + 3 * ay + 3 * by + y) / 8,
+      ]);
+      from = [x, y];
+    } else if (command !== "Z") {
+      from = [numbers[0], numbers[1]];
+    }
+    if (command !== "Z") {
+      reach(from);
+    }
+  }
+  return off;
+}
+
+/**
+ * A picture of a circle of 24 × 24 pixels over 24 mm, as one of few pixels from the
+ * web: vectorized in the chat, it comes out as a true circle of four curves, round
+ * within a fifth of a mm, without a warning of steps. Then the edges of the pixels of
+ * a circle as a path, as an older trace drew it: *Smooth Paths* from the context menu
+ * makes a circle of them, round within a fifth of a mm, in one step, and undo brings
+ * the steps back.
+ */
+async function roundTraceSteps(page, app) {
+  const client = await mcpClient(page, "e2e-round-trace");
+  if (!client) {
+    return;
+  }
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 24;
+    canvas.height = 24;
+    const context = canvas.getContext("2d");
+    const pixels = context.createImageData(24, 24);
+    for (let y = 0; y < 24; y += 1) {
+      for (let x = 0; x < 24; x += 1) {
+        const grey = Math.hypot(x + 0.5 - 12, y + 0.5 - 12) <= 10 ? 0 : 255;
+        pixels.data.set([grey, grey, grey, 255], (y * 24 + x) * 4);
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png");
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A picture of few pixels", [
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "round-picture",
+          kind: "image",
+          name: "Muster",
+          transform: [1, 0, 0, 1, 20, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 24,
+          height: 24,
+          src,
+        },
+      },
+    ]);
+  }, png);
+  expect(!refused, `The picture was refused: ${refused}.`);
+  const made = await callTool(client, "vectorize_picture", {
+    id: "round-picture",
+    mode: "outline",
+  });
+  const traced = await page.evaluate(
+    async (id) => (await window.app.document()).objects[id]?.d,
+    made.id,
+  );
+  const curves = (traced?.match(/C/g) ?? []).length;
+  const off = offCircle(traced ?? "", 32, 32, 10);
+  expect(
+    curves === 4 && off < 0.2 && made.warning === undefined,
+    `The circle of few pixels came out as ${curves} curves, ${off} mm off round, ${made.warning ?? "without a warning"}: ${traced}.`,
+  );
+  // The edges of the pixels of the same circle, as a path.
+  const corners = [];
+  for (let at = 0; at < 1440; at += 1) {
+    const angle = (at / 1440) * 2 * Math.PI;
+    const point = [
+      Math.round(100 + 10 * Math.cos(angle)),
+      Math.round(100 + 10 * Math.sin(angle)),
+    ];
+    const last = corners.at(-1);
+    if (last && last[0] === point[0] && last[1] === point[1]) {
+      continue;
+    }
+    if (last && last[0] !== point[0] && last[1] !== point[1]) {
+      corners.push([point[0], last[1]]);
+    }
+    corners.push(point);
+  }
+  corners.pop();
+  const stairs = `M${corners.map(([x, y]) => `${x} ${y}`).join(" L")} Z`;
+  await page.evaluate(async (d) => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the picture", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "round-stairs",
+          kind: "path",
+          name: "Probe",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d,
+        },
+      },
+    ]);
+  }, stairs);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#canvas")?.dataset.selected === "round-stairs",
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "smooth-paths",
+    ),
+  );
+  await page.waitForFunction(
+    async () =>
+      (
+        (await window.app.document()).objects["round-stairs"]?.d.match(/L/g) ??
+        []
+      ).length < 10,
+    null,
+    { timeout: 5_000 },
+  );
+  const smooth = await page.evaluate(
+    async () => (await window.app.document()).objects["round-stairs"]?.d,
+  );
+  const smoothOff = offCircle(smooth ?? "", 100, 100, 10);
+  expect(
+    smoothOff < 0.2,
+    `Smooth Paths left the steps ${smoothOff} mm off round: ${smooth}.`,
+  );
+  await client.close();
+  await page.evaluate(() => window.app.undo());
+  const back = await page.evaluate(
+    async () => (await window.app.document()).objects["round-stairs"]?.d,
+  );
+  expect(back === stairs, "Undo didn't bring the steps back.");
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the steps", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
+}
+
+/** The alpha of a picture of PNG at points given as parts of its width and height, and its size in pixels. */
+function alphasAt(page, src, points) {
+  return page.evaluate(
+    async ({ src, points }) => {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("The picture didn't load."));
+        image.src = src;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return {
+        width: image.width,
+        alphas: points.map(
+          ([x, y]) =>
+            context.getImageData(
+              Math.floor(x * image.width),
+              Math.floor(y * image.height),
+              1,
+              1,
+            ).data[3],
+        ),
+      };
+    },
+    { src, points },
+  );
+}
+
+/**
+ * A picture of a black ring on white, as a sticker from the web: *Remove Background*
+ * from its context menu makes the white around it clear in one step, here on the
+ * computer, while the ring and the white inside it stay; undo brings the white back,
+ * and remove_background in the chat does it again, made twice as large.
+ */
+async function backgroundSteps(page, app) {
+  const src = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 40;
+    canvas.height = 30;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, 40, 30);
+    context.fillStyle = "#000000";
+    context.beginPath();
+    context.arc(20, 15, 12, 0, 2 * Math.PI);
+    context.arc(20, 15, 6, 0, 2 * Math.PI, true);
+    context.fill();
+    return canvas.toDataURL("image/png");
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A sticker", [
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "sticker",
+          kind: "image",
+          name: "Muster",
+          transform: [1, 0, 0, 1, 20, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 40,
+          height: 30,
+          src,
+        },
+      },
+    ]);
+  }, src);
+  expect(!refused, `The sticker was refused: ${refused}.`);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "sticker",
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "remove-background",
+    ),
+  );
+  await page.waitForFunction(
+    async (before) =>
+      (await window.app.document()).objects.sticker?.src !== before,
+    src,
+    { timeout: 5_000 },
+  );
+  const cleared = await page.evaluate(
+    async () => (await window.app.document()).objects.sticker?.src,
+  );
+  // A corner, the ring, and the white inside the ring.
+  const points = [
+    [0.02, 0.03],
+    [0.5, 0.15],
+    [0.5, 0.5],
+  ];
+  const seen = await alphasAt(page, cleared, points);
+  expect(
+    seen.alphas[0] === 0 && seen.alphas[1] === 255 && seen.alphas[2] === 255,
+    `Remove Background left the alphas ${seen.alphas.join(", ")} at the corner, the ring and its inside.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  const back = await page.evaluate(
+    async () => (await window.app.document()).objects.sticker?.src,
+  );
+  expect(back === src, "Undo didn't bring the white back.");
+  const client = await mcpClient(page, "e2e-background");
+  if (client) {
+    await callTool(client, "remove_background", { id: "Muster", upscale: 2 });
+    await client.close();
+    const larger = await page.evaluate(
+      async () => (await window.app.document()).objects.sticker?.src,
+    );
+    const twice = await alphasAt(page, larger, points);
+    expect(
+      twice.width === 80 && twice.alphas[0] === 0 && twice.alphas[1] === 255,
+      `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
+    );
+  }
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the sticker", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
 }
 
 /**

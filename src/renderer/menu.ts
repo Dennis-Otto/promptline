@@ -34,6 +34,9 @@ export const MENU_COMMANDS = [
   "fill-hole-here",
   "remove-subpath-here",
   "join",
+  "normalize-paths",
+  "smooth-paths",
+  "remove-background",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -133,6 +136,10 @@ export interface MenuState {
   readonly joinable?: boolean;
   /** Whether the selection has closed shapes on the artboard of the C1, which peel tabs help peel. */
   readonly peelable?: boolean;
+  /** Whether the selection has paths, which can be cleaned up. */
+  readonly paths?: boolean;
+  /** Whether the selection is one picture, whose plain background can be removed. */
+  readonly picture?: boolean;
 }
 
 /**
@@ -216,12 +223,22 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
+      ...(state.picture
+        ? [
+            {
+              id: "remove-background",
+              label: text("menu.removeBackground"),
+            } as const,
+            SEPARATOR,
+          ]
+        : []),
       ...(state.editable ||
       state.breakable ||
       state.holes ||
       state.partHere ||
       state.joinable ||
-      state.peelable
+      state.peelable ||
+      state.paths
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
@@ -255,6 +272,18 @@ export function contextMenu(
                     id: "join",
                     label: text("menu.join"),
                     accelerator: "CmdOrCtrl+J",
+                  } as const,
+                ]
+              : []),
+            ...(state.paths
+              ? [
+                  {
+                    id: "normalize-paths",
+                    label: text("menu.normalizePaths"),
+                  } as const,
+                  {
+                    id: "smooth-paths",
+                    label: text("menu.smoothPaths"),
                   } as const,
                 ]
               : []),

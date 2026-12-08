@@ -131,7 +131,7 @@ export function joinParts(
 }
 
 /** The parts of a path on the artboard, its transform applied to each point and handle. */
-function worldParts(object: DrawObject & { kind: "path" }): Draft[] {
+export function worldParts(object: DrawObject & { kind: "path" }): Draft[] {
   const [a, b, c, d, e, f] = object.transform;
   const place = ([x, y]: Point): Point => [
     a * x + c * y + e,

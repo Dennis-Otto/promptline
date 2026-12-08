@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { parsePath } from "../src/shared/document/path-data.ts";
 import {
   darkMask,
   smoothLoop,
   traceDrawing,
 } from "../src/shared/document/trace.ts";
+import { upscaled } from "../src/shared/document/upscale.ts";
 
 /** A picture of width × height pixels, dark where the test says so, else white. */
 function picture(
@@ -24,6 +26,34 @@ function picture(
 }
 
 describe("tracing a picture into a drawing", () => {
+  it("traces a circle of few pixels, made four times larger, as a true circle", () => {
+    // 24 pixels over 24 mm: a circle of radius 10 mm round the middle.
+    const coarse = picture(
+      24,
+      24,
+      (x, y) => Math.hypot(x + 0.5 - 12, y + 0.5 - 12) <= 10,
+    );
+    const larger = upscaled(coarse, 24, 24, 4);
+    const d = traceDrawing(
+      larger.rgba,
+      larger.width,
+      larger.height,
+      24,
+      24,
+      [1, 0, 0, 1, 0, 0],
+      128,
+      4,
+    );
+    assert.ok(d);
+    assert.equal(d.split("C").length - 1, 4);
+    const [part] = parsePath(d) ?? [];
+    assert.ok(part);
+    for (const anchor of part.anchors) {
+      const off = Math.hypot(anchor.at[0] - 12, anchor.at[1] - 12) - 10;
+      assert.ok(Math.abs(off) < 0.3, `${off}`);
+    }
+  });
+
   it("takes the pixels darker than a threshold", () => {
     const rgba = picture(2, 1, (x) => x === 0, 100);
     assert.deepEqual([...darkMask(rgba, 2, 1, 128)], [1, 0]);

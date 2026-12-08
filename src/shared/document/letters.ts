@@ -10,18 +10,18 @@
  * the tests run them without a page.
  */
 import { inZone } from "./bed.ts";
-import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
-import { type Anchor, parsePath, pathData, toPathData } from "./path-data.ts";
+import type { Document, DrawObject, Id } from "./model.ts";
+import { parsePath, toPathData } from "./path-data.ts";
 import {
   type Bounds,
   boundsOf,
   outlinesOf,
-  outlinesOfData,
   type Piece,
   type Point,
   piecesOf,
 } from "./region.ts";
 import { isSingleLine } from "./single-line.ts";
+import { evenOddParts } from "./winding.ts";
 
 export { type Piece, piecesOf };
 
@@ -32,16 +32,6 @@ import {
   textOutline,
 } from "./text.ts";
 
-/** The area of a loop, positive where it turns clockwise on the screen. */
-function signedArea(loop: readonly Point[]): number {
-  let twice = 0;
-  loop.forEach(([x, y], at) => {
-    const [nx, ny] = loop[(at + 1) % loop.length] as Point;
-    twice += x * ny - nx * y;
-  });
-  return twice / 2;
-}
-
 /**
  * Path data whose closed parts each turn the way that the rule of the non-zero
  * winding fills as the rule of even and odd does: outlines clockwise, the holes in
@@ -50,31 +40,10 @@ function signedArea(loop: readonly Point[]): number {
  * turns the wrong way; the canvas draws by the winding too.
  */
 export function oriented(d: string): string {
-  const parts = (parsePath(d) ?? []).filter((part) => part.anchors.length > 2);
-  const loops = parts.map(
-    (part) =>
-      outlinesOfData(pathData({ ...part, closed: true }), IDENTITY, true)
-        .loops[0] as Point[],
-  );
-  return toPathData(
-    parts.map((part, index) => {
-      const loop = loops[index] as Point[];
-      const depth = loops.filter(
-        (other, at) => at !== index && inZone([other], loop[0] as Point),
-      ).length;
-      const clockwise = signedArea(loop) > 0;
-      if (clockwise === (depth % 2 === 0)) {
-        return { ...part, closed: true };
-      }
-      const [first, ...rest] = part.anchors as [Anchor, ...Anchor[]];
-      const turn = (anchor: Anchor): Anchor => ({
-        at: anchor.at,
-        ...(anchor.out ? { in: anchor.out } : {}),
-        ...(anchor.in ? { out: anchor.in } : {}),
-      });
-      return { closed: true, anchors: [first, ...rest.reverse()].map(turn) };
-    }),
-  );
+  const parts = (parsePath(d) ?? [])
+    .filter((part) => part.anchors.length > 2)
+    .map((part) => ({ ...part, closed: true }));
+  return toPathData(evenOddParts(parts).parts);
 }
 
 /** Where a ray from a point along a direction first meets a loop: how far, and which loop. */

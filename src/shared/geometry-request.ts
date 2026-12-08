@@ -72,6 +72,15 @@ export type GeometryRequest =
       };
     }
   | {
+      /** The one picture with its plain background made clear, made larger first where asked. */
+      readonly kind: "background";
+      readonly ids: readonly string[];
+      /** How far a colour may lie from that of the background, as a share of the whole range. */
+      readonly tolerance: number;
+      /** How many times larger the picture is made first, 1 to 4. */
+      readonly upscale: number;
+    }
+  | {
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];

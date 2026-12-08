@@ -196,6 +196,9 @@ const EN = {
   "chat.tool.text_radius_from": "Bend a text by a circle",
   "chat.tool.text_along": "Put a text along a path",
   "chat.tool.join_paths": "Join paths",
+  "chat.tool.normalize_paths": "Clean up paths",
+  "chat.tool.smooth_path": "Smooth paths",
+  "chat.tool.remove_background": "Remove a background",
   "chat.tool.round_corners": "Round corners",
   "chat.tool.break_apart": "Break apart",
   "chat.tool.fill_holes": "Fill holes",
@@ -512,6 +515,9 @@ const EN = {
   "menu.fillHoleHere": "Fill This Hole",
   "menu.removeSubpathHere": "Remove This Part",
   "menu.join": "Join Paths",
+  "menu.normalizePaths": "Clean Up Paths",
+  "menu.smoothPaths": "Smooth Paths",
+  "menu.removeBackground": "Remove Background",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.foldingBox": "Folding Box…",
@@ -1041,6 +1047,8 @@ const EN = {
     "Turn the dark shapes of the picture into paths that the laser can cut or score",
   "hint.traceColors": "Turn each colour of the picture into its own drawing",
   "hint.crop": "Cut the picture to a part: drag over it to frame it",
+  "hint.removeBackground":
+    "Make the plain background of the picture clear, from its edges inwards, here on the computer",
   "hint.nest":
     "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
   "hint.nestTurn":
@@ -1277,6 +1285,9 @@ const EN = {
   "vectorize.howLineArt": "as a clean black line drawing on white",
   "vectorize.howSilhouette": "as a solid black silhouette on white",
   "inspector.crop": "Crop",
+  "inspector.removeBackground": "Remove Background",
+  "inspector.removeBackgroundNothing":
+    "The picture has no plain background: its edge shows no one colour, or it is clear already.",
   "inspector.tracedOf": "{name} traced",
   "inspector.traceNothing": "Nothing in the picture is dark enough to trace.",
   "inspector.traceColors": "Trace in colours",
@@ -1667,7 +1678,7 @@ const EN = {
   "palette.panel.features": "Show the Features",
   "quick.background": "Remove the background",
   "quick.background.prompt":
-    "Remove the background of this picture and put it in place of the picture.",
+    "Remove the background of this picture: a plain one at once with remove_background, else with the picture model, and put the result in place of the picture.",
   "quick.engrave": "Optimise for engraving",
   "quick.engrave.prompt":
     "Optimise this picture for engraving on the material of the layers.",
@@ -2085,6 +2096,9 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.text_radius_from": "Text an Kreis biegen",
   "chat.tool.text_along": "Text an Pfad setzen",
   "chat.tool.join_paths": "Pfade verbinden",
+  "chat.tool.normalize_paths": "Pfade bereinigen",
+  "chat.tool.smooth_path": "Pfade glätten",
+  "chat.tool.remove_background": "Hintergrund entfernen",
   "chat.tool.round_corners": "Ecken abrunden",
   "chat.tool.break_apart": "Zerlegen",
   "chat.tool.fill_holes": "Löcher füllen",
@@ -2400,6 +2414,9 @@ const DE: Record<MessageKey, string> = {
   "menu.fillHoleHere": "Dieses Loch füllen",
   "menu.removeSubpathHere": "Diesen Teil entfernen",
   "menu.join": "Pfade verbinden",
+  "menu.normalizePaths": "Pfade bereinigen",
+  "menu.smoothPaths": "Pfade glätten",
+  "menu.removeBackground": "Hintergrund entfernen",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.foldingBox": "Faltschachtel …",
@@ -2945,6 +2962,8 @@ const DE: Record<MessageKey, string> = {
     "Jede Farbe des Bildes in eine eigene Zeichnung umwandeln",
   "hint.crop":
     "Das Bild auf einen Ausschnitt zuschneiden: zum Rahmen darüberziehen",
+  "hint.removeBackground":
+    "Den einfarbigen Hintergrund des Bildes von den Rändern her durchsichtig machen, hier auf dem Computer",
   "hint.nest":
     "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
   "hint.nestTurn":
@@ -3183,6 +3202,9 @@ const DE: Record<MessageKey, string> = {
   "vectorize.howLineArt": "als saubere schwarze Strichzeichnung auf Weiß",
   "vectorize.howSilhouette": "als massive schwarze Silhouette auf Weiß",
   "inspector.crop": "Zuschneiden",
+  "inspector.removeBackground": "Hintergrund entfernen",
+  "inspector.removeBackgroundNothing":
+    "Das Bild hat keinen einfarbigen Hintergrund: Sein Rand zeigt keine einheitliche Farbe, oder es ist schon durchsichtig.",
   "inspector.tracedOf": "{name} nachgezeichnet",
   "inspector.traceNothing": "Nichts im Bild ist dunkel genug zum Nachzeichnen.",
   "inspector.traceColors": "In Farben nachzeichnen",
@@ -3578,7 +3600,7 @@ const DE: Record<MessageKey, string> = {
   "palette.panel.features": "Aufbau zeigen",
   "quick.background": "Hintergrund entfernen",
   "quick.background.prompt":
-    "Entferne den Hintergrund dieses Bildes und setze das Ergebnis an seine Stelle.",
+    "Entferne den Hintergrund dieses Bildes: einen einfarbigen sofort mit remove_background, sonst mit dem Bildmodell, und setze das Ergebnis an seine Stelle.",
   "quick.engrave": "Für Gravur optimieren",
   "quick.engrave.prompt":
     "Optimiere dieses Bild für die Gravur auf dem Material der Ebenen.",

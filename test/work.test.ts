@@ -162,9 +162,12 @@ describe("the long work of the main process", () => {
   });
 
   it("times and prices a design as estimate_price and order_cuts tell it", async () => {
-    const time = JOBS.time(drawing());
+    const time = JOBS.time({ document: drawing(), machines: [] });
     assert.deepEqual(time, checkReport(drawing(), []).time);
-    assert.deepEqual(await inlineWork.run("time", drawing()), time);
+    assert.deepEqual(
+      await inlineWork.run("time", { document: drawing(), machines: [] }),
+      time,
+    );
     const price = JOBS.price({
       document: drawing(),
       rates: DEFAULT_RATES,

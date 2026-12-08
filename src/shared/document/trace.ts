@@ -3,10 +3,11 @@
  * (or, in a picture without clear pixels, that aren't white) as a mask, the edges
  * between them and the rest chained into closed loops, the steps of the pixels made
  * straight by Douglas and Peucker, and only the outer loops kept, as a sticker is cut
- * around its holes. Plain functions on pixels in RGBA, so that the tests run them
- * without a page.
+ * around its holes; an outline that is a circle becomes a true one. Plain functions
+ * on pixels in RGBA, so that the tests run them without a page.
  */
 
+import { circleSegments, roundOf } from "./arcs.ts";
 import { type Document, type Id, type Matrix, newId } from "./model.ts";
 import type { Operation } from "./operations.ts";
 
@@ -209,7 +210,12 @@ export function smoothLoop(
   ].join(" ")} Z`;
 }
 
-/** The loops as path data in mm on the artboard, for a picture of a width and a height in mm. */
+/**
+ * The loops as path data in mm on the artboard, for a picture of a width and a height
+ * in mm: a loop that is a circle, as roundOf finds it, as that circle; any other
+ * made straight within 0.7 of a pixel and smooth where it turns gently. A picture
+ * made a whole number of times larger says so as its pixel.
+ */
 export function pathOfLoops(
   loops: readonly (readonly Point[])[],
   width: number,
@@ -217,24 +223,45 @@ export function pathOfLoops(
   widthMm: number,
   heightMm: number,
   transform: Matrix,
+  pixel = 1,
 ): string {
   const sx = widthMm / width;
   const sy = heightMm / height;
   const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
   const [a, b, c, d, e, f] = transform;
+  // A point in mm, then where the transform of the picture puts it.
+  const place = ([px, py]: Point): Point => {
+    const [x, y] = [px * sx, py * sy];
+    return [a * x + c * y + e, b * x + d * y + f];
+  };
+  const pair = (point: Point) => {
+    const [x, y] = place(point);
+    return `${tidy(x)} ${tidy(y)}`;
+  };
   return loops
     .map((loop) => {
-      // Closed: the start once more at the end, so that the first corner is kept.
-      const straight = simplified([...loop, loop[0] as Point], 0.7).slice(
-        0,
-        -1,
-      );
-      // Each corner in mm, then where the transform of the picture puts it.
-      const placed = straight.map(([px, py]): Point => {
-        const [x, y] = [px * sx, py * sy];
-        return [a * x + c * y + e, b * x + d * y + f];
+      // The middles of the edges, which lose the steps of the pixels.
+      const middles = loop.map((point, index): Point => {
+        const next = loop[(index + 1) % loop.length] as Point;
+        return [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
       });
-      return smoothLoop(placed, tidy);
+      const round = roundOf(middles, pixel);
+      if (round) {
+        const { start, segments } = circleSegments(
+          round,
+          middles[0] as Point,
+          turning(loop) > 0,
+        );
+        return `M${pair(start)} ${segments
+          .map((each) => `C${pair(each.c1)} ${pair(each.c2)} ${pair(each.to)}`)
+          .join(" ")} Z`;
+      }
+      // Closed: the start once more at the end, so that the first corner is kept.
+      const straight = simplified(
+        [...loop, loop[0] as Point],
+        0.7 * pixel,
+      ).slice(0, -1);
+      return smoothLoop(straight.map(place), tidy);
     })
     .join(" ");
 }
@@ -294,6 +321,7 @@ export function traceDrawing(
   heightMm: number,
   transform: Matrix = [1, 0, 0, 1, 0, 0],
   threshold = 128,
+  pixel = 1,
 ): string | null {
   const loops = loopsOf(
     darkMask(rgba, width, height, threshold),
@@ -302,7 +330,7 @@ export function traceDrawing(
   ).filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS);
   return loops.length === 0
     ? null
-    : pathOfLoops(loops, width, height, widthMm, heightMm, transform);
+    : pathOfLoops(loops, width, height, widthMm, heightMm, transform, pixel);
 }
 
 /**
@@ -491,6 +519,7 @@ export function traceColors(
   heightMm: number,
   transform: Matrix = [1, 0, 0, 1, 0, 0],
   count = 6,
+  pixel = 1,
 ): { color: string; d: string }[] {
   const { palette, labels } = quantized(rgba, width, height, count);
   const pixels = palette.map(() => 0);
@@ -525,6 +554,7 @@ export function traceColors(
                 widthMm,
                 heightMm,
                 transform,
+                pixel,
               ),
             },
           ];

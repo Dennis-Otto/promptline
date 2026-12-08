@@ -291,6 +291,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   layered: "hint.layered",
   "trace:colors": "hint.traceColors",
   crop: "hint.crop",
+  background: "hint.removeBackground",
 };
 
 /** The icons of the operations of shapes, for their buttons. */
@@ -788,7 +789,7 @@ export function inspect(
   }));
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a better order.
   const whole = ids.length === 0;
-  const seconds = whole ? jobTime(document).seconds : 0;
+  const seconds = whole ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
       ? [
@@ -1359,6 +1360,8 @@ function inspectPlain(
         { act: "vectorize", label: text("inspector.vectorize") },
         // Sheets of plywood to cut and stack, the dark parts deep.
         { act: "layered", label: text("inspector.layered") },
+        // Its plain background clear, here on the computer.
+        { act: "background", label: text("inspector.removeBackground") },
         // Cut to a part, which a drag over the picture frames.
         { act: "crop", label: text("inspector.crop") },
       ],

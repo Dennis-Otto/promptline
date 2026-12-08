@@ -28,6 +28,10 @@ import {
   takenArc,
 } from "../../shared/document/along.ts";
 import {
+  BACKGROUND_LIMITS,
+  BACKGROUND_TOLERANCE,
+} from "../../shared/document/background.ts";
+import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
@@ -101,7 +105,7 @@ import {
   withinPicture,
 } from "../../shared/document/image.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
-import { joinEdit } from "../../shared/document/join.ts";
+import { joinEdit, worldParts } from "../../shared/document/join.ts";
 import {
   agentLayers,
   deleteLayerEdit,
@@ -175,6 +179,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "../../shared/document/model.ts";
+import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
 import {
   apply,
   applyAll,
@@ -264,6 +269,11 @@ import {
   SINGLE_LINE_STROKE,
   singleLineFont,
 } from "../../shared/document/single-line.ts";
+import {
+  SMOOTH_LIMITS,
+  smoothEdit,
+  staircaseOf,
+} from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import {
@@ -313,6 +323,7 @@ import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
+import { MOST_UPSCALE } from "../../shared/document/upscale.ts";
 import {
   pickVariantEdit,
   putInVariantEdit,
@@ -717,6 +728,35 @@ function thicknessOf(
 /** The bytes of a picture's data URL. */
 const dataBytes = (src: string) =>
   Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+
+/** How many steps of the pixels a drawing traced from a picture may keep before the chat hears of them. */
+const STAIRS_WARNING = 3;
+
+/**
+ * A warning where the drawings traced from a picture still have the steps of its
+ * pixels, as short bends back and forth of up to one and a half of its pixels, with
+ * what helps; none where they are smooth.
+ */
+function stairsWarning(
+  workspace: Workspace,
+  picture: DrawObject & { kind: "image" },
+  ids: readonly string[],
+): string | undefined {
+  const own = pictureSize(dataBytes(picture.original ?? picture.src));
+  // A pixel of the picture in mm; a picture that can't be read, as fine as a drawing.
+  const pixel = own
+    ? Math.max(picture.width / own.width, picture.height / own.height)
+    : 0.1;
+  const document = workspace.history.document;
+  const parts = ids.flatMap((id) => {
+    const drawing = document.objects[id];
+    return drawing?.kind === "path" ? worldParts(drawing) : [];
+  });
+  const { steps } = staircaseOf(parts, 1.5 * pixel);
+  return steps >= STAIRS_WARNING
+    ? `The drawing still has ${steps} steps of the pixels of ${picture.name}, a pixel being ${Math.round(pixel * 100) / 100} mm: smooth_path on it smooths them, or a picture with more pixels traces finer.`
+    : undefined;
+}
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
@@ -1415,10 +1455,10 @@ export const TOOLS: readonly Tool[] = [
       }
       return {
         changed: edit !== null,
-        time: await (workspace.work ?? inlineWork).run(
-          "time",
-          leanDocument(workspace.history.document),
-        ),
+        time: await (workspace.work ?? inlineWork).run("time", {
+          document: leanDocument(workspace.history.document),
+          machines: workspace.machines?.() ?? [],
+        }),
       };
     },
   }),
@@ -5073,6 +5113,105 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "smooth_path",
+    title: "Smooth paths",
+    description:
+      "Makes paths smooth for the laser, named by ids or names or by their groups, such as a trace of a picture of few pixels: the steps of the pixels and jagged lines of few points become smooth curves, true arcs and circles within a tolerance in mm, while real corners stay corners. A part whose smooth line would stray farther than the tolerance anywhere, or that is smaller than four tolerances, stays as it is, so that no pattern is lost, and no part goes. Without a tolerance, it takes three quarters of the length of the steps it finds, at most 1 mm, else 0.1 mm. One step. Returns the tolerance, how many parts it made smooth and kept as they were, the points before and after, and the steps of stairs before and after, 0 when none is left.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of paths or of their groups"),
+      tolerance: mm(
+        "How far the smooth line may stray from the path at most; from its steps unless given",
+      )
+        .min(SMOOTH_LIMITS[0])
+        .max(SMOOTH_LIMITS[1])
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { ids, tolerance }) => {
+      const document = workspace.history.document;
+      const made = smoothEdit(document, idsOf(document, ids), tolerance);
+      if (!made) {
+        throw new DocumentError(
+          `None of ${ids.join(", ")} is a path; only paths are smoothed.`,
+        );
+      }
+      if (made.operations.length > 0) {
+        step(workspace, made.label, made.operations);
+      }
+      return {
+        changed: made.operations.length > 0,
+        tolerance: made.tolerance,
+        ...made.done,
+      };
+    },
+  }),
+  tool({
+    name: "normalize_paths",
+    title: "Clean up paths",
+    description:
+      "Cleans up paths for the laser, such as those of an imported SVG or DXF, named by ids or names or by their groups, else all paths of the drawing: turns the parts of each path so that a part inside another is a hole, as the rule of even and odd fills it (for a drawing that shows black where it has holes); joins open parts whose ends meet; and takes away lines that lie on other lines, which the laser would cut twice: a part that others cover along its whole length, such as an outline drawn twice or a short line on a long one, and the stretches of an open line that run along another. Lines that only cross or touch stay. A path left without a line goes. With check, it changes nothing and says what it would do. Returns how many parts it turned and joined, how many duplicate lines and overlapping stretches it took away, the ids of the paths that went, and left: how many lines still lie on others after it, which is 0 when it is done (with check, how many lie on others now).",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Ids or names of paths or of their groups; all paths unless given",
+        ),
+      tolerance: mm(
+        "How near two lines lie that they count as one, 0.05 unless given",
+      )
+        .positive()
+        .max(5)
+        .optional(),
+      check: z
+        .boolean()
+        .optional()
+        .describe("Whether it only says what it would do, false unless given"),
+    },
+    readOnly: false,
+    run: (workspace, { ids, tolerance, check }) => {
+      const document = workspace.history.document;
+      const named = ids && idsOf(document, ids);
+      if (check) {
+        const found = pathTrouble(document, named, tolerance);
+        return {
+          changed: false,
+          ...found,
+          left: found.duplicates + found.overlaps,
+        };
+      }
+      const made = normalizeEdit(document, named, tolerance);
+      if (!made) {
+        return {
+          changed: false,
+          turned: 0,
+          joined: 0,
+          duplicates: 0,
+          overlaps: 0,
+          removed: [],
+          left: 0,
+        };
+      }
+      step(workspace, made.label, made.operations);
+      // Looked at again right after, so that the chat knows no line lies on another.
+      const after = workspace.history.document;
+      const left = pathTrouble(
+        after,
+        named?.filter((id) => after.objects[id]),
+        tolerance,
+      );
+      return {
+        changed: true,
+        ...made.done,
+        removed: made.removed,
+        left: left.duplicates + left.overlaps,
+      };
+    },
+  }),
+  tool({
     name: "round_corners",
     title: "Round corners",
     description:
@@ -5278,7 +5417,11 @@ export const TOOLS: readonly Tool[] = [
           ? `Nothing in ${picture.name} shows but white paper to trace.`
           : `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
-      return colors ? { id: added[0], ids: added } : { id: added[0] };
+      const warning = stairsWarning(workspace, picture, added);
+      return {
+        ...(colors ? { id: added[0], ids: added } : { id: added[0] }),
+        ...(warning ? { warning } : {}),
+      };
     },
   }),
   tool({
@@ -5368,6 +5511,53 @@ export const TOOLS: readonly Tool[] = [
         workspace,
         { kind: "crop", ids: [picture.id], area: part },
         `${picture.name} couldn't be cropped.`,
+      );
+      return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "remove_background",
+    title: "Remove a background",
+    description:
+      "Makes the plain background of a picture, named by its id or name, clear, here on the computer and at once, without the picture model: the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. A picture whose edge shows no one colour, such as a photo, has no plain background: generate_pictures removes it with the picture model. Returns the id.",
+    input: {
+      id: z.string(),
+      tolerance: z
+        .number()
+        .min(BACKGROUND_LIMITS[0])
+        .max(BACKGROUND_LIMITS[1])
+        .optional()
+        .describe(
+          `How far a colour may lie from that of the background, as a share of the whole range; ${BACKGROUND_TOLERANCE} unless given`,
+        ),
+      upscale: z
+        .number()
+        .int()
+        .min(1)
+        .max(MOST_UPSCALE)
+        .optional()
+        .describe(
+          "How many times larger the picture is made first; 1 unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, tolerance, upscale }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture has a background to remove.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        {
+          kind: "background",
+          ids: [picture.id],
+          tolerance: tolerance ?? BACKGROUND_TOLERANCE,
+          upscale: upscale ?? 1,
+        },
+        `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already.`,
       );
       return { id: picture.id };
     },
@@ -5620,8 +5810,10 @@ export const TOOLS: readonly Tool[] = [
         sized === undefined
           ? null
           : boxOfIds(workspace.history.document, [drawing]);
+      const warning = stairsWarning(workspace, picture, added);
       return {
         id: drawing,
+        ...(warning ? { warning } : {}),
         ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
         ...(box ? { box: boxReport(box) } : {}),
         ...(saved === undefined ? {} : { svgSaved: saved }),

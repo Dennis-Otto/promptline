@@ -32,9 +32,15 @@ export interface CheckReport {
   };
 }
 
-/** How long the laser runs a document, in whole seconds, as the tools say it. */
-export function timeOf(document: Document): CheckReport["time"] {
-  const time = jobTime(document);
+/**
+ * How long the laser runs a document, in whole seconds, as the tools say it, with the
+ * lines per mm of its machine, one of xTool's or of the user's own.
+ */
+export function timeOf(
+  document: Document,
+  machines: readonly Machine[],
+): CheckReport["time"] {
+  const time = jobTime(document, machines);
   return {
     seconds: Math.round(time.seconds),
     processes: time.processes.map(({ process, seconds }) => ({
@@ -56,7 +62,7 @@ export function checkReport(
       process,
       mm: Math.round(length * 10) / 10,
     })),
-    time: timeOf(document),
+    time: timeOf(document, machines),
   };
 }
 
@@ -99,7 +105,13 @@ export const JOBS = {
     machines: readonly Machine[];
   }) => checkReport(document, machines),
   /** How long the laser runs a document, as timeOf. */
-  time: (document: Document) => timeOf(document),
+  time: ({
+    document,
+    machines,
+  }: {
+    document: Document;
+    machines: readonly Machine[];
+  }) => timeOf(document, machines),
   /** What a design costs to make, as priceOf; null without a part. */
   price: ({
     document,
