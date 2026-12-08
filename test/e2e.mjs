@@ -5491,6 +5491,7 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await fillRuleSteps(page);
   await phoneSteps(page, app);
 }
 
@@ -5705,6 +5706,144 @@ async function platesSteps(page, app) {
   });
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 0,
+  );
+}
+
+/**
+ * A client of the MCP server of the app, allowed under its name; null where another
+ * Promptline open on this computer holds the port, which only the CI rules out.
+ */
+async function mcpClient(page, name) {
+  const allowed = await page.evaluate(
+    (who) => window.app.allowMcpClient(who),
+    name,
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    return null;
+  }
+  const client = new Client({ name, version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  return client;
+}
+
+/**
+ * The colours of a picture of PNG at points given as parts of its width and height,
+ * each [red, green, blue], on white where it is clear.
+ */
+function coloursAt(page, png, points) {
+  return page.evaluate(
+    async ({ png, points }) => {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("The picture didn't load."));
+        image.src = `data:image/png;base64,${png}`;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, image.width, image.height);
+      context.drawImage(image, 0, 0);
+      return points.map(([x, y]) => [
+        ...context.getImageData(
+          Math.floor(x * image.width),
+          Math.floor(y * image.height),
+          1,
+          1,
+        ).data,
+      ]);
+    },
+    { png, points },
+  );
+}
+
+/** Drops a file of the disk onto the window, as one dragged from the Explorer or the Finder. */
+async function dropFile(page, file) {
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "file-drop";
+    input.hidden = true;
+    document.body.append(input);
+  });
+  await page.setInputFiles("#file-drop", file);
+  await page.evaluate(() => {
+    const input = document.querySelector("#file-drop");
+    const transfer = new DataTransfer();
+    transfer.items.add(input.files[0]);
+    input.remove();
+    document.querySelector("#canvas").dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: transfer,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+}
+
+/**
+ * A drawing that fills by the rule of even and odd, as a user drops it onto the
+ * window: a ball with a star and letters cut out, all its parts turning the same way.
+ * It comes in on a layer of its own, and the canvas shows the star and the counters of
+ * the letters as holes rather than black; undo takes it away again.
+ */
+async function fillRuleSteps(page) {
+  const objects = await page.$eval("#canvas", (canvas) =>
+    Number(canvas.dataset.objects),
+  );
+  await dropFile(
+    page,
+    fileURLToPath(new URL("fixtures/evenodd-ball.svg", import.meta.url)),
+  );
+  await page.waitForFunction(
+    (count) =>
+      Number(document.querySelector("#canvas").dataset.objects) > count,
+    objects,
+    { timeout: 10_000 },
+  );
+  const ball = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const found = Object.values(shown.objects).find(
+      (object) => object.name === "Probe ball",
+    );
+    return found && { id: found.id, artboard: shown.artboard };
+  });
+  expect(ball, "The ball of the dropped drawing isn't in the document.");
+  const client = await mcpClient(page, "e2e-fill-rule");
+  if (client) {
+    const preview = await client.callTool({
+      name: "render_preview",
+      arguments: { ids: [ball.id] },
+    });
+    await client.close();
+    const png = preview.content.find((each) => each.type === "image")?.data;
+    expect(png, "render_preview gave no picture of the ball.");
+    // The drawing measures 100 × 120 mm from the top left of the artboard.
+    const { width, height } = ball.artboard;
+    const [star, body, counter] = await coloursAt(page, png, [
+      [50 / width, 45 / height],
+      [20 / width, 65 / height],
+      [35 / width, 80 / height],
+    ]);
+    const light = (colour) => (colour[0] + colour[1] + colour[2]) / 3;
+    expect(
+      light(star) > 200 && light(body) < 120 && light(counter) < 120,
+      `The ball shows the star ${star}, the ball ${body} and the counter of the O ${counter}: the star should be clear.`,
+    );
+  }
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (count) =>
+      Number(document.querySelector("#canvas").dataset.objects) === count,
+    objects,
   );
 }
 

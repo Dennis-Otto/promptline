@@ -2,17 +2,21 @@
  * The drawings of SVG files that the chat places: each a group of its own, named after
  * its file, so that it moves and nests as one; all at one size, the longer side of what
  * each draws, without the empty margin of its file; and the largest size at which they
- * all fit onto the material, as nesting finds it.
+ * all fit onto the material, as nesting finds it. They take the process of their
+ * layer: on a layer that cuts or scores, each shape is its outline, without a fill.
  */
 
 import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
 import {
+  DEFAULT_STYLE,
   type Document,
   DocumentError,
   type DrawObject,
   type Id,
   type Layer,
+  type Process,
+  type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -108,11 +112,28 @@ function drawingOf(file: SvgFile): { box: Box; skipped: readonly string[] } {
   return { box, skipped: imported.skipped };
 }
 
-/** The layer that the drawings go onto, and the step that adds it where it is new. */
+/**
+ * The style of a shape on a layer of a process: on one that cuts or scores, the line
+ * that the laser follows, in the colour of its stroke or else of its fill, without a
+ * fill, so that a drawing made to be seen filled shows every outline that is cut;
+ * on any other layer as the file paints it.
+ */
+export function styleOn(style: Style, process: Process): Style {
+  if (process !== "cut" && process !== "score") {
+    return style;
+  }
+  return {
+    fill: null,
+    stroke: style.stroke ?? style.fill ?? DEFAULT_STYLE.stroke,
+    strokeWidth: style.stroke ? style.strokeWidth : DEFAULT_STYLE.strokeWidth,
+  };
+}
+
+/** The layer that the drawings go onto, its process, and the step that adds it where it is new. */
 function layerFor(
   document: Document,
   layer: Id | undefined,
-): { id: Id; added: Operation | null } {
+): { id: Id; process: Process; added: Operation | null } {
   if (layer !== undefined) {
     const named = document.layers.find(
       (each) => each.id === layer || each.name === layer,
@@ -123,14 +144,14 @@ function layerFor(
     if (named.locked) {
       throw new DocumentError(`The layer ${named.name} is locked.`);
     }
-    return { id: named.id, added: null };
+    return { id: named.id, process: named.process, added: null };
   }
   // The drawings are cut, as files of outlines for the laser mostly are.
   const cutting = [...document.layers]
     .reverse()
     .find((each) => each.process === "cut" && !each.locked);
   if (cutting) {
-    return { id: cutting.id, added: null };
+    return { id: cutting.id, process: "cut", added: null };
   }
   let n = 1;
   while (document.layers.some((each) => each.id === `layer-${n}`)) {
@@ -146,6 +167,7 @@ function layerFor(
   };
   return {
     id: added.id,
+    process: "cut",
     added: { type: "add-layer", layer: added, index: document.layers.length },
   };
 }
@@ -169,7 +191,7 @@ export function svgFilesEdit(
   }
   const gap = options.gap ?? NEST_GAP;
   const left = options.x ?? NEST_MARGIN;
-  const { id: layer, added } = layerFor(document, options.layer);
+  const { id: layer, process, added } = layerFor(document, options.layer);
   const operations: Operation[] = added ? [added] : [];
   const taken = new Set([
     ...Object.keys(document.objects),
@@ -234,6 +256,7 @@ export function svgFilesEdit(
           ...shape,
           id,
           name: nameFor(`${name} ${shape.name}`),
+          style: styleOn(shape.style, process),
           transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)],
           process: null,
           group,
