@@ -142,6 +142,11 @@ import {
   materialOf,
 } from "../../shared/document/materials.ts";
 import {
+  boxOfIds,
+  boxReport,
+  measureReport,
+} from "../../shared/document/measure.ts";
+import {
   CUT_MODES,
   DEFAULT_STYLE,
   type Document,
@@ -154,6 +159,7 @@ import {
   type Path,
   PROCESSES,
   type Process,
+  type Style,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
@@ -219,9 +225,21 @@ import {
   qrModules,
   qrPathData,
 } from "../../shared/document/qr.ts";
-import { outlinesOf } from "../../shared/document/region.ts";
+import {
+  emptiedGroups,
+  memberIds,
+  membersOf,
+  namedOf,
+} from "../../shared/document/refs.ts";
+import { type Bounds, outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
+import {
+  ANCHORS,
+  placeEdit,
+  reshapeEdit,
+  reshapeReport,
+} from "../../shared/document/scale.ts";
 import {
   filled,
   placeholders,
@@ -973,47 +991,35 @@ async function outlinesAround(
 }
 
 /**
- * The id of an object that a call names by its id or by its name, which is an alias:
- * a DocumentError where no object, or more than one, has it.
+ * The id of an object that a call names by its id or by its name, which is an alias, or
+ * by a group that holds that one object alone: a DocumentError where none or more than
+ * one has it, which lists what there is, or where the group holds several.
  */
 export function objectId(document: Document, ref: string): string {
-  if (document.objects[ref]) {
-    return ref;
+  const named = namedOf(document, ref);
+  if (named.ids.length !== 1) {
+    throw new DocumentError(
+      `${named.name} is a group of ${named.ids.length} objects, and this takes one: name one of ${named.ids.join(", ")}.`,
+    );
   }
-  const named = Object.values(document.objects).filter(
-    (object) => object.name === ref,
-  );
-  if (named.length === 1) {
-    return (named[0] as DrawObject).id;
-  }
-  throw new DocumentError(
-    named.length === 0
-      ? `The document has no object with the id or the name ${ref}.`
-      : `${named.length} objects have the name ${ref}: ${named.map((object) => object.id).join(", ")}; name one by its id.`,
-  );
+  return named.ids[0] as string;
 }
 
-/** The objects of a part, named by their ids or names, or by the id or the name of their group. */
-function partIds(document: Document, refs: readonly string[]): string[] {
-  return [
-    ...new Set(
-      refs.flatMap((ref) => {
-        const group =
-          document.objects[ref] === undefined
-            ? (document.groups?.[ref] ??
-              Object.values(document.groups ?? {}).find(
-                (each) => each.name === ref,
-              ))
-            : undefined;
-        return group
-          ? Object.values(document.objects)
-              .filter((object) => object.group === group.id)
-              .map((object) => object.id)
-          : [objectId(document, ref)];
-      }),
-    ),
-  ];
+/**
+ * The objects that a call names by their ids or names, each once: a group stands for
+ * all its objects, and where the call takes them, a layer for all of its objects.
+ */
+function idsOf(
+  document: Document,
+  refs: readonly string[],
+  layers = false,
+): string[] {
+  return memberIds(document, refs, { layers });
 }
+
+/** How a list of ids describes itself, for the tools that take groups. */
+const GROUPED =
+  "Ids or names of objects, or of groups, which stand for all their objects";
 
 /** Refuses a name that another object or group has, as names are aliases. */
 function checkFreeName(document: Document, name: string, id: string): void {
@@ -1480,13 +1486,37 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A picture given a width or a height alone keeps its proportions; rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer.",
+      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. With ids, or an id of a group or a layer, the change goes to all their objects as one step: left, top, width and height to the box of them all, which scales as one; the style, the process, whether locked or a helper and the tabs to each, the corner radius to each rectangle and the radii to each ellipse, which the answer names as skipped for the others; a name renames a group; a locked object keeps all but its lock, unless the call unlocks it, and the answer names it. Returns what changed and the box after it.",
     input: {
-      id: z.string(),
-      x: mm("The horizontal position").optional(),
-      y: mm("The vertical position").optional(),
-      width: mm("The width of a rectangle or a picture").positive().optional(),
-      height: mm("The height of a rectangle or a picture")
+      id: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the object; of a group or a layer, all its objects change",
+        ),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Ids or names of objects, groups or layers, all of whose objects change as one step, in place of id",
+        ),
+      x: mm(
+        "Where the origin of its transform goes across: the left edge of a rectangle or a picture, the middle of an ellipse, the origin of a path or a text",
+      ).optional(),
+      y: mm("Where the origin of its transform goes down, as x").optional(),
+      left: mm(
+        "Where the left edge of the box of what it draws goes",
+      ).optional(),
+      top: mm("Where the top edge of the box of what it draws goes").optional(),
+      width: mm(
+        "The width of the box of what it draws; a rectangle's own width",
+      )
+        .positive()
+        .optional(),
+      height: mm(
+        "The height of the box of what it draws; a rectangle's own height",
+      )
         .positive()
         .optional(),
       rotation: z
@@ -1541,23 +1571,44 @@ export const TOOLS: readonly Tool[] = [
       ...shapeStyle,
     },
     readOnly: false,
-    run: (
-      workspace,
-      {
-        id,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      if ((args.id === undefined) === (args.ids === undefined)) {
+        throw new DocumentError("Give id for one object, or ids for several.");
+      }
+      const named =
+        args.id === undefined
+          ? null
+          : namedOf(document, args.id, { layers: true });
+      // Several objects, a group or a layer change as one step.
+      if (named === null || named.kind !== "object") {
+        return updateMany(workspace, args.ids ?? [args.id as string], args);
+      }
+      const {
         x,
         y,
+        left,
+        top,
         rotation,
         fill,
         stroke,
         strokeWidth,
         gradient: shade,
         capHeight: caps,
+        id: _id,
+        ids: _ids,
         ...rest
-      },
-    ) => {
-      const document = workspace.history.document;
-      const object = document.objects[objectId(document, id)] as DrawObject;
+      } = args;
+      const object = document.objects[named.id] as DrawObject;
+      // A path, an ellipse or a text is scaled by the box of what it draws.
+      const scaled =
+        object.kind === "rect" || object.kind === "image"
+          ? null
+          : { width: rest.width, height: rest.height };
+      if (scaled) {
+        rest.width = undefined;
+        rest.height = undefined;
+      }
       if (caps !== undefined && object.kind !== "text") {
         throw new DocumentError(
           `${object.name} is no text: only a text has capitals.`,
@@ -1621,29 +1672,14 @@ export const TOOLS: readonly Tool[] = [
             ].map((value) => Math.round(value * 1e9) / 1e9 + 0);
           }
         }
-        if (
-          fill !== undefined ||
-          stroke !== undefined ||
-          strokeWidth !== undefined ||
-          shade !== undefined
-        ) {
-          // A fill colour takes the place of a gradient, unless the call gives one.
-          const next =
-            shade === undefined
-              ? fill === undefined
-                ? object.style.gradient
-                : null
-              : gradientOf(shade);
-          patch.style = {
-            fill: next
-              ? (next.stops[0]?.color as string)
-              : fill === undefined
-                ? object.style.fill
-                : fill,
-            stroke: stroke === undefined ? object.style.stroke : stroke,
-            strokeWidth: strokeWidth ?? object.style.strokeWidth,
-            ...(next === undefined ? {} : { gradient: next }),
-          };
+        const style = restyled(object.style, {
+          fill,
+          stroke,
+          strokeWidth,
+          shade,
+        });
+        if (style) {
+          patch.style = style;
         }
         const { formulas, ...plain } = patch as Record<string, unknown> & {
           formulas?: Record<FormulaKey, string | null>;
@@ -1661,6 +1697,25 @@ export const TOOLS: readonly Tool[] = [
             patch: plain as ObjectPatch,
           });
         }
+        const changed = Object.keys(patch);
+        if (scaled && (scaled.width ?? scaled.height) !== undefined) {
+          reshapeEdit(running, [object.id], {
+            ...scaled,
+            about: "top-left",
+          }).operations.forEach(run);
+          changed.push(
+            ...(["width", "height"] as const).filter(
+              (key) => scaled[key] !== undefined,
+            ),
+          );
+        }
+        if (left !== undefined || top !== undefined) {
+          placeEdit(running, [object.id], left, top).forEach(run);
+          changed.push(
+            ...(left === undefined ? [] : ["left"]),
+            ...(top === undefined ? [] : ["top"]),
+          );
+        }
         for (const [key, formula] of Object.entries(formulas ?? {})) {
           const edit = formulaEdit(
             running,
@@ -1673,8 +1728,13 @@ export const TOOLS: readonly Tool[] = [
           }
           edit.operations.forEach(run);
         }
-        step(workspace, `Change ${object.name}`, operations);
-        return { id: object.id, changed: Object.keys(patch) };
+        const after = step(workspace, `Change ${object.name}`, operations);
+        const box = boxOfIds(after, [object.id]);
+        return {
+          id: object.id,
+          changed,
+          ...(box ? { box: boxReport(box) } : {}),
+        };
       };
       // Other words, size, layout or font give a text its outline anew, in its font.
       if (
@@ -1717,20 +1777,88 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "transform_objects",
+    title: "Scale, mirror or turn objects",
+    description:
+      "Scales, mirrors or turns objects, groups or the objects of layers, any kind, as one step, about the middle of the box of what they draw unless said. The size: by a factor (scale), or to a width or a height of that box (one alone keeps the proportions, both stretch), or to the diameter of their round part (the circle that fits their largest outline, such as the outer diameter of a bauble without its hanger, as measure finds it). mirror flips them side to side (horizontal), upside down (vertical) or both; rotate turns them by degrees, clockwise on the screen. about keeps a corner or an edge of the box where it is, point a place on the artboard; with each, each object or group changes on its own about its own box, such as several baubles each to 80 mm. A locked object stays as it is. Returns the box of each after it, in mm, and its factors.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          "Ids or names of objects, of groups or of layers, which stand for all their objects",
+        ),
+      scale: z
+        .number()
+        .positive()
+        .optional()
+        .describe("The factor of the size, such as 2 for twice as large"),
+      width: mm("The width of the box of what they draw after it")
+        .positive()
+        .optional(),
+      height: mm("The height of the box of what they draw after it")
+        .positive()
+        .optional(),
+      diameter: mm("The diameter of their round part after it")
+        .positive()
+        .optional(),
+      about: z
+        .enum(ANCHORS)
+        .optional()
+        .describe(
+          "The point of the box that stays where it is, centre unless given",
+        ),
+      point: z
+        .object({ x: mm("Across"), y: mm("Down") })
+        .optional()
+        .describe("A place on the artboard that stays where it is, for all"),
+      mirror: z
+        .enum(["horizontal", "vertical", "both"])
+        .optional()
+        .describe("Side to side (horizontal), upside down (vertical) or both"),
+      rotate: z
+        .number()
+        .min(-360)
+        .max(360)
+        .optional()
+        .describe("The degrees to turn by, clockwise on the screen"),
+      each: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each object or group changes on its own, about its own box; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, point, ...reshape }) => {
+      const document = workspace.history.document;
+      const done = reshapeEdit(document, idsOf(document, ids, true), {
+        ...reshape,
+        point: point && [point.x, point.y],
+      });
+      return reshapeReport(
+        step(workspace, done.label, [...done.operations]),
+        done,
+      );
+    },
+  }),
+  tool({
     name: "remove_objects",
     title: "Remove objects",
     description:
-      "Removes the objects with the ids, as one step that undo takes back.",
-    input: { ids: z.array(z.string()).min(1).describe("Ids or names") },
+      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back.",
+    input: { ids: z.array(z.string()).min(1).describe(GROUPED) },
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
-      step(
-        workspace,
-        `Remove ${found.length} object(s)`,
-        found.map((id) => ({ type: "remove-object", id })),
-      );
+      const found = idsOf(document, ids);
+      step(workspace, `Remove ${found.length} object(s)`, [
+        ...found.map((id): Operation => ({ type: "remove-object", id })),
+        // A group that holds nothing then goes as well.
+        ...emptiedGroups(document, found).map(
+          (id): Operation => ({ type: "remove-group", id }),
+        ),
+      ]);
       return { removed: found };
     },
   }),
@@ -2157,17 +2285,16 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects, else all of them"),
+        .describe(
+          "Ids or names of the objects or their groups, else all of them",
+        ),
     },
     readOnly: false,
     run: (workspace, { name, ids }) => {
       const document = workspace.history.document;
       const saved = templatesOf(workspace).save(
         name,
-        templateOf(
-          document,
-          (ids ?? []).map((each) => objectId(document, each)),
-        ),
+        templateOf(document, idsOf(document, ids ?? [])),
       );
       return { name: saved.name, ...templateFields(saved.document) };
     },
@@ -2182,14 +2309,16 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the design, else all objects"),
+        .describe(
+          "Ids or names of the objects of the design or their groups, else all objects",
+        ),
     },
     readOnly: false,
     run: (workspace, { count, ids }) => {
       const document = workspace.history.document;
       const made = startVariantsEdit(
         document,
-        (ids ?? []).map((ref) => objectId(document, ref)),
+        idsOf(document, ids ?? []),
         count as 2 | 3,
       );
       if (typeof made === "string") {
@@ -2208,12 +2337,12 @@ export const TOOLS: readonly Tool[] = [
       "Puts objects into a variant as one step, each moved across by as far as the place of the variant lies from where it is: objects drawn on the artboard into the place of B or C beside it, or from one variant into another. Returns their ids.",
     input: {
       variant: z.enum(VARIANTS),
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { variant, ids }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const made = putInVariantEdit(document, found, variant);
       step(workspace, made.label, made.operations);
       return { ids: found };
@@ -2244,7 +2373,7 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the design"),
+        .describe("Ids or names of the objects of the design, or of its group"),
       lines: z.string().optional().describe("The names, or a table of orders"),
       file: z
         .string()
@@ -2262,9 +2391,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, lines, file, onPieces }) => {
       const document = workspace.history.document;
-      const design = (ids ?? Object.keys(document.objects)).map((each) =>
-        objectId(document, each),
-      );
+      const design = idsOf(document, ids ?? Object.keys(document.objects));
       if (file !== undefined && !workspace.attachment) {
         throw new DocumentError("Only the chat of Promptline sends files.");
       }
@@ -2338,7 +2465,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
         .positive()
         .optional(),
@@ -2346,7 +2473,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, distance }) => {
       const document = workspace.history.document;
-      const own = ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, ids);
       if (!workspace.geometry) {
         throw new DocumentError(
           "This takes the window of Promptline, which computes the geometry.",
@@ -2379,7 +2506,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Weeds a design of vinyl, named by ids or names: a frame around it at the margin, and lines through the empty space between its parts, across, down or both, halfway between two parts that lie one above the other or side by side, which run from the frame to the frame but stop the margin before any part, so that the waste around the design peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else the first layer that cuts, else a new one. Returns the group, the frame and the lines.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       margin: mm(
         "How far the frame and the lines keep from the parts, 3 unless given",
       )
@@ -2396,14 +2523,10 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, margin, lines }) => {
       const document = workspace.history.document;
-      const made = weedingEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        {
-          margin: margin ?? DEFAULT_WEEDING.margin,
-          lines: lines ?? DEFAULT_WEEDING.lines,
-        },
-      );
+      const made = weedingEdit(document, idsOf(document, ids), {
+        margin: margin ?? DEFAULT_WEEDING.margin,
+        lines: lines ?? DEFAULT_WEEDING.lines,
+      });
       step(workspace, made.label, made.operations);
       const [frame, path] = made.ids;
       return { group: made.group, frame, lines: path ?? null };
@@ -2415,7 +2538,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. Returns how many stickers, whether they turned, and the ids added.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       size: z
         .enum(SHEET_SIZES)
         .optional()
@@ -2460,7 +2583,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, input) => {
       const document = workspace.history.document;
-      const own = input.ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, input.ids);
       if (
         input.size === "custom" &&
         (input.width === undefined || input.height === undefined)
@@ -2500,7 +2623,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Helps closed shapes, named by ids or names, peel as die-cut stickers that the C1 cuts through their backing. kind tab: the outline cut through gets a small round tab at its sharpest corner under 120°, else at its point farthest to the lower right, and a kiss cut across the tab's base closes the shape's own contour; a tab keeps 1 mm from the other outlines that cut, or takes the next spot; a shape where none fits stays. kind border: the shape becomes the kiss cut, and its outline at the distance is cut through. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. One step. Returns the ids added or moved, and the names of the shapes without a tab.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       kind: z
         .enum(["tab", "border"])
         .optional()
@@ -2521,7 +2644,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, kind, width, depth, border }) => {
       const document = workspace.history.document;
-      const own = ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, ids);
       const help: PeelHelp =
         kind === "border"
           ? { kind, border: border ?? DEFAULT_BORDER }
@@ -2783,9 +2906,12 @@ export const TOOLS: readonly Tool[] = [
     name: "add_dimensions",
     title: "Add dimension lines",
     description:
-      "Adds dimension lines to objects, as in a workshop drawing: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. Returns the group of the dimension lines.",
+      "Adds dimension lines to objects, as in a workshop drawing for the user to see: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. To read a size yourself, measure does it without adding anything. Returns the group of the dimension lines and the box that they measure: x, y, width and height in mm.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names of the objects"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects, or of their groups"),
       offset: z
         .number()
         .min(2)
@@ -2801,16 +2927,70 @@ export const TOOLS: readonly Tool[] = [
           const document = workspace.history.document;
           const made = dimensionEdit(
             document,
-            ids.map((each) => objectId(document, each)),
+            idsOf(document, ids),
             (words, size) => outlineOf(font, words, size, {}),
             (mm) => `${Math.round(mm * 10) / 10} mm`,
             DIMENSION_LAYERS[0],
             offset,
           );
           step(workspace, made.label, made.operations);
-          return { group: made.group };
+          // The numbers that the lines show, for the agent to read.
+          const hundredth = (value: number) => Math.round(value * 100) / 100;
+          return {
+            group: made.group,
+            x: hundredth(made.box.x),
+            y: hundredth(made.box.y),
+            width: hundredth(made.box.width),
+            height: hundredth(made.box.height),
+          };
         },
       ),
+  }),
+  tool({
+    name: "measure",
+    title: "Measure objects",
+    description:
+      "Measures what is drawn, without adding anything to the drawing. For each object, group or layer named: its box on the artboard in mm (x of its left edge, y of its top edge, width, height), by its outline, not by the handles of its curves. With diameter, also the diameter of its round part: the circle that fits its largest closed outline best, such as the outer diameter of a bauble without its hanger, with its middle and how round it is (1 for a circle; below 0.6 it isn't round). Several also as one box (together); two also how far apart they are (apart): outline to outline, which is the gap that nesting keeps and 0 where they cross, middle to middle, and whether they overlap. With free, the largest empty upright rectangle of a plate, clear of every object and on the first plate within the material zone, to about a 400th of the plate: whether the rest of the material grew.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Ids or names of objects, groups or layers, each measured on its own",
+        ),
+      diameter: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to also fit the diameter of the round part of each, false unless given",
+        ),
+      free: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "A plate, counted from 1, whose largest empty rectangle to find",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, { ids, diameter, free }) => {
+      const document = workspace.history.document;
+      if (!ids?.length && free === undefined) {
+        throw new DocumentError(
+          "Name the objects, groups or layers to measure, or the plate whose free rectangle to find.",
+        );
+      }
+      if (free !== undefined && free > platesOf(document)) {
+        throw new DocumentError(
+          `The drawing takes ${platesOf(document)} plate(s), so there is no plate ${free}.`,
+        );
+      }
+      return measureReport(document, ids ?? [], {
+        diameter,
+        free: free === undefined ? undefined : free - 1,
+      });
+    },
   }),
   tool({
     name: "add_test_grid",
@@ -3002,7 +3182,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
       gap: mm(
         "For horizontal or vertical: the space between the objects, instead of spreading them between the outer two",
@@ -3013,7 +3193,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, how, gap }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const made = alignEdit(document, found, how, boxOf, gap);
       if (!made) {
         return { moved: [] };
@@ -3033,7 +3213,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       columns: z.number().int().min(1).optional(),
       rows: z.number().int().min(1).optional(),
       gap: mm("The space between the copies of a grid").optional(),
@@ -3048,7 +3228,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, columns, rows, gap, count, radius }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const repeat: Repeat =
         count === undefined
           ? {
@@ -3290,7 +3470,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, gap, margin, turn, place }) => {
       const document = workspace.history.document;
-      const found = partIds(document, ids);
+      const found = idsOf(document, ids);
       const show = workspace.progress;
       let made: Fits | null;
       try {
@@ -3380,7 +3560,7 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .min(1)
-        .describe("Ids or names of the texts and paths"),
+        .describe("Ids or names of the texts and paths, or of their groups"),
       width: mm("The width of the bridges").positive().optional(),
     },
     readOnly: false,
@@ -4045,13 +4225,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Moves objects onto a layer, above its other objects, in the order of the ids; the objects keep their place on the artboard and take the process of that layer unless they have their own.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       layer: z.string().describe("The id of the layer to move them to"),
     },
     readOnly: false,
     run: (workspace, { ids: refs, layer }) => {
       let document = workspace.history.document;
-      const ids = refs.map((ref) => objectId(document, ref));
+      const ids = idsOf(document, refs);
       const operations: Operation[] = [];
       for (const id of ids) {
         const target = document.layers.find((each) => each.id === layer);
@@ -4075,13 +4255,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group.",
     input: {
-      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      ids: z.array(z.string()).min(2).describe(GROUPED),
       name: z.string().min(1),
     },
     readOnly: false,
     run: (workspace, { ids: refs, name }) => {
       let document = workspace.history.document;
-      const ids = refs.map((ref) => objectId(document, ref));
+      const ids = idsOf(document, refs);
       checkFreeName(document, name, "");
       const order = document.layers.flatMap((layer) =>
         layer.objects.filter((id) => ids.includes(id)),
@@ -4361,7 +4541,9 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects to show alone"),
+        .describe(
+          "Ids or names of the objects to show alone, or of their groups or layers",
+        ),
     },
     readOnly: true,
     run: async (workspace, { ids }) => {
@@ -4372,10 +4554,7 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const shown = ids
-        ? withOnly(
-            document,
-            ids.map((ref) => objectId(document, ref)),
-          )
+        ? withOnly(document, idsOf(document, ids, true))
         : document;
       const { width, height } = shown.artboard;
       // The density that fits the longer side into the pixels of a preview.
@@ -4689,7 +4868,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Joins the paths named by ids or names whose ends meet, either way round, into one path, and closes a path whose end meets its start, such as the single lines and arcs of a DXF drawing, so that the laser cuts one outline and a fill or a contour takes it. Ends within the tolerance count as one point. Returns the id of the path.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       tolerance: mm(
         "How near two ends lie that they count as one, 0.05 unless given",
       )
@@ -4699,11 +4878,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, tolerance }) => {
       const document = workspace.history.document;
-      const made = joinEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        tolerance,
-      );
+      const made = joinEdit(document, idsOf(document, ids), tolerance);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: no ends of these paths meet, or none is a path.",
@@ -4719,17 +4894,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Rounds the sharp corners of the paths named by ids or names, where two straight sides meet, by a radius in mm, as arcs; a radius that the sides can't hold shrinks to fit, and corners at curves and the ends of open paths stay. A polygon or a star becomes a plain path. Returns the ids that changed.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       radius: mm("The radius of the corners").positive(),
     },
     readOnly: false,
     run: (workspace, { ids, radius }) => {
       const document = workspace.history.document;
-      const made = roundEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        radius,
-      );
+      const made = roundEdit(document, idsOf(document, ids), radius);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these is a path with a sharp corner.",
@@ -4749,15 +4920,12 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Breaks each path or text named by ids or names that has several parts into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it. Returns the ids of the pieces.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
-      const made = breakApartEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-      );
+      const made = breakApartEdit(document, idsOf(document, ids));
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these has several parts.",
@@ -4773,7 +4941,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id.",
     input: {
-      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
     },
     readOnly: false,
@@ -4786,7 +4954,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: z
         .number()
         .describe(
@@ -5059,7 +5227,7 @@ export const TOOLS: readonly Tool[] = [
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
     description:
-      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing.",
+      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.",
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
@@ -5091,6 +5259,11 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe("Whether the picture stays, false unless given"),
+      width: mm("The width of the drawing").positive().optional(),
+      height: mm("The height of the drawing").positive().optional(),
+      diameter: mm("The diameter of the round part of the drawing")
+        .positive()
+        .optional(),
       saveSvg: z
         .boolean()
         .optional()
@@ -5099,13 +5272,30 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (
       workspace,
-      { id, mode, prepare, threshold, smoothness, keepPicture, saveSvg },
+      {
+        id,
+        mode,
+        prepare,
+        threshold,
+        smoothness,
+        keepPicture,
+        saveSvg,
+        width,
+        height,
+        diameter,
+      },
     ) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
         throw new DocumentError(
           `${picture.name} is no picture; only a picture is vectorized.`,
+        );
+      }
+      const sized = width ?? height ?? diameter;
+      if (diameter !== undefined && (width ?? height) !== undefined) {
+        throw new DocumentError(
+          "Give a width or a height (or both), or a diameter.",
         );
       }
       if (prepare && prepare !== "none") {
@@ -5143,15 +5333,30 @@ export const TOOLS: readonly Tool[] = [
           keepPicture: keepPicture ?? false,
         },
         `Nothing in ${picture.name} is dark enough to vectorize; try a higher threshold.`,
+        // The size asked for, in the same step, from the top left corner.
+        sized === undefined
+          ? undefined
+          : (after, made) =>
+              reshapeEdit(after, made, {
+                width,
+                height,
+                diameter,
+                about: "top-left",
+              }).operations,
       );
       const drawing = added[0] as string;
       const saved =
         saveSvg && workspace.saveSvg
           ? await workspace.saveSvg([drawing])
           : undefined;
+      const box =
+        sized === undefined
+          ? null
+          : boxOfIds(workspace.history.document, [drawing]);
       return {
         id: drawing,
         ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
+        ...(box ? { box: boxReport(box) } : {}),
         ...(saved === undefined ? {} : { svgSaved: saved }),
       };
     },
@@ -5323,7 +5528,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_svg",
     title: "Place SVG files",
     description:
-      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws, without the empty margin of its file. With fill, that size is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, and what was left out.",
+      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
     input: {
       files: z
         .array(z.string().min(1))
@@ -5339,6 +5544,17 @@ export const TOOLS: readonly Tool[] = [
           "Whether they take the largest size at which all fit onto the material, nested; true unless a size is given",
         ),
       size: mm("The longer side of each drawing").positive().optional(),
+      width: mm("The width of each drawing, in place of size")
+        .positive()
+        .optional(),
+      height: mm("The height of each drawing, in place of size")
+        .positive()
+        .optional(),
+      diameter: mm(
+        "The diameter of the round part of each drawing, in place of size",
+      )
+        .positive()
+        .optional(),
       x: mm("The left edge of the first, without fill").optional(),
       y: mm("The top edge of the first, without fill").optional(),
       layer: z.string().optional().describe("The id or name of the layer"),
@@ -5355,8 +5571,17 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, args) => {
-      const fill = args.fill ?? args.size === undefined;
-      if (fill === (args.size !== undefined)) {
+      const sizes = (["size", "width", "height", "diameter"] as const).filter(
+        (key) => args[key] !== undefined,
+      );
+      if (sizes.length > 1) {
+        throw new DocumentError(
+          "Give one of size, width, height and diameter.",
+        );
+      }
+      const by = sizes[0];
+      const fill = args.fill ?? by === undefined;
+      if (fill === (by !== undefined)) {
         throw new DocumentError(
           fill ? "Give a size or fill, not both." : "Give a size, or fill.",
         );
@@ -5369,15 +5594,22 @@ export const TOOLS: readonly Tool[] = [
         turn: args.turn,
       };
       if (!fill) {
-        const size = args.size as number;
+        const size = args[by as (typeof sizes)[number]] as number;
         const made = svgFilesEdit(workspace.history.document, files, size, {
           layer: args.layer,
           x: args.x,
           y: args.y,
           gap: args.gap,
+          by: by === "size" ? "longer" : by,
         });
-        step(workspace, made.label, [...made.operations]);
-        return { groups: made.groups, size, turned: 0, skipped: made.skipped };
+        const after = step(workspace, made.label, [...made.operations]);
+        return {
+          groups: made.groups,
+          size,
+          turned: 0,
+          skipped: made.skipped,
+          boxes: drawnBoxes(after, made.groups),
+        };
       }
       const show = workspace.progress;
       let made: Filled;
@@ -5410,6 +5642,7 @@ export const TOOLS: readonly Tool[] = [
         size: made.size,
         turned: made.turned,
         skipped: made.skipped,
+        boxes: drawnBoxes(workspace.history.document, made.groups),
       };
     },
   }),
@@ -5532,7 +5765,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { ids }) =>
@@ -6042,9 +6275,10 @@ async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
   nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
+  more?: (after: Document, added: string[]) => readonly Operation[],
 ): Promise<{ added: string[] }> {
   const document = workspace.history.document;
-  const ids = request.ids.map((ref) => objectId(document, ref));
+  const ids = idsOf(document, request.ids);
   if (!workspace.geometry) {
     throw new DocumentError(
       "This takes the window of Promptline, which computes the geometry.",
@@ -6059,12 +6293,223 @@ async function geometryStep(
   if (!answer) {
     throw new DocumentError(nothing);
   }
-  step(workspace, answer.label, [...answer.operations]);
+  const added = answer.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+  // What the call adds to the window's answer, in the same step.
+  const extra = more
+    ? more(
+        applyAll(workspace.history.document, [...answer.operations]).document,
+        added,
+      )
+    : [];
+  step(workspace, answer.label, [...answer.operations, ...extra]);
+  return { added };
+}
+
+/** The paint that update_object gives. */
+interface Paint {
+  readonly fill: string | null | undefined;
+  readonly stroke: string | null | undefined;
+  readonly strokeWidth: number | undefined;
+  readonly shade: Parameters<typeof gradientOf>[0] | undefined;
+}
+
+/** A style with the paint given; undefined where the call gives none. */
+function restyled(style: Style, paint: Paint): Style | undefined {
+  const { fill, stroke, strokeWidth, shade } = paint;
+  if (
+    fill === undefined &&
+    stroke === undefined &&
+    strokeWidth === undefined &&
+    shade === undefined
+  ) {
+    return undefined;
+  }
+  // A fill colour takes the place of a gradient, unless the call gives one.
+  const next =
+    shade === undefined
+      ? fill === undefined
+        ? style.gradient
+        : null
+      : gradientOf(shade);
   return {
-    added: answer.operations.flatMap((operation) =>
-      operation.type === "add-object" ? [operation.object.id] : [],
-    ),
+    fill: next
+      ? (next.stops[0]?.color as string)
+      : fill === undefined
+        ? style.fill
+        : fill,
+    stroke: stroke === undefined ? style.stroke : stroke,
+    strokeWidth: strokeWidth ?? style.strokeWidth,
+    ...(next === undefined ? {} : { gradient: next }),
   };
+}
+
+/** The fields of update_object that change one object at a time, which a change of several refuses. */
+const ONE_AT_A_TIME = [
+  "x",
+  "y",
+  "rotation",
+  "d",
+  "formulas",
+  "text",
+  "fontSize",
+  "capHeight",
+  "fontFamily",
+  "letterSpacing",
+  "lineHeight",
+  "align",
+  "arc",
+] as const;
+
+/** The fields of update_object that only some kinds of object have, and those kinds. */
+const KIND_FIELDS = {
+  cornerRadius: ["rect"],
+  radiusX: ["ellipse"],
+  radiusY: ["ellipse"],
+  tabs: ["rect", "ellipse", "path", "text"],
+} as const satisfies Record<string, readonly DrawObject["kind"][]>;
+
+/**
+ * update_object for several objects, a group or a layer, as one step: the box of them
+ * all placed and sized as one, the rest of the change to each that has it; a locked
+ * object keeps all but its lock.
+ */
+function updateMany(
+  workspace: Workspace,
+  refs: readonly string[],
+  args: Record<string, unknown> & {
+    readonly left?: number | undefined;
+    readonly top?: number | undefined;
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+    readonly name?: string | undefined;
+    readonly locked?: boolean | undefined;
+  },
+) {
+  const document = workspace.history.document;
+  const named = refs.map((ref) => namedOf(document, ref, { layers: true }));
+  const members = [...new Set(named.flatMap((each) => each.ids))];
+  const one = ONE_AT_A_TIME.filter((key) => args[key] !== undefined);
+  if (one.length > 0) {
+    throw new DocumentError(
+      `${one.join(", ")} change one object at a time: give the id of each in a call of its own.`,
+    );
+  }
+  const group =
+    named.length === 1 && named.every((each) => each.kind === "group")
+      ? (named[0] as (typeof named)[number])
+      : null;
+  if (args.name !== undefined && !group) {
+    throw new DocumentError(
+      "A name belongs to one object or one group: name a group alone to rename it, or an object by its id; update_layer renames a layer.",
+    );
+  }
+  if (members.length === 0) {
+    throw new DocumentError(
+      `${named.map((each) => each.name).join(", ")} has no objects.`,
+    );
+  }
+  // What was locked keeps all but its lock, unless the call unlocks it.
+  const { locked } = args;
+  const kept = (id: string) =>
+    locked !== false && (document.objects[id] as DrawObject).locked === true;
+  const open = members.filter((id) => !kept(id));
+  let running = document;
+  const operations: Operation[] = [];
+  const run = (operation: Operation) => {
+    running = apply(running, operation).document;
+    operations.push(operation);
+  };
+  if (group && args.name !== undefined) {
+    checkFreeName(document, args.name, group.id);
+    run({ type: "update-group", id: group.id, patch: { name: args.name } });
+  }
+  const skipped: Record<string, string[]> = {};
+  for (const id of members) {
+    const object = document.objects[id] as DrawObject;
+    const patch: Record<string, unknown> = {};
+    if (locked !== undefined) {
+      patch.locked = locked;
+    }
+    if (!kept(id)) {
+      for (const key of ["process", "helper"] as const) {
+        if (args[key] !== undefined) {
+          patch[key] = args[key];
+        }
+      }
+      for (const [key, kinds] of Object.entries(KIND_FIELDS)) {
+        if (args[key] === undefined) {
+          continue;
+        }
+        if ((kinds as readonly string[]).includes(object.kind)) {
+          // Tabs of null are none.
+          patch[key] = args[key] ?? undefined;
+        } else {
+          skipped[key] = [...(skipped[key] ?? []), id];
+        }
+      }
+      const style = restyled(object.style, {
+        fill: args.fill as Paint["fill"],
+        stroke: args.stroke as Paint["stroke"],
+        strokeWidth: args.strokeWidth as Paint["strokeWidth"],
+        shade: args.gradient as Paint["shade"],
+      });
+      if (style) {
+        patch.style = style;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      run({ type: "update-object", id, patch: patch as ObjectPatch });
+    }
+  }
+  const { left, top, width, height } = args;
+  const placing = left !== undefined || top !== undefined;
+  const sizing = width !== undefined || height !== undefined;
+  if ((placing || sizing) && open.length === 0) {
+    throw new DocumentError(
+      "Each of them is locked, so they keep their size and their place; unlock them first.",
+    );
+  }
+  if (sizing) {
+    reshapeEdit(running, open, {
+      width,
+      height,
+      about: "top-left",
+    }).operations.forEach(run);
+  }
+  if (placing) {
+    placeEdit(running, open, left, top).forEach(run);
+  }
+  if (operations.length === 0) {
+    throw new DocumentError(
+      "Nothing would change: the fields given fit none of the objects that aren't locked.",
+    );
+  }
+  const label =
+    named.length === 1
+      ? (named[0] as { name: string }).name
+      : `${members.length} objects`;
+  const after = step(workspace, `Change ${label}`, operations);
+  const box = boxOfIds(after, members);
+  const others = members.filter(kept);
+  return {
+    ids: members,
+    changed: Object.keys(args).filter(
+      (key) => key !== "id" && key !== "ids" && args[key] !== undefined,
+    ),
+    ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
+    ...(others.length > 0 ? { locked: others } : {}),
+    ...(box ? { box: boxReport(box) } : {}),
+  };
+}
+
+/** The box of what each group draws, in mm, as the chat reads it. */
+function drawnBoxes(document: Document, groups: readonly string[]) {
+  return groups.map((group) => ({
+    group,
+    ...boxReport(boxOfIds(document, membersOf(document, group)) as Bounds),
+  }));
 }
 
 /** The fields of an object that are given, without those left out. */

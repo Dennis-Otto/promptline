@@ -75,6 +75,7 @@ import {
   machineOf,
   newOwnMachine,
 } from "../shared/document/machines.ts";
+import { partsApart, roundSelected } from "../shared/document/measure.ts";
 import type {
   Document,
   DrawObject,
@@ -95,7 +96,9 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import type { Price } from "../shared/document/price.ts";
+import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
+import { nameOf } from "../shared/document/scale.ts";
 import { placeholders } from "../shared/document/series.ts";
 import {
   isSingleLine,
@@ -107,6 +110,7 @@ import {
   LINE_HEIGHT,
   TEXT_ALIGNS,
 } from "../shared/document/text.ts";
+import { scaleAbout } from "../shared/document/transform.ts";
 import {
   formatNumber,
   type Locale,
@@ -133,6 +137,7 @@ import {
   resizeEdit,
   rotateEdit,
   type TransformPath,
+  transformEdit,
 } from "./tools/transform.ts";
 
 export type FieldKey =
@@ -140,6 +145,7 @@ export type FieldKey =
   | "y"
   | "width"
   | "height"
+  | "roundDiameter"
   | "cornerRadius"
   | "fill"
   | "stroke"
@@ -462,6 +468,7 @@ const LABELS: Record<FieldKey, string> = {
   y: "Y",
   width: "W",
   height: "H",
+  roundDiameter: "Diameter",
   cornerRadius: "Corners",
   fill: "Fill",
   stroke: "Stroke",
@@ -632,6 +639,27 @@ function boxOf(
       return box ? [box] : [];
     }),
   );
+}
+
+/**
+ * The size of several selected, and where they are two parts, such as two objects or
+ * a group and an object, how far apart their outlines are or that they overlap.
+ */
+function severalDetail(
+  document: Document,
+  ids: readonly Id[],
+  box: Box,
+  text: Text,
+  mm: (value: number) => string,
+): string {
+  const size = { width: mm(box.width), height: mm(box.height) };
+  const between = partsApart(document, ids);
+  if (!between) {
+    return text("inspector.size", size);
+  }
+  return between.overlap
+    ? text("inspector.sizeOverlap", size)
+    : text("inspector.sizeApart", { ...size, gap: mm(between.outline) });
 }
 
 function field(
@@ -1008,6 +1036,12 @@ function inspectPlain(
         field("height", mm(box.height), "mm", text),
       ]
     : [];
+  // One part that is round, such as a bauble with its hanger: the diameter of its round part.
+  const round =
+    partsOf(document, ids).length === 1 ? roundSelected(document, ids) : null;
+  const diameter = round
+    ? [field("roundDiameter", mm(round.diameter), "mm", text)]
+    : [];
   // Every panel of a box: the numbers it is drawn from, and where it is.
   const boxGroup = selectedBox(document, ids);
   if (boxGroup) {
@@ -1121,13 +1155,8 @@ function inspectPlain(
       : [];
     return {
       title: text("inspector.objects", { count: ids.length }),
-      detail: box
-        ? text("inspector.size", {
-            width: mm(box.width),
-            height: mm(box.height),
-          })
-        : "",
-      fields: [...position, ...boxSize],
+      detail: box ? severalDetail(document, ids, box, text, mm) : "",
+      fields: [...position, ...boxSize, ...diameter],
       iconsTitle: text("boolean.title"),
       actions: [
         ...BOOLEAN_OPS.map((op) => ({
@@ -1163,7 +1192,7 @@ function inspectPlain(
               field("height", mm(2 * object.radiusY), "mm", text),
             ]
           : object.kind === "path"
-            ? boxSize
+            ? [...boxSize, ...diameter]
             : [];
   const rotation = box
     ? [
@@ -2375,6 +2404,24 @@ export function fieldEdit(
     return value < 0
       ? text("refused.stroke")
       : styleEdit(document, ids, key, Math.round(value * 100) / 100);
+  }
+  if (key === "roundDiameter") {
+    const round = roundSelected(document, ids);
+    if (value <= 0) {
+      return text("refused.size");
+    }
+    if (!round) {
+      return null;
+    }
+    // Scaled about the middle of the round part, which stays where it is.
+    const factor = value / round.diameter;
+    return transformEdit(
+      document,
+      ids,
+      scaleAbout(factor, factor, round.centre),
+      `Scale ${nameOf(document, ids)}`,
+      transformPath,
+    );
   }
   const single = document.objects[ids[0] as Id] as DrawObject;
   if (

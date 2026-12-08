@@ -1,0 +1,589 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inspect } from "../src/renderer/inspector.ts";
+import type { PathBounds } from "../src/renderer/tools/select.ts";
+import { boxOf } from "../src/shared/document/check.ts";
+import { History } from "../src/shared/document/history.ts";
+import {
+  apart,
+  boxOfIds,
+  fitCircle,
+  freeRectangle,
+  measureReport,
+  outlineBox,
+  partsApart,
+  ROUND,
+  refit,
+  roundOf,
+  roundOfLoop,
+} from "../src/shared/document/measure.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import type { Point } from "../src/shared/document/region.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** A path of points, closed unless said. */
+function pathOf(
+  id: string,
+  points: readonly Point[],
+  closed = true,
+  extra: Partial<DrawObject> = {},
+): DrawObject {
+  const [first, ...rest] = points.map(([x, y]) => `${x} ${y}`);
+  return {
+    id,
+    name: id,
+    kind: "path",
+    transform: [1, 0, 0, 1, 0, 0],
+    style: DEFAULT_STYLE,
+    process: null,
+    d: `M${first} ${rest.map((point) => `L${point}`).join(" ")}${closed ? " Z" : ""}`,
+    ...extra,
+  } as DrawObject;
+}
+
+/** A rectangle at a place. */
+function rect(
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  extra: Partial<DrawObject> = {},
+): DrawObject {
+  return {
+    id,
+    name: id,
+    kind: "rect",
+    transform: [1, 0, 0, 1, x, y],
+    style: DEFAULT_STYLE,
+    process: null,
+    width,
+    height,
+    cornerRadius: 0,
+    ...extra,
+  } as DrawObject;
+}
+
+/** The points of a circle, one each degree as given, from the angle given. */
+function circlePoints(
+  cx: number,
+  cy: number,
+  r: number,
+  from = 0,
+  to = 360,
+  step = 2,
+): Point[] {
+  const points: Point[] = [];
+  for (let angle = from; angle < to; angle += step) {
+    const turn = (angle * Math.PI) / 180;
+    points.push([cx + r * Math.cos(turn), cy + r * Math.sin(turn)]);
+  }
+  return points;
+}
+
+/**
+ * A bauble of 80 mm with a hanger of 8 by 12 mm on top: a circle round (50, 60) open
+ * at the top between x 46 and 54, where the hanger stands.
+ */
+function bauble(): Point[] {
+  const top = 60 - Math.sqrt(40 * 40 - 4 * 4);
+  const gap = (Math.asin(4 / 40) * 180) / Math.PI;
+  // From the right of the hanger round by the bottom to its left, clockwise on the screen.
+  const arc = circlePoints(50, 60, 40, -90 + gap, 270 - gap, 1);
+  return [...arc, [46, top], [46, top - 12], [54, top - 12], [54, top]];
+}
+
+/** A drawing of 300 by 200 mm with objects on its one layer. */
+function drawing(
+  objects: readonly DrawObject[],
+  more: Partial<Document> = {},
+): Document {
+  const document = { ...createDocument({ width: 300, height: 200 }), ...more };
+  return applyAll(
+    document,
+    objects.map(
+      (object, index): Operation => ({
+        type: "add-object",
+        layer: "layer-1",
+        index,
+        object,
+      }),
+    ),
+  ).document;
+}
+
+/** A text whose outline the window hasn't made yet. */
+const unshaped = {
+  id: "words",
+  name: "Words",
+  kind: "text",
+  transform: [1, 0, 0, 1, 10, 10],
+  style: DEFAULT_STYLE,
+  process: null,
+  text: "Probe",
+  fontFamily: "Inter",
+  fontSize: 10,
+} as DrawObject;
+
+/** The welcome document with its star and circle grouped as Shapes. */
+function grouped(): Document {
+  return applyAll(welcomeDocument(), [
+    { type: "add-group", group: { id: "group-1", name: "Shapes" } },
+    { type: "update-object", id: "star", patch: { group: "group-1" } },
+    { type: "update-object", id: "circle", patch: { group: "group-1" } },
+  ]).document;
+}
+
+/** Whether two numbers are within a tolerance of each other. */
+function near(actual: number, expected: number, within: number) {
+  assert.ok(
+    Math.abs(actual - expected) <= within,
+    `${actual} is not within ${within} of ${expected}`,
+  );
+}
+
+describe("the box of what is drawn", () => {
+  it("goes by the outline of a curve, not by its handles", () => {
+    const arch = {
+      ...pathOf("arch", []),
+      d: "M0 40 C0 0 40 0 40 40 Z",
+      transform: [1, 0, 0, 1, 10, 10],
+    } as DrawObject;
+    const loose = boxOf(arch);
+    const tight = outlineBox(arch);
+    assert.ok(loose && tight);
+    // The handles reach to the top of the box of check, 10 mm above the arch.
+    assert.equal(loose.y, 10);
+    near(tight.y, 20, 0.05);
+    near(tight.height, 30, 0.05);
+    assert.deepEqual([tight.x, tight.width], [10, 40]);
+  });
+
+  it("frames a picture by its corners as it is turned, and a text without its outline not at all", () => {
+    const photo = {
+      id: "photo",
+      name: "Photo",
+      kind: "image",
+      transform: [0, 1, -1, 0, 50, 10],
+      style: DEFAULT_STYLE,
+      process: null,
+      width: 20,
+      height: 10,
+      src: "data:image/png;base64,AAAA",
+    } as DrawObject;
+    assert.deepEqual(outlineBox(photo), {
+      x: 40,
+      y: 10,
+      width: 10,
+      height: 20,
+    });
+    assert.equal(outlineBox(unshaped), null);
+    const document = drawing([photo, rect("box", 60, 50, 10, 10)]);
+    assert.deepEqual(boxOfIds(document, ["photo", "box"]), {
+      x: 40,
+      y: 10,
+      width: 30,
+      height: 50,
+    });
+    assert.equal(boxOfIds(document, ["missing"]), null);
+    assert.equal(boxOfIds(document, []), null);
+  });
+});
+
+describe("the round part", () => {
+  it("is the circle through points, and none for points on a line", () => {
+    const circle = fitCircle([
+      [0, 0],
+      [2, 0],
+      [1, 1],
+    ]);
+    assert.ok(circle);
+    near(circle.cx, 1, 1e-9);
+    near(circle.cy, 0, 1e-9);
+    near(circle.r, 1, 1e-9);
+    assert.equal(
+      fitCircle([
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ]),
+      null,
+    );
+  });
+
+  it("is fitted again to the points near the circle, and stays where those lie on a line", () => {
+    const circle = { cx: 0, cy: 0, r: 10 };
+    const line: Point[] = Array.from({ length: 10 }, (_, at) => [
+      -0.1 + at * 0.02,
+      10,
+    ]);
+    const far: Point[] = [
+      [30, 30],
+      [-30, 30],
+      [30, -30],
+      [-30, -30],
+      [0, 40],
+    ];
+    assert.equal(refit([...line, ...far], circle), circle);
+    const better = refit(circlePoints(5, 5, 20), { cx: 4, cy: 6, r: 18 });
+    near(better.cx, 5, 1e-6);
+    near(better.cy, 5, 1e-6);
+    near(better.r, 20, 1e-6);
+  });
+
+  it("measures a bauble without its hanger, as the outer diameter", () => {
+    const round = roundOfLoop(bauble());
+    assert.ok(round);
+    near(round.diameter, 80, 0.05);
+    near(round.centre[0], 50, 0.05);
+    near(round.centre[1], 60, 0.05);
+    assert.ok(round.roundness > 0.8 && round.roundness < 1);
+    // A circle alone is round all along.
+    const plain = roundOfLoop(circlePoints(0, 0, 25));
+    assert.ok(plain);
+    near(plain.diameter, 50, 0.02);
+    assert.equal(plain.roundness, 1);
+  });
+
+  it("tells a square, whose first point lies twice, from a round part, and has none on a line", () => {
+    const square = roundOfLoop([
+      [0, 0],
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]);
+    assert.ok(square);
+    assert.ok(square.roundness < ROUND);
+    assert.equal(
+      roundOfLoop([
+        [0, 0],
+        [10, 0],
+        [20, 0],
+      ]),
+      null,
+    );
+  });
+
+  it("is that of the largest closed outline of the objects, and none without one", () => {
+    const document = drawing([
+      pathOf("small", circlePoints(20, 20, 5)),
+      pathOf("large", circlePoints(100, 100, 30)),
+      pathOf(
+        "line",
+        [
+          [0, 0],
+          [50, 50],
+        ],
+        false,
+      ),
+    ]);
+    const round = roundOf(document, ["large", "small", "line"]);
+    assert.ok(round);
+    near(round.diameter, 60, 0.05);
+    assert.equal(roundOf(document, ["line"]), null);
+  });
+});
+
+describe("how far apart two parts are", () => {
+  const document = drawing([
+    rect("a", 10, 10, 20, 20),
+    rect("b", 50, 10, 20, 20),
+    rect("crossing", 20, 20, 20, 20),
+    rect("inside", 15, 15, 5, 5),
+    pathOf(
+      "line",
+      [
+        [100, 100],
+        [150, 100],
+      ],
+      false,
+    ),
+    unshaped,
+  ]);
+
+  it("goes outline to outline and middle to middle", () => {
+    assert.deepEqual(apart(document, ["a"], ["b"]), {
+      outline: 20,
+      centres: 40,
+      dx: 40,
+      dy: 0,
+      overlap: false,
+    });
+    const crossing = apart(document, ["a"], ["crossing"]);
+    assert.equal(crossing?.outline, 0);
+    assert.equal(crossing?.overlap, true);
+  });
+
+  it("overlaps where one lies inside the other, either way round", () => {
+    const one = apart(document, ["inside"], ["a"]);
+    const other = apart(document, ["a"], ["inside"]);
+    assert.equal(one?.outline, 5);
+    assert.equal(one?.overlap, true);
+    assert.equal(other?.overlap, true);
+  });
+
+  it("takes open lines, and nothing for a part that draws nothing", () => {
+    const line = apart(document, ["line"], ["b"]);
+    near(line?.outline as number, Math.hypot(30, 70), 1e-9);
+    assert.equal(line?.overlap, false);
+    assert.equal(apart(document, ["b"], ["line"])?.overlap, false);
+    assert.equal(apart(document, ["words"], ["a"]), null);
+    assert.equal(apart(document, ["a"], ["missing"]), null);
+  });
+
+  it("is kept for a selection of two parts, as the inspector shows it", () => {
+    const welcome = grouped();
+    // The star and the circle are one group, and so one part.
+    assert.equal(partsApart(welcome, ["star", "circle"]), null);
+    const pair = partsApart(welcome, ["star", "circle", "frame"]);
+    assert.equal(pair?.overlap, true);
+    assert.equal(partsApart(welcome, ["star", "circle", "frame"]), pair);
+    assert.equal(partsApart(document, ["a", "b"])?.outline, 20);
+  });
+});
+
+describe("the largest empty rectangle", () => {
+  it("is the whole plate where it is empty", () => {
+    assert.deepEqual(freeRectangle(drawing([]), 0), {
+      plate: 0,
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+      area: 60_000,
+      share: 1,
+    });
+  });
+
+  it("leaves out what is drawn and what lies inside it, to a cell", () => {
+    const free = freeRectangle(drawing([rect("half", 0, 0, 150, 200)]), 0);
+    assert.ok(free);
+    near(free.x, 150, 0.75 * 2);
+    near(free.x + free.width, 300, 1e-9);
+    assert.equal(free.height, 200);
+    // A rectangle on its own in the middle of the plate leaves the larger side.
+    const middle = freeRectangle(
+      drawing([rect("middle", 100, 50, 50, 100)]),
+      0,
+    );
+    assert.ok(middle);
+    near(middle.x, 150, 0.75 * 2);
+    near(middle.width, 150, 0.75 * 2);
+    assert.equal(
+      freeRectangle(drawing([rect("all", 0, 0, 300, 200)]), 0),
+      null,
+    );
+  });
+
+  it("keeps on the first plate within the zone of the material, and helpers don't count", () => {
+    const zone: Point[] = [
+      [0, 0],
+      [100, 0],
+      [100, 80],
+      [0, 80],
+    ];
+    const free = freeRectangle(
+      drawing([rect("guide", 0, 0, 300, 200, { helper: true })], {
+        bed: { shown: false, kept: false, zone: [zone] },
+      }),
+      0,
+    );
+    assert.ok(free);
+    near(free.width, 100, 0.75);
+    near(free.height, 80, 0.75);
+    assert.equal(free.share, (free.width * free.height) / 60_000);
+  });
+
+  it("finds it on a later plate, which no zone holds", () => {
+    const free = freeRectangle(
+      drawing([rect("there", 320, 0, 100, 200)], {
+        plates: 2,
+        bed: {
+          shown: false,
+          kept: false,
+          zone: [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+            ],
+          ],
+        },
+      }),
+      1,
+    );
+    assert.ok(free);
+    assert.equal(free.plate, 1);
+    near(free.x, 420, 0.75 * 2);
+    near(free.x + free.width, 620, 1e-9);
+  });
+});
+
+describe("the report of measure", () => {
+  it("measures objects, groups and layers, together and apart, with their round parts", () => {
+    const report = measureReport(grouped(), ["Shapes", "frame"], {
+      diameter: true,
+    }) as Record<string, unknown> & {
+      parts: Record<string, unknown>[];
+    };
+    const [shapes, frame] = report.parts;
+    assert.deepEqual(
+      [shapes?.name, shapes?.id, shapes?.kind, shapes?.objects],
+      ["Shapes", "group-1", "group", 2],
+    );
+    assert.equal(frame?.kind, undefined);
+    assert.deepEqual(
+      [frame?.x, frame?.y, frame?.width, frame?.height],
+      [20, 20, 260, 160],
+    );
+    assert.equal(typeof frame?.diameter, "number");
+    assert.ok((frame?.roundness as number) < ROUND);
+    assert.deepEqual(report.together, {
+      x: 20,
+      y: 20,
+      width: 260,
+      height: 160,
+    });
+    // The shapes lie inside the frame, 20 mm off it at the nearest.
+    assert.deepEqual(report.apart, {
+      outline: 20,
+      centres: 6.19,
+      dx: 5,
+      dy: 3.65,
+      overlap: true,
+    });
+    assert.equal("free" in report, false);
+    const layer = measureReport(grouped(), ["Cut"]).parts?.[0];
+    assert.deepEqual([layer?.kind, layer?.objects], ["layer", 1]);
+  });
+
+  it("says what draws nothing, has no diameter without a closed outline, and finds the free rest", () => {
+    const document = drawing([
+      unshaped,
+      { ...unshaped, id: "more", name: "More" } as DrawObject,
+      pathOf(
+        "line",
+        [
+          [0, 0],
+          [50, 0],
+        ],
+        false,
+      ),
+    ]);
+    const report = measureReport(document, ["words", "more"], {
+      diameter: true,
+    });
+    assert.deepEqual(report, {
+      parts: [
+        { name: "Words", id: "words", drawn: false },
+        { name: "More", id: "more", drawn: false },
+      ],
+    });
+    assert.deepEqual(measureReport(document, ["line"], { diameter: true }), {
+      parts: [
+        {
+          name: "line",
+          id: "line",
+          x: 0,
+          y: 0,
+          width: 50,
+          height: 0,
+          diameter: null,
+        },
+      ],
+    });
+    const free = measureReport(document, [], { free: 0 }).free;
+    assert.equal(free?.plate, 1);
+    assert.equal(
+      free?.area,
+      Math.round((free?.width ?? 0) * (free?.height ?? 0)),
+    );
+    assert.deepEqual(
+      measureReport(drawing([rect("all", 0, 0, 300, 200)]), [], { free: 0 }),
+      { free: null },
+    );
+  });
+});
+
+describe("the tools that measure", () => {
+  function workspace(document: Document = grouped()) {
+    const space: Workspace = {
+      history: new History(document),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const call = (name: string, args: Record<string, unknown> = {}) => {
+      const tool = TOOLS.find((each) => each.name === name);
+      assert.ok(tool, name);
+      return tool.run(space, args as never) as Record<string, unknown>;
+    };
+    return { space, call };
+  }
+
+  it("measure what they are asked, without a step, and refuse a call without anything to measure", () => {
+    const { space, call } = workspace();
+    const steps = space.history.steps.length;
+    const measured = call("measure", {
+      ids: ["circle"],
+      diameter: true,
+    }) as { parts: { diameter: number; roundness: number }[] };
+    assert.equal(measured.parts[0]?.diameter, 80);
+    assert.equal(measured.parts[0]?.roundness, 1);
+    assert.equal(space.history.steps.length, steps);
+    const free = call("measure", { free: 1 }) as {
+      free: { plate: number };
+    };
+    assert.equal(free.free.plate, 1);
+    assert.throws(() => call("measure"), /Name the objects/);
+    assert.throws(() => call("measure", { ids: [] }), /Name the objects/);
+    assert.throws(
+      () => call("measure", { free: 2 }),
+      /takes 1 plate\(s\), so there is no plate 2/,
+    );
+  });
+
+  it("give the box that dimension lines measure", () => {
+    const { call } = workspace();
+    const made = call("add_dimensions", { ids: ["frame"] });
+    assert.deepEqual(
+      [made.x, made.y, made.width, made.height],
+      [20, 20, 260, 160],
+    );
+  });
+});
+
+describe("the inspector of two parts", () => {
+  const bounds: PathBounds = () => [0, 0, 10, 10];
+
+  it("shows how far apart they are, or that they overlap", () => {
+    const document = drawing([
+      rect("a", 10, 10, 20, 20),
+      rect("b", 50, 10, 20, 20),
+      rect("inside", 15, 15, 5, 5),
+    ]);
+    assert.equal(
+      inspect(document, ["a", "b"], bounds).detail,
+      "60 × 20 mm · 20 mm apart",
+    );
+    assert.equal(
+      inspect(document, ["a", "b"], bounds, "de").detail,
+      "60 × 20 mm · 20 mm Abstand",
+    );
+    assert.equal(
+      inspect(document, ["a", "inside"], bounds).detail,
+      "20 × 20 mm · overlapping",
+    );
+    assert.equal(
+      inspect(document, ["a", "b", "inside"], bounds).detail,
+      "60 × 20 mm",
+    );
+  });
+});

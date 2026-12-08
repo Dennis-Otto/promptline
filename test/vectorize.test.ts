@@ -607,6 +607,30 @@ describe("vectorizing from the chat", () => {
     assert.match(prompts[1] as string, /line art/);
   });
 
+  it("gives the drawing the size asked for, from its top left corner, in the same step", async () => {
+    const { call, workspace } = space(drawing);
+    const steps = workspace.history.steps.length;
+    assert.deepEqual(await call({ id: "photo", width: 50 }), {
+      id: "path-1",
+      box: { x: 0, y: 0, width: 50, height: 50 },
+    });
+    assert.equal(workspace.history.steps.length, steps + 1);
+    assert.equal(
+      workspace.history.steps.at(-1)?.label,
+      "Vectorize Photo (outline)",
+    );
+    // A drawing without a round part has no diameter, and nothing is added.
+    await assert.rejects(
+      call({ id: "photo", diameter: 50 }),
+      /has no round part: it has no closed outline/,
+    );
+    assert.equal(workspace.history.steps.length, steps + 1);
+    await assert.rejects(
+      call({ id: "photo", diameter: 50, height: 20 }),
+      /Give a width or a height \(or both\), or a diameter\./,
+    );
+  });
+
   it("says why it can't", async () => {
     const { call } = space(() => null);
     await assert.rejects(call({ id: "layer-1" }), /no object/);
