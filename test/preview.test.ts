@@ -5,13 +5,15 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { claudeArgs } from "../src/main/agents/claude.ts";
 import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
 import {
+  contentBox,
   isToolImage,
   PREVIEW_PIXELS,
   TOOLS,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
+import type { BedPhoto } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
-import type { Document } from "../src/shared/document/model.ts";
+import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
@@ -39,7 +41,7 @@ describe("a preview of the canvas for the agent", () => {
     assert.equal(asked[0]?.[1], dpi);
     assert.equal(
       whole.text,
-      `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi.`,
+      `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi, ${Math.round((dpi / 25.4) * 10) / 10} pixels per mm.`,
     );
     const star = await preview.run(space, { ids: ["Star"] } as never);
     assert.ok(isToolImage(star));
@@ -47,6 +49,80 @@ describe("a preview of the canvas for the agent", () => {
     assert.deepEqual(Object.keys(asked[1]?.[0].objects ?? {}), ["star"]);
     assert.equal(isToolImage({ image: "png" }), false);
     assert.equal(isToolImage(null), false);
+  });
+
+  it("shows a region or the box of some objects at full size, in the mode asked for", async () => {
+    assert.ok(preview);
+    const asked: [Document, number, boolean | undefined, unknown][] = [];
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+      picture: async (document, dpi, look, view) => {
+        asked.push([document, dpi, look, view]);
+        return PNG;
+      },
+    };
+    const run = async (args: Record<string, unknown>) => {
+      const result = await preview.run(space, args as never);
+      assert.ok(isToolImage(result));
+      return result.text;
+    };
+    // A region of 30 mm at 768 pixels: 25.6 pixels per mm.
+    assert.equal(
+      await run({ region: { x: 10, y: 20, width: 30, height: 15 } }),
+      "The region from 10, 20 mm of 30 × 15 mm at 650 dpi, 25.6 pixels per mm.",
+    );
+    assert.deepEqual(asked[0]?.slice(2), [
+      false,
+      { region: { x: 10, y: 20, width: 30, height: 15 } },
+    ]);
+    // A tiny region no sharper than 100 pixels per mm, in fewer pixels where asked.
+    assert.match(
+      await run({ region: { x: 0, y: 0, width: 1, height: 1 }, pixels: 128 }),
+      / at 2540 dpi, 100 pixels per mm\.$/,
+    );
+    // The box of the star alone, with a margin, as its outline by process.
+    const star = await run({ ids: ["Star"], zoom: true, mode: "outline" });
+    assert.match(
+      star,
+      /^The region from [\d.]+, [\d.]+ mm of [\d.]+ × [\d.]+ mm at \d+ dpi, [\d.]+ pixels per mm, only Star, as outline\.$/,
+    );
+    const [shown, , , view] = asked[2] as [
+      Document,
+      number,
+      boolean,
+      { region: object; outline: boolean },
+    ];
+    assert.deepEqual(Object.keys(shown.objects), ["star"]);
+    assert.equal(view.outline, true);
+    // As burnt into its material, and over the bed, which this document has no photo of.
+    await run({ mode: "as-lasered" });
+    assert.deepEqual(asked[3]?.slice(2), [true, {}]);
+    assert.match(
+      await run({ mode: "material" }),
+      /, as material without a photo of the bed, which capture_bed takes\.$/,
+    );
+    assert.deepEqual(asked[4]?.slice(2), [false, { bed: true }]);
+    assert.match(await run({ mode: "drawing" }), /pixels per mm\.$/);
+    // Over the photo of the bed, where the document has one.
+    space.history.reset({
+      ...welcomeDocument(),
+      bed: { photo: {} as BedPhoto, shown: false, kept: true },
+    });
+    assert.match(await run({ mode: "material" }), /, as material\.$/);
+    // Zoomed to nothing, the whole artboard.
+    space.history.reset(createDocument());
+    assert.match(await run({ zoom: true }), /^The artboard of 210 × 297 mm/);
+  });
+
+  it("measures the box of what a document draws, with a margin", () => {
+    assert.equal(contentBox(createDocument()), null);
+    const box = contentBox(welcomeDocument()) as {
+      x: number;
+      width: number;
+    };
+    assert.ok(box.width > 0);
   });
 
   it("says why without the window, or where the window draws nothing", async () => {

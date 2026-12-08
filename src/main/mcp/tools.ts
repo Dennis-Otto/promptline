@@ -652,6 +652,47 @@ export function isToolImage(result: unknown): result is ToolImage {
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
 export const PREVIEW_PIXELS = 768;
 
+/** The most pixels on the longer side of a preview that the agent may ask for. */
+export const MAX_PREVIEW_PIXELS = 1600;
+
+/** The highest density of a preview, 100 pixels per mm, which shows a tenth of a mm. */
+export const MAX_PREVIEW_DPI = 2540;
+
+/** How a preview shows the drawing. */
+export const PREVIEW_MODES = [
+  "drawing",
+  "outline",
+  "material",
+  "as-lasered",
+] as const;
+
+/**
+ * The box of what a document draws on the artboard, with a margin of a twentieth of its
+ * longer side and at least 2 mm, or null where it draws nothing.
+ */
+export function contentBox(
+  document: Document,
+): { x: number; y: number; width: number; height: number } | null {
+  const boxes = Object.values(document.objects).flatMap((object) => {
+    const box = boxOf(object);
+    return box ? [box] : [];
+  });
+  if (boxes.length === 0) {
+    return null;
+  }
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  const margin = Math.max(2, Math.max(right - left, bottom - top) / 20);
+  return {
+    x: left - margin,
+    y: top - margin,
+    width: right - left + 2 * margin,
+    height: bottom - top + 2 * margin,
+  };
+}
+
 /** Where the fonts of this computer come from: their families, and the bytes of one. */
 export interface FontSource {
   families(): Promise<readonly { family: string; style: string }[]>;
@@ -3889,39 +3930,85 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most 768 pixels on its longer side, for checking what was drawn: the whole document, or only the objects named by ids or names, where they lie. Returns the picture and its size.",
+      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
     input: {
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects to show alone"),
+        .describe("Ids or names of objects or groups to show alone"),
+      zoom: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the picture shows only the box of what it shows, at its full size",
+        ),
+      region: z
+        .object({
+          x: mm("The left edge"),
+          y: mm("The top edge"),
+          width: mm("The width").positive(),
+          height: mm("The height").positive(),
+        })
+        .optional()
+        .describe("The part of the artboard to show, in mm"),
+      mode: z
+        .enum(PREVIEW_MODES)
+        .optional()
+        .describe("How the picture shows the drawing, drawing unless given"),
+      pixels: z
+        .number()
+        .int()
+        .min(128)
+        .max(MAX_PREVIEW_PIXELS)
+        .optional()
+        .describe("The pixels of the longer side, 768 unless given"),
     },
     readOnly: true,
-    run: async (workspace, { ids }) => {
+    run: async (workspace, { ids, zoom, region, mode, pixels }) => {
       if (!workspace.picture) {
         throw new DocumentError(
           "This takes the window of Promptline, which draws the canvas.",
         );
       }
       const document = workspace.history.document;
-      const shown = ids
-        ? withOnly(
-            document,
-            ids.map((ref) => objectId(document, ref)),
-          )
-        : document;
+      const shown = ids ? withOnly(document, partIds(document, ids)) : document;
       const { width, height } = shown.artboard;
-      // The density that fits the longer side into the pixels of a preview.
-      const dpi = (PREVIEW_PIXELS * 25.4) / Math.max(width, height);
-      const picture = await workspace.picture(shown, dpi);
+      const area = region ?? (zoom ? contentBox(shown) : null);
+      const side = area
+        ? Math.max(area.width, area.height)
+        : Math.max(width, height);
+      // The density that fits the longer side into the pixels of the picture.
+      const dpi = Math.min(
+        MAX_PREVIEW_DPI,
+        ((pixels ?? PREVIEW_PIXELS) * 25.4) / side,
+      );
+      const bed = mode === "material";
+      const picture = await workspace.picture(
+        shown,
+        dpi,
+        mode === "as-lasered",
+        {
+          ...(area ? { region: area } : {}),
+          ...(mode === "outline" ? { outline: true } : {}),
+          ...(bed ? { bed } : {}),
+        },
+      );
       if (!(picture instanceof Uint8Array)) {
         throw new DocumentError(
           `The window drew no picture: ${picture.unavailable}.`,
         );
       }
+      const round = (value: number) => Math.round(value * 10) / 10;
+      const what = area
+        ? `The region from ${round(area.x)}, ${round(area.y)} mm of ${round(area.width)} × ${round(area.height)} mm`
+        : `The artboard of ${width} × ${height} mm`;
+      const how =
+        mode && mode !== "drawing"
+          ? `, as ${mode}${bed && !document.bed?.photo ? " without a photo of the bed, which capture_bed takes" : ""}`
+          : "";
       return {
         image: picture,
-        text: `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi${ids ? `, only ${ids.join(", ")}` : ""}.`,
+        text: `${what} at ${Math.round(dpi)} dpi, ${round(dpi / 25.4)} pixels per mm${ids ? `, only ${ids.join(", ")}` : ""}${how}.`,
       } satisfies ToolImage;
     },
   }),

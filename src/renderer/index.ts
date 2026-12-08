@@ -8480,10 +8480,16 @@ async function answerOf(asked: Document, request: GeometryRequest) {
 }
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
-window.app.onPicture(({ id, document: asked, dpi, look }) => {
+window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
   window.app.answerPicture(
     id,
-    rasterize(kit, asked, dpi, look ? lookOf(documentMaterial(asked)) : null),
+    rasterize(
+      kit,
+      asked,
+      dpi,
+      look ? lookOf(documentMaterial(asked)) : null,
+      view,
+    ),
   );
 });
 

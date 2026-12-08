@@ -22,6 +22,7 @@ import {
   type Matrix,
   type Picture,
   PLATE_SPACE,
+  type Process,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
@@ -376,7 +377,25 @@ function shape(
   }
 }
 
-/** Draws the document in the view onto the canvas, and says what it drew. */
+/**
+ * The colour of the hairline of each process in the outline by process, which the agent
+ * looks at: what cuts red, what scores blue, what engraves black, a picture to engrave
+ * grey, what prints green, and what has no process light grey.
+ */
+export const PROCESS_LINES: Record<Process, string> = {
+  cut: "#e03131",
+  score: "#1971c2",
+  "engrave-vector": "#212529",
+  "engrave-raster": "#868e96",
+  "print-and-cut": "#2f9e44",
+  none: "#ced4da",
+};
+
+/**
+ * Draws the document in the view onto the canvas, and says what it drew; in the outline
+ * view each shape as its hairline, in its own colour or, by "process", in the colour of
+ * its process.
+ */
 export function drawDocument(
   kit: Kit,
   canvas: Canvas,
@@ -384,7 +403,7 @@ export function drawDocument(
   view: View,
   colors: CanvasColors = LIGHT,
   grid: Grid | null = null,
-  outline = false,
+  outline: boolean | "process" = false,
   look: Look | null = null,
   bed = false,
   plates = 1,
@@ -501,22 +520,21 @@ export function drawDocument(
       if ((outline && !look) || object.helper) {
         const color = object.helper
           ? colors.helper
-          : (object.style.stroke ??
-            object.style.gradient?.stops[0]?.color ??
-            object.style.fill ??
-            colors.edge);
-        const line = paint(kit, color, "stroke", 0);
-        const shown =
+          : outline === "process"
+            ? PROCESS_LINES[object.process ?? layer.process]
+            : (object.style.stroke ??
+              object.style.gradient?.stops[0]?.color ??
+              object.style.fill ??
+              colors.edge);
+        const outlined =
           object.kind === "image"
-            ? draw(
-                {
-                  ...object,
-                  kind: "rect",
-                  cornerRadius: 0,
-                } as unknown as Exclude<DrawObject, Picture>,
-                line,
-              )
-            : draw(tabbed(object), line);
+            ? ({
+                ...object,
+                kind: "rect",
+                cornerRadius: 0,
+              } as unknown as Exclude<DrawObject, Picture>)
+            : tabbed(object);
+        const shown = draw(outlined, paint(kit, color, "stroke", 0));
         if (shown) {
           objects += 1;
         } else {

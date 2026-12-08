@@ -5491,7 +5491,183 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await previewSteps(page);
   await phoneSteps(page, app);
+}
+
+/** A rectangle of the walks of the check, outlined in black and without a fill. */
+function probeRect(id, name, layer, x, y, width, height, more = {}) {
+  return {
+    type: "add-object",
+    layer,
+    index: 0,
+    object: {
+      id,
+      kind: "rect",
+      name,
+      transform: [1, 0, 0, 1, x, y],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+      width,
+      height,
+      cornerRadius: 0,
+      ...more,
+    },
+  };
+}
+
+/**
+ * A layer that cuts and one that engraves, shown and open, whatever the drawing has:
+ * the walks of the check add those it lacks, and get their ids to take them out again.
+ */
+function probeLayers(page) {
+  return page.evaluate(async () => {
+    const shown = await window.app.document();
+    const open = (layer) => layer.visible && !layer.locked;
+    const cut = shown.layers.find(
+      (layer) => open(layer) && layer.process === "cut",
+    );
+    const engrave = shown.layers.find(
+      (layer) => open(layer) && layer.process === "engrave-vector",
+    );
+    const template = shown.layers[0];
+    const made = [];
+    if (!cut) {
+      made.push({
+        ...template,
+        id: "probe-cut",
+        name: "Probe cut",
+        process: "cut",
+        objects: [],
+        visible: true,
+        locked: false,
+      });
+    }
+    if (!engrave) {
+      made.push({
+        ...template,
+        id: "probe-engrave",
+        name: "Probe engrave",
+        process: "engrave-vector",
+        objects: [],
+        visible: true,
+        locked: false,
+      });
+    }
+    if (made.length > 0) {
+      await window.app.edit(
+        "Probe layers",
+        made.map((layer, index) => ({ type: "add-layer", layer, index })),
+      );
+    }
+    return {
+      cut: cut?.id ?? "probe-cut",
+      engrave: engrave?.id ?? "probe-engrave",
+      made: made.map((layer) => layer.id),
+    };
+  });
+}
+
+/** Takes every object out of the drawing, and the layers that a walk added. */
+function clearProbes(page, layers) {
+  return page.evaluate(async (made) => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the probes", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...made.map((id) => ({ type: "remove-layer", id })),
+    ]);
+  }, layers.made);
+}
+
+/**
+ * A client of the MCP server of the window, allowed under a name in the settings; none
+ * where the port of the server is taken.
+ */
+async function mcpClient(page, name) {
+  const allowed = await page.evaluate(
+    (name) => window.app.allowMcpClient(name),
+    name,
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    console.log(
+      `The MCP server of the ${name} goes untested: its port is taken.`,
+    );
+    return null;
+  }
+  const client = new Client({ name: "e2e-check", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: {
+        headers: { authorization: `Bearer ${allowed.token}` },
+      },
+    }),
+  );
+  return client;
+}
+
+/**
+ * A region up close, as the agent looks at a place of the check: render_preview of 30
+ * mm around the corner of a plate to cut, in 600 pixels as outlines, shows it at 20
+ * pixels per mm with its cut line in red.
+ */
+async function previewSteps(page) {
+  const layers = await probeLayers(page);
+  await page.evaluate(
+    (operations) => window.app.edit("Probe plate", operations),
+    [probeRect("probe-a", "Probe A", layers.cut, 20, 20, 40, 30)],
+  );
+  const client = await mcpClient(page, "Preview walk");
+  if (client) {
+    const preview = await client.callTool({
+      name: "render_preview",
+      arguments: {
+        region: { x: 15, y: 15, width: 30, height: 30 },
+        pixels: 600,
+        mode: "outline",
+      },
+    });
+    await client.close();
+    const words = preview.content.find((each) => each.type === "text")?.text;
+    const png = preview.content.find((each) => each.type === "image")?.data;
+    const bytes = Buffer.from(png ?? "", "base64");
+    const size = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+    // The cut line of Probe A in red, at x 20 mm, 5 mm into the region.
+    const red = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(90, 150, 20, 300);
+      let count = 0;
+      for (let at = 0; at < data.length; at += 4) {
+        // Red, or red smoothed with the white beside it.
+        if (
+          data[at] > 200 &&
+          data[at] - data[at + 1] > 60 &&
+          data[at] - data[at + 2] > 60
+        ) {
+          count += 1;
+        }
+      }
+      return count;
+    }, png);
+    expect(
+      size.join() === "600,600" &&
+        words ===
+          "The region from 15, 15 mm of 30 × 30 mm at 508 dpi, 20 pixels per mm, as outline." &&
+        red > 50,
+      `render_preview of a region: ${JSON.stringify({ size, words, red })}.`,
+    );
+  }
+  await clearProbes(page, layers);
 }
 
 /**

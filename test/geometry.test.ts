@@ -112,6 +112,18 @@ describe("the picture of the window", () => {
     ]);
     fake.answer(fake.webContents, 4, png);
     assert.equal(await look, png);
+    // A region of it alone, as outlines, for the agent to look closely.
+    const view = {
+      region: { x: 10, y: 20, width: 30, height: 30 },
+      outline: true,
+    };
+    const close = ask(document, 600, false, view);
+    assert.deepEqual(fake.sent.at(-1), [
+      "picture",
+      { id: 5, document, dpi: 600, look: false, view },
+    ]);
+    fake.answer(fake.webContents, 5, png);
+    assert.equal(await close, png);
     assert.equal(fake.answers.size, 0);
   });
 });

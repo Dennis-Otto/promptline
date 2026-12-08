@@ -12,7 +12,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | --- | --- |
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
-| `render_preview` | a picture of the artboard as the window draws it, at most 768 pixels on its longer side, or of some objects alone, as an image for the agent |
+| `render_preview` | a picture for the agent, small unless asked: the artboard, some objects, or a region up close, as drawn, in outlines, in its material or as lasered, as [previews](#previews) say |
 | `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
@@ -96,6 +96,13 @@ A call that the document refuses answers with an error that says what is wrong a
 - **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1.
 - **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
 - **Notes:** layers without a process, and hidden layers.
+
+### Previews
+
+`render_preview` draws a picture for the agent, 768 pixels on its longer side unless `pixels` asks for 128 to 1600:
+
+- **Where:** the artboard; some objects or groups alone (`ids`); with `zoom`, only their box with a small margin, at the full size of the picture; or a region in mm (`region`), such as 30 mm around a place of the check, at up to 2540 dpi, so that a gap of 1 mm shows as a gap.
+- **How** (`mode`): as the window draws it (`drawing`); as the hairlines of the outlines in the colour of their process, without fills, so that holes and the openings of letters show as the laser follows them (`outline`: cut red, score blue, engrave black, a picture grey, no process light grey); over the photo of the bed, which `capture_bed` takes (`material`); or as it looks burnt into its material (`as-lasered`).
 
 ### Raster engraving
 
