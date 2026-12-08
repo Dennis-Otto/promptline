@@ -5493,6 +5493,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await platesSteps(page, app);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
+  await roundTraceSteps(page, app);
   await phoneSteps(page, app);
 }
 
@@ -5946,6 +5947,188 @@ async function cleanUpSteps(page, app) {
   await page.evaluate(async () => {
     const shown = await window.app.document();
     await window.app.edit("Clear the lines", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
+}
+
+/** How far path data of lines and curves lies off a circle at most, at its anchors and the middles of its curves. */
+function offCircle(d, cx, cy, r) {
+  let off = 0;
+  let from = [0, 0];
+  const reach = ([x, y]) => {
+    off = Math.max(off, Math.abs(Math.hypot(x - cx, y - cy) - r));
+  };
+  for (const [, command, rest] of d.matchAll(/([MLCZ])([^MLCZ]*)/g)) {
+    const numbers = (rest.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    if (command === "C") {
+      const [ax, ay, bx, by, x, y] = numbers;
+      reach([
+        (from[0] + 3 * ax + 3 * bx + x) / 8,
+        (from[1] + 3 * ay + 3 * by + y) / 8,
+      ]);
+      from = [x, y];
+    } else if (command !== "Z") {
+      from = [numbers[0], numbers[1]];
+    }
+    if (command !== "Z") {
+      reach(from);
+    }
+  }
+  return off;
+}
+
+/**
+ * A picture of a circle of 24 × 24 pixels over 24 mm, as one of few pixels from the
+ * web: vectorized in the chat, it comes out as a true circle of four curves, round
+ * within a fifth of a mm, without a warning of steps. Then the edges of the pixels of
+ * a circle as a path, as an older trace drew it: *Smooth Paths* from the context menu
+ * makes a circle of them, round within a fifth of a mm, in one step, and undo brings
+ * the steps back.
+ */
+async function roundTraceSteps(page, app) {
+  const client = await mcpClient(page, "e2e-round-trace");
+  if (!client) {
+    return;
+  }
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 24;
+    canvas.height = 24;
+    const context = canvas.getContext("2d");
+    const pixels = context.createImageData(24, 24);
+    for (let y = 0; y < 24; y += 1) {
+      for (let x = 0; x < 24; x += 1) {
+        const grey = Math.hypot(x + 0.5 - 12, y + 0.5 - 12) <= 10 ? 0 : 255;
+        pixels.data.set([grey, grey, grey, 255], (y * 24 + x) * 4);
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png");
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A picture of few pixels", [
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "round-picture",
+          kind: "image",
+          name: "Muster",
+          transform: [1, 0, 0, 1, 20, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 24,
+          height: 24,
+          src,
+        },
+      },
+    ]);
+  }, png);
+  expect(!refused, `The picture was refused: ${refused}.`);
+  const made = await callTool(client, "vectorize_picture", {
+    id: "round-picture",
+    mode: "outline",
+  });
+  const traced = await page.evaluate(
+    async (id) => (await window.app.document()).objects[id]?.d,
+    made.id,
+  );
+  const curves = (traced?.match(/C/g) ?? []).length;
+  const off = offCircle(traced ?? "", 32, 32, 10);
+  expect(
+    curves === 4 && off < 0.2 && made.warning === undefined,
+    `The circle of few pixels came out as ${curves} curves, ${off} mm off round, ${made.warning ?? "without a warning"}: ${traced}.`,
+  );
+  // The edges of the pixels of the same circle, as a path.
+  const corners = [];
+  for (let at = 0; at < 1440; at += 1) {
+    const angle = (at / 1440) * 2 * Math.PI;
+    const point = [
+      Math.round(100 + 10 * Math.cos(angle)),
+      Math.round(100 + 10 * Math.sin(angle)),
+    ];
+    const last = corners.at(-1);
+    if (last && last[0] === point[0] && last[1] === point[1]) {
+      continue;
+    }
+    if (last && last[0] !== point[0] && last[1] !== point[1]) {
+      corners.push([point[0], last[1]]);
+    }
+    corners.push(point);
+  }
+  corners.pop();
+  const stairs = `M${corners.map(([x, y]) => `${x} ${y}`).join(" L")} Z`;
+  await page.evaluate(async (d) => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the picture", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "round-stairs",
+          kind: "path",
+          name: "Probe",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d,
+        },
+      },
+    ]);
+  }, stairs);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#canvas")?.dataset.selected === "round-stairs",
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "smooth-paths",
+    ),
+  );
+  await page.waitForFunction(
+    async () =>
+      (
+        (await window.app.document()).objects["round-stairs"]?.d.match(/L/g) ??
+        []
+      ).length < 10,
+    null,
+    { timeout: 5_000 },
+  );
+  const smooth = await page.evaluate(
+    async () => (await window.app.document()).objects["round-stairs"]?.d,
+  );
+  const smoothOff = offCircle(smooth ?? "", 100, 100, 10);
+  expect(
+    smoothOff < 0.2,
+    `Smooth Paths left the steps ${smoothOff} mm off round: ${smooth}.`,
+  );
+  await client.close();
+  await page.evaluate(() => window.app.undo());
+  const back = await page.evaluate(
+    async () => (await window.app.document()).objects["round-stairs"]?.d,
+  );
+  expect(back === stairs, "Undo didn't bring the steps back.");
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the steps", [
       ...Object.keys(shown.objects).map((id) => ({
         type: "remove-object",
         id,

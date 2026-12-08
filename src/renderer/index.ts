@@ -202,6 +202,7 @@ import {
   isSingleLine,
   singleLineFont,
 } from "../shared/document/single-line.ts";
+import { smoothEdit } from "../shared/document/smooth-path.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import {
@@ -4900,6 +4901,14 @@ async function run(command: MenuCommand) {
         selection = stillThere(current, selection).filter(
           (id) => !made.removed.includes(id),
         );
+        await commit(made);
+      }
+      return;
+    }
+    case "smooth-paths": {
+      // The steps of pixels and jagged lines become curves, within a tolerance from their steps.
+      const made = smoothEdit(current, stillThere(current, selection));
+      if (made && made.operations.length > 0) {
         await commit(made);
       }
       return;

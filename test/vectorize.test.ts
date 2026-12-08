@@ -13,6 +13,7 @@ import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import {
   cornersOf,
+  fitLine,
   fitLoop,
   fitRun,
   type Segment,
@@ -183,6 +184,19 @@ describe("fitting curves to points", () => {
     assert.ok(
       Math.hypot(end[0] - round.start[0], end[1] - round.start[1]) < 1e-9,
     );
+  });
+
+  it("fits an open line of few points as one straight line, from its first point to its last", () => {
+    const short = fitLine(
+      [
+        [0, 0],
+        [1, 0],
+        [2, 0],
+        [3, 0],
+      ],
+      0.5,
+    );
+    assert.deepEqual(short, { start: [0, 0], segments: [{ to: [3, 0] }] });
   });
 });
 
@@ -605,6 +619,79 @@ describe("vectorizing from the chat", () => {
     );
     await call({ id: "photo", prepare: "line-art" });
     assert.match(prompts[1] as string, /line art/);
+  });
+
+  it("warns where the drawing still has the steps of the pixels of the picture", async () => {
+    // The picture has one pixel over 10 mm; the drawing goes down in steps of it.
+    const stairs = (id: string) => ({
+      label: "Vectorize Photo (outline)",
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id,
+            kind: "path",
+            name: "Vector of Photo",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+            process: null,
+            d: "M0 0 L10 0 L10 10 L20 10 L20 20 L30 20 L30 30 L40 30 L40 40",
+          },
+        },
+      ],
+    });
+    let answer: () => unknown = () => stairs("path-9");
+    const { call, workspace } = space(() => answer());
+    const made = (await call({ id: "photo" })) as { warning?: string };
+    assert.match(
+      made.warning as string,
+      /still has 6 steps of the pixels of Photo, a pixel being 10 mm: smooth_path/,
+    );
+    const trace = TOOLS.find((each) => each.name === "trace_picture");
+    assert.ok(trace);
+    answer = () => stairs("path-10");
+    const traced = (await trace.run(workspace, { id: "photo" } as never)) as {
+      warning?: string;
+    };
+    assert.match(traced.warning as string, /still has 6 steps/);
+    // A picture that can't be read counts as fine as a tenth of a mm; a picture made is no drawing.
+    workspace.history.commit({
+      label: "Spoil the picture",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: { src: "data:image/png;base64,AAAA" },
+        },
+      ],
+    });
+    answer = () => ({
+      label: "Trace Photo",
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "copy",
+            kind: "image",
+            name: "Copy",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 10,
+            height: 10,
+            src: "data:image/png;base64,AAAA",
+          },
+        },
+      ],
+    });
+    assert.deepEqual(await trace.run(workspace, { id: "photo" } as never), {
+      id: "copy",
+    });
   });
 
   it("says why it can't", async () => {

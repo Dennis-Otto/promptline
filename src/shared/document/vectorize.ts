@@ -4,11 +4,21 @@
  * along the edges of the pixels lose their steps at the middles of the edges, break
  * where they turn sharply, and each run between two corners becomes the fewest
  * cubic curves within a tolerance, by Philip J. Schneider's fitting of digitized
- * curves (Graphics Gems, 1990), or a straight line where it is one. The middle lines
- * come from thinning the dark shapes to lines of one pixel (Zhang and Suen, 1984).
- * Plain functions on pixels in RGBA, so that the tests run them without a page.
+ * curves (Graphics Gems, 1990), a true arc where the run is one, or a straight line;
+ * an outline that is a circle becomes one. The middle lines come from thinning the
+ * dark shapes to lines of one pixel (Zhang and Suen, 1984). A small picture made
+ * larger before is traced with its tolerances and spans as many times larger, so that
+ * the steps of its own pixels are no corners. Plain functions on pixels in RGBA, so
+ * that the tests run them without a page.
  */
 
+import {
+  arcSegments,
+  circleOf,
+  circleSegments,
+  roundOf,
+  sweepOf,
+} from "./arcs.ts";
 import { type Document, type Id, type Matrix, newId } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { darkMask, loopsOf, MIN_TRACE_PIXELS, turning } from "./trace.ts";
@@ -37,19 +47,26 @@ const CORNER_SPAN = 2;
 /** The points over which the direction of a line at a point is measured. */
 const TANGENT_SPAN = 3;
 
+/** The least sweep of a run, in radians, that becomes an arc rather than curves: 20 degrees. */
+const ARC_SWEEP = Math.PI / 9;
+
+/** The fewest points of a run that an arc is looked for in. */
+const ARC_POINTS = 6;
+
 /**
- * A line with the noise of its pixels smoothed away, each point twice moved towards
- * the middle of its neighbours; its corners stay where they are, and the ends of an
- * open one.
+ * A line with the noise of its pixels smoothed away, each point moved towards the
+ * middle of its neighbours, twice unless more passes are asked for; its corners stay
+ * where they are, and the ends of an open one.
  */
 function smoothed(
   points: readonly Point[],
   corners: readonly number[],
   closed = true,
+  passes = 2,
 ): Point[] {
-  const kept = new Set(closed ? corners : [0, points.length - 1]);
+  const kept = new Set(closed ? corners : [0, points.length - 1, ...corners]);
   let line = [...points];
-  for (let pass = 0; pass < 2; pass += 1) {
+  for (let pass = 0; pass < passes; pass += 1) {
     const count = line.length;
     line = line.map((point, index) =>
       kept.has(index)
@@ -289,12 +306,22 @@ export function fitRun(
   ];
 }
 
-/** The turn in degrees at each point of a closed line, measured over a few points either side. */
-function turns(points: readonly Point[], span: number): number[] {
+/**
+ * The turn in degrees at each point of a line, measured over a few points either side;
+ * of an open line, none where those points run past its ends.
+ */
+function turns(
+  points: readonly Point[],
+  span: number,
+  closed = true,
+): number[] {
   const count = points.length;
   const at = (index: number) =>
     points[((index % count) + count) % count] as Point;
   return points.map((point, index) => {
+    if (!closed && (index < span || index + span >= count)) {
+      return 0;
+    }
     const into = unit(sub(point, at(index - span)));
     const out = unit(sub(at(index + span), point));
     return (
@@ -304,24 +331,29 @@ function turns(points: readonly Point[], span: number): number[] {
 }
 
 /**
- * The corners of a closed line: where it turns by CORNER_TURN or more over a few
- * points, and still by most of that over twice as many, so that a nub of a pixel
- * is none; the sharpest of each bend.
+ * The corners of a line: where it turns by CORNER_TURN or more over a span of points,
+ * and still by most of that over twice as many, so that a nub of a pixel is none; the
+ * sharpest of each bend. A wider span finds no corner in the steps of pixels as large.
+ * An open line has none at its ends.
  */
-export function cornersOf(points: readonly Point[]): number[] {
+export function cornersOf(
+  points: readonly Point[],
+  span = CORNER_SPAN,
+  closed = true,
+): number[] {
   const count = points.length;
-  if (count < 4 * CORNER_SPAN + 2) {
+  if (count < 4 * span + 2) {
     return [];
   }
-  const turned = turns(points, CORNER_SPAN);
-  const wide = turns(points, 2 * CORNER_SPAN);
+  const turned = turns(points, span, closed);
+  const wide = turns(points, 2 * span, closed);
   const corners: number[] = [];
   turned.forEach((turn, index) => {
     if (turn < CORNER_TURN || (wide[index] as number) < (CORNER_TURN * 3) / 4) {
       return;
     }
     // The sharpest within the span, the first of equals.
-    for (let step = 1; step <= CORNER_SPAN; step += 1) {
+    for (let step = 1; step <= span; step += 1) {
       const before = turned[(index - step + count) % count] as number;
       const after = turned[(index + step) % count] as number;
       if (before >= turn || after > turn) {
@@ -341,26 +373,73 @@ function middles(loop: readonly Point[]): Point[] {
   });
 }
 
+/** The directions in which a run of points leaves its first and arrives at its last, over a span of them. */
+function tangentsOf(points: readonly Point[], span: number): [Point, Point] {
+  const reach = Math.min(span, points.length - 1);
+  return [
+    unit(sub(points[reach] as Point, points[0] as Point)),
+    unit(sub(points.at(-1 - reach) as Point, points.at(-1) as Point)),
+  ];
+}
+
 /**
- * A closed line as segments within a tolerance, from its first point: broken at its
- * corners, smooth through every other point.
+ * A run of points between two corners as segments within a tolerance: a line where it
+ * is straight, an arc of a circle where it is one and goes round far enough, else
+ * cubic curves, leaving and arriving along its tangents over a span of points.
+ */
+function runSegments(
+  run: readonly Point[],
+  tolerance: number,
+  span: number,
+): Segment[] {
+  const round = run.length >= ARC_POINTS ? circleOf(run) : null;
+  if (round && offLine(run) > tolerance / 2 && round.off <= tolerance / 2) {
+    const sweep = sweepOf(run, round.circle);
+    if (Math.abs(sweep) >= ARC_SWEEP) {
+      return arcSegments(
+        round.circle,
+        run[0] as Point,
+        sweep,
+        run.at(-1) as Point,
+      );
+    }
+  }
+  const [start, end] = tangentsOf(run, span);
+  return fitRun(run, tolerance, start, end);
+}
+
+/**
+ * A closed line as segments within a tolerance, from its first point: a circle where
+ * it is one, else broken at its corners and smooth through every other point. Its
+ * pixels may be a whole number times as small as those of the picture, which makes
+ * the spans and the smoothing as many times wider.
  */
 export function fitLoop(
   line: readonly Point[],
   tolerance: number,
+  pixel = 1,
 ): {
   start: Point;
   segments: Segment[];
 } {
-  const corners = cornersOf(line);
-  const points = smoothed(line, corners);
+  const corners = cornersOf(line, CORNER_SPAN * pixel);
+  const points = smoothed(line, corners, true, 2 * pixel);
   const count = points.length;
   if (corners.length === 0) {
+    const round = roundOf(line, pixel);
+    if (round) {
+      return circleSegments(
+        round,
+        points[0] as Point,
+        sweepOf([...points, points[0] as Point], round) > 0,
+      );
+    }
     // Smooth all round: the seam leaves and arrives along the same tangent.
+    const span = TANGENT_SPAN * pixel;
     const seam = unit(
       sub(
-        points[TANGENT_SPAN % count] as Point,
-        points[(count - TANGENT_SPAN) % count] as Point,
+        points[span % count] as Point,
+        points[(((count - span) % count) + count) % count] as Point,
       ),
     );
     return {
@@ -383,9 +462,33 @@ export function fitLoop(
       { length: steps + 1 },
       (_, step) => points[(corner + step) % count] as Point,
     );
-    segments.push(...fitRun(run, tolerance));
+    segments.push(...runSegments(run, tolerance, TANGENT_SPAN * pixel));
   });
   return { start: points[corners[0] as number] as Point, segments };
+}
+
+/**
+ * An open line as segments within a tolerance, from its first point to its last:
+ * broken at its corners, smooth through every other point, with a whole number of its
+ * pixels to one of the picture, as fitLoop takes them.
+ */
+export function fitLine(
+  line: readonly Point[],
+  tolerance: number,
+  pixel = 1,
+): {
+  start: Point;
+  segments: Segment[];
+} {
+  const corners = cornersOf(line, CORNER_SPAN * pixel, false);
+  const points = smoothed(line, corners, false, 2 * pixel);
+  const stops = [0, ...corners, points.length - 1];
+  const segments: Segment[] = [];
+  for (let at = 1; at < stops.length; at += 1) {
+    const run = points.slice(stops[at - 1], (stops[at] as number) + 1);
+    segments.push(...runSegments(run, tolerance, TANGENT_SPAN * pixel));
+  }
+  return { start: points[0] as Point, segments };
 }
 
 /** Where a point of the pixels lies on the artboard, in mm. */
@@ -596,7 +699,9 @@ export function strokesOf(
 /**
  * A picture of pixels made into a drawing, as path data in mm on the artboard: the
  * outlines of its dark shapes with their holes, as smooth curves, or the middle lines
- * of its dark strokes. Specks of fewer than four pixels go. Null where nothing is dark.
+ * of its dark strokes. Specks of fewer than four pixels of the picture go. A picture
+ * made a whole number of times larger says so as its pixel, which makes the
+ * tolerance, the spans and the specks as many times larger. Null where nothing is dark.
  */
 export function vectorized(
   rgba: Uint8Array,
@@ -609,10 +714,13 @@ export function vectorized(
     readonly mode: VectorizeMode;
     readonly threshold?: number;
     readonly smoothness?: Smoothness;
+    /** How many of the pixels make one of the picture, 1 unless given. */
+    readonly pixel?: number;
   },
 ): string | null {
   const mask = darkMask(rgba, width, height, options.threshold ?? 128);
-  const tolerance = SMOOTHNESS[options.smoothness ?? "medium"];
+  const pixel = options.pixel ?? 1;
+  const tolerance = SMOOTHNESS[options.smoothness ?? "medium"] * pixel;
   const [a, b, c, d, e, f] = transform;
   const sx = widthMm / width;
   const sy = heightMm / height;
@@ -623,24 +731,33 @@ export function vectorized(
   const paths =
     options.mode === "outline"
       ? loopsOf(mask, width, height)
-          .filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS)
+          .filter(
+            (loop) =>
+              Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS * pixel * pixel,
+          )
           .map((loop) => {
-            const { start, segments } = fitLoop(middles(loop), tolerance);
+            const { start, segments } = fitLoop(
+              middles(loop),
+              tolerance,
+              pixel,
+            );
             return pathOf(start, segments, place, true);
           })
-      : strokesOf(thinned(mask, width, height), width, height).map(
-          ({ points, closed }) =>
-            closed
-              ? (() => {
-                  const { start, segments } = fitLoop(points, tolerance);
-                  return pathOf(start, segments, place, true);
-                })()
-              : pathOf(
-                  points[0] as Point,
-                  fitRun(smoothed(points, [], false), tolerance),
-                  place,
-                  false,
-                ),
+      : strokesOf(thinned(mask, width, height), width, height, 4 * pixel).map(
+          ({ points, closed }) => {
+            if (closed) {
+              const { start, segments } = fitLoop(points, tolerance, pixel);
+              return pathOf(start, segments, place, true);
+            }
+            const line = smoothed(points, [], false, 2 * pixel);
+            const [start, end] = tangentsOf(line, TANGENT_SPAN * pixel);
+            return pathOf(
+              points[0] as Point,
+              fitRun(line, tolerance, start, end),
+              place,
+              false,
+            );
+          },
         );
   return paths.length === 0 ? null : paths.join(" ");
 }

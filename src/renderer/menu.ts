@@ -32,6 +32,7 @@ export const MENU_COMMANDS = [
   "break-apart",
   "join",
   "normalize-paths",
+  "smooth-paths",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -235,6 +236,10 @@ export function contextMenu(
                   {
                     id: "normalize-paths",
                     label: text("menu.normalizePaths"),
+                  } as const,
+                  {
+                    id: "smooth-paths",
+                    label: text("menu.smoothPaths"),
                   } as const,
                 ]
               : []),

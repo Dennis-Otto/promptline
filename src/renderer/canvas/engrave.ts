@@ -22,6 +22,7 @@ import {
   traceDrawing,
   traceOutline,
 } from "../../shared/document/trace.ts";
+import { traceScale, upscaled } from "../../shared/document/upscale.ts";
 import {
   type Smoothness,
   type VectorizeMode,
@@ -48,13 +49,18 @@ function urlOf(bytes: Uint8Array): string {
 
 /**
  * The pixels of a picture as it came, drawn at a size in pixels onto white or onto
- * nothing, in RGBA; null where CanvasKit can't.
+ * nothing, in RGBA; null where CanvasKit can't. The size may follow from the picture's
+ * own pixels.
  */
 function picturePixels(
   kit: Kit,
   picture: Picture,
-  width: number,
-  height: number,
+  size:
+    | { readonly width: number; readonly height: number }
+    | ((own: { width: number; height: number }) => {
+        readonly width: number;
+        readonly height: number;
+      }),
   white: boolean,
 ): Uint8Array | null {
   const decoded = kit.MakeImageFromEncoded(
@@ -63,6 +69,10 @@ function picturePixels(
   if (!decoded) {
     return null;
   }
+  const { width, height } =
+    typeof size === "function"
+      ? size({ width: decoded.width(), height: decoded.height() })
+      : size;
   // A large photo shrinks to the dots of the engraving through its mipmaps, smoothly.
   const image = withMipmaps(decoded);
   const surface = kit.MakeSurface(width, height);
@@ -162,7 +172,7 @@ function engravingPixels(
     picture.height,
     linesPerMm,
   );
-  const pixels = picturePixels(kit, picture, width, height, true);
+  const pixels = picturePixels(kit, picture, { width, height }, true);
   return pixels ? { pixels, width, height } : null;
 }
 
@@ -292,7 +302,7 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
   const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
   width = Math.max(1, Math.floor(width * shrink));
   height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, false);
+  const pixels = picturePixels(kit, picture, { width, height }, false);
   return pixels
     ? traceOutline(
         pixels,
@@ -309,8 +319,41 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
 export const DRAW_TRACE_PER_MM = 10;
 
 /**
+ * The pixels of a picture to trace into a drawing, on white: at 10 per mm, at most 4
+ * million of them, where the picture has as many; a coarser picture at its own pixels,
+ * made up to four times larger by the cubic of Catmull and Rom, so that its edges are
+ * traced between its pixels rather than along their steps. With how many of the
+ * pixels make one of the picture; null where CanvasKit can't read it.
+ */
+function tracePixels(
+  kit: Kit,
+  picture: Picture,
+): { pixels: Uint8Array; width: number; height: number; pixel: number } | null {
+  let scale = { width: 1, height: 1, factor: 1 };
+  const pixels = picturePixels(
+    kit,
+    picture,
+    (own) => {
+      scale = traceScale(own, picture.width, picture.height, DRAW_TRACE_PER_MM);
+      return scale;
+    },
+    true,
+  );
+  if (!pixels) {
+    return null;
+  }
+  const made = upscaled(pixels, scale.width, scale.height, scale.factor);
+  return {
+    pixels: made.rgba,
+    width: made.width,
+    height: made.height,
+    pixel: scale.factor,
+  };
+}
+
+/**
  * A picture traced into a drawing: its dark pixels, below a threshold of grey, as the
- * outlines of their shapes with their holes, on white, at most 4 million pixels; path
+ * outlines of their shapes with their holes, on white, as tracePixels reads it; path
  * data in mm on the artboard, or null where nothing is dark or CanvasKit can't read it.
  */
 export function pictureDrawing(
@@ -318,21 +361,17 @@ export function pictureDrawing(
   picture: Picture,
   threshold = 128,
 ): string | null {
-  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
-  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
-  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
-  width = Math.max(1, Math.floor(width * shrink));
-  height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
-  return pixels
+  const read = tracePixels(kit, picture);
+  return read
     ? traceDrawing(
-        pixels,
-        width,
-        height,
+        read.pixels,
+        read.width,
+        read.height,
         picture.width,
         picture.height,
         picture.transform,
         threshold,
+        read.pixel,
       )
     : null;
 }
@@ -354,7 +393,7 @@ export function pictureLayers(
   const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
   width = Math.max(1, Math.floor(width * shrink));
   height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
+  const pixels = picturePixels(kit, picture, { width, height }, true);
   return pixels
     ? layeredOutlines(
         pixels,
@@ -368,9 +407,9 @@ export function pictureLayers(
 }
 
 /**
- * A picture made into a drawing for the laser, as vectorize.ts makes it, at the
- * density of a drawing and at most 4 million pixels: path data in mm on the
- * artboard, or null where nothing is dark or CanvasKit can't read it.
+ * A picture made into a drawing for the laser, as vectorize.ts makes it, from the
+ * pixels that tracePixels reads: path data in mm on the artboard, or null where
+ * nothing is dark or CanvasKit can't read it.
  */
 export function pictureVectorized(
   kit: Kit,
@@ -381,51 +420,42 @@ export function pictureVectorized(
     readonly smoothness: Smoothness;
   },
 ): string | null {
-  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
-  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
-  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
-  width = Math.max(1, Math.floor(width * shrink));
-  height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
-  return pixels
+  const read = tracePixels(kit, picture);
+  return read
     ? vectorized(
-        pixels,
-        width,
-        height,
+        read.pixels,
+        read.width,
+        read.height,
         picture.width,
         picture.height,
         picture.transform,
-        options,
+        { ...options, pixel: read.pixel },
       )
     : null;
 }
 
 /**
  * A picture traced in colours: at most a count of them, each but the paper as the
- * outlines of its shapes with their holes, at the density of a drawing and at most 4
- * million pixels; path data in mm on the artboard with the colour of each, or none
- * where CanvasKit can't read it.
+ * outlines of its shapes with their holes, from the pixels that tracePixels reads;
+ * path data in mm on the artboard with the colour of each, or none where CanvasKit
+ * can't read it.
  */
 export function pictureColors(
   kit: Kit,
   picture: Picture,
   count: number,
 ): { color: string; d: string }[] {
-  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
-  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
-  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
-  width = Math.max(1, Math.floor(width * shrink));
-  height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
-  return pixels
+  const read = tracePixels(kit, picture);
+  return read
     ? traceColors(
-        pixels,
-        width,
-        height,
+        read.pixels,
+        read.width,
+        read.height,
         picture.width,
         picture.height,
         picture.transform,
         count,
+        read.pixel,
       )
     : [];
 }
