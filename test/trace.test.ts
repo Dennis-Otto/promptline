@@ -241,8 +241,11 @@ describe("the sticker contour of a picture", () => {
       pictureColors(fakeKit(true, 128, [10, 5]).kit, picture, 4),
       [{ color: "#808080", d: "M5 5 L7 5 L7 6 L5 6 Z" }],
     );
-    // A single pixel of the picture is a speck.
-    assert.equal(pictureDrawing(fakeKit(true, 0, [1, 1]).kit, picture), null);
+    // A picture of a single pixel is no speck: it shows that pixel, all over.
+    assert.equal(
+      pictureDrawing(fakeKit(true, 0, [1, 1]).kit, picture),
+      "M5 5 L7 5 L7 6 L5 6 Z",
+    );
   });
 
   it("makes the sheets of a layered picture at 10 dots per mm, or at the density asked", () => {

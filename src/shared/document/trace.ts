@@ -327,9 +327,7 @@ export function traceDrawing(
     darkMask(rgba, width, height, threshold),
     width,
     height,
-  ).filter(
-    (loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS * pixel * pixel,
-  );
+  ).filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS);
   return loops.length === 0
     ? null
     : pathOfLoops(loops, width, height, widthMm, heightMm, transform, pixel);
@@ -542,8 +540,7 @@ export function traceColors(
         mask[at] = each === label ? 1 : 0;
       });
       const loops = loopsOf(mask, width, height).filter(
-        (loop) =>
-          Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS * pixel * pixel,
+        (loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS,
       );
       return loops.length === 0
         ? []

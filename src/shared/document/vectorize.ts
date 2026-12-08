@@ -699,9 +699,10 @@ export function strokesOf(
 /**
  * A picture of pixels made into a drawing, as path data in mm on the artboard: the
  * outlines of its dark shapes with their holes, as smooth curves, or the middle lines
- * of its dark strokes. Specks of fewer than four pixels of the picture go. A picture
- * made a whole number of times larger says so as its pixel, which makes the
- * tolerance, the spans and the specks as many times larger. Null where nothing is dark.
+ * of its dark strokes. Specks of fewer than four pixels go, so that a pixel of a
+ * picture made larger stays. A picture made a whole number of times larger says so
+ * as its pixel, which makes the tolerance and the spans as many times larger. Null
+ * where nothing is dark.
  */
 export function vectorized(
   rgba: Uint8Array,
@@ -731,10 +732,7 @@ export function vectorized(
   const paths =
     options.mode === "outline"
       ? loopsOf(mask, width, height)
-          .filter(
-            (loop) =>
-              Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS * pixel * pixel,
-          )
+          .filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS)
           .map((loop) => {
             const { start, segments } = fitLoop(
               middles(loop),
