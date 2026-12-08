@@ -247,11 +247,24 @@ describe("the layers from the chat", () => {
     assert.deepEqual(layerNames(space.history.document), ["Cut", "Engrave"]);
   });
 
-  it("leaves a step that doesn't apply to the history, which says why", () => {
-    const { call } = workspace();
+  it("leaves a step that doesn't apply to the history, which says why", async () => {
+    const { space, call } = workspace();
     call("add_layer", { name: "Traced", process: "engrave-vector" });
-    assert.throws(
-      () => call("remove_objects", { ids: ["frame", "frame"] }),
+    // A window whose answer removes the same shape twice, which no document takes.
+    const twice: Workspace = {
+      ...space,
+      geometry: async () => ({
+        label: "Unite",
+        operations: [
+          { type: "remove-object", id: "frame" },
+          { type: "remove-object", id: "frame" },
+        ],
+      }),
+    };
+    const combine = TOOLS.find((each) => each.name === "combine_shapes");
+    await assert.rejects(
+      async () =>
+        combine?.run(twice, { ids: ["frame", "star"], op: "union" } as never),
       DocumentError,
     );
   });
