@@ -180,7 +180,7 @@ describe("the tools", () => {
     assert.equal(space.history.document.objects.frame?.name, "Edge");
     assert.throws(
       () => call("update_object", { id: "nope", x: 1 }),
-      /no object or group with the id or the name nope/,
+      /no object, group or layer with the id or the name nope/,
     );
   });
 
@@ -501,7 +501,7 @@ describe("the MCP server", () => {
     assert.equal(refused.isError, true);
     assert.match(
       (refused.content as { text: string }[])[0]?.text ?? "",
-      /no object or group with the id or the name nope/,
+      /no object, group or layer with the id or the name nope/,
     );
     await client.close();
   });

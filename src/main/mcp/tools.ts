@@ -142,6 +142,7 @@ import {
   newId,
   type Path,
   PROCESSES,
+  type Style,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
@@ -1324,9 +1325,21 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. Returns what changed and the box after it.",
+      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. With ids, or an id of a group or a layer, the change goes to all their objects as one step: left, top, width and height to the box of them all, which scales as one; the style, the process, whether locked or a helper and the tabs to each, the corner radius to each rectangle and the radii to each ellipse, which the answer names as skipped for the others; a name renames a group; a locked object keeps all but its lock, unless the call unlocks it, and the answer names it. Returns what changed and the box after it.",
     input: {
-      id: z.string(),
+      id: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the object; of a group or a layer, all its objects change",
+        ),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Ids or names of objects, groups or layers, all of whose objects change as one step, in place of id",
+        ),
       x: mm(
         "Where the origin of its transform goes across: the left edge of a rectangle or a picture, the middle of an ellipse, the origin of a path or a text",
       ).optional(),
@@ -1397,10 +1410,20 @@ export const TOOLS: readonly Tool[] = [
       ...shapeStyle,
     },
     readOnly: false,
-    run: (
-      workspace,
-      {
-        id,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      if ((args.id === undefined) === (args.ids === undefined)) {
+        throw new DocumentError("Give id for one object, or ids for several.");
+      }
+      const named =
+        args.id === undefined
+          ? null
+          : namedOf(document, args.id, { layers: true });
+      // Several objects, a group or a layer change as one step.
+      if (named === null || named.kind !== "object") {
+        return updateMany(workspace, args.ids ?? [args.id as string], args);
+      }
+      const {
         x,
         y,
         left,
@@ -1411,11 +1434,11 @@ export const TOOLS: readonly Tool[] = [
         strokeWidth,
         gradient: shade,
         capHeight: caps,
+        id: _id,
+        ids: _ids,
         ...rest
-      },
-    ) => {
-      const document = workspace.history.document;
-      const object = document.objects[objectId(document, id)] as DrawObject;
+      } = args;
+      const object = document.objects[named.id] as DrawObject;
       // A path, an ellipse or a text is scaled by the box of what it draws.
       const scaled =
         object.kind === "rect" || object.kind === "image"
@@ -1488,29 +1511,14 @@ export const TOOLS: readonly Tool[] = [
             ].map((value) => Math.round(value * 1e9) / 1e9 + 0);
           }
         }
-        if (
-          fill !== undefined ||
-          stroke !== undefined ||
-          strokeWidth !== undefined ||
-          shade !== undefined
-        ) {
-          // A fill colour takes the place of a gradient, unless the call gives one.
-          const next =
-            shade === undefined
-              ? fill === undefined
-                ? object.style.gradient
-                : null
-              : gradientOf(shade);
-          patch.style = {
-            fill: next
-              ? (next.stops[0]?.color as string)
-              : fill === undefined
-                ? object.style.fill
-                : fill,
-            stroke: stroke === undefined ? object.style.stroke : stroke,
-            strokeWidth: strokeWidth ?? object.style.strokeWidth,
-            ...(next === undefined ? {} : { gradient: next }),
-          };
+        const style = restyled(object.style, {
+          fill,
+          stroke,
+          strokeWidth,
+          shade,
+        });
+        if (style) {
+          patch.style = style;
         }
         const { formulas, ...plain } = patch as Record<string, unknown> & {
           formulas?: Record<FormulaKey, string | null>;
@@ -5830,6 +5838,203 @@ async function geometryStep(
     : [];
   step(workspace, answer.label, [...answer.operations, ...extra]);
   return { added };
+}
+
+/** The paint that update_object gives. */
+interface Paint {
+  readonly fill: string | null | undefined;
+  readonly stroke: string | null | undefined;
+  readonly strokeWidth: number | undefined;
+  readonly shade: Parameters<typeof gradientOf>[0] | undefined;
+}
+
+/** A style with the paint given; undefined where the call gives none. */
+function restyled(style: Style, paint: Paint): Style | undefined {
+  const { fill, stroke, strokeWidth, shade } = paint;
+  if (
+    fill === undefined &&
+    stroke === undefined &&
+    strokeWidth === undefined &&
+    shade === undefined
+  ) {
+    return undefined;
+  }
+  // A fill colour takes the place of a gradient, unless the call gives one.
+  const next =
+    shade === undefined
+      ? fill === undefined
+        ? style.gradient
+        : null
+      : gradientOf(shade);
+  return {
+    fill: next
+      ? (next.stops[0]?.color as string)
+      : fill === undefined
+        ? style.fill
+        : fill,
+    stroke: stroke === undefined ? style.stroke : stroke,
+    strokeWidth: strokeWidth ?? style.strokeWidth,
+    ...(next === undefined ? {} : { gradient: next }),
+  };
+}
+
+/** The fields of update_object that change one object at a time, which a change of several refuses. */
+const ONE_AT_A_TIME = [
+  "x",
+  "y",
+  "rotation",
+  "d",
+  "formulas",
+  "text",
+  "fontSize",
+  "capHeight",
+  "fontFamily",
+  "letterSpacing",
+  "lineHeight",
+  "align",
+  "arc",
+] as const;
+
+/** The fields of update_object that only some kinds of object have, and those kinds. */
+const KIND_FIELDS = {
+  cornerRadius: ["rect"],
+  radiusX: ["ellipse"],
+  radiusY: ["ellipse"],
+  tabs: ["rect", "ellipse", "path", "text"],
+} as const satisfies Record<string, readonly DrawObject["kind"][]>;
+
+/**
+ * update_object for several objects, a group or a layer, as one step: the box of them
+ * all placed and sized as one, the rest of the change to each that has it; a locked
+ * object keeps all but its lock.
+ */
+function updateMany(
+  workspace: Workspace,
+  refs: readonly string[],
+  args: Record<string, unknown> & {
+    readonly left?: number | undefined;
+    readonly top?: number | undefined;
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+    readonly name?: string | undefined;
+    readonly locked?: boolean | undefined;
+  },
+) {
+  const document = workspace.history.document;
+  const named = refs.map((ref) => namedOf(document, ref, { layers: true }));
+  const members = [...new Set(named.flatMap((each) => each.ids))];
+  const one = ONE_AT_A_TIME.filter((key) => args[key] !== undefined);
+  if (one.length > 0) {
+    throw new DocumentError(
+      `${one.join(", ")} change one object at a time: give the id of each in a call of its own.`,
+    );
+  }
+  const group =
+    named.length === 1 && named.every((each) => each.kind === "group")
+      ? (named[0] as (typeof named)[number])
+      : null;
+  if (args.name !== undefined && !group) {
+    throw new DocumentError(
+      "A name belongs to one object or one group: name a group alone to rename it, or an object by its id; update_layer renames a layer.",
+    );
+  }
+  if (members.length === 0) {
+    throw new DocumentError(
+      `${named.map((each) => each.name).join(", ")} has no objects.`,
+    );
+  }
+  // What was locked keeps all but its lock, unless the call unlocks it.
+  const { locked } = args;
+  const kept = (id: string) =>
+    locked !== false && (document.objects[id] as DrawObject).locked === true;
+  const open = members.filter((id) => !kept(id));
+  let running = document;
+  const operations: Operation[] = [];
+  const run = (operation: Operation) => {
+    running = apply(running, operation).document;
+    operations.push(operation);
+  };
+  if (group && args.name !== undefined) {
+    checkFreeName(document, args.name, group.id);
+    run({ type: "update-group", id: group.id, patch: { name: args.name } });
+  }
+  const skipped: Record<string, string[]> = {};
+  for (const id of members) {
+    const object = document.objects[id] as DrawObject;
+    const patch: Record<string, unknown> = {};
+    if (locked !== undefined) {
+      patch.locked = locked;
+    }
+    if (!kept(id)) {
+      for (const key of ["process", "helper"] as const) {
+        if (args[key] !== undefined) {
+          patch[key] = args[key];
+        }
+      }
+      for (const [key, kinds] of Object.entries(KIND_FIELDS)) {
+        if (args[key] === undefined) {
+          continue;
+        }
+        if ((kinds as readonly string[]).includes(object.kind)) {
+          // Tabs of null are none.
+          patch[key] = args[key] ?? undefined;
+        } else {
+          skipped[key] = [...(skipped[key] ?? []), id];
+        }
+      }
+      const style = restyled(object.style, {
+        fill: args.fill as Paint["fill"],
+        stroke: args.stroke as Paint["stroke"],
+        strokeWidth: args.strokeWidth as Paint["strokeWidth"],
+        shade: args.gradient as Paint["shade"],
+      });
+      if (style) {
+        patch.style = style;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      run({ type: "update-object", id, patch: patch as ObjectPatch });
+    }
+  }
+  const { left, top, width, height } = args;
+  const placing = left !== undefined || top !== undefined;
+  const sizing = width !== undefined || height !== undefined;
+  if ((placing || sizing) && open.length === 0) {
+    throw new DocumentError(
+      "Each of them is locked, so they keep their size and their place; unlock them first.",
+    );
+  }
+  if (sizing) {
+    reshapeEdit(running, open, {
+      width,
+      height,
+      about: "top-left",
+    }).operations.forEach(run);
+  }
+  if (placing) {
+    placeEdit(running, open, left, top).forEach(run);
+  }
+  if (operations.length === 0) {
+    throw new DocumentError(
+      "Nothing would change: the fields given fit none of the objects that aren't locked.",
+    );
+  }
+  const label =
+    named.length === 1
+      ? (named[0] as { name: string }).name
+      : `${members.length} objects`;
+  const after = step(workspace, `Change ${label}`, operations);
+  const box = boxOfIds(after, members);
+  const others = members.filter(kept);
+  return {
+    ids: members,
+    changed: Object.keys(args).filter(
+      (key) => key !== "id" && key !== "ids" && args[key] !== undefined,
+    ),
+    ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
+    ...(others.length > 0 ? { locked: others } : {}),
+    ...(box ? { box: boxReport(box) } : {}),
+  };
 }
 
 /** The box of what each group draws, in mm, as the chat reads it. */
