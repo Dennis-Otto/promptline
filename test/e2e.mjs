@@ -6079,4 +6079,93 @@ async function editSteps(page, app) {
   await partsBecome(2, "Remove This Part");
   await command("fill-holes");
   await partsBecome(1, "Fill Holes");
+  await layerSteps(page);
+}
+
+/**
+ * Layers that go: one added in the panel goes again by its bin; one that an agent made
+ * goes by itself once the agent removes its last object, which undo brings back; and
+ * remove_layer moves the objects of a layer onto the one below.
+ */
+async function layerSteps(page) {
+  const layers = () =>
+    page.evaluate(async () =>
+      (await window.app.document()).layers.map((layer) => ({
+        id: layer.id,
+        name: layer.name,
+        objects: layer.objects.length,
+      })),
+    );
+  const layersBecome = async (count, what) => {
+    let now = await layers();
+    for (let tries = 0; tries < 50 && now.length !== count; tries += 1) {
+      await page.waitForTimeout(100);
+      now = await layers();
+    }
+    expect(
+      now.length === count,
+      `${what} left the layers ${JSON.stringify(now)}, not ${count}.`,
+    );
+    return now;
+  };
+  await page.click('[data-panel="layers"]');
+  const start = await layers();
+  await page.click("#add-layer");
+  const added = (await layersBecome(start.length + 1, "Add Layer")).at(-1);
+  await page.click(`#layers li[data-layer="${added.id}"] [data-act="remove"]`);
+  await layersBecome(start.length, "The bin of the new layer");
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("End-to-end layers"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    return;
+  }
+  const client = new Client({ name: "e2e-layers", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  try {
+    const call = async (name, args) => {
+      const result = await client.callTool({ name, arguments: args });
+      const said = result.content?.[0]?.text ?? "";
+      expect(!result.isError, `${name} failed: ${said}`);
+      return JSON.parse(said);
+    };
+    const { id: layer } = await call("add_layer", {
+      name: "Probe layer",
+      process: "engrave-vector",
+    });
+    const { id: shape } = await call("add_shape", {
+      kind: "rect",
+      x: 10,
+      y: 10,
+      width: 20,
+      height: 10,
+      layer,
+    });
+    await layersBecome(start.length + 1, "add_layer");
+    await call("remove_objects", { ids: [shape] });
+    await layersBecome(start.length, "Removing the last object of its layer");
+    await page.evaluate(() => window.app.undo());
+    const back = await layersBecome(start.length + 1, "Undo");
+    expect(
+      back.at(-1)?.objects === 1,
+      `Undo brought back ${JSON.stringify(back.at(-1))}.`,
+    );
+    const below = back.at(-2);
+    const removed = await call("remove_layer", {
+      id: "Probe layer",
+      objects: "move",
+    });
+    const after = await layersBecome(start.length, "remove_layer");
+    expect(
+      removed.to === below.id && after.at(-1)?.objects === below.objects + 1,
+      `remove_layer gave ${JSON.stringify(removed)} and left ${JSON.stringify(after)}.`,
+    );
+  } finally {
+    await client.close();
+  }
 }

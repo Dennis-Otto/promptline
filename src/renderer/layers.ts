@@ -24,6 +24,10 @@ import {
   Type,
 } from "lucide";
 import {
+  deleteLayerEdit,
+  mergeLayerEdit,
+} from "../shared/document/layer-removal.ts";
+import {
   CUT_MODES,
   type Document,
   type DrawObject,
@@ -318,18 +322,7 @@ export function addLayerEdit(document: Document, text: Text): Edit {
  * null for the last layer, which a document keeps.
  */
 export function removeLayerEdit(document: Document, id: Id): Edit | null {
-  const layer = layerOrNull(document, id);
-  if (!layer || document.layers.length === 1) {
-    return null;
-  }
-  const operations: Operation[] = [
-    ...layer.objects.map((object) => ({
-      type: "remove-object" as const,
-      id: object,
-    })),
-    { type: "remove-layer", id },
-  ];
-  return { label: `Delete ${layer.name}`, operations };
+  return deleteLayerEdit(document, id);
 }
 
 /** The objects of a layer that a click could select: all but the locked ones, of a layer that shows and isn't locked. */
@@ -387,31 +380,8 @@ export function duplicateLayerEdit(
  */
 export function mergeDownEdit(document: Document, id: Id): Edit | null {
   const layer = layerOrNull(document, id);
-  const index = layer ? document.layers.indexOf(layer) : -1;
-  const below = document.layers[index - 1];
-  if (!layer || !below) {
-    return null;
-  }
-  const operations: Operation[] = layer.objects.flatMap((object, at) => [
-    ...(document.objects[object]?.process === null &&
-    layer.process !== below.process
-      ? [
-          {
-            type: "update-object" as const,
-            id: object,
-            patch: { process: layer.process },
-          },
-        ]
-      : []),
-    {
-      type: "move-object" as const,
-      id: object,
-      layer: below.id,
-      index: below.objects.length + at,
-    },
-  ]);
-  return {
-    label: `Merge ${layer.name} into ${below.name}`,
-    operations: [...operations, { type: "remove-layer", id }],
-  };
+  const below = layer
+    ? document.layers[document.layers.indexOf(layer) - 1]
+    : null;
+  return below ? mergeLayerEdit(document, id, below.id) : null;
 }

@@ -84,7 +84,7 @@ import {
 } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
-import type { History } from "../../shared/document/history.ts";
+import type { History, Transaction } from "../../shared/document/history.ts";
 import {
   ICON_SIZE,
   type Icon,
@@ -98,6 +98,12 @@ import {
 } from "../../shared/document/image.ts";
 import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
+import {
+  agentLayers,
+  deleteLayerEdit,
+  emptiedLayers,
+  mergeLayerEdit,
+} from "../../shared/document/layer-removal.ts";
 import {
   LAYERED_DEFAULTS,
   LAYERED_LIMITS,
@@ -1009,13 +1015,72 @@ function step(
   label: string,
   operations: Operation[],
 ): Document {
-  const document = workspace.history.commit({
+  const transaction: Transaction = {
     label,
     author: { kind: "agent", client: workspace.client },
     operations,
+  };
+  const document = workspace.history.commit({
+    ...transaction,
+    operations: [
+      ...operations,
+      ...emptiedByStep(workspace.history, transaction),
+    ],
   });
   workspace.changed(document);
   return document;
+}
+
+/**
+ * The layers that an agent made, in this step or before, and that the step leaves
+ * empty, as a layer of a picture that was vectorized: they go with the step, which
+ * undo brings back with them. Only a step that takes objects away or moves them can.
+ */
+function emptiedByStep(
+  history: History,
+  transaction: Transaction,
+): Operation[] {
+  const { operations } = transaction;
+  if (
+    !operations.some(
+      (operation) =>
+        operation.type === "remove-object" || operation.type === "move-object",
+    )
+  ) {
+    return [];
+  }
+  const made = agentLayers([...history.steps, transaction]);
+  if (made.size === 0) {
+    return [];
+  }
+  const before = history.document;
+  // A step that doesn't apply changes nothing here: the commit says why.
+  let after: Document;
+  try {
+    after = applyAll(before, operations).document;
+  } catch {
+    return [];
+  }
+  return emptiedLayers(before, after, made).map((id) => ({
+    type: "remove-layer",
+    id,
+  }));
+}
+
+/** The id of a layer that a call names by its id or its name. */
+function layerId(document: Document, ref: string): string {
+  if (document.layers.some((layer) => layer.id === ref)) {
+    return ref;
+  }
+  const named = document.layers.filter((layer) => layer.name === ref);
+  if (named.length === 1) {
+    return (named[0] as Document["layers"][number]).id;
+  }
+  throw new DocumentError(
+    named.length === 0
+      ? `The document has no layer with the id or the name ${ref}.`
+      : `${named.length} layers have the name ${ref}: ${named.map((layer) => layer.id).join(", ")}; name one by its id.`,
+  );
 }
 
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
@@ -2539,6 +2604,70 @@ export const TOOLS: readonly Tool[] = [
         { type: "move-layer", id, index },
       ]);
       return { id, position: count - 1 - index };
+    },
+  }),
+  tool({
+    name: "remove_layer",
+    title: "Remove a layer",
+    description:
+      "Removes a layer, named by its id or its name. An empty one simply goes. One that holds objects needs to say what happens to them: objects delete deletes them with it; objects move moves them, in their order, onto the top of the layer to (its id or name), the layer below it unless given (above it for the bottom layer), each object without a process of its own keeping that of its old layer. A document keeps one layer at least. One step, which undo takes back. Layers that an agent made and its tools leave empty go by themselves.",
+    input: {
+      id: z.string().describe("The id or the name of the layer"),
+      objects: z
+        .enum(["delete", "move"])
+        .optional()
+        .describe(
+          "What happens to its objects: deleted with it, or moved onto another layer",
+        ),
+      to: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer that takes its objects, with objects move",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id: ref, objects, to }) => {
+      const document = workspace.history.document;
+      const id = layerId(document, ref);
+      const index = document.layers.findIndex((layer) => layer.id === id);
+      const layer = document.layers[index] as Document["layers"][number];
+      if (document.layers.length === 1) {
+        throw new DocumentError(
+          `${layer.name} is the only layer, which a document keeps: add another first, or remove its objects.`,
+        );
+      }
+      const count = layer.objects.length;
+      const how = to === undefined ? objects : "move";
+      if (count > 0 && how === undefined) {
+        throw new DocumentError(
+          `${layer.name} holds ${count} object(s): say whether they go with it (objects delete) or onto another layer (objects move, to).`,
+        );
+      }
+      if (count === 0 || how === "delete") {
+        const edit = deleteLayerEdit(document, id) as {
+          label: string;
+          operations: Operation[];
+        };
+        step(workspace, edit.label, edit.operations);
+        return { removed: id, deleted: count };
+      }
+      const into =
+        to === undefined
+          ? (
+              document.layers[
+                index > 0 ? index - 1 : index + 1
+              ] as Document["layers"][number]
+            ).id
+          : layerId(document, to);
+      const edit = mergeLayerEdit(document, id, into);
+      if (!edit) {
+        throw new DocumentError(
+          "The layer that takes the objects is the layer that goes: name another.",
+        );
+      }
+      step(workspace, edit.label, edit.operations);
+      return { removed: id, moved: count, to: into };
     },
   }),
   tool({

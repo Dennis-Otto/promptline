@@ -83,6 +83,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_peel_tabs` | closed shapes cut through with a round peel tab and a kiss cut across its base, or kiss cut with a border cut through around them |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
 | `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock, kerf for the export of SVG and DXF, or the kiss or die cut of the C1; its place |
+| `remove_layer` | a layer removed: an empty one simply, one with objects with them deleted or moved onto another layer, the one below unless named, each keeping its process; a document keeps one layer. A layer that an agent made, such as that of a picture which was vectorized, goes by itself with the step that empties it; a layer of the user stays |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
