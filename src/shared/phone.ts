@@ -9,6 +9,7 @@ import type { ChatEntry, ChatLog } from "./chat-log.ts";
 import type { Document } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
 import type { Locale, Text } from "./i18n.ts";
+import type { SketchNote } from "./sketch.ts";
 
 /** The port that a phone reaches Promptline at, unless another program has it already. */
 export const PHONE_PORT = 47323;
@@ -242,10 +243,11 @@ export function turnNote(
   };
 }
 
-/** A photo or a file that the phone sends with a message. */
+/** A photo or a file that the phone sends with a message, or a sketch drawn there with its note. */
 export interface PhoneFile {
   readonly name: string;
   readonly data: Uint8Array;
+  readonly sketch?: SketchNote;
 }
 
 /** The longest side of the picture of the look that the phone gets, in pixels. */

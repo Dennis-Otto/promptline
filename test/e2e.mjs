@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -5518,6 +5519,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await editSteps(page, app);
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
+  await sketchSteps(page, app);
 }
 
 /**
@@ -7767,28 +7769,7 @@ async function chatPictureSteps(page, app) {
       : `#!/bin/sh\nexec node "${script}" "$@"\n`,
   );
   chmodSync(fakeCodex, 0o755);
-  const echo = fileURLToPath(
-    new URL("./fixtures/echo-claude.mjs", import.meta.url),
-  );
-  const echoClaude = path.join(
-    home,
-    process.platform === "win32" ? "echo-claude.cmd" : "echo-claude",
-  );
-  writeFileSync(
-    echoClaude,
-    process.platform === "win32"
-      ? `@node "${echo}" %*\r\n`
-      : `#!/bin/sh\nexec node "${echo}" "$@"\n`,
-  );
-  chmodSync(echoClaude, 0o755);
-  const { claudeCommand, chatAgent } = await page.evaluate(() =>
-    window.app.settings(),
-  );
-  await page.evaluate(
-    (command) =>
-      window.app.setSettings({ claudeCommand: command, chatAgent: "claude" }),
-    echoClaude,
-  );
+  const { claudeCommand, chatAgent } = await useEchoAgent(page, home);
   // The app asks for Codex and its home anew for each job.
   const before = await app.evaluate(
     (_electron, use) => {
@@ -8011,6 +7992,217 @@ async function chatPictureSteps(page, app) {
         }
       }
     }, before);
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
+ * Makes the chat talk to a stand-in for Claude Code in a folder, which says again what
+ * it heard, so that a test sees what the agent reads; gives the settings to put back.
+ */
+async function useEchoAgent(page, folder) {
+  const echo = fileURLToPath(
+    new URL("./fixtures/echo-claude.mjs", import.meta.url),
+  );
+  const echoClaude = path.join(
+    folder,
+    process.platform === "win32" ? "echo-claude.cmd" : "echo-claude",
+  );
+  writeFileSync(
+    echoClaude,
+    process.platform === "win32"
+      ? `@node "${echo}" %*\r\n`
+      : `#!/bin/sh\nexec node "${echo}" "$@"\n`,
+  );
+  chmodSync(echoClaude, 0o755);
+  const { claudeCommand, chatAgent } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(
+    (command) =>
+      window.app.setSettings({ claudeCommand: command, chatAgent: "claude" }),
+    echoClaude,
+  );
+  return { claudeCommand, chatAgent };
+}
+
+/**
+ * Waits until the agent said words in the chat of the window and its turn ended, as a
+ * message sent while it works steers it, and files wait for the next message then.
+ */
+async function agentSays(page, words) {
+  try {
+    await page.waitForFunction(
+      (said) =>
+        !document.body.classList.contains("thinking") &&
+        [...document.querySelectorAll("#messages .message.agent")].some(
+          (message) => message.textContent.includes(said),
+        ),
+      words,
+      { timeout: 20_000 },
+    );
+  } catch {
+    const seen = await page.evaluate(() => ({
+      working: document.body.classList.contains("thinking"),
+      waiting: document.querySelector(".pending-files")?.textContent ?? "",
+      last: [...document.querySelectorAll("#messages .message")]
+        .slice(-3)
+        .map((each) => `${each.className}: ${each.textContent.slice(0, 400)}`),
+    }));
+    expect(false, `The agent didn't say "${words}": ${JSON.stringify(seen)}`);
+  }
+}
+
+/** Draws a stroke with the mouse through points of the paper, each from 0 to 1. */
+async function sketchStroke(target, paper, points) {
+  const box = await target.locator(paper).boundingBox();
+  const at = ([x, y]) => [box.x + x * box.width, box.y + y * box.height];
+  const [first, ...rest] = points.map(at);
+  await target.mouse.move(...first);
+  await target.mouse.down();
+  for (const point of rest) {
+    await target.mouse.move(...point, { steps: 5 });
+  }
+  await target.mouse.up();
+}
+
+/**
+ * A sketch for the chat, as a user goes: Sketch beside the paperclip opens the pad over
+ * the drawing, faint; a stroke of the pen, an ellipse in red; Clear empties it, which
+ * Add to Chat then refuses, and Undo brings it back; Add to Chat puts it as a chip into
+ * the field, and the message goes to the agent with the sketch and where it lies in mm.
+ * A sketch on blank paper is an idea without a place. On a paired phone, the pencil
+ * beside the camera does the same with a finger.
+ */
+async function sketchSteps(page, app) {
+  // The chat needs the server of MCP, which another Promptline may hold.
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "The sketch of the chat goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-sketch-"));
+  const restore = await useEchoAgent(page, home);
+  try {
+    await page.click('[data-panel="chat"]');
+    await page.click(".composer .sketch");
+    await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
+    const opened = await page.evaluate(() => ({
+      ground: document.querySelector(
+        '#sketch-sheet [data-ground][aria-pressed="true"]',
+      )?.dataset.ground,
+      add: document.querySelector('#sketch-sheet [data-sketch="send"]')
+        .disabled,
+    }));
+    expect(
+      opened.ground === "drawing" && opened.add,
+      `The pad opened as ${JSON.stringify(opened)}.`,
+    );
+    const paper = "#sketch-sheet .sketch-ink";
+    await sketchStroke(page, paper, [
+      [0.2, 0.3],
+      [0.4, 0.25],
+      [0.6, 0.3],
+    ]);
+    await page.click('#sketch-sheet [data-color="red"]');
+    await page.click('#sketch-sheet [data-sketch-tool="ellipse"]');
+    await sketchStroke(page, paper, [
+      [0.4, 0.5],
+      [0.6, 0.7],
+    ]);
+    const disabled = () =>
+      page.evaluate(
+        () =>
+          document.querySelector('#sketch-sheet [data-sketch="send"]').disabled,
+      );
+    await page.click('#sketch-sheet [data-sketch="clear"]');
+    const cleared = await disabled();
+    await page.click('#sketch-sheet [data-sketch="undo"]');
+    expect(
+      cleared && !(await disabled()),
+      "Clear and Undo don't empty the pad and bring it back.",
+    );
+    // A shortcut of the canvas does nothing behind the pad: R chooses no rectangle.
+    await page.keyboard.press("r");
+    expect(
+      (await page.evaluate(
+        () => document.querySelector("#canvas").dataset.activeTool,
+      )) !== "rect",
+      "A key behind the pad of the sketch chose a tool of the canvas.",
+    );
+    await page.click('#sketch-sheet [data-sketch="send"]');
+    await page.waitForSelector("#sketch-sheet:not([open])", {
+      state: "attached",
+    });
+    await page.waitForSelector(".pending-files .pending-file .file-thumb");
+    await page.fill('.composer textarea[name="prompt"]', "A lid like this");
+    await page.press('.composer textarea[name="prompt"]', "Enter");
+    await agentSays(page, "The user drew this sketch by hand");
+    const heard = await page.evaluate(
+      () =>
+        [...document.querySelectorAll("#messages .message.agent")].at(-1)
+          ?.textContent ?? "",
+    );
+    const file = heard.match(/- (\S+Sketch\.png): over a faint picture/)?.[1];
+    const bytes = file ? readFileSync(file) : null;
+    expect(
+      /left edge lies at x = -?[\d.]+ mm/.test(heard) &&
+        /One pixel of it is [\d.]+ mm/.test(heard) &&
+        bytes?.subarray(1, 4).toString() === "PNG",
+      `The agent heard ${heard.slice(0, 600)}.`,
+    );
+    // On blank paper: an idea, which has no place.
+    await page.click(".composer .sketch");
+    await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
+    await page.click('#sketch-sheet [data-ground="blank"]');
+    await sketchStroke(page, paper, [
+      [0.3, 0.5],
+      [0.5, 0.3],
+      [0.7, 0.5],
+    ]);
+    await page.click('#sketch-sheet [data-sketch="send"]');
+    await page.waitForSelector(".pending-files .pending-file");
+    await page.press('.composer textarea[name="prompt"]', "Enter");
+    await agentSays(page, "on blank paper, so an idea alone");
+    const phone = await pairPhone(page, app);
+    if (!phone) {
+      console.log(
+        "The sketch on the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+      );
+      return;
+    }
+    try {
+      await phone.click("#composer .sketch-open");
+      await phone.waitForSelector("#sketch[open] .sketch-ink");
+      await sketchStroke(phone, "#sketch .sketch-ink", [
+        [0.2, 0.4],
+        [0.5, 0.2],
+        [0.8, 0.4],
+      ]);
+      await phone.click('#sketch [data-sketch="send"]');
+      await phone.waitForSelector("#photos .photo-chip");
+      await phone.fill('#composer textarea[name="prompt"]', "A lid by finger");
+      await phone.click("#composer .send");
+      await agentSays(page, "A lid by finger");
+      const fromPhone = await page.evaluate(
+        () =>
+          [...document.querySelectorAll("#messages .message.agent")].at(-1)
+            ?.textContent ?? "",
+      );
+      expect(
+        fromPhone.includes("The user drew this sketch by hand") &&
+          /over a faint picture of the drawing/.test(fromPhone),
+        `From the phone the agent heard ${fromPhone.slice(0, 600)}.`,
+      );
+    } finally {
+      await unpairPhone(page, phone);
+    }
+  } finally {
+    await page.evaluate(
+      (restored) => window.app.setSettings(restored),
+      restore,
+    );
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 }

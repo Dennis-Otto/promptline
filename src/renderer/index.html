@@ -538,6 +538,7 @@
         <form class="composer" aria-label="Message" data-i18n-label="chat.message">
           <ul class="pending-files" aria-label="Attach files" data-i18n-label="chat.attach"></ul>
           <button type="button" class="attach" title="Attach files" aria-label="Attach files" data-i18n-title="chat.attach" data-i18n-label="chat.attach"><i data-lucide="paperclip"></i></button>
+          <button type="button" class="attach sketch" title="Sketch" aria-label="Sketch" data-i18n-title="chat.sketch" data-i18n-label="chat.sketch"><i data-lucide="pencil-line"></i></button>
           <textarea name="prompt" rows="1" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" data-i18n-placeholder="chat.placeholder" data-i18n-label="chat.message" autocomplete="off" title="Enter sends, Shift+Enter starts a new line" data-i18n-title="chat.lines"></textarea>
           <input type="file" name="files" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.svg,.json,.dxf,.xs">
           <button type="submit" aria-label="Send" data-i18n-label="chat.send"><i data-lucide="arrow-up"></i></button>
@@ -667,6 +668,13 @@
         <h2 id="problem-title" data-i18n="problem.title">Report a Problem</h2>
       </header>
       <form id="problem-form" method="dialog"></form>
+    </dialog>
+    <!-- A sketch by hand for the chat: its tools, its paper over the view of the canvas or blank, and Add to Chat. -->
+    <dialog id="sketch-sheet" class="glass" aria-labelledby="sketch-title">
+      <header>
+        <h2 id="sketch-title" data-i18n="sketch.title">Sketch</h2>
+      </header>
+      <form id="sketch-form" method="dialog"></form>
     </dialog>
     <dialog id="qr-sheet" class="glass" aria-labelledby="qr-title">
       <header>

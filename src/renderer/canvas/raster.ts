@@ -7,7 +7,8 @@
 import type { Look } from "../../shared/document/look.ts";
 import type { Document } from "../../shared/document/model.ts";
 import { drawDocument, LIGHT } from "./draw.ts";
-import type { Kit } from "./kit.ts";
+import type { Canvas, Kit } from "./kit.ts";
+import type { View } from "./view.ts";
 
 /** The density of the picture unless asked otherwise, as raster engraving takes it. */
 export const DPI = 300;
@@ -38,20 +39,62 @@ export function rasterize(
   if (width * height > MAX_PIXELS) {
     return `${width} × ${height} pixels are more than a picture takes; take a lower density.`;
   }
+  return snapshot(kit, width, height, (canvas) =>
+    drawDocument(
+      kit,
+      canvas,
+      document,
+      { scale: dpi / 25.4, offsetX: 0, offsetY: 0 },
+      { ...LIGHT, background: "#ffffff", artboard: "#ffffff", edge: "#ffffff" },
+      null,
+      false,
+      look,
+    ),
+  );
+}
+
+/**
+ * The part of the canvas that a view shows on width × height pixels, as PNG, in the
+ * colours of the light canvas with its photo of the bed and its plates, without the
+ * grid, each shape as the hairline of its outline, a pixel wide at any size, as the
+ * sketch of the chat shows it faint behind it; why not where it can't be drawn.
+ */
+export function rasterizeView(
+  kit: Kit,
+  document: Document,
+  view: View,
+  width: number,
+  height: number,
+  plates = 1,
+): Uint8Array | string {
+  return snapshot(kit, width, height, (canvas) =>
+    drawDocument(
+      kit,
+      canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      true,
+      null,
+      true,
+      plates,
+    ),
+  );
+}
+
+/** What a drawing draws onto a surface of its own, encoded as PNG; why not where it can't. */
+function snapshot(
+  kit: Kit,
+  width: number,
+  height: number,
+  draw: (canvas: Canvas) => void,
+): Uint8Array | string {
   const surface = kit.MakeSurface(width, height);
   if (!surface) {
     return "CanvasKit has no surface of this size.";
   }
-  drawDocument(
-    kit,
-    surface.getCanvas(),
-    document,
-    { scale: dpi / 25.4, offsetX: 0, offsetY: 0 },
-    { ...LIGHT, background: "#ffffff", artboard: "#ffffff", edge: "#ffffff" },
-    null,
-    false,
-    look,
-  );
+  draw(surface.getCanvas());
   const image = surface.makeImageSnapshot();
   const bytes = image.encodeToBytes();
   image.delete();

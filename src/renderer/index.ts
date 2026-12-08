@@ -24,6 +24,7 @@ import {
   Palette,
   PanelRight,
   Paperclip,
+  PencilLine,
   PenTool,
   Pin,
   Plus,
@@ -281,6 +282,13 @@ import {
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { DEFAULT_SETTINGS } from "../shared/settings.ts";
+import {
+  padSize,
+  padView,
+  type SketchFrame,
+  type SketchNote,
+  shownFrame,
+} from "../shared/sketch.ts";
 import { addMenuHtml } from "./add-menu.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
@@ -325,7 +333,7 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
-import { rasterize } from "./canvas/raster.ts";
+import { rasterize, rasterizeView } from "./canvas/raster.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fitBox,
@@ -545,6 +553,8 @@ import {
   typedMove,
   typedText,
 } from "./size-tag.ts";
+import { openPad, type SketchPad } from "./sketch/index.ts";
+import { sketchSheetHtml } from "./sketch-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   readStickerSheet,
@@ -715,6 +725,7 @@ createIcons({
     Magnet,
     MessageSquare,
     Paperclip,
+    PencilLine,
     MousePointer2,
     PanelRight,
     PenTool,
@@ -3567,7 +3578,7 @@ const steerList = document.querySelector(".steers") as HTMLUListElement;
 const chatPanel = document.querySelector("#panel-chat") as HTMLElement;
 /** The files and the objects of the document that wait to go with the next message. */
 type Pending =
-  | { readonly file: File; thumb?: string }
+  | { readonly file: File; thumb?: string; readonly sketch?: SketchNote }
   | { readonly object: ObjectReference };
 let pending: Pending[] = [];
 const filesOf = (items: readonly Pending[]) =>
@@ -3628,8 +3639,8 @@ async function thumbnailOf(file: File): Promise<string | undefined> {
     return undefined;
   }
 }
-/** Files for the next message; one that can't go says why in the chat. */
-function addFiles(files: Iterable<File>) {
+/** Files for the next message, a sketch with its note; one that can't go says why in the chat. */
+function addFiles(files: Iterable<File>, sketch?: SketchNote) {
   for (const file of files) {
     const why = !attachable(file.name)
       ? text("chat.fileKind", { name: file.name })
@@ -3642,7 +3653,7 @@ function addFiles(files: Iterable<File>) {
       // An error always has its line in the chat.
       show(chatEventHtml({ type: "error", message: why }, text) as string);
     } else {
-      const item: Pending = { file };
+      const item: Pending = sketch ? { file, sketch } : { file };
       pending.push(item);
       void thumbnailOf(file).then((thumb) => {
         if (thumb) {
@@ -3671,6 +3682,124 @@ pendingList.addEventListener("click", (event) => {
     showPending();
     input.focus();
   }
+});
+// The sketch of the chat: a pad over the free part of the canvas, faint, or on blank
+// paper, whose picture goes with the next message as a file, with where it lies in mm.
+const sketchSheet = document.querySelector(
+  "#sketch-sheet",
+) as HTMLDialogElement;
+const sketchForm = sketchSheet.querySelector("form") as HTMLFormElement;
+let sketchPad: SketchPad | null = null;
+/** The part of the artboard that the free part of the canvas shows now; null without a drawing. */
+function sketchFrameNow(): SketchFrame | null {
+  if (!(current && view)) {
+    return null;
+  }
+  const free = insets();
+  return shownFrame(view, {
+    left: free.left,
+    top: free.top,
+    right: canvas.width - free.right,
+    bottom: canvas.height - free.bottom,
+  });
+}
+/** The view of the canvas drawn onto a pad of a size, light; null where it can't be drawn. */
+async function sketchBackground(
+  frame: SketchFrame,
+  size: { width: number; height: number },
+): Promise<ImageBitmap | null> {
+  if (!current) {
+    return null;
+  }
+  const bytes = rasterizeView(
+    kit,
+    current,
+    padView(frame, size.width),
+    size.width,
+    size.height,
+    platesOf(current),
+  );
+  if (typeof bytes === "string") {
+    return null;
+  }
+  try {
+    return await createImageBitmap(
+      new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/png" }),
+    );
+  } catch {
+    // A pad that can't show the drawing behind it has blank paper.
+    return null;
+  }
+}
+async function openSketch() {
+  const frame = sketchFrameNow();
+  // The paper as large as the window leaves room for, as wide and high as the view.
+  const size = padSize(frame ?? { width: 4, height: 3 }, {
+    width: Math.max(240, Math.min(960, innerWidth - 96)),
+    height: Math.max(180, Math.min(620, innerHeight - 230)),
+  });
+  const background = frame ? await sketchBackground(frame, size) : null;
+  sketchForm.innerHTML = sketchSheetHtml(text, {
+    drawing: background !== null,
+  });
+  const add = sketchForm.querySelector(
+    '[data-sketch="send"]',
+  ) as HTMLButtonElement;
+  sketchPad?.close();
+  sketchPad = openPad(sketchForm, {
+    ...size,
+    background,
+    frame: background ? frame : null,
+    changed: (empty) => {
+      add.disabled = empty;
+    },
+  });
+  sketchSheet.showModal();
+}
+(composer.querySelector(".sketch") as HTMLElement).addEventListener(
+  "click",
+  () => void openSketch(),
+);
+/**
+ * Closes the pad, whose keys are its own while it is open, then its sheet: at once, as
+ * the sheet tells of its close only a moment later, and a key pressed in that moment,
+ * such as Enter in the field, belongs to the page again.
+ */
+function closeSketch() {
+  sketchPad?.close();
+  sketchPad = null;
+  sketchSheet.close();
+}
+sketchForm.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-sketch="cancel"]')) {
+    closeSketch();
+  }
+});
+// Add to Chat: the sketch waits as a chip for the message, which the user writes.
+sketchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void sketchPad?.picture().then((made) => {
+    if (!made) {
+      return;
+    }
+    closeSketch();
+    addFiles(
+      [
+        new File(
+          [made.data as Uint8Array<ArrayBuffer>],
+          `${text("sketch.file")}.png`,
+          { type: "image/png" },
+        ),
+      ],
+      made.note,
+    );
+    showPanel("chat");
+    input.focus();
+  });
+});
+sketchSheet.addEventListener("close", () => {
+  sketchPad?.close();
+  sketchPad = null;
 });
 input.addEventListener("paste", (event) => {
   const files = event.clipboardData?.files;
@@ -4228,6 +4357,7 @@ async function send(
                 name: item.file.name,
                 data: new Uint8Array(await item.file.arrayBuffer()),
                 thumb: item.thumb,
+                ...(item.sketch ? { sketch: item.sketch } : {}),
               }))(),
             ]
           : [],
@@ -7483,7 +7613,11 @@ window.app.phone.onPrompt(async ({ prompt, files, objects, choice }) => {
         type: pictureType(each.name),
       });
       const thumb = await thumbnailOf(file);
-      return thumb ? { file, thumb } : { file };
+      return {
+        file,
+        ...(thumb ? { thumb } : {}),
+        ...(each.sketch ? { sketch: each.sketch } : {}),
+      };
     }),
   );
   showPanel("chat");

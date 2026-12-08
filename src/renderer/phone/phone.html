@@ -97,6 +97,13 @@
               <circle cx="12" cy="13" r="3" />
             </svg>
           </label>
+          <button type="button" class="sketch-open" aria-label="Sketch">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M13 21h8" />
+              <path d="m15 5 4 4" />
+              <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+            </svg>
+          </button>
           <button type="button" class="library" aria-label="Recipes and templates" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -141,6 +148,10 @@
         </button>
       </div>
     </section>
+    <!-- A sketch by finger for the chat, over the whole page: tools, paper, Add to Chat. -->
+    <dialog id="sketch" class="sketch-pad">
+      <form id="sketch-form" method="dialog"></form>
+    </dialog>
     <!-- A picture of the chat, whole, with the others of its slideshow beside it. -->
     <dialog id="viewer" class="viewer">
       <div class="viewer-bar">

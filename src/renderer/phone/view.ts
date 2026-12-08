@@ -166,6 +166,19 @@ export function canvasSvg(canvas: PhoneCanvas): string {
   return `${sheets}${under}<g class="drawing">${canvas.svg}</g>`;
 }
 
+/**
+ * The drawing alone as an SVG of its own, on a white artboard of width × height pixels,
+ * for the background of a sketch: as the canvas of the phone shows it, its lines thin,
+ * without the photo of the bed, which an SVG drawn as a picture can't load.
+ */
+export function sketchSvg(
+  canvas: PhoneCanvas,
+  width: number,
+  height: number,
+): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><style>[stroke]:not([stroke="none"]){vector-effect:non-scaling-stroke;stroke-width:1.5px}</style><rect width="${canvas.width}" height="${canvas.height}" fill="#ffffff"/><g>${canvas.svg}</g></svg>`;
+}
+
 /** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */
 export function lookSvg(canvas: PhoneCanvas, version: number): string {
   const { width, height } = canvas;

@@ -5741,7 +5741,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_pictures",
     title: "Show pictures of the chat",
-    description: `Shows you pictures of the chat by their paths, small, at most ${AGENT_PIXELS} pixels on their longer side: new ones that generate_pictures made, the one that the user chose of a slideshow, and pictures that the user sent. Use it to look at them rather than reading their files, which may lie outside your folder, or placing them on the drawing. Returns the pictures in the order of the paths.`,
+    description: `Shows you pictures of the chat by their paths, small, at most ${AGENT_PIXELS} pixels on their longer side: new ones that generate_pictures made, the one that the user chose of a slideshow, and pictures that the user sent, such as a sketch drawn in the chat. Use it to look at them rather than reading their files, which may lie outside your folder, or placing them on the drawing. Returns the pictures in the order of the paths.`,
     input: {
       files: z
         .array(z.string())

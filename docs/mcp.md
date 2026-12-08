@@ -81,7 +81,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `remove_background` | the plain background of a picture made clear here on the computer, at once and without the picture model: the colour that most of its edge shares, white, near-uniform or any other, within a `tolerance`, from the edges inwards, so that the inside of a letter stays, the line between them partly clear; `upscale` makes it up to four times larger first; a photo whose edge shows no one colour has none |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each; a picture of few pixels at its own pixels made up to four times larger, a circle as a true one, and a `warning` where steps of its pixels are left |
 | `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
-| `show_pictures` | pictures of the chat by their paths, at most 384 pixels on their longer side, as images for the agent: new ones, the one the user chose, ones the user sent |
+| `show_pictures` | pictures of the chat by their paths, at most 384 pixels on their longer side, as images for the agent: new ones, the one the user chose, ones the user sent, such as a sketch drawn in the chat |
 | `capture_detail_photo` | a sharp photo of an area of the X1's bed, joined from photos of the close camera as the head moves, once the user allows it |
 | `capture_bed`, `fetch_c1_scan`, `read_bed` | the X1's bed photo or the C1's last mat scan under the drawing in mm, with the material, its likely preset and the height that the red dot measures, as xTool Studio shows it; the bed the document holds |
 | `measure_height` | the height of the material at 1 to 9 points of the X1's bed by the red dot, once the user allows it in a window of Promptline: each point, their mean and spread; the overview photo then lies at the mean |
@@ -191,6 +191,14 @@ The process ends cleanly:
 - before the app quits, which waits for it a few seconds at most. On Windows `taskkill /T` ends it with all that it started, which `kill` alone leaves behind.
 
 If the app crashes, the input of the process ends, and Claude Code ends with it. For a process that stays anyway, the app keeps the number of each one it starts in `claude-processes.json` in its data, with the number of the app and the path of the configuration of MCP of the profile. The next start ends each one whose app no longer runs and whose command line still holds that path, with all that it started. A number that another program got since is left alone.
+
+### A sketch for the chat
+
+**Sketch** beside the paperclip opens a pad for a drawing by hand: a pen, a line, a rectangle and an ellipse, three widths, four colours, an eraser, **Undo** (also Ctrl+Z or ⌘Z) and **Clear**. The paper shows the part of the canvas that the window shows, faint, so that the strokes lie where they belong on the drawing; **Blank** takes plain paper for an idea of its own. The paper stays white in the dark too. **Add to Chat** puts the sketch as a picture chip into the field, *Sketch.png*, where you write what it is for and send it as any file.
+
+The agent gets the sketch as a file that it reads, and a paragraph that says what it is: rough, made by hand, to be understood in the context of the drawing and of the message and drawn cleanly with the tools, straight lines, true circles and round sizes where they are meant, never traced stroke by stroke and never placed as a picture unless the user asks. A sketch over the drawing comes with where it lies: the x and y of its edges on the artboard in mm, and how many mm one of its pixels is, so that the agent places what it shows where it was drawn. A sketch on blank paper is an idea, whose place and size the agent chooses. `show_pictures` shows a sketch to the agent too, by its path.
+
+On the phone the pencil beside the camera opens the same pad over the whole page, for a finger: the drawing lies faint behind it as it looks lasered, the whole artboard, or the paper is blank; **Add to Chat** adds the sketch to the photos of the next message.
 
 ### The model Automatic
 

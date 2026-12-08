@@ -463,6 +463,24 @@ describe("a message of the phone", () => {
     );
   });
 
+  it("takes a sketch drawn on the phone with the part of the artboard that it lies over", () => {
+    const data = Buffer.from("sketch").toString("base64");
+    const frame = { x: 0, y: 0, width: 300, height: 200 };
+    const message = messageOf({
+      prompt: "A lid like this",
+      files: [
+        { name: "Skizze.png", data, sketch: { frame } },
+        { name: "Skizze.png", data, sketch: { frame: null } },
+        { name: "photo.jpg", data },
+      ],
+    });
+    assert.deepEqual(
+      message?.files.map((file) => file.sketch),
+      [{ frame }, { frame: null }, undefined],
+    );
+    assert.ok(!("sketch" in (message?.files[2] ?? {})));
+  });
+
   it("refuses what is no message", () => {
     const data = "AAAA";
     for (const raw of [
@@ -482,6 +500,7 @@ describe("a message of the phone", () => {
       { prompt: "x", files: [{ name: 5, data }] },
       { prompt: "x", files: [{ name: "a", data: 5 }] },
       { prompt: "x", files: [{ name: "a", data: "not base64!" }] },
+      { prompt: "x", files: [{ name: "a", data, sketch: { frame: 5 } }] },
       { prompt: "   ", files: [] },
       { prompt: "x", objects: "star" },
       { prompt: "x", objects: [5] },

@@ -71,6 +71,7 @@ import {
   type Settings,
   startMachineOf,
 } from "../shared/settings.ts";
+import { pngSize, sketchNoteOf, withSketches } from "../shared/sketch.ts";
 import { autoModel } from "./agents/auto-model.ts";
 import {
   CLAUDE_ENVIRONMENT,
@@ -1557,18 +1558,28 @@ export function startApp(
         // with answers for the user to send next.
         const language =
           languageNote(messageLanguage(prompt, locale)) + REPLIES_NOTE;
+        // The sketches drawn in the chat, with where each lies on the artboard.
+        const sketches = files.flatMap((file, at) => {
+          const note = sketchNoteOf(file.sketch);
+          return note
+            ? [{ path: own[at] as string, note, size: pngSize(file.data) }]
+            : [];
+        });
         let message =
           missed +
           withLinks(
-            withAttachments(
-              chosen
-                ? withChoice(
-                    withReferences(prompt.trim(), references),
-                    chosen.choice,
-                    chosen.file,
-                  )
-                : withReferences(prompt.trim(), references),
-              own,
+            withSketches(
+              withAttachments(
+                chosen
+                  ? withChoice(
+                      withReferences(prompt.trim(), references),
+                      chosen.choice,
+                      chosen.file,
+                    )
+                  : withReferences(prompt.trim(), references),
+                own,
+              ),
+              sketches,
             ),
             links,
             linkPaths,

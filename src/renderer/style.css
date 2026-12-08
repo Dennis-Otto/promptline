@@ -4147,6 +4147,203 @@ body.resizing-sidebar {
   }
 }
 
+/* The paperclip and the sketch side by side, a little narrower than the other
+   buttons of the field, so that the field keeps its room for a line. */
+.composer .attach {
+  width: 24px;
+}
+
+.composer .attach + .attach {
+  margin-left: -4px;
+}
+
+/* The sketch of the chat: a sheet with the bar of its tools over the paper, which
+   stays white in the dark too, as a sheet of paper does, and its buttons below. */
+#sketch-sheet {
+  max-width: calc(100vw - 48px);
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#sketch-sheet::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#sketch-sheet header {
+  padding: 16px 0 10px;
+}
+
+#sketch-sheet h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#sketch-sheet .sketch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#sketch-sheet .sketch-group {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#sketch-sheet .sketch-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+#sketch-sheet .sketch-button:hover {
+  background: var(--fill-hover);
+}
+
+#sketch-sheet .sketch-button[aria-pressed="true"],
+#sketch-sheet .sketch-choice[aria-pressed="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+#sketch-sheet .sketch-button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+#sketch-sheet .sketch-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* The widths as dots of their size, the colours as round swatches. */
+#sketch-sheet .sketch-dot {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+#sketch-sheet .sketch-dot-1 {
+  width: 3px;
+  height: 3px;
+}
+
+#sketch-sheet .sketch-dot-2 {
+  width: 6px;
+  height: 6px;
+}
+
+#sketch-sheet .sketch-dot-3 {
+  width: 11px;
+  height: 11px;
+}
+
+#sketch-sheet .sketch-swatch {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgb(128 128 128 / 50%);
+}
+
+#sketch-sheet .sketch-button[aria-pressed="true"] .sketch-swatch {
+  box-shadow:
+    0 0 0 2px var(--material-solid),
+    0 0 0 3.5px var(--accent);
+}
+
+#sketch-sheet .sketch-black {
+  background: #1d1d1f;
+}
+
+/* In the dark, black keeps a light ring, so that it shows on the bar. */
+@media (prefers-color-scheme: dark) {
+  #sketch-sheet .sketch-black {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 40%);
+  }
+}
+
+#sketch-sheet .sketch-red {
+  background: #ff3b30;
+}
+
+#sketch-sheet .sketch-blue {
+  background: #007aff;
+}
+
+#sketch-sheet .sketch-green {
+  background: #34c759;
+}
+
+/* The paper: the background below, the strokes over it, as wide as the pad. */
+#sketch-sheet .sketch-paper {
+  position: relative;
+  width: var(--sketch-width, 480px);
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px var(--border);
+}
+
+#sketch-sheet .sketch-paper canvas {
+  display: block;
+  width: 100%;
+}
+
+#sketch-sheet .sketch-back {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+#sketch-sheet .sketch-ink {
+  position: relative;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#sketch-sheet .sketch-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+#sketch-sheet .sketch-foot .alert-buttons {
+  margin: 0 0 0 auto;
+}
+
+#sketch-sheet .sketch-ground {
+  margin: 0;
+}
+
+#sketch-sheet .sketch-action {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  background: var(--fill);
+}
+
+#sketch-sheet .sketch-action.default {
+  background: var(--accent);
+  color: white;
+}
+
+#sketch-sheet .sketch-action:disabled {
+  opacity: 0.4;
+}
+
 /* The material of the document, beside the button of a new layer. */
 .layers-bar #material {
   flex: 1;

@@ -28,6 +28,7 @@ import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
   MAX_PIXELS,
   rasterize,
+  rasterizeView,
   rasterSize,
 } from "../src/renderer/canvas/raster.ts";
 import {
@@ -323,6 +324,26 @@ describe("the picture of the artboard", () => {
     assert.match(
       String(rasterize(rasterKit(true, null).kit, document)),
       /couldn't encode/,
+    );
+  });
+
+  it("draws the part that a view shows as the light canvas does, for the sketch of the chat", () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const fake = rasterKit(true, png);
+    const view = { scale: 2, offsetX: 10, offsetY: 20 };
+    assert.equal(rasterizeView(fake.kit, document, view, 320, 240), png);
+    assert.deepEqual(fake.sizes, [[320, 240]]);
+    // The grey around the artboard and its edge show where the artboard ends.
+    assert.equal(fake.calls[0], `clear "${LIGHT.background}"`);
+    assert.ok(
+      fake.calls.some((call) => call.includes(`stroke:${LIGHT.edge}`)),
+      fake.calls.join("\n"),
+    );
+    assert.match(
+      String(
+        rasterizeView(rasterKit(false, null).kit, document, view, 1, 1, 2),
+      ),
+      /no surface/,
     );
   });
 });

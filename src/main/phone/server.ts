@@ -29,6 +29,7 @@ import {
   phoneChat,
   photoKey,
 } from "../../shared/phone.ts";
+import { sketchNoteOf } from "../../shared/sketch.ts";
 import {
   COOKIE,
   cookieOf,
@@ -262,11 +263,19 @@ export function messageOf(
     return null;
   }
   const decoded: PhoneFile[] = [];
-  for (const file of files as { name?: unknown; data?: unknown }[]) {
+  for (const file of files as {
+    name?: unknown;
+    data?: unknown;
+    sketch?: unknown;
+  }[]) {
+    // A sketch drawn on the phone comes with the part of the artboard it lies over.
+    const sketch =
+      file?.sketch === undefined ? undefined : sketchNoteOf(file.sketch);
     if (
       typeof file?.name !== "string" ||
       typeof file.data !== "string" ||
-      !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data)
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data) ||
+      sketch === null
     ) {
       return null;
     }
@@ -277,6 +286,7 @@ export function messageOf(
           .replace(/[<>:"|?*\p{Cc}]/gu, "_")
           .slice(0, 120) || "photo.jpg",
       data: new Uint8Array(Buffer.from(file.data, "base64")),
+      ...(sketch ? { sketch } : {}),
     });
   }
   const prompt = body.prompt.trim();

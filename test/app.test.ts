@@ -1805,6 +1805,59 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("tells the agent of a sketch drawn in the chat, where it lies in mm, and that it is rough", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => undefined } };
+    // A PNG of 600 × 400 pixels, its header alone.
+    const png = new Uint8Array(24);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    new DataView(png.buffer).setUint32(16, 600);
+    new DataView(png.buffer).setUint32(20, 400);
+    const frame = { x: 10, y: 20, width: 300, height: 200 };
+    await chat?.(
+      ...([
+        event,
+        "A lid like this",
+        [
+          { name: "Sketch.png", data: png, sketch: { frame } },
+          { name: "Sketch.png", data: png, sketch: { frame: null } },
+          { name: "photo.png", data: png },
+        ],
+      ] as never[]),
+    );
+    const prompt = runs[0]?.prompt ?? "";
+    assert.ok(
+      prompt.startsWith(
+        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n\nThe user drew these sketches by hand",
+      ),
+      prompt,
+    );
+    assert.match(
+      prompt,
+      /left edge lies at x = 10 mm and its right edge at x = 310 mm, its top at y = 20 mm and its bottom at y = 220 mm of the artboard\. One pixel of it is 0\.5 mm\./,
+    );
+    assert.match(prompt, /on blank paper, so an idea alone/);
+    assert.doesNotMatch(prompt, /photo\.png: /);
+    // A note that is no note refuses the message.
+    const sent: unknown[][] = [];
+    await chat?.(
+      ...([
+        { sender: { send: (...args: unknown[]) => sent.push(args) } },
+        "Look",
+        [{ name: "Sketch.png", data: png, sketch: { frame: "x" } }],
+      ] as never[]),
+    );
+    assert.equal(runs.length, 1);
+    assert.equal(
+      (sent.at(-1)?.[1] as { type?: string } | undefined)?.type,
+      "error",
+    );
+  });
+
   it("saves the files that go with a message, gives their paths with it, and lets the agent read them", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, saved } = host(recording);
