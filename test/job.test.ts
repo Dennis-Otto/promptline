@@ -302,5 +302,17 @@ describe("the job of the laser", () => {
       "Order the cuts inside out",
     );
     assert.equal(call("order_cuts").changed, false);
+    // With the machines of the user's own, as the app passes them.
+    const own: Workspace = {
+      ...space,
+      history: new History(parts()),
+      machines: () => [],
+    };
+    const order = TOOLS.find((each) => each.name === "order_cuts");
+    assert.ok(order);
+    assert.equal(
+      (order.run(own, {} as never) as { changed: boolean }).changed,
+      true,
+    );
   });
 });
