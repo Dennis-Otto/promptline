@@ -3,6 +3,7 @@
      "ODL" cut out of it, a ring to hang it by, and a plate with a window. Every part
      turns the same way, so that only the rule of even and odd leaves the holes open. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="120mm" viewBox="0 0 100 120">
+  <title>Muster ornament</title>
   <defs>
     <style>
       .cls-1 { fill: #1a1a1a; fill-rule: evenodd; }
