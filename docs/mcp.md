@@ -14,6 +14,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
 | `render_preview` | a picture of the artboard as the window draws it, at most 768 pixels on its longer side, or of some objects alone, as an image for the agent |
 | `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
+| `measure` | the box in mm of objects, groups or layers by their outlines, not by the handles of their curves; with `diameter`, the diameter of the round part of each, the circle that fits its largest outline, such as a bauble without its hanger, and how round it is; several also as one box, two also how far apart they are, outline to outline and middle to middle, and whether they overlap; with `free`, the largest empty rectangle of a plate, the rest of the material |
+| `add_dimensions` | dimension lines for the user to see, the width above and the height to the left, as helpers on a layer of their own; returns the box that they measure |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
@@ -85,7 +87,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. A tool that takes a list of ids also takes a group by its id or its name, such as the `group-1` that `import_svg` returns, which stands for all its objects; `render_preview` also takes a layer for all of its objects. A tool that takes one object takes a group of one object too. Where a name is unknown, the error lists the groups, layers and objects of the document, at most 30, so that the next call finds the right one. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. A tool that takes a list of ids also takes a group by its id or its name, such as the `group-1` that `import_svg` returns, which stands for all its objects; `render_preview` and `measure` also take a layer for all of its objects. A tool that takes one object takes a group of one object too. Where a name is unknown, the error lists the groups, layers and objects of the document, at most 30, so that the next call finds the right one. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 

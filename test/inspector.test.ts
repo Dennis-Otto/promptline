@@ -100,7 +100,8 @@ describe("the inspector", () => {
   it("shows the box of several objects, and nothing without a selection", () => {
     const inspection = inspect(welcome, ["frame", "circle", "gone"], bounds);
     assert.equal(inspection?.title, "2 objects");
-    assert.equal(inspection?.detail, "260 × 160 mm");
+    // The circle lies inside the frame.
+    assert.equal(inspection?.detail, "260 × 160 mm · overlapping");
     assert.deepEqual(values(["frame", "circle"]), {
       x: "20",
       y: "20",

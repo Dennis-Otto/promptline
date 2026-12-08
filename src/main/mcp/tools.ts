@@ -125,6 +125,7 @@ import {
   materialEdit,
   materialOf,
 } from "../../shared/document/materials.ts";
+import { measureReport } from "../../shared/document/measure.ts";
 import {
   CUT_MODES,
   DEFAULT_STYLE,
@@ -2311,7 +2312,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_dimensions",
     title: "Add dimension lines",
     description:
-      "Adds dimension lines to objects, as in a workshop drawing: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. Returns the group of the dimension lines.",
+      "Adds dimension lines to objects, as in a workshop drawing for the user to see: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. To read a size yourself, measure does it without adding anything. Returns the group of the dimension lines and the box that they measure: x, y, width and height in mm.",
     input: {
       ids: z
         .array(z.string())
@@ -2339,9 +2340,63 @@ export const TOOLS: readonly Tool[] = [
             offset,
           );
           step(workspace, made.label, made.operations);
-          return { group: made.group };
+          // The numbers that the lines show, for the agent to read.
+          const hundredth = (value: number) => Math.round(value * 100) / 100;
+          return {
+            group: made.group,
+            x: hundredth(made.box.x),
+            y: hundredth(made.box.y),
+            width: hundredth(made.box.width),
+            height: hundredth(made.box.height),
+          };
         },
       ),
+  }),
+  tool({
+    name: "measure",
+    title: "Measure objects",
+    description:
+      "Measures what is drawn, without adding anything to the drawing. For each object, group or layer named: its box on the artboard in mm (x of its left edge, y of its top edge, width, height), by its outline, not by the handles of its curves. With diameter, also the diameter of its round part: the circle that fits its largest closed outline best, such as the outer diameter of a bauble without its hanger, with its middle and how round it is (1 for a circle; below 0.6 it isn't round). Several also as one box (together); two also how far apart they are (apart): outline to outline, which is the gap that nesting keeps and 0 where they cross, middle to middle, and whether they overlap. With free, the largest empty upright rectangle of a plate, clear of every object and on the first plate within the material zone, to about a 400th of the plate: whether the rest of the material grew.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Ids or names of objects, groups or layers, each measured on its own",
+        ),
+      diameter: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to also fit the diameter of the round part of each, false unless given",
+        ),
+      free: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "A plate, counted from 1, whose largest empty rectangle to find",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, { ids, diameter, free }) => {
+      const document = workspace.history.document;
+      if (!ids?.length && free === undefined) {
+        throw new DocumentError(
+          "Name the objects, groups or layers to measure, or the plate whose free rectangle to find.",
+        );
+      }
+      if (free !== undefined && free > platesOf(document)) {
+        throw new DocumentError(
+          `The drawing takes ${platesOf(document)} plate(s), so there is no plate ${free}.`,
+        );
+      }
+      return measureReport(document, ids ?? [], {
+        diameter,
+        free: free === undefined ? undefined : free - 1,
+      });
+    },
   }),
   tool({
     name: "add_test_grid",

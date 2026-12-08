@@ -5,6 +5,7 @@
  * layer of their own, and one group, to move or remove at once.
  */
 import { boxOf } from "./check.ts";
+import { boxOfIds } from "./measure.ts";
 import {
   type Document,
   DocumentError,
@@ -23,27 +24,15 @@ export const DIMENSION_LAYERS = ["Dimensions", "Bemaßung"] as const;
 /** The size of the figures of a dimension in mm. */
 const FIGURE = 3;
 
-/** The box around the objects, or null where none has one. */
+/**
+ * The box around what the objects draw, by their outlines, so that the handles of a
+ * curve don't make it larger; null where none draws.
+ */
 export function boxAround(
   document: Document,
   ids: readonly Id[],
 ): { x: number; y: number; width: number; height: number } | null {
-  const boxes = ids.flatMap((id) => {
-    const object = document.objects[id];
-    const box = object ? boxOf(object) : null;
-    return box ? [box] : [];
-  });
-  if (boxes.length === 0) {
-    return null;
-  }
-  const x = Math.min(...boxes.map((box) => box.x));
-  const y = Math.min(...boxes.map((box) => box.y));
-  return {
-    x,
-    y,
-    width: Math.max(...boxes.map((box) => box.x + box.width)) - x,
-    height: Math.max(...boxes.map((box) => box.y + box.height)) - y,
-  };
+  return boxOfIds(document, ids);
 }
 
 const n = (value: number) => String(Math.round(value * 1000) / 1000);
@@ -59,7 +48,13 @@ export function dimensionEdit(
   figure: (mm: number) => string,
   layerName: string = DIMENSION_LAYERS[0],
   offset = 6,
-): { label: string; operations: Operation[]; group: Id } {
+): {
+  label: string;
+  operations: Operation[];
+  group: Id;
+  /** The box that the lines measure, in mm. */
+  box: { x: number; y: number; width: number; height: number };
+} {
   const box = boxAround(document, ids);
   if (!box) {
     throw new DocumentError("Dimensions need objects with a size.");
@@ -218,6 +213,7 @@ export function dimensionEdit(
     label: `Add the dimensions ${figure(width)} × ${figure(height)}`,
     operations,
     group,
+    box,
   };
 }
 

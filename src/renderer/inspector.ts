@@ -75,6 +75,7 @@ import {
   machineOf,
   newOwnMachine,
 } from "../shared/document/machines.ts";
+import { partsApart } from "../shared/document/measure.ts";
 import type {
   Document,
   DrawObject,
@@ -634,6 +635,27 @@ function boxOf(
   );
 }
 
+/**
+ * The size of several selected, and where they are two parts, such as two objects or
+ * a group and an object, how far apart their outlines are or that they overlap.
+ */
+function severalDetail(
+  document: Document,
+  ids: readonly Id[],
+  box: Box,
+  text: Text,
+  mm: (value: number) => string,
+): string {
+  const size = { width: mm(box.width), height: mm(box.height) };
+  const between = partsApart(document, ids);
+  if (!between) {
+    return text("inspector.size", size);
+  }
+  return between.overlap
+    ? text("inspector.sizeOverlap", size)
+    : text("inspector.sizeApart", { ...size, gap: mm(between.outline) });
+}
+
 function field(
   key: FieldKey,
   value: string,
@@ -1121,12 +1143,7 @@ function inspectPlain(
       : [];
     return {
       title: text("inspector.objects", { count: ids.length }),
-      detail: box
-        ? text("inspector.size", {
-            width: mm(box.width),
-            height: mm(box.height),
-          })
-        : "",
+      detail: box ? severalDetail(document, ids, box, text, mm) : "",
       fields: [...position, ...boxSize],
       iconsTitle: text("boolean.title"),
       actions: [

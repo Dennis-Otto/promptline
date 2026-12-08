@@ -44,14 +44,6 @@ export function membersOf(document: Document, group: Id): Id[] {
   );
 }
 
-/** The group of an id or a name, or undefined. */
-export function groupNamed(document: Document, ref: string): Group | undefined {
-  return (
-    document.groups?.[ref] ??
-    Object.values(document.groups ?? {}).find((group) => group.name === ref)
-  );
-}
-
 /** What a group stands for: its members. */
 function groupFound(document: Document, group: Group): Named {
   return {
