@@ -6,6 +6,7 @@
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
@@ -5516,6 +5517,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await sizesSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
+  await chatPictureSteps(page, app);
 }
 
 /**
@@ -6410,6 +6412,26 @@ async function phoneSteps(page, app) {
       null,
       { timeout: 10_000 },
     );
+    // The photo shows in the chat of the phone, small, and whole on a tap.
+    await phone.waitForFunction(
+      () => {
+        const small = document.querySelector("#messages .sent-pictures img");
+        return small?.complete && small.naturalWidth > 0;
+      },
+      null,
+      { timeout: 10_000 },
+    );
+    await phone.click("#messages .sent-pictures [data-picture]");
+    await phone.waitForFunction(
+      () => {
+        const whole = document.querySelector("#viewer[open] .viewer-picture");
+        return whole?.complete && whole.naturalWidth === 64;
+      },
+      null,
+      { timeout: 10_000 },
+    );
+    await phone.click("#viewer .viewer-close");
+    await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
     // Taken off the list, the phone is asked to pair again.
     await page.click("#phone-form .phone-remove");
     await phone.waitForSelector("#pair:not([hidden])", { timeout: 10_000 });
@@ -7634,4 +7656,239 @@ async function nestLiveSteps(page, app) {
     `Escape didn't end the nesting of the window: ${JSON.stringify(kept)}`,
   );
   console.log(`Live nesting checked in ${Date.now() - started} ms.`);
+}
+
+/**
+ * Opens the page of the phone in a window of its own, paired by the code of the sheet
+ * of the window, which it leaves open; the window of the page, or null where the
+ * phone goes untested.
+ */
+async function pairPhone(page, app) {
+  if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
+    return null;
+  }
+  await page.click('#titlebar [data-command="phone"]');
+  await page.waitForSelector('#phone-sheet[open] #phone-form input[name="on"]');
+  if (!(await page.evaluate(() => window.app.phone.status())).on) {
+    await page.click('#phone-form input[name="on"]');
+  }
+  await page.waitForSelector("#phone-form .phone-qr", { timeout: 10_000 });
+  const status = await page.evaluate(() => window.app.phone.status());
+  const [phone] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(({ BrowserWindow }, address) => {
+      const window = new BrowserWindow({ width: 390, height: 844 });
+      void window.loadURL(address);
+    }, `http://127.0.0.1:${status.port}/#${status.code}`),
+  ]);
+  await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
+  return phone;
+}
+
+/**
+ * Closes the page of the phone, forgets each phone of the list, one at a time as the
+ * list is drawn anew after each, turns the server off and closes the sheet.
+ */
+async function unpairPhone(page, phone) {
+  await phone.close();
+  const removes = page.locator("#phone-form .phone-remove");
+  for (let left = await removes.count(); left > 0; left -= 1) {
+    await removes.first().click();
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll("#phone-form .phone-remove").length < count,
+      left,
+      { timeout: 5_000 },
+    );
+  }
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForFunction(
+    async () => !(await window.app.phone.status()).on,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#phone-sheet .phone-done [type="submit"]');
+  await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * New pictures in the chat, as a user gets them: a stand-in for Codex makes three,
+ * which the slideshow of the window shows; a paired phone shows them small and
+ * numbered, and one whole on a tap, with the others a step away.
+ */
+async function chatPictureSteps(page, app) {
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("Probe pictures"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    console.log(
+      "The pictures of the chat go untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  // Three pictures that the stand-in for Codex says it made, numbered in colours.
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-fake-codex-"));
+  const made = path.join(home, "generated_images", "e2e-pictures");
+  mkdirSync(made, { recursive: true });
+  const pictures = await page.evaluate(() =>
+    ["#d05a3c", "#3c8ad0", "#5ab04a"].map((color, at) => {
+      const paper = document.createElement("canvas");
+      paper.width = 96;
+      paper.height = 64;
+      const pen = paper.getContext("2d");
+      pen.fillStyle = color;
+      pen.fillRect(0, 0, 96, 64);
+      pen.fillStyle = "#ffffff";
+      pen.font = "bold 40px sans-serif";
+      pen.fillText(String(at + 1), 36, 46);
+      return paper.toDataURL("image/png").split(",")[1];
+    }),
+  );
+  pictures.forEach((png, at) => {
+    writeFileSync(
+      path.join(made, `picture-${at + 1}.png`),
+      Buffer.from(png, "base64"),
+    );
+  });
+  const script = fileURLToPath(
+    new URL("./fixtures/fake-codex.mjs", import.meta.url),
+  );
+  const fakeCodex = path.join(
+    home,
+    process.platform === "win32" ? "fake-codex.cmd" : "fake-codex",
+  );
+  writeFileSync(
+    fakeCodex,
+    process.platform === "win32"
+      ? `@node "${script}" %*\r\n`
+      : `#!/bin/sh\nexec node "${script}" "$@"\n`,
+  );
+  chmodSync(fakeCodex, 0o755);
+  // The app asks for Codex and its home anew for each job.
+  const before = await app.evaluate(
+    (_electron, use) => {
+      const was = {
+        codex: process.env.PROMPTLINE_CODEX,
+        home: process.env.CODEX_HOME,
+      };
+      process.env.PROMPTLINE_CODEX = use.codex;
+      process.env.CODEX_HOME = use.home;
+      return was;
+    },
+    { codex: fakeCodex, home },
+  );
+  const client = new Client({ name: "e2e-pictures", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  try {
+    const started = await client.callTool({
+      name: "generate_pictures",
+      arguments: { prompt: "Three probe badges", count: 3 },
+    });
+    const { job } = JSON.parse(started.content[0]?.text ?? "{}");
+    const waited = await client.callTool({
+      name: "wait_for_pictures",
+      arguments: { job },
+    });
+    const files = JSON.parse(
+      waited.content.find((each) => each.type === "text")?.text ?? "{}",
+    ).files;
+    expect(
+      files?.length === 3,
+      `wait_for_pictures answered ${JSON.stringify(waited)}.`,
+    );
+    // The window shows them as a slideshow, the first whole.
+    await page.waitForFunction(
+      () => {
+        const shows = document.querySelectorAll("#messages .slideshow");
+        const show = shows[shows.length - 1];
+        const stage = show?.querySelector(".slide");
+        return (
+          show?.querySelectorAll("[data-slide-to]").length === 3 &&
+          stage?.complete &&
+          stage.naturalWidth === 96
+        );
+      },
+      null,
+      { timeout: 10_000 },
+    );
+    const phone = await pairPhone(page, app);
+    if (!phone) {
+      console.log(
+        "The pictures on the phone go untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests them.",
+      );
+      return;
+    }
+    try {
+      // The phone shows them small and numbered; a tap shows one whole, the
+      // others a step away.
+      await phone.waitForFunction(
+        () => {
+          const shows = document.querySelectorAll("#messages .slides");
+          const shown = [
+            ...(shows[shows.length - 1]?.querySelectorAll(
+              ".chat-picture img",
+            ) ?? []),
+          ];
+          return (
+            shown.length === 3 &&
+            shown.every((tile) => tile.complete && tile.naturalWidth > 0)
+          );
+        },
+        null,
+        { timeout: 10_000 },
+      );
+      await phone
+        .locator("#messages .slides")
+        .last()
+        .locator(".chat-picture")
+        .nth(1)
+        .click();
+      await phone.waitForFunction(
+        () => {
+          const whole = document.querySelector("#viewer[open] .viewer-picture");
+          return (
+            document.querySelector("#viewer .viewer-count")?.textContent ===
+              "2 / 3" &&
+            whole?.complete &&
+            whole.naturalWidth === 96
+          );
+        },
+        null,
+        { timeout: 10_000 },
+      );
+      await phone.click('#viewer .viewer-step[data-step="1"]');
+      await phone.waitForFunction(
+        () =>
+          document.querySelector("#viewer .viewer-count")?.textContent ===
+          "3 / 3",
+      );
+      await phone.click("#viewer .viewer-close");
+    } finally {
+      await unpairPhone(page, phone);
+    }
+  } finally {
+    await client.close();
+    await page.evaluate(
+      (id) => window.app.revokeMcpClient(id),
+      allowed.client.id,
+    );
+    await app.evaluate((_electron, was) => {
+      for (const [name, value] of [
+        ["PROMPTLINE_CODEX", was.codex],
+        ["CODEX_HOME", was.home],
+      ]) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }, before);
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
 }

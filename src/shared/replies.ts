@@ -6,6 +6,7 @@
  * message without them, and keeps them beside it.
  */
 import type { ChatEntry } from "./chat-log.ts";
+import type { PhoneEntry } from "./phone.ts";
 
 /** The most answers that the chat shows. */
 export const MAX_REPLIES = 4;
@@ -87,7 +88,9 @@ export function withReplies<T>(event: T): T {
 }
 
 /** The answers of the last message of the agent, until the user writes again or the turn fails; none else. */
-export function lastReplies(entries: readonly ChatEntry[]): readonly string[] {
+export function lastReplies(
+  entries: readonly (ChatEntry | PhoneEntry)[],
+): readonly string[] {
   for (const entry of [...entries].reverse()) {
     switch (entry.type) {
       case "text":

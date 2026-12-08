@@ -31,18 +31,25 @@ import {
   TITLE_BAR,
   windowChrome,
 } from "../src/main/app.ts";
+import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
-import type { ChatLog } from "../src/shared/chat-log.ts";
+import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
-import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
+import {
+  chatPictureKey,
+  lookDpi,
+  type PhoneStatus,
+  phoneCanvas,
+} from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
@@ -1672,6 +1679,109 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const run = path.join(home, "generated_images", "t-7");
+    mkdirSync(run, { recursive: true });
+    const picture = path.join(run, "a.png");
+    const bytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    writeFileSync(picture, bytes);
+    const fake = fakeElectron(false);
+    // A codec that reads the picture, then no more.
+    let readable = true;
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      createFromBuffer: () => ({
+        isEmpty: () => !readable,
+        getSize: () => ({ width: 20, height: 10 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const { agents } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-7" })}
+`,
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const options = fake.served[0];
+    await options?.generate?.("a fox", 1, []);
+    const chatLog = () => fake.handlers.get("chat-log")?.() as ChatLog;
+    const [slide] =
+      (chatLog().entries.at(-1) as Extract<ChatEntry, { type: "pictures" }>)
+        .pictures ?? [];
+    assert.deepEqual(slide, {
+      path: picture,
+      key: chatPictureKey(pictureUrl(bytes)),
+      thumb: "data:image/jpeg;base64,/9gB",
+    });
+    // The window gets the picture whole beside it.
+    const shown = (
+      fake.sent.at(-1) as [string, { pictures: { url: string }[] }]
+    )[1].pictures[0];
+    assert.equal(shown?.url, pictureUrl(bytes));
+    // Where the codec can't read a picture, the chat keeps it without a preview.
+    readable = false;
+    await options?.generate?.("a fox", 1, []);
+    assert.equal(
+      (chatLog().entries.at(-1) as Extract<ChatEntry, { type: "pictures" }>)
+        .pictures[0]?.thumb,
+      undefined,
+    );
+    // A picture sent with a message goes with its key; another file without.
+    const event = { sender: { send: () => {} } };
+    await fake.handlers.get("chat")?.(
+      ...([
+        event,
+        "Like these",
+        [
+          { name: "fox.png", data: new Uint8Array([1]) },
+          { name: "plan.pdf", data: new Uint8Array([2]) },
+        ],
+      ] as never[]),
+    );
+    const sent = chatLog().entries.findLast((entry) => entry.type === "user");
+    assert.deepEqual(
+      sent?.type === "user" && sent.chips.map((chip) => chip.key ?? null),
+      [fileKey(new Uint8Array([1])), null],
+    );
+    // The phone gets the newest of the two small, as the codec makes it once more.
+    readable = true;
+    const phone = await pairedPhone(fake);
+    try {
+      const small = await phone.ask(
+        "GET",
+        `/api/picture?key=${slide?.key}&size=thumb`,
+      );
+      assert.deepEqual(
+        new Uint8Array(await small.arrayBuffer()),
+        new Uint8Array([0xff, 0xd8, 1]),
+      );
+      const whole = await phone.ask("GET", `/api/picture?key=${slide?.key}`);
+      assert.deepEqual(new Uint8Array(await whole.arrayBuffer()), bytes);
+      // The file of a picture sent, which the app no longer has, is none.
+      assert.equal(
+        (
+          await phone.ask(
+            "GET",
+            `/api/picture?key=${fileKey(new Uint8Array([1]))}`,
+          )
+        ).status,
+        404,
+      );
+    } finally {
+      await phone.quit();
+    }
+  });
+
   it("loads the addresses of a message for the agent: a picture as a file, a page as its text", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, saved } = host(recording);
@@ -1766,7 +1876,10 @@ describe("the chat of the app", () => {
     assert.deepEqual(kept.entries[0], {
       type: "user",
       prompt: "Round this",
-      chips: [{ name: "Frame", kind: "rect" }, { name: "sketch.png" }],
+      chips: [
+        { name: "Frame", kind: "rect" },
+        { name: "sketch.png", key: fileKey(new Uint8Array([1])) },
+      ],
       agent: "claude",
     });
     assert.deepEqual(kept.entries.at(-1), {

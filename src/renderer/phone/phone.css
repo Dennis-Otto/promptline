@@ -710,3 +710,135 @@ body[data-paired="false"] .panel,
 body[data-paired="false"] .tabs {
   visibility: hidden;
 }
+
+/* The pictures of the chat: small, as a tap shows them whole. A slideshow numbers
+   its pictures, two a row. */
+.chat-picture {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--agent);
+}
+.chat-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.message.picture {
+  width: min(70%, 260px);
+  padding: 0;
+  background: transparent;
+}
+.message.picture .chat-picture img {
+  height: auto;
+}
+.slides {
+  width: min(100%, 360px);
+}
+.slide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.slide-grid .chat-picture {
+  aspect-ratio: 1;
+}
+.slide-number {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 60%);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+.sent-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sent-pictures .chat-picture {
+  width: 72px;
+  height: 72px;
+}
+
+/* A picture of the chat, whole, over the page: the arrows and a swipe go through the
+   pictures of its slideshow. */
+.viewer {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0;
+  background: #000000;
+  color: #ffffff;
+}
+.viewer::backdrop {
+  background: #000000;
+}
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 8px 0 16px;
+  font-weight: 600;
+}
+.viewer-close,
+.viewer-step {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
+}
+.viewer button[class^="viewer-"] svg {
+  width: 22px;
+  height: 22px;
+}
+.viewer-stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.viewer-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: pan-y;
+}
+.viewer-step {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  transform: translateY(-50%);
+}
+.viewer-step.next {
+  right: 8px;
+  left: auto;
+}

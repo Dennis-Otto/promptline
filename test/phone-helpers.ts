@@ -195,6 +195,10 @@ export async function served(
     chat: () => chat,
     locale: () => locale,
     photo: (key) => photoOf(document, key),
+    picture: (key, small) =>
+      key === "slide-1"
+        ? { type: "image/jpeg", data: new Uint8Array(small ? [1] : [1, 2]) }
+        : null,
     prompt: (prompt, files) => prompts.push({ prompt, files: files.length }),
     stop: () => asked.push("stop"),
     undo: () => asked.push("undo"),

@@ -1,0 +1,168 @@
+/**
+ * The pictures of the chat that a phone loads by their keys, as docs/phone.md says: a
+ * picture kept in the chat from its data, and a picture of a slideshow or one sent
+ * with a message from its file while the app has it. Each comes whole, or small for
+ * the chat of the phone, which the app makes once with the codec of Electron.
+ */
+import { createHash } from "node:crypto";
+import type { ChatLog } from "../shared/chat-log.ts";
+import { chatPictureKey, shrunk } from "../shared/phone.ts";
+
+/** The longer side of the small picture that the chat of the phone shows, in pixels. */
+export const THUMB_PIXELS = 320;
+
+/**
+ * The longer side of the preview of a picture of a slideshow that the chat keeps, in
+ * pixels: the phone shows it, and the window once the file of the picture is gone.
+ */
+export const SLIDE_PIXELS = 480;
+
+/** The codec of pictures of Electron, nativeImage, as far as the app uses it. */
+export interface PictureCodec {
+  createFromBuffer(buffer: Buffer): {
+    isEmpty(): boolean;
+    getSize(): { width: number; height: number };
+    resize(options: { width: number; height: number; quality?: "good" }): {
+      toJPEG(quality: number): Buffer;
+    };
+  };
+}
+
+/**
+ * Makes a picture small, as a JPEG whose longer side is at most `longest` pixels; null
+ * where the codec can't read it, or where there is no codec, as in the tests.
+ */
+export function shrinker(
+  codec?: PictureCodec,
+): (bytes: Uint8Array, longest?: number) => Uint8Array | null {
+  return (bytes, longest = THUMB_PIXELS) => {
+    const picture = codec?.createFromBuffer(Buffer.from(bytes));
+    if (!picture || picture.isEmpty()) {
+      return null;
+    }
+    const { width, height } = picture.getSize();
+    return new Uint8Array(
+      picture
+        .resize({ ...shrunk(width, height, longest), quality: "good" })
+        .toJPEG(80),
+    );
+  };
+}
+
+/** A picture by its type and its bytes, as the server of the phone sends it. */
+export interface ChatPicture {
+  readonly type: string;
+  readonly data: Uint8Array;
+}
+
+/** The type of a picture by its first bytes: PNG, JPEG, GIF or WebP. */
+export function pictureType(bytes: Uint8Array): string {
+  const start = Buffer.from(bytes.subarray(0, 12));
+  if (start.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) {
+    return "image/png";
+  }
+  if (start[0] === 0xff && start[1] === 0xd8) {
+    return "image/jpeg";
+  }
+  if (start.subarray(0, 3).toString("latin1") === "GIF") {
+    return "image/gif";
+  }
+  return start.subarray(8, 12).toString("latin1") === "WEBP"
+    ? "image/webp"
+    : "application/octet-stream";
+}
+
+/** The bytes of a data URL of base64. */
+function dataOf(url: string): Uint8Array {
+  return new Uint8Array(Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+}
+
+/** The key of a file sent with a message, by its bytes. */
+export function fileKey(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+}
+
+/** The most small pictures that the app keeps made. */
+const KEPT_THUMBS = 64;
+
+/** The pictures of the chat by their keys, for the phone. */
+export class ChatPictures {
+  readonly #files = new Map<string, string>();
+  readonly #thumbs = new Map<string, ChatPicture>();
+  readonly #read: (file: string) => Uint8Array;
+  readonly #shrink: (bytes: Uint8Array) => Uint8Array | null;
+
+  /**
+   * `read` gives the bytes of a file of the chat, or throws for one that the app no
+   * longer has; `shrink` makes a picture small, or gives null.
+   */
+  constructor(
+    read: (file: string) => Uint8Array,
+    shrink: (bytes: Uint8Array) => Uint8Array | null,
+  ) {
+    this.#read = read;
+    this.#shrink = shrink;
+  }
+
+  /** A file of the chat by its key, such as a picture sent with a message. */
+  add(key: string, file: string): void {
+    this.#files.set(key, file);
+  }
+
+  /**
+   * A picture of the chat by its key, whole or small; null for a key that the chat
+   * doesn't show. A picture of a slideshow whose file is gone comes as its preview.
+   */
+  get(key: string, log: ChatLog, small: boolean): ChatPicture | null {
+    let whole: Uint8Array | null = null;
+    let preview: Uint8Array | null = null;
+    for (const entry of [...log.entries].reverse()) {
+      if (entry.type === "picture" && chatPictureKey(entry.src) === key) {
+        whole = dataOf(entry.src);
+        break;
+      }
+      const slide =
+        entry.type === "pictures"
+          ? entry.pictures.find((picture) => picture.key === key)
+          : undefined;
+      if (slide) {
+        whole = this.#file(slide.path);
+        preview = slide.thumb ? dataOf(slide.thumb) : null;
+        break;
+      }
+    }
+    const file = this.#files.get(key);
+    whole ??= file === undefined ? null : this.#file(file);
+    if (small && preview) {
+      return { type: pictureType(preview), data: preview };
+    }
+    if (!whole) {
+      return preview ? { type: pictureType(preview), data: preview } : null;
+    }
+    if (!small) {
+      return { type: pictureType(whole), data: whole };
+    }
+    const kept = this.#thumbs.get(key);
+    if (kept) {
+      return kept;
+    }
+    const made = this.#shrink(whole);
+    const thumb = made
+      ? { type: "image/jpeg", data: made }
+      : { type: pictureType(whole), data: whole };
+    this.#thumbs.set(key, thumb);
+    if (this.#thumbs.size > KEPT_THUMBS) {
+      this.#thumbs.delete(this.#thumbs.keys().next().value as string);
+    }
+    return thumb;
+  }
+
+  /** The bytes of a file of the chat; null where the app no longer has it. */
+  #file(file: string): Uint8Array | null {
+    try {
+      return this.#read(file);
+    } catch {
+      return null;
+    }
+  }
+}

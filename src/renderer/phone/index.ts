@@ -10,6 +10,8 @@ import {
   type PhoneExtras,
   type PhoneShortcut,
   type PhoneState,
+  pictureAddress,
+  shrunk,
   turnNote,
 } from "../../shared/phone.ts";
 import {
@@ -31,11 +33,12 @@ import {
   type Spot,
   shortcutFieldsHtml,
   shortcutsHtml,
-  shrunk,
   staleBuild,
+  stepViewed,
   toggled,
   typedCode,
   type View,
+  type Viewed,
   viewBoxOf,
   zoomView,
 } from "./view.ts";
@@ -116,6 +119,9 @@ function localize() {
     ['[data-act="fit"]', "phone.fit"],
     ['[data-act="bed-photo"]', "phone.bedPhoto"],
     ['[data-act="look"]', "phone.look"],
+    [".viewer-close", "phone.close"],
+    ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
+    ['.viewer-step[data-step="1"]', "chat.slideNext"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -702,6 +708,63 @@ replies.addEventListener("click", (event) => {
   const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
   if (reply?.textContent) {
     void post("/api/chat", { prompt: reply.textContent, files: [] });
+  }
+});
+
+// A picture of the chat, whole, as a tap on it shows it: the pictures of its slideshow
+// beside it, which the arrows and a swipe go through.
+const viewer = $<HTMLDialogElement>("#viewer");
+const viewerPicture = $<HTMLImageElement>(".viewer-picture");
+let viewed: Viewed | null = null;
+function showViewed() {
+  if (!viewed) {
+    return;
+  }
+  const { keys, at } = viewed;
+  viewerPicture.src = pictureAddress(keys[at] as string, false);
+  viewerPicture.alt =
+    keys.length > 1
+      ? text("chat.picture", { number: at + 1, count: keys.length })
+      : text("chat.chosenPicture");
+  $<HTMLElement>(".viewer-count").textContent =
+    keys.length > 1 ? `${at + 1} / ${keys.length}` : "";
+  for (const step of viewer.querySelectorAll<HTMLElement>(".viewer-step")) {
+    step.hidden = keys.length < 2;
+  }
+}
+messages.addEventListener("click", (event) => {
+  const tile = (event.target as Element).closest<HTMLElement>("[data-picture]");
+  if (!tile?.dataset.picture) {
+    return;
+  }
+  const keys = tile
+    .closest<HTMLElement>("[data-slides]")
+    ?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
+  viewed = { keys, at: Math.max(0, keys.indexOf(tile.dataset.picture)) };
+  showViewed();
+  viewer.showModal();
+});
+for (const step of viewer.querySelectorAll<HTMLButtonElement>(".viewer-step")) {
+  step.addEventListener("click", () => {
+    if (viewed) {
+      viewed = stepViewed(viewed, Number(step.dataset.step));
+      showViewed();
+    }
+  });
+}
+$<HTMLButtonElement>(".viewer-close").addEventListener("click", () =>
+  viewer.close(),
+);
+let swipeFrom: number | null = null;
+viewerPicture.addEventListener("pointerdown", (event) => {
+  swipeFrom = event.clientX;
+});
+viewerPicture.addEventListener("pointerup", (event) => {
+  const moved = swipeFrom === null ? 0 : event.clientX - swipeFrom;
+  swipeFrom = null;
+  if (viewed && viewed.keys.length > 1 && Math.abs(moved) > 40) {
+    viewed = stepViewed(viewed, moved < 0 ? 1 : -1);
+    showViewed();
   }
 });
 

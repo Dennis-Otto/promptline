@@ -10,6 +10,7 @@ import {
   codexProgram,
   generatePictures,
   keptProgram,
+  namedFirst,
   picturePrompt,
   picturesIn,
   windowsCodexPackage,
@@ -169,6 +170,33 @@ describe("the pictures of Codex", () => {
     there.add("C:\\Codex_2\\codex.exe");
     assert.equal(await program(), "C:\\Codex_2\\codex.exe");
     assert.equal(asked, 3);
+  });
+
+  it("takes the program that PROMPTLINE_CODEX names at once, even one named later", async () => {
+    const there = new Set([
+      "C:\\Codex_1\\codex.exe",
+      "C:\\Stand-in\\codex.cmd",
+    ]);
+    let asked = 0;
+    const env: NodeJS.ProcessEnv = {};
+    const program = namedFirst(
+      env,
+      (file) => there.has(file),
+      async () => {
+        asked += 1;
+        return "C:\\Codex_1\\codex.exe";
+      },
+    );
+    // None named: the kept one.
+    assert.equal(await program(), "C:\\Codex_1\\codex.exe");
+    // Named while the app runs: that one, without a lookup.
+    env.PROMPTLINE_CODEX = "C:\\Stand-in\\codex.cmd";
+    assert.equal(await program(), "C:\\Stand-in\\codex.cmd");
+    assert.equal(asked, 1);
+    // Named but gone: the kept one again.
+    env.PROMPTLINE_CODEX = "C:\\Gone\\codex.cmd";
+    assert.equal(await program(), "C:\\Codex_1\\codex.exe");
+    assert.equal(asked, 2);
   });
 
   it("runs Codex with the pictures to start from, and tells it to make only pictures", () => {

@@ -2,8 +2,9 @@
  * The server of the phone: the page of the phone and what it asks, in the home network
  * only, as guard.ts keeps it. A phone pairs by the code of the QR code of the window,
  * then its browser holds a key in a cookie; with it, the page gets the chat and the
- * canvas as server-sent events, each part as it changes, and sends a message to the
- * chat, with photos, stops the agent, and undoes or redoes a step.
+ * canvas as server-sent events, each part as it changes, and the pictures of the chat
+ * by their keys, and sends a message to the chat, with photos, stops the agent, and
+ * undoes or redoes a step.
  */
 import { createHash } from "node:crypto";
 import {
@@ -138,6 +139,11 @@ export interface PhoneOptions {
   readonly photo: (
     key: string,
   ) => { readonly type: string; readonly data: Uint8Array } | null;
+  /** A picture of the chat by its key, whole or small, as the chat of the phone asks for it. */
+  readonly picture: (
+    key: string,
+    small: boolean,
+  ) => { readonly type: string; readonly data: Uint8Array } | null;
   /** A message of the phone to the chat, with the objects that it points at, which the window sends as its own. */
   readonly prompt: (
     prompt: string,
@@ -208,6 +214,27 @@ function answer(
       ...headers,
     })
     .end(body === null ? undefined : JSON.stringify(body));
+}
+
+/**
+ * A picture that the phone asks for by its key, which names its content: the phone
+ * keeps it a year. None found is a 404.
+ */
+function picture(
+  response: ServerResponse,
+  found: { readonly type: string; readonly data: Uint8Array } | null,
+  error: string,
+): void {
+  if (!found) {
+    answer(response, 404, { error });
+    return;
+  }
+  response
+    .writeHead(200, {
+      "content-type": found.type,
+      "cache-control": "private, max-age=31536000, immutable",
+    })
+    .end(found.data);
 }
 
 /** A message of the phone, its files decoded; null for one that is no message. */
@@ -489,19 +516,22 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         return answer(response, 204);
       case "GET /api/events":
         return listen(phone, request, response);
-      case "GET /api/photo": {
-        const found = options.photo(url.searchParams.get("key") ?? "");
-        if (!found) {
-          return answer(response, 404, { error: "photo" });
-        }
-        response
-          .writeHead(200, {
-            "content-type": found.type,
-            "cache-control": "private, max-age=31536000, immutable",
-          })
-          .end(found.data);
-        return;
-      }
+      case "GET /api/photo":
+        return picture(
+          response,
+          options.photo(url.searchParams.get("key") ?? ""),
+          "photo",
+        );
+      // A picture of the chat, small in the chat and whole on a tap.
+      case "GET /api/picture":
+        return picture(
+          response,
+          options.picture(
+            url.searchParams.get("key") ?? "",
+            url.searchParams.get("size") === "thumb",
+          ),
+          "picture",
+        );
       case "POST /api/chat": {
         const message = messageOf(await bodyOf(request, MAX_BODY));
         if (!message) {

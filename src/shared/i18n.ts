@@ -618,7 +618,6 @@ const EN = {
   "phone.prompt": "Message to the agent",
   "phone.pairHint":
     "This phone isn't paired. In Promptline on your computer, choose File → Phone…, then scan the QR code or type its six digits here.",
-  "phone.picture": "A picture was sent.",
   "phone.dropPhoto": "Remove {name}",
   "phone.typeCode": "Or type this code on the phone:",
   "phone.codeLabel": "The code from the computer",
@@ -2524,7 +2523,6 @@ const DE: Record<MessageKey, string> = {
   "phone.prompt": "Nachricht an den Agenten",
   "phone.pairHint":
     "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
-  "phone.picture": "Ein Bild wurde gesendet.",
   "phone.dropPhoto": "{name} entfernen",
   "phone.typeCode": "Oder tippe diesen Code auf dem Handy ein:",
   "phone.codeLabel": "Der Code vom Computer",

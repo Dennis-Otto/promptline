@@ -30,10 +30,12 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 | Tab | What it shows | What you do there |
 | --- | --- | --- |
-| Chat | the messages, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, run a recipe or a template, tap an answer that the agent offers, stop the agent |
+| Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, run a recipe or a template, tap an answer that the agent offers, stop the agent |
 | Canvas | the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it where the drawing takes several | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; see it as lasered; take a photo of the bed; undo and redo a step |
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. The photos go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. Everything changes on the phone as it changes on the computer, within half a second.
+
+The chat of the phone shows the pictures that the window shows: the photos and pictures sent with a message, the new pictures that the agent made, numbered, two a row, and a picture kept in the chat. Each comes small, a few hundred pixels on its longer side, so the chat stays quick in the Wi-Fi; a tap shows it whole, over the page, with the others of its set an arrow or a swipe away. A picture comes whole while Promptline still has its file; in a project opened again, the new pictures of before show as the small preview that the project keeps.
 
 A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
 
@@ -70,7 +72,7 @@ From then on, Promptline sends the push as the agent is done, asks you something
 - **Your home network only.** The server answers only devices with a private address (192.168.x.x, 10.x.x.x, 172.16–31.x.x and those of IPv6), and only when the phone asks for an address and not a name. A page on the internet can't reach it through your browser.
 - **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; five wrong codes end it, and the sheet shows a new one. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
 - **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
-- **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
+- **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It loads the pictures of the chat by keys that the chat gives it, never by their paths, and only while it is paired. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
 - **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is.
 - **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 

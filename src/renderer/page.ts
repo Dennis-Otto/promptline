@@ -406,13 +406,13 @@ export type ChatEvent =
       readonly prompt: string;
       readonly chips: readonly ChatChip[];
     }
-  /** New pictures of Codex to choose from, each with its file and its data. */
+  /**
+   * New pictures of Codex to choose from, each with its file, its key, and its data,
+   * or only its preview where it comes from the chat of a file.
+   */
   | {
       readonly type: "pictures";
-      readonly pictures: readonly {
-        readonly path: string;
-        readonly url: string;
-      }[];
+      readonly pictures: readonly SlideShown[];
     }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
@@ -425,6 +425,19 @@ export type ChatEvent =
       readonly started?: number;
       readonly why?: string;
     };
+
+/** A picture of a slideshow: its file, and its data, or its preview where the chat kept only that. */
+export interface SlideShown {
+  readonly path: string;
+  readonly url?: string | undefined;
+  readonly key?: string;
+  readonly thumb?: string;
+}
+
+/** What a picture of a slideshow shows: its data, else its preview. */
+export function slideSource(picture: SlideShown): string {
+  return picture.url ?? picture.thumb ?? "";
+}
 
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
@@ -833,7 +846,7 @@ export function jobTime(ms: number): string {
  * the drawing.
  */
 export function slideshowHtml(
-  pictures: readonly { readonly path: string; readonly url: string }[],
+  pictures: readonly SlideShown[],
   text: Text = ENGLISH,
 ): string {
   const first = pictures[0];
@@ -843,7 +856,7 @@ export function slideshowHtml(
   const many = pictures.length > 1;
   return (
     `<li class="slideshow" data-index="0">` +
-    `<div class="slide-stage"><img class="slide" src="${escapeHtml(first.url)}" alt="${escapeHtml(text("chat.picture", { number: 1, count: pictures.length }))}">` +
+    `<div class="slide-stage"><img class="slide" src="${escapeHtml(slideSource(first))}" alt="${escapeHtml(text("chat.picture", { number: 1, count: pictures.length }))}">` +
     (many
       ? `<button type="button" class="slide-step" data-slide="-1" aria-label="${escapeHtml(text("chat.slidePrevious"))}">${iconSvg(ChevronLeft)}</button>` +
         `<button type="button" class="slide-step next" data-slide="1" aria-label="${escapeHtml(text("chat.slideNext"))}">${iconSvg(ChevronRight)}</button>` +
@@ -854,14 +867,14 @@ export function slideshowHtml(
       ? `<div class="slide-thumbs">${pictures
           .map(
             (picture, at) =>
-              `<button type="button" class="slide-thumb" data-slide-to="${at}" aria-pressed="${at === 0}" aria-label="${escapeHtml(text("chat.picture", { number: at + 1, count: pictures.length }))}"><img src="${escapeHtml(picture.url)}" alt=""></button>`,
+              `<button type="button" class="slide-thumb" data-slide-to="${at}" aria-pressed="${at === 0}" aria-label="${escapeHtml(text("chat.picture", { number: at + 1, count: pictures.length }))}"><img src="${escapeHtml(slideSource(picture))}" alt=""></button>`,
           )
           .join("")}</div>`
       : "") +
     `<div class="slide-files" hidden>${pictures
       .map(
         (picture) =>
-          `<span data-path="${escapeHtml(picture.path)}" data-url="${escapeHtml(picture.url)}"></span>`,
+          `<span data-path="${escapeHtml(picture.path)}" data-url="${escapeHtml(slideSource(picture))}"></span>`,
       )
       .join("")}</div>` +
     `<div class="slide-actions"><button type="button" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +

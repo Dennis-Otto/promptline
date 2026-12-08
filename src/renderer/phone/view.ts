@@ -3,14 +3,16 @@
  * it, and the canvas, which one finger moves and two zoom. What decides is here, as
  * plain functions; index.ts wires them to the page.
  */
-import type { ChatEntry } from "../../shared/chat-log.ts";
+import type { LoggedChip } from "../../shared/chat-log.ts";
 import { PLATE_SPACE } from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
-import type {
-  PhoneCanvas,
-  PhoneChat,
-  PhoneExtras,
-  PhoneShortcut,
+import {
+  type PhoneCanvas,
+  type PhoneChat,
+  type PhoneEntry,
+  type PhoneExtras,
+  type PhoneShortcut,
+  pictureAddress,
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
@@ -31,9 +33,49 @@ export interface View {
 export const MIN_SCALE = 0.05;
 export const MAX_SCALE = 200;
 
-/** The chat as HTML: the messages, the tools that the agent called with how they ended, and what failed. */
+/**
+ * A picture of the chat as a button: small, as the server makes it, which a tap shows
+ * whole; with its number where it is one of a slideshow.
+ */
+export function pictureTileHtml(
+  key: string,
+  label: string,
+  number?: number,
+): string {
+  return `<button type="button" class="chat-picture" data-picture="${escapeHtml(key)}" aria-label="${escapeHtml(label)}"><img src="${escapeHtml(pictureAddress(key, true))}" alt="" loading="lazy">${number === undefined ? "" : `<span class="slide-number">${number}</span>`}</button>`;
+}
+
+/** A message of the user, with the pictures that went with it as pictures to tap, and the other files and objects as chips. */
+function userHtml(prompt: string, chips: readonly LoggedChip[]): string {
+  const pictures = chips.filter((chip) => chip.key);
+  const html = userMessageHtml(
+    prompt,
+    chips.filter((chip) => !chip.key),
+  );
+  return pictures.length === 0
+    ? html
+    : html.replace(
+        /<\/li>$/,
+        `<div class="sent-pictures">${pictures.map((chip) => pictureTileHtml(chip.key as string, chip.name)).join("")}</div></li>`,
+      );
+}
+
+/** The new pictures of a slideshow, numbered, each small to tap, which shows it whole with the others beside it. */
+function slidesHtml(keys: readonly string[], text: Text): string {
+  return `<li class="slides" data-slides="${escapeHtml(keys.join(" "))}"><div class="slide-grid">${keys
+    .map((key, at) =>
+      pictureTileHtml(
+        key,
+        text("chat.picture", { number: at + 1, count: keys.length }),
+        at + 1,
+      ),
+    )
+    .join("")}</div></li>`;
+}
+
+/** The chat as HTML: the messages, the tools that the agent called with how they ended, what failed, and the pictures. */
 export function phoneChatHtml(
-  entries: readonly ChatEntry[],
+  entries: readonly PhoneEntry[],
   text: Text,
 ): string {
   const rows: string[] = [];
@@ -41,7 +83,7 @@ export function phoneChatHtml(
   for (const entry of entries) {
     switch (entry.type) {
       case "user":
-        rows.push(userMessageHtml(entry.prompt, entry.chips));
+        rows.push(userHtml(entry.prompt, entry.chips));
         break;
       case "text":
         rows.push(`<li class="message agent">${markdownHtml(entry.text)}</li>`);
@@ -78,8 +120,11 @@ export function phoneChatHtml(
         break;
       case "picture":
         rows.push(
-          `<li class="message note">${escapeHtml(text("phone.picture"))}</li>`,
+          `<li class="message picture">${pictureTileHtml(entry.key, text("chat.chosenPicture"))}</li>`,
         );
+        break;
+      case "pictures":
+        rows.push(slidesHtml(entry.keys, text));
         break;
     }
   }
@@ -285,22 +330,24 @@ export function staleBuild(
   return own !== "" && own !== served && loaded !== served;
 }
 
+/**
+ * The pictures that the viewer goes through, and the one it shows: the pictures of a
+ * slideshow, or one alone.
+ */
+export interface Viewed {
+  readonly keys: readonly string[];
+  readonly at: number;
+}
+
+/** The picture before or after the one that the viewer shows, round. */
+export function stepViewed(viewed: Viewed, step: number): Viewed {
+  const count = viewed.keys.length;
+  return { ...viewed, at: (((viewed.at + step) % count) + count) % count };
+}
+
 /** The code of the QR code in the fragment of the address, or null for none. */
 export function pairCodeOf(hash: string): string | null {
   return /^#([A-Za-z0-9_-]{16,64})$/.exec(hash)?.[1] ?? null;
-}
-
-/** The size that a photo of the phone goes as: its longer side at most `longest` pixels. */
-export function shrunk(
-  width: number,
-  height: number,
-  longest = 2048,
-): { readonly width: number; readonly height: number } {
-  const factor = Math.min(1, longest / Math.max(width, height, 1));
-  return {
-    width: Math.max(1, Math.round(width * factor)),
-    height: Math.max(1, Math.round(height * factor)),
-  };
 }
 
 /** The photos that go with the next message, each with a button that takes it off. */

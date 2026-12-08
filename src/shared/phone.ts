@@ -67,9 +67,21 @@ export interface PhoneCanvas {
   } | null;
 }
 
-/** The chat as the phone shows it: its entries, a picture without its data, and whether the agent works. */
+/**
+ * An entry of the chat as the phone gets it: a picture by its key alone, never its
+ * data or its file, which the phone loads small, and whole on a tap.
+ */
+export type PhoneEntry =
+  | Exclude<ChatEntry, { readonly type: "picture" | "pictures" }>
+  | { readonly type: "picture"; readonly key: string }
+  | {
+      readonly type: "pictures";
+      readonly keys: readonly string[];
+    };
+
+/** The chat as the phone shows it: its entries, a picture by its key, and whether the agent works. */
 export interface PhoneChat {
-  readonly entries: readonly ChatEntry[];
+  readonly entries: readonly PhoneEntry[];
   readonly working: boolean;
 }
 
@@ -188,10 +200,13 @@ function plain(words: string): string {
  * The note of the last turn of the chat: what failed, else the last message of the
  * agent, which asks where its last paragraph has a question mark.
  */
-export function turnNote(entries: readonly ChatEntry[], text: Text): TurnNote {
+export function turnNote(
+  entries: readonly (ChatEntry | PhoneEntry)[],
+  text: Text,
+): TurnNote {
   let said = "";
   for (let at = entries.length - 1; at >= 0; at -= 1) {
-    const entry = entries[at] as ChatEntry;
+    const entry = entries[at] as ChatEntry | PhoneEntry;
     if (entry.type === "user" && !entry.steered) {
       break;
     }
@@ -274,15 +289,48 @@ export function phoneCanvas(document: Document): PhoneCanvas {
   };
 }
 
-/** The chat for the phone: the newest entries, each picture without its data, which only the window shows. */
+/** The chat for the phone: the newest entries, each picture by its key, without its data or its file. */
 export function phoneChat(log: ChatLog, working: boolean): PhoneChat {
   return {
-    entries: log.entries
-      .slice(-PHONE_ENTRIES)
-      .map((entry) =>
-        entry.type === "picture" ? { type: "picture", src: "" } : entry,
-      ),
+    entries: log.entries.slice(-PHONE_ENTRIES).map((entry): PhoneEntry => {
+      if (entry.type === "picture") {
+        return { type: "picture", key: chatPictureKey(entry.src) };
+      }
+      if (entry.type === "pictures") {
+        return {
+          type: "pictures",
+          keys: entry.pictures.map((picture) => picture.key),
+        };
+      }
+      return entry;
+    }),
     working,
+  };
+}
+
+/**
+ * The key of a picture of the chat by its data URL, the same wherever the chat shows
+ * it, in a slideshow or kept: a few of its characters, quick for a large one.
+ */
+export function chatPictureKey(src: string): string {
+  return photoKey(src, "chat");
+}
+
+/** The address of a picture of the chat on the server of the phone: small, or whole. */
+export function pictureAddress(key: string, small: boolean): string {
+  return `/api/picture?key=${encodeURIComponent(key)}${small ? "&size=thumb" : ""}`;
+}
+
+/** The size that a picture goes as: its longer side at most `longest` pixels, never larger than it is. */
+export function shrunk(
+  width: number,
+  height: number,
+  longest = 2048,
+): { readonly width: number; readonly height: number } {
+  const factor = Math.min(1, longest / Math.max(width, height, 1));
+  return {
+    width: Math.max(1, Math.round(width * factor)),
+    height: Math.max(1, Math.round(height * factor)),
   };
 }
 

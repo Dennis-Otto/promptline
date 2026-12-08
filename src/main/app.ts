@@ -54,6 +54,7 @@ import {
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import {
+  chatPictureKey,
   lookDpi,
   type NotifyStatus,
   PHONE_PORT,
@@ -80,6 +81,7 @@ import {
   codexHome,
   codexProgram,
   keptProgram,
+  namedFirst,
   windowsCodexPackage,
 } from "./agents/codex.ts";
 import {
@@ -93,6 +95,13 @@ import { Steering, steerPrompt } from "./agents/steer.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
+import {
+  ChatPictures,
+  fileKey,
+  type PictureCodec,
+  SLIDE_PIXELS,
+  shrinker,
+} from "./chat-pictures.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
@@ -185,6 +194,8 @@ export type ElectronApi = Pick<
   | "shell"
 > & {
   autoUpdater: Updater;
+  /** The codec of pictures, which makes the small pictures of the chat for the phone; none in the tests. */
+  nativeImage?: PictureCodec;
 };
 
 export interface AppPaths {
@@ -1012,21 +1023,59 @@ export function startApp(
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which add_picture and import_svg alone may read.
     const attached = attachedFiles();
+    // The pictures of the chat for the phone, small as the codec of Electron makes them.
+    const shrink = shrinker(electron.nativeImage);
+    const shownPictures = new ChatPictures(attached.read, (bytes) =>
+      shrink(bytes),
+    );
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
     const pictureHost: PictureHost = {
-      program: keptProgram(
-        () =>
-          codexProgram(platform, environment, existsSync, windowsCodexPackage),
+      program: namedFirst(
+        environment,
         existsSync,
+        keptProgram(
+          () =>
+            codexProgram(
+              platform,
+              environment,
+              existsSync,
+              windowsCodexPackage,
+            ),
+          existsSync,
+        ),
       ),
       spawn: agents
         ? (args, program) => agents.spawn(args, program)
         : undefined,
-      home: codexHome(environment),
+      // Asked anew for each job, as the end-to-end test sets it while the app runs.
+      get home() {
+        return codexHome(environment);
+      },
       attached,
+      // The new pictures go into the chat, which keeps each by its file, its key and a
+      // small preview, for the slideshow of each window and of the phone.
       show: (pictures) => {
+        const shown = pictures.map(({ path: file, url }) => {
+          const small = shrink(attached.read(file), SLIDE_PIXELS);
+          return {
+            path: file,
+            key: chatPictureKey(url),
+            ...(small
+              ? {
+                  thumb: `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`,
+                }
+              : {}),
+          };
+        });
+        chatLog = logged(chatLog, { type: "pictures", pictures: shown });
         for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", { type: "pictures", pictures });
+          window.webContents.send("chat-event", {
+            type: "pictures",
+            pictures: shown.map((picture, at) => ({
+              ...picture,
+              url: pictures[at]?.url,
+            })),
+          });
         }
       },
     };
@@ -1292,16 +1341,25 @@ export function startApp(
         const agent: ChatAgent = settings.chatAgent;
         openTurn = null;
         const missed = missedTurns(chatLog, agent);
+        // The pictures sent, by their keys, which the phone loads them by.
+        const keys = (Array.isArray(files) ? files : []).map((file) =>
+          /\.(png|jpe?g|gif|webp)$/i.test(file.name)
+            ? fileKey(file.data)
+            : null,
+        );
         chatLog = logged(chatLog, {
           type: "user",
           agent,
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
-            ...(Array.isArray(files) ? files : []).map(({ name, thumb }) => ({
-              name,
-              thumb,
-            })),
+            ...(Array.isArray(files) ? files : []).map(
+              ({ name, thumb }, at) => ({
+                name,
+                thumb,
+                key: keys[at],
+              }),
+            ),
           ],
         });
         if (typeof files === "string") {
@@ -1356,6 +1414,12 @@ export function startApp(
           attached.add(saved);
         }
         const own = paths.slice(0, files.length);
+        own.forEach((file, at) => {
+          const key = keys[at];
+          if (key) {
+            shownPictures.add(key, file);
+          }
+        });
         const linkPaths = new Map(
           linked.map((link, at) => [
             link.url,
@@ -1679,6 +1743,7 @@ export function startApp(
         chat: () => ({ log: chatLog, working: turn !== null }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
+        picture: (key, small) => shownPictures.get(key, chatLog, small),
         // To the window of the drawing, not another one such as that which asks
         // before the X1 moves.
         prompt: (prompt, files, objects) =>

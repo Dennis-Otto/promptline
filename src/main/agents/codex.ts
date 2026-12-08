@@ -97,6 +97,22 @@ export function keptProgram(
   };
 }
 
+/**
+ * The program that PROMPTLINE_CODEX names, at once and even where it is named while the
+ * app runs, as the end-to-end test does with a stand-in for Codex; else the one that
+ * `kept` keeps. Naming one costs no lookup, so it needs no keeping.
+ */
+export function namedFirst(
+  env: NodeJS.ProcessEnv,
+  exists: (file: string) => boolean,
+  kept: () => Promise<string | null>,
+): () => Promise<string | null> {
+  return async () => {
+    const named = env.PROMPTLINE_CODEX;
+    return named && exists(named) ? named : kept();
+  };
+}
+
 /** Where Codex keeps its data, and the pictures that it generates. */
 export function codexHome(env: NodeJS.ProcessEnv, home = os.homedir()): string {
   return env.CODEX_HOME || path.join(home, ".codex");
