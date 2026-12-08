@@ -760,7 +760,7 @@ export function inspect(
   }));
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a better order.
   const whole = ids.length === 0;
-  const seconds = whole ? jobTime(document).seconds : 0;
+  const seconds = whole ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
       ? [

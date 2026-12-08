@@ -330,9 +330,9 @@ const solverOf = sharedSolver;
 
 /** The document that the tools work on, and who calls them. */
 
-/** How long the laser runs a document, in whole seconds, as the tools say it. */
-function timeOf(document: Document) {
-  const time = jobTime(document);
+/** How long the laser runs a document, in whole seconds, as the tools say it, with the user's own machines. */
+function timeOf(document: Document, own: readonly Machine[]) {
+  const time = jobTime(document, own);
   return {
     seconds: Math.round(time.seconds),
     processes: time.processes.map(({ process, seconds }) => ({
@@ -1114,7 +1114,7 @@ export const TOOLS: readonly Tool[] = [
           mm: Math.round(length * 10) / 10,
         }),
       ),
-      time: timeOf(workspace.history.document),
+      time: timeOf(workspace.history.document, workspace.machines?.() ?? []),
     }),
   }),
   tool({
@@ -1131,7 +1131,7 @@ export const TOOLS: readonly Tool[] = [
       }
       return {
         changed: edit !== null,
-        time: timeOf(workspace.history.document),
+        time: timeOf(workspace.history.document, workspace.machines?.() ?? []),
       };
     },
   }),
