@@ -7,6 +7,16 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.4.0](https://github.com/Dennis-Otto/promptline/compare/v1.3.1...v1.4.0) (2026-12-07)
+
+### Added
+
+- **Several plates.** Where the parts don't fit onto one sheet, nesting lays the rest onto further plates beside the artboard, each clear of what lies there already. The bar of the plates in the status bar says what lies on each and how long the laser runs it; a click shows a plate, **+** adds one, and **×** takes an empty one away. *Open in xTool Studio* opens the plate shown, the sheet *xTool devices* opens one plate after the other with *Next Plate*, and *File › Save xTool Files…* saves a file for each plate. *Prepare an Order* can put its plates into the drawing, the check looks at each object on its own plate, and the chat nests onto plates, lists, adds and removes them, opens a plate in xTool Studio and saves the files. The phone shows all plates.
+
+### Fixed
+
+- **The phone while Promptline is off.** Promptline Lite on the home screen no longer opens black while Promptline on the computer is closed or the computer is off. The phone keeps the page, which then says that Promptline can't be reached, with *Try Again*, and connects by itself once Promptline runs again; back in front, it tries at once. After an update of Promptline the phone loads the new page by itself.
+
 ## [1.3.1](https://github.com/Dennis-Otto/promptline/compare/v1.3.0...v1.3.1) (2026-12-07)
 
 ### Fixed
