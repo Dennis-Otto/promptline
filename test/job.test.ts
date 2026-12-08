@@ -213,18 +213,18 @@ describe("the job of the laser", () => {
     assert.equal(inspect(createDocument(), [], bounds).lengths, undefined);
   });
 
-  it("comes from the chat: the time with the check, and the order of the cuts", () => {
+  it("comes from the chat: the time with the check, and the order of the cuts", async () => {
     const space: Workspace = {
       history: new History(parts()),
       client: "Test agent",
       changed: () => {},
     };
-    const call = (name: string) => {
+    const call = async (name: string) => {
       const tool = TOOLS.find((each) => each.name === name);
       assert.ok(tool, name);
-      return tool.run(space, {} as never) as Record<string, unknown>;
+      return (await tool.run(space, {} as never)) as Record<string, unknown>;
     };
-    const checked = call("check_document").time as {
+    const checked = (await call("check_document")).time as {
       seconds: number;
       processes: { process: string; seconds: number }[];
       travelMm: number;
@@ -234,12 +234,12 @@ describe("the job of the laser", () => {
       ["cut"],
     );
     assert.ok(checked.seconds > 0 && checked.travelMm > 0);
-    const ordered = call("order_cuts");
+    const ordered = await call("order_cuts");
     assert.equal(ordered.changed, true);
     assert.equal(
       space.history.steps.at(-1)?.label,
       "Order the cuts inside out",
     );
-    assert.equal(call("order_cuts").changed, false);
+    assert.equal((await call("order_cuts")).changed, false);
   });
 });

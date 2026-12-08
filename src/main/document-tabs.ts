@@ -4,12 +4,12 @@
  * use. The others are parked, with their steps, their file and their chat, and a tab
  * that is chosen takes their place, so that nothing else needs to know of tabs.
  */
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { unzipSync } from "fflate";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
-import { packProject } from "../shared/document/file.ts";
 import type { History, HistoryState } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { ChatHolder, Project, ProjectState } from "./project.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 
 /** What the tabs do, from the menus, the keys and the tab bar. */
 export const TAB_COMMANDS = [
@@ -316,31 +316,24 @@ export class Tabs {
   }
 
   /**
-   * The projects with changes, for the copy after a crash: one is its project file,
-   * several are files of an archive of their own, which restore takes apart.
+   * The projects with changes, for the copy after a crash, packed by the work given:
+   * one is its project file, several are files of an archive of their own, which
+   * restore takes apart.
    */
-  packed(app: string): Uint8Array {
-    const files = this.#ids.flatMap((id) => {
+  packed(app: string, work: Work = inlineWork): Promise<Uint8Array> {
+    const tabs = this.#ids.flatMap((id) => {
       const parked = this.#parked.get(id);
       if (!parked) {
-        return this.#project.dirty ? [this.#project.packed()] : [];
+        return this.#project.dirty
+          ? [{ document: this.#history.document, chat: this.#chat.get() }]
+          : [];
       }
       return this.#project.describe(parked.project, parked.history.revision)
         .dirty
-        ? [packProject(parked.history.document, app, parked.chat)]
+        ? [{ document: parked.history.document, chat: parked.chat }]
         : [];
     });
-    return files.length === 1
-      ? (files[0] as Uint8Array)
-      : zipSync(
-          Object.fromEntries([
-            ["tabs.json", strToU8(`${files.length}\n`)],
-            ...files.map((file, index) => [
-              `tab-${index + 1}.promptline`,
-              file,
-            ]),
-          ]),
-        );
+    return work.run("packTabs", { tabs, app });
   }
 }
 

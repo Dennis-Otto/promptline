@@ -228,11 +228,11 @@ describe("the tabs of the documents", () => {
     assert.equal(await clean.mayLeave(), true);
   });
 
-  it("keep the tabs with changes for after a crash: one as its file, several in an archive", () => {
+  it("keep the tabs with changes for after a crash: one as its file, several in an archive", async () => {
     const { history, made } = tabs();
     history.commit(hide);
     made.add();
-    const one = made.packed("0.1.0");
+    const one = await made.packed("0.1.0");
     assert.deepEqual(unpackTabs(one), [one]);
     assert.equal(
       unpackProjectFile(one).document.layers.find(
@@ -241,7 +241,7 @@ describe("the tabs of the documents", () => {
       false,
     );
     history.commit(hide);
-    const both = made.packed("0.1.0");
+    const both = await made.packed("0.1.0");
     assert.deepEqual(Object.keys(unzipSync(both)).sort(), [
       "tab-1.promptline",
       "tab-2.promptline",
@@ -251,7 +251,7 @@ describe("the tabs of the documents", () => {
     // A parked tab without changes stays out.
     made.add();
     made.select(1);
-    assert.equal(unpackTabs(made.packed("0.1.0")).length, 2);
+    assert.equal(unpackTabs(await made.packed("0.1.0")).length, 2);
     // Something that is no archive, or an archive of another kind, is one copy.
     const plain = new Uint8Array([1, 2, 3]);
     assert.deepEqual(unpackTabs(plain), [plain]);

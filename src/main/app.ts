@@ -32,8 +32,9 @@ import {
   sessionOf,
   withSession,
 } from "../shared/chat-log.ts";
+import { leanDocument } from "../shared/document/check.ts";
 import { relinker } from "../shared/document/constraints.ts";
-import { documentFrom, unpackProjectFile } from "../shared/document/file.ts";
+import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { type Document, MAX_PLATES } from "../shared/document/model.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
@@ -72,6 +73,7 @@ import {
 import {
   codexHome,
   codexProgram,
+  keptProgram,
   windowsCodexPackage,
 } from "./agents/codex.ts";
 import {
@@ -134,8 +136,8 @@ import {
   writeRecent,
 } from "./recent.ts";
 import { readRecipes, writeRecipes } from "./recipe-file.ts";
-import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
-import { newProblems, reviewPrompt } from "./review.ts";
+import { RECOVERY_INTERVAL, recoveryFile, recoveryKeeper } from "./recovery.ts";
+import { reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import { TemplateLibrary } from "./templates.ts";
 import {
@@ -151,6 +153,7 @@ import {
   readPlacement,
   writePlacement,
 } from "./window-state.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 import { laserHandlers } from "./x1/ipc.ts";
 import type { Laser } from "./x1/laser.ts";
 import { launchDetached, openInXtool } from "./xtool.ts";
@@ -638,6 +641,9 @@ export function startApp(
   >,
   // The errors of the app, kept on this computer for a report the user reads first.
   problems: Problems = new Problems(null),
+  // Who does the long work, such as packing a large project, off the main process;
+  // the main process itself in the tests.
+  work: Work = inlineWork,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -954,8 +960,11 @@ export function startApp(
     const attached = attachedFiles();
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
     const pictureHost: PictureHost = {
-      program: () =>
-        codexProgram(platform, environment, existsSync, windowsCodexPackage),
+      program: keptProgram(
+        () =>
+          codexProgram(platform, environment, existsSync, windowsCodexPackage),
+        existsSync,
+      ),
       spawn: agents
         ? (args, program) => agents.spawn(args, program)
         : undefined,
@@ -1026,6 +1035,7 @@ export function startApp(
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
       cutter,
+      work,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
@@ -1133,17 +1143,17 @@ export function startApp(
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
-    ipcMain.handle("agent-readiness", () =>
+    ipcMain.handle("agent-readiness", async () =>
       agents
         ? readiness(
             (args, program) => agents.spawn(args, program),
             settings.claudeCommand,
-            pictureHost.program(),
+            await pictureHost.program(),
           )
         : { claude: "missing", codex: "missing" },
     );
     ipcMain.handle("chat-models", async () => {
-      const program = pictureHost.program();
+      const program = await pictureHost.program();
       if (!(program && agents)) {
         return { codex: null };
       }
@@ -1254,7 +1264,7 @@ export function startApp(
           });
           return;
         }
-        const codex = agent === "codex" ? pictureHost.program() : null;
+        const codex = agent === "codex" ? await pictureHost.program() : null;
         if (agent === "codex" && !codex) {
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
@@ -1394,9 +1404,15 @@ export function startApp(
             images = [];
             continue;
           }
+          // Off the main process, as the check of a large design takes long.
+          const after = history.document;
           const problems =
-            !checked && done && settings.selfCheck
-              ? newProblems(drawn, history.document, settings.machines)
+            !checked && done && settings.selfCheck && drawn !== after
+              ? await work.run("newProblems", {
+                  before: leanDocument(drawn),
+                  after: leanDocument(after),
+                  machines: settings.machines,
+                })
               : [];
           checked = true;
           if (problems.length === 0) {
@@ -1757,6 +1773,7 @@ export function startApp(
         openInXtool(file, platform, environment, existsSync, launchDetached),
       null,
       paths.sample ?? null,
+      work,
     );
     const opened = project;
     // Each document in a tab: a new one, one opened and the sample come in a tab of
@@ -2063,12 +2080,13 @@ export function startApp(
       BrowserWindow.getAllWindows()[0]?.webContents.once(
         "did-finish-load",
         () =>
-          void dialogs.recover().then((restore) => {
+          void dialogs.recover().then(async (restore) => {
             if (restore) {
               try {
-                // Each tab with changes comes back in a tab of its own.
+                // Each tab with changes comes back in a tab of its own, read off
+                // the main process, as a large project takes long to read.
                 for (const [index, copy] of unpackTabs(left).entries()) {
-                  const restored = unpackProjectFile(copy);
+                  const restored = await work.run("unpack", copy);
                   if (index > 0) {
                     tabbed.add();
                   }
@@ -2084,17 +2102,15 @@ export function startApp(
     }
     if (recovery) {
       const version = app.getVersion();
+      const keep = recoveryKeeper(recovery);
       every(
         () =>
-          keepRecovery(
-            {
-              get dirty() {
-                return tabbed.dirty;
-              },
-              packed: () => tabbed.packed(version),
+          void keep({
+            get dirty() {
+              return tabbed.dirty;
             },
-            recovery,
-          ),
+            packed: () => tabbed.packed(version, work),
+          }),
         RECOVERY_INTERVAL,
       );
     }

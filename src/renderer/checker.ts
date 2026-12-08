@@ -6,9 +6,13 @@
  * fails, the page checks itself, as before.
  */
 
-import { checkDocument, type Finding } from "../shared/document/check.ts";
+import {
+  checkDocument,
+  type Finding,
+  leanDocument,
+} from "../shared/document/check.ts";
 import type { Machine } from "../shared/document/machines.ts";
-import type { Document, DrawObject } from "../shared/document/model.ts";
+import type { Document } from "../shared/document/model.ts";
 
 /** A job for the worker: a document to check, and the user's own machines. */
 export interface CheckJob {
@@ -34,29 +38,6 @@ export interface CheckWorker {
 /** The worker's answer to a job, which it computes. */
 export function answerCheck(job: CheckJob): CheckAnswer {
   return { id: job.id, findings: checkDocument(job.document, job.machines) };
-}
-
-/**
- * The document as the check reads it: without the pixels of its pictures, its photo
- * of the bed and its fonts, which the check never looks at and which would only be
- * copied to the worker.
- */
-export function leanDocument(document: Document): Document {
-  const objects: Record<string, DrawObject> = {};
-  for (const [id, object] of Object.entries(document.objects)) {
-    if (object.kind === "image") {
-      const { original: _original, ...picture } = object;
-      objects[id] = { ...picture, src: "" };
-    } else {
-      objects[id] = object;
-    }
-  }
-  const { fonts: _fonts, ...rest } = document;
-  return {
-    ...rest,
-    objects,
-    ...(document.bed ? { bed: { ...document.bed, photo: undefined } } : {}),
-  };
 }
 
 /** Checks a document a moment later, and calls back with its findings, unless a newer one came. */

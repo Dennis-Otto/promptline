@@ -253,7 +253,7 @@ describe("pictures from the API of OpenAI", () => {
     const attached = attachedFiles();
     const shown: ShownPicture[][] = [];
     const host = {
-      program: () => null,
+      program: async () => null,
       home: "",
       attached,
       show: (pictures: readonly ShownPicture[]) => shown.push([...pictures]),

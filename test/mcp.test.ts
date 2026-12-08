@@ -30,7 +30,7 @@ function workspace(document: Document = welcomeDocument()) {
 }
 
 describe("the tools", () => {
-  it("read the document, the top layer first, with every object on request", () => {
+  it("read the document, the top layer first, with every object on request", async () => {
     const { call } = workspace();
     const short = call("get_document") as ReturnType<typeof summary>;
     assert.deepEqual(
@@ -41,7 +41,7 @@ describe("the tools", () => {
       { id: "frame", kind: "rect", name: "Frame" },
     ]);
     assert.ok("objects" in call("get_document", { detail: true }));
-    const checked = call("check_document") as {
+    const checked = (await call("check_document")) as {
       findings: { kind: string; ids: string[] }[];
     };
     assert.deepEqual(checked.findings, []);
@@ -205,7 +205,7 @@ describe("the tools", () => {
     assert.deepEqual(fresh.call("redo"), { redone: null });
   });
 
-  it("set the artboard to the working area of a machine, and list the machines", () => {
+  it("set the artboard to the working area of a machine, and list the machines", async () => {
     const { space, call } = workspace();
     assert.deepEqual(call("list_machines").artboard, null);
     assert.deepEqual(call("set_artboard", { machine: "x1" }), {
@@ -253,7 +253,7 @@ describe("the tools", () => {
     // The welcome engraves, which the user's own machine here doesn't offer.
     assert.deepEqual(
       (
-        call("check_document") as {
+        (await call("check_document")) as {
           findings: { kind: string; machine: string; process: string }[];
         }
       ).findings.map(({ kind, machine, process }) => [kind, machine, process]),

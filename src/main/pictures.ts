@@ -25,7 +25,7 @@ export interface ShownPicture {
 /** What a request for pictures needs of the app. */
 export interface PictureHost {
   /** The program of Codex; null where it isn't installed. */
-  program(): string | null;
+  program(): Promise<string | null>;
   /** Starts a program with the arguments; undefined where the app starts none. */
   readonly spawn?:
     | ((args: readonly string[], program: string) => AgentProcess)
@@ -56,7 +56,7 @@ export async function chatPictures(
   count: number,
   from: readonly string[],
 ): Promise<{ files: string[] } | { why: string }> {
-  const program = host.program();
+  const program = await host.program();
   if (!program || !host.spawn) {
     return {
       why: "Codex isn't installed here: the app of Codex from OpenAI, signed in with ChatGPT, makes the pictures.",

@@ -18,6 +18,7 @@ import {
   Project,
   type Unsaved,
 } from "../src/main/project.ts";
+import { inlineWork, packTabs, type Work } from "../src/main/work/jobs.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import {
   documentFrom,
@@ -225,10 +226,10 @@ describe("the project of the window", () => {
     assert.deepEqual(saved.history.document, welcomeDocument());
   });
 
-  it("packs its document for the copy after a crash, and takes such a copy back with its changes", () => {
-    const { history, opened, shown } = project({});
+  it("takes a copy after a crash back with its changes", () => {
+    const { history, shown } = project({});
     history.commit(hide);
-    const copy = opened.packed();
+    const copy = packProject(history.document, "0.1.0");
     assert.equal(
       unpackProject(copy).layers.find((layer) => layer.id === "engrave")
         ?.visible,
@@ -268,6 +269,53 @@ describe("the project of the window", () => {
     const again = project({ save: `${file}.promptline` });
     assert.equal(await again.opened.run("save-as"), true);
     assert.equal(again.opened.file, `${file}.promptline`);
+  });
+
+  it("leaves the project of another tab as it is, where a tab is chosen while a save is packed", async () => {
+    const history = new History(welcomeDocument());
+    const file = path.join(folder, "Overtaken.promptline");
+    const { fake } = dialogs({ save: file });
+    let packing: () => void = () => {};
+    const packed = new Promise<void>((resolve) => {
+      packing = resolve;
+    });
+    let finish: () => void = () => {};
+    const slow: Work = {
+      run: async (job, input) => {
+        if (job === "pack") {
+          packing();
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+        }
+        return inlineWork.run(job, input);
+      },
+    };
+    const overtaken = new Project(
+      history,
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      null,
+      null,
+      slow,
+    );
+    history.commit(hide);
+    const saving = overtaken.save();
+    await packed;
+    // Another tab is chosen while the project is packed.
+    overtaken.resume({ file: null, named: { title: "Probe" }, saved: -1 });
+    finish();
+    assert.equal(await saving, true);
+    assert.equal(existsSync(file), true);
+    assert.equal(overtaken.file, null);
+    assert.equal(overtaken.name, "Probe");
+    assert.equal(overtaken.dirty, true);
   });
 
   it("saves nothing when the user cancels, and says why a save fails", async () => {
@@ -655,7 +703,12 @@ describe("the project of the window", () => {
       entries: [{ type: "user", prompt: "Draw a lid", chips: [] }],
     });
     // The copy after a crash keeps the chat too, which restoring takes back.
-    assert.deepEqual(unpackProjectFile(chatty.packed()).chat, chat);
+    assert.deepEqual(
+      unpackProjectFile(
+        packTabs([{ document: history.document, chat }], "0.1.0"),
+      ).chat,
+      chat,
+    );
     assert.equal(await chatty.run("new"), true);
     assert.deepEqual(chat, EMPTY_CHAT);
     assert.equal(await chatty.open(saved), true);

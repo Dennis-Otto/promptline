@@ -3106,8 +3106,9 @@ describe("the project of the app", () => {
       "Untitled — Edited",
     );
     assert.throws(() => readFileSync(file), /ENOENT/);
-    // Every two minutes the changes are kept.
+    // Every two minutes the changes are kept, packed and written beside the window's work.
     ticks[0]?.();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     assert.ok(readFileSync(file).length > 0);
     // Closed without saving, as the user wants: no copy.
     fake.answer(1);

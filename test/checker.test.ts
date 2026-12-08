@@ -6,9 +6,12 @@ import {
   type CheckJob,
   type CheckWorker,
   checker,
-  leanDocument,
 } from "../src/renderer/checker.ts";
-import { checkDocument, type Finding } from "../src/shared/document/check.ts";
+import {
+  checkDocument,
+  type Finding,
+  leanDocument,
+} from "../src/shared/document/check.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 

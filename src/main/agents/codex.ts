@@ -5,10 +5,11 @@
  * with the request on stdin and takes the pictures that the run saved under
  * $CODEX_HOME/generated_images/<thread>, as Codex keeps them.
  */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { lines, type Spawn } from "./claude.ts";
 
 /** The most pictures that one request makes. */
@@ -19,12 +20,12 @@ export const MAX_PICTURES = 4;
  * the app of Codex brings on Windows, from the Microsoft Store, or on macOS; null
  * where none is.
  */
-export function codexProgram(
+export async function codexProgram(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
   exists: (file: string) => boolean,
-  packageDir: () => string | null,
-): string | null {
+  packageDir: () => Promise<string | null>,
+): Promise<string | null> {
   const named = env.PROMPTLINE_CODEX;
   if (named && exists(named)) {
     return named;
@@ -33,7 +34,7 @@ export function codexProgram(
     platform === "win32"
       ? ((dir) =>
           dir ? path.win32.join(dir, "app", "resources", "codex.exe") : null)(
-          packageDir(),
+          await packageDir(),
         )
       : platform === "darwin"
         ? "/Applications/Codex.app/Contents/Resources/codex"
@@ -41,22 +42,59 @@ export function codexProgram(
   return found && exists(found) ? found : null;
 }
 
-/** The folder of the app of Codex from the Microsoft Store; null without it. */
-export function windowsCodexPackage(
-  run: (file: string, args: readonly string[]) => string = (file, args) =>
-    execFileSync(file, args, { encoding: "utf8", windowsHide: true }),
-): string | null {
+/**
+ * The folder of the app of Codex from the Microsoft Store; null without it. PowerShell
+ * takes a few seconds to answer, which the main process doesn't wait for.
+ */
+export async function windowsCodexPackage(
+  run: (file: string, args: readonly string[]) => Promise<string> = async (
+    file,
+    args,
+  ) =>
+    (
+      await promisify(execFile)(file, [...args], {
+        encoding: "utf8",
+        windowsHide: true,
+      })
+    ).stdout,
+): Promise<string | null> {
   try {
-    const dir = run("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "(Get-AppxPackage -Name OpenAI.Codex).InstallLocation",
-    ]).trim();
+    const dir = (
+      await run("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "(Get-AppxPackage -Name OpenAI.Codex).InstallLocation",
+      ])
+    ).trim();
     return dir || null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The program of Codex, looked up once and kept while it is there, as asking Windows
+ * for it takes seconds; looked up again where it is gone, as after an update of its
+ * app, which moves it, or where it wasn't installed yet. Who asks while it is looked up
+ * waits for that lookup.
+ */
+export function keptProgram(
+  find: () => Promise<string | null>,
+  exists: (file: string) => boolean,
+): () => Promise<string | null> {
+  let kept: string | null = null;
+  let finding: Promise<string | null> | null = null;
+  return async () => {
+    if (kept !== null && exists(kept)) {
+      return kept;
+    }
+    finding ??= find().finally(() => {
+      finding = null;
+    });
+    kept = await finding;
+    return kept;
+  };
 }
 
 /** Where Codex keeps its data, and the pictures that it generates. */

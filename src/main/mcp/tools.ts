@@ -42,7 +42,7 @@ import {
 } from "../../shared/document/bed.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
-import { boxOf, checkDocument } from "../../shared/document/check.ts";
+import { boxOf, leanDocument } from "../../shared/document/check.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
@@ -96,14 +96,13 @@ import {
   pictureSize,
   withinPicture,
 } from "../../shared/document/image.ts";
-import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
+import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import {
   LAYERED_DEFAULTS,
   LAYERED_LIMITS,
   LAYERED_MODES,
 } from "../../shared/document/layered.ts";
-import { processLengths } from "../../shared/document/length.ts";
 import {
   MAX_PIECES,
   MAX_TOPPER_TEXT,
@@ -183,7 +182,6 @@ import {
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
-  priceOf,
   type Rates,
 } from "../../shared/document/price.ts";
 import {
@@ -280,6 +278,7 @@ import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
+import { inlineWork, type Work } from "../work/jobs.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -329,19 +328,6 @@ import type {
 const solverOf = sharedSolver;
 
 /** The document that the tools work on, and who calls them. */
-
-/** How long the laser runs a document, in whole seconds, as the tools say it. */
-function timeOf(document: Document) {
-  const time = jobTime(document);
-  return {
-    seconds: Math.round(time.seconds),
-    processes: time.processes.map(({ process, seconds }) => ({
-      process,
-      seconds: Math.round(seconds),
-    })),
-    travelMm: Math.round(time.travel),
-  };
-}
 
 export interface Workspace {
   readonly history: History;
@@ -419,6 +405,8 @@ export interface Workspace {
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save">
     | undefined;
+  /** Who does the long work, such as a check, off the main process; the main process itself without it. */
+  readonly work?: Work | undefined;
 }
 
 /** The library of templates of the workspace; a DocumentError where there is none. */
@@ -1103,19 +1091,12 @@ export const TOOLS: readonly Tool[] = [
       "What xTool Studio would get wrong: objects beyond the artboard or beyond the working area of the machine that the artboard names, and processes that the machine doesn't offer (errors); open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export (warnings); layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {},
     readOnly: true,
-    run: (workspace) => ({
-      findings: checkDocument(
-        workspace.history.document,
-        workspace.machines?.() ?? [],
-      ),
-      lengths: processLengths(workspace.history.document).map(
-        ({ process, length }) => ({
-          process,
-          mm: Math.round(length * 10) / 10,
-        }),
-      ),
-      time: timeOf(workspace.history.document),
-    }),
+    // Off the main process: in a large design the check takes long.
+    run: (workspace) =>
+      (workspace.work ?? inlineWork).run("check", {
+        document: leanDocument(workspace.history.document),
+        machines: workspace.machines?.() ?? [],
+      }),
   }),
   tool({
     name: "order_cuts",
@@ -1124,14 +1105,17 @@ export const TOOLS: readonly Tool[] = [
       "Puts the objects of each layer that cuts in the order the laser cuts best: the holes and inner parts of a part before the part, which would fall and move once cut free, and from each to the nearest next, which keeps the moves short. Returns whether the order changed, and the time of the job after it.",
     input: {},
     readOnly: false,
-    run: (workspace) => {
+    run: async (workspace) => {
       const edit = cutOrderEdit(workspace.history.document);
       if (edit) {
         step(workspace, edit.label, edit.operations);
       }
       return {
         changed: edit !== null,
-        time: timeOf(workspace.history.document),
+        time: await (workspace.work ?? inlineWork).run(
+          "time",
+          leanDocument(workspace.history.document),
+        ),
       };
     },
   }),
@@ -2109,7 +2093,7 @@ export const TOOLS: readonly Tool[] = [
       margin: z.number().min(0).optional().describe("The markup in percent"),
     },
     readOnly: true,
-    run: (workspace, { quantity, ...given }) => {
+    run: async (workspace, { quantity, ...given }) => {
       const base = workspace.rates?.() ?? DEFAULT_RATES;
       const rates: Rates = {
         hourlyRate: given.hourlyRate ?? base.hourlyRate,
@@ -2117,7 +2101,12 @@ export const TOOLS: readonly Tool[] = [
         materialPrice: given.materialPrice ?? base.materialPrice,
         margin: given.margin ?? base.margin,
       };
-      const price = priceOf(workspace.history.document, rates, quantity ?? 1);
+      // Off the main process: the time of the job of a large design takes long.
+      const price = await (workspace.work ?? inlineWork).run("price", {
+        document: leanDocument(workspace.history.document),
+        rates,
+        quantity: quantity ?? 1,
+      });
       if (!price) {
         throw new DocumentError(
           "The design has no part that the machine makes.",

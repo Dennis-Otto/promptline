@@ -4,6 +4,7 @@ import { execFile, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import {
   app,
   BrowserWindow,
@@ -30,6 +31,7 @@ import { c1Cutter } from "./c1/index.ts";
 import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
+import { WorkThread } from "./work/thread.ts";
 import { codec, x1Laser } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -257,4 +259,7 @@ startApp(
         : "",
   }),
   problems,
+  // The long work, such as packing a large project, in a thread of its own, which
+  // loads from the app's archive as the main process does.
+  new WorkThread(() => new Worker(new URL("./work/index.js", import.meta.url))),
 );

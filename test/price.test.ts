@@ -125,7 +125,7 @@ describe("the price of a job", () => {
     );
   });
 
-  it("comes from the chat, by the rates of the settings or those given", () => {
+  it("comes from the chat, by the rates of the settings or those given", async () => {
     const space: Workspace = {
       history: new History(sheet()),
       client: "Test agent",
@@ -134,15 +134,15 @@ describe("the price of a job", () => {
     };
     const tool = TOOLS.find((each) => each.name === "estimate_price");
     assert.ok(tool);
-    const call = (args: object) =>
-      tool.run(space, args as never) as Record<string, number>;
-    const one = call({});
+    const call = async (args: object) =>
+      (await tool.run(space, args as never)) as Record<string, number>;
+    const one = await call({});
     assert.equal(one.quantity, 1);
     assert.equal(one.areaMm2, 10_000);
     assert.equal(one.setup, 0);
     assert.equal(one.materialEach, 0.25);
     assert.equal(one.each, one.total);
-    const given = call({
+    const given = await call({
       quantity: 2,
       hourlyRate: 0,
       setupCost: 10,
@@ -153,15 +153,15 @@ describe("the price of a job", () => {
     // Without the rates of the settings, the defaults.
     const plain: Workspace = { ...space, rates: undefined };
     assert.deepEqual(
-      (tool.run(plain, {} as never) as { rates: object }).rates,
+      ((await tool.run(plain, {} as never)) as { rates: object }).rates,
       DEFAULT_RATES,
     );
     const empty: Workspace = {
       ...space,
       history: new History(createDocument()),
     };
-    assert.throws(
-      () => tool.run(empty, {} as never),
+    await assert.rejects(
+      async () => tool.run(empty, {} as never),
       /The design has no part that the machine makes/,
     );
   });

@@ -107,6 +107,7 @@ Professional, calm and technical, like an editor of the Mac with the precision o
 | Agents | the command-line tools of Claude Code and Codex, as processes of their own | the plans of the user, and no AI library inside the app |
 | Tools for agents | one MCP server of the app | the same tools for the chat and for other clients |
 | Project file | a zip with the document as JSON, its images and its chats | one file that keeps a design and its history |
+| Long work | a thread of its own beside the main process, for packing a project, its copy after a crash and the checks of a large design | the window keeps answering while a project of many MB is packed, and Windows never calls it frozen |
 
 A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, so that what you see is what the machine gets.
 

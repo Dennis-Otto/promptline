@@ -243,7 +243,7 @@ describe("pictures that Codex makes for the agent", () => {
       /only the chat of Promptline sends them/,
     );
     // Asked of Windows, the folder of the app of Codex, or none.
-    const found = windowsCodexPackage();
+    const found = await windowsCodexPackage();
     assert.ok(found === null || typeof found === "string");
   });
 

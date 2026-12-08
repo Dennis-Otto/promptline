@@ -495,3 +495,26 @@ export function checkDocument(
     (a, b) => order.indexOf(a.severity) - order.indexOf(b.severity),
   );
 }
+
+/**
+ * The document as the check reads it: without the pixels of its pictures, its photo
+ * of the bed and its fonts, which the check never looks at and which would only be
+ * copied to the worker that checks it.
+ */
+export function leanDocument(document: Document): Document {
+  const objects: Record<string, DrawObject> = {};
+  for (const [id, object] of Object.entries(document.objects)) {
+    if (object.kind === "image") {
+      const { original: _original, ...picture } = object;
+      objects[id] = { ...picture, src: "" };
+    } else {
+      objects[id] = object;
+    }
+  }
+  const { fonts: _fonts, ...rest } = document;
+  return {
+    ...rest,
+    objects,
+    ...(document.bed ? { bed: { ...document.bed, photo: undefined } } : {}),
+  };
+}

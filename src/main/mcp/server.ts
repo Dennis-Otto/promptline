@@ -70,6 +70,8 @@ export interface McpOptions {
   readonly icons?: Workspace["icons"];
   /** The user's templates, for list_templates, insert_template and save_template. */
   readonly templates?: Workspace["templates"];
+  /** Who does the long work, such as check_document, off the main process. */
+  readonly work?: Workspace["work"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -219,6 +221,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       progress: options.progress,
       icons: options.icons,
       templates: options.templates,
+      work: options.work,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,
