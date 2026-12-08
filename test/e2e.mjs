@@ -339,7 +339,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,closeTab,contextMenu,copyText,cutter,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,mcpClients,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,retryChat,revokeMcpClient,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5496,6 +5496,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await platesSteps(page, app);
   await reviewSteps(page);
   await previewSteps(page);
+  await stallSteps(page, app);
   await phoneSteps(page, app);
 }
 
@@ -5954,6 +5955,46 @@ async function previewSteps(page) {
     );
   }
   await clearProbes(page, layers);
+}
+
+/**
+ * A turn that hangs, as a user goes: a stand-in for Claude Code that says nothing for
+ * two seconds brings the word that it says nothing, with Try again and Stop; tried
+ * again, the agent starts anew and says nothing again, and Stop ends the turn.
+ */
+async function stallSteps(page, app) {
+  const done = await useFakeClaude(page);
+  await page.click('[data-panel="chat"]');
+  const prompt = '.composer textarea[name="prompt"]';
+  await app.evaluate(() => {
+    process.env.PROMPTLINE_STALL_MS = "2000";
+  });
+  await page.fill(prompt, "hold still");
+  await page.press(prompt, "Enter");
+  await page.waitForSelector("#messages .stall-row", { timeout: 20_000 });
+  const stalled = await page.textContent("#messages .stall-row span");
+  expect(
+    stalled === "No answer for 2 s.",
+    `A turn that hangs says "${stalled}".`,
+  );
+  await page.click("#messages .stall-row .stall-retry");
+  await page.waitForSelector("#messages .stall-row", {
+    state: "detached",
+    timeout: 5_000,
+  });
+  await page.waitForSelector("#messages .stall-row", { timeout: 20_000 });
+  await page.click("#messages .stall-row .stall-stop");
+  await page.waitForFunction(
+    () =>
+      !document.body.classList.contains("thinking") &&
+      !document.querySelector("#messages .stall-row"),
+    null,
+    { timeout: 20_000 },
+  );
+  await app.evaluate(() => {
+    delete process.env.PROMPTLINE_STALL_MS;
+  });
+  await done();
 }
 
 /**

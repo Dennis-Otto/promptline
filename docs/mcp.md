@@ -199,6 +199,8 @@ The process of the chat switches between them by `set_model` without a restart. 
 
 The instructions of the server ask the agent to work in few rounds: the calls that don't depend on each other in one message, the document read once, and one preview at the end. Each round of the model is a wait for the user.
 
+Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, the chat shows how long it waits, with **Try again** and **Stop**. Try again ends the process and sends the message once more; where the agent had changed the drawing already, the message asks it to read the drawing again and go on with what is left. `PROMPTLINE_STALL_MS` takes another while, in ms, for the tests.
+
 If `claude` is missing or not signed in, the chat says so and how to fix it. Codex follows once it can be tested.
 
 ## Pictures from a prompt

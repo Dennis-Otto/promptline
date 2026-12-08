@@ -3223,6 +3223,34 @@ body.resizing-sidebar {
   height: 13px;
 }
 
+/* A turn that says nothing for a while: try it again, or stop it. */
+.stall-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.stall-retry,
+.stall-stop {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* Trying again is what the user most likely wants: the one prominent button, which
+   reads as well in the dark as in the light, whatever the accent of the system. */
+.stall-retry {
+  background: var(--accent);
+  color: white;
+}
+
 /* After a turn that failed or was stopped: the last message once more. */
 .retry-row {
   list-style: none;

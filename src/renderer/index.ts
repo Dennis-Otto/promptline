@@ -3750,6 +3750,10 @@ function endLive() {
 }
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
+  // Whatever the agent does next ends the word that it says nothing.
+  for (const row of messages.querySelectorAll(".stall-row")) {
+    row.remove();
+  }
   offerReplies(entry);
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
@@ -3902,6 +3906,17 @@ messages.addEventListener("click", (event) => {
       );
       turnRow.classList.add("done");
     });
+    return;
+  }
+  // A turn that hangs goes again, or stops.
+  if (target.closest(".stall-retry")) {
+    target.closest(".stall-row")?.remove();
+    void window.app.retryChat();
+    return;
+  }
+  if (target.closest(".stall-stop")) {
+    target.closest(".stall-row")?.remove();
+    void window.app.stopChat();
     return;
   }
   if (target.closest(".retry") && lastMessage) {

@@ -1,10 +1,10 @@
 ---
-description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work."
+description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work and waits for it."
 ---
 
 # The check and the chat
 
-The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, and what the chat does when the agent is done.
+The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, and what the chat does when the agent is done or hangs.
 
 ## Findings with their places
 
@@ -46,6 +46,10 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 
 - **Where:** the artboard, some objects or groups alone (`ids`), only their box (`zoom`), or a region in mm (`region`), up to 1600 pixels and 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How:** as the window draws it, as outlines in the colour of their process without fills (`outline`), so that the openings of letters show as the laser follows them, over the photo of the bed (`material`), or as it looks burnt into its material (`as-lasered`).
+
+## A turn that hangs
+
+Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **Keine Antwort seit 60 s** ("No answer for 60 s"), counting on, with **Erneut versuchen** ("Try again") and **Abbrechen** ("Stop"). Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does.
 
 ## Rules for the agent
 

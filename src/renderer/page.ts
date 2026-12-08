@@ -91,6 +91,8 @@ export interface AppApi {
   onTurnClosed(listener: (closed: { undone: number | null }) => void): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
+  /** Ends the try of the turn that hangs, which then sends its message once more. */
+  retryChat(): Promise<void>;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects that go with it; false where no turn runs.
@@ -341,6 +343,8 @@ export type ChatEvent =
   | { readonly type: "calling"; readonly id: string; readonly name: string }
   /** Promptline's check found new problems of the turn, which the agent now fixes. */
   | { readonly type: "review"; readonly count: number }
+  /** The turn said nothing for so many seconds, which the user may try again or stop. */
+  | { readonly type: "stalled"; readonly seconds: number }
   | {
       readonly type: "tool";
       readonly id: string;
@@ -600,6 +604,8 @@ export function chatEventHtml(
         : `<li class="message failure">${escapeHtml(event.text || text("chat.stopped"))}</li>`;
     case "review":
       return `<li class="message note">${escapeHtml(text("chat.review", { count: event.count }))}</li>`;
+    case "stalled":
+      return `<li class="stall-row" role="status"><span>${escapeHtml(text("chat.stalled", { seconds: event.seconds }))}</span><button type="button" class="stall-retry">${escapeHtml(text("chat.stallRetry"))}</button><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "pictures":
       return slideshowHtml(event.pictures, text);
     case "picture":

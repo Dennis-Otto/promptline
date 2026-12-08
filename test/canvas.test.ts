@@ -1490,6 +1490,7 @@ describe("mount", () => {
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
+    retryChat: async () => {},
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,

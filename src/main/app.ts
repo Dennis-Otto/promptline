@@ -82,6 +82,7 @@ import {
 } from "./agents/codex-chat.ts";
 import { readiness } from "./agents/readiness.ts";
 import { Steering, steerPrompt } from "./agents/steer.ts";
+import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -1176,6 +1177,16 @@ export function startApp(
       turn?.abort();
     };
     ipcMain.handle("chat-stop", stopTurn);
+    // The try of the turn that runs, which "Try again" ends, for the turn to send its
+    // message once more, where the agent hung.
+    let attempt: { readonly stop: AbortController; retry: boolean } | null =
+      null;
+    ipcMain.handle("chat-retry", () => {
+      if (attempt) {
+        attempt.retry = true;
+        attempt.stop.abort();
+      }
+    });
     // The message of the chat that runs: what the user writes meanwhile, which its
     // agent reads at its next step, and how the chat shows each.
     let steering: {
@@ -1322,7 +1333,7 @@ export function startApp(
           /\.(png|jpe?g|gif|webp)$/i.test(file),
         );
         // A turn of the agent of this message, in its session as it is now.
-        const ask = (message: string) =>
+        const ask = (message: string, signal: AbortSignal) =>
           agent === "codex"
             ? askCodex(
                 (args) =>
@@ -1338,7 +1349,7 @@ export function startApp(
                   images,
                 },
                 text,
-                stopping.signal,
+                signal,
                 steers,
               )
             : (claude as ClaudeChat).turn(
@@ -1354,7 +1365,7 @@ export function startApp(
                   effort: settings.chatEffort,
                 },
                 text,
-                stopping.signal,
+                signal,
                 steers,
               );
         // Every message of the turn in the language that the user writes in, the last
@@ -1375,7 +1386,25 @@ export function startApp(
         let checked = false;
         for (;;) {
           done = false;
-          for await (const chat of ask(message)) {
+          // A try of its own, which the user may end to try again where it hangs.
+          const tried = { stop: new AbortController(), retry: false };
+          attempt = tried;
+          const steps = history.steps.length;
+          for await (const chat of watchdog(
+            ask(message, AbortSignal.any([stopping.signal, tried.stop.signal])),
+            // How long it may say nothing before the chat offers to try again;
+            // shorter for the walks of the tests, read at each try.
+            Number(environment.PROMPTLINE_STALL_MS) || STALL_AFTER,
+          )) {
+            // That it says nothing goes to the window alone, as what a try that the
+            // user ended says as it ends.
+            if (chat.type === "stalled") {
+              event.sender.send("chat-event", chat);
+              continue;
+            }
+            if (tried.retry) {
+              continue;
+            }
             if (chat.type === "steered") {
               steered(chat.id);
               continue;
@@ -1386,8 +1415,13 @@ export function startApp(
             done ||= chat.type === "done";
             emit(chat);
           }
+          attempt = null;
           if (stopping.signal.aborted) {
             break;
+          }
+          if (tried.retry) {
+            message = retryMessage(message, history.steps.length !== steps);
+            continue;
           }
           const late = steers.take();
           if (late.length > 0) {
