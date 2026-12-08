@@ -1080,6 +1080,9 @@ export function startApp(
     // phone keeps or takes back; none once the chat goes on, or goes with its tab.
     let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
       null;
+    // The keys of the problems that the check gave the agent back in this chat, which
+    // it never gives again.
+    const told = new Set<string>();
     chatHolder = {
       get: () => chatLog,
       set: (log: ChatLog) => {
@@ -1087,6 +1090,7 @@ export function startApp(
         claude?.close();
         chatLog = log;
         openTurn = null;
+        told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-replaced", log);
         }
@@ -1396,11 +1400,16 @@ export function startApp(
           }
           const problems =
             !checked && done && settings.selfCheck
-              ? newProblems(drawn, history.document, settings.machines)
+              ? newProblems(drawn, history.document, settings.machines, told)
               : [];
           checked = true;
           if (problems.length === 0) {
             break;
+          }
+          for (const problem of problems) {
+            for (const place of problem.places) {
+              told.add(place.key);
+            }
           }
           event.sender.send("chat-event", {
             type: "review",

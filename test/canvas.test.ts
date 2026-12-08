@@ -6,6 +6,7 @@ import {
   BED_VEIL,
   DARK,
   drawDocument,
+  drawFindingMark,
   drawGuides,
   drawHighlight,
   drawMarquee,
@@ -13,6 +14,7 @@ import {
   drawPoints,
   drawSelection,
   drawSnapMark,
+  FINDING_COLOR,
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
@@ -21,6 +23,7 @@ import {
   PICTURES,
   PROCESS_LINES,
   pathBounds,
+  RESERVED_TINT,
   ROTATE_GAP,
   ZONE_COLOR,
   zonePath,
@@ -687,6 +690,24 @@ describe("drawDocument", () => {
     );
   });
 
+  it("tints an area kept free in purple under its hairline", () => {
+    const kept = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { helper: true, reserved: true },
+      },
+    ]).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, kept, view);
+    assert.deepEqual(
+      fake.calls
+        .filter((call) => call.includes("#af52de"))
+        .map((call) => call.replace(/^oval .* (fill|stroke)/, "$1")),
+      [`fill:#af52de@${RESERVED_TINT}:0`, "stroke:#af52de:0"],
+    );
+  });
+
   it("draws the place of each variant beside the artboard as a sheet like it, with its edge", () => {
     const document = applyAll(
       welcomeDocument(),
@@ -841,6 +862,17 @@ describe("drawDocument", () => {
       drawDocument(broken.kit, broken.canvas, document, view, LIGHT, null, true)
         .skipped > 0,
     );
+  });
+
+  it("rings the place of a finding of the check, its size in pixels at every zoom", () => {
+    const fake = fakeKit();
+    drawFindingMark(fake.kit, fake.canvas, [10, 5], view, 2);
+    assert.deepEqual(fake.calls, [
+      `oval [${10 * view.scale + view.offsetX - 24},${5 * view.scale + view.offsetY - 24},48,48] stroke:${FINDING_COLOR}:4`,
+    ]);
+    assert.equal(fake.deleted(), 1);
+    drawFindingMark(fake.kit, fake.canvas, [0, 0], view);
+    assert.match(fake.calls[1] as string, / stroke:#ff3b30:2$/);
   });
 
   it("marks the point that the pointer snapped to with a small square", () => {

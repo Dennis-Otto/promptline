@@ -19,6 +19,7 @@ import {
 import {
   type Document,
   type DrawObject,
+  isReserved,
   type Matrix,
   type Picture,
   PLATE_SPACE,
@@ -63,6 +64,9 @@ export const DARK: CanvasColors = {
   major: [40, 60, 110, 0.2],
   helper: "#af52de",
 };
+
+/** How strongly the purple of a helper tints an area kept free, from 0 to 1. */
+export const RESERVED_TINT = 0.16;
 
 /** The grid that the canvas draws on the artboard: its spacing, and how strong its thin lines are. */
 export interface Grid {
@@ -534,6 +538,12 @@ export function drawDocument(
                 cornerRadius: 0,
               } as unknown as Exclude<DrawObject, Picture>)
             : tabbed(object);
+        // An area kept free shows the place it keeps, tinted in purple.
+        if (isReserved(object)) {
+          const tint = paint(kit, colors.helper, "fill");
+          tint.setAlphaf(RESERVED_TINT);
+          draw(outlined, tint);
+        }
         const shown = draw(outlined, paint(kit, color, "stroke", 0));
         if (shown) {
           objects += 1;
@@ -842,6 +852,34 @@ export function drawSnapMark(
   const sx = x * view.scale + view.offsetX;
   const sy = y * view.scale + view.offsetY;
   canvas.drawRect(kit.XYWHRect(sx - half, sy - half, 2 * half, 2 * half), line);
+  line.delete();
+}
+
+/** The colour of the ring around the place of a finding of the check. */
+export const FINDING_COLOR = "#ff3b30";
+
+/**
+ * The place of a finding of the check that the list shows: a ring around it, which
+ * keeps its size in pixels at every zoom.
+ */
+export function drawFindingMark(
+  kit: Kit,
+  canvas: Canvas,
+  [x, y]: readonly [number, number],
+  view: View,
+  ratio = 1,
+): void {
+  const line = paint(kit, FINDING_COLOR, "stroke", 2 * ratio);
+  const radius = 12 * ratio;
+  canvas.drawOval(
+    kit.XYWHRect(
+      x * view.scale + view.offsetX - radius,
+      y * view.scale + view.offsetY - radius,
+      2 * radius,
+      2 * radius,
+    ),
+    line,
+  );
   line.delete();
 }
 

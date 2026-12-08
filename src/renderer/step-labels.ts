@@ -62,6 +62,12 @@ const EXACT: Record<string, string> = {
   "Keep the radius of a text as it is": "Radius des Texts behalten",
   "Make objects helpers": "Zu Hilfsobjekten machen",
   "Make helpers objects again": "Wieder zu Objekten machen",
+  "Keep an area free": "Fläche freihalten",
+  "Keep areas free": "Flächen freihalten",
+  "Free the areas kept free": "Flächen wieder freigeben",
+  "Leave a finding as it is": "Befund als in Ordnung markieren",
+  "Leave findings as they are": "Befunde als in Ordnung markieren",
+  "Show findings again": "Befunde wieder zeigen",
   "Add a QR code": "QR-Code hinzufügen",
   "Photograph the bed": "Bett fotografieren",
   "Photograph the bed and measure its height":

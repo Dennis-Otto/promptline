@@ -1,18 +1,35 @@
 /**
  * The check of a design before it goes to the machine: what xTool Studio would cut
- * twice, could not cut out, would not get, or would get without a process. Each
- * finding names its objects, so that the window selects them and the chat fixes
- * them. Plain functions over the document, without CanvasKit, so that the main
- * process checks for the chat as the window does for the user.
+ * twice, could not cut out, would not get, or would get without a process, and parts
+ * that lie on each other, too close together or on an area kept free. Each finding
+ * names its objects and the places on the artboard where it lies, so that the window
+ * zooms to them and the chat fixes them; findings that came with a file are marked so,
+ * and those that the user or the agent let stand stay out. Plain functions over the
+ * document, without CanvasKit, so that the main process checks for the chat as the
+ * window does for the user.
  */
 
 import { kept } from "../kept.ts";
 import { inZone, type Point } from "./bed.ts";
 import { polylines } from "./dxf.ts";
-import { crossings, doubleLines, finerThan, type Line } from "./fabrication.ts";
+import {
+  type Approach,
+  doubleLineSpots,
+  type Line,
+  type MeetLine,
+  meetings,
+  narrowSpots,
+  type PartLine,
+} from "./fabrication.ts";
 import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
-import { plateAt, plateLeft, withoutHelpers } from "./model.ts";
+import {
+  isReserved,
+  plateAt,
+  plateLeft,
+  withOnly,
+  withoutHelpers,
+} from "./model.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -20,7 +37,10 @@ export const FINDINGS = [
   "outside",
   "beyond-machine",
   "not-offered",
+  "reserved",
   "off-material",
+  "overlap",
+  "too-close",
   "open-cut",
   "duplicate",
   "double-line",
@@ -33,6 +53,18 @@ export const FINDINGS = [
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
+/**
+ * An object or a pair of a finding: its key, which lets it stand, its objects, and where
+ * it lies on the artboard, in mm to a tenth; no place for an object without one, such
+ * as one on a hidden layer.
+ */
+export interface Place {
+  readonly key: string;
+  readonly ids: readonly Id[];
+  readonly x?: number;
+  readonly y?: number;
+}
+
 export interface Finding {
   readonly kind: FindingKind;
   readonly severity: Severity;
@@ -44,15 +76,25 @@ export interface Finding {
   readonly machine?: string;
   /** The process that the machine doesn't offer. */
   readonly process?: Process;
-  /** The width in mm that a detail is finer than. */
+  /** The width in mm that a detail is finer than, or the least gap between parts. */
   readonly size?: number;
+  /** Each object or pair that it names, and where it lies. */
+  readonly places: readonly Place[];
+  /**
+   * Whether all of it came with a file or a template as it was put in, such as a detail
+   * of an SVG finer than the kerf: the design of the user's, not a slip of the agent.
+   */
+  readonly source?: true;
 }
 
 const SEVERITY: Record<FindingKind, Severity> = {
   outside: "error",
   "beyond-machine": "error",
   "not-offered": "error",
+  reserved: "error",
   "off-material": "warning",
+  overlap: "warning",
+  "too-close": "warning",
   "open-cut": "warning",
   duplicate: "warning",
   "double-line": "warning",
@@ -63,6 +105,37 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "no-process": "info",
   hidden: "info",
 };
+
+/**
+ * The least gap between two parts to cut, and between anything made and an area kept
+ * free, in mm, unless a check asks for another: the space that a laser leaves so that
+ * neither part burns or moves the other.
+ */
+export const MIN_GAP = 1;
+
+/**
+ * The kinds of findings that a file or a template brings with it as it is put in: those
+ * of its own shapes and of how they lie to each other, such as gears that mesh, not of
+ * where they lie on the artboard.
+ */
+export const SOURCE_KINDS: readonly FindingKind[] = [
+  "overlap",
+  "too-close",
+  "open-cut",
+  "duplicate",
+  "double-line",
+  "crossing",
+  "too-fine",
+  "tiny",
+];
+
+/**
+ * The key of a finding of objects or parts, the same while it stays: its kind and the
+ * ids, in order, such as overlap:group-1+group-2.
+ */
+export function findingKey(kind: FindingKind, ids: readonly Id[]): string {
+  return `${kind}:${[...new Set(ids)].sort().join("+")}`;
+}
 
 /** The smallest size of a part that a laser cuts out cleanly, in mm. */
 export const TINY = 0.5;
@@ -262,6 +335,29 @@ export function offZone(
   object: DrawObject,
   zone: readonly (readonly Point[])[],
 ): boolean {
+  return offZonePoint(object, zone) !== null;
+}
+
+/** The outlines of a picture: its frame, from its top left corner. */
+function frameOf(width: number, height: number) {
+  return [
+    {
+      points: [
+        [0, 0],
+        [width, 0],
+        [width, height],
+        [0, height],
+      ] as Point[],
+      closed: true,
+    },
+  ];
+}
+
+/** The first point of the outline of an object, every mm along it, beyond the zone; null for none. */
+export function offZonePoint(
+  object: DrawObject,
+  zone: readonly (readonly Point[])[],
+): Point | null {
   const [a, b, c, d, e, f] = object.transform;
   const apply = ([x, y]: Point): Point => [
     a * x + c * y + e,
@@ -269,21 +365,11 @@ export function offZone(
   ];
   const outlines =
     object.kind === "image"
-      ? [
-          {
-            points: [
-              [0, 0],
-              [object.width, 0],
-              [object.width, object.height],
-              [0, object.height],
-            ] as Point[],
-            closed: true,
-          },
-        ]
+      ? frameOf(object.width, object.height)
       : (polylines(object) ?? []);
-  return outlines.some(({ points: own, closed }) => {
+  for (const { points: own, closed } of outlines) {
     const points = own.map(apply);
-    return points.some((from, at) => {
+    for (const [at, from] of points.entries()) {
       const to = points[(at + 1) % points.length] as Point;
       const last = at === points.length - 1 && !closed;
       const steps = last
@@ -294,18 +380,17 @@ export function offZone(
           );
       for (let step = 0; step < steps; step += 1) {
         const share = step / steps;
-        if (
-          !inZone(zone, [
-            from[0] + (to[0] - from[0]) * share,
-            from[1] + (to[1] - from[1]) * share,
-          ])
-        ) {
-          return true;
+        const point: Point = [
+          from[0] + (to[0] - from[0]) * share,
+          from[1] + (to[1] - from[1]) * share,
+        ];
+        if (!inZone(zone, point)) {
+          return point;
         }
       }
-      return false;
-    });
-  });
+    }
+  }
+  return null;
 }
 
 /** What makes two objects the same shape in the same place, whatever their names. */
@@ -320,78 +405,221 @@ function geometryKey(object: DrawObject): string {
   return JSON.stringify(shape);
 }
 
+/** What a check may be asked for beside the document. */
+export interface CheckOptions {
+  /** The least gap between parts and from areas kept free, in mm; MIN_GAP unless given. */
+  readonly gap?: number;
+}
+
+/** The findings of a check, and those of them that the user or the agent let stand. */
+export interface CheckReport {
+  readonly findings: Finding[];
+  readonly accepted: Finding[];
+}
+
+/** One object or pair of a finding, before the findings of a kind are put together. */
+interface Item {
+  readonly kind: FindingKind;
+  readonly key: string;
+  readonly ids: readonly Id[];
+  readonly at: Point | null;
+  readonly layer?: Id;
+  readonly machine?: string;
+  readonly process?: Process;
+  readonly size?: number;
+}
+
+const tenth = (value: number) => Math.round(value * 10) / 10;
+
+/** The middle of a box. */
+const centre = (box: { x: number; y: number; width: number; height: number }) =>
+  [box.x + box.width / 2, box.y + box.height / 2] as Point;
+
+/** The outlines of an object on the artboard that take room: a picture by its frame. */
+function roomOf(object: DrawObject): Line[] {
+  return object.kind === "image"
+    ? frameOf(object.width, object.height).map(({ points, closed }) => {
+        const [a, b, c, d, e, f] = object.transform;
+        return {
+          id: object.id,
+          points: points.map(
+            ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
+          ),
+          closed,
+        };
+      })
+    : placedLines(object);
+}
+
+/**
+ * The outlines of the areas that a document keeps free, on the artboard in mm, each
+ * with the id of its object as its id and its part: the inside of each closed one is
+ * taken, as the nesting and the check take it.
+ */
+export function reservedOutlines(document: Document): PartLine[] {
+  return Object.values(document.objects)
+    .filter(isReserved)
+    .flatMap((object) =>
+      roomOf(object).map((line) => ({ ...line, part: object.id })),
+    );
+}
+
+/** Whether a point lies in the material of closed outlines: inside an odd number of them. */
+function inMaterial(lines: readonly Line[], point: Point): boolean {
+  return inZone(
+    lines.filter((line) => line.closed).map((line) => line.points),
+    point,
+  );
+}
+
+/** The box of lines, as its least and its greatest x and y. */
+type Bounds = readonly [number, number, number, number];
+
+/** The box of a set of lines. */
+function boundsOf(lines: readonly Line[]): Bounds {
+  let [x0, y0, x1, y1] = [
+    Number.POSITIVE_INFINITY,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ];
+  for (const line of lines) {
+    for (const [x, y] of line.points) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  return [x0, y0, x1, y1];
+}
+
+/** Whether two boxes meet. */
+function boxesMeet(
+  [ax0, ay0, ax1, ay1]: Bounds,
+  [bx0, by0, bx1, by1]: Bounds,
+): boolean {
+  return ax0 <= bx1 && bx0 <= ax1 && ay0 <= by1 && by0 <= ay1;
+}
+
 /**
  * The findings of the check, the errors first; `own` are the user's own machines,
- * which an artboard may name.
+ * which an artboard may name. Those that the user or the agent let stand stay out.
  */
 export function checkDocument(
   drawn: Document,
   own: readonly Machine[] = [],
+  options: CheckOptions = {},
 ): Finding[] {
+  return checkReport(drawn, own, options).findings;
+}
+
+/**
+ * The findings of the check, the errors first, and apart from them those that the user
+ * or the agent let stand; each finding of a kind apart from those of its kind that came
+ * with a file.
+ */
+export function checkReport(
+  drawn: Document,
+  own: readonly Machine[] = [],
+  options: CheckOptions = {},
+): CheckReport {
+  const gap = options.gap ?? MIN_GAP;
   // Helpers aren't made.
   const document = withoutHelpers(drawn);
-  const findings: Finding[] = [];
+  const items: Item[] = [];
   const add = (
     kind: FindingKind,
     ids: readonly Id[],
-    layer?: Id,
-    more: Partial<Finding> = {},
+    at: Point | null,
+    more: Partial<Item> = {},
+    keyed: readonly Id[] = ids,
   ) => {
-    if (ids.length > 0) {
-      findings.push({
-        kind,
-        severity: SEVERITY[kind],
-        ids,
-        ...(layer ? { layer } : {}),
-        ...more,
-      });
-    }
+    items.push({ kind, key: findingKey(kind, keyed), ids, at, ...more });
   };
   const { width, height } = document.artboard;
   // The machine whose working area the artboard is, which lies as xTool Studio places
   // the design on its bed, unturned.
   const machine = machineOf(document.artboard, own);
-  const beyond: Id[] = [];
-  const notOffered = new Map<Process, Id[]>();
+  const named = machine ? { machine: machine.name } : {};
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
   const cutting = new Map<number, Line[]>();
-  const outside: Id[] = [];
-  const offMaterial: Id[] = [];
+  // The outlines of what is made, each with its part, and the processes of the objects.
+  const made: PartLine[] = [];
+  // The outlines of parts and those to cut, for the one pass that finds where they meet.
+  const meeting: MeetLine[] = [];
+  const processes = new Map<Id, Process>();
   const zone = document.bed?.zone;
-  const open: Id[] = [];
-  const tiny: Id[] = [];
-  const texts: Id[] = [];
   const seen = new Map<string, Id>();
-  const duplicates = new Set<Id>();
+  const duplicates: Item[] = [];
   const processOf = (layer: Layer, object: DrawObject) =>
     object.process ?? layer.process;
+  const boxed = (object: DrawObject) => {
+    const box = boxOf(object);
+    return box ? centre(box) : null;
+  };
+  const later: Item[] = [];
   for (const layer of document.layers) {
     const objects = layer.objects.map(
       (id) => document.objects[id] as DrawObject,
     );
     if (!layer.visible) {
       if (objects.length > 0 && layer.process !== "none") {
-        add("hidden", layer.objects, layer.id);
+        for (const object of objects) {
+          later.push({
+            kind: "hidden",
+            key: findingKey("hidden", [object.id]),
+            ids: [object.id],
+            at: null,
+            layer: layer.id,
+          });
+        }
       }
       continue;
     }
-    if (layer.process === "none" && objects.length > 0) {
-      add(
-        "no-process",
-        objects.filter((object) => object.process === null).map((o) => o.id),
-        layer.id,
-      );
-    }
     for (const object of objects) {
+      if (layer.process === "none" && object.process === null) {
+        later.push({
+          kind: "no-process",
+          key: findingKey("no-process", [object.id]),
+          ids: [object.id],
+          at: boxed(object),
+          layer: layer.id,
+        });
+      }
       const process = processOf(layer, object);
       if (process === "none") {
         continue;
       }
       if (object.kind === "text" && !object.d) {
-        texts.push(object.id);
+        later.push({
+          kind: "text",
+          key: findingKey("text", [object.id]),
+          ids: [object.id],
+          at: [object.transform[4], object.transform[5]],
+        });
         continue;
+      }
+      processes.set(object.id, process);
+      // Its outlines on the artboard, read once for every check of it.
+      const placed = placedLines(object);
+      // A part is a group, or an object to cut alone; an engraving or a score of no
+      // group lies on whatever it lies on, as the lines of a dial do.
+      const cuts = CUTTING.includes(process);
+      const part = object.group ?? (cuts ? object.id : null);
+      // A picture takes the room of its frame as a part, which crosses nothing.
+      const room = object.kind === "image" ? roomOf(object) : null;
+      if (part !== null) {
+        for (const line of room ?? placed) {
+          made.push({ ...line, part });
+          meeting.push({
+            ...line,
+            part,
+            crossable: room === null && cuts && line.closed,
+          });
+        }
       }
       const box = boxOf(object);
       // Each plate is an artboard of its own, as far to the right as it lies; the
@@ -406,33 +634,28 @@ export function checkDocument(
           x + box.width > width + 1e-6 ||
           box.y + box.height > height + 1e-6
         ) {
-          outside.push(object.id);
+          add("outside", [object.id], centre(box));
         } else if (
           machine &&
           (x + box.width > machine.width + 1e-6 ||
             box.y + box.height > machine.height + 1e-6)
         ) {
-          beyond.push(object.id);
+          add("beyond-machine", [object.id], centre(box), named);
         }
       }
       if (machine && !machine.processes.includes(process)) {
-        notOffered.set(process, [
-          ...(notOffered.get(process) ?? []),
-          object.id,
-        ]);
+        add("not-offered", [object.id], boxed(object), { ...named, process });
       }
       if (FOLLOWING.includes(process)) {
-        following.push(...placedLines(object));
+        following.push(...placed);
       }
       if (CUTTING.includes(process)) {
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
-        cutting.set(finest, [
-          ...(cutting.get(finest) ?? []),
-          ...placedLines(object),
-        ]);
+        cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
       }
-      if (zone && plate === 0 && offZone(object, zone)) {
-        offMaterial.push(object.id);
+      const off = zone && plate === 0 ? offZonePoint(object, zone) : null;
+      if (off) {
+        add("off-material", [object.id], off);
       }
       if (CUTTING.includes(process)) {
         // A living hinge and the lines inside a puzzle are open by their nature, as
@@ -446,52 +669,303 @@ export function checkDocument(
           layer.cutMode !== "kiss" &&
           keptOutline(object.d)?.closed === false
         ) {
-          open.push(object.id);
+          // Where the first open line ends, which is where it stays open.
+          const end = placed
+            .filter((line) => !line.closed)
+            .flatMap((line) => line.points.slice(-1))[0] as Point;
+          add("open-cut", [object.id], end);
         }
         if (box && (box.width < TINY || box.height < TINY)) {
-          tiny.push(object.id);
+          add("tiny", [object.id], centre(box));
         }
       }
       if (process === "cut" || process === "score") {
         const key = `${process}:${geometryKey(object)}`;
         const first = seen.get(key);
         if (first) {
-          duplicates.add(first);
-          duplicates.add(object.id);
+          duplicates.push({
+            kind: "duplicate",
+            key: findingKey("duplicate", [first, object.id]),
+            ids: [first, object.id],
+            at: boxed(object),
+          });
         } else {
           seen.set(key, object.id);
         }
       }
     }
   }
-  add("outside", outside);
-  const named = machine ? { machine: machine.name } : {};
-  add("beyond-machine", beyond, undefined, named);
-  for (const [process, ids] of notOffered) {
-    add("not-offered", ids, undefined, { ...named, process });
-  }
-  add("off-material", offMaterial);
-  add("open-cut", open);
-  add("duplicate", [...duplicates]);
+  items.push(...duplicates);
+  const duplicated = new Set(duplicates.flatMap((item) => item.ids));
   // Lines that two objects share, other than those of objects that lie on each other.
-  const shared = new Set<Id>();
-  for (const pair of doubleLines(following)) {
-    if (!pair.every((id) => duplicates.has(id))) {
-      for (const id of pair) {
-        shared.add(id);
+  for (const spot of doubleLineSpots(following)) {
+    if (!spot.ids.every((id) => duplicated.has(id))) {
+      add("double-line", spot.ids, spot.at);
+    }
+  }
+  // Where the outlines meet, in one pass: those to cut that cross, whatever the layers
+  // that they lie on, and the parts that come near each other or an area kept free.
+  const areas = reservedOutlines(drawn);
+  const met = meetings(
+    [...meeting, ...areas.map((line) => ({ ...line, crossable: false }))],
+    gap,
+  );
+  for (const spot of met.crossings) {
+    add("crossing", spot.ids, spot.at);
+  }
+  for (const [finest, lines] of cutting) {
+    for (const spot of narrowSpots(lines, finest)) {
+      add("too-fine", [spot.id], spot.at, { size: finest });
+    }
+  }
+  // Outlines to cut that cross are parts on each other as well, nearer than any gap.
+  const near = [
+    ...met.approaches,
+    ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
+  ];
+  items.push(...partItems(drawn, made, areas, near, processes, gap));
+  items.push(...later);
+  return report(items, drawn);
+}
+
+/**
+ * The findings of parts over all layers: parts of different groups whose lines cross,
+ * parts to cut nearer than the gap that don't lie one in the other, and anything made on,
+ * in, around or nearer than the gap to an area kept free.
+ */
+function partItems(
+  drawn: Document,
+  made: readonly PartLine[],
+  areas: readonly PartLine[],
+  near: readonly Approach[],
+  processes: ReadonlyMap<Id, Process>,
+  gap: number,
+): Item[] {
+  const items: Item[] = [];
+  const reserved = new Set(areas.map((line) => line.id));
+  const partOf = new Map(made.map((line) => [line.id, line.part]));
+  const linesOf = new Map<string, PartLine[]>();
+  for (const line of [...made, ...areas]) {
+    linesOf.set(line.part, [...(linesOf.get(line.part) ?? []), line]);
+  }
+  const bounds = new Map(
+    [...linesOf].map(([part, lines]) => [part, boundsOf(lines)]),
+  );
+  const meet = (one: string, other: string) =>
+    boxesMeet(bounds.get(one) as Bounds, bounds.get(other) as Bounds);
+  const found = new Set<string>();
+  // The pairs of parts whose lines cross, which lie on each other in any case.
+  const crossed = new Set<string>();
+  const once = (item: Item) => {
+    if (!found.has(item.key)) {
+      found.add(item.key);
+      items.push(item);
+    }
+  };
+  const cuts = (id: Id) => CUTTING.includes(processes.get(id) as Process);
+  // One lies in the material of the other, as a hole or an engraving in a sign does.
+  const within = (one: string, other: string) =>
+    inMaterial(
+      linesOf.get(other) as PartLine[],
+      (linesOf.get(one) as PartLine[])[0]?.points[0] as Point,
+    );
+  for (const approach of near) {
+    const [a, b] = approach.ids;
+    const area = reserved.has(a) ? a : reserved.has(b) ? b : null;
+    if (area !== null) {
+      const object = area === a ? b : a;
+      if (!reserved.has(object)) {
+        const part = partOf.get(object) as string;
+        once({
+          kind: "reserved",
+          key: findingKey("reserved", [part, area]),
+          ids: [object, area],
+          at: approach.at,
+          size: gap,
+        });
+      }
+      continue;
+    }
+    const parts = [partOf.get(a) as string, partOf.get(b) as string];
+    if (approach.crossing) {
+      crossed.add(findingKey("overlap", parts));
+      // Two outlines to cut that cross are a crossing already.
+      if (!(cuts(a) && cuts(b))) {
+        once({
+          kind: "overlap",
+          key: findingKey("overlap", parts),
+          ids: approach.ids,
+          at: approach.at,
+        });
+      }
+    } else if (
+      cuts(a) &&
+      cuts(b) &&
+      approach.distance >= SAME_LINE &&
+      !within(parts[0] as string, parts[1] as string) &&
+      !within(parts[1] as string, parts[0] as string)
+    ) {
+      once({
+        kind: "too-close",
+        key: findingKey("too-close", parts),
+        ids: approach.ids,
+        at: approach.at,
+        size: gap,
+      });
+    }
+  }
+  // What lies wholly inside an area kept free, or wholly around one.
+  for (const area of reserved) {
+    const room = linesOf.get(area) as PartLine[];
+    for (const [part, lines] of linesOf) {
+      if (
+        reserved.has(part) ||
+        found.has(findingKey("reserved", [part, area])) ||
+        !meet(part, area)
+      ) {
+        continue;
+      }
+      const first = (lines[0] as PartLine).points[0] as Point;
+      const inside = inMaterial(room, first);
+      if (inside || inMaterial(lines, room[0]?.points[0] as Point)) {
+        once({
+          kind: "reserved",
+          key: findingKey("reserved", [part, area]),
+          ids: [(lines[0] as PartLine).id, area],
+          at: inside ? first : (room[0]?.points[0] as Point),
+          size: gap,
+        });
       }
     }
   }
-  add("double-line", [...shared]);
-  // Outlines that cross, whatever the layers that they lie on.
-  add("crossing", [...new Set(crossings([...cutting.values()].flat()).flat())]);
-  for (const [finest, lines] of cutting) {
-    add("too-fine", finerThan(lines, finest), undefined, { size: finest });
-  }
-  add("tiny", tiny);
-  add("text", texts);
-  const order: Severity[] = ["error", "warning", "info"];
-  return findings.sort(
-    (a, b) => order.indexOf(a.severity) - order.indexOf(b.severity),
+  // A group that lies wholly on another one, as a part laid on a part; a hole or an
+  // engraving of no group in a part is the part's own.
+  const groups = [...linesOf.keys()].filter(
+    (part) => drawn.groups?.[part] !== undefined,
   );
+  for (const [index, one] of groups.entries()) {
+    for (const other of groups.slice(index + 1)) {
+      const key = findingKey("overlap", [one, other]);
+      if (crossed.has(key) || !meet(one, other)) {
+        continue;
+      }
+      const inner = within(one, other)
+        ? one
+        : within(other, one)
+          ? other
+          : null;
+      if (inner !== null) {
+        const line = (linesOf.get(inner) as PartLine[])[0] as PartLine;
+        const outer = (
+          linesOf.get(inner === one ? other : one) as PartLine[]
+        )[0] as PartLine;
+        once({
+          kind: "overlap",
+          key,
+          ids: [line.id, outer.id],
+          at: line.points[0] as Point,
+        });
+      }
+    }
+  }
+  return items;
+}
+
+/** How near two lines lie, in mm, to count as touching rather than as too close. */
+const SAME_LINE = 0.02;
+
+/**
+ * The items put together into findings, a finding for each kind, layer, process and
+ * width, apart for what came with a file, and apart for what the user or the agent let
+ * stand; each in the order of the kinds, the errors first.
+ */
+function report(items: readonly Item[], drawn: Document): CheckReport {
+  const accepted = new Set(drawn.check?.accepted ?? []);
+  const source = new Set(drawn.check?.source ?? []);
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const from = source.has(item.key) && SOURCE_KINDS.includes(item.kind);
+    const group = [
+      accepted.has(item.key) ? "accepted" : "open",
+      item.kind,
+      item.layer ?? "",
+      item.process ?? "",
+      item.size ?? "",
+      from ? "source" : "",
+    ].join("\n");
+    groups.set(group, [...(groups.get(group) ?? []), item]);
+  }
+  const findings: Finding[] = [];
+  const kept: Finding[] = [];
+  for (const [group, each] of groups) {
+    const [state, , , , , from] = group.split("\n");
+    const first = each[0] as Item;
+    const places = each.map((item): Place => {
+      const [x, y] = item.at ?? [];
+      return {
+        key: item.key,
+        ids: item.ids,
+        ...(x !== undefined && y !== undefined
+          ? { x: tenth(x), y: tenth(y) }
+          : {}),
+      };
+    });
+    const finding: Finding = {
+      kind: first.kind,
+      severity: SEVERITY[first.kind],
+      ids: [...new Set(each.flatMap((item) => item.ids))],
+      ...(first.layer ? { layer: first.layer } : {}),
+      ...(first.machine ? { machine: first.machine } : {}),
+      ...(first.process ? { process: first.process } : {}),
+      ...(first.size !== undefined ? { size: first.size } : {}),
+      places,
+      ...(from ? { source: true as const } : {}),
+    };
+    (state === "accepted" ? kept : findings).push(finding);
+  }
+  // The notes of layers keep the order of the layers.
+  const order = (finding: Finding) =>
+    finding.severity === "info"
+      ? 200
+      : ["error", "warning"].indexOf(finding.severity) * 100 +
+        FINDINGS.indexOf(finding.kind);
+  const sorted = (list: Finding[]) =>
+    list
+      .map((finding, at) => ({ finding, at }))
+      .sort((a, b) => order(a.finding) - order(b.finding) || a.at - b.at)
+      .map(({ finding }) => finding);
+  return { findings: sorted(findings), accepted: sorted(kept) };
+}
+
+/**
+ * The keys of the findings that a file or a template brings with it, as it is put in:
+ * those of its own shapes among the objects that it added, as the check finds them in
+ * the document after it, without the rest of the drawing. A file comes in on a layer of
+ * its own that has no process yet, so its shapes are judged as they would be cut: the
+ * marks are there once the user chooses one.
+ */
+export function sourceKeys(
+  after: Document,
+  added: readonly Id[],
+  own: readonly Machine[] = [],
+): string[] {
+  if (added.length === 0) {
+    return [];
+  }
+  const alone = withOnly(after, added);
+  const { findings } = checkReport(
+    {
+      ...alone,
+      layers: alone.layers.map((layer) =>
+        layer.process === "none"
+          ? { ...layer, process: "cut" as const }
+          : layer,
+      ),
+      check: {},
+    },
+    own,
+  );
+  return findings
+    .filter((finding) => SOURCE_KINDS.includes(finding.kind))
+    .flatMap((finding) => finding.places.map((place) => place.key));
 }

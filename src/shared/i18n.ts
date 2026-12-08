@@ -138,6 +138,8 @@ const EN = {
   "chat.tool.generate_pictures": "Make pictures with Codex",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
   "chat.tool.check_document": "Check for the machine",
+  "chat.tool.acknowledge_findings": "Leave findings as they are",
+  "chat.tool.reserve_area": "Keep an area free",
   "chat.tool.order_cuts": "Order the cuts",
   "chat.tool.set_guides": "Set guides",
   "chat.tool.export_svg": "Export as SVG",
@@ -477,6 +479,18 @@ const EN = {
     "{count} parts to cut cross each other: they come out in pieces.",
   "check.too-fine":
     "{count} part(s) to cut have details or gaps narrower than {size} mm, which the laser burns away.",
+  "check.reserved":
+    "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
+  "check.overlap": "{count} part(s) lie on each other.",
+  "check.too-close":
+    "{count} part(s) to cut lie nearer than {size} mm to another one.",
+  "check.source": "In the template",
+  "check.sourceHint":
+    "Already like this in the file or template that was put in",
+  "check.accept": "Leave as it is",
+  "check.accepted": "{count} finding(s) left as they are.",
+  "check.restore": "Show again",
+  "check.place": "Place {at} of {of}",
   "gradient.title": "Gradient",
   "gradient.none": "None",
   "gradient.solid": "Colour",
@@ -907,6 +921,9 @@ const EN = {
   "along.flip": "Flip",
   "helper.toggle": "Helper",
   "helper.hint": "Not exported, cut or checked",
+  "reserve.toggle": "Keep area free",
+  "reserve.hint":
+    "A helper that is never lasered: the check and the nesting keep parts off it, such as where a clamp holds the material",
   "arcFrom.pick": "Take a radius",
   "arcFrom.pickHint":
     "Then click a circle, an ellipse or a curved path, whose radius the text bends by where it is",
@@ -1724,7 +1741,7 @@ const EN = {
   "recipe.delete": "Delete the recipe {name}",
   "recipe.saved": "Saved the recipe “{name}”.",
   "chat.review":
-    "Promptline's check found {count} new problem(s); the assistant fixes them.",
+    "Promptline's check found {count} new problem(s); the assistant fixes them or leaves what is meant so.",
   "settings.selfCheck": "Assistant checks its work",
   "settings.selfCheck.hint":
     "After a turn that changed the drawing, Promptline checks it for the machine and lets the assistant fix new problems once.",
@@ -1922,6 +1939,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.generate_pictures": "Bilder mit Codex erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
   "chat.tool.check_document": "Für die Maschine prüfen",
+  "chat.tool.acknowledge_findings": "Befunde als in Ordnung markieren",
+  "chat.tool.reserve_area": "Fläche freihalten",
   "chat.tool.order_cuts": "Schnittreihenfolge optimieren",
   "chat.tool.set_guides": "Hilfslinien setzen",
   "chat.tool.export_svg": "Als SVG exportieren",
@@ -2260,6 +2279,18 @@ const DE: Record<MessageKey, string> = {
     "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
   "check.too-fine":
     "{count} Teil(e) zum Schneiden haben Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+  "check.reserved":
+    "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
+  "check.overlap": "{count} Teil(e) liegen übereinander.",
+  "check.too-close":
+    "{count} Teil(e) zum Schneiden liegen näher als {size} mm an einem anderen.",
+  "check.source": "In der Vorlage",
+  "check.sourceHint":
+    "War schon so in der Datei oder Vorlage, die eingefügt wurde",
+  "check.accept": "Passt so",
+  "check.accepted": "{count} Befund(e) als in Ordnung markiert.",
+  "check.restore": "Wieder zeigen",
+  "check.place": "Stelle {at} von {of}",
   "gradient.title": "Farbverlauf",
   "gradient.none": "Keiner",
   "gradient.solid": "Farbe",
@@ -2704,6 +2735,9 @@ const DE: Record<MessageKey, string> = {
   "along.flip": "Umdrehen",
   "helper.toggle": "Hilfsobjekt",
   "helper.hint": "Wird nicht exportiert, geschnitten oder geprüft",
+  "reserve.toggle": "Fläche freihalten",
+  "reserve.hint":
+    "Ein Hilfsobjekt, das nie gelasert wird: Prüfung und Verschachteln halten Teile davon fern, etwa wo eine Klemme das Material hält",
   "arcFrom.pick": "Radius übernehmen",
   "arcFrom.pickHint":
     "Dann auf einen Kreis, eine Ellipse oder einen gebogenen Pfad klicken, dessen Radius der Text an seinem Platz übernimmt",
@@ -3534,7 +3568,7 @@ const DE: Record<MessageKey, string> = {
   "recipe.delete": "Rezept {name} löschen",
   "recipe.saved": "Rezept „{name}“ gespeichert.",
   "chat.review":
-    "Die Prüfung von Promptline fand {count} neue(s) Problem(e); der Assistent behebt sie.",
+    "Die Prüfung von Promptline fand {count} neue(s) Problem(e); der Assistent behebt sie oder lässt, was so gewollt ist.",
   "settings.selfCheck": "Assistent prüft seine Arbeit",
   "settings.selfCheck.hint":
     "Nach einem Zug, der die Zeichnung geändert hat, prüft Promptline sie für die Maschine und lässt den Assistenten neue Probleme einmal beheben.",

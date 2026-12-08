@@ -338,7 +338,7 @@ describe("the check for the machine", () => {
     const html = checkListHtml(findings, document, text);
     assert.match(
       html,
-      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span>1 Objekt\(e\) ragen über die Arbeitsfläche hinaus\.<\/button>/,
+      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt\(e\) ragen über die Arbeitsfläche hinaus\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
     );
     assert.match(
       html,

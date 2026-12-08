@@ -13,7 +13,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `get_document` | the artboard and the layers from the top, with their objects and groups; every property with `detail` |
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
 | `render_preview` | a picture for the agent, small unless asked: the artboard, some objects, or a region up close, as drawn, in outlines, in its material or as lasered, as [previews](#previews) say |
-| `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
+| `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it, each finding with its places in mm and their keys; also the length of the paths by process |
+| `acknowledge_findings` | findings left as they are, by their keys or by a kind and objects, so that the list and the agent no longer see them; with `restore`, shown again |
+| `reserve_area` | an [area kept free](check-and-chat.md#areas-kept-free), never lasered and taken by the check and the nesting, such as under a clamp: objects, or a rectangle in mm |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
@@ -96,6 +98,10 @@ A call that the document refuses answers with an error that says what is wrong a
 - **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1.
 - **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
 - **Notes:** layers without a process, and hidden layers.
+
+It looks at the parts of all layers at once, a part being a group or an object of no group: parts on each other, of any layers, are a warning, as are parts to cut nearer than the least gap of 1 mm, unless one lies in the other; anything on, in, around or nearer than the gap to an area kept free (`reserve_area`) is an error. Each finding has its places, each with the ids of its objects, the point in mm where they meet and a key, such as `too-close:gear-a+gear-b`.
+
+A finding that a file or a template brought is marked as such (`source`), and the check after a turn never gives it to the agent. `acknowledge_findings` leaves a finding as it is, until it changes. `check_document` takes another least gap with `gap`, and lists the findings left as they are with `accepted`. `update_object` with `reserved` makes an object an area kept free, and a helper as well; `reserved: false` or `helper: false` ends it. [The check and the chat](check-and-chat.md) says how the user works with them.
 
 ### Previews
 

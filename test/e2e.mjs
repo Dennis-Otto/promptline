@@ -3107,14 +3107,17 @@ async function steps(page, app) {
     finding.includes("1 object(s) reach beyond the artboard"),
     `The check lists "${finding}".`,
   );
+  // The list stays open while the canvas shows the place of the finding.
   await page.click("#check-list .finding");
   expect(
-    (await page.isHidden("#check-list")) &&
+    (await page.isVisible("#check-list")) &&
       (await page.evaluate(
         () => document.querySelector("#canvas").dataset.selected,
       )) === "circle",
     "A click on the finding didn't select the circle.",
   );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#check-list", { state: "hidden" });
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelector("#check")?.className === "ok",
@@ -5491,6 +5494,7 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await reviewSteps(page);
   await previewSteps(page);
   await phoneSteps(page, app);
 }
@@ -5583,6 +5587,46 @@ function clearProbes(page, layers) {
 }
 
 /**
+ * Makes a stand-in for Claude Code the agent of the chat, with more settings where
+ * given, and gives back what takes it away again.
+ */
+async function useFakeClaude(page, more = {}) {
+  const fakes = mkdtempSync(path.join(tmpdir(), "promptline-fake-claude-"));
+  const script = fileURLToPath(
+    new URL("./fixtures/fake-claude.mjs", import.meta.url),
+  );
+  const fakeClaude = path.join(
+    fakes,
+    process.platform === "win32" ? "fake-claude.cmd" : "fake-claude",
+  );
+  writeFileSync(
+    fakeClaude,
+    process.platform === "win32"
+      ? `@node "${script}" %*\r\n`
+      : `#!/bin/sh\nexec node "${script}" "$@"\n`,
+  );
+  chmodSync(fakeClaude, 0o755);
+  await page.evaluate(
+    ({ command, more }) =>
+      window.app.setSettings({
+        claudeCommand: command,
+        chatAgent: "claude",
+        ...more,
+      }),
+    { command: fakeClaude, more },
+  );
+  return async () => {
+    await page.click('[data-panel="chat"]');
+    await page.fill('.composer textarea[name="prompt"]', "");
+    await page.evaluate(() =>
+      window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+    );
+    rmSync(fakes, { recursive: true, force: true, maxRetries: 5 });
+    await page.evaluate(() => document.activeElement?.blur());
+  };
+}
+
+/**
  * A client of the MCP server of the window, allowed under a name in the settings; none
  * where the port of the server is taken.
  */
@@ -5607,6 +5651,248 @@ async function mcpClient(page, name) {
     }),
   );
   return client;
+}
+
+/**
+ * The check with its places, as a user and an agent go: a plate to cut and a sign to
+ * engrave on another layer lie on each other, which the list names; a click selects
+ * both and rings the place where they meet, while the list stays open; Leave as it is
+ * lets the finding stand, and Show again brings it back. In a turn of a stand-in for
+ * Claude Code, a third part laid on the sign is the only finding that the agent hears
+ * of, and only once, even where it comes again. A clamp made an area kept free in the
+ * inspector keeps the parts off it, which the agent finds with its place over MCP and
+ * lets stand.
+ */
+async function reviewSteps(page) {
+  const started = Date.now();
+  const layers = await probeLayers(page);
+  const refused = await page.evaluate(
+    (operations) => window.app.edit("Probe parts", operations),
+    [
+      probeRect("probe-a", "Probe A", layers.cut, 20, 20, 40, 30),
+      { type: "add-group", group: { id: "probe-sign", name: "Sample sign" } },
+      probeRect("probe-b", "Probe B", layers.engrave, 40, 30, 40, 30, {
+        group: "probe-sign",
+      }),
+    ],
+  );
+  expect(!refused, `The parts of the check were refused: ${refused}.`);
+  // Across the layers, the plate and the sign lie on each other.
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "warning",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click("#check");
+  await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
+  const listed = await page.textContent("#check-list .finding");
+  expect(
+    listed === "2 part(s) lie on each other.",
+    `The check lists "${listed}".`,
+  );
+  await page.click("#check-list .finding");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.finding,
+  );
+  const place = await page.evaluate(() => ({
+    selected: document.querySelector("#canvas").dataset.selected,
+    finding: document.querySelector("#canvas").dataset.finding,
+    open: !document.querySelector("#check-list").hidden,
+  }));
+  const [x, y] = place.finding.split(",").map(Number);
+  expect(
+    place.open &&
+      place.selected.split(" ").sort().join() === "probe-a,probe-b" &&
+      [
+        [60, 30],
+        [40, 50],
+      ].some(([px, py]) => Math.hypot(px - x, py - y) < 0.01),
+    `The place of the finding: ${JSON.stringify(place)}.`,
+  );
+  // Leave as it is: the finding goes, a line counts it, and Show again brings it back.
+  await page.click('#check-list .accept[data-accept="0"]');
+  await page.waitForSelector("#check-list .accepted");
+  const standing = await page.evaluate(async () => ({
+    check: document.querySelector("#check").className,
+    line: document.querySelector("#check-list .accepted").textContent,
+    accepted: (await window.app.document()).check?.accepted,
+  }));
+  expect(
+    standing.check === "ok" &&
+      standing.line.startsWith("1 finding(s) left as they are.") &&
+      standing.accepted?.join() === "overlap:probe-a+probe-sign",
+    `After Leave as it is: ${JSON.stringify(standing)}.`,
+  );
+  await page.click("#check-list .restore");
+  await page.waitForSelector("#check-list .finding.warning");
+  await page.click('#check-list .accept[data-accept="0"]');
+  await page.waitForSelector("#check-list .accepted");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#check-list", { state: "hidden" });
+
+  // A turn of a stand-in for Claude Code, in which a third part comes onto the sign:
+  // the check after it names that one only, as the agent answers.
+  const done = await useFakeClaude(page, { selfCheck: true });
+  await page.click('[data-panel="chat"]');
+  const prompt = '.composer textarea[name="prompt"]';
+  const third = probeRect("probe-c", "Probe C", layers.cut, 70, 40, 30, 30);
+  const count = (selector) => page.$$eval(selector, (all) => all.length);
+  /** A turn in which the drawing changes while the agent's tool runs. */
+  const turn = async (message, operations) => {
+    const answered = await count("#messages .message.agent");
+    const tools = await count("#messages .tool");
+    await page.fill(prompt, message);
+    await page.press(prompt, "Enter");
+    await page.waitForFunction(
+      (tools) => document.querySelectorAll("#messages .tool").length > tools,
+      tools,
+      { timeout: 20_000 },
+    );
+    await page.evaluate(
+      (operations) => window.app.edit("Probe C", operations),
+      operations,
+    );
+    await page.fill(prompt, "Go on");
+    await page.press(prompt, "Enter");
+    await page.waitForFunction(
+      (answered) =>
+        document.querySelectorAll("#messages .message.agent").length >
+          answered && !document.body.classList.contains("thinking"),
+      answered,
+      { timeout: 20_000 },
+    );
+  };
+  const notes = await count("#messages .message.note");
+  await turn("Lay a third part", [third]);
+  const reviewed = await page.evaluate(() => ({
+    notes: document.querySelectorAll("#messages .message.note").length,
+    answers: [...document.querySelectorAll("#messages .message.agent")]
+      .map((reply) => reply.dataset.text)
+      .filter((text) => text?.startsWith("Reviewed:")),
+  }));
+  expect(
+    reviewed.notes === notes + 1 &&
+      reviewed.answers.join() === "Reviewed: overlap:probe-c+probe-sign",
+    `The check after the turn: ${JSON.stringify(reviewed)}.`,
+  );
+  // Gone and back in a later turn, the agent doesn't hear of it again.
+  await page.evaluate(() =>
+    window.app.edit("Remove Probe C", [
+      { type: "remove-object", id: "probe-c" },
+    ]),
+  );
+  await turn("Once more", [third]);
+  const again = await count("#messages .message.note");
+  expect(
+    again === notes + 1,
+    `The check gave the agent the same finding again: ${again - notes} notes.`,
+  );
+
+  // A clamp kept free in the inspector keeps the parts off it.
+  await page.evaluate(
+    (operations) => window.app.edit("Probe clamp", operations),
+    [
+      probeRect("probe-clamp", "Probe clamp", layers.cut, 100, 90, 20, 20),
+      probeRect("probe-d", "Probe D", layers.cut, 110, 100, 30, 20),
+    ],
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="probe-clamp"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector input[data-act="reserved"]');
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "error",
+    null,
+    { timeout: 5_000 },
+  );
+  const clamped = await page.evaluate(
+    async () => (await window.app.document()).objects["probe-clamp"],
+  );
+  expect(
+    clamped?.reserved === true && clamped.helper === true,
+    `The clamp kept free is ${JSON.stringify(clamped)}.`,
+  );
+  await page.click("#check");
+  await page.waitForSelector("#check-list:not([hidden]) .finding.error");
+  const kept = await page.textContent("#check-list .finding.error");
+  expect(
+    kept === "1 object(s) lie on an area kept free, or nearer to it than 1 mm.",
+    `The check of the clamp lists "${kept}".`,
+  );
+  await page.keyboard.press("Escape");
+
+  // Over MCP: the place of the clamp, which the agent lets stand.
+  const client = await mcpClient(page, "Check walk");
+  if (client) {
+    const call = async (name, args = {}) => {
+      const answer = await client.callTool({ name, arguments: args });
+      return JSON.parse(answer.content[0].text);
+    };
+    const checked = await call("check_document");
+    const clamp = checked.findings.find((each) => each.kind === "reserved");
+    expect(
+      clamp?.places.length === 1 &&
+        typeof clamp.places[0].x === "number" &&
+        typeof clamp.places[0].y === "number" &&
+        clamp.places[0].key === "reserved:probe-clamp+probe-d",
+      `check_document names the clamp: ${JSON.stringify(checked.findings)}.`,
+    );
+    const left = await call("acknowledge_findings", { kind: "reserved" });
+    const listedLeft = await call("check_document", { accepted: true });
+    expect(
+      left.keys.join() === "reserved:probe-clamp+probe-d" &&
+        !listedLeft.findings.some((each) => each.kind === "reserved") &&
+        listedLeft.accepted.some((each) => each.kind === "reserved"),
+      `The clamp let stand: ${JSON.stringify({ left, listedLeft })}.`,
+    );
+    await client.close();
+  }
+
+  // A file dropped in whose two outlines cross: once its layer is cut, the check marks
+  // the crossing as the template's.
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-template-"));
+  const template = path.join(folder, "Sample A.svg");
+  writeFileSync(
+    template,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40"><rect x="2" y="2" width="30" height="30" fill="none" stroke="#000"/><rect x="20" y="20" width="30" height="16" fill="none" stroke="#000"/></svg>',
+  );
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "template-drop";
+    input.hidden = true;
+    document.body.append(input);
+  });
+  await page.setInputFiles("#template-drop", template);
+  const dropped = await page.evaluate(async () => {
+    const input = document.querySelector("#template-drop");
+    const put = await window.app.dropFile(input.files[0]);
+    input.remove();
+    return put;
+  });
+  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  const brought = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer = shown.layers.find((each) => each.name === "Sample A");
+    await window.app.edit("Cut Sample A", [
+      { type: "update-layer", id: layer.id, patch: { process: "cut" } },
+    ]);
+    return { layer: layer.id, source: shown.check?.source };
+  });
+  await page.click("#check");
+  await page.waitForSelector("#check-list:not([hidden]) .source");
+  const tag = await page.textContent("#check-list .source");
+  expect(
+    dropped &&
+      tag === "In the template" &&
+      brought.source?.length === 1 &&
+      brought.source[0].startsWith("crossing:"),
+    `The template's finding: ${JSON.stringify({ dropped, tag, brought })}.`,
+  );
+  await page.keyboard.press("Escape");
+  await done();
+  await clearProbes(page, { made: [...layers.made, brought.layer] });
+  console.log(`The check walk took ${Date.now() - started} ms.`);
 }
 
 /**

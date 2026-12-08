@@ -10,8 +10,10 @@ import { NAME, parameterValues } from "./formula.ts";
 import { type Topper, topperProblem } from "./letters.ts";
 import {
   type Artboard,
+  type CheckMarks,
   checkArtboard,
   checkLayer,
+  checkMarksProblem,
   checkObject,
   type Document,
   DocumentError,
@@ -88,6 +90,11 @@ export type Operation =
       /** How many plates the drawing takes, side by side from the artboard. */
       readonly type: "set-plates";
       readonly plates: number;
+    }
+  | {
+      /** What the check keeps with the drawing, all of it at once, or nothing. */
+      readonly type: "set-check";
+      readonly check: CheckMarks | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -347,6 +354,7 @@ export function apply(document: Document, operation: Operation): Applied {
           key !== "group" &&
           key !== "locked" &&
           key !== "helper" &&
+          key !== "reserved" &&
           key !== "variant" &&
           key !== "tabs" &&
           key !== "formulas" &&
@@ -450,6 +458,21 @@ export function apply(document: Document, operation: Operation): Applied {
         document:
           operation.bed === null ? rest : { ...rest, bed: operation.bed },
         inverse: { type: "set-bed", bed: document.bed ?? null },
+      };
+    }
+    case "set-check": {
+      const problem =
+        operation.check === null ? null : checkMarksProblem(operation.check);
+      if (problem) {
+        throw new DocumentError(
+          `The marks of the check are wrong: ${problem}.`,
+        );
+      }
+      const { check: _check, ...rest } = document;
+      return {
+        document:
+          operation.check === null ? rest : { ...rest, check: operation.check },
+        inverse: { type: "set-check", check: document.check ?? null },
       };
     }
     case "set-font": {

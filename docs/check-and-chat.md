@@ -1,0 +1,48 @@
+---
+description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work."
+---
+
+# The check and the chat
+
+The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, and what the chat does when the agent is done.
+
+## Findings with their places
+
+The check looks at the parts of all layers at once. A part is a group, or an object of no group. It finds:
+
+- **Parts on each other:** parts whose outlines cross, of whatever layers, and a group that lies wholly on another group, as a plate laid on a plate. A hole or an engraving of no group inside a part belongs to the part and is no finding.
+- **Parts too close:** two parts to cut, on any layers that cut, nearer than the least gap of 1 mm, unless one lies in the other. They would burn into each other or break apart between them.
+- **Parts on an area kept free:** anything made that lies on an [area kept free](#areas-kept-free), inside it, around it, or nearer to it than the gap. This is an error.
+
+Every finding has its places: the ids of the objects and the point in mm where they meet. Choosing a finding in the list of the check selects its objects and zooms to its place, with a red ring around it; the next click on the same finding goes on to its next place, and the list stays open, so that the user can step through them. A finding of a layer, such as a hidden layer, opens the layers instead.
+
+## What a template brought
+
+A file or a template that the user puts in, an SVG, a DXF or a project of xTool Studio, may already have parts close together or on each other on purpose, such as the teeth of two gears that mesh. Each finding that such a file brought, at the moment it came in, is marked **In der Vorlage** ("In the template") in the list and stays there. A file comes in on a layer of its own that has no process yet; its shapes count as cut for this, so that the mark is there once the user chooses a process for the layer. The check that follows a turn of the agent never gives such a finding to the agent, so that the agent doesn't change geometry that is meant so.
+
+## Leaving a finding as it is
+
+The tick beside a finding, **Passt so** ("Leave as it is"), leaves it as it is: the list no longer shows it, and a line under the list counts the findings left so, with **Wieder zeigen** ("Show again") to bring them all back. Each is one step of the history, which undo takes back. The document keeps the keys of the findings left so, at most 5000, and a finding comes back only where it changes: a finding of the same kind between the same parts keeps its key while the parts move.
+
+The agent does the same with `acknowledge_findings`, with the keys that `check_document` and the automatic check name, or with a kind and the objects it concerns; with `restore`, it shows them again. `check_document` lists the findings left so with `accepted`.
+
+## Areas kept free
+
+An area kept free is a helper that the laser never runs: a rectangle, an ellipse, a path or a picture, with **Fläche freihalten** ("Keep area free") in the row of the helpers of the inspector, or the tool `reserve_area`, given objects or a rectangle in mm. The canvas fills it in light purple. On any layer, shown or hidden:
+
+- the check finds every part that lies on it, inside it, around it, or nearer to it than the gap;
+- the nesting lays no part there;
+- the export, the lengths of the cuts and a job leave it out, as they do with any helper.
+
+The place it covers is the inside of its closed outlines on the artboard, the frame of a picture, or the line of an open path. Turning the helper off ends the area as well. A clamp that holds the material, a screw, or a place for another part later are what it is made for.
+
+## The check after a turn of the agent
+
+After a turn that changed the drawing, Promptline checks it and gives the agent, once, the findings that the turn made, each place with its objects, its point in mm and its key, at most eight places of a kind and the count of the rest. It never sends a finding that was there before the turn, one that a template brought, one that is left as it is, or one that it sent already. The message asks the agent to fix a slip and look at its place with `render_preview` and a region around it, and to leave what is meant so with `acknowledge_findings` and one sentence, without changing anything else. The settings turn this check off.
+
+## Pictures to check with
+
+`render_preview` draws what the agent needs to judge a place, small unless asked, at most 768 pixels on the longer side:
+
+- **Where:** the artboard, some objects or groups alone (`ids`), only their box (`zoom`), or a region in mm (`region`), up to 1600 pixels and 2540 dpi, so that a gap of 1 mm shows as a gap.
+- **How:** as the window draws it, as outlines in the colour of their process without fills (`outline`), so that the openings of letters show as the laser follows them, over the photo of the bed (`material`), or as it looks burnt into its material (`as-lasered`).

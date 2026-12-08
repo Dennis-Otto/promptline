@@ -17,6 +17,12 @@ import {
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
 import {
+  acknowledgeEdit,
+  keysOf,
+  restoreEdit,
+  withSource,
+} from "../../shared/document/acknowledge.ts";
+import {
   ALIGNMENTS,
   alignEdit,
   type Box,
@@ -42,7 +48,13 @@ import {
 } from "../../shared/document/bed.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
-import { boxOf, checkDocument } from "../../shared/document/check.ts";
+import {
+  boxOf,
+  checkReport,
+  FINDINGS,
+  type Finding,
+  MIN_GAP,
+} from "../../shared/document/check.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
@@ -132,7 +144,9 @@ import {
   DocumentError,
   type DrawObject,
   type Generated,
+  type Layer,
   MAX_CENTRE_DISTANCE,
+  MAX_CHECK_MARKS,
   MAX_GUIDES,
   newId,
   type Path,
@@ -891,6 +905,53 @@ function partIds(document: Document, refs: readonly string[]): string[] {
   ];
 }
 
+/** The most places of a finding that check_document lists; it counts the rest. */
+const LISTED_PLACES = 30;
+
+/** A finding as check_document lists it: its first places, and how many more there are. */
+function listedFinding(finding: Finding): Record<string, unknown> {
+  const more = finding.places.length - LISTED_PLACES;
+  return {
+    ...finding,
+    places: finding.places.slice(0, LISTED_PLACES),
+    ...(more > 0 ? { morePlaces: more } : {}),
+  };
+}
+
+/** Whether a key names a kind of finding and objects or groups of the document. */
+function knownKey(document: Document, key: string): boolean {
+  const colon = key.indexOf(":");
+  const kind = key.slice(0, colon);
+  return (
+    colon > 0 &&
+    (FINDINGS as readonly string[]).includes(kind) &&
+    key
+      .slice(colon + 1)
+      .split("+")
+      .every(
+        (id) =>
+          document.objects[id] !== undefined ||
+          document.groups?.[id] !== undefined,
+      )
+  );
+}
+
+/**
+ * The ids that findings about objects or groups, named by their ids or names, may name:
+ * those of the objects and their groups, and those of the groups and their objects.
+ */
+function partsAbout(document: Document, refs: readonly string[]): Set<string> {
+  const about = new Set<string>();
+  for (const id of partIds(document, refs)) {
+    const { group } = document.objects[id] as DrawObject;
+    about.add(id);
+    if (group) {
+      about.add(group);
+    }
+  }
+  return about;
+}
+
 /** Refuses a name that another object or group has, as names are aliases. */
 function checkFreeName(document: Document, name: string, id: string): void {
   const taken =
@@ -1052,6 +1113,27 @@ function step(
   return document;
 }
 
+/**
+ * Commits a step that puts in a file of the user's, with the findings of the check that
+ * its shapes bring as they come marked as in the template: the chat gives the agent
+ * none of them back, and the check panel says where they came from.
+ */
+function sourceStep(
+  workspace: Workspace,
+  label: string,
+  operations: readonly Operation[],
+): Document {
+  return step(
+    workspace,
+    label,
+    withSource(
+      workspace.history.document,
+      operations,
+      workspace.machines?.() ?? [],
+    ),
+  );
+}
+
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
 function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
@@ -1141,22 +1223,206 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard or beyond the working area of the machine that the artboard names, and processes that the machine doesn't offer (errors); open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export (warnings); layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
-    input: {},
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+    input: {
+      gap: mm(
+        "The least gap between parts and from areas kept free, 1 unless given",
+      )
+        .min(0)
+        .max(50)
+        .optional(),
+      accepted: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to list the findings that the user or an agent let stand as well, apart from the others; else only their count",
+        ),
+    },
     readOnly: true,
-    run: (workspace) => ({
-      findings: checkDocument(
+    run: (workspace, { gap, accepted }) => {
+      const report = checkReport(
         workspace.history.document,
         workspace.machines?.() ?? [],
-      ),
-      lengths: processLengths(workspace.history.document).map(
-        ({ process, length }) => ({
-          process,
-          mm: Math.round(length * 10) / 10,
-        }),
-      ),
-      time: timeOf(workspace.history.document),
-    }),
+        gap === undefined ? {} : { gap },
+      );
+      return {
+        gap: gap ?? MIN_GAP,
+        findings: report.findings.map(listedFinding),
+        accepted: accepted
+          ? report.accepted.map(listedFinding)
+          : keysOf(report.accepted).length,
+        lengths: processLengths(workspace.history.document).map(
+          ({ process, length }) => ({
+            process,
+            mm: Math.round(length * 10) / 10,
+          }),
+        ),
+        time: timeOf(workspace.history.document),
+      };
+    },
+  }),
+  tool({
+    name: "acknowledge_findings",
+    title: "Let findings of the check stand",
+    description:
+      "Lets findings of check_document stand that are meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had: the check lists them no more and the chat doesn't give them back. Names them by their keys, as check_document and the message of the check give them, or by a kind and the objects, groups or names that they are about; with restore: true, shows them again, or every one let stand without keys, kind or ids. One step, which an undo takes back. Returns the keys.",
+    input: {
+      keys: z
+        .array(z.string().min(1).max(400))
+        .max(MAX_CHECK_MARKS)
+        .optional()
+        .describe("The keys of the places, such as overlap:path-1+path-2"),
+      kind: z
+        .enum(FINDINGS)
+        .optional()
+        .describe(
+          "The kind of the findings, where the call names them by kind",
+        ),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The ids or names of the objects or groups whose findings these are",
+        ),
+      gap: mm("The gap that check_document was called with, 1 unless given")
+        .min(0)
+        .max(50)
+        .optional(),
+      restore: z
+        .boolean()
+        .optional()
+        .describe("Whether to show findings that were let stand again"),
+    },
+    readOnly: false,
+    run: (workspace, { keys, kind, ids, gap, restore }) => {
+      const document = workspace.history.document;
+      for (const key of keys ?? []) {
+        if (!knownKey(document, key)) {
+          throw new DocumentError(
+            `${key} is no key of a finding of this document; check_document gives them.`,
+          );
+        }
+      }
+      const report = checkReport(
+        document,
+        workspace.machines?.() ?? [],
+        gap === undefined ? {} : { gap },
+      );
+      const about = ids === undefined ? null : partsAbout(document, ids);
+      const chosen =
+        kind === undefined && about === null
+          ? [...(keys ?? [])]
+          : [
+              ...(keys ?? []),
+              ...(restore ? report.accepted : report.findings)
+                .filter(
+                  (finding) => kind === undefined || finding.kind === kind,
+                )
+                .flatMap((finding) => finding.places)
+                .filter(
+                  (place) =>
+                    about === null || place.ids.some((id) => about.has(id)),
+                )
+                .map((place) => place.key),
+            ];
+      if (restore) {
+        const edit = restoreEdit(
+          document,
+          keys === undefined && kind === undefined && ids === undefined
+            ? undefined
+            : chosen,
+        );
+        if (edit) {
+          step(workspace, edit.label, edit.operations);
+        }
+        return { restored: edit !== null, keys: chosen };
+      }
+      if (chosen.length === 0) {
+        throw new DocumentError(
+          "No finding of the check has these keys, this kind or these objects; check_document lists them.",
+        );
+      }
+      const edit = acknowledgeEdit(document, chosen);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return { accepted: chosen.length, keys: chosen };
+    },
+  }),
+  tool({
+    name: "reserve_area",
+    title: "Keep an area free",
+    description:
+      "Keeps an area of the material free, such as where a clamp holds it, a hole or a flaw of the board, or the place of a part still to come: a rectangle at x, y (its top left corner) of width and height, or the objects of ids, which become such areas. An area kept free is a helper: it shows on the canvas in purple and is never lasered, but the check reports any part on it or nearer than the gap, and nest_objects lays no part there. update_object with reserved: false makes it a plain helper again. Returns the ids.",
+    input: {
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "The ids or names of objects or groups to keep free instead of a rectangle",
+        ),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { x, y, width, height, ids, name, layer }) => {
+      const document = workspace.history.document;
+      if (ids) {
+        const parts = partIds(document, ids);
+        step(
+          workspace,
+          parts.length === 1 ? "Keep an area free" : "Keep areas free",
+          parts.map((id) => ({
+            type: "update-object" as const,
+            id,
+            patch: { helper: true, reserved: true },
+          })),
+        );
+        return { ids: parts };
+      }
+      if (
+        x === undefined ||
+        y === undefined ||
+        width === undefined ||
+        height === undefined
+      ) {
+        throw new DocumentError(
+          "An area to keep free needs x, y, width and height, or the ids of objects.",
+        );
+      }
+      const id = newId(document, "reserved");
+      if (name !== undefined) {
+        checkFreeName(document, name, id);
+      }
+      const target = targetLayer(document, layer);
+      step(workspace, "Keep an area free", [
+        {
+          type: "add-object",
+          layer: target,
+          index: (document.layers.find((each) => each.id === target) as Layer)
+            .objects.length,
+          object: {
+            id,
+            name: name ?? id,
+            kind: "rect",
+            transform: [1, 0, 0, 1, x, y],
+            width,
+            height,
+            cornerRadius: 0,
+            style: DEFAULT_STYLE,
+            process: null,
+            helper: true,
+            reserved: true,
+          },
+        },
+      ]);
+      return { ids: [id] };
+    },
   }),
   tool({
     name: "order_cuts",
@@ -1407,6 +1673,12 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether the object only helps to draw, such as a line to measure from: it stays in the project, but no export, length of the cuts or check takes it",
         ),
+      reserved: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the object keeps an area of the material free, such as a clamp, a hole of the board or a place for a later part: it becomes a helper that is never lasered, and the check and the nesting treat what it covers as taken; false makes it a plain helper",
+        ),
       tabs: z
         .object({
           count: z.number().int().min(1).max(100),
@@ -1433,11 +1705,21 @@ export const TOOLS: readonly Tool[] = [
         strokeWidth,
         gradient: shade,
         capHeight: caps,
+        reserved,
         ...rest
       },
     ) => {
       const document = workspace.history.document;
       const object = document.objects[objectId(document, id)] as DrawObject;
+      // An area kept free is a helper; an object that is no helper keeps nothing free.
+      if (reserved === true) {
+        if (rest.helper === false) {
+          throw new DocumentError(
+            "An area kept free is a helper: it can't be reserved and no helper at once.",
+          );
+        }
+        rest.helper = true;
+      }
       if (caps !== undefined && object.kind !== "text") {
         throw new DocumentError(
           `${object.name} is no text: only a text has capitals.`,
@@ -1464,6 +1746,14 @@ export const TOOLS: readonly Tool[] = [
       // Tabs of null are none.
       if (rest.tabs === null) {
         patch.tabs = undefined;
+      }
+      if (reserved === true) {
+        patch.reserved = true;
+      } else if (
+        object.reserved !== undefined &&
+        (reserved === false || rest.helper === false)
+      ) {
+        patch.reserved = undefined;
       }
       // The rest of the change, once a text has its outline.
       const finish = () => {
@@ -4996,7 +5286,7 @@ export const TOOLS: readonly Tool[] = [
           y: args.y,
           gap: args.gap,
         });
-        step(workspace, made.label, [...made.operations]);
+        sourceStep(workspace, made.label, made.operations);
         return { groups: made.groups, size, turned: 0, skipped: made.skipped };
       }
       const show = workspace.progress;
@@ -5020,7 +5310,7 @@ export const TOOLS: readonly Tool[] = [
           options,
           show && ((document) => show({ kind: "placing", document, size })),
         );
-        step(workspace, made.label, [...made.operations]);
+        sourceStep(workspace, made.label, made.operations);
       } finally {
         // After the step, so that the window goes from the last try to the drawing.
         show?.(null);
@@ -5071,7 +5361,7 @@ export const TOOLS: readonly Tool[] = [
         read.document,
         name.replace(/\.xs$/i, ""),
       );
-      step(workspace, edit.label, edit.operations);
+      sourceStep(workspace, edit.label, edit.operations);
       return { layers: edit.layers, objects, skipped: read.skipped };
     },
   }),

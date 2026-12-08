@@ -4,7 +4,8 @@
 // --replay-user-messages, and answers in a stream of JSON. Its first message starts a
 // tool and waits for a message written meanwhile, which it reads after the tool and
 // answers with what it said, and two answers for the user to send next; one that
-// says "hold" it keeps unread, as a long tool would, until the chat stops it.
+// says "hold" it keeps unread, as a long tool would, until the chat stops it. The check
+// of its work it answers at once with the keys of the findings that it heard of.
 
 import { createInterface } from "node:readline";
 
@@ -32,6 +33,19 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue;
   }
   if (row.type !== "user") {
+    continue;
+  }
+  if (textOf(row).includes("Promptline checked the drawing")) {
+    replay(row);
+    const keys = [...textOf(row).matchAll(/\[([^\]]+)\]/g)].map(
+      (match) => match[1],
+    );
+    const answer = `Reviewed: ${keys.join(" ")}`;
+    write({
+      type: "assistant",
+      message: { content: [{ type: "text", text: answer }] },
+    });
+    result(answer);
     continue;
   }
   if (textOf(row).includes("hold")) {

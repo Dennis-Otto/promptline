@@ -77,6 +77,11 @@ interface Common {
    * another format, no length of the cuts and no check of the fabrication takes it.
    */
   readonly helper?: boolean;
+  /**
+   * Whether the object keeps an area of the material free, as isReserved says: a helper
+   * that the check and the nesting treat as taken, such as a clamp or a placeholder.
+   */
+  readonly reserved?: boolean | undefined;
   /** Gaps in the cut of its closed outlines, which keep it in the material. */
   readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
@@ -381,6 +386,54 @@ export interface Document {
    * on, and the laser runs one plate after the other. One where it says none.
    */
   readonly plates?: number;
+  /** What the check of the design keeps with it; a document of an older Promptline has none. */
+  readonly check?: CheckMarks;
+}
+
+/**
+ * What the check of the design keeps with the drawing, by the keys of its findings, as
+ * check.ts makes them: the findings that the user or the agent let stand, which the
+ * check no longer lists, and those that came with a file or a template as it was put
+ * in, which it lists as such and never gives the agent back by itself.
+ */
+export interface CheckMarks {
+  readonly accepted?: readonly string[];
+  readonly source?: readonly string[];
+}
+
+/** The most keys that each list of the marks of the check keeps. */
+export const MAX_CHECK_MARKS = 5000;
+
+/** Why the marks of the check are wrong, or null for those that are right. */
+export function checkMarksProblem(marks: unknown): string | null {
+  const raw = (marks ?? {}) as Record<string, unknown>;
+  const keys = (list: unknown) =>
+    list === undefined ||
+    (Array.isArray(list) &&
+      list.length <= MAX_CHECK_MARKS &&
+      list.every(
+        (key) => typeof key === "string" && key.length > 0 && key.length <= 400,
+      ));
+  return marks !== null &&
+    typeof marks === "object" &&
+    keys(raw.accepted) &&
+    keys(raw.source)
+    ? null
+    : `they are lists of at most ${MAX_CHECK_MARKS} keys of findings, accepted and source`;
+}
+
+/**
+ * Whether an object is a reserved area: an object with `reserved: true`, which is a
+ * helper as well, so that no export, no length of the cuts and no job takes it. The
+ * canvas shows it as a purple area, and on any layer, shown or hidden, it keeps the
+ * place it covers free of what is made: the check finds any part that lies on it,
+ * inside it, around it or nearer than the least gap, and the nesting lays no part
+ * there. The place it covers is the inside of its closed outlines on the artboard
+ * (reservedOutlines in check.ts gives them), the frame of a picture, or the line of an
+ * open path.
+ */
+export function isReserved(object: DrawObject): boolean {
+  return object.reserved === true && object.helper === true;
 }
 
 /** The most plates that a document lays out. */
@@ -700,6 +753,16 @@ export function checkObject(object: DrawObject): void {
   }
   if (object.helper !== undefined && typeof object.helper !== "boolean") {
     throw new DocumentError(`Whether ${what} only helps is true or false.`);
+  }
+  if (object.reserved !== undefined && typeof object.reserved !== "boolean") {
+    throw new DocumentError(
+      `Whether ${what} keeps an area free is true or false.`,
+    );
+  }
+  if (object.reserved === true && object.helper !== true) {
+    throw new DocumentError(
+      `An area that ${what} keeps free is never made: it is a helper as well.`,
+    );
   }
   if (
     object.variant !== undefined &&
