@@ -40,6 +40,11 @@ export interface Path {
     cap?: Value;
   }): Path | null;
   isEmpty(): boolean;
+  /**
+   * A new path of the same area to fill by the winding number, its holes turned the
+   * other way round; null where its parts cross so that it can't be.
+   */
+  makeAsWinding(): Path | null;
   delete(): void;
 }
 

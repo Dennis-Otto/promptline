@@ -276,6 +276,7 @@ import {
   WEEDING_LINES,
   weedingEdit,
 } from "../../shared/document/weeding.ts";
+import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
@@ -5569,12 +5570,14 @@ export const TOOLS: readonly Tool[] = [
 
 /**
  * A step of geometry that the window computes, as the main process has no CanvasKit:
- * the shapes named by ids or names, the step committed as one of the agent.
+ * the shapes named by ids or names, the step committed as one of the agent. Where
+ * nothing would change, the error says why: the message given, or for shapes combined
+ * or a contour what the document shows, such as shapes that don't overlap.
  */
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
-  nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
+  nothing?: string,
 ): Promise<{ added: string[] }> {
   const document = workspace.history.document;
   const ids = request.ids.map((ref) => objectId(document, ref));
@@ -5590,7 +5593,12 @@ async function geometryStep(
     );
   }
   if (!answer) {
-    throw new DocumentError(nothing);
+    throw new DocumentError(
+      nothing ??
+        (request.kind === "combine" || request.kind === "contour"
+          ? whyNothing(document, { ...request, ids })
+          : "Nothing would change: nothing is left of the shapes, or none has an outline."),
+    );
   }
   step(workspace, answer.label, [...answer.operations]);
   return {

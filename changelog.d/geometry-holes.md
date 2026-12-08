@@ -1,0 +1,3 @@
+### Fixed
+
+- **Holes stay holes when shapes combine.** Subtract made the hole of a ring, but the canvas, the preview and the export filled it again, and a union of a shape with holes, such as a name with its letters cut out, lost its openings. Unite, subtract, intersect, exclude, contours and outlined strokes now keep every hole open. Many shapes combine about twice to five times faster, and the window has a minute rather than ten seconds before the chat hears that it didn't answer. Where nothing would change, the chat learns why: the shapes don't overlap, a line has no area, a picture or a text has no outline, or a contour inside leaves nothing of shapes that thin.

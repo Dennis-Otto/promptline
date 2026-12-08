@@ -50,6 +50,49 @@ const LABELS: Record<BooleanOp, string> = {
 export { stacked };
 
 /**
+ * Outlines combined by an operation, from the bottom one up; null where nothing is
+ * left. Subtract takes the others, united, from the bottom one. The others combine in
+ * pairs, then the pairs in pairs, which gives the shape that one after the other gives,
+ * as each operation but subtract takes its shapes in any order, and is much faster for
+ * many detailed shapes: each step then combines two shapes of about the same size
+ * instead of one that grows with every shape.
+ */
+export function combined(
+  outlines: readonly string[],
+  op: BooleanOp,
+  geometry: Geometry,
+): string | null {
+  if (op === "subtract") {
+    const [bottom = null, ...rest] = outlines;
+    const cut = combined(rest, "union", geometry);
+    return bottom === null || cut === null
+      ? bottom
+      : geometry.combine(bottom, cut, "subtract");
+  }
+  // Where nothing is left of a pair, an intersection is empty; a union or an
+  // exclusion is what the other pair gives.
+  const pair = (a: string | null, b: string | null) =>
+    a === null || b === null
+      ? op === "intersect"
+        ? null
+        : (a ?? b)
+      : geometry.combine(a, b, op);
+  let level: (string | null)[] = [...outlines];
+  while (level.length > 1) {
+    const next: (string | null)[] = [];
+    for (let at = 0; at < level.length; at += 2) {
+      next.push(
+        at + 1 < level.length
+          ? pair(level[at] as string | null, level[at + 1] as string | null)
+          : (level[at] as string | null),
+      );
+    }
+    level = next;
+  }
+  return level[0] ?? null;
+}
+
+/**
  * The step that combines the selection into one path: the bottom object takes the
  * others in, or loses what they cover with subtract, and gives the path its layer,
  * its place in it, its name, its style and its process. Null for fewer than two
@@ -67,15 +110,15 @@ export function booleanEdit(
   if (order.length < 2) {
     return null;
   }
-  const [bottomId, ...rest] = order as [Id, ...Id[]];
+  const bottomId = order[0] as Id;
   const bottom = document.objects[bottomId] as DrawObject;
-  let result: string | null = geometry.outline(bottom);
-  for (const id of rest) {
-    const other = geometry.outline(
-      document.objects[id] as DrawObject,
-    ) as string;
-    result = result === null ? null : geometry.combine(result, other, op);
-  }
+  const result = combined(
+    order.map(
+      (id) => geometry.outline(document.objects[id] as DrawObject) as string,
+    ),
+    op,
+    geometry,
+  );
   if (result === null) {
     return null;
   }

@@ -54,7 +54,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `update_folding` | changes the numbers of such a box, card or envelope, whose outline and folds it draws again where they are |
 | `add_cake_topper` | a cake topper to cut: a name in a font, its capitals as high as given (30 mm unless given), welded into one piece on one stake or two, with their length, width and point, and a bar under the letters unless not; a group that keeps its numbers, with one path |
 | `update_cake_topper` | changes the numbers of such a topper, the name and the font included, whose path it draws again |
-| `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
+| `combine_shapes` | shapes united, subtracted, intersected or excluded into one path; holes stay holes, also in a union, and many shapes combine in pairs, which is fast |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
 | `constrain_side` | a point pinned, also on another object; kept on, at a distance from or symmetric to another point; curves kept tangent; or a side kept as a direction, a length or another side says. Returns the degrees of freedom left |
@@ -85,7 +85,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |
 | `undo`, `redo` | the newest step of the history, whoever made it |
 
-The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry.
+The tools name an object by its id or by its name: names are aliases, which no two objects or groups share. `combine_shapes`, `add_contour`, `add_icon`, `engrave_picture`, `trace_picture` and `make_layered_picture` need the window, whose CanvasKit computes the geometry; it has a minute for one step, as many detailed shapes take it some seconds. Where nothing would change, the error says why: shapes that don't overlap, an open line without an area, a picture or a text without an outline, or a contour inside that leaves nothing of shapes thinner than twice its distance, with their size.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 
