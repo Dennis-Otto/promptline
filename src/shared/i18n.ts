@@ -199,6 +199,7 @@ const EN = {
   "chat.tool.normalize_paths": "Clean up paths",
   "chat.tool.smooth_path": "Smooth paths",
   "chat.tool.remove_background": "Remove a background",
+  "chat.tool.make_depth_map": "Make a depth map",
   "chat.tool.round_corners": "Round corners",
   "chat.tool.break_apart": "Break apart",
   "chat.tool.fill_holes": "Fill holes",
@@ -266,6 +267,33 @@ const EN = {
   "nest.look.stop": "Stop nesting (Esc)",
   "nest.look.fitting": "Counting how many more fit",
   "nest.look.count": "{count}×",
+  "menu.depthMap": "Make Depth Map",
+  "depth.name": "Depth map of {name}",
+  "depth.remakePictureModel": "Remake with Picture Model",
+  "depth.remakeLocal": "Remake on This Computer",
+  "depth.look.download": "Loading the depth model…",
+  "depth.look.megabytes": "{received} of {total} MB",
+  "depth.look.estimating": "Computing the depth map…",
+  "depth.look.drawing": "The picture model draws the depth map…",
+  "depth.look.done": "Depth map made",
+  "depth.look.drawn": "Depth map drawn by the picture model",
+  "depth.look.failed": "No depth map",
+  "depth.look.close": "Close",
+  "depth.failed.offline":
+    "The depth model didn't download: check the connection to the internet.",
+  "depth.failed.mismatch":
+    "The downloaded depth model is damaged: try again later.",
+  "depth.failed.picture-off":
+    "The picture model is off: choose one under the chat, or make the map on this computer.",
+  "depth.failed.picture": "The picture model made none: {why}",
+  "depth.failed.gone": "The picture is gone.",
+  "depth.failed.window": "The picture couldn't be read.",
+  "hint.depthMap":
+    "Make a depth map of the picture in greys for relief engraving, near white and far black, here on the computer",
+  "hint.depthPictureModel":
+    "Have the picture model draw the depth map again, in its place",
+  "hint.depthLocal":
+    "Estimate the depth map again here on the computer, in its place",
   "fits.counting": "Counting how many more fit…",
   "fits.count": "{count}× more fit",
   "fits.capped": "{count}× or more fit",
@@ -2103,6 +2131,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.normalize_paths": "Pfade bereinigen",
   "chat.tool.smooth_path": "Pfade glätten",
   "chat.tool.remove_background": "Hintergrund entfernen",
+  "chat.tool.make_depth_map": "Tiefenkarte erstellen",
   "chat.tool.round_corners": "Ecken abrunden",
   "chat.tool.break_apart": "Zerlegen",
   "chat.tool.fill_holes": "Löcher füllen",
@@ -2170,6 +2199,33 @@ const DE: Record<MessageKey, string> = {
   "nest.look.stop": "Verschachteln beenden (Esc)",
   "nest.look.fitting": "Zählt, wie viele noch passen",
   "nest.look.count": "{count}×",
+  "menu.depthMap": "Tiefenkarte erstellen",
+  "depth.name": "Tiefenkarte von {name}",
+  "depth.remakePictureModel": "Mit Bildmodell neu erstellen",
+  "depth.remakeLocal": "Lokal neu erstellen",
+  "depth.look.download": "Tiefenmodell wird geladen …",
+  "depth.look.megabytes": "{received} von {total} MB",
+  "depth.look.estimating": "Tiefenkarte wird berechnet …",
+  "depth.look.drawing": "Das Bildmodell zeichnet die Tiefenkarte …",
+  "depth.look.done": "Tiefenkarte erstellt",
+  "depth.look.drawn": "Tiefenkarte vom Bildmodell erstellt",
+  "depth.look.failed": "Keine Tiefenkarte",
+  "depth.look.close": "Schließen",
+  "depth.failed.offline":
+    "Das Tiefenmodell ließ sich nicht laden: Internetverbindung prüfen.",
+  "depth.failed.mismatch":
+    "Das geladene Tiefenmodell ist beschädigt: später erneut versuchen.",
+  "depth.failed.picture-off":
+    "Das Bildmodell ist aus: unter dem Chat eines wählen oder die Tiefenkarte lokal erstellen.",
+  "depth.failed.picture": "Das Bildmodell hat keine erstellt: {why}",
+  "depth.failed.gone": "Das Bild ist nicht mehr da.",
+  "depth.failed.window": "Das Bild ließ sich nicht lesen.",
+  "hint.depthMap":
+    "Eine Tiefenkarte des Bildes in Graustufen für die Reliefgravur erstellen, Nahes weiß und Fernes schwarz, hier auf dem Computer",
+  "hint.depthPictureModel":
+    "Die Tiefenkarte vom Bildmodell neu zeichnen lassen, an ihrer Stelle",
+  "hint.depthLocal":
+    "Die Tiefenkarte hier auf dem Computer neu schätzen, an ihrer Stelle",
   "fits.counting": "Zählt, wie viele noch passen …",
   "fits.count": "Passt noch {count}×",
   "fits.capped": "Passt noch {count}× oder mehr",

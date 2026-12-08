@@ -1019,6 +1019,53 @@ describe("pictures on the canvas", () => {
     drawDocument(fake.kit, fake.canvas, many, view);
     assert.ok(fake.calls.includes("image.delete"));
   });
+
+  it("draws a depth map on a sheet of the artboard, so the photo under it doesn't show through", () => {
+    const photo = picture("photo", "four");
+    const map = picture("map", "depth", 0);
+    const document = applyAll(createDocument(), [
+      { ...photo, object: { ...photo.object, process: "none" as const } },
+      {
+        ...map,
+        index: 1,
+        object: {
+          ...map.object,
+          process: "engrave-raster" as const,
+          depth: { from: "photo", method: "local" as const },
+        },
+      },
+    ]).document;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const sheet = "rect [0,0,20,10] fill:#ffffff:0";
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, document, view);
+    const pictures = fake.calls.filter(
+      (call) => call === sheet || call.startsWith("image ["),
+    );
+    assert.deepEqual(pictures, [
+      "image [0,0,2,1] [0,0,20,10]",
+      sheet,
+      "image [0,0,2,1] [0,0,20,10]",
+    ]);
+    // Made of its material, the photo isn't made, and the map burns into the sheet.
+    const looked = fakeKit();
+    drawDocument(
+      looked.kit,
+      looked.canvas,
+      document,
+      view,
+      undefined,
+      null,
+      false,
+      Object.values(LOOKS)[0] ?? null,
+    );
+    assert.deepEqual(
+      looked.calls.filter(
+        (call) => call === sheet || call.startsWith("image ["),
+      ),
+      ["image [0,0,2,1] [0,0,20,10]"],
+    );
+  });
 });
 
 describe("gradients on the canvas", () => {
@@ -1222,6 +1269,9 @@ describe("mount", () => {
     onNestProgress: () => {},
     nest: async () => null,
     nestCancel: async () => false,
+    onDepthProgress: () => {},
+    depthMap: async () => null,
+    depthModel: async () => null,
     chat: async () => {},
     onChatEvent: () => {},
     edit: async () => null,

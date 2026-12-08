@@ -292,6 +292,34 @@ export interface Picture extends Common {
   readonly raster?: Raster;
   /** What a picture made by a provider of pictures was asked for, and by which. */
   readonly generated?: Generated;
+  /** Where the picture is a depth map: the picture that it was made from, and how. */
+  readonly depth?: DepthOf;
+}
+
+/** How a depth map is made: here on the computer by Depth Anything, or by the picture model. */
+export const DEPTH_METHODS = ["local", "picture-model"] as const;
+export type DepthMethod = (typeof DEPTH_METHODS)[number];
+
+/**
+ * What a depth map was made from: the picture, how, and whether near is black, so that
+ * it can be made again the other way.
+ */
+export interface DepthOf {
+  readonly from: Id;
+  readonly method: DepthMethod;
+  /** Whether near is black and far white, the other way round from the usual. */
+  readonly invert?: boolean;
+}
+
+/** Why what a depth map was made from is wrong, or null for one that is right. */
+export function depthOfProblem(depth: unknown, self: Id): string | null {
+  const raw = (depth ?? {}) as Record<string, unknown>;
+  return typeof raw.from === "string" &&
+    raw.from !== self &&
+    DEPTH_METHODS.includes(raw.method as DepthMethod) &&
+    (raw.invert === undefined || typeof raw.invert === "boolean")
+    ? null
+    : `it names another picture, how it was made (${DEPTH_METHODS.join(" or ")}) and whether it is inverted`;
 }
 
 /** The request of a generated picture: its prompt, and the provider and model that made it. */
@@ -797,6 +825,14 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `The request of ${what} is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.depth !== undefined) {
+        const problem = depthOfProblem(object.depth, object.id);
+        if (problem) {
+          throw new DocumentError(
+            `What the depth map ${what} was made from is wrong: ${problem}.`,
           );
         }
       }

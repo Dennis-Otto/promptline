@@ -4,6 +4,7 @@
  * sends back the command that the user chose.
  */
 
+import type { DepthMethod } from "../shared/document/model.ts";
 import { type Locale, textOf } from "../shared/i18n.ts";
 
 export const MENU_COMMANDS = [
@@ -37,6 +38,9 @@ export const MENU_COMMANDS = [
   "normalize-paths",
   "smooth-paths",
   "remove-background",
+  "depth-map",
+  "depth-map-picture-model",
+  "depth-map-local",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -140,6 +144,8 @@ export interface MenuState {
   readonly paths?: boolean;
   /** Whether the selection is one picture, whose plain background can be removed. */
   readonly picture?: boolean;
+  /** How the one picture selected was made where it is a depth map, which the menu makes the other way. */
+  readonly depthMap?: DepthMethod | undefined;
 }
 
 /**
@@ -229,6 +235,18 @@ export function contextMenu(
               id: "remove-background",
               label: text("menu.removeBackground"),
             } as const,
+            // A depth map of it, or a depth map made again the other way.
+            state.depthMap === "local"
+              ? ({
+                  id: "depth-map-picture-model",
+                  label: text("depth.remakePictureModel"),
+                } as const)
+              : state.depthMap === "picture-model"
+                ? ({
+                    id: "depth-map-local",
+                    label: text("depth.remakeLocal"),
+                  } as const)
+                : ({ id: "depth-map", label: text("menu.depthMap") } as const),
             SEPARATOR,
           ]
         : []),

@@ -162,6 +162,7 @@ import {
 import {
   CUT_MODES,
   DEFAULT_STYLE,
+  DEPTH_METHODS,
   type Document,
   DocumentError,
   type DrawObject,
@@ -333,6 +334,7 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import { fillShown, inProcessThread, Nesting, nestShown } from "../nesting.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
@@ -486,6 +488,15 @@ export interface Workspace {
    * and changes none.
    */
   readonly materials?: MaterialLibrary | undefined;
+  /**
+   * The model of depth maps, which make_depth_map downloads at its first call; without
+   * it, the client makes depth maps with the picture model alone.
+   */
+  readonly depthModel?: DepthHost["depthModel"];
+  /** The picture model that the user chose, off where none; without it, any. */
+  readonly pictureModel?: DepthHost["pictureModel"];
+  /** Shows the window how a depth map comes along; without it, nothing shows. */
+  readonly showDepth?: DepthHost["showDepth"];
 }
 
 /** What the tools take of the user's library of materials. */
@@ -5574,6 +5585,36 @@ export const TOOLS: readonly Tool[] = [
       );
       return { id: picture.id };
     },
+  }),
+  tool({
+    name: "make_depth_map",
+    title: "Make a depth map",
+    description:
+      'Makes a depth map of a picture, named by its id or name, for relief engraving in greys: a new picture in grey of how near each point is, near white and far black, so that the laser burns the far parts deepest; as large as the picture and in its place, right above it, engraved in grey and selected; the picture stays, no longer engraved. One step. method local, the default, estimates it here on the computer with Depth Anything V2 Small, which downloads once (27 MB) at the first depth map, then takes seconds. method picture-model has the picture model draw it instead, the one that generate_pictures uses ("über Claude" or "über Codex" means this): only where the user asks for it or is unhappy with the local one; it runs in the background for a minute or two and answers with a job at once (wait_for_pictures waits for it), then the depth map follows. Named a depth map, the call makes it again from its picture, in its place, such as with the picture model after a local one. invert makes near black and far white. Contrast, gamma and the lines per mm come from engrave_picture afterwards. Returns the id of the depth map, or the job.',
+    input: {
+      id: z.string(),
+      method: z
+        .enum(DEPTH_METHODS)
+        .optional()
+        .describe(
+          "local here on the computer, the default; picture-model with the picture model of the chat, where the user asks for it",
+        ),
+      invert: z
+        .boolean()
+        .optional()
+        .describe(
+          "Near black and far white; false unless given, or as the depth map named was",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id, method, invert }) =>
+      makeDepthMap(
+        workspace,
+        { id: objectId(workspace.history.document, id), method, invert },
+        (label, operations) => {
+          step(workspace, label, operations);
+        },
+      ),
   }),
   tool({
     name: "generate_pictures",

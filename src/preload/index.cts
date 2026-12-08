@@ -23,6 +23,18 @@ contextBridge.exposeInMainWorld("app", {
     nest: (ids: readonly string[], turn: boolean): Promise<unknown> =>
         ipcRenderer.invoke("nest", { ids, turn }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
+    // How a depth map comes along, which the page shows above the canvas.
+    onDepthProgress: (listener: (look: unknown) => void): void => {
+        ipcRenderer.on("depth-progress", (_event, look) => listener(look));
+    },
+    // A depth map of a picture, made one way, and the model for the page's worker.
+    depthMap: (
+        id: string,
+        method: string,
+        invert?: boolean,
+    ): Promise<unknown> =>
+        ipcRenderer.invoke("depth-map", { id, method, invert }),
+    depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
     // A message to the agent of the chat, whose events come back one by one.
     chat: (
         prompt: string,

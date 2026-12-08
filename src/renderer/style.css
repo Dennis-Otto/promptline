@@ -1116,6 +1116,7 @@ body.thinking .working {
   .working .dot,
   .tool:not([data-ok]) .state,
   #nest-look .ring,
+  #depth-look .ring,
   .thought[data-live] summary {
     animation: none;
   }
@@ -1656,6 +1657,14 @@ body[data-guide-drag="x"] {
 #panel-inspector .actions button[aria-pressed="true"] {
   background: var(--accent);
   color: white;
+}
+
+/* A button whose icon stands before its name, such as that of a depth map. */
+#panel-inspector .actions .labelled-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 
 /* How many more of the selection fit, as counted so far, and the button that places them. */
@@ -3601,6 +3610,107 @@ body.resizing-sidebar {
 }
 
 #nest-look .nest-stop[hidden] {
+  display: none;
+}
+
+/* How a depth map comes along, in the place and the look of the bar of a nesting: the
+   download of the model with a bar, then the map with the button that makes it the
+   other way. The bar takes clicks only on its buttons. */
+#depth-look {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#depth-look[hidden],
+#depth-look [hidden] {
+  display: none;
+}
+
+#depth-look .ring {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgb(255 255 255 / 0.35);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+#depth-look .depth-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+#depth-look .depth-detail:empty {
+  display: none;
+}
+
+#depth-look progress {
+  flex: none;
+  width: 96px;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.3);
+  appearance: none;
+  overflow: hidden;
+}
+
+#depth-look progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+#depth-look progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: white;
+}
+
+#depth-look .depth-remake {
+  flex: none;
+  height: 20px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.22);
+  color: white;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+#depth-look .depth-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.22);
+  color: white;
+  pointer-events: auto;
+  cursor: default;
+}
+
+#depth-look .depth-close[hidden] {
   display: none;
 }
 

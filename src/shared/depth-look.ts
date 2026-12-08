@@ -1,0 +1,40 @@
+/**
+ * How a depth map comes along, which the main process tells the window as it goes and
+ * the window shows above the canvas, as it shows a nesting: the download of the model
+ * the first time, then the estimate or the picture model at work, then the map, or why
+ * there is none.
+ */
+import type { DepthMethod } from "./document/model.ts";
+
+/** Why no depth map came: no model to download, a model that isn't the one, no picture model, or nothing from the window. */
+export type DepthFailure =
+  | "offline"
+  | "mismatch"
+  | "picture-off"
+  | "picture"
+  | "gone"
+  | "window";
+
+export type DepthLook =
+  /** The model downloads: how many bytes came of how many. */
+  | {
+      readonly kind: "download";
+      readonly received: number;
+      readonly total: number;
+    }
+  /** The model estimates the depth here on the computer. */
+  | { readonly kind: "estimating" }
+  /** The picture model draws the depth map, since when, in ms since 1970. */
+  | { readonly kind: "drawing"; readonly started: number }
+  /** The depth map is there, made one way, which the window offers to make the other way. */
+  | {
+      readonly kind: "done";
+      readonly id: string;
+      readonly method: DepthMethod;
+    }
+  /** No depth map came, and why; `why` in the words of the picture model where it said. */
+  | {
+      readonly kind: "failed";
+      readonly reason: DepthFailure;
+      readonly why?: string;
+    };
