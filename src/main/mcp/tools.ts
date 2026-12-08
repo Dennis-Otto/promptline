@@ -968,6 +968,55 @@ function checkFreeName(document: Document, name: string, id: string): void {
   }
 }
 
+/** The most names that personalize_design takes at once. */
+export const MAX_NAMES = 30;
+
+/** What the picture model is asked for each name of personalize_design. */
+export function designPrompt(name: string, more?: string): string {
+  return `The same design as this picture, in its style, its line weights and its layout, but with the words "${name}" in place of its own words, written the way the picture writes them.${more ? ` ${more}` : ""} Black shapes on white, crisp and clean, for a laser.`;
+}
+
+/**
+ * The picture that personalize_design starts from, as a data URL: a picture of the
+ * drawing as it is, other objects or a group as the window draws them, or a picture
+ * of the chat.
+ */
+async function templatePicture(
+  workspace: Workspace,
+  ref: string,
+): Promise<string> {
+  const document = workspace.history.document;
+  let parts: string[];
+  try {
+    parts = partIds(document, [ref]);
+  } catch {
+    return chatPicture(workspace, ref).url;
+  }
+  const only = document.objects[parts[0] as string] as DrawObject;
+  if (parts.length === 1 && only.kind === "image") {
+    return only.src;
+  }
+  if (!workspace.picture) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which draws the template as a picture.",
+    );
+  }
+  const shown = withOnly(document, parts);
+  const region = contentBox(shown) ?? { x: 0, y: 0, ...shown.artboard };
+  const picture = await workspace.picture(
+    shown,
+    (PREVIEW_PIXELS * 25.4) / Math.max(region.width, region.height),
+    false,
+    { region },
+  );
+  if (!(picture instanceof Uint8Array)) {
+    throw new DocumentError(
+      `The window drew no picture of the template: ${picture.unavailable}.`,
+    );
+  }
+  return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
+}
+
 /** A light grey square that holds the place of a picture that is still being made. */
 export const PLACEHOLDER_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mN4+vQVVsQwtCQAl3WtASNxmg0AAAAASUVORK5CYII=";
@@ -4963,6 +5012,69 @@ export const TOOLS: readonly Tool[] = [
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
       return { files: made.files };
+    },
+  }),
+  tool({
+    name: "personalize_design",
+    title: "Make a design anew for other names",
+    description:
+      "Makes the same design with other names or words, for a design that is organic or traced, such as a drawn or generated picture with a name in it, which combine_shapes can't rebuild cleanly: the picture model draws the template anew for each name, in its style and layout, count pictures each (2 unless given). The template is a picture, an object or a group of the drawing by its id or name, which Promptline draws as a picture first, or a picture of the chat by its path. Unless all, it makes only the first name, as a sample for the user to judge before the rest; with all, every name. Each name is a job of the background, as generate_pictures makes them, which the chat shows as a slideshow in the order of the names, where the user chooses one each. Then vectorize each choice, bring it to the size of the template, put it on a layer that cuts, and nest them. Returns the jobs by name, and the names not yet made.",
+    input: {
+      template: z
+        .string()
+        .min(1)
+        .describe(
+          "The id or the name of a picture, an object or a group, or the path of a picture of the chat",
+        ),
+      names: z
+        .array(z.string().min(1).max(80))
+        .min(1)
+        .max(MAX_NAMES)
+        .describe("The names or words, one design each"),
+      prompt: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          "What else the new designs keep or change, such as the font or the paw prints",
+        ),
+      count: z.number().int().min(1).max(4).optional(),
+      all: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to make every name now, after the user liked the sample; else the first alone",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { template, names, prompt, count, all }) => {
+      const generate = workspace.generate;
+      if (!generate) {
+        throw new DocumentError(
+          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+        );
+      }
+      const source = await templatePicture(workspace, template);
+      const chosen = all ? names : names.slice(0, 1);
+      const made: { name: string; job?: string; files?: string[] }[] = [];
+      for (const name of chosen) {
+        const make = () =>
+          generate(designPrompt(name, prompt), count ?? 2, [source]);
+        if (workspace.pictureJobs) {
+          made.push({
+            name,
+            job: workspace.pictureJobs.start(count ?? 2, make),
+          });
+        } else {
+          // Without the jobs of the app, the tool waits for the pictures of each.
+          const pictures = await make();
+          if ("why" in pictures) {
+            throw new DocumentError(`Codex made no picture: ${pictures.why}`);
+          }
+          made.push({ name, files: pictures.files });
+        }
+      }
+      return { made, left: names.slice(chosen.length) };
     },
   }),
   tool({

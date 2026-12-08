@@ -46,3 +46,13 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 
 - **Where:** the artboard, some objects or groups alone (`ids`), only their box (`zoom`), or a region in mm (`region`), up to 1600 pixels and 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How:** as the window draws it, as outlines in the colour of their process without fills (`outline`), so that the openings of letters show as the laser follows them, over the photo of the bed (`material`), or as it looks burnt into its material (`as-lasered`).
+
+## Rules for the agent
+
+The instructions of the server tell the agent what went wrong before:
+
+- to say that a design is done only after it checked it: `check_document`, then a preview of each place with a region, and of the whole in outlines, compared with the template; not to fill the openings of letters only to look right;
+- to put parts to cut on a layer that cuts, and to hand over with `open_in_xtool` or `save_xtool_files`;
+- where the user says "selber" or "you decide", to decide and say what it chose; among pictures it made, to let the user choose;
+- for 2D work on material on the bed, to read the material and the photo of the bed first, and to keep clamps free with `reserve_area`;
+- for the same design with other names, to make one with `personalize_design` as a sample, then all, then to trace, size, put on a cut layer and nest them.
