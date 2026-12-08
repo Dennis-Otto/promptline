@@ -208,6 +208,12 @@ import {
   stickerOf,
   stickerSheetEdit,
 } from "../shared/document/sticker-sheet.ts";
+import {
+  fillHolesEdit,
+  hasHoles,
+  pickable,
+  removeSubpathsEdit,
+} from "../shared/document/subpaths.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import {
   insertTemplateEdit,
@@ -1394,6 +1400,12 @@ function draw(shown: Document) {
   }
   showMarks(ratio);
   canvas.dataset.selected = selected.join(" ");
+  // Where the artboard is, in pixels of the page: a mm, and where its origin lies.
+  if (view) {
+    canvas.dataset.view = [view.scale, view.offsetX, view.offsetY]
+      .map((value) => value / ratio)
+      .join(",");
+  }
   markTree(selected);
   // The points being edited: how many, and where the first is in pixels of the page.
   const editing = pointsOverlay();
@@ -4881,6 +4893,27 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "fill-holes":
+    case "fill-hole-here":
+    case "remove-subpath-here": {
+      // All the holes of the selection, or the hole or the part of the right click.
+      const at = command === "fill-holes" ? null : menuPoint;
+      if (command !== "fill-holes" && at === null) {
+        return;
+      }
+      const selected = stillThere(current, selection);
+      const pick = at === null ? {} : { at: [at] };
+      const made =
+        command === "remove-subpath-here"
+          ? removeSubpathsEdit(current, selected, pick)
+          : fillHolesEdit(current, selected, pick);
+      if (made) {
+        // A text whose holes are filled becomes a path in its place.
+        selection = [...new Set([...selected, ...made.ids])];
+        await commit(made.edit);
+      }
+      return;
+    }
     case "peel-tabs":
       addPeelTabs();
       return;
@@ -5345,10 +5378,25 @@ canvas.addEventListener("contextmenu", (event) => {
     selection = hit === null ? [] : withGroups(current, [hit]);
     repaint();
   }
-  void window.app.contextMenu(contextMenu(canvasMenuState(current), locale));
+  menuPoint = pointIn(event, view);
+  void window.app.contextMenu(
+    contextMenu(canvasMenuState(current, menuPoint), locale),
+  );
 });
-/** What the context menu of the canvas depends on, which the palette lists too. */
-function canvasMenuState(shown: Document): MenuState {
+/**
+ * Where the last right click on the canvas was, in mm: the hole or the part of a path
+ * there is the one that the menu fills or removes.
+ */
+let menuPoint: [number, number] | null = null;
+/**
+ * What the context menu of the canvas depends on, which the palette lists too: with the
+ * point of a right click, whether a hole or a part of a path lies there.
+ */
+function canvasMenuState(
+  shown: Document,
+  at: [number, number] | null = null,
+): MenuState {
+  const selected = stillThere(shown, selection);
   return {
     selected: selection.length,
     canPaste: copied.length > 0,
@@ -5360,6 +5408,9 @@ function canvasMenuState(shown: Document): MenuState {
     materialView,
     grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
     breakable: breakable(shown, selection),
+    holes: hasHoles(shown, selected),
+    holeHere: at !== null && pickable(shown, selected, at, true),
+    partHere: at !== null && pickable(shown, selected, at, false),
     joinable: joinable(shown, selection),
     peelable:
       shown.artboard.machine === "c1" &&

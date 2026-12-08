@@ -64,7 +64,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `text_along` | a text run along another path, rectangle or ellipse, which it follows as that one changes; where, how far above it, flipped; or let go |
 | `text_radius_from` | a text bent where it stands by the radius of a circle, ellipse or curved path, which it follows; plus a distance, up or down; or kept |
 | `spread_along_side` | an object that follows a side, and copies of it, spread evenly along the side, each following it |
-| `break_apart` | a path or a text of several parts broken into one path for each, holes staying with their part |
+| `break_apart` | a path or a text of several parts (subpaths, as a compound path has them) broken into one path for each, holes staying with their part, or each hole a path of its own too with `holes` |
+| `fill_holes` | the holes of paths and texts filled, such as the inside of an outlined star, the opening of a ring or the counter of an O: all of them, the one around each point of `at`, or those smaller than an area in mm² (`below`); a text becomes a path; where none is filled, says why, with the size of the smallest hole |
+| `remove_subpaths` | parts of paths and texts removed: the one at each point of `at`, and the closed ones smaller than an area in mm² (`below`), such as the specks of a traced picture; what lies inside a part goes with it, and a path of which nothing is left goes |
 | `round_corners` | the sharp corners of paths rounded by a radius in mm, as arcs |
 | `add_contour` | the contour at a distance around shapes, outside or inside, such as the cut line of a sticker; around a picture, it follows what the picture shows |
 | `add_weeding` | weeds vinyl: a frame at a margin (3 mm unless given) and lines across, down or both between its parts, stopping the margin before each part, on its cut layer |

@@ -232,6 +232,12 @@ import {
   stickerOf,
   stickerSheetEdit,
 } from "../../shared/document/sticker-sheet.ts";
+import {
+  fillHolesEdit,
+  missedParts,
+  partAreas,
+  removeSubpathsEdit,
+} from "../../shared/document/subpaths.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import {
   type Filled,
@@ -4281,16 +4287,23 @@ export const TOOLS: readonly Tool[] = [
     name: "break_apart",
     title: "Break apart",
     description:
-      "Breaks each path or text named by ids or names that has several parts into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it. Returns the ids of the pieces.",
+      "Breaks each path or text named by ids or names that has several parts (subpaths, as a compound path has them) into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it, unless holes is true, which makes each hole a path of its own too. Returns the ids of the pieces.",
     input: {
       ids: z.array(z.string()).min(1).describe("Ids or names"),
+      holes: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each hole becomes a path of its own too, rather than staying with the part around it",
+        ),
     },
     readOnly: false,
-    run: (workspace, { ids }) => {
+    run: (workspace, { ids, holes }) => {
       const document = workspace.history.document;
       const made = breakApartEdit(
         document,
         ids.map((ref) => objectId(document, ref)),
+        holes,
       );
       if (!made) {
         throw new DocumentError(
@@ -4299,6 +4312,83 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.edit.label, made.edit.operations);
       return { ids: made.ids };
+    },
+  }),
+  tool({
+    name: "fill_holes",
+    title: "Fill holes",
+    description:
+      "Fills the holes of paths and texts named by ids or names, or by a group: takes away the parts that lie inside another part, such as the inside of an outlined star, the opening of a ring or the counter of an O, so that the shape is solid there; what lies inside a hole goes with it. All holes, or only the hole around each point of at, or those smaller than an area in mm² (below). A text becomes a path. Returns the ids of the paths and how many holes were filled.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names, or a group"),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe(
+          "Points on the artboard in mm: fills the smallest hole around each",
+        ),
+      below: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "An area in mm² on the artboard: fills the holes that enclose less",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, at, below }) => {
+      const document = workspace.history.document;
+      const parts = partIds(document, ids);
+      const pick = { at: at?.map(({ x, y }) => [x, y] as const), below };
+      const made = fillHolesEdit(document, parts, pick);
+      if (!made) {
+        throw new DocumentError(
+          missedParts(partAreas(document, parts, true), true, pick),
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids, filled: made.parts };
+    },
+  }),
+  tool({
+    name: "remove_subpaths",
+    title: "Remove parts of paths",
+    description:
+      "Removes parts (subpaths) of paths and texts named by ids or names, or by a group: the part at each point of at (the smallest closed part around it, else an open line within 1 mm), and the closed parts smaller than an area in mm² (below), holes or not, such as the specks that a traced picture leaves; what lies inside a part goes with it. A path of which nothing is left goes; a text becomes a path. Returns the ids of the paths left and how many parts went.",
+    input: {
+      ids: z.array(z.string()).min(1).describe("Ids or names, or a group"),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe("Points on the artboard in mm: removes the part at each"),
+      below: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "An area in mm² on the artboard: removes the closed parts that enclose less",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, at, below }) => {
+      if (at === undefined && below === undefined) {
+        throw new DocumentError(
+          "Say which parts go: points (at), an area (below), or both.",
+        );
+      }
+      const document = workspace.history.document;
+      const parts = partIds(document, ids);
+      const pick = { at: at?.map(({ x, y }) => [x, y] as const), below };
+      const made = removeSubpathsEdit(document, parts, pick);
+      if (!made) {
+        throw new DocumentError(
+          missedParts(partAreas(document, parts), false, pick),
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids, removed: made.parts };
     },
   }),
   tool({

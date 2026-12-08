@@ -5492,6 +5492,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await phoneSteps(page, app);
+  await editSteps(page, app);
 }
 
 /**
@@ -5933,4 +5934,149 @@ async function phoneSteps(page, app) {
   }
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * Editing as a user does it, with the right click and the menu of the canvas: a star
+ * with a star-shaped hole, and a speck beside it as tracing leaves one; a right click
+ * in the hole fills that hole, which undo takes back; one on the speck removes the
+ * speck alone; Fill Holes fills what is left.
+ */
+async function editSteps(page, app) {
+  await app.evaluate(({ Menu }) => {
+    globalThis.recordedMenus = [];
+    Menu.buildFromTemplate = (template) => {
+      globalThis.recordedMenus.push(template);
+      return { popup() {} };
+    };
+  });
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  /** A star of five points about a centre; the other way round for a hole. */
+  const star = (x, y, outer, inner, back) => {
+    const points = Array.from({ length: 10 }, (_, at) => {
+      const angle = ((at * 36 - 90) * Math.PI) / 180;
+      const radius = at % 2 === 0 ? outer : inner;
+      return `${(x + radius * Math.cos(angle)).toFixed(3)} ${(y + radius * Math.sin(angle)).toFixed(3)}`;
+    });
+    return `M${(back ? points.reverse() : points).join(" L")} Z`;
+  };
+  const d = `${star(100, 100, 40, 16, false)} ${star(100, 100, 20, 8, true)} M160 60 H162 V62 H160 Z`;
+  const refused = await page.evaluate(async (d) => {
+    const shown = await window.app.document();
+    return window.app.edit("A star with a hole", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "star-ring",
+          kind: "path",
+          name: "Sample star",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d,
+        },
+      },
+    ]);
+  }, d);
+  expect(!refused, `The star with a hole was refused: ${refused}.`);
+  const parts = async () =>
+    (
+      (await page.evaluate(() => window.app.document())).objects["star-ring"]
+        ?.d ?? ""
+    ).match(/M/gi)?.length ?? 0;
+  const partsBecome = async (count, what) => {
+    let now = await parts();
+    for (let tries = 0; tries < 50 && now !== count; tries += 1) {
+      await page.waitForTimeout(100);
+      now = await parts();
+    }
+    expect(
+      now === count,
+      `${what} left ${now} parts of the star, not ${count}.`,
+    );
+  };
+  await command("select-all");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "star-ring",
+    null,
+    { timeout: 5_000 },
+  );
+  await command("zoom-selection");
+  await page.waitForTimeout(500);
+  /** Where a point of the artboard is on the page, as the canvas shows it now. */
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  /** The labels of the menu that a right click at a point of the artboard opens. */
+  const rightClick = async (x, y) => {
+    const before = await app.evaluate(() => globalThis.recordedMenus.length);
+    const [left, top] = await onPage(x, y);
+    await page.mouse.click(left, top, { button: "right" });
+    for (
+      let tries = 0;
+      tries < 50 &&
+      (await app.evaluate(() => globalThis.recordedMenus.length)) === before;
+      tries += 1
+    ) {
+      await page.waitForTimeout(100);
+    }
+    return app.evaluate(() =>
+      (globalThis.recordedMenus.at(-1) ?? []).map((item) => item.label ?? "—"),
+    );
+  };
+  const choose = (label) =>
+    app.evaluate(
+      (_electron, label) =>
+        globalThis.recordedMenus
+          .at(-1)
+          .find((item) => item.label === label)
+          .click(),
+      label,
+    );
+  let labels = await rightClick(100, 100);
+  expect(
+    ["Fill This Hole", "Fill Holes", "Remove This Part"].every((label) =>
+      labels.includes(label),
+    ),
+    `A right click in the hole of the star offers ${labels.join(", ")}.`,
+  );
+  await choose("Fill This Hole");
+  await partsBecome(2, "Fill This Hole");
+  await page.evaluate(() => window.app.undo());
+  await partsBecome(3, "Undo of Fill This Hole");
+  // On the solid part of the star, no hole is there to fill alone.
+  labels = await rightClick(100, 70);
+  expect(
+    !labels.includes("Fill This Hole") && labels.includes("Fill Holes"),
+    `A right click on the star itself offers ${labels.join(", ")}.`,
+  );
+  labels = await rightClick(161, 61);
+  expect(
+    labels.includes("Remove This Part"),
+    `A right click on the speck offers ${labels.join(", ")}.`,
+  );
+  await choose("Remove This Part");
+  await partsBecome(2, "Remove This Part");
+  await command("fill-holes");
+  await partsBecome(1, "Fill Holes");
 }
