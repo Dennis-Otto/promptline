@@ -30,7 +30,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `put_in_variant` | objects moved into the place of a variant, from the artboard or another variant |
 | `pick_variant` | keeps the variant that the user chose, such as "take B", on the artboard, and removes the others, as one step |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
-| `update_object` | the position, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object |
+| `update_object` | the place, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object; `left` and `top` place the box of what it draws, `x` and `y` the origin of its transform; `width` and `height` size that box for every kind, one alone keeping the proportions except of a rectangle |
+| `transform_objects` | scales objects, groups or the objects of layers by a factor, to a width or a height, or to the diameter of their round part; mirrors them and turns them by degrees; about the middle of their box, a corner or edge of it, or a point, all as one or each on its own, as one step; a locked object stays |
 | `remove_objects` | objects, or groups with all their objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |

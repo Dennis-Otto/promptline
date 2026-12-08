@@ -156,6 +156,7 @@ describe("the tools", () => {
       {
         id: "frame",
         changed: ["width", "process", "transform", "style"],
+        box: { x: 5, y: 20, width: 100, height: 160 },
       },
     );
     const frame = space.history.document.objects.frame as Rect;

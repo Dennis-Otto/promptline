@@ -125,7 +125,11 @@ import {
   materialEdit,
   materialOf,
 } from "../../shared/document/materials.ts";
-import { measureReport } from "../../shared/document/measure.ts";
+import {
+  boxOfIds,
+  boxReport,
+  measureReport,
+} from "../../shared/document/measure.ts";
 import {
   CUT_MODES,
   DEFAULT_STYLE,
@@ -212,6 +216,12 @@ import {
 import { outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
+import {
+  ANCHORS,
+  placeEdit,
+  reshapeEdit,
+  reshapeReport,
+} from "../../shared/document/scale.ts";
 import {
   filled,
   placeholders,
@@ -1313,13 +1323,25 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A picture given a width or a height alone keeps its proportions; rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer.",
+      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. Returns what changed and the box after it.",
     input: {
       id: z.string(),
-      x: mm("The horizontal position").optional(),
-      y: mm("The vertical position").optional(),
-      width: mm("The width of a rectangle or a picture").positive().optional(),
-      height: mm("The height of a rectangle or a picture")
+      x: mm(
+        "Where the origin of its transform goes across: the left edge of a rectangle or a picture, the middle of an ellipse, the origin of a path or a text",
+      ).optional(),
+      y: mm("Where the origin of its transform goes down, as x").optional(),
+      left: mm(
+        "Where the left edge of the box of what it draws goes",
+      ).optional(),
+      top: mm("Where the top edge of the box of what it draws goes").optional(),
+      width: mm(
+        "The width of the box of what it draws; a rectangle's own width",
+      )
+        .positive()
+        .optional(),
+      height: mm(
+        "The height of the box of what it draws; a rectangle's own height",
+      )
         .positive()
         .optional(),
       rotation: z
@@ -1380,6 +1402,8 @@ export const TOOLS: readonly Tool[] = [
         id,
         x,
         y,
+        left,
+        top,
         rotation,
         fill,
         stroke,
@@ -1391,6 +1415,15 @@ export const TOOLS: readonly Tool[] = [
     ) => {
       const document = workspace.history.document;
       const object = document.objects[objectId(document, id)] as DrawObject;
+      // A path, an ellipse or a text is scaled by the box of what it draws.
+      const scaled =
+        object.kind === "rect" || object.kind === "image"
+          ? null
+          : { width: rest.width, height: rest.height };
+      if (scaled) {
+        rest.width = undefined;
+        rest.height = undefined;
+      }
       if (caps !== undefined && object.kind !== "text") {
         throw new DocumentError(
           `${object.name} is no text: only a text has capitals.`,
@@ -1494,6 +1527,25 @@ export const TOOLS: readonly Tool[] = [
             patch: plain as ObjectPatch,
           });
         }
+        const changed = Object.keys(patch);
+        if (scaled && (scaled.width ?? scaled.height) !== undefined) {
+          reshapeEdit(running, [object.id], {
+            ...scaled,
+            about: "top-left",
+          }).operations.forEach(run);
+          changed.push(
+            ...(["width", "height"] as const).filter(
+              (key) => scaled[key] !== undefined,
+            ),
+          );
+        }
+        if (left !== undefined || top !== undefined) {
+          placeEdit(running, [object.id], left, top).forEach(run);
+          changed.push(
+            ...(left === undefined ? [] : ["left"]),
+            ...(top === undefined ? [] : ["top"]),
+          );
+        }
         for (const [key, formula] of Object.entries(formulas ?? {})) {
           const edit = formulaEdit(
             running,
@@ -1506,8 +1558,13 @@ export const TOOLS: readonly Tool[] = [
           }
           edit.operations.forEach(run);
         }
-        step(workspace, `Change ${object.name}`, operations);
-        return { id: object.id, changed: Object.keys(patch) };
+        const after = step(workspace, `Change ${object.name}`, operations);
+        const box = boxOfIds(after, [object.id]);
+        return {
+          id: object.id,
+          changed,
+          ...(box ? { box: boxReport(box) } : {}),
+        };
       };
       // Other words, size, layout or font give a text its outline anew, in its font.
       if (
@@ -1547,6 +1604,72 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       return finish();
+    },
+  }),
+  tool({
+    name: "transform_objects",
+    title: "Scale, mirror or turn objects",
+    description:
+      "Scales, mirrors or turns objects, groups or the objects of layers, any kind, as one step, about the middle of the box of what they draw unless said. The size: by a factor (scale), or to a width or a height of that box (one alone keeps the proportions, both stretch), or to the diameter of their round part (the circle that fits their largest outline, such as the outer diameter of a bauble without its hanger, as measure finds it). mirror flips them side to side (horizontal), upside down (vertical) or both; rotate turns them by degrees, clockwise on the screen. about keeps a corner or an edge of the box where it is, point a place on the artboard; with each, each object or group changes on its own about its own box, such as several baubles each to 80 mm. A locked object stays as it is. Returns the box of each after it, in mm, and its factors.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          "Ids or names of objects, of groups or of layers, which stand for all their objects",
+        ),
+      scale: z
+        .number()
+        .positive()
+        .optional()
+        .describe("The factor of the size, such as 2 for twice as large"),
+      width: mm("The width of the box of what they draw after it")
+        .positive()
+        .optional(),
+      height: mm("The height of the box of what they draw after it")
+        .positive()
+        .optional(),
+      diameter: mm("The diameter of their round part after it")
+        .positive()
+        .optional(),
+      about: z
+        .enum(ANCHORS)
+        .optional()
+        .describe(
+          "The point of the box that stays where it is, centre unless given",
+        ),
+      point: z
+        .object({ x: mm("Across"), y: mm("Down") })
+        .optional()
+        .describe("A place on the artboard that stays where it is, for all"),
+      mirror: z
+        .enum(["horizontal", "vertical", "both"])
+        .optional()
+        .describe("Side to side (horizontal), upside down (vertical) or both"),
+      rotate: z
+        .number()
+        .min(-360)
+        .max(360)
+        .optional()
+        .describe("The degrees to turn by, clockwise on the screen"),
+      each: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each object or group changes on its own, about its own box; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, point, ...reshape }) => {
+      const document = workspace.history.document;
+      const done = reshapeEdit(document, idsOf(document, ids, true), {
+        ...reshape,
+        point: point && [point.x, point.y],
+      });
+      return reshapeReport(
+        step(workspace, done.label, [...done.operations]),
+        done,
+      );
     },
   }),
   tool({

@@ -1,27 +1,23 @@
 /**
  * Scaling, turning and flipping the selection: the handles around its box, which a
  * drag scales by, the handle above it, which turns it about its middle, and the
- * flips of the context menu. Each is one step of the history.
- *
- * A change of size goes into the shapes themselves, not into their transforms: a
- * rectangle gets its new width and height, an ellipse its radii, a path new points.
- * So a line to cut keeps the width of its stroke at every size, as a laser needs it,
- * and the transforms keep only a turn, a flip and a place. As plain functions, so
- * that the tests run them without a canvas; CanvasKit moves the points of paths.
+ * flips of the context menu. Each is one step of the history, which the shared
+ * transform puts into the shapes themselves; CanvasKit moves the points of paths.
  */
+import type { Document, DrawObject, Id } from "../../shared/document/model.ts";
 import {
-  generatorPath,
-  generatorProblem,
-  scaledGenerator,
-} from "../../shared/document/generator.ts";
-import type {
-  Document,
-  DrawObject,
-  Id,
-  Matrix,
-} from "../../shared/document/model.ts";
-import type { ObjectPatch } from "../../shared/document/operations.ts";
+  scaleAbout,
+  type TransformPath,
+  transformEdit,
+  turnAbout,
+} from "../../shared/document/transform.ts";
 import type { Box, Edit } from "./shapes.ts";
+
+export {
+  multiply,
+  type TransformPath,
+  transformEdit,
+} from "../../shared/document/transform.ts";
 
 /** A handle of the box of the selection, by the point of the compass, or the one that turns it. */
 export type Handle =
@@ -46,21 +42,6 @@ export const HANDLES: readonly Handle[] = [
   "w",
   "rotate",
 ];
-
-/** Moves the points of SVG path data by a matrix; null for data it can't read. */
-export type TransformPath = (d: string, matrix: Matrix) => string | null;
-
-/** The product a × b of two matrices: b first, then a. */
-export function multiply(a: Matrix, b: Matrix): Matrix {
-  return [
-    a[0] * b[0] + a[2] * b[1],
-    a[1] * b[0] + a[3] * b[1],
-    a[0] * b[2] + a[2] * b[3],
-    a[1] * b[2] + a[3] * b[3],
-    a[0] * b[4] + a[2] * b[5] + a[4],
-    a[1] * b[4] + a[3] * b[5] + a[5],
-  ];
-}
 
 /**
  * Where each handle of the box sits, in mm; the turning one the gap above the middle
@@ -126,135 +107,10 @@ export function cursorOf(handle: Handle): string {
   }
 }
 
-/** Numbers of the shapes to a ten-thousandth of a mm, so that a turn leaves no dust. */
-function tidy(value: number): number {
-  return Math.round(value * 10_000) / 10_000 + 0;
-}
-
-function tidyMatrix(matrix: Matrix): Matrix {
-  return matrix.map(tidy) as unknown as Matrix;
-}
-
-/**
- * The change of an object that a matrix on the artboard makes. Where the matrix
- * turns and scales without shearing, the scale goes into the shape and the turn
- * and the flip stay in its transform; a shear stays in the transform as it is.
- */
-function transformedObject(
-  object: DrawObject,
-  world: Matrix,
-  transformPath: TransformPath,
-): ObjectPatch | null {
-  const full = multiply(world, object.transform);
-  const [a, b, c, d, e, f] = full;
-  const scaleX = Math.hypot(a, b);
-  const angle = Math.atan2(b, a);
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  // The second column in the turned frame: (shear, scaleY), its sign a flip.
-  const shear = c * cos + d * sin;
-  const scaleY = -c * sin + d * cos;
-  const orthogonal =
-    Math.abs(shear) <= 1e-9 * Math.max(1, Math.abs(scaleY)) && scaleX > 0;
-  if (!orthogonal || object.kind === "text") {
-    return { transform: tidyMatrix(full) };
-  }
-  const flip = scaleY < 0 ? -1 : 1;
-  const sy = Math.abs(scaleY);
-  const transform = tidyMatrix([cos, sin, -sin * flip, cos * flip, e, f]);
-  switch (object.kind) {
-    case "rect":
-      return {
-        transform,
-        width: tidy(object.width * scaleX),
-        height: tidy(object.height * sy),
-        cornerRadius: tidy(object.cornerRadius * Math.min(scaleX, sy)),
-      };
-    case "ellipse":
-      return {
-        transform,
-        radiusX: tidy(object.radiusX * scaleX),
-        radiusY: tidy(object.radiusY * sy),
-      };
-    case "image":
-      return {
-        transform,
-        width: tidy(object.width * scaleX),
-        height: tidy(object.height * sy),
-      };
-    case "path": {
-      if (scaleX === 1 && sy === 1) {
-        return { transform };
-      }
-      const d = transformPath(object.d, [scaleX, 0, 0, sy, 0, 0]);
-      if (d === null) {
-        return { transform: tidyMatrix(full) };
-      }
-      // A parametric shape scaled the same both ways keeps its shape with larger
-      // radii; scaled otherwise, it is a plain path from then on. A hinge fills its
-      // new area with slits of the lengths it had, a puzzle with as many pieces.
-      const generator = object.generator;
-      if (!generator) {
-        return { transform, d };
-      }
-      if (generator.type === "hinge" || generator.type === "puzzle") {
-        const area = {
-          ...generator,
-          width: tidy(generator.width * scaleX),
-          height: tidy(generator.height * sy),
-        };
-        return generatorProblem(area)
-          ? { transform, d, generator: undefined }
-          : { transform, d: generatorPath(area), generator: area };
-      }
-      if (Math.abs(scaleX - sy) > 1e-9) {
-        return { transform, d, generator: undefined };
-      }
-      return { transform, d, generator: scaledGenerator(generator, scaleX) };
-    }
-  }
-}
-
-/** The step that applies a matrix on the artboard to the objects; null without any. */
-export function transformEdit(
-  document: Document,
-  ids: readonly Id[],
-  world: Matrix,
-  label: string,
-  transformPath: TransformPath,
-): Edit | null {
-  // A locked object keeps its size, its turn and its place.
-  ids = ids.filter((id) => !document.objects[id]?.locked);
-  if (ids.length === 0) {
-    return null;
-  }
-  return {
-    label,
-    operations: ids.map((id) => ({
-      type: "update-object",
-      id,
-      patch: transformedObject(
-        document.objects[id] as DrawObject,
-        world,
-        transformPath,
-      ) as ObjectPatch,
-    })),
-  };
-}
-
 function named(document: Document, ids: readonly Id[]): string {
   return ids.length === 1
     ? (document.objects[ids[0] as Id] as DrawObject).name
     : `${ids.length} objects`;
-}
-
-/** The matrix that scales by sx, sy about a point that stays where it is. */
-function scaleAbout(
-  sx: number,
-  sy: number,
-  [x, y]: readonly [number, number],
-): Matrix {
-  return [sx, 0, 0, sy, x - sx * x, y - sy * y];
 }
 
 export interface ScaleOptions {
@@ -387,15 +243,10 @@ export function rotateEdit(
   if (degrees === 0 || ids.length === 0) {
     return null;
   }
-  const radians = (degrees * Math.PI) / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
   return transformEdit(
     document,
     ids,
-    [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy],
+    turnAbout(degrees, [box.x + box.width / 2, box.y + box.height / 2]),
     `Rotate ${named(document, ids)} by ${degrees}°`,
     transformPath,
   );

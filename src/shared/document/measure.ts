@@ -48,15 +48,25 @@ export function outlinesOfObject(object: DrawObject): Outlines {
 }
 
 /** The outlines of objects together. */
-function outlinesOfIds(document: Document, ids: readonly Id[]): Outlines {
-  const all = ids.flatMap((id) => {
-    const object = document.objects[id];
-    return object ? [outlinesOfObject(object)] : [];
-  });
+function outlinesOfObjects(objects: readonly DrawObject[]): Outlines {
+  const all = objects.map(outlinesOfObject);
   return {
     loops: all.flatMap((each) => each.loops),
     lines: all.flatMap((each) => each.lines),
   };
+}
+
+/** The objects of ids, without those that aren't there. */
+function objectsOf(document: Document, ids: readonly Id[]): DrawObject[] {
+  return ids.flatMap((id) => {
+    const object = document.objects[id];
+    return object ? [object] : [];
+  });
+}
+
+/** The outlines of objects of a document together. */
+function outlinesOfIds(document: Document, ids: readonly Id[]): Outlines {
+  return outlinesOfObjects(objectsOf(document, ids));
 }
 
 /**
@@ -69,13 +79,18 @@ export function outlineBox(object: DrawObject): Bounds | null {
   return boundsOf([...loops, ...lines]);
 }
 
-/** The box of what objects draw together; null where none draws. */
+/** The box of what objects draw together, such as the shapes of a file; null where none draws. */
+export function boxOfObjects(objects: readonly DrawObject[]): Bounds | null {
+  const { loops, lines } = outlinesOfObjects(objects);
+  return boundsOf([...loops, ...lines]);
+}
+
+/** The box of what objects of a document draw together; null where none draws. */
 export function boxOfIds(
   document: Document,
   ids: readonly Id[],
 ): Bounds | null {
-  const { loops, lines } = outlinesOfIds(document, ids);
-  return boundsOf([...loops, ...lines]);
+  return boxOfObjects(objectsOf(document, ids));
 }
 
 /** A round part: the middle and the diameter of the circle that fits it, and how well. */
@@ -218,9 +233,36 @@ export function roundOfLoop(loop: readonly Point[]): Round | null {
   };
 }
 
-/** The round part of objects: the circle of their largest closed outline; null without one. */
+/** The round part of objects of a document: the circle of their largest closed outline; null without one. */
 export function roundOf(document: Document, ids: readonly Id[]): Round | null {
-  const { loops } = outlinesOfIds(document, ids);
+  return roundOfObjects(objectsOf(document, ids));
+}
+
+/** What roundSelected found for each document, by the ids of the selection. */
+const roundKnown = new WeakMap<Document, Map<string, Round | null>>();
+
+/**
+ * The round part of a selection, as the inspector shows its diameter: null where it
+ * has none, or one less round than ROUND. Kept for each document, as the inspector
+ * asks again at each change of the window.
+ */
+export function roundSelected(
+  document: Document,
+  ids: readonly Id[],
+): Round | null {
+  const known = roundKnown.get(document) ?? new Map<string, Round | null>();
+  roundKnown.set(document, known);
+  const key = ids.join(" ");
+  if (!known.has(key)) {
+    const round = roundOf(document, ids);
+    known.set(key, round && round.roundness >= ROUND ? round : null);
+  }
+  return known.get(key) as Round | null;
+}
+
+/** The round part of objects, such as the shapes of a file: the circle of their largest closed outline; null without one. */
+export function roundOfObjects(objects: readonly DrawObject[]): Round | null {
+  const { loops } = outlinesOfObjects(objects);
   const largest = loops
     .filter((loop) => loop.length >= 3)
     .reduce<readonly Point[] | null>(
@@ -489,8 +531,8 @@ export function freeRectangle(
 /** A length as the chat reads it: in mm to a hundredth. */
 const hundredth = (value: number) => Math.round(value * 100) / 100 + 0;
 
-/** A box as the chat reads it. */
-function boxReport(box: Bounds) {
+/** A box as the chat reads it, in mm to a hundredth. */
+export function boxReport(box: Bounds) {
   return {
     x: hundredth(box.x),
     y: hundredth(box.y),
