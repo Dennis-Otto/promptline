@@ -5492,6 +5492,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await fillRuleSteps(page);
+  await cleanUpSteps(page, app);
   await phoneSteps(page, app);
 }
 
@@ -5731,6 +5732,14 @@ async function mcpClient(page, name) {
   return client;
 }
 
+/** What a tool of the MCP server answers, as JSON, or why it failed. */
+async function callTool(client, name, input = {}) {
+  const answer = await client.callTool({ name, arguments: input });
+  const text = answer.content.find((each) => each.type === "text")?.text;
+  expect(!answer.isError, `${name} failed: ${text}`);
+  return text?.startsWith("{") ? JSON.parse(text) : answer;
+}
+
 /**
  * The colours of a picture of PNG at points given as parts of its width and height,
  * each [red, green, blue], on white where it is clear.
@@ -5845,6 +5854,104 @@ async function fillRuleSteps(page) {
       Number(document.querySelector("#canvas").dataset.objects) === count,
     objects,
   );
+}
+
+/**
+ * Clean Up Paths, as a user goes: a square, the same square drawn the other way round
+ * on top of it and a line along its top; Select All and the command leave the square
+ * alone in one step, and the chat's check right after it finds no line on another.
+ */
+async function cleanUpSteps(page, app) {
+  const square = "M20 20 L80 20 L80 80 L20 80 Z";
+  const refused = await page.evaluate(
+    async (paths) => {
+      const shown = await window.app.document();
+      return window.app.edit("Lines twice", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        ...paths.map(([id, d], index) => ({
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index,
+          object: {
+            id,
+            kind: "path",
+            name: id,
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            d,
+          },
+        })),
+      ]);
+    },
+    [
+      ["clean-square", square],
+      ["clean-copy", "M80 20 L20 20 L20 80 L80 80 Z"],
+      ["clean-line", "M30 20 L70 20"],
+    ],
+  );
+  expect(!refused, `The lines twice were refused: ${refused}.`);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 3,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "normalize-paths",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.objects === "1",
+    null,
+    { timeout: 5_000 },
+  );
+  const left = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return {
+      ids: Object.keys(shown.objects),
+      d: shown.objects["clean-square"]?.d,
+    };
+  });
+  expect(
+    left.ids.join() === "clean-square" &&
+      left.d === "M20 20 L80 20 L80 80 L20 80 Z",
+    `Clean Up Paths left ${JSON.stringify(left.ids)}, the square ${left.d}.`,
+  );
+  const client = await mcpClient(page, "e2e-clean-up");
+  if (client) {
+    const checked = await callTool(client, "normalize_paths", { check: true });
+    await client.close();
+    expect(
+      checked.left === 0 && checked.duplicates === 0 && checked.overlaps === 0,
+      `Right after Clean Up Paths, the check finds ${JSON.stringify(checked)}.`,
+    );
+  }
+  // One step: undo brings the copy and the line back.
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.objects === "3",
+  );
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the lines", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
 }
 
 /**

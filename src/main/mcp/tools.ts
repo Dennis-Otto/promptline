@@ -142,6 +142,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "../../shared/document/model.ts";
+import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
 import {
   apply,
   applyAll,
@@ -4244,6 +4245,69 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.edit.label, made.edit.operations);
       return { id: made.id };
+    },
+  }),
+  tool({
+    name: "normalize_paths",
+    title: "Clean up paths",
+    description:
+      "Cleans up paths for the laser, such as those of an imported SVG or DXF, named by ids or names or by their groups, else all paths of the drawing: turns the parts of each path so that a part inside another is a hole, as the rule of even and odd fills it (for a drawing that shows black where it has holes); joins open parts whose ends meet; and takes away lines that lie on other lines, which the laser would cut twice: a part that others cover along its whole length, such as an outline drawn twice or a short line on a long one, and the stretches of an open line that run along another. Lines that only cross or touch stay. A path left without a line goes. With check, it changes nothing and says what it would do. Returns how many parts it turned and joined, how many duplicate lines and overlapping stretches it took away, the ids of the paths that went, and left: how many lines still lie on others after it, which is 0 when it is done (with check, how many lie on others now).",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Ids or names of paths or of their groups; all paths unless given",
+        ),
+      tolerance: mm(
+        "How near two lines lie that they count as one, 0.05 unless given",
+      )
+        .positive()
+        .max(5)
+        .optional(),
+      check: z
+        .boolean()
+        .optional()
+        .describe("Whether it only says what it would do, false unless given"),
+    },
+    readOnly: false,
+    run: (workspace, { ids, tolerance, check }) => {
+      const document = workspace.history.document;
+      const named = ids && partIds(document, ids);
+      if (check) {
+        const found = pathTrouble(document, named, tolerance);
+        return {
+          changed: false,
+          ...found,
+          left: found.duplicates + found.overlaps,
+        };
+      }
+      const made = normalizeEdit(document, named, tolerance);
+      if (!made) {
+        return {
+          changed: false,
+          turned: 0,
+          joined: 0,
+          duplicates: 0,
+          overlaps: 0,
+          removed: [],
+          left: 0,
+        };
+      }
+      step(workspace, made.label, made.operations);
+      // Looked at again right after, so that the chat knows no line lies on another.
+      const after = workspace.history.document;
+      const left = pathTrouble(
+        after,
+        named?.filter((id) => after.objects[id]),
+        tolerance,
+      );
+      return {
+        changed: true,
+        ...made.done,
+        removed: made.removed,
+        left: left.duplicates + left.overlaps,
+      };
     },
   }),
   tool({

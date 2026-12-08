@@ -57,6 +57,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `combine_shapes` | shapes united, subtracted, intersected or excluded into one path |
 | `outline_stroke` | turns the strokes of shapes into the filled areas that they cover |
 | `join_paths` | paths whose ends meet joined into one, and closed where an end meets its start, such as the lines of a DXF drawing |
+| `normalize_paths` | paths made clean for the laser in one step: each part turned so that its holes stay open as by the rule of even and odd, open parts whose ends meet joined, and lines that lie on others taken away, an outline drawn twice or the stretch of a line along another; of the named paths or groups, else of all that are shown; with `check`, only what it would do; returns how many lines still lie on others right after it, 0 when it is done |
 | `constrain_side` | a point pinned, also on another object; kept on, at a distance from or symmetric to another point; curves kept tangent; or a side kept as a direction, a length or another side says. Returns the degrees of freedom left |
 | `unconstrain_side` | the constraints of a kind, or all, taken off a side of a path, its points staying |
 | `follow_side` | an object kept on a point of a side of a path, at a distance and, if asked, an angle to it, following the path; or let go |

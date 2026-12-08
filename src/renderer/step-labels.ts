@@ -368,6 +368,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   ],
   [/^Break apart (.+)$/, (a) => `${a} zerlegen`],
   [/^Join (.+)$/, (a) => `${a} verbinden`],
+  [/^Clean up (.+)$/, (a) => `${a} bereinigen`],
   [/^Nest (.+)$/, (a) => `${a} verschachteln`],
   [/^Repeat (.+)$/, (a) => `${a} wiederholen`],
   [/^Round (.+)$/, (a) => `${a} abrunden`],

@@ -153,6 +153,7 @@ import {
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { NEST_GAP, NEST_MARGIN } from "../shared/document/nest.ts";
+import { normalizeEdit } from "../shared/document/normalize.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
@@ -4892,6 +4893,17 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "normalize-paths": {
+      // Holes open, ends joined, and no line twice; a path left without a line goes.
+      const made = normalizeEdit(current, stillThere(current, selection));
+      if (made) {
+        selection = stillThere(current, selection).filter(
+          (id) => !made.removed.includes(id),
+        );
+        await commit(made);
+      }
+      return;
+    }
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -5361,6 +5373,7 @@ function canvasMenuState(shown: Document): MenuState {
     grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
     breakable: breakable(shown, selection),
     joinable: joinable(shown, selection),
+    paths: selection.some((id) => shown.objects[id]?.kind === "path"),
     peelable:
       shown.artboard.machine === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
