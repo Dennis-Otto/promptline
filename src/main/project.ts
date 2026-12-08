@@ -919,12 +919,13 @@ export class Project {
     named: ProjectName = null,
   ): void {
     this.#taken += 1;
-    this.#chat.set(chat);
     this.#history.reset(document);
     this.#file = file;
     this.#named = named;
     this.#saved = this.#history.revision;
+    // The drawing first, then the chat, whose long list takes the window longer.
     this.#changed(document);
+    this.#chat.set(chat);
   }
 
   /**

@@ -448,6 +448,7 @@ import {
   type ChatEvent,
   canvasColors,
   chatEventHtml,
+  chatLogHtml,
   fileForKey,
   historyForKey,
   jobTime,
@@ -455,6 +456,7 @@ import {
   markdownHtml,
   mount,
   nestLookText,
+  offeredReplies,
   type Panel,
   panelTabStep,
   pendingFilesHtml,
@@ -1633,8 +1635,8 @@ function repaint(next?: View) {
 
 /**
  * Moves the view to another in a quarter of a second, zooming evenly, as the zoom
- * buttons, fitting the artboard or the selection, and another tab do; at once where
- * the system asks for less motion.
+ * buttons and fitting the artboard or the selection do; at once where the system asks
+ * for less motion.
  */
 function glide(target: View) {
   const from = view;
@@ -1747,10 +1749,23 @@ function showTabs(list: TabList) {
     plateShown = at;
     repaint();
   });
+  // Another document shows in its own place at once, rather than gliding there from
+  // the place of the one before, which is no place of its own.
   if (kept?.view) {
-    glide(kept.view);
-  } else if (!first) {
-    fitArtboard();
+    repaint(kept.view);
+  } else if (!first && current) {
+    repaint(fitBox(wholeArea(current), canvas.width, canvas.height, insets()));
+  }
+}
+/**
+ * Shows a tab as chosen at once, before its document comes from the main process: a
+ * large one takes a moment, and the click shouldn't seem to go nowhere meanwhile.
+ */
+function pressTab(id: number) {
+  for (const tab of docTabs.querySelectorAll<HTMLElement>("[data-tab]")) {
+    const chosen = Number(tab.dataset.tab) === id;
+    tab.setAttribute("aria-selected", String(chosen));
+    tab.tabIndex = chosen ? 0 : -1;
   }
 }
 showTabs(await window.app.tabs());
@@ -1769,8 +1784,21 @@ docTabs.addEventListener("click", (event) => {
     void window.app.project("new-tab");
   } else {
     const tab = target.closest<HTMLElement>("[data-tab]");
-    if (tab) {
-      void window.app.selectTab(Number(tab.dataset.tab));
+    const id = Number(tab?.dataset.tab);
+    if (tab && id !== shownTab) {
+      // While the agent works, the tab stays: it doesn't seem chosen for a moment.
+      if (!document.body.classList.contains("thinking")) {
+        pressTab(id);
+      }
+      // The tab shows chosen in the next frame, before its document comes; one that
+      // can't be chosen, as while an agent works from a phone, gives the place back.
+      void painted()
+        .then(() => window.app.selectTab(id))
+        .then((chosen) => {
+          if (!chosen && shownTab !== null) {
+            pressTab(shownTab);
+          }
+        });
     }
   }
 });
@@ -3613,6 +3641,7 @@ let pinned = true;
  * the message too, so that it doesn't touch the dots of the agent at work.
  */
 function show(html: string) {
+  showPendingChat();
   messages.insertAdjacentHTML("beforeend", html);
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
@@ -3726,6 +3755,7 @@ function endLive() {
 }
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
+  showPendingChat();
   offerReplies(entry);
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
@@ -3772,12 +3802,33 @@ function showEntry(entry: ChatEntry | ChatEvent) {
     show(html);
   }
 }
-/** The chat of a project, from its start: that of the file opened, or none for a new one. */
+/**
+ * The chat of a project, from its start: that of the tab chosen or the file opened, or
+ * none for a new one. A long chat takes the page a moment to lay out, so it comes once
+ * the canvas showed the document; anything new in the chat shows it first.
+ */
+let pendingChat: ChatLog | null = null;
 function showChat(log: ChatLog) {
-  messages.innerHTML = "";
-  for (const entry of log.entries) {
-    showEntry(entry);
+  if (pendingChat === null) {
+    void painted().then(showPendingChat);
   }
+  pendingChat = log;
+}
+function showPendingChat() {
+  const log = pendingChat;
+  if (log === null) {
+    return;
+  }
+  pendingChat = null;
+  messages.innerHTML = chatLogHtml(log.entries, text);
+  messages.scrollTop = messages.scrollHeight;
+  pinned = true;
+  showReplies(
+    log.entries.reduce<readonly string[]>(
+      (offered, entry) => offeredReplies(entry, offered),
+      [],
+    ),
+  );
 }
 // The time that each job of pictures runs, every second.
 setInterval(() => {
@@ -3803,6 +3854,7 @@ window.app.onChatEvent((event) => {
 // The steps of the turn kept or taken back on a phone: the row of the chat as if it
 // was clicked here.
 window.app.onTurnClosed(({ undone }) => {
+  showPendingChat();
   const rows = messages.querySelectorAll<HTMLElement>(".turn-row:not(.done)");
   const row = rows[rows.length - 1];
   if (!row) {
@@ -4028,15 +4080,10 @@ function showQuickActions(shown: Document, selected: readonly string[]) {
 }
 /** The answers of a message of the agent, gone once the user writes or the turn fails. */
 function offerReplies(entry: ChatEntry | ChatEvent) {
-  const offered =
-    entry.type === "text"
-      ? (entry.replies ?? [])
-      : entry.type === "user" ||
-          entry.type === "steered" ||
-          entry.type === "error" ||
-          (entry.type === "done" && !entry.ok)
-        ? []
-        : chatReplies;
+  showReplies(offeredReplies(entry, chatReplies));
+}
+/** Shows the answers offered to send next, where they changed. */
+function showReplies(offered: readonly string[]) {
   if (offered !== chatReplies) {
     chatReplies = offered;
     if (current) {

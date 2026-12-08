@@ -110,13 +110,18 @@ export class Tabs {
     });
   }
 
+  /**
+   * Works on a parked tab, and has the windows draw it: its document first, then its
+   * chat, whose long list takes the page longer to lay out than the canvas to draw.
+   */
   #take(id: number): void {
     const parked = this.#parked.get(id) as Parked;
     this.#parked.delete(id);
     this.#history.resume(parked.history);
     this.#project.resume(parked.project);
-    this.#chat.set(parked.chat);
     this.#active = id;
+    this.#changed();
+    this.#chat.set(parked.chat);
   }
 
   /** Works on another tab; false for one that isn't there, or while an agent works. */
@@ -126,7 +131,6 @@ export class Tabs {
     }
     this.#park();
     this.#take(id);
-    this.#changed();
     return true;
   }
 
@@ -157,7 +161,6 @@ export class Tabs {
     this.#ids.splice(this.#ids.indexOf(this.#active) + 1, 0, id);
     this.#parked.set(id, parked);
     this.#take(id);
-    this.#changed();
     return id;
   }
 
@@ -273,13 +276,12 @@ export class Tabs {
         named: null,
         saved: this.#history.revision,
       });
-      this.#chat.set(EMPTY_CHAT);
       this.#changed();
+      this.#chat.set(EMPTY_CHAT);
       return;
     }
     this.#ids.splice(at, 1);
     this.#take(this.#ids[Math.min(at, this.#ids.length - 1)] as number);
-    this.#changed();
   }
 
   /** Runs what the menus, the keys and the tab bar ask of the tabs. */

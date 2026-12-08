@@ -7,8 +7,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { packProject } from "../src/shared/document/file.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -5492,6 +5494,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await phoneSteps(page, app);
+  await speedSteps(page, app);
 }
 
 /**
@@ -5933,4 +5936,281 @@ async function phoneSteps(page, app) {
   }
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/** A PNG of noise, which packs as badly as a photo does, from a seed. */
+function noisePng(width, height, seed) {
+  let state = seed;
+  const row = width * 3 + 1;
+  const raw = Buffer.alloc(row * height);
+  for (let at = 0; at < raw.length; at += 1) {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    raw[at] = at % row === 0 ? 0 : state >>> 24;
+  }
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, "ascii");
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * A project as a user's grows over weeks: many parts, pictures and a long chat with
+ * the agent, of a few MB; its parts, its pictures and its chat named after it.
+ */
+function largeProject(name, parts, seed) {
+  const start = welcomeDocument();
+  const objects = { ...start.objects };
+  const layers = start.layers.map((layer) => ({
+    ...layer,
+    objects: [...layer.objects],
+  }));
+  for (let at = 0; at < parts; at += 1) {
+    const id = `part-${at + 1}`;
+    objects[id] = {
+      id,
+      kind: "rect",
+      name: `${name} ${at + 1}`,
+      width: 12,
+      height: 8,
+      cornerRadius: 0,
+      transform: [
+        1,
+        0,
+        0,
+        1,
+        10 + (at % 10) * 15,
+        10 + Math.floor(at / 10) * 12,
+      ],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+    };
+    layers[0].objects.push(id);
+  }
+  const pictures = {
+    id: "layer-pictures",
+    name: "Pictures",
+    visible: true,
+    locked: false,
+    process: "engrave-raster",
+    objects: [],
+  };
+  for (let at = 0; at < 5; at += 1) {
+    const id = `picture-${at + 1}`;
+    objects[id] = {
+      id,
+      kind: "image",
+      name: `Sample ${at + 1}`,
+      transform: [
+        1,
+        0,
+        0,
+        1,
+        20 + (at % 3) * 110,
+        160 + Math.floor(at / 3) * 85,
+      ],
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      process: null,
+      width: 100,
+      height: 75,
+      src: `data:image/png;base64,${noisePng(640, 480, seed + at).toString("base64")}`,
+    };
+    pictures.objects.push(id);
+  }
+  layers.push(pictures);
+  const entries = [];
+  for (let turn = 1; turn <= 100; turn += 1) {
+    entries.push({
+      type: "user",
+      prompt: `${name}, step ${turn}: make the frame wider and centre the text.`,
+      chips: [],
+    });
+    for (let call = 0; call < 3; call += 1) {
+      const id = `call-${turn}-${call}`;
+      entries.push({
+        type: "tool",
+        id,
+        name: "mcp__promptline__update_object",
+        input: { id: "part-1", width: 12 + call },
+      });
+      entries.push({ type: "tool-result", id, ok: true });
+    }
+    entries.push({
+      type: "text",
+      text: `Done: step ${turn} is finished. `.repeat(6),
+    });
+    entries.push({ type: "done", ok: true, text: "" });
+  }
+  return packProject({ ...start, objects, layers }, "0.0.0", {
+    session: null,
+    entries,
+  });
+}
+
+/**
+ * Two large projects in two tabs, as the user works with them: each opens while the
+ * window keeps answering; a click on the other tab shows it chosen at once, its
+ * drawing a moment later and then its long chat; saving one packs its pictures beside
+ * the window, which keeps answering all the while. Windows calls a window frozen that
+ * doesn't answer for a few seconds; the bounds here are generous for slow runners.
+ */
+async function speedSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-speed-"));
+  const projects = [
+    { name: "Muster A", parts: 60, seed: 11 },
+    { name: "Muster B", parts: 40, seed: 31 },
+  ].map(({ name, parts, seed }) => {
+    const file = path.join(folder, `${name}.promptline`);
+    writeFileSync(file, largeProject(name, parts, seed));
+    return { name, file };
+  });
+  // The longest that the main process didn't answer, since it was asked last.
+  await app.evaluate(() => {
+    const probe = { worst: 0, last: performance.now() };
+    probe.timer = setInterval(() => {
+      const now = performance.now();
+      probe.worst = Math.max(probe.worst, now - probe.last - 5);
+      probe.last = now;
+    }, 5);
+    globalThis.speedProbe = probe;
+  });
+  const stalled = () =>
+    app.evaluate(() => {
+      const probe = globalThis.speedProbe;
+      const worst = Math.round(probe.worst);
+      probe.worst = 0;
+      return worst;
+    });
+  try {
+    const objects = {};
+    for (const { name, file } of projects) {
+      await app.evaluate(({ dialog }, chosen) => {
+        dialog.showOpenDialog = async () => ({
+          canceled: false,
+          filePaths: [chosen],
+        });
+      }, file);
+      await stalled();
+      await page.evaluate(() => window.app.project("open"));
+      await page.waitForFunction(
+        (n) => document.querySelector("#title")?.textContent === n,
+        name,
+        { timeout: 30_000 },
+      );
+      objects[name] = await page.$eval(
+        "#canvas",
+        (canvas) => canvas.dataset.objects,
+      );
+      const opening = await stalled();
+      expect(
+        opening < 1_000,
+        `While ${name} opened, the main process didn't answer for ${opening} ms.`,
+      );
+    }
+    for (const round of [0, 1, 2, 3]) {
+      const { name } = projects[round % 2];
+      await page.waitForTimeout(300);
+      await stalled();
+      const timing = await page.evaluate(
+        async ([n, count]) => {
+          const tab = [
+            ...document.querySelectorAll("#doc-tabs [data-tab]"),
+          ].find((each) => each.querySelector(".doc-name")?.textContent === n);
+          const start = performance.now();
+          tab.click();
+          const pressed = tab.getAttribute("aria-selected") === "true";
+          while (
+            !(
+              document.querySelector("#title")?.textContent === n &&
+              document.querySelector("#canvas").dataset.objects === count
+            ) &&
+            performance.now() - start < 20_000
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 2));
+          }
+          const shown = performance.now() - start;
+          while (
+            !document
+              .querySelector("#messages .message.user")
+              ?.dataset.prompt?.startsWith(`${n}, step 1:`) &&
+            performance.now() - start < 20_000
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 2));
+          }
+          return {
+            pressed,
+            shown: Math.round(shown),
+            chat: Math.round(performance.now() - start),
+            rows: document.querySelectorAll("#messages .message.user").length,
+          };
+        },
+        [name, objects[name]],
+      );
+      const switching = await stalled();
+      expect(
+        timing.pressed &&
+          timing.shown < 2_000 &&
+          timing.chat < 5_000 &&
+          timing.rows === 100 &&
+          switching < 400,
+        `Switching to ${name}: ${JSON.stringify({ ...timing, switching })}.`,
+      );
+    }
+    // A change saved: the project with its pictures is packed beside the window.
+    await page.evaluate(() =>
+      window.app.edit("Rename", [
+        {
+          type: "update-object",
+          id: "part-1",
+          patch: { name: "Muster B, renamed" },
+        },
+      ]),
+    );
+    await page.waitForSelector("#doc-tabs [aria-selected=true] .doc-dirty");
+    await stalled();
+    await page.evaluate(() => window.app.project("save"));
+    await page.waitForSelector("#doc-tabs [aria-selected=true] .doc-dirty", {
+      state: "detached",
+      timeout: 30_000,
+    });
+    const saving = await stalled();
+    expect(
+      saving < 200,
+      `While the project was saved, the main process didn't answer for ${saving} ms.`,
+    );
+    // The tabs of the two go again, each without changes to ask about.
+    const names = projects.map(({ name }) => name);
+    await page.evaluate(async (all) => {
+      for (const tab of document.querySelectorAll("#doc-tabs [data-tab]")) {
+        if (all.includes(tab.querySelector(".doc-name")?.textContent)) {
+          await window.app.closeTab(Number(tab.dataset.tab));
+        }
+      }
+    }, names);
+    await page.waitForFunction(
+      (all) =>
+        [...document.querySelectorAll("#doc-tabs .doc-name")].every(
+          (each) => !all.includes(each.textContent),
+        ),
+      names,
+      { timeout: 10_000 },
+    );
+  } finally {
+    await app.evaluate(() => clearInterval(globalThis.speedProbe.timer));
+    rmSync(folder, { recursive: true, force: true });
+  }
 }

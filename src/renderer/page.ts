@@ -23,7 +23,7 @@ import type {
   ObjectReference,
   ReferenceKind,
 } from "../shared/attachments.ts";
-import type { ChatLog } from "../shared/chat-log.ts";
+import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -586,7 +586,7 @@ export function chatEventHtml(
       return `<li class="message agent" data-text="${escapeHtml(event.text)}">${markdownHtml(event.text)}<button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button></li>`;
     case "tool":
     case "calling":
-      return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
+      return toolRowHtml(event.id, event.name, undefined, text);
     case "error":
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
     case "steered":
@@ -609,6 +609,80 @@ export function chatEventHtml(
     default:
       return null;
   }
+}
+
+/** The row of a tool that the agent called, with how it ended once it did. */
+function toolRowHtml(
+  id: string,
+  name: string,
+  ok: boolean | undefined,
+  text: Text,
+): string {
+  const ended = ok === undefined ? "" : ` data-ok="${ok}"`;
+  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(name, text))}</li>`;
+}
+
+/**
+ * The whole chat of a project as HTML in one piece, as the window shows it from its
+ * start: each tool in one row with how it ended, as its result marked it while the
+ * agent worked. The window sets it at once, so that a long chat shows without the
+ * page laying it out again after each message.
+ */
+export function chatLogHtml(
+  entries: readonly ChatEntry[],
+  text: Text = ENGLISH,
+): string {
+  // As each result marked the row of its tool while the agent worked, the last one.
+  const ended = new Map<string, boolean>();
+  for (const entry of entries) {
+    if (entry.type === "tool-result") {
+      ended.set(entry.id, entry.ok);
+    }
+  }
+  const rows = new Set<string>();
+  return entries
+    .map((entry) => {
+      switch (entry.type) {
+        case "user":
+          return userMessageHtml(
+            entry.prompt,
+            entry.chips,
+            text,
+            entry.steered,
+          );
+        case "tool":
+          if (rows.has(entry.id)) {
+            return "";
+          }
+          rows.add(entry.id);
+          return toolRowHtml(entry.id, entry.name, ended.get(entry.id), text);
+        case "tool-result":
+          return "";
+        default:
+          return chatEventHtml(entry, text) ?? "";
+      }
+    })
+    .join("");
+}
+
+/**
+ * The answers that the chat offers to send next after an entry: those of a message of
+ * the agent, none after a message of the user or a turn that failed, else still those
+ * offered before.
+ */
+export function offeredReplies(
+  entry: ChatEntry | ChatEvent,
+  offered: readonly string[],
+): readonly string[] {
+  if (entry.type === "text") {
+    return entry.replies ?? [];
+  }
+  return entry.type === "user" ||
+    entry.type === "steered" ||
+    entry.type === "error" ||
+    (entry.type === "done" && !entry.ok)
+    ? []
+    : offered;
 }
 
 /**

@@ -115,6 +115,7 @@ A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, 
 
 - The core, the document, the operations, the geometry, the export, the MCP server and the agent bridge, is tested with every line, branch and function covered.
 - The window is tested end to end with Playwright in Electron, and by the comparison of pixels.
+- An end-to-end test opens two large projects with pictures and long chats, switches between their tabs and saves one, and fails where a tab takes long to show or the main process stops answering.
 - Every pull request builds the installers on Windows, macOS and Linux and starts the installed app, and every release carries them, attested, from which the installed app updates itself.
 - The interface speaks English and German.
 

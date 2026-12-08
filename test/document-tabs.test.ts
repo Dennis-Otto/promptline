@@ -28,7 +28,15 @@ function tabs(answers: ("save" | "discard" | "cancel")[] = [], busy = false) {
     },
   } as unknown as Dialogs;
   let log: ChatLog = EMPTY_CHAT;
-  const chat: ChatHolder = { get: () => log, set: (next) => (log = next) };
+  /** What the windows got, in the order they got it. */
+  const shown: string[] = [];
+  const chat: ChatHolder = {
+    get: () => log,
+    set: (next) => {
+      shown.push("chat");
+      log = next;
+    },
+  };
   const project = new Project(
     history,
     dialogs,
@@ -46,6 +54,7 @@ function tabs(answers: ("save" | "discard" | "cancel")[] = [], busy = false) {
     () => startDocument(),
     () => {
       changes += 1;
+      shown.push("document");
     },
     () => busy,
   );
@@ -56,6 +65,7 @@ function tabs(answers: ("save" | "discard" | "cancel")[] = [], busy = false) {
     asked,
     chat,
     changes: () => changes,
+    shown,
   };
 }
 
@@ -90,6 +100,20 @@ describe("the tabs of the documents", () => {
     assert.equal(made.select(1), false);
     assert.equal(made.select(9), false);
     assert.equal(made.active, 1);
+  });
+
+  it("show the document of the tab chosen before its chat, which takes the window longer", async () => {
+    const { made, shown } = tabs();
+    made.add();
+    shown.length = 0;
+    made.select(1);
+    assert.deepEqual(shown, ["document", "chat"]);
+    shown.length = 0;
+    await made.close(1);
+    assert.deepEqual(shown, ["document", "chat"]);
+    shown.length = 0;
+    await made.close(2);
+    assert.deepEqual(shown, ["document", "chat"]);
   });
 
   it("go round from tab to tab, and keep the tab while an agent works", async () => {

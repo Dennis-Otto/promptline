@@ -47,12 +47,14 @@ import {
   accentOf,
   canvasColors,
   chatEventHtml,
+  chatLogHtml,
   escapeHtml,
   fileForKey,
   historyForKey,
   layerRows,
   markdownHtml,
   mount,
+  offeredReplies,
   PANELS,
   TOOLS,
   toolForKey,
@@ -60,6 +62,7 @@ import {
   zoomForKey,
 } from "../src/renderer/page.ts";
 import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
+import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { LOOKS } from "../src/shared/document/look.ts";
 import {
   createDocument,
@@ -75,6 +78,7 @@ import {
 } from "../src/shared/document/operations.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
 describe("the view", () => {
@@ -1661,6 +1665,62 @@ describe("the chat", () => {
       chatEventHtml({ type: "tool-result", id: "t1", ok: true, text: "" }),
       null,
     );
+  });
+
+  it("shows the whole chat of a project in one piece, each tool once with how it ended", () => {
+    const entries: ChatEntry[] = [
+      { type: "user", prompt: "Draw a <frame>", chips: [] },
+      { type: "tool", id: "t1", name: "add_shape", input: {} },
+      { type: "tool", id: "t1", name: "add_shape", input: {} },
+      { type: "tool-result", id: "t1", ok: true },
+      { type: "tool", id: "t2", name: "add_shape", input: {} },
+      { type: "tool-result", id: "t2", ok: true },
+      { type: "tool-result", id: "t2", ok: false },
+      { type: "tool", id: "t3", name: "add_shape", input: {} },
+      { type: "text", text: "Done" },
+      { type: "done", ok: true, text: "" },
+      { type: "user", prompt: "Faster", chips: [], steered: true },
+    ];
+    const html = chatLogHtml(entries);
+    assert.equal(
+      html,
+      userMessageHtml("Draw a <frame>", [], textOf("en")) +
+        '<li class="tool" data-call="t1" data-ok="true"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t2" data-ok="false"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t3"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        chatEventHtml({ type: "text", text: "Done" }) +
+        userMessageHtml("Faster", [], textOf("en"), true),
+    );
+    assert.match(chatLogHtml(entries, textOf("de")), /Form hinzufügen/);
+    assert.equal(chatLogHtml([]), "");
+  });
+
+  it("offers the answers of the agent's last message until the user writes or the turn fails", () => {
+    const offered = ["Yes", "No"];
+    assert.deepEqual(
+      offeredReplies({ type: "text", text: "Go on?", replies: offered }, []),
+      offered,
+    );
+    assert.deepEqual(
+      offeredReplies({ type: "text", text: "Done" }, offered),
+      [],
+    );
+    assert.equal(
+      offeredReplies({ type: "tool", id: "t", name: "x", input: {} }, offered),
+      offered,
+    );
+    assert.equal(
+      offeredReplies({ type: "done", ok: true, text: "" }, offered),
+      offered,
+    );
+    for (const entry of [
+      { type: "user", prompt: "Hi", chips: [] },
+      { type: "steered", id: "s", prompt: "Hi", chips: [] },
+      { type: "error", message: "Gone" },
+      { type: "done", ok: false, text: "" },
+    ] as const) {
+      assert.deepEqual(offeredReplies(entry, offered), []);
+    }
   });
 
   it("shows the Markdown of the agent as paragraphs, lists, bold and code, and no markup of its own", () => {
