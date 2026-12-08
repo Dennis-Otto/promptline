@@ -968,3 +968,53 @@ describe("the sheet of the C1", () => {
     );
   });
 });
+
+describe("the sheet of the laser with the user's library", () => {
+  const felt = {
+    id: "own-felt",
+    name: { en: "Felt", de: "Filz" },
+    thickness: 4,
+    laser: { "engrave-vector": { power: 12, speed: 200, passes: 1 } },
+  };
+  const library = [felt];
+
+  it("offers the materials of the library, with their thickness", () => {
+    const state = laserSheetState(X1_ONLY, "own-felt", "x1", library);
+    assert.equal(state.material, "own-felt");
+    assert.equal(state.thickness, "4");
+    const html = laserSheetHtml(
+      state,
+      BED,
+      "de",
+      undefined,
+      undefined,
+      library,
+    );
+    assert.match(
+      html,
+      /<option value="own-felt" selected>Filz · 4 mm<\/option>/,
+    );
+    assert.doesNotMatch(html, /plywood-3/);
+    assert.equal(presetThickness("own-felt", library), "4");
+    assert.equal(presetThickness("own-felt"), null);
+  });
+
+  it("names a material that an example photo suggests by its own name, and takes it", () => {
+    const guess = {
+      kind: "sample" as const,
+      material: "own-felt",
+      name: felt.name,
+      certainty: 0.8,
+      surface: { hue: 130, chroma: 0.3, lightness: 0.4, texture: 5 },
+    };
+    assert.equal(suggestionText(guess, "de"), "Sieht aus wie Filz");
+    assert.equal(suggestionText({ ...guess, certainty: 0.3 }), "Perhaps Felt");
+    const state = { ...laserSheetState(X1_ONLY, null), suggestion: guess };
+    const taken = takenSuggestion(state, welcomeDocument(), "en", library);
+    assert.equal(taken.changes.material, "own-felt");
+    assert.deepEqual(taken.edit?.operations.at(-1), {
+      type: "set-material",
+      material: { id: "own-felt", name: "Felt" },
+    });
+  });
+});

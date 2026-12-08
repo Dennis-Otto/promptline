@@ -119,6 +119,23 @@ import {
   machineOf,
 } from "../../shared/document/machines.ts";
 import {
+  builtIn,
+  chosenMaterial,
+  MATERIAL_PROCESSES,
+  MAX_MATERIAL_NAME,
+  MAX_PRESET_NAME,
+  MAX_THICKNESS,
+  type MaterialProcess,
+  matchingPreset,
+  presetEdit,
+  presetNamed,
+  presetsOf,
+  renamedPreset,
+  withoutPreset,
+  withPreset,
+} from "../../shared/document/material-library.ts";
+import {
+  type Laser,
   MATERIALS,
   type Material,
   materialEdit,
@@ -136,6 +153,7 @@ import {
   newId,
   type Path,
   PROCESSES,
+  type Process,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
@@ -315,6 +333,7 @@ import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
+import type { MaterialStore } from "../material-store.ts";
 import type {
   Alignment,
   Capture,
@@ -407,6 +426,159 @@ export interface Workspace {
     | undefined;
   /** Who does the long work, such as a check, off the main process; the main process itself without it. */
   readonly work?: Work | undefined;
+  /**
+   * The user's library of materials; without it, the client knows Promptline's alone
+   * and changes none.
+   */
+  readonly materials?: MaterialLibrary | undefined;
+}
+
+/** What the tools take of the user's library of materials. */
+export type MaterialLibrary = Pick<
+  MaterialStore,
+  | "list"
+  | "find"
+  | "save"
+  | "add"
+  | "remove"
+  | "restore"
+  | "sampleFromBed"
+  | "sampleFromFile"
+>;
+
+/** The materials of the workspace: those of the user's library, else Promptline's. */
+function libraryOf(workspace: Workspace): readonly Material[] {
+  return workspace.materials?.list() ?? MATERIALS;
+}
+
+/** The user's library of materials to change; a DocumentError where the client has none. */
+function changingLibrary(workspace: Workspace): MaterialLibrary {
+  if (!workspace.materials) {
+    throw new DocumentError(
+      "This client has no library of materials: only Promptline keeps one.",
+    );
+  }
+  return workspace.materials;
+}
+
+/** A material of the library by its id; a DocumentError where it has none. */
+function materialById(workspace: Workspace, id: string): Material {
+  const material = materialOf(id, libraryOf(workspace));
+  if (!material) {
+    throw new DocumentError(
+      `The library has no material ${id}: list_materials names those it has.`,
+    );
+  }
+  return material;
+}
+
+/**
+ * The material that a call names, else the one of the document; a DocumentError where
+ * there is none, or the library lacks it.
+ */
+function materialFor(workspace: Workspace, id: string | undefined): Material {
+  if (id) {
+    return materialById(workspace, id);
+  }
+  const chosen = chosenMaterial(
+    workspace.history.document,
+    libraryOf(workspace),
+  );
+  if (!chosen) {
+    throw new DocumentError(
+      "The drawing has no material yet: name one, or set it with set_material first.",
+    );
+  }
+  if (!chosen.material) {
+    throw new DocumentError(
+      `The material of the drawing, ${chosen.name}, isn't in the user's library on this computer.`,
+    );
+  }
+  return chosen.material;
+}
+
+/** A layer of the document by its id or its name; a DocumentError where it has none. */
+function layerNamed(document: Document, ref: string) {
+  const layer =
+    document.layers.find((each) => each.id === ref) ??
+    document.layers.find(
+      (each) => each.name.toLowerCase() === ref.trim().toLowerCase(),
+    );
+  if (!layer) {
+    throw new DocumentError(`The document has no layer ${ref}.`);
+  }
+  return layer;
+}
+
+/** A material as the agent hears of it: its values, its presets and how many example photos it has. */
+function materialEntry(material: Material) {
+  return {
+    id: material.id,
+    name: material.name,
+    own: !builtIn(material.id),
+    thickness: material.thickness,
+    ...(material.kerf ? { kerf: material.kerf } : {}),
+    processes: Object.fromEntries(
+      MATERIAL_PROCESSES.flatMap((process) => {
+        const presets = presetsOf(material, process);
+        return presets.length === 0
+          ? []
+          : [
+              [
+                process,
+                presets.map(({ id, name, laser, kerf }) => ({
+                  preset: name ?? "standard",
+                  id,
+                  ...laser,
+                  ...(kerf ? { kerf } : {}),
+                })),
+              ],
+            ];
+      }),
+    ),
+    samples: material.samples?.length ?? 0,
+  };
+}
+
+/** The values of the laser of a process, as a call gives them. */
+const laserInput = z.object({
+  power: z.number().min(1).max(100).describe("The power in %"),
+  speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
+  passes: z.number().int().min(1).max(50),
+});
+
+/** The standard values of the processes of a material, as a call gives them; null takes a process away. */
+const processValues = z
+  .object(
+    Object.fromEntries(
+      MATERIAL_PROCESSES.map((each) => [
+        each,
+        laserInput.nullable().optional(),
+      ]),
+    ) as Record<
+      MaterialProcess,
+      z.ZodOptional<z.ZodNullable<typeof laserInput>>
+    >,
+  )
+  .describe(
+    "The standard values of each process: cut, score, engrave-vector and engrave-raster, each power, speed and passes; null takes a process away",
+  );
+
+/** The standard values of a material with those of a call in their place, null taking a process away. */
+function patchedLaser(
+  laser: Material["laser"],
+  given: Partial<Record<MaterialProcess, Laser | null | undefined>> = {},
+): Material["laser"] {
+  const next: Partial<Record<Process, Laser>> = { ...laser };
+  for (const process of MATERIAL_PROCESSES) {
+    const value = given[process];
+    if (value === null) {
+      delete next[process];
+    } else if (value) {
+      next[process] = value;
+    }
+  }
+  return next;
 }
 
 /** The library of templates of the workspace; a DocumentError where there is none. */
@@ -462,7 +634,10 @@ function suggestionText(guess: MaterialGuess | null | undefined): string {
     return "Its material looks like none that Promptline tells apart by colour.";
   }
   const { hue, chroma, lightness, texture } = guess.surface;
-  return `The largest piece looks like ${guess.kind} (preset ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
+  const like = guess.name
+    ? `the user's material ${guess.name.en}, by its example photos`
+    : guess.kind;
+  return `The largest piece looks like ${like} (material ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
 }
 
 /** What became of the measurement of a photo with its thickness, in a sentence for the agent. */
@@ -479,13 +654,15 @@ function measuredText(measured: MeasuredCapture["measured"]): string {
   }
 }
 
-/** The thickness given, or that of a material preset; a DocumentError without either. */
+/** The thickness given, or that of a material of the library; a DocumentError without either. */
 function thicknessOf(
   thickness: number | undefined,
   material: string | undefined,
+  library: readonly Material[] = MATERIALS,
 ): number {
   const made =
-    thickness ?? (material ? materialOf(material)?.thickness : undefined);
+    thickness ??
+    (material ? materialOf(material, library)?.thickness : undefined);
   if (made === undefined) {
     throw new DocumentError(
       "Give the thickness of the material in mm, or a material preset that has one.",
@@ -1558,26 +1735,322 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "list_materials",
+    title: "List the materials",
+    description:
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const library = libraryOf(workspace);
+      const document = workspace.history.document;
+      const chosen = chosenMaterial(document, library);
+      const own = chosen?.material;
+      return {
+        materials: library.map(materialEntry),
+        drawing: chosen
+          ? {
+              id: chosen.id,
+              name: chosen.name,
+              inLibrary: !!own,
+              // The preset that each layer's values are, or null for values of its own.
+              layers: own
+                ? document.layers.map((layer) => {
+                    const preset = matchingPreset(own, layer);
+                    return {
+                      id: layer.id,
+                      process: layer.process,
+                      preset: preset ? (preset.name ?? "standard") : null,
+                    };
+                  })
+                : [],
+            }
+          : null,
+      };
+    },
+  }),
+  tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets what the laser does on each layer for a material, by the process of the layer: the power, the speed and the passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. The materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}. They are starting values: a test grid of the material tells the best. Returns the layers set.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Returns the layers set.`,
     input: {
-      material: z.enum(
-        MATERIALS.map((each) => each.id) as [string, ...string[]],
-      ),
+      material: z
+        .string()
+        .describe("The id of a material, as list_materials names it"),
     },
     readOnly: false,
     run: (workspace, { material }) => {
       const made = materialEdit(
         workspace.history.document,
-        materialOf(material) as Material,
+        materialById(workspace, material),
       );
       step(workspace, made.label, made.operations);
       return {
-        layers: made.operations.map(
-          (operation) => (operation as { id: string }).id,
+        layers: made.operations.flatMap((operation) =>
+          operation.type === "update-layer" ? [operation.id] : [],
         ),
       };
+    },
+  }),
+  tool({
+    name: "add_material",
+    title: "Add a material",
+    description:
+      "Adds a material of the user's own to the library, which holds for every project: its name, its thickness, its kerf where it is cut, and the standard values of its processes; from takes those of another material first, which the values given then change. Returns its id, such as own-oak-4-mm.",
+    input: {
+      name: z.string().min(1).max(MAX_MATERIAL_NAME),
+      thickness: mm("The thickness").positive().max(MAX_THICKNESS),
+      kerf: mm("The width that a cut burns away, 0 for none")
+        .min(0)
+        .max(2)
+        .optional(),
+      laser: processValues.optional(),
+      from: z
+        .string()
+        .optional()
+        .describe("The id of a material whose values it starts from"),
+    },
+    readOnly: false,
+    run: (workspace, { name, thickness, kerf, laser, from }) => {
+      const library = changingLibrary(workspace);
+      const base = from ? materialById(workspace, from) : null;
+      const values = patchedLaser(base?.laser ?? {}, laser);
+      if (Object.keys(values).length === 0) {
+        throw new DocumentError(
+          "A new material needs the values of one process at least, or a material to start from.",
+        );
+      }
+      const given = kerf ?? base?.kerf;
+      const made = library.add(name, {
+        thickness,
+        laser: values,
+        ...(given ? { kerf: given } : {}),
+      });
+      return { id: made.id, name: made.name.en };
+    },
+  }),
+  tool({
+    name: "update_material",
+    title: "Change a material",
+    description:
+      "Changes a material of the library: its name, its thickness, its kerf, or the standard values of its processes, null taking a process away. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+    input: {
+      id: z.string(),
+      name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
+      thickness: mm("The thickness").positive().max(MAX_THICKNESS).optional(),
+      kerf: mm("The width that a cut burns away, 0 for none")
+        .min(0)
+        .max(2)
+        .optional(),
+      laser: processValues.optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, name, thickness, kerf, laser }) => {
+      const library = changingLibrary(workspace);
+      const { kerf: before, ...material } = materialById(workspace, id);
+      const next = kerf === undefined ? before : kerf || undefined;
+      library.save({
+        ...material,
+        ...(name === undefined ? {} : { name: { en: name, de: name } }),
+        ...(thickness === undefined ? {} : { thickness }),
+        ...(next === undefined ? {} : { kerf: next }),
+        laser: patchedLaser(material.laser, laser),
+      });
+      return { id };
+    },
+  }),
+  tool({
+    name: "remove_material",
+    title: "Delete a material",
+    description:
+      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials. A drawing that names it keeps its values and its name.",
+    input: { id: z.string() },
+    readOnly: false,
+    run: (workspace, { id }) => {
+      changingLibrary(workspace).remove(id);
+      return { removed: id };
+    },
+  }),
+  tool({
+    name: "restore_materials",
+    title: "Restore Promptline's materials",
+    description:
+      "Brings Promptline's materials back as they came: those deleted, and those changed, presets and example photos of them included. The user's own materials stay.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      changingLibrary(workspace).restore();
+      return { materials: libraryOf(workspace).length };
+    },
+  }),
+  tool({
+    name: "save_preset",
+    title: "Save a layer's values as a preset",
+    description:
+      "Keeps what the laser does on a layer, its power, speed and passes, and for a cut its kerf, as a preset of the layer's process under a name, such as Dark, of the drawing's material unless another is named; in place of a preset of the same name. The layers panel then offers it for every layer of that process.",
+    input: {
+      layer: z.string().describe("The id or the name of the layer"),
+      name: z.string().min(1).max(MAX_PRESET_NAME),
+      material: z
+        .string()
+        .optional()
+        .describe("The id of the material, else the drawing's"),
+    },
+    readOnly: false,
+    run: (workspace, { layer: ref, name, material: id }) => {
+      const library = changingLibrary(workspace);
+      const material = materialFor(workspace, id);
+      const layer = layerNamed(workspace.history.document, ref);
+      if (!(MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)) {
+        throw new DocumentError(
+          `The layer ${layer.name} has no process of the laser; a preset is of cut, score, engrave-vector or engrave-raster.`,
+        );
+      }
+      if (!layer.laser) {
+        throw new DocumentError(
+          `The layer ${layer.name} has no values of the laser to keep: set them first.`,
+        );
+      }
+      const made = withPreset(
+        material,
+        layer.process,
+        name,
+        layer.laser,
+        layer.kerf,
+      );
+      library.save(made.material);
+      return {
+        material: material.id,
+        process: layer.process,
+        preset: { id: made.preset.id, name: made.preset.name },
+      };
+    },
+  }),
+  tool({
+    name: "apply_preset",
+    title: "Apply a preset to layers",
+    description:
+      "Sets layers to a preset of their process, by its name, such as Dark, or standard for the material's own values, of the drawing's material unless another is named: their power, speed and passes, and for a cut the kerf where the preset has one; as one step.",
+    input: {
+      layers: z
+        .array(z.string())
+        .min(1)
+        .describe("The ids or the names of the layers"),
+      preset: z.string().min(1),
+      material: z
+        .string()
+        .optional()
+        .describe("The id of the material, else the drawing's"),
+    },
+    readOnly: false,
+    run: (workspace, { layers, preset: name, material: id }) => {
+      const material = materialFor(workspace, id);
+      const document = workspace.history.document;
+      const operations = layers.flatMap((ref) => {
+        const layer = layerNamed(document, ref);
+        const preset = presetNamed(material, layer.process, name);
+        if (!preset) {
+          throw new DocumentError(
+            `${material.name.en} has no preset ${name} for ${layer.process}, the process of ${layer.name}: list_materials names its presets.`,
+          );
+        }
+        return presetEdit(document, layer.id, material, preset.id).operations;
+      });
+      step(
+        workspace,
+        `Apply the preset ${name} of ${material.name.en}`,
+        operations,
+      );
+      return { layers: operations.length };
+    },
+  }),
+  tool({
+    name: "rename_preset",
+    title: "Rename a preset",
+    description:
+      "Gives a preset of the user's another name, which no other preset of its process has, or with remove deletes it; of the drawing's material unless another is named.",
+    input: {
+      process: z.enum(MATERIAL_PROCESSES),
+      preset: z.string().min(1).describe("Its name or id"),
+      name: z
+        .string()
+        .min(1)
+        .max(MAX_PRESET_NAME)
+        .optional()
+        .describe("The new name"),
+      remove: z.boolean().optional().describe("Deletes the preset"),
+      material: z
+        .string()
+        .optional()
+        .describe("The id of the material, else the drawing's"),
+    },
+    readOnly: false,
+    run: (
+      workspace,
+      { process: chosen, preset: ref, name, remove, material: id },
+    ) => {
+      const library = changingLibrary(workspace);
+      const material = materialFor(workspace, id);
+      const preset = presetNamed(material, chosen, ref);
+      if (!preset?.name) {
+        throw new DocumentError(
+          `${material.name.en} has no preset ${ref} of the user's for ${chosen}.`,
+        );
+      }
+      if (remove) {
+        library.save(withoutPreset(material, chosen, preset.id));
+        return { removed: preset.name };
+      }
+      if (name === undefined) {
+        throw new DocumentError("Give the new name, or remove: true.");
+      }
+      library.save(renamedPreset(material, chosen, preset.id, name));
+      return { renamed: preset.name, name };
+    },
+  }),
+  tool({
+    name: "add_material_sample",
+    title: "Keep an example photo of a material",
+    description:
+      "Keeps an example photo of a material of the library, which the recognition of a photo of the bed compares with from then on, so that it suggests the user's own material: from the photo of the bed under the drawing, the rectangle given in mm on the artboard, else the zone where material was found, else the whole photo; or from a picture file that the user sent with a message of the chat, its middle. A photo of the bed under the fill light is the better example. Returns how many the material has.",
+    input: {
+      material: z.string().describe("The id of the material"),
+      file: z
+        .string()
+        .optional()
+        .describe("The path of a PNG or JPEG sent with the chat"),
+      x: mm("The left edge of the part of the bed photo").optional(),
+      y: mm("The top edge").optional(),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { material, file, x, y, width, height }) => {
+      const library = changingLibrary(workspace);
+      let made: Material;
+      if (file) {
+        if (!workspace.attachment) {
+          throw new DocumentError(
+            "This client has no files of the chat: only Promptline's chat sends them.",
+          );
+        }
+        made = library.sampleFromFile(material, workspace.attachment(file));
+      } else {
+        const marked =
+          x !== undefined &&
+          y !== undefined &&
+          width !== undefined &&
+          height !== undefined
+            ? { x, y, width, height }
+            : null;
+        made = library.sampleFromBed(
+          material,
+          workspace.history.document.bed,
+          marked,
+        );
+      }
+      // The material has the example photo just kept, at least.
+      return { material, samples: (made.samples as readonly unknown[]).length };
     },
   }),
   tool({
@@ -3066,7 +3539,10 @@ export const TOOLS: readonly Tool[] = [
       const before = workspace.history.document.bed?.heights;
       const height = meanHeight(before) ?? undefined;
       const given =
-        thickness ?? (material ? materialOf(material)?.thickness : undefined);
+        thickness ??
+        (material
+          ? materialOf(material, libraryOf(workspace))?.thickness
+          : undefined);
       // With the height measured, the one measured before, else the thickness given,
       // else 3 mm, counts only where nothing is measured.
       const measured = measure
@@ -3084,7 +3560,7 @@ export const TOOLS: readonly Tool[] = [
           camera ?? "far",
           // With a height measured, the thickness only names the material.
           height === undefined
-            ? thicknessOf(thickness, material)
+            ? thicknessOf(thickness, material, libraryOf(workspace))
             : (given ?? 3),
           height,
         ));
@@ -3161,7 +3637,7 @@ export const TOOLS: readonly Tool[] = [
           : ({ x, y, width, height } as Area);
       const made = await laser.captureMosaic(
         area,
-        thicknessOf(thickness, material),
+        thicknessOf(thickness, material, libraryOf(workspace)),
         (plan) =>
           workspace.confirmMove?.({
             kind: "mosaic",
@@ -3559,7 +4035,9 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { thickness, material }) =>
-      pairedLaser(workspace).alignCamera(thicknessOf(thickness, material)),
+      pairedLaser(workspace).alignCamera(
+        thicknessOf(thickness, material, libraryOf(workspace)),
+      ),
   }),
   tool({
     name: "move_objects",

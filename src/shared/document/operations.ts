@@ -16,7 +16,9 @@ import {
   type Document,
   DocumentError,
   type DocumentFont,
+  type DocumentMaterial,
   type DrawObject,
+  documentMaterialProblem,
   fontProblem,
   type Group,
   guidesProblem,
@@ -88,6 +90,11 @@ export type Operation =
       /** How many plates the drawing takes, side by side from the artboard. */
       readonly type: "set-plates";
       readonly plates: number;
+    }
+  | {
+      /** The material that the user chose for the drawing, or none. */
+      readonly type: "set-material";
+      readonly material: DocumentMaterial | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -438,6 +445,29 @@ export function apply(document: Document, operation: Operation): Applied {
         document:
           operation.plates === 1 ? rest : { ...rest, plates: operation.plates },
         inverse: { type: "set-plates", plates: document.plates ?? 1 },
+      };
+    }
+    case "set-material": {
+      const problem =
+        operation.material === null
+          ? null
+          : documentMaterialProblem(operation.material);
+      if (problem) {
+        throw new DocumentError(`The material is wrong: ${problem}.`);
+      }
+      const { material: _material, ...rest } = document;
+      return {
+        document:
+          operation.material === null
+            ? rest
+            : {
+                ...rest,
+                material: {
+                  id: operation.material.id,
+                  name: operation.material.name.trim(),
+                },
+              },
+        inverse: { type: "set-material", material: document.material ?? null },
       };
     }
     case "set-bed": {

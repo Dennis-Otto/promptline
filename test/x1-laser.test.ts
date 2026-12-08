@@ -52,7 +52,9 @@ import {
   straightened,
 } from "../src/shared/camera/lens.ts";
 import { exposure } from "../src/shared/camera/light.ts";
+import type { Surface } from "../src/shared/camera/recognise.ts";
 import { MAX_HEIGHTS, type Point } from "../src/shared/document/bed.ts";
+import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
 import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
 
 /** A camera a metre above its frame, looking straight down, a pixel to a mm at a metre. */
@@ -146,8 +148,14 @@ function straightAt(z: number): Rgba {
   return made;
 }
 
-/** A laser service on a fake X1, its record kept in memory. */
-function service(record: LaserRecord | null = null) {
+/**
+ * A laser service on a fake X1, its record kept in memory, and the user's library of
+ * materials where one is given.
+ */
+function service(
+  record: LaserRecord | null = null,
+  materials?: () => readonly Material[],
+) {
   const x1 = new FakeX1();
   x1.files.set("global_cam.json", encoder.encode(LENS));
   x1.files.set("global_calib.json", encoder.encode(CALIBRATION));
@@ -196,6 +204,7 @@ function service(record: LaserRecord | null = null) {
     },
     studioFile: (_serial, name) => studio.get(name) ?? null,
     now: () => now,
+    ...(materials ? { materials } : {}),
   });
   return {
     x1,
@@ -390,7 +399,8 @@ describe("the X1 of the user", () => {
   });
 
   it("suggests the material of the largest piece by its colour", async () => {
-    const { laser, photos } = service(PAIRED);
+    let library: readonly Material[] = MATERIALS;
+    const { laser, photos } = service(PAIRED, () => library);
     // A bed of the smooth middle brown of MDF.
     const mdf = plain(400, 200);
     for (let at = 0; at < mdf.data.length; at += 4) {
@@ -401,6 +411,26 @@ describe("the X1 of the user", () => {
     assert.equal(capture.material?.kind, "mdf");
     assert.equal(capture.material?.material, "mdf-3");
     assert.ok((capture.material?.certainty ?? 0) >= 0.3);
+    // An example photo of the user's own material of that look wins over MDF.
+    const own: Material = {
+      id: "own-sample",
+      name: { en: "Sample A", de: "Muster A" },
+      thickness: 3,
+      laser: {},
+      samples: [
+        {
+          id: "sample-1",
+          surface: capture.material?.surface as Surface,
+          source: "bed",
+          thumbnail: "data:image/jpeg;base64,AAAA",
+          taken: "2026-12-08T10:00:00.000Z",
+        },
+      ],
+    };
+    library = [...MATERIALS, own];
+    const sampled = await laser.capture("far", 3);
+    assert.equal(sampled.material?.material, "own-sample");
+    assert.deepEqual(sampled.material?.name, own.name);
     // A bed in the dark shows no material, and suggests none.
     photos.set(1, plain(400, 200, 5));
     const dark = await laser.capture("far", 3);

@@ -698,6 +698,24 @@
       </header>
       <form id="template-form" method="dialog"></form>
     </dialog>
+    <!-- The materials of the library: the list, and the details of the one chosen with
+         its presets of each process and its example photos. -->
+    <dialog id="materials-sheet" class="glass" aria-labelledby="materials-title">
+      <header>
+        <h2 id="materials-title" data-i18n="materials.title">Materials</h2>
+      </header>
+      <form id="materials-form" method="dialog"></form>
+      <input
+        type="file"
+        id="material-sample-file"
+        accept="image/png,image/jpeg"
+        hidden
+      >
+    </dialog>
+    <!-- A preset of the values of a layer: its name, to keep them by or to rename it. -->
+    <dialog id="preset-sheet" class="glass" aria-labelledby="preset-title">
+      <form id="preset-form" method="dialog"></form>
+    </dialog>
     <!-- The menu of the "+": what it adds, in groups, each with what it is for. -->
     <div
       id="add-menu"

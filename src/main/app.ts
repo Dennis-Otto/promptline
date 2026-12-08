@@ -102,6 +102,7 @@ import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
 import { iconLibrary } from "./icons.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
+import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { type BedLaser, TOOLS } from "./mcp/tools.ts";
@@ -280,8 +281,8 @@ export interface RecentMenu {
 export type AppCommand = ProjectCommand | TabCommand;
 
 /**
- * The items of the menu File, which run a command of the project, and open the sheet
- * of the xTool devices where the window can.
+ * The items of the menu File, which run a command of the project, and open the sheets
+ * of the xTool devices and of the materials where the window can.
  */
 export function fileMenu(
   run: (command: AppCommand) => void,
@@ -290,6 +291,7 @@ export function fileMenu(
   showDevices?: () => void,
   prepareOrder?: () => void,
   showPhone?: () => void,
+  showMaterials?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -359,6 +361,9 @@ export function fileMenu(
       ? [{ label: text("order.menu"), click: prepareOrder }]
       : []),
     ...(showDevices ? [{ label: text("laser.menu"), click: showDevices }] : []),
+    ...(showMaterials
+      ? [{ label: text("materials.menu"), click: showMaterials }]
+      : []),
     ...(showPhone ? [{ label: text("phone.menu"), click: showPhone }] : []),
     { type: "separator" },
     {
@@ -394,9 +399,18 @@ export function appMenu(
   reportProblem?: () => void,
   prepareOrder?: () => void,
   showPhone?: () => void,
+  showMaterials?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    ...fileMenu(run, text, recent, showDevices, prepareOrder, showPhone),
+    ...fileMenu(
+      run,
+      text,
+      recent,
+      showDevices,
+      prepareOrder,
+      showPhone,
+      showMaterials,
+    ),
     { type: "separator" },
     {
       label: text("file.settings"),
@@ -427,6 +441,7 @@ export function menuBar(
   reportProblem?: () => void,
   prepareOrder?: () => void,
   showPhone?: () => void,
+  showMaterials?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -455,7 +470,15 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text, recent, showDevices, prepareOrder, showPhone),
+        ...fileMenu(
+          run,
+          text,
+          recent,
+          showDevices,
+          prepareOrder,
+          showPhone,
+          showMaterials,
+        ),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
         { role: "close", accelerator: "Shift+Cmd+W" },
@@ -644,6 +667,8 @@ export function startApp(
   // Who does the long work, such as packing a large project, off the main process;
   // the main process itself in the tests.
   work: Work = inlineWork,
+  // The user's library of materials, which holds for every project.
+  materials: MaterialStore = new MaterialStore(null),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -996,6 +1021,7 @@ export function startApp(
       origin: attached.origin,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
+      materials,
       // Each window shows what a nesting tries, until its step comes.
       progress: (look) => {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -1455,8 +1481,13 @@ export function startApp(
     // The user's X1: found, paired by its button, and its photos of the bed, which a
     // phone asks for too.
     const phoneLaser = laser
-      ? laserHandlers(ipcMain, laser, history, changed, (move) =>
-          dialogs.measure(move),
+      ? laserHandlers(
+          ipcMain,
+          laser,
+          history,
+          changed,
+          (move) => dialogs.measure(move),
+          materials.list.bind(materials),
         )
       : null;
     // The user's C1: found, paired by its button, and its last scan of the mat.
@@ -1880,6 +1911,60 @@ export function startApp(
     ipcMain.handle("recipe-delete", (_event, id: unknown) =>
       keepRecipes(recipes.filter((recipe) => recipe.id !== id)),
     );
+    // The user's library of materials, which holds for every project: listed, a material
+    // saved, deleted, Promptline's brought back, and an example photo kept from the
+    // photo of the bed or from a picture file. A change answers with the library after
+    // it, or why it didn't happen, and each window hears of it, an agent's too.
+    materials.onChange((view) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("materials", view);
+      }
+    });
+    const changingMaterials = (change: () => void) => {
+      try {
+        change();
+        return materials.view();
+      } catch (error) {
+        return { refused: (error as Error).message };
+      }
+    };
+    ipcMain.handle("materials", () => materials.view());
+    ipcMain.handle("material-save", (_event, raw: unknown) =>
+      changingMaterials(() => materials.save(raw)),
+    );
+    // A new material starts from the values of the one shown, else from none, and
+    // says its id, so that the sheet shows it.
+    ipcMain.handle("material-add", (_event, name: unknown, from: unknown) => {
+      let added = "";
+      const view = changingMaterials(() => {
+        const base = materials.list().find((each) => each.id === from) ?? {
+          thickness: 3,
+          laser: {},
+        };
+        added = materials.add(String(name), base).id;
+      });
+      return "refused" in view ? view : { ...view, added };
+    });
+    ipcMain.handle("material-delete", (_event, id: unknown) =>
+      changingMaterials(() => materials.remove(String(id))),
+    );
+    ipcMain.handle("materials-restore", () =>
+      changingMaterials(() => materials.restore()),
+    );
+    ipcMain.handle("material-sample", (_event, id: unknown, request: unknown) =>
+      changingMaterials(() => {
+        const asked = (request ?? {}) as Record<string, unknown>;
+        if (asked.bytes instanceof Uint8Array) {
+          materials.sampleFromFile(String(id), asked.bytes);
+        } else {
+          materials.sampleFromBed(
+            String(id),
+            history.document.bed,
+            markedBox(asked.box),
+          );
+        }
+      }),
+    );
     // The user's templates, which hold for every project: listed with their fields and
     // pictures, the selection or the drawing kept as one, renamed and deleted. A
     // change answers with the templates after it, or why it didn't happen.
@@ -1974,6 +2059,7 @@ export function startApp(
           () => window?.webContents.send("menu-command", "report-problem"),
           () => window?.webContents.send("menu-command", "prepare-order"),
           () => window?.webContents.send("menu-command", "phone"),
+          () => window?.webContents.send("menu-command", "materials"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -2021,6 +2107,11 @@ export function startApp(
                   BrowserWindow.getFocusedWindow()?.webContents.send(
                     "menu-command",
                     "phone",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "materials",
                   ),
               ),
             )

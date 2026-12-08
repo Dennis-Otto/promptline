@@ -72,6 +72,8 @@ export interface McpOptions {
   readonly templates?: Workspace["templates"];
   /** Who does the long work, such as check_document, off the main process. */
   readonly work?: Workspace["work"];
+  /** The user's library of materials, for list_materials, set_material and its presets. */
+  readonly materials?: Workspace["materials"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -97,6 +99,7 @@ export const INSTRUCTIONS = [
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates beside the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
   "Place SVG files that the user sends with import_svg, without reading them: with fill, it makes them all one size, as large as fits on the material, and nests them there.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
+  "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
@@ -222,6 +225,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       icons: options.icons,
       templates: options.templates,
       work: options.work,
+      materials: options.materials,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

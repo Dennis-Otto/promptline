@@ -31,6 +31,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import { languageNote } from "../src/main/language.ts";
+import { MaterialStore } from "../src/main/material-store.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
@@ -2675,6 +2676,11 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Phone…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "phone"]);
+    // Materials… opens the sheet of the materials.
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Materials…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "materials"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -2702,6 +2708,7 @@ describe("the project of the app", () => {
         "Save xTool Files…",
         "Prepare an Order…",
         "xTool Devices…",
+        "Materials…",
         "Phone…",
         undefined,
         "New Tab",
@@ -2737,6 +2744,12 @@ describe("the project of the app", () => {
       linux.sent.some(
         ([channel, command]) =>
           channel === "menu-command" && command === "phone",
+      ),
+    );
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "materials",
       ),
     );
     assert.deepEqual(linux.sent.slice(-4), [
@@ -4142,5 +4155,167 @@ describe("the files of an order", () => {
     ).map((item) => item.label);
     assert.ok(!plain.includes("Report a Problem…"));
     assert.ok(!plain.includes("Prepare an Order…"));
+  });
+});
+
+describe("the library of materials in the app", () => {
+  /** A picture of green felt, its grey changing a little from pixel to pixel. */
+  const felt = () => {
+    const [width, height] = [120, 80];
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let at = 0; at < width * height; at += 1) {
+      const change = ((at * 7919) % 13) - 6;
+      data.set([60 + change, 140 + change, 80 + change, 255], at * 4);
+    }
+    return { data, width, height };
+  };
+  const codec = {
+    decode: (bytes: Uint8Array) => (bytes[0] === 0 ? null : felt()),
+    jpeg: () => new Uint8Array([1, 2, 3]),
+  };
+
+  it("lists, adds, saves, deletes and brings back materials, and tells every window", async () => {
+    const fake = fakeElectron(false);
+    const materials = new MaterialStore(null, codec);
+    const history = new History(welcomeDocument());
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      materials,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[])) as {
+        materials: { id: string; thickness: number; origin: string }[];
+        restorable: boolean;
+        added?: string;
+        refused?: string;
+      };
+    assert.equal(fake.served[0]?.materials, materials);
+    assert.equal(call("materials").restorable, false);
+    // A new material takes the values of the one shown.
+    const copied = call("material-add", "Probe", "slate");
+    assert.equal(copied.added, "own-probe");
+    assert.equal(
+      copied.materials.find(({ id }) => id === "own-probe")?.thickness,
+      5,
+    );
+    // Without one, it starts at 3 mm and no values.
+    assert.equal(
+      call("material-add", "Muster", "own-nothing").added,
+      "own-muster",
+    );
+    assert.equal(materials.find("own-muster").thickness, 3);
+    assert.match(
+      String(call("material-add", " ", null).refused),
+      /needs a name/,
+    );
+    const saved = call("material-save", {
+      ...materials.find("own-muster"),
+      thickness: 4,
+    });
+    assert.equal(
+      saved.materials.find(({ id }) => id === "own-muster")?.thickness,
+      4,
+    );
+    assert.match(
+      String(call("material-save", { id: "x" }).refused),
+      /needs an id/,
+    );
+    assert.equal(
+      call("material-delete", "own-muster").materials.some(
+        ({ id }) => id === "own-muster",
+      ),
+      false,
+    );
+    assert.equal(call("material-delete", "slate").restorable, true);
+    assert.equal(
+      call("materials-restore").materials.some(({ id }) => id === "slate"),
+      true,
+    );
+    // Each window heard of each change.
+    assert.equal(
+      fake.sent.filter(([channel]) => channel === "materials").length,
+      6,
+    );
+  });
+
+  it("keeps example photos from a picture file and from the photo of the bed", async () => {
+    const fake = fakeElectron(false);
+    const materials = new MaterialStore(null, codec);
+    const history = new History(welcomeDocument());
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      materials,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[])) as {
+        refused?: string;
+      };
+    call("material-sample", "slate", { bytes: new Uint8Array([7, 7]) });
+    assert.equal(materials.find("slate").samples?.[0]?.source, "file");
+    // Without a photo of the bed there is nothing to take one from.
+    assert.match(
+      String(call("material-sample", "slate", { box: null }).refused),
+      /no photo of the bed/,
+    );
+    assert.match(
+      String(call("material-sample", "slate").refused),
+      /no photo of the bed/,
+    );
+    history.commit({
+      label: "Photo",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: true,
+            photo: {
+              src: "data:image/jpeg;base64,AQID",
+              x: 0,
+              y: 0,
+              width: 60,
+              height: 40,
+              taken: "2026-12-08T09:00:00.000Z",
+              camera: "near",
+              thickness: 3,
+            },
+          },
+        },
+      ],
+    });
+    call("material-sample", "slate", {
+      box: { x: 10, y: 10, width: 30, height: 20 },
+    });
+    assert.deepEqual(
+      materials.find("slate").samples?.map(({ source }) => source),
+      ["file", "bed"],
+    );
   });
 });

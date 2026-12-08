@@ -28,6 +28,7 @@ import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { MaterialStore } from "./material-store.ts";
 import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
@@ -204,6 +205,13 @@ process.on("unhandledRejection", (reason) => {
   console.error(reason);
 });
 
+// The user's library of materials, whose example photos the photos of the X1 are
+// compared with.
+const materials = new MaterialStore(
+  path.join(app.getPath("userData"), "materials.json"),
+  codec,
+);
+
 startApp(
   {
     app,
@@ -242,7 +250,7 @@ startApp(
   undefined,
   { spawn: spawnClaude, configFile, attachments },
   undefined,
-  x1Laser(app.getPath("userData")),
+  x1Laser(app.getPath("userData"), () => materials.list()),
   new ProviderKeys(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
@@ -262,4 +270,5 @@ startApp(
   // The long work, such as packing a large project, in a thread of its own, which
   // loads from the app's archive as the main process does.
   new WorkThread(() => new Worker(new URL("./work/index.js", import.meta.url))),
+  materials,
 );

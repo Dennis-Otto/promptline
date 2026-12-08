@@ -131,8 +131,20 @@ import {
 import { documentMaterial, lookOf } from "../shared/document/look.ts";
 import { type Machine, machineOf } from "../shared/document/machines.ts";
 import {
+  chosenMaterial,
+  type LibraryView,
+  type MaterialProcess,
+  matchingPreset,
+  presetEdit,
+  renamedPreset,
+  withoutPreset,
+  withoutSample,
+  withPreset,
+} from "../shared/document/material-library.ts";
+import {
   laserProblem,
   MATERIALS,
+  type Material,
   materialEdit,
   materialOf,
 } from "../shared/document/materials.ts";
@@ -410,11 +422,14 @@ import { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
+  EDIT_MATERIALS,
   iconSvg,
   layerObjects,
   layerPatchEdit,
+  materialPickerHtml,
   mergeDownEdit,
   moveLayerEdit,
+  PRESET_ACTIONS,
   removeLayerEdit,
 } from "./layers.ts";
 import { localize } from "./localize.ts";
@@ -424,6 +439,15 @@ import {
   followMarks,
   pickMark,
 } from "./marks.ts";
+import {
+  materialDetailHtml,
+  materialListHtml,
+  materialsSheetHtml,
+  presetAdded,
+  presetNameFree,
+  presetSheetHtml,
+  sheetMaterial,
+} from "./materials-sheet.ts";
 import { type McpClientsView, mcpClientsHtml } from "./mcp-clients-view.ts";
 import {
   addMenu,
@@ -4985,6 +5009,9 @@ async function run(command: MenuCommand) {
     case "devices":
       void openLaserSheet();
       return;
+    case "materials":
+      openMaterialsSheet();
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -6710,13 +6737,33 @@ canvas.addEventListener("dblclick", () => {
 // The panel of the layers: the eye, the lock, the process, the name by a double
 // click, the order by dragging, a new layer and a deleted one, each one step.
 const layerList = document.querySelector("#layers") as HTMLElement;
-/** Lists the layers again, unless the user is renaming one, which keeps its field. */
+// The user's library of materials, for every project, as main keeps it: Promptline's
+// until it has said it.
+const materialSelect = document.querySelector("#material") as HTMLSelectElement;
+let library: LibraryView = {
+  materials: MATERIALS.map((material) => ({
+    ...material,
+    origin: "built-in" as const,
+  })),
+  restorable: false,
+};
+/**
+ * Lists the layers again, with the presets of the material, unless the user is
+ * renaming one, which keeps its field; and the material of the drawing above them.
+ */
 function showLayers(shown: Document) {
+  materialSelect.innerHTML = materialPickerHtml(
+    chosenMaterial(shown, library.materials, locale),
+    library.materials,
+    locale,
+  );
   if (!layerList.querySelector("input.rename")) {
-    layerList.innerHTML = layerRows(shown, text, {
-      selection,
-      collapsed: collapsedGroups,
-    });
+    layerList.innerHTML = layerRows(
+      shown,
+      text,
+      { selection, collapsed: collapsedGroups },
+      library.materials,
+    );
   }
 }
 /** Marks the selection in the tree of the objects, without drawing it again. */
@@ -6848,6 +6895,12 @@ layerList.addEventListener("change", (event) => {
     void commit(
       layerPatchEdit(current, id, { kerf: typed > 0 ? typed : undefined }),
     );
+    return;
+  }
+  // A preset of the material: its values in one step, or keeping, renaming or
+  // deleting one.
+  if (current && id && select.dataset.act === "preset") {
+    void choosePreset(id, select.value);
     return;
   }
   if (current && id && select.dataset.act === "process") {
@@ -7270,32 +7323,475 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
-// The material: what the laser does on each layer by its process, as one step.
-const materialSelect = document.querySelector("#material") as HTMLSelectElement;
-function showMaterials() {
-  materialSelect.innerHTML =
-    `<option value="">${escapeHtml(text("layers.material"))}</option>` +
-    MATERIALS.map(
-      (material) =>
-        `<option value="${material.id}">${escapeHtml(material.name[locale])}</option>`,
-    ).join("");
-}
-showMaterials();
+// The material: what the laser does on each layer by its process, as one step, and
+// the material that the drawing keeps; the last line opens the sheet of the materials.
 materialSelect.addEventListener("change", () => {
-  const material = materialOf(materialSelect.value);
-  materialSelect.value = "";
+  const chosen = materialSelect.value;
+  const material = materialOf(chosen, library.materials);
+  if (current) {
+    showLayers(current);
+  }
+  if (chosen === EDIT_MATERIALS) {
+    openMaterialsSheet();
+    return;
+  }
   if (current && material) {
     // One whose processes none of the layers have says so on the menu.
     try {
       void commit(materialEdit(current, material, locale));
       materialSelect.removeAttribute("aria-invalid");
-      materialSelect.title = "";
+      materialSelect.title = text("layers.materialHint");
     } catch (error) {
       materialSelect.setAttribute("aria-invalid", "true");
       materialSelect.title = `${text("refused.material")}: ${(error as Error).message}`;
     }
   }
 });
+/** Takes the library that main says, and shows it where it shows. */
+function showLibrary(view: LibraryView) {
+  library = view;
+  if (current) {
+    showLayers(current);
+  }
+  if (materialsSheet.open) {
+    showMaterialsSheet();
+  }
+}
+void window.app.materials().then(showLibrary);
+window.app.onMaterials(showLibrary);
+/** Keeps a material in the library; says why not where main refuses it. */
+async function keepMaterial(
+  change: Promise<LibraryView | { refused: string }>,
+): Promise<LibraryView | null> {
+  const kept = await change;
+  if ("refused" in kept) {
+    if (materialsSheet.open) {
+      refuseMaterial(kept.refused);
+    } else {
+      tell(text("refused.material"), kept.refused);
+    }
+    return null;
+  }
+  showLibrary(kept);
+  return kept;
+}
+/** The material of the drawing in the library, and a layer of it, or null. */
+function layerMaterial(
+  layerId: string,
+): { material: Material; layer: Document["layers"][number] } | null {
+  const material = current
+    ? chosenMaterial(current, library.materials, locale)?.material
+    : null;
+  const layer = current?.layers.find((each) => each.id === layerId);
+  return material && layer ? { material, layer } : null;
+}
+/**
+ * A choice of the dropdown of presets of a layer: a preset sets the layer's values in
+ * one step; the lines below it keep the values as a preset, or rename or delete the
+ * one chosen.
+ */
+async function choosePreset(layerId: string, value: string) {
+  const found = layerMaterial(layerId);
+  if (!(current && found)) {
+    return;
+  }
+  const { material, layer } = found;
+  const process = layer.process as MaterialProcess;
+  const matched = matchingPreset(material, layer);
+  // The dropdown shows the layer as it is until the step or the sheet changes it.
+  showLayers(current);
+  if (value === PRESET_ACTIONS.save) {
+    openPresetSheet(layerId, null);
+  } else if (value === PRESET_ACTIONS.rename && matched?.name) {
+    openPresetSheet(layerId, matched.id);
+  } else if (value === PRESET_ACTIONS.delete && matched?.name) {
+    const yes = await askPage(
+      text("presets.deleteAsk", { name: matched.name }),
+      text("presets.deleteDetail", {
+        material: material.name[locale],
+        process: text(`process.${process}`),
+      }),
+      text("materials.delete"),
+    );
+    if (yes) {
+      await keepMaterial(
+        window.app.saveMaterial(withoutPreset(material, process, matched.id)),
+      );
+    }
+  } else {
+    await commit(presetEdit(current, layerId, material, value));
+  }
+}
+// The small sheet that names a preset: the values of a layer kept by a name, or a
+// preset of the user's renamed. Enter keeps it, Escape leaves it.
+const presetSheet = document.querySelector(
+  "#preset-sheet",
+) as HTMLDialogElement;
+const presetForm = document.querySelector("#preset-form") as HTMLFormElement;
+let presetAsked: { layer: string; renamed: string | null } | null = null;
+function openPresetSheet(layerId: string, renamed: string | null) {
+  const found = layerMaterial(layerId);
+  const laser = found?.layer.laser;
+  if (!(found && laser)) {
+    return;
+  }
+  const { material, layer } = found;
+  const preset = renamed
+    ? material.presets?.[layer.process]?.find((each) => each.id === renamed)
+    : undefined;
+  presetAsked = { layer: layerId, renamed };
+  presetForm.innerHTML = presetSheetHtml(
+    {
+      title: renamed ? "presets.renameTitle" : "presets.saveTitle",
+      detail: text("presets.saveDetail", {
+        material: material.name[locale],
+        process: text(`process.${layer.process as MaterialProcess}`),
+        power: laser.power,
+        speed: laser.speed,
+        passes: laser.passes,
+      }),
+      name: preset?.name ?? "",
+      button: renamed ? "presets.renameButton" : "presets.saveButton",
+    },
+    locale,
+  );
+  presetSheet.showModal();
+  presetForm.querySelector<HTMLInputElement>('[name="preset-name"]')?.select();
+}
+presetForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-preset-act="cancel"]')) {
+    presetSheet.close();
+  }
+});
+presetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const asked = presetAsked;
+  const found = asked && layerMaterial(asked.layer);
+  const laser = found?.layer.laser;
+  if (!(asked && found && laser)) {
+    presetSheet.close();
+    return;
+  }
+  const { material, layer } = found;
+  const process = layer.process as MaterialProcess;
+  const field = presetForm.querySelector(
+    '[name="preset-name"]',
+  ) as HTMLInputElement;
+  const refusal = presetForm.querySelector(".refusal") as HTMLElement;
+  if (!presetNameFree(material, process, field.value, asked.renamed)) {
+    refusal.textContent = text("materials.refused.presetName");
+    refusal.hidden = false;
+    field.setAttribute("aria-invalid", "true");
+    field.focus();
+    return;
+  }
+  // Keeping values under the name of a preset of the process changes that preset.
+  let kept: Material;
+  try {
+    kept = asked.renamed
+      ? renamedPreset(material, process, asked.renamed, field.value)
+      : withPreset(material, process, field.value, laser, layer.kerf).material;
+  } catch (error) {
+    refusal.textContent = (error as Error).message;
+    refusal.hidden = false;
+    return;
+  }
+  presetSheet.close();
+  void keepMaterial(window.app.saveMaterial(kept));
+});
+/**
+ * A question of the page as an alert: what, why, and the button that does it beside
+ * Cancel; true where the user chose it.
+ */
+function askPage(
+  message: string,
+  detail: string,
+  button: string,
+): Promise<boolean> {
+  alertSheet.innerHTML = alertHtml({
+    kind: "warning",
+    message,
+    detail,
+    buttons: [button, text("file.cancel")],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  return new Promise((resolve) => {
+    alertSheet.onclick = (event) => {
+      const chosen = (event.target as HTMLElement).closest<HTMLElement>(
+        "button[data-answer]",
+      );
+      if (chosen) {
+        alertSheet.onclose = null;
+        alertSheet.close();
+        resolve(chosen.dataset.answer === "0");
+      }
+    };
+    alertSheet.oncancel = null;
+    alertSheet.onclose = () => resolve(false);
+    alertSheet.showModal();
+    alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
+  });
+}
+// The sheet of the materials: the library on the left, the one chosen on the right,
+// each change of a field kept at once; a new one starts from the one shown.
+const materialsSheet = document.querySelector(
+  "#materials-sheet",
+) as HTMLDialogElement;
+const materialsForm = document.querySelector(
+  "#materials-form",
+) as HTMLFormElement;
+const sampleFile = document.querySelector(
+  "#material-sample-file",
+) as HTMLInputElement;
+let materialShown: string | null = null;
+/** What the details show of a material, which they draw again where it changes. */
+let detailShown = "";
+function openMaterialsSheet() {
+  materialsForm.innerHTML = materialsSheetHtml(locale);
+  materialShown =
+    (current && chosenMaterial(current, library.materials)?.material?.id) ??
+    null;
+  detailShown = "";
+  showMaterialsSheet();
+  materialsSheet.showModal();
+  materialsForm
+    .querySelector<HTMLElement>('.material-item[aria-selected="true"]')
+    ?.scrollIntoView({ block: "nearest" });
+  void window.app.materials().then(showLibrary);
+}
+/** Says why not below the details; nothing clears it. */
+function refuseMaterial(why: string) {
+  const refusal = materialsForm.querySelector(".refusal") as HTMLElement | null;
+  if (refusal) {
+    refusal.textContent = why;
+    refusal.hidden = why === "";
+  }
+}
+/** The material that the details show, from the library. */
+function shownMaterial() {
+  return library.materials.find((each) => each.id === materialShown);
+}
+/**
+ * The library in the sheet: the list, and the details of the one shown, drawn again
+ * where it changed, unless the user is in a field of it whose material changed only
+ * by its values, as the fields say them already; the field keeps its focus.
+ */
+function showMaterialsSheet() {
+  const list = materialsForm.querySelector(".materials-list") as HTMLElement;
+  const detail = materialsForm.querySelector(
+    ".materials-detail",
+  ) as HTMLElement;
+  if (!shownMaterial()) {
+    materialShown = library.materials[0]?.id ?? null;
+  }
+  const material = shownMaterial();
+  list.innerHTML = materialListHtml(library, materialShown, locale);
+  (
+    materialsForm.querySelector(
+      '[data-materials-act="delete"]',
+    ) as HTMLButtonElement
+  ).disabled = !material;
+  (
+    materialsForm.querySelector(
+      '[data-materials-act="restore"]',
+    ) as HTMLButtonElement
+  ).disabled = !library.restorable;
+  const bed = !!current?.bed?.photo;
+  const shape = material
+    ? JSON.stringify([
+        material.id,
+        material.origin,
+        bed,
+        Object.values(material.presets ?? {}).map((each) =>
+          (each ?? []).map((preset) => preset.id),
+        ),
+        (material.samples ?? []).map((each) => each.id),
+      ])
+    : "";
+  const focused = document.activeElement as HTMLInputElement | null;
+  const editing = !!focused && detail.contains(focused);
+  if (editing && shape === detailShown) {
+    return;
+  }
+  detailShown = shape;
+  detail.innerHTML = material ? materialDetailHtml(material, locale, bed) : "";
+  if (editing && focused.name) {
+    detail
+      .querySelector<HTMLInputElement>(`[name="${CSS.escape(focused.name)}"]`)
+      ?.focus();
+  }
+}
+/** The fields of the details by their names. */
+function detailValues(): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
+    ".materials-detail input[name]",
+  )) {
+    values[input.name] = input.value;
+  }
+  return values;
+}
+/** Keeps the material shown as its fields say it, or marks the field that is wrong. */
+function keepShownMaterial() {
+  const material = shownMaterial();
+  if (!material) {
+    return;
+  }
+  for (const wrong of materialsForm.querySelectorAll("[aria-invalid]")) {
+    wrong.removeAttribute("aria-invalid");
+  }
+  const read = sheetMaterial(material, detailValues(), locale);
+  if ("refused" in read) {
+    refuseMaterial(text(read.refused));
+    materialsForm
+      .querySelector(`[name="${CSS.escape(read.field)}"]`)
+      ?.setAttribute("aria-invalid", "true");
+    return;
+  }
+  refuseMaterial("");
+  void keepMaterial(window.app.saveMaterial(read.material));
+}
+materialsForm.addEventListener("change", (event) => {
+  if ((event.target as HTMLElement).closest(".materials-detail")) {
+    keepShownMaterial();
+  }
+});
+// Enter in a field keeps it, as leaving it does, and leaves the sheet open.
+materialsForm.addEventListener("keydown", (event) => {
+  const field = event.target as HTMLElement;
+  if (event.key === "Enter" && field.matches(".materials-detail input")) {
+    event.preventDefault();
+    keepShownMaterial();
+  }
+});
+materialsForm.addEventListener("submit", (event) => event.preventDefault());
+materialsForm.addEventListener("click", (event) => {
+  void materialsClick(event.target as HTMLElement);
+});
+async function materialsClick(target: HTMLElement) {
+  const item = target.closest<HTMLElement>("[data-material]");
+  if (item?.classList.contains("material-item")) {
+    materialShown = item.dataset.material as string;
+    refuseMaterial("");
+    showMaterialsSheet();
+    return;
+  }
+  const material = shownMaterial();
+  const added = target.closest<HTMLElement>("[data-preset-add]")?.dataset
+    .presetAdd as MaterialProcess | undefined;
+  const removed = target.closest<HTMLElement>("[data-preset-delete]")?.dataset
+    .presetDelete;
+  const sample = target.closest<HTMLElement>("[data-sample-delete]")?.dataset
+    .sampleDelete;
+  if (material && added) {
+    await keepMaterial(
+      window.app.saveMaterial(presetAdded(material, added, locale)),
+    );
+    // The name of the new preset, to type over.
+    materialsForm
+      .querySelector<HTMLInputElement>(
+        `.material-process[data-process="${added}"] .material-preset:last-child input`,
+      )
+      ?.select();
+    return;
+  }
+  if (material && removed) {
+    const [process, id] = removed.split(":") as [MaterialProcess, string];
+    await keepMaterial(
+      window.app.saveMaterial(withoutPreset(material, process, id)),
+    );
+    return;
+  }
+  if (material && sample) {
+    await keepMaterial(
+      window.app.saveMaterial(withoutSample(material, sample)),
+    );
+    return;
+  }
+  switch (
+    target.closest<HTMLElement>("[data-materials-act]")?.dataset.materialsAct
+  ) {
+    case "new": {
+      const made = await window.app.addMaterial(
+        text("materials.newName"),
+        materialShown ?? "",
+      );
+      if ("refused" in made) {
+        refuseMaterial(made.refused);
+        return;
+      }
+      materialShown = made.added;
+      showLibrary(made);
+      materialsForm
+        .querySelector<HTMLElement>('.material-item[aria-selected="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+      materialsForm.querySelector<HTMLInputElement>('[name="name"]')?.select();
+      return;
+    }
+    case "delete": {
+      if (
+        material &&
+        (await askPage(
+          text("materials.deleteAsk", { name: material.name[locale] }),
+          text(
+            material.origin === "own"
+              ? "materials.deleteOwn"
+              : "materials.deleteBuiltIn",
+          ),
+          text("materials.delete"),
+        ))
+      ) {
+        await keepMaterial(window.app.deleteMaterial(material.id));
+      }
+      return;
+    }
+    case "restore": {
+      if (
+        await askPage(
+          text("materials.restoreAsk"),
+          text("materials.restoreDetail"),
+          text("materials.restore"),
+        )
+      ) {
+        await keepMaterial(window.app.restoreMaterials());
+      }
+      return;
+    }
+    case "sample-bed":
+      if (material) {
+        await keepMaterial(
+          window.app.addMaterialSample(material.id, { box: selectionFrame() }),
+        );
+        showSamples();
+      }
+      return;
+    case "sample-file":
+      sampleFile.value = "";
+      sampleFile.click();
+      return;
+    case "done":
+      materialsSheet.close();
+      return;
+  }
+}
+// A picture file as an example photo of the material shown.
+sampleFile.addEventListener("change", async () => {
+  const file = sampleFile.files?.[0];
+  const material = shownMaterial();
+  if (!(file && material)) {
+    return;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  await keepMaterial(window.app.addMaterialSample(material.id, { bytes }));
+  showSamples();
+});
+/** Scrolls the example photos of the details into view, where one was added. */
+function showSamples() {
+  materialsForm
+    .querySelector(".material-sample-buttons")
+    ?.scrollIntoView({ block: "nearest" });
+}
 // A double click on the name renames the layer in place: Enter or leaving the field
 // keeps the name, Escape keeps the old one.
 layerList.addEventListener("dblclick", (event) => {
@@ -9369,6 +9865,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
           ),
         }
       : undefined,
+    library.materials,
   );
 }
 async function openLaserSheet() {
@@ -9378,6 +9875,7 @@ async function openLaserSheet() {
       statuses,
       current ? documentMaterial(current) : null,
       openingDevice(documentMachine(), statuses, laserState?.device),
+      library.materials,
     ),
   };
   showLaser();
@@ -9509,7 +10007,7 @@ window.app.onMosaicProgress((done, of) => {
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
-    const thickness = presetThickness(field.value);
+    const thickness = presetThickness(field.value, library.materials);
     const input =
       laserForm.querySelector<HTMLInputElement>('[name="thickness"]');
     if (thickness !== null && input) {
@@ -9646,6 +10144,7 @@ laserForm.addEventListener("click", (event) => {
         { ...laserState, ...laserFields() },
         current,
         locale,
+        library.materials,
       );
       showLaser(taken.changes);
       if (taken.edit) {

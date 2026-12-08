@@ -3,16 +3,17 @@
  * found: its mean colour, as hue, chroma and lightness, and its texture, how much the
  * grey changes from one spot to the next half a millimetre on, which the grain of wood
  * shows and a smooth sheet of acrylic or MDF doesn't. Each kind of material that the
- * photo tells apart has the look of a sheet of it under the fill light; the nearest look
- * names the preset that the sheet of the laser suggests, with how sure the guess is. It
- * stays a suggestion that the user takes or not: dark wood and leather, or white card
- * and white acrylic, look much alike. Clear acrylic is never found, as the honeycomb
- * shows through it. The looks are first guesses from the colours of the materials, not
- * yet measured on photos of an X1. Plain functions on pixels in RGBA, so that the tests
- * run them without a window.
+ * photo tells apart has the look of a sheet of it under the fill light, and each example
+ * photo that the user keeps of a material of the library is a look of that material; the
+ * nearest look names the material that the sheet of the laser suggests, with how sure
+ * the guess is. It stays a suggestion that the user takes or not: dark wood and leather,
+ * or white card and white acrylic, look much alike. Clear acrylic is never found, as the
+ * honeycomb shows through it. The looks of the kinds are first guesses from the colours
+ * of the materials, not yet measured on photos of an X1. Plain functions on pixels in
+ * RGBA, so that the tests run them without a window.
  */
 import { zoneCells } from "../document/bed.ts";
-import { type Material, materialOf } from "../document/materials.ts";
+import { MATERIALS, type Material } from "../document/materials.ts";
 import type { Rgba } from "./lens.ts";
 import type { Piece } from "./material.ts";
 
@@ -45,9 +46,12 @@ export interface Surface {
 
 /** A guess at the material of a piece: its kind, the preset to take, and how sure it is. */
 export interface MaterialGuess {
-  readonly kind: MaterialKind;
-  /** The id of the preset of materials.ts that suits the kind and the thickness best. */
+  /** The kind whose look is nearest, or sample where an example photo of the user's is. */
+  readonly kind: MaterialKind | "sample";
+  /** The id of the material of the library that suits the kind and the thickness best. */
   readonly material: string;
+  /** The name of the material in each language, where an example photo suggests it. */
+  readonly name?: { readonly en: string; readonly de: string };
   /** From 0 to 1: how much nearer the look of the kind is than those of the others. */
   readonly certainty: number;
   readonly surface: Surface;
@@ -243,8 +247,11 @@ export function surfaceOf(
   };
 }
 
-/** How many steps of SPREAD a surface lies from the look of a kind. */
-function distance(surface: Surface, look: Surface): number {
+/**
+ * How many steps of SPREAD a surface lies from a look: of a kind, or of an example
+ * photo; without the texture for a picture file, whose scale is not known.
+ */
+function distance(surface: Surface, look: Surface, texture = true): number {
   // The hue counts as much as both are colourful; round the circle, the shorter way.
   const turn = Math.abs(surface.hue - look.hue) % 360;
   const hue =
@@ -254,38 +261,84 @@ function distance(surface: Surface, look: Surface): number {
     hue,
     (surface.chroma - look.chroma) / SPREAD.chroma,
     (surface.lightness - look.lightness) / SPREAD.lightness,
-    (surface.texture - look.texture) / SPREAD.texture,
+    texture ? (surface.texture - look.texture) / SPREAD.texture : 0,
   );
 }
 
-/** The preset of a kind whose thickness lies nearest a thickness in mm, else its first. */
-export function presetFor(kind: MaterialKind, thickness?: number): string {
-  const { presets } = KINDS[kind];
-  if (thickness === undefined) {
-    return presets[0] as string;
+/**
+ * The preset of a kind whose thickness lies nearest a thickness in mm, else its first,
+ * among those that the library has; null where it has none of them.
+ */
+export function presetFor(
+  kind: MaterialKind,
+  thickness?: number,
+  library: readonly Material[] = MATERIALS,
+): string | null {
+  const presets = KINDS[kind].presets.flatMap((id) => {
+    const material = library.find((each) => each.id === id);
+    return material ? [material] : [];
+  });
+  const [first] = presets;
+  if (!first) {
+    return null;
   }
-  // Each preset of a kind is one of materials.ts, as its test makes sure.
-  const away = (id: string) =>
-    Math.abs((materialOf(id) as Material).thickness - thickness);
-  return presets.reduce((best, id) => (away(id) < away(best) ? id : best));
+  if (thickness === undefined) {
+    return first.id;
+  }
+  const away = (material: Material) => Math.abs(material.thickness - thickness);
+  return presets.reduce((best, each) => (away(each) < away(best) ? each : best))
+    .id;
 }
 
 /**
- * The kind of material that a surface looks like most, and the preset of it nearest a
- * thickness in mm; null where no kind looks like it enough to suggest one. The
- * certainty is the likeness of the nearest kind, weighed by how much it stands out
- * from the others.
+ * The material of the library that a surface looks like most: of the kind whose look
+ * is nearest, its preset nearest a thickness in mm, or the material of the user's
+ * example photo that is nearest; null where nothing looks like it enough to suggest one.
+ * The certainty is the likeness of the nearest material, weighed by how much it stands
+ * out from the others, each material counted once by its nearest look.
  */
 export function guessMaterial(
   surface: Surface,
   thickness?: number,
+  library: readonly Material[] = MATERIALS,
 ): MaterialGuess | null {
-  const scores = MATERIAL_KINDS.map((kind) => ({
-    kind,
-    score: Math.exp(-(distance(surface, KINDS[kind]) ** 2) / 2),
-  })).sort((one, two) => two.score - one.score);
-  const best = scores[0] as (typeof scores)[number];
-  const total = scores.reduce((sum, { score }) => sum + score, 0);
+  const likeness = (away: number) => Math.exp(-(away ** 2) / 2);
+  const looks = [
+    ...MATERIAL_KINDS.flatMap((kind) => {
+      const material = presetFor(kind, thickness, library);
+      return material === null
+        ? []
+        : [
+            {
+              kind,
+              material,
+              score: likeness(distance(surface, KINDS[kind])),
+            },
+          ];
+    }),
+    ...library.flatMap((material) =>
+      (material.samples ?? []).map((sample) => ({
+        kind: "sample" as const,
+        material: material.id,
+        name: material.name,
+        score: likeness(
+          distance(surface, sample.surface, sample.source === "bed"),
+        ),
+      })),
+    ),
+  ].sort((one, two) => two.score - one.score);
+  // Each material by its nearest look only, so that two looks of one don't share it.
+  const counted = new Set<string>();
+  const nearest = looks.filter(({ material }) => {
+    const first = !counted.has(material);
+    counted.add(material);
+    return first;
+  });
+  const best = nearest[0];
+  if (!best) {
+    return null;
+  }
+  const total = nearest.reduce((sum, { score }) => sum + score, 0);
   const certainty = round(
     total === 0 ? 0 : (best.score * best.score) / total,
     2,
@@ -295,7 +348,8 @@ export function guessMaterial(
   }
   return {
     kind: best.kind,
-    material: presetFor(best.kind, thickness),
+    material: best.material,
+    ...("name" in best ? { name: best.name } : {}),
     certainty,
     surface,
   };
@@ -309,15 +363,16 @@ export function lookOfKind(kind: MaterialKind): Surface {
 
 /**
  * What a piece on a straight photo at a scale of pixels per mm looks like it is made
- * of, the preset nearest a thickness in mm; null where it is too small to tell or looks
- * like nothing known.
+ * of, a material of the library, the preset nearest a thickness in mm; null where it is
+ * too small to tell or looks like nothing known.
  */
 export function pieceMaterial(
   photo: Rgba,
   scale: number,
   piece: Pick<Piece, "loops" | "box">,
   thickness?: number,
+  library: readonly Material[] = MATERIALS,
 ): MaterialGuess | null {
   const surface = surfaceOf(photo, scale, piece);
-  return surface ? guessMaterial(surface, thickness) : null;
+  return surface ? guessMaterial(surface, thickness, library) : null;
 }

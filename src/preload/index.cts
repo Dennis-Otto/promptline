@@ -112,6 +112,22 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("recipe-save", recipe),
     deleteRecipe: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("recipe-delete", id),
+    // The user's library of materials: listed, a material saved, added, deleted,
+    // Promptline's brought back, an example photo kept, and each change heard of.
+    materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
+    saveMaterial: (material: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("material-save", material),
+    addMaterial: (name: string, from: string): Promise<unknown> =>
+        ipcRenderer.invoke("material-add", name, from),
+    deleteMaterial: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("material-delete", id),
+    restoreMaterials: (): Promise<unknown> =>
+        ipcRenderer.invoke("materials-restore"),
+    addMaterialSample: (id: string, request: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("material-sample", id, request),
+    onMaterials: (listener: (view: unknown) => void): void => {
+        ipcRenderer.on("materials", (_event, view) => listener(view));
+    },
     // The user's templates: listed, the selection or the drawing saved as one,
     // renamed and deleted.
     templates: (): Promise<unknown> => ipcRenderer.invoke("templates"),
