@@ -72,6 +72,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_weeding` | weeds vinyl: a frame at a margin (3 mm unless given) and lines across, down or both between its parts, stopping the margin before each part, on its cut layer |
 | `engrave_picture` | a picture prepared for raster engraving, in grey, in dots or at a threshold, at the lines per mm of its machine; `none` puts it back |
 | `crop_picture` | a picture cut to a part of it, in its mm, in its place |
+| `remove_background` | the plain background of a picture made clear here on the computer, at once and without the picture model: the colour that most of its edge shares, white, near-uniform or any other, within a `tolerance`, from the edges inwards, so that the inside of a letter stays, the line between them partly clear; `upscale` makes it up to four times larger first; a photo whose edge shows no one colour has none |
 | `trace_picture` | a picture traced into a drawing of its dark shapes, filled paths with their holes, right above it, or in up to 16 colours, a filled path of each; a picture of few pixels at its own pixels made up to four times larger, a circle as a true one, and a `warning` where steps of its pixels are left |
 | `make_layered_picture` | a picture made into 2 to 6 plywood sheets to stack, by brightness or its tones, each cut in one frame with its number |
 | `capture_detail_photo` | a sharp photo of an area of the X1's bed, joined from photos of the close camera as the head moves, once the user allows it |

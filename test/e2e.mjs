@@ -5494,6 +5494,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
+  await backgroundSteps(page, app);
   await phoneSteps(page, app);
 }
 
@@ -6129,6 +6130,145 @@ async function roundTraceSteps(page, app) {
   await page.evaluate(async () => {
     const shown = await window.app.document();
     await window.app.edit("Clear the steps", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
+}
+
+/** The alpha of a picture of PNG at points given as parts of its width and height, and its size in pixels. */
+function alphasAt(page, src, points) {
+  return page.evaluate(
+    async ({ src, points }) => {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("The picture didn't load."));
+        image.src = src;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return {
+        width: image.width,
+        alphas: points.map(
+          ([x, y]) =>
+            context.getImageData(
+              Math.floor(x * image.width),
+              Math.floor(y * image.height),
+              1,
+              1,
+            ).data[3],
+        ),
+      };
+    },
+    { src, points },
+  );
+}
+
+/**
+ * A picture of a black ring on white, as a sticker from the web: *Remove Background*
+ * from its context menu makes the white around it clear in one step, here on the
+ * computer, while the ring and the white inside it stay; undo brings the white back,
+ * and remove_background in the chat does it again, made twice as large.
+ */
+async function backgroundSteps(page, app) {
+  const src = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 40;
+    canvas.height = 30;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, 40, 30);
+    context.fillStyle = "#000000";
+    context.beginPath();
+    context.arc(20, 15, 12, 0, 2 * Math.PI);
+    context.arc(20, 15, 6, 0, 2 * Math.PI, true);
+    context.fill();
+    return canvas.toDataURL("image/png");
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A sticker", [
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "sticker",
+          kind: "image",
+          name: "Muster",
+          transform: [1, 0, 0, 1, 20, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 40,
+          height: 30,
+          src,
+        },
+      },
+    ]);
+  }, src);
+  expect(!refused, `The sticker was refused: ${refused}.`);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "sticker",
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "remove-background",
+    ),
+  );
+  await page.waitForFunction(
+    async (before) =>
+      (await window.app.document()).objects.sticker?.src !== before,
+    src,
+    { timeout: 5_000 },
+  );
+  const cleared = await page.evaluate(
+    async () => (await window.app.document()).objects.sticker?.src,
+  );
+  // A corner, the ring, and the white inside the ring.
+  const points = [
+    [0.02, 0.03],
+    [0.5, 0.15],
+    [0.5, 0.5],
+  ];
+  const seen = await alphasAt(page, cleared, points);
+  expect(
+    seen.alphas[0] === 0 && seen.alphas[1] === 255 && seen.alphas[2] === 255,
+    `Remove Background left the alphas ${seen.alphas.join(", ")} at the corner, the ring and its inside.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  const back = await page.evaluate(
+    async () => (await window.app.document()).objects.sticker?.src,
+  );
+  expect(back === src, "Undo didn't bring the white back.");
+  const client = await mcpClient(page, "e2e-background");
+  if (client) {
+    await callTool(client, "remove_background", { id: "Muster", upscale: 2 });
+    await client.close();
+    const larger = await page.evaluate(
+      async () => (await window.app.document()).objects.sticker?.src,
+    );
+    const twice = await alphasAt(page, larger, points);
+    expect(
+      twice.width === 80 && twice.alphas[0] === 0 && twice.alphas[1] === 255,
+      `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
+    );
+  }
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the sticker", [
       ...Object.keys(shown.objects).map((id) => ({
         type: "remove-object",
         id,

@@ -28,6 +28,10 @@ import {
   takenArc,
 } from "../../shared/document/along.ts";
 import {
+  BACKGROUND_LIMITS,
+  BACKGROUND_TOLERANCE,
+} from "../../shared/document/background.ts";
+import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
@@ -269,6 +273,7 @@ import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
+import { MOST_UPSCALE } from "../../shared/document/upscale.ts";
 import {
   pickVariantEdit,
   putInVariantEdit,
@@ -4604,6 +4609,53 @@ export const TOOLS: readonly Tool[] = [
         workspace,
         { kind: "crop", ids: [picture.id], area: part },
         `${picture.name} couldn't be cropped.`,
+      );
+      return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "remove_background",
+    title: "Remove a background",
+    description:
+      "Makes the plain background of a picture, named by its id or name, clear, here on the computer and at once, without the picture model: the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. A picture whose edge shows no one colour, such as a photo, has no plain background: generate_pictures removes it with the picture model. Returns the id.",
+    input: {
+      id: z.string(),
+      tolerance: z
+        .number()
+        .min(BACKGROUND_LIMITS[0])
+        .max(BACKGROUND_LIMITS[1])
+        .optional()
+        .describe(
+          `How far a colour may lie from that of the background, as a share of the whole range; ${BACKGROUND_TOLERANCE} unless given`,
+        ),
+      upscale: z
+        .number()
+        .int()
+        .min(1)
+        .max(MOST_UPSCALE)
+        .optional()
+        .describe(
+          "How many times larger the picture is made first; 1 unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, tolerance, upscale }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture has a background to remove.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        {
+          kind: "background",
+          ids: [picture.id],
+          tolerance: tolerance ?? BACKGROUND_TOLERANCE,
+          upscale: upscale ?? 1,
+        },
+        `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already.`,
       );
       return { id: picture.id };
     },

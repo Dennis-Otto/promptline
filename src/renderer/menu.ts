@@ -33,6 +33,7 @@ export const MENU_COMMANDS = [
   "join",
   "normalize-paths",
   "smooth-paths",
+  "remove-background",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -127,6 +128,8 @@ export interface MenuState {
   readonly peelable?: boolean;
   /** Whether the selection has paths, which can be cleaned up. */
   readonly paths?: boolean;
+  /** Whether the selection is one picture, whose plain background can be removed. */
+  readonly picture?: boolean;
 }
 
 /**
@@ -210,6 +213,15 @@ export function contextMenu(
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
       SEPARATOR,
+      ...(state.picture
+        ? [
+            {
+              id: "remove-background",
+              label: text("menu.removeBackground"),
+            } as const,
+            SEPARATOR,
+          ]
+        : []),
       ...(state.editable ||
       state.breakable ||
       state.joinable ||

@@ -227,7 +227,7 @@ describe("the quick actions", () => {
       id: "background",
       label: "Hintergrund entfernen",
       prompt:
-        "Entferne den Hintergrund dieses Bildes und setze das Ergebnis an seine Stelle.",
+        "Entferne den Hintergrund dieses Bildes: einen einfarbigen sofort mit remove_background, sonst mit dem Bildmodell, und setze das Ergebnis an seine Stelle.",
       withSelection: true,
     });
     assert.equal(quickActions(withPhoto(), [], "de")[0]?.withSelection, false);

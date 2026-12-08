@@ -5,6 +5,7 @@
  * picture as it came, so that Original brings it back.
  */
 
+import { clearedBackground } from "../../shared/document/background.ts";
 import {
   DOTS_PER_MM,
   engrave,
@@ -22,7 +23,11 @@ import {
   traceDrawing,
   traceOutline,
 } from "../../shared/document/trace.ts";
-import { traceScale, upscaled } from "../../shared/document/upscale.ts";
+import {
+  MOST_TRACE_PIXELS,
+  traceScale,
+  upscaled,
+} from "../../shared/document/upscale.ts";
 import {
   type Smoothness,
   type VectorizeMode,
@@ -156,6 +161,51 @@ export function croppedPicture(
   snapshot.delete();
   surface.delete();
   return png ? urlOf(png) : null;
+}
+
+/**
+ * A picture as it came with its plain background made clear within a tolerance, made a
+ * whole factor larger first where asked, up to MOST_TRACE_PIXELS pixels, as a data URL
+ * of PNG, and the share of its pixels that went; null where CanvasKit can't, or where
+ * its edge shows no plain background.
+ */
+export function clearedPicture(
+  kit: Kit,
+  picture: Picture,
+  tolerance: number,
+  factor: number,
+): { src: string; share: number } | null {
+  let own = { width: 1, height: 1 };
+  const pixels = picturePixels(
+    kit,
+    picture,
+    (size) => {
+      own = size;
+      return size;
+    },
+    false,
+  );
+  if (!pixels) {
+    return null;
+  }
+  let larger = factor;
+  while (
+    larger > 1 &&
+    own.width * own.height * larger * larger > MOST_TRACE_PIXELS
+  ) {
+    larger -= 1;
+  }
+  const made = upscaled(pixels, own.width, own.height, larger);
+  const cleared = clearedBackground(
+    made.rgba,
+    made.width,
+    made.height,
+    tolerance,
+  );
+  const src = cleared
+    ? engravedUrl(kit, cleared.rgba, made.width, made.height)
+    : null;
+  return cleared && src ? { src, share: cleared.share } : null;
 }
 
 /**

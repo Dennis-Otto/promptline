@@ -322,6 +322,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     /^Remove the formula of the (.+)$/,
     (a) => `Formel von ${field(a)} entfernen`,
   ],
+  [/^Remove the background of (.+)$/, (a) => `Hintergrund von ${a} entfernen`],
   [/^Remove (.+)$/, (a) => `${a} entfernen`],
   [/^Set the (.+) by a formula$/, (a) => `${field(a)} per Formel setzen`],
   [/^Set the artboard to (.+)$/, (a) => `Arbeitsfläche auf ${a} setzen`],

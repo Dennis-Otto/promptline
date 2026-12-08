@@ -285,6 +285,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   layered: "hint.layered",
   "trace:colors": "hint.traceColors",
   crop: "hint.crop",
+  background: "hint.removeBackground",
 };
 
 /** The icons of the operations of shapes, for their buttons. */
@@ -1330,6 +1331,8 @@ function inspectPlain(
         { act: "vectorize", label: text("inspector.vectorize") },
         // Sheets of plywood to cut and stack, the dark parts deep.
         { act: "layered", label: text("inspector.layered") },
+        // Its plain background clear, here on the computer.
+        { act: "background", label: text("inspector.removeBackground") },
         // Cut to a part, which a drag over the picture frames.
         { act: "crop", label: text("inspector.crop") },
       ],
