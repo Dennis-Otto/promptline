@@ -327,4 +327,20 @@ describe("the checkpoints from the chat", () => {
       changed: false,
     });
   });
+
+  it("lists none before one is kept, and no steps for one whose place the history left", () => {
+    const { space, call } = workspace();
+    assert.deepEqual(call("list_checkpoints"), { checkpoints: [] });
+    call("update_object", { id: "star", x: 30 });
+    call("checkpoint", { name: "Moved" });
+    space.history.undo();
+    call("update_object", { id: "star", x: 60 });
+    const listed = call("list_checkpoints") as {
+      checkpoints: { name: string; steps: number | null }[];
+    };
+    assert.deepEqual(
+      listed.checkpoints.map(({ name, steps }) => ({ name, steps })),
+      [{ name: "Moved", steps: null }],
+    );
+  });
 });
