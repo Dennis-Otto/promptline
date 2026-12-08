@@ -71,18 +71,33 @@ function outlinesOfIds(document: Document, ids: readonly Id[]): Outlines {
 
 /**
  * The box of what an object draws on the artboard, in mm: by the points of its outline,
- * so that the handles of a curve, which reach beyond it, don't count. Null for a text
- * without its outline yet.
+ * so that the handles of a curve, which reach beyond it, don't count; that of an
+ * ellipse exactly, as its points come every quarter of a mm. Null for a text without
+ * its outline yet.
  */
 export function outlineBox(object: DrawObject): Bounds | null {
+  if (object.kind === "ellipse") {
+    const [a, b, c, d, e, f] = object.transform;
+    const across = Math.hypot(a * object.radiusX, c * object.radiusY);
+    const down = Math.hypot(b * object.radiusX, d * object.radiusY);
+    return { x: e - across, y: f - down, width: 2 * across, height: 2 * down };
+  }
   const { loops, lines } = outlinesOfObject(object);
   return boundsOf([...loops, ...lines]);
 }
 
 /** The box of what objects draw together, such as the shapes of a file; null where none draws. */
 export function boxOfObjects(objects: readonly DrawObject[]): Bounds | null {
-  const { loops, lines } = outlinesOfObjects(objects);
-  return boundsOf([...loops, ...lines]);
+  const boxes = objects.flatMap((object) => {
+    const box = outlineBox(object);
+    return box ? [box] : [];
+  });
+  return boundsOf(
+    boxes.map(({ x, y, width, height }) => [
+      [x, y],
+      [x + width, y + height],
+    ]),
+  );
 }
 
 /** The box of what objects of a document draw together; null where none draws. */

@@ -1,12 +1,14 @@
 /**
  * The drawings of SVG files that the chat places: each a group of its own, named after
  * its file, so that it moves and nests as one; all at one size, the longer side of what
- * each draws, without the empty margin of its file; and the largest size at which they
- * all fit onto the material, as nesting finds it.
+ * each draws by its outline, without the empty margin of its file, or its width, its
+ * height or the diameter of its round part; and the largest size at which they all fit
+ * onto the material, as nesting finds it.
  */
 
 import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
+import { boxOfObjects, ROUND, roundOfObjects } from "./measure.ts";
 import {
   type Document,
   DocumentError,
@@ -42,8 +44,13 @@ export interface SvgFilesEdit {
   readonly skipped: readonly string[];
 }
 
+/** What the size of a drawing measures: its longer side, its width, its height, or the diameter of its round part. */
+export type SizeBy = "longer" | "width" | "height" | "diameter";
+
 /** Where and how the drawings go. */
 export interface SvgFilesOptions {
+  /** What the size measures, the longer side unless given. */
+  readonly by?: SizeBy | undefined;
   /** The layer that takes them; else the top layer that cuts, else a new one. */
   readonly layer?: Id | undefined;
   /** The top left corner of the first, from which they lie in rows. */
@@ -67,32 +74,22 @@ const noFit = (count: number) =>
     ? "The drawing doesn't fit"
     : `The ${count} drawings don't all fit`;
 
-/** The box of shapes in mm; null where none has a size. */
+/**
+ * The box of shapes in mm, by their outlines rather than by the handles of their
+ * curves, which reach far beyond an arc; null where none draws.
+ */
 export function shapesBox(shapes: readonly ImportedShape[]): Box | null {
-  let box: Box | null = null;
-  for (const shape of shapes) {
-    const own = boxOf({ ...shape, id: "", process: null } as DrawObject);
-    if (!own) {
-      continue;
-    }
-    box = box
-      ? {
-          x: Math.min(box.x, own.x),
-          y: Math.min(box.y, own.y),
-          width:
-            Math.max(box.x + box.width, own.x + own.width) -
-            Math.min(box.x, own.x),
-          height:
-            Math.max(box.y + box.height, own.y + own.height) -
-            Math.min(box.y, own.y),
-        }
-      : own;
-  }
-  return box;
+  return boxOfObjects(
+    shapes.map((shape) => ({ ...shape, id: "", process: null }) as DrawObject),
+  );
 }
 
 /** What a file draws at its own size, and how large that is; refuses a file that draws nothing. */
-function drawingOf(file: SvgFile): { box: Box; skipped: readonly string[] } {
+function drawingOf(file: SvgFile): {
+  box: Box;
+  shapes: readonly ImportedShape[];
+  skipped: readonly string[];
+} {
   let imported: ReturnType<typeof importSvg>;
   try {
     imported = importSvg(file.markup);
@@ -105,7 +102,45 @@ function drawingOf(file: SvgFile): { box: Box; skipped: readonly string[] } {
       `${file.name} draws no shape that Promptline takes.`,
     );
   }
-  return { box, skipped: imported.skipped };
+  return { box, shapes: imported.shapes, skipped: imported.skipped };
+}
+
+/**
+ * What a drawing measures at its own size, by its outline rather than by the handles of
+ * its curves: the side or the diameter that its size gives; refuses a drawing without
+ * a round part for a diameter, and a line for the side that it hasn't.
+ */
+function measureOf(
+  file: SvgFile,
+  shapes: readonly ImportedShape[],
+  by: SizeBy,
+): number {
+  if (by === "diameter") {
+    const round = roundOfObjects(
+      shapes.map(
+        (shape) => ({ ...shape, id: "", process: null }) as DrawObject,
+      ),
+    );
+    if (!round || round.roundness < ROUND) {
+      throw new DocumentError(
+        `${file.name} draws no round part whose diameter could size it; give its width, its height or its longer side.`,
+      );
+    }
+    return round.diameter;
+  }
+  const box = shapesBox(shapes) as Box;
+  const side =
+    by === "width"
+      ? box.width
+      : by === "height"
+        ? box.height
+        : Math.max(box.width, box.height);
+  if (!(side > 0)) {
+    throw new DocumentError(
+      `${file.name} draws a line without ${by}, which no size scales; give its other side.`,
+    );
+  }
+  return side;
 }
 
 /** The layer that the drawings go onto, and the step that adds it where it is new. */
@@ -152,8 +187,8 @@ function layerFor(
 
 /**
  * The step that places the drawings of the files, each scaled so that the longer side
- * of what it draws is `size` mm, as a group named after its file: in rows from x, y
- * across the artboard, a gap between them.
+ * of what it draws is `size` mm, or what `by` names, as a group named after its file:
+ * in rows from x, y across the artboard, a gap between them.
  */
 export function svgFilesEdit(
   document: Document,
@@ -208,7 +243,8 @@ export function svgFilesEdit(
     for (const tag of natural.skipped) {
       skipped.add(tag);
     }
-    const scale = size / Math.max(natural.box.width, natural.box.height);
+    const scale =
+      size / measureOf(file, natural.shapes, options.by ?? "longer");
     const { shapes } = importSvg(file.markup, scale);
     const box = shapesBox(shapes) as Box;
     // A new row where the drawing would reach beyond the artboard.

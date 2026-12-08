@@ -211,9 +211,10 @@ import {
 import {
   emptiedGroups,
   memberIds,
+  membersOf,
   namedOf,
 } from "../../shared/document/refs.ts";
-import { outlinesOf } from "../../shared/document/region.ts";
+import { type Bounds, outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
@@ -4751,7 +4752,7 @@ export const TOOLS: readonly Tool[] = [
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
     description:
-      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing.",
+      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.",
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
@@ -4783,6 +4784,11 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe("Whether the picture stays, false unless given"),
+      width: mm("The width of the drawing").positive().optional(),
+      height: mm("The height of the drawing").positive().optional(),
+      diameter: mm("The diameter of the round part of the drawing")
+        .positive()
+        .optional(),
       saveSvg: z
         .boolean()
         .optional()
@@ -4791,13 +4797,30 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (
       workspace,
-      { id, mode, prepare, threshold, smoothness, keepPicture, saveSvg },
+      {
+        id,
+        mode,
+        prepare,
+        threshold,
+        smoothness,
+        keepPicture,
+        saveSvg,
+        width,
+        height,
+        diameter,
+      },
     ) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
         throw new DocumentError(
           `${picture.name} is no picture; only a picture is vectorized.`,
+        );
+      }
+      const sized = width ?? height ?? diameter;
+      if (diameter !== undefined && (width ?? height) !== undefined) {
+        throw new DocumentError(
+          "Give a width or a height (or both), or a diameter.",
         );
       }
       if (prepare && prepare !== "none") {
@@ -4835,15 +4858,30 @@ export const TOOLS: readonly Tool[] = [
           keepPicture: keepPicture ?? false,
         },
         `Nothing in ${picture.name} is dark enough to vectorize; try a higher threshold.`,
+        // The size asked for, in the same step, from the top left corner.
+        sized === undefined
+          ? undefined
+          : (after, made) =>
+              reshapeEdit(after, made, {
+                width,
+                height,
+                diameter,
+                about: "top-left",
+              }).operations,
       );
       const drawing = added[0] as string;
       const saved =
         saveSvg && workspace.saveSvg
           ? await workspace.saveSvg([drawing])
           : undefined;
+      const box =
+        sized === undefined
+          ? null
+          : boxOfIds(workspace.history.document, [drawing]);
       return {
         id: drawing,
         ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
+        ...(box ? { box: boxReport(box) } : {}),
         ...(saved === undefined ? {} : { svgSaved: saved }),
       };
     },
@@ -5015,7 +5053,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_svg",
     title: "Place SVG files",
     description:
-      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws, without the empty margin of its file. With fill, that size is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, and what was left out.",
+      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
     input: {
       files: z
         .array(z.string().min(1))
@@ -5031,6 +5069,17 @@ export const TOOLS: readonly Tool[] = [
           "Whether they take the largest size at which all fit onto the material, nested; true unless a size is given",
         ),
       size: mm("The longer side of each drawing").positive().optional(),
+      width: mm("The width of each drawing, in place of size")
+        .positive()
+        .optional(),
+      height: mm("The height of each drawing, in place of size")
+        .positive()
+        .optional(),
+      diameter: mm(
+        "The diameter of the round part of each drawing, in place of size",
+      )
+        .positive()
+        .optional(),
       x: mm("The left edge of the first, without fill").optional(),
       y: mm("The top edge of the first, without fill").optional(),
       layer: z.string().optional().describe("The id or name of the layer"),
@@ -5047,8 +5096,17 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, args) => {
-      const fill = args.fill ?? args.size === undefined;
-      if (fill === (args.size !== undefined)) {
+      const sizes = (["size", "width", "height", "diameter"] as const).filter(
+        (key) => args[key] !== undefined,
+      );
+      if (sizes.length > 1) {
+        throw new DocumentError(
+          "Give one of size, width, height and diameter.",
+        );
+      }
+      const by = sizes[0];
+      const fill = args.fill ?? by === undefined;
+      if (fill === (by !== undefined)) {
         throw new DocumentError(
           fill ? "Give a size or fill, not both." : "Give a size, or fill.",
         );
@@ -5061,15 +5119,22 @@ export const TOOLS: readonly Tool[] = [
         turn: args.turn,
       };
       if (!fill) {
-        const size = args.size as number;
+        const size = args[by as (typeof sizes)[number]] as number;
         const made = svgFilesEdit(workspace.history.document, files, size, {
           layer: args.layer,
           x: args.x,
           y: args.y,
           gap: args.gap,
+          by: by === "size" ? "longer" : by,
         });
-        step(workspace, made.label, [...made.operations]);
-        return { groups: made.groups, size, turned: 0, skipped: made.skipped };
+        const after = step(workspace, made.label, [...made.operations]);
+        return {
+          groups: made.groups,
+          size,
+          turned: 0,
+          skipped: made.skipped,
+          boxes: drawnBoxes(after, made.groups),
+        };
       }
       const show = workspace.progress;
       let made: Filled;
@@ -5102,6 +5167,7 @@ export const TOOLS: readonly Tool[] = [
         size: made.size,
         turned: made.turned,
         skipped: made.skipped,
+        boxes: drawnBoxes(workspace.history.document, made.groups),
       };
     },
   }),
@@ -5734,6 +5800,7 @@ async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
   nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
+  more?: (after: Document, added: string[]) => readonly Operation[],
 ): Promise<{ added: string[] }> {
   const document = workspace.history.document;
   const ids = idsOf(document, request.ids);
@@ -5751,12 +5818,26 @@ async function geometryStep(
   if (!answer) {
     throw new DocumentError(nothing);
   }
-  step(workspace, answer.label, [...answer.operations]);
-  return {
-    added: answer.operations.flatMap((operation) =>
-      operation.type === "add-object" ? [operation.object.id] : [],
-    ),
-  };
+  const added = answer.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+  // What the call adds to the window's answer, in the same step.
+  const extra = more
+    ? more(
+        applyAll(workspace.history.document, [...answer.operations]).document,
+        added,
+      )
+    : [];
+  step(workspace, answer.label, [...answer.operations, ...extra]);
+  return { added };
+}
+
+/** The box of what each group draws, in mm, as the chat reads it. */
+function drawnBoxes(document: Document, groups: readonly string[]) {
+  return groups.map((group) => ({
+    group,
+    ...boxReport(boxOfIds(document, membersOf(document, group)) as Bounds),
+  }));
 }
 
 /** The fields of an object that are given, without those left out. */

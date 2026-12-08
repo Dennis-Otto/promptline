@@ -5,6 +5,7 @@ import { attachedFiles } from "../src/main/attached.ts";
 import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
+import { boxOfIds, roundOf } from "../src/shared/document/measure.ts";
 import {
   createDocument,
   type Document,
@@ -12,6 +13,7 @@ import {
   type Layer,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import type { Bounds } from "../src/shared/document/region.ts";
 import { shapeNestEdit } from "../src/shared/document/shape-nest.ts";
 import {
   CLIMB_MISSES,
@@ -19,6 +21,7 @@ import {
   fillEdit,
   largestSize,
   SIZE_STEP,
+  type SizeBy,
   type SvgFile,
   shapesBox,
   svgFilesEdit,
@@ -330,6 +333,76 @@ describe("the drawings of SVG files that the chat places", () => {
   });
 });
 
+/** A bauble of 80 mm round (50, 60) with a hanger of 8 by 12 mm on top, as a file of 200 by 200 mm. */
+const bauble = (() => {
+  const top = 60 - Math.sqrt(40 * 40 - 4 * 4);
+  return svg(
+    `<path d="M54 ${top} A40 40 0 1 1 46 ${top} L46 ${top - 12} L54 ${top - 12} Z"/>`,
+  ).replace(
+    'viewBox="0 0 100 100" width="100mm" height="100mm"',
+    'viewBox="0 0 200 200" width="200mm" height="200mm"',
+  );
+})();
+/** A line across of 50 mm, which has no height. */
+const across = svg('<path d="M10 10 L60 10" stroke="#000"/>');
+
+describe("the size of a drawing", () => {
+  it("is its width, its height or the diameter of its round part where given", () => {
+    const welcome = createDocument({ width: 300, height: 200 });
+    const placed = (markup: string, size: number, by: SizeBy) => {
+      const made = svgFilesEdit(
+        welcome,
+        [{ name: "Kugel.svg", markup }],
+        size,
+        {
+          by,
+        },
+      );
+      return applied(welcome, made.operations);
+    };
+    const members = (document: Document) => Object.keys(document.objects);
+    const wider = placed(wide, 80, "width");
+    assert.deepEqual(
+      rounded(boxOfIds(wider, members(wider)) as Bounds).width,
+      80,
+    );
+    const higher = placed(wide, 30, "height");
+    const high = boxOfIds(higher, members(higher)) as Bounds;
+    assert.deepEqual([rounded(high).width, rounded(high).height], [60, 30]);
+    // The outer diameter of the bauble, without its hanger, which makes it taller.
+    const ball = placed(bauble, 107, "diameter");
+    const round = roundOf(ball, members(ball));
+    assert.ok(
+      round && Math.abs(round.diameter - 107) < 0.1,
+      `${round?.diameter}`,
+    );
+    const box = boxOfIds(ball, members(ball)) as Bounds;
+    assert.ok(Math.abs(box.width - 107) < 0.1 && box.height > 120);
+    // The longer side by the outline, the hanger included.
+    const longer = placed(bauble, 107, "longer");
+    const outlined = boxOfIds(longer, members(longer)) as Bounds;
+    assert.ok(Math.abs(outlined.height - 107) < 0.01, `${outlined.height}`);
+  });
+
+  it("refuses a diameter of a drawing without a round part, and a side that a line hasn't", () => {
+    const welcome = createDocument({ width: 300, height: 200 });
+    assert.throws(
+      () =>
+        svgFilesEdit(welcome, [{ name: "Brett.svg", markup: wide }], 50, {
+          by: "diameter",
+        }),
+      /Brett\.svg draws no round part whose diameter could size it; give its width, its height or its longer side\./,
+    );
+    assert.throws(
+      () =>
+        svgFilesEdit(welcome, [{ name: "Strich.svg", markup: across }], 50, {
+          by: "height",
+        }),
+      /Strich\.svg draws a line without height, which no size scales; give its other side\./,
+    );
+  });
+});
+
 describe("the largest size at which the drawings fit", () => {
   const board = createDocument({ width: 100, height: 100 });
 
@@ -580,6 +653,45 @@ describe("the chat tool import_svg", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Place Star.svg");
     const object = Object.values(document.objects)[0] as DrawObject;
     assert.equal(object.group, placed.groups[0]);
+  });
+
+  it("places them by a width, a height or the diameter of their round part, with the box of each", async () => {
+    const ball = "/chat/1/Kugel.svg";
+    const { call } = placing({ [ball]: bauble });
+    const placed = (await call({
+      files: [ball],
+      diameter: 107,
+      x: 10,
+      y: 10,
+    })) as unknown as {
+      groups: string[];
+      size: number;
+      boxes: {
+        group: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      }[];
+    };
+    assert.equal(placed.size, 107);
+    const [box] = placed.boxes;
+    assert.equal(box?.group, placed.groups[0]);
+    assert.deepEqual([box?.x, box?.y], [10, 10]);
+    assert.ok(Math.abs((box?.width as number) - 107) < 0.1, `${box?.width}`);
+    assert.ok((box?.height as number) > 120);
+    const wide = (await call({ files: [ball], width: 50 })) as unknown as {
+      boxes: { width: number }[];
+    };
+    assert.equal(wide.boxes[0]?.width, 50);
+    await assert.rejects(
+      call({ files: [ball], size: 10, width: 20 }),
+      /Give one of size, width, height and diameter\./,
+    );
+    await assert.rejects(
+      call({ files: [ball], fill: true, height: 20 }),
+      /Give a size or fill, not both\./,
+    );
   });
 
   it("takes a size or fill, and only files of the chat of at most 20 MB", async () => {
