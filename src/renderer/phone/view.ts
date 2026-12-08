@@ -60,14 +60,32 @@ function userHtml(prompt: string, chips: readonly LoggedChip[]): string {
       );
 }
 
-/** The new pictures of a slideshow, numbered, each small to tap, which shows it whole with the others beside it. */
-function slidesHtml(keys: readonly string[], text: Text): string {
-  return `<li class="slides" data-slides="${escapeHtml(keys.join(" "))}"><div class="slide-grid">${keys
+/**
+ * The new pictures of a slideshow under a heading that asks to choose one, numbered,
+ * each small to tap, which shows it whole with the others beside it and Use This One;
+ * once chosen, the heading says which, and the others are paler.
+ */
+function slidesHtml(
+  keys: readonly string[],
+  text: Text,
+  chosen?: number,
+): string {
+  const count = keys.length;
+  const title =
+    chosen === undefined
+      ? text(count > 1 ? "chat.slideTitle" : "chat.slideTitleOne", { count })
+      : count > 1
+        ? text("chat.slideChosen", { number: chosen + 1 })
+        : text("chat.slideChosenOne");
+  return `<li class="slides" data-slides="${escapeHtml(keys.join(" "))}"${chosen === undefined ? "" : ` data-chosen="${chosen}"`}><p class="slide-title">${escapeHtml(title)}</p><div class="slide-grid">${keys
     .map((key, at) =>
       pictureTileHtml(
         key,
-        text("chat.picture", { number: at + 1, count: keys.length }),
+        text("chat.picture", { number: at + 1, count }),
         at + 1,
+      ).replace(
+        'class="chat-picture"',
+        `class="chat-picture${at === chosen ? " chosen" : ""}"`,
       ),
     )
     .join("")}</div></li>`;
@@ -124,7 +142,7 @@ export function phoneChatHtml(
         );
         break;
       case "pictures":
-        rows.push(slidesHtml(entry.keys, text));
+        rows.push(slidesHtml(entry.keys, text, entry.chosen));
         break;
     }
   }

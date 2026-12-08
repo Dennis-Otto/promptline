@@ -14,7 +14,7 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import type { ChatLog } from "../../shared/chat-log.ts";
+import { type ChatLog, pictureKeyOf } from "../../shared/chat-log.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Locale } from "../../shared/i18n.ts";
 import {
@@ -299,6 +299,10 @@ export function actionOf(raw: unknown): PhoneAction | null {
     }
     case "run":
       return runOf(raw as Record<string, unknown>);
+    case "choose": {
+      const key = pictureKeyOf((raw as { key?: unknown }).key);
+      return key === null ? null : { type: "choose", key };
+    }
     default:
       return null;
   }

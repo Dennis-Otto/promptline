@@ -747,6 +747,18 @@ body[data-paired="false"] .tabs {
 .slide-grid .chat-picture {
   aspect-ratio: 1;
 }
+.slide-title {
+  margin: 0 2px 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.slides[data-chosen] .chat-picture:not(.chosen) {
+  opacity: 0.45;
+}
+.slide-grid .chat-picture.chosen {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
 .slide-number {
   position: absolute;
   top: 6px;
@@ -841,4 +853,23 @@ body[data-paired="false"] .tabs {
 .viewer-step.next {
   right: 8px;
   left: auto;
+}
+.viewer-actions {
+  display: flex;
+  justify-content: center;
+  padding: 12px 16px 16px;
+}
+.viewer-choose {
+  min-width: 200px;
+  height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 600;
+}
+.viewer-choose[hidden] {
+  display: none;
 }

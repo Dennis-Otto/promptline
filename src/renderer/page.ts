@@ -6,6 +6,7 @@
 
 import {
   Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -94,6 +95,7 @@ export interface AppApi {
     prompt: string,
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
+    choice?: ChosenSlide,
   ): Promise<void>;
   /** The drawing before the steps of the turn of the agent, which nothing takes back. */
   turnBefore(count: number): Promise<Document>;
@@ -113,6 +115,7 @@ export interface AppApi {
     id: string,
     prompt: string,
     references?: readonly ObjectReference[],
+    choice?: ChosenSlide,
   ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
@@ -340,6 +343,8 @@ export interface PhoneCalls {
       prompt: string;
       files: PhoneFile[];
       objects: string[];
+      /** The file of a picture of a slideshow that the phone chose. */
+      choice?: string;
     }) => void,
   ): void;
   /** Calls the listener with a recipe or a template that a phone runs with a tap. */
@@ -413,6 +418,8 @@ export type ChatEvent =
   | {
       readonly type: "pictures";
       readonly pictures: readonly SlideShown[];
+      /** The place of the picture that the user chose, from 0, once chosen. */
+      readonly chosen?: number;
     }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
@@ -431,6 +438,12 @@ export interface SlideShown {
   readonly path: string;
   readonly url?: string | undefined;
   readonly key?: string;
+  readonly thumb?: string;
+}
+
+/** A picture of a slideshow that the user chose, by its file, with a small PNG for the chip of the message. */
+export interface ChosenSlide {
+  readonly path: string;
   readonly thumb?: string;
 }
 
@@ -658,7 +671,7 @@ export function chatEventHtml(
     case "review":
       return `<li class="message note">${escapeHtml(text("chat.review", { count: event.count }))}</li>`;
     case "pictures":
-      return slideshowHtml(event.pictures, text);
+      return slideshowHtml(event.pictures, text, event.chosen);
     case "picture":
       return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"></li>`;
     case "picture-job":
@@ -841,33 +854,46 @@ export function jobTime(ms: number): string {
 }
 
 /**
- * The new pictures of Codex as a slideshow: one large, arrows and a row of thumbnails
- * to go through them, and buttons that keep the one shown in the chat or put it onto
- * the drawing.
+ * The new pictures of Codex as a slideshow to choose one from: a heading that says
+ * so, one picture large with arrows, a row of numbered thumbnails, and Use This One,
+ * which sends the choice to the agent; placing the picture as it is and keeping it in
+ * the chat are quieter beside it. Once chosen, the slideshow folds to the picture
+ * chosen, and Show All brings the others back.
  */
 export function slideshowHtml(
   pictures: readonly SlideShown[],
   text: Text = ENGLISH,
+  chosen?: number,
 ): string {
-  const first = pictures[0];
-  if (!first) {
+  const at = chosen ?? 0;
+  const shown = pictures[at];
+  if (!shown) {
     return "";
   }
-  const many = pictures.length > 1;
+  const count = pictures.length;
+  const many = count > 1;
+  const label = (number: number) =>
+    escapeHtml(text("chat.picture", { number, count }));
   return (
-    `<li class="slideshow" data-index="0">` +
-    `<div class="slide-stage"><img class="slide" src="${escapeHtml(slideSource(first))}" alt="${escapeHtml(text("chat.picture", { number: 1, count: pictures.length }))}">` +
+    `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
+    `<div class="slide-head"><span class="slide-title">${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}</span>` +
+    `<span class="slide-chosen">${iconSvg(Check)}<span class="slide-chosen-text">${escapeHtml(many ? text("chat.slideChosen", { number: at + 1 }) : text("chat.slideChosenOne"))}</span></span>` +
+    (many
+      ? `<button type="button" class="slide-others" aria-expanded="false" data-label="${escapeHtml(text("chat.slideOthers"))}" data-fold="${escapeHtml(text("chat.slideFold"))}">${escapeHtml(text("chat.slideOthers"))}</button>`
+      : "") +
+    "</div>" +
+    `<div class="slide-stage"><img class="slide" src="${escapeHtml(slideSource(shown))}" alt="${label(at + 1)}">` +
     (many
       ? `<button type="button" class="slide-step" data-slide="-1" aria-label="${escapeHtml(text("chat.slidePrevious"))}">${iconSvg(ChevronLeft)}</button>` +
         `<button type="button" class="slide-step next" data-slide="1" aria-label="${escapeHtml(text("chat.slideNext"))}">${iconSvg(ChevronRight)}</button>` +
-        `<span class="slide-count">1 / ${pictures.length}</span>`
+        `<span class="slide-count">${at + 1} / ${count}</span>`
       : "") +
     "</div>" +
     (many
       ? `<div class="slide-thumbs">${pictures
           .map(
-            (picture, at) =>
-              `<button type="button" class="slide-thumb" data-slide-to="${at}" aria-pressed="${at === 0}" aria-label="${escapeHtml(text("chat.picture", { number: at + 1, count: pictures.length }))}"><img src="${escapeHtml(slideSource(picture))}" alt=""></button>`,
+            (picture, each) =>
+              `<button type="button" class="slide-thumb" data-slide-to="${each}" aria-pressed="${each === at}" aria-label="${label(each + 1)}"><img src="${escapeHtml(slideSource(picture))}" alt=""><span class="slide-number">${each + 1}</span></button>`,
           )
           .join("")}</div>`
       : "") +
@@ -877,8 +903,9 @@ export function slideshowHtml(
           `<span data-path="${escapeHtml(picture.path)}" data-url="${escapeHtml(slideSource(picture))}"></span>`,
       )
       .join("")}</div>` +
-    `<div class="slide-actions"><button type="button" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
-    `<button type="button" class="primary" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button></div>` +
+    `<div class="slide-actions"><button type="button" class="primary slide-choose" data-pick="choose">${escapeHtml(text("chat.choosePicture"))}</button>` +
+    `<div class="slide-more"><button type="button" class="slide-quiet" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button>` +
+    `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button></div></div>` +
     "</li>"
   );
 }

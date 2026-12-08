@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -44,12 +45,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
-import {
-  chatPictureKey,
-  lookDpi,
-  type PhoneStatus,
-  phoneCanvas,
-} from "../src/shared/phone.ts";
+import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
@@ -1720,7 +1716,7 @@ describe("the chat of the app", () => {
         .pictures ?? [];
     assert.deepEqual(slide, {
       path: picture,
-      key: chatPictureKey(pictureUrl(bytes)),
+      key: fileKey(bytes),
       thumb: "data:image/jpeg;base64,/9gB",
     });
     // The window gets the picture whole beside it.
@@ -1849,6 +1845,196 @@ describe("the chat of the app", () => {
     await chat?.(...([event, "Plain"] as never[]));
     assert.ok(runs[2]?.args.includes("mcp__promptline"));
     assert.ok(!runs[2]?.args.includes("mcp__promptline,Read"));
+  });
+
+  it("goes on with the picture that the user chose of a slideshow, in the window, while the agent works and from the phone", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const run = path.join(home, "generated_images", "t-8");
+    mkdirSync(run, { recursive: true });
+    const [first, second] = [0, 1].map((at) => {
+      const file = path.join(run, `${at + 1}.png`);
+      writeFileSync(
+        file,
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, at]),
+      );
+      return file;
+    }) as [string, string];
+    const fake = fakeElectron(false);
+    let readable = true;
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      createFromBuffer: () => ({
+        isEmpty: () => !readable,
+        getSize: () => ({ width: 20, height: 10 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const { agents, runs, saved } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-8" })}\n`,
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const options = fake.served[0];
+    // The agent sees the pictures of the chat small, as the codec makes them.
+    assert.deepEqual(
+      options?.preview?.(new Uint8Array([1])),
+      new Uint8Array([0xff, 0xd8, 1]),
+    );
+    await options?.generate?.("Two badges", 2, []);
+    const chatLog = () => fake.handlers.get("chat-log")?.() as ChatLog;
+    const chat = fake.handlers.get("chat");
+    const chip = "data:image/png;base64,iVBORw0KGgo=";
+    const [firstKey, secondKey] = [0, 1].map((at) =>
+      fileKey(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, at])),
+    );
+    const lastUser = () =>
+      chatLog().entries.findLast((entry) => entry.type === "user");
+    // Use This One in the window: the agent hears which, with its file.
+    const event = { sender: { send: () => {} } };
+    await chat?.(
+      ...([
+        event,
+        "Take draft 2.",
+        [],
+        [],
+        { path: second, thumb: chip },
+      ] as never[]),
+    );
+    assert.ok(
+      runs
+        .at(-1)
+        ?.prompt.startsWith(
+          `Take draft 2.\n\nThe user chose picture 2 of the 2 of the slideshow in the chat: ${second}\n`,
+        ),
+    );
+    assert.deepEqual(lastUser(), {
+      type: "user",
+      agent: "claude",
+      prompt: "Take draft 2.",
+      chips: [{ name: "Draft 2", thumb: chip, key: secondKey }],
+    });
+    assert.equal(
+      (
+        chatLog().entries.findLast((entry) => entry.type === "pictures") as {
+          chosen?: number;
+        }
+      ).chosen,
+      1,
+    );
+    // A file that no slideshow shows goes nowhere.
+    await chat?.(
+      ...([
+        event,
+        "Take this.",
+        [],
+        [],
+        { path: "/elsewhere/x.png" },
+      ] as never[]),
+    );
+    assert.doesNotMatch(runs.at(-1)?.prompt ?? "", /The user chose/);
+    assert.deepEqual(lastUser()?.type === "user" && lastUser()?.chips, []);
+    // Chosen while the agent works, the choice steers it.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean;
+    let steered = false;
+    const working = {
+      sender: {
+        send: () => {
+          if (!steered) {
+            steered = steer({}, "s1", "Take draft 2.", [], {
+              path: second,
+              thumb: chip,
+            });
+          }
+        },
+      },
+    };
+    await chat?.(...([working, "Show them"] as never[]));
+    assert.ok(steered);
+    assert.ok(
+      runs.some(
+        (each) =>
+          each.prompt.includes("The user wrote this while you were working") &&
+          each.prompt.includes(
+            `Take draft 2.\n\nThe user chose picture 2 of the 2 of the slideshow in the chat: ${second}\n`,
+          ),
+      ),
+    );
+    assert.deepEqual(
+      chatLog().entries.findLast(
+        (entry) => entry.type === "user" && entry.steered,
+      ),
+      {
+        type: "user",
+        agent: "claude",
+        prompt: "Take draft 2.",
+        chips: [{ name: "Draft 2", thumb: chip, key: secondKey }],
+        steered: true,
+      },
+    );
+    // Chosen on the phone, the window sends the choice as if it was clicked there.
+    const phone = await pairedPhone(fake);
+    try {
+      assert.deepEqual(
+        await (
+          await phone.ask("POST", "/api/act", {
+            type: "choose",
+            key: secondKey,
+          })
+        ).json(),
+        { ok: true },
+      );
+      assert.deepEqual(
+        fake.sent.findLast(([channel]) => channel === "phone-prompt"),
+        [
+          "phone-prompt",
+          { prompt: "", files: [], objects: [], choice: second },
+        ],
+      );
+      assert.deepEqual(
+        await (
+          await phone.ask("POST", "/api/act", { type: "choose", key: "other" })
+        ).json(),
+        { ok: false },
+      );
+    } finally {
+      await phone.quit();
+    }
+    // Once the app no longer has the file, the agent gets the preview of the chat.
+    unlinkSync(first);
+    await chat?.(
+      ...([event, "Take draft 1.", [], [], { path: first }] as never[]),
+    );
+    assert.deepEqual(saved.at(-1), ["picture-1.jpeg"]);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      /in the chat: \/agent\/attachments\/1\/picture-1\.jpeg\n/,
+    );
+    assert.deepEqual(lastUser()?.type === "user" && lastUser()?.chips, [
+      { name: "Draft 1", key: firstKey },
+    ]);
+    // Without a preview either, the agent gets the file as the chat named it.
+    readable = false;
+    await options?.generate?.("A badge", 1, []);
+    unlinkSync(second);
+    await chat?.(
+      ...([event, "Take this picture.", [], [], { path: second }] as never[]),
+    );
+    assert.ok(
+      runs
+        .at(-1)
+        ?.prompt.includes(
+          `The user chose the new picture of the slideshow in the chat: ${second}\n`,
+        ),
+    );
   });
 
   it("keeps the chat of the project: each message with its chips and each event, which a new project replaces", async () => {

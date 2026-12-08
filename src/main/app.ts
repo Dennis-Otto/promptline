@@ -30,6 +30,7 @@ import {
   logged,
   missedTurns,
   sessionOf,
+  thumbOf,
   withSession,
 } from "../shared/chat-log.ts";
 import { leanDocument } from "../shared/document/check.ts";
@@ -54,7 +55,6 @@ import {
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import {
-  chatPictureKey,
   lookDpi,
   type NotifyStatus,
   PHONE_PORT,
@@ -62,6 +62,7 @@ import {
   phoneCanvas,
   turnNote,
 } from "../shared/phone.ts";
+import { slideOf, withChoice, withChosen } from "../shared/picture-choice.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -120,7 +121,7 @@ import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { AGENT_PIXELS, type BedLaser, TOOLS } from "./mcp/tools.ts";
 import { inProcessThread, Nesting, nestShown, threadOf } from "./nesting.ts";
 import { askPage } from "./page.ts";
 import { PhoneControl } from "./phone/control.ts";
@@ -1055,11 +1056,13 @@ export function startApp(
       // The new pictures go into the chat, which keeps each by its file, its key and a
       // small preview, for the slideshow of each window and of the phone.
       show: (pictures) => {
-        const shown = pictures.map(({ path: file, url }) => {
-          const small = shrink(attached.read(file), SLIDE_PIXELS);
+        const shown = pictures.map(({ path: file }) => {
+          const bytes = attached.read(file);
+          const small = shrink(bytes, SLIDE_PIXELS);
           return {
             path: file,
-            key: chatPictureKey(url),
+            // By its bytes, so that a choice by the key names this picture alone.
+            key: fileKey(bytes),
             ...(small
               ? {
                   thumb: `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`,
@@ -1118,6 +1121,8 @@ export function startApp(
               )
             : chatPictures(pictureHost, prompt, count, from),
       pictureJobs,
+      // The pictures of the chat, small, as the agent sees them.
+      preview: (bytes) => shrink(bytes, AGENT_PIXELS),
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
@@ -1291,9 +1296,57 @@ export function startApp(
     } | null = null;
     // A message written while the agent works, for it to read at its next step; false
     // where no message runs, which the page then sends as one of its own.
+    // The picture that the user chose of a slideshow, as the chat shows it, with the
+    // chip of the message; the agent gets its file, or where the app no longer has it,
+    // as after a restart, its preview saved as a file of the chat. Null for a picture
+    // that the chat doesn't show, so that no other file reaches the agent.
+    const chosenPicture = (raw: unknown) => {
+      const wanted = (raw ?? {}) as { path?: unknown; thumb?: unknown };
+      const choice =
+        typeof wanted.path === "string"
+          ? slideOf(chatLog, { path: wanted.path })
+          : null;
+      if (!choice || !agents) {
+        return null;
+      }
+      let file = choice.path;
+      try {
+        attached.read(file);
+      } catch {
+        if (choice.thumb) {
+          // A JPEG or a PNG, as its data URL says.
+          const type = choice.thumb.slice(11, choice.thumb.indexOf(";"));
+          [file] = agents.attachments([
+            {
+              name: `picture-${choice.number}.${type}`,
+              data: new Uint8Array(
+                Buffer.from(
+                  choice.thumb.slice(choice.thumb.indexOf(",") + 1),
+                  "base64",
+                ),
+              ),
+            },
+          ]) as [string];
+          attached.add(file);
+        }
+      }
+      const thumb = thumbOf(wanted.thumb);
+      const chip: LoggedChip = {
+        name: text("chat.choiceChip", { number: choice.number }),
+        ...(thumb ? { thumb } : {}),
+        key: choice.key,
+      };
+      return { choice, file, chip };
+    };
     ipcMain.handle(
       "chat-steer",
-      (_event, id: unknown, prompt: unknown, pointed: unknown) => {
+      (
+        _event,
+        id: unknown,
+        prompt: unknown,
+        pointed: unknown,
+        picked: unknown,
+      ) => {
         if (
           !steering ||
           typeof id !== "string" ||
@@ -1303,17 +1356,25 @@ export function startApp(
           return false;
         }
         const references = referencesOf(pointed);
+        const chosen = chosenPicture(picked);
         steering.shown.set(id, {
           prompt: prompt.trim(),
-          chips: references.map(({ name, kind }) => ({ name, kind })),
+          chips: [
+            ...references.map(({ name, kind }) => ({ name, kind })),
+            ...(chosen ? [chosen.chip] : []),
+          ],
         });
+        const asked = withReferences(prompt.trim(), references);
         steering.steers.add({
           id,
           prompt:
-            withReferences(prompt.trim(), references) +
+            (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
             languageNote(messageLanguage(prompt, locale)) +
             REPLIES_NOTE,
         });
+        if (chosen) {
+          chatLog = withChosen(chatLog, chosen.choice);
+        }
         return true;
       },
     );
@@ -1321,7 +1382,13 @@ export function startApp(
     // Codex, and the page shows each event.
     ipcMain.handle(
       "chat",
-      async (event, prompt: unknown, raw: unknown, pointed: unknown) => {
+      async (
+        event,
+        prompt: unknown,
+        raw: unknown,
+        pointed: unknown,
+        picked: unknown,
+      ) => {
         const files = attachmentsOf(raw, text);
         if (
           !agents ||
@@ -1331,6 +1398,7 @@ export function startApp(
           return;
         }
         const references = referencesOf(pointed);
+        const chosen = chosenPicture(picked);
         // What the agent says, its answers to send next beside its message.
         const emit = (raw: unknown) => {
           const chat = withReplies(raw);
@@ -1360,8 +1428,13 @@ export function startApp(
                 key: keys[at],
               }),
             ),
+            ...(chosen ? [chosen.chip] : []),
           ],
         });
+        // The slideshow of a picture chosen folds, in the window and on the phone.
+        if (chosen) {
+          chatLog = withChosen(chatLog, chosen.choice);
+        }
         if (typeof files === "string") {
           emit({ type: "error", message: files });
           return;
@@ -1440,9 +1513,10 @@ export function startApp(
               })
             : settings.claudeModel;
         // The pictures of the message go with its first turn only.
-        let images = paths.filter((file) =>
-          /\.(png|jpe?g|gif|webp)$/i.test(file),
-        );
+        let images = [
+          ...paths.filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file)),
+          ...(chosen ? [chosen.file] : []),
+        ];
         // A turn of the agent of this message, in its session as it is now.
         const ask = (message: string) =>
           agent === "codex"
@@ -1486,7 +1560,16 @@ export function startApp(
         let message =
           missed +
           withLinks(
-            withAttachments(withReferences(prompt.trim(), references), own),
+            withAttachments(
+              chosen
+                ? withChoice(
+                    withReferences(prompt.trim(), references),
+                    chosen.choice,
+                    chosen.file,
+                  )
+                : withReferences(prompt.trim(), references),
+              own,
+            ),
             links,
             linkPaths,
           ) +
@@ -1725,6 +1808,12 @@ export function startApp(
       (answer) => (typeof answer === "string" ? answer : null),
     );
     const paired = new PairedPhones(paths.phones ?? null);
+    // The window of the drawing, not another one such as that which asks before the
+    // X1 moves, which a message of the phone goes to.
+    const drawingWindow = () =>
+      BrowserWindow.getAllWindows().find((each) =>
+        each.webContents.getURL().startsWith(START_URL),
+      );
     const phone = new PhoneControl(
       paired,
       {
@@ -1744,12 +1833,12 @@ export function startApp(
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
         picture: (key, small) => shownPictures.get(key, chatLog, small),
-        // To the window of the drawing, not another one such as that which asks
-        // before the X1 moves.
         prompt: (prompt, files, objects) =>
-          BrowserWindow.getAllWindows()
-            .find((each) => each.webContents.getURL().startsWith(START_URL))
-            ?.webContents.send("phone-prompt", { prompt, files, objects }),
+          drawingWindow()?.webContents.send("phone-prompt", {
+            prompt,
+            files,
+            objects,
+          }),
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),
@@ -1760,6 +1849,22 @@ export function startApp(
           shortcuts: shortcuts.get(),
         }),
         act: async (action) => {
+          // A picture of a slideshow chosen on the phone: the window sends the choice
+          // as if it was clicked there.
+          if (action.type === "choose") {
+            const slide = slideOf(chatLog, { key: action.key });
+            const window = drawingWindow();
+            if (!slide || !window) {
+              return { ok: false };
+            }
+            window.webContents.send("phone-prompt", {
+              prompt: "",
+              files: [],
+              objects: [],
+              choice: slide.path,
+            });
+            return { ok: true };
+          }
           // A recipe or a template with one tap, which the window runs.
           if (action.type === "run") {
             const { kind, shortcut, values } = action;

@@ -95,10 +95,12 @@ export type ChatEntry =
   | { readonly type: "error"; readonly message: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
   | { readonly type: "picture"; readonly src: string }
-  /** New pictures to choose from, as the slideshow of the chat shows them. */
+  /** New pictures to choose from, as the slideshow of the chat shows them, and the one chosen. */
   | {
       readonly type: "pictures";
       readonly pictures: readonly SlidePicture[];
+      /** The place of the picture that the user chose, from 0, once chosen. */
+      readonly chosen?: number;
     };
 
 /** The longest data URL of a picture that the chat keeps, as the import takes pictures. */
@@ -264,7 +266,18 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       const pictures = Array.isArray(entry.pictures)
         ? entry.pictures.slice(0, MAX_SLIDES).flatMap(slidePictureFrom)
         : [];
-      return pictures.length > 0 ? { type: "pictures", pictures } : null;
+      const chosen = entry.chosen;
+      return pictures.length > 0
+        ? {
+            type: "pictures",
+            pictures,
+            ...(Number.isInteger(chosen) &&
+            (chosen as number) >= 0 &&
+            (chosen as number) < pictures.length
+              ? { chosen: chosen as number }
+              : {}),
+          }
+        : null;
     }
     default:
       return null;

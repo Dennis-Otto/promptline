@@ -482,6 +482,7 @@ import {
   accentOf,
   type ChatChip,
   type ChatEvent,
+  type ChosenSlide,
   canvasColors,
   chatEventHtml,
   chatLogHtml,
@@ -3739,8 +3740,114 @@ new ResizeObserver(() => {
     messages.scrollTop = messages.scrollHeight;
   }
 }).observe(messages);
-// The slideshow of new pictures: the arrows and the thumbnails show another, and a
-// button keeps the one shown in the chat, or puts it onto the drawing too.
+// The slideshow of new pictures: the arrows, the thumbnails, the arrow keys and the
+// digits show another; Use This One sends it to the agent as the user's choice, and the
+// quieter buttons keep it in the chat, or put it onto the drawing as it is.
+/** Shows the picture of a slideshow at its place, from 0. */
+function showSlide(slideshow: HTMLElement, next: number) {
+  const files = [
+    ...slideshow.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+  ];
+  slideshow.dataset.index = String(next);
+  const image = slideshow.querySelector<HTMLImageElement>(".slide");
+  if (image) {
+    image.src = files[next]?.dataset.url ?? "";
+    image.alt = text("chat.picture", {
+      number: next + 1,
+      count: files.length,
+    });
+    animate(image, "enter");
+  }
+  const count = slideshow.querySelector(".slide-count");
+  if (count) {
+    count.textContent = `${next + 1} / ${files.length}`;
+  }
+  for (const thumb of slideshow.querySelectorAll("[data-slide-to]")) {
+    thumb.setAttribute(
+      "aria-pressed",
+      String(Number((thumb as HTMLElement).dataset.slideTo) === next),
+    );
+  }
+}
+/** A picture as a PNG of 40 pixels in a data URL, for the chip of the message. */
+async function smallPicture(src: string): Promise<string | undefined> {
+  try {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const scale = 40 / Math.max(image.naturalWidth, image.naturalHeight, 1);
+    const shown = document.createElement("canvas");
+    shown.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    shown.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    shown.getContext("2d")?.drawImage(image, 0, 0, shown.width, shown.height);
+    return shown.toDataURL("image/png");
+  } catch {
+    return undefined;
+  }
+}
+/** The chip of a picture chosen, by its number in its slideshow. */
+function choiceChip(choice: ChosenSlide): ChatChip {
+  const slideshow = slideshowOf(choice.path);
+  const files = slideshow
+    ? [...slideshow.querySelectorAll<HTMLElement>(".slide-files [data-path]")]
+    : [];
+  const number =
+    files.findIndex((file) => file.dataset.path === choice.path) + 1;
+  return {
+    name: text("chat.choiceChip", { number: Math.max(1, number) }),
+    thumb: choice.thumb,
+  };
+}
+/** The newest slideshow that shows the file. */
+function slideshowOf(file: string): HTMLElement | null {
+  const shows = [...messages.querySelectorAll<HTMLElement>(".slideshow")];
+  return (
+    shows
+      .reverse()
+      .find((show) =>
+        [
+          ...show.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+        ].some((each) => each.dataset.path === file),
+      ) ?? null
+  );
+}
+/**
+ * The user's choice of a picture of a slideshow: the slideshow folds to it, and the
+ * chat goes on at once with the message that names it, which the agent carries on
+ * with.
+ */
+async function chooseSlide(file: string) {
+  const slideshow = slideshowOf(file);
+  const files = slideshow
+    ? [...slideshow.querySelectorAll<HTMLElement>(".slide-files [data-path]")]
+    : [];
+  const at = files.findIndex((each) => each.dataset.path === file);
+  const shown = files[at];
+  if (!slideshow || !shown) {
+    return;
+  }
+  showSlide(slideshow, at);
+  slideshow.dataset.chosen = String(at);
+  slideshow.classList.remove("open");
+  const others = slideshow.querySelector<HTMLElement>(".slide-others");
+  others?.setAttribute("aria-expanded", "false");
+  if (others) {
+    others.textContent = others.dataset.label ?? "";
+  }
+  const said = slideshow.querySelector(".slide-chosen-text");
+  if (said && files.length > 1) {
+    said.textContent = text("chat.slideChosen", { number: at + 1 });
+  }
+  const thumb = await smallPicture(shown.dataset.url ?? "");
+  showPanel("chat");
+  void send(
+    files.length > 1
+      ? text("chat.choicePrompt", { number: at + 1 })
+      : text("chat.choicePromptOne"),
+    [],
+    thumb ? { path: file, thumb } : { path: file },
+  );
+}
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
   const slideshow = target.closest<HTMLElement>(".slideshow");
@@ -3753,37 +3860,56 @@ messages.addEventListener("click", (event) => {
   const step = target.closest<HTMLElement>("[data-slide]");
   const to = target.closest<HTMLElement>("[data-slide-to]");
   const pick = target.closest<HTMLElement>("[data-pick]");
+  const others = target.closest<HTMLElement>(".slide-others");
   const now = Number(slideshow.dataset.index);
   if (step || to) {
-    const next = to
-      ? Number(to.dataset.slideTo)
-      : (now + Number(step?.dataset.slide) + files.length) % files.length;
-    slideshow.dataset.index = String(next);
-    const image = slideshow.querySelector<HTMLImageElement>(".slide");
-    if (image) {
-      image.src = files[next]?.dataset.url ?? "";
-      image.alt = text("chat.picture", {
-        number: next + 1,
-        count: files.length,
-      });
-      animate(image, "enter");
-    }
-    const count = slideshow.querySelector(".slide-count");
-    if (count) {
-      count.textContent = `${next + 1} / ${files.length}`;
-    }
-    for (const thumb of slideshow.querySelectorAll("[data-slide-to]")) {
-      thumb.setAttribute(
-        "aria-pressed",
-        String(Number((thumb as HTMLElement).dataset.slideTo) === next),
-      );
-    }
+    showSlide(
+      slideshow,
+      to
+        ? Number(to.dataset.slideTo)
+        : (now + Number(step?.dataset.slide) + files.length) % files.length,
+    );
+  } else if (others) {
+    const open = slideshow.classList.toggle("open");
+    others.setAttribute("aria-expanded", String(open));
+    others.textContent =
+      (open ? others.dataset.fold : others.dataset.label) ?? "";
   } else if (pick) {
     const file = files[now]?.dataset.path;
-    if (file) {
-      slideshow.classList.add("picked");
-      void window.app.pickPicture(file, pick.dataset.pick === "place");
+    if (!file) {
+      return;
     }
+    if (pick.dataset.pick === "choose") {
+      void chooseSlide(file);
+      return;
+    }
+    slideshow.classList.add("picked");
+    void window.app.pickPicture(file, pick.dataset.pick === "place");
+  }
+});
+messages.addEventListener("keydown", (event) => {
+  const slideshow = (event.target as Element).closest<HTMLElement>(
+    ".slideshow",
+  );
+  const count = slideshow?.querySelectorAll(".slide-files [data-path]").length;
+  if (!slideshow || !count || count < 2) {
+    return;
+  }
+  const now = Number(slideshow.dataset.index);
+  const digit = Number(event.key);
+  const next =
+    event.key === "ArrowLeft"
+      ? (now + count - 1) % count
+      : event.key === "ArrowRight"
+        ? (now + 1) % count
+        : Number.isInteger(digit) && digit >= 1 && digit <= count
+          ? digit - 1
+          : null;
+  if (next !== null) {
+    // The key is the slideshow's: it neither nudges the selection nor runs a command.
+    event.preventDefault();
+    event.stopPropagation();
+    showSlide(slideshow, next);
   }
 });
 /** Keeps the newest message in view as one grows, where the list was at its end. */
@@ -4020,7 +4146,7 @@ messages.addEventListener("click", (event) => {
     for (const row of messages.querySelectorAll(".retry-row")) {
       row.remove();
     }
-    void send(lastMessage.prompt, lastMessage.items);
+    void send(lastMessage.prompt, lastMessage.items, lastMessage.choice);
   }
 });
 window.app.onChatReplaced(showChat);
@@ -4030,7 +4156,11 @@ void window.app.chatLog().then(showChat);
   () => void window.app.stopChat(),
 );
 /** The last message, which a turn that failed sends again with what went with it. */
-let lastMessage: { prompt: string; items: Pending[] } | null = null;
+let lastMessage: {
+  prompt: string;
+  items: Pending[];
+  choice?: ChosenSlide | undefined;
+} | null = null;
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
@@ -4056,25 +4186,35 @@ composer.addEventListener("submit", (event) => {
   void send(prompt, items);
 });
 /** Sends a message with its files and the objects that are still there, by their names now. */
-async function send(prompt: string, waiting: readonly Pending[]) {
+async function send(
+  prompt: string,
+  waiting: readonly Pending[],
+  choice?: ChosenSlide,
+) {
   // A message of the palette, a quick action or a recipe steers the agent at work too.
   if (document.body.classList.contains("thinking")) {
     if (prompt.trim()) {
-      void steer(prompt.trim(), waiting);
+      void steer(prompt.trim(), waiting, choice);
     }
     return;
   }
   const items = waiting.filter(
     (item) => "file" in item || referenceOf(item.object.id),
   );
-  lastMessage = { prompt, items };
+  lastMessage = { prompt, items, choice };
   const chips = items.map(chipOf);
   const references = items.flatMap((item, at) =>
     "object" in item
       ? [{ ...item.object, name: (chips[at] as ChatChip).name }]
       : [],
   );
-  show(userMessageHtml(prompt, chips, text));
+  show(
+    userMessageHtml(
+      prompt,
+      choice ? [...chips, choiceChip(choice)] : chips,
+      text,
+    ),
+  );
   // The answers offered to the message before are answered now.
   offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
@@ -4093,7 +4233,7 @@ async function send(prompt: string, waiting: readonly Pending[]) {
           : [],
       ),
     );
-    await window.app.chat(prompt, sent, references);
+    await window.app.chat(prompt, sent, references, choice);
   } finally {
     document.body.classList.remove("thinking");
     showWorking(false);
@@ -4120,7 +4260,11 @@ function showWorking(working: boolean) {
  * there; files don't go with it. Where the turn ended just then, it goes as a message
  * of its own.
  */
-async function steer(prompt: string, items: readonly Pending[]) {
+async function steer(
+  prompt: string,
+  items: readonly Pending[],
+  choice?: ChosenSlide,
+) {
   steers += 1;
   const id = `steer-${steers}`;
   const objects = items.filter(
@@ -4130,13 +4274,13 @@ async function steer(prompt: string, items: readonly Pending[]) {
     "object" in item ? [{ ...item.object, name: chipOf(item).name }] : [],
   );
   steerList.insertAdjacentHTML("beforeend", steerHtml(id, prompt, text));
-  const taken = await window.app.steerChat(id, prompt, references);
+  const taken = await window.app.steerChat(id, prompt, references, choice);
   if (!taken) {
     steerList.querySelector(`[data-steer="${id}"]`)?.remove();
     if (document.body.classList.contains("thinking")) {
       input.value = [prompt, input.value.trim()].filter(Boolean).join("\n");
     } else {
-      void send(prompt, objects);
+      void send(prompt, objects, choice);
     }
   }
 }
@@ -7322,7 +7466,12 @@ window.app.phone.onChanged(
   () => void window.app.phone.status().then(showPhone),
 );
 void window.app.phone.status().then(showPhone);
-window.app.phone.onPrompt(async ({ prompt, files, objects }) => {
+window.app.phone.onPrompt(async ({ prompt, files, objects, choice }) => {
+  // A picture of a slideshow chosen on the phone, as if Use This One was clicked here.
+  if (choice) {
+    void chooseSlide(choice);
+    return;
+  }
   // The objects that the phone points at, as the chips of the field point at them.
   const pointed: Pending[] = objects.flatMap((id) => {
     const object = referenceOf(id);

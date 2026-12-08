@@ -77,6 +77,8 @@ export type PhoneEntry =
   | {
       readonly type: "pictures";
       readonly keys: readonly string[];
+      /** The place of the picture chosen, from 0, once the user chose one. */
+      readonly chosen?: number;
     };
 
 /** The chat as the phone shows it: its entries, a picture by its key, and whether the agent works. */
@@ -147,6 +149,8 @@ export type PhoneAction =
   | { readonly type: "discard" }
   | { readonly type: "bed-photo" }
   | { readonly type: "tab"; readonly id: number }
+  /** A picture of a slideshow of the chat chosen, by its key, which the chat goes on with. */
+  | { readonly type: "choose"; readonly key: string }
   | {
       readonly type: "run";
       readonly kind: PhoneShortcut["kind"];
@@ -300,6 +304,7 @@ export function phoneChat(log: ChatLog, working: boolean): PhoneChat {
         return {
           type: "pictures",
           keys: entry.pictures.map((picture) => picture.key),
+          ...(entry.chosen === undefined ? {} : { chosen: entry.chosen }),
         };
       }
       return entry;

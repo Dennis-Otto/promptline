@@ -435,6 +435,11 @@ export interface Workspace {
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /**
+   * A picture made small for the agent to see, a JPEG at most AGENT_PIXELS on its
+   * longer side; null for one that can't be read. Without it, the tools show none.
+   */
+  readonly preview?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
+  /**
    * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
    * that they start from; their files, which the chat shows to choose from, or why
    * there are none. Without it, the client generates no picture.
@@ -851,6 +856,11 @@ export interface ToolImage {
   readonly text: string;
   /** Its type, a PNG unless it says. */
   readonly type?: "image/png" | "image/jpeg";
+  /** More pictures after it, such as the others of a job of generate_pictures. */
+  readonly more?: readonly {
+    readonly image: Uint8Array;
+    readonly type?: "image/png" | "image/jpeg";
+  }[];
 }
 
 /** The user's X1, as the tools use it: its photos of the bed, and the test cross. */
@@ -886,6 +896,41 @@ export interface BedCutter {
   lastScan(): Promise<MatScan>;
   /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
   picture(src: string): Rgba | null;
+}
+
+/** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
+export const AGENT_PIXELS = 384;
+
+/**
+ * Pictures of the chat, small, after the answer of a tool, so that the agent sees them
+ * without reading their files, which may lie outside its folder; the answer alone
+ * where the client makes no previews or none of the files can be read.
+ */
+function previewed(
+  workspace: Workspace,
+  files: readonly string[],
+  said: object,
+): ToolImage | object {
+  const { attachment, preview } = workspace;
+  const images =
+    attachment && preview
+      ? files.flatMap((file) => {
+          try {
+            const small = preview(attachment(file));
+            return small ? [{ image: small, type: "image/jpeg" as const }] : [];
+          } catch {
+            return [];
+          }
+        })
+      : [];
+  const [first, ...more] = images;
+  return first
+    ? {
+        ...first,
+        ...(more.length > 0 ? { more } : {}),
+        text: JSON.stringify(said),
+      }
+    : said;
 }
 
 /** Whether a result of a tool is a picture. */
@@ -5579,7 +5624,7 @@ export const TOOLS: readonly Tool[] = [
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one. To use them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
     input: {
       prompt: z
         .string()
@@ -5662,14 +5707,14 @@ export const TOOLS: readonly Tool[] = [
       if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
-      return { files: made.files, ...held };
+      return previewed(workspace, made.files, { files: made.files, ...held });
     },
   }),
   tool({
     name: "wait_for_pictures",
     title: "Wait for pictures",
     description:
-      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures, or that the job still runs.",
+      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures and the pictures themselves, small, in the same order, or that the job still runs. The user chooses among several in the slideshow of the chat.",
     input: {
       job: z.string().describe("The job that generate_pictures answered with"),
     },
@@ -5690,7 +5735,38 @@ export const TOOLS: readonly Tool[] = [
       if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
-      return { files: made.files };
+      return previewed(workspace, made.files, { files: made.files });
+    },
+  }),
+  tool({
+    name: "show_pictures",
+    title: "Show pictures of the chat",
+    description: `Shows you pictures of the chat by their paths, small, at most ${AGENT_PIXELS} pixels on their longer side: new ones that generate_pictures made, the one that the user chose of a slideshow, and pictures that the user sent. Use it to look at them rather than reading their files, which may lie outside your folder, or placing them on the drawing. Returns the pictures in the order of the paths.`,
+    input: {
+      files: z
+        .array(z.string())
+        .min(1)
+        .max(8)
+        .describe("The paths of the pictures, as the chat named them"),
+    },
+    readOnly: true,
+    run: (workspace, { files }) => {
+      if (!workspace.attachment || !workspace.preview) {
+        throw new DocumentError(
+          "This client shows no pictures of the chat: only the chat of Promptline has them.",
+        );
+      }
+      const attachment = workspace.attachment;
+      for (const file of files) {
+        attachment(file);
+      }
+      const shown = previewed(workspace, files, { files });
+      if (!isToolImage(shown) || (shown.more?.length ?? 0) + 1 < files.length) {
+        throw new DocumentError(
+          "Only a PNG, a JPEG, a GIF or a WebP can be shown.",
+        );
+      }
+      return shown;
     },
   }),
   tool({

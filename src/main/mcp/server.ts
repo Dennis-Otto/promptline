@@ -47,6 +47,8 @@ export interface McpOptions {
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
+  /** Pictures of the chat made small, for the agent to see them. */
+  readonly preview?: Workspace["preview"];
   /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
   readonly pictureJobs?: Workspace["pictureJobs"];
   /** The rates of the settings, for estimate_price. */
@@ -107,11 +109,21 @@ export const INSTRUCTIONS = [
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
 
+/**
+ * What every agent reads of new pictures, a paragraph of its own after INSTRUCTIONS:
+ * the user chooses among them, and a choice comes as a message to go on with.
+ */
+export const PICTURE_INSTRUCTIONS = [
+  "Pictures: where generate_pictures makes several, the chat shows them as a slideshow and the user chooses one; don't choose one yourself, and don't place or use any of them before the user chose, unless the user told you to choose, such as \"take the best\". Say that they come in the chat, and end the turn.",
+  "A choice comes as a message of the user that names the picture, its number and its file: go on with it at once, with what the user asked the pictures for, and don't ask which one again.",
+  "To look at a picture of the chat, a new one, the one chosen or one that the user sent, use show_pictures with its path; don't read its file, which may lie outside your folder, and don't place it on the drawing only to see it.",
+].join("\n");
+
 /** A server of MCP with the tools of Promptline, for one client. */
 export function mcpServer(workspace: Workspace): McpServer {
   const server = new McpServer(
     { name: "promptline", version: "0.1.0" },
-    { instructions: INSTRUCTIONS },
+    { instructions: `${INSTRUCTIONS}\n\n${PICTURE_INSTRUCTIONS}` },
   );
   for (const tool of TOOLS) {
     server.registerTool(
@@ -129,11 +141,11 @@ export function mcpServer(workspace: Workspace): McpServer {
           if (isToolImage(result)) {
             return {
               content: [
-                {
+                ...[result, ...(result.more ?? [])].map((picture) => ({
                   type: "image" as const,
-                  data: Buffer.from(result.image).toString("base64"),
-                  mimeType: result.type ?? "image/png",
-                },
+                  data: Buffer.from(picture.image).toString("base64"),
+                  mimeType: picture.type ?? "image/png",
+                })),
                 { type: "text" as const, text: result.text },
               ],
             };
@@ -214,6 +226,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       origin: options.origin,
       generate: options.generate,
+      preview: options.preview,
       pictureJobs: options.pictureJobs,
       rates: options.rates,
       machines: options.machines,

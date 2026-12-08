@@ -3925,14 +3925,67 @@ body.resizing-sidebar {
   transition: none;
 }
 
-/* The new pictures of Codex in the chat: one large over its thumbnails, with arrows,
-   and the buttons that keep it or put it onto the drawing. */
+/* The new pictures of Codex in the chat: a heading that asks to choose one, one large
+   over its numbered thumbnails, with arrows, Use This One, and quieter buttons that
+   place it as it is or keep it. Once chosen, it folds to the picture chosen. */
 .messages .slideshow {
   display: grid;
   gap: 8px;
   padding: 8px;
   border-radius: 12px;
   background: var(--fill);
+}
+
+.messages .slideshow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.slideshow .slide-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
+.slideshow .slide-title,
+.slideshow .slide-chosen-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slideshow .slide-chosen {
+  display: none;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+#panel-chat .slideshow .slide-chosen svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+#panel-chat .slideshow .slide-others {
+  display: none;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+#panel-chat .slideshow .slide-others:hover {
+  background: var(--fill-hover);
 }
 
 .slideshow .slide-stage {
@@ -3988,13 +4041,14 @@ body.resizing-sidebar {
 }
 
 .slideshow .slide-thumb {
+  position: relative;
   flex: none;
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   padding: 0;
   overflow: hidden;
   border: 2px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .slideshow .slide-thumb[aria-pressed="true"] {
@@ -4007,30 +4061,77 @@ body.resizing-sidebar {
   object-fit: cover;
 }
 
-.slideshow .slide-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-}
-
-#panel-chat .slideshow .slide-actions button {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 7px;
-  background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
-  font-weight: 500;
-}
-
-#panel-chat .slideshow .slide-actions button.primary {
-  background: var(--accent);
+.slideshow .slide-number {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 60%);
   color: white;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.slideshow .slide-thumb[aria-pressed="true"] .slide-number {
+  background: var(--accent);
+}
+
+.slideshow .slide-actions {
+  display: grid;
+  gap: 4px;
+}
+
+#panel-chat .slideshow .slide-choose {
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+  color: white;
+  font-weight: 600;
+}
+
+.slideshow .slide-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#panel-chat .slideshow .slide-quiet {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#panel-chat .slideshow .slide-quiet:hover {
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .slideshow.picked .slide-actions,
 .slideshow.picked .slide-step,
-.slideshow.picked .slide-thumbs {
+.slideshow.picked .slide-thumbs,
+.slideshow[data-chosen]:not(.open) .slide-actions,
+.slideshow[data-chosen]:not(.open) .slide-step,
+.slideshow[data-chosen]:not(.open) .slide-count,
+.slideshow[data-chosen]:not(.open) .slide-thumbs,
+.slideshow[data-chosen] .slide-title {
   display: none;
+}
+
+.slideshow[data-chosen] .slide-chosen {
+  display: flex;
+}
+
+#panel-chat .slideshow[data-chosen] .slide-others {
+  display: block;
 }
 
 .messages .picture img {

@@ -7713,8 +7713,10 @@ async function unpairPhone(page, phone) {
 
 /**
  * New pictures in the chat, as a user gets them: a stand-in for Codex makes three,
- * which the slideshow of the window shows; a paired phone shows them small and
- * numbered, and one whole on a tap, with the others a step away.
+ * which the agent sees small and the slideshow of the window shows; the arrow keys,
+ * a digit and a thumbnail go through them, and Use This One sends the choice to a
+ * stand-in for Claude Code, which says what it heard. A paired phone shows them small
+ * and numbered, one whole on a tap with the others a step away, and chooses another.
  */
 async function chatPictureSteps(page, app) {
   const allowed = await page.evaluate(() =>
@@ -7765,6 +7767,28 @@ async function chatPictureSteps(page, app) {
       : `#!/bin/sh\nexec node "${script}" "$@"\n`,
   );
   chmodSync(fakeCodex, 0o755);
+  const echo = fileURLToPath(
+    new URL("./fixtures/echo-claude.mjs", import.meta.url),
+  );
+  const echoClaude = path.join(
+    home,
+    process.platform === "win32" ? "echo-claude.cmd" : "echo-claude",
+  );
+  writeFileSync(
+    echoClaude,
+    process.platform === "win32"
+      ? `@node "${echo}" %*\r\n`
+      : `#!/bin/sh\nexec node "${echo}" "$@"\n`,
+  );
+  chmodSync(echoClaude, 0o755);
+  const { claudeCommand, chatAgent } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(
+    (command) =>
+      window.app.setSettings({ claudeCommand: command, chatAgent: "claude" }),
+    echoClaude,
+  );
   // The app asks for Codex and its home anew for each job.
   const before = await app.evaluate(
     (_electron, use) => {
@@ -7797,9 +7821,13 @@ async function chatPictureSteps(page, app) {
     const files = JSON.parse(
       waited.content.find((each) => each.type === "text")?.text ?? "{}",
     ).files;
+    // The agent sees them itself, small, after their paths.
+    const seen = waited.content.filter((each) => each.type === "image");
     expect(
-      files?.length === 3,
-      `wait_for_pictures answered ${JSON.stringify(waited)}.`,
+      files?.length === 3 &&
+        seen.length === 3 &&
+        seen.every((each) => each.mimeType === "image/jpeg"),
+      `wait_for_pictures answered ${JSON.stringify(waited).slice(0, 400)}.`,
     );
     // The window shows them as a slideshow, the first whole.
     await page.waitForFunction(
@@ -7815,6 +7843,71 @@ async function chatPictureSteps(page, app) {
       },
       null,
       { timeout: 10_000 },
+    );
+    // The arrow keys, a digit and a thumbnail go through them.
+    await page.click('[data-panel="chat"]');
+    const slideshow = page.locator("#messages .slideshow").last();
+    const index = () =>
+      slideshow.evaluate((show) => [
+        show.dataset.index,
+        show.querySelector(".slide-count")?.textContent,
+      ]);
+    await slideshow.focus();
+    await page.keyboard.press("ArrowRight");
+    const stepped = await index();
+    await page.keyboard.press("3");
+    const typed = await index();
+    await page.keyboard.press("ArrowRight");
+    const round = await index();
+    await slideshow.locator('[data-slide-to="1"]').click();
+    const clicked = await index();
+    expect(
+      JSON.stringify([stepped, typed, round, clicked]) ===
+        JSON.stringify([
+          ["1", "2 / 3"],
+          ["2", "3 / 3"],
+          ["0", "1 / 3"],
+          ["1", "2 / 3"],
+        ]),
+      `The slideshow went ${JSON.stringify([stepped, typed, round, clicked])}.`,
+    );
+    const title = await slideshow.locator(".slide-title").textContent();
+    expect(title === "3 drafts – choose one", `The slideshow says "${title}".`);
+    // Use This One: the chat goes on at once with the choice, which the agent hears.
+    await slideshow.locator('[data-pick="choose"]').click();
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .message.agent")].some(
+          (message) =>
+            message.textContent.includes(
+              "The user chose picture 2 of the 3 of the slideshow",
+            ),
+        ),
+      null,
+      { timeout: 20_000 },
+    );
+    const chosen = await slideshow.evaluate((show) => ({
+      chosen: show.dataset.chosen,
+      said: show.querySelector(".slide-chosen-text")?.textContent,
+      thumbs: getComputedStyle(show.querySelector(".slide-thumbs")).display,
+      sent: [...document.querySelectorAll("#messages .message.user")]
+        .at(-1)
+        ?.textContent.includes("Take draft 2."),
+    }));
+    expect(
+      chosen.chosen === "1" &&
+        chosen.said === "Draft 2 chosen" &&
+        chosen.thumbs === "none" &&
+        chosen.sent,
+      `After the choice the slideshow is ${JSON.stringify(chosen)}.`,
+    );
+    // Show All brings the others back.
+    await slideshow.locator(".slide-others").click();
+    expect(
+      (await slideshow.evaluate(
+        (show) => getComputedStyle(show.querySelector(".slide-thumbs")).display,
+      )) !== "none",
+      "Show All doesn't show the other drafts.",
     );
     const phone = await pairPhone(page, app);
     if (!phone) {
@@ -7867,11 +7960,40 @@ async function chatPictureSteps(page, app) {
           document.querySelector("#viewer .viewer-count")?.textContent ===
           "3 / 3",
       );
-      await phone.click("#viewer .viewer-close");
+      // The phone shows which was chosen, and chooses another, as the window does.
+      const shown = await phone.evaluate(() => {
+        const shows = document.querySelectorAll("#messages .slides");
+        const show = shows[shows.length - 1];
+        return {
+          chosen: show?.dataset.chosen,
+          title: show?.querySelector(".slide-title")?.textContent,
+        };
+      });
+      expect(
+        shown.chosen === "1" && shown.title === "Draft 2 chosen",
+        `The phone shows the slideshow as ${JSON.stringify(shown)}.`,
+      );
+      await phone.click("#viewer .viewer-choose");
+      await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll("#messages .message.agent")].some(
+            (message) =>
+              message.textContent.includes(
+                "The user chose picture 3 of the 3 of the slideshow",
+              ),
+          ),
+        null,
+        { timeout: 20_000 },
+      );
     } finally {
       await unpairPhone(page, phone);
     }
   } finally {
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      claudeCommand,
+      chatAgent,
+    });
     await client.close();
     await page.evaluate(
       (id) => window.app.revokeMcpClient(id),

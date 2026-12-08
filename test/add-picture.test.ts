@@ -461,11 +461,17 @@ describe("pictures that Codex makes for the agent", () => {
       { path: "/codex/b.png", url: "data:image/png;base64,BBBB" },
     ];
     const many = chatEventHtml({ type: "pictures", pictures }, textOf("de"));
-    assert.match(many ?? "", /<li class="slideshow" data-index="0">/);
+    assert.match(
+      many ?? "",
+      /<li class="slideshow" data-index="0" tabindex="0" aria-label="2 Entwürfe – wähle einen">/,
+    );
     assert.match(many ?? "", /<span class="slide-count">1 \/ 2<\/span>/);
     assert.match(many ?? "", /data-slide-to="1" aria-pressed="false"/);
     assert.match(many ?? "", /data-path="\/codex\/b.png"/);
-    assert.match(many ?? "", /Im Chat behalten.*Auf die Zeichenfläche/);
+    assert.match(
+      many ?? "",
+      /data-pick="choose">Dieses nehmen<.*data-pick="place">Auf die Zeichenfläche<.*data-pick="keep">Im Chat behalten</,
+    );
     const one = slideshowHtml([pictures[0] as (typeof pictures)[number]]);
     assert.equal(one.includes("slide-thumbs"), false);
     assert.equal(slideshowHtml([]), "");

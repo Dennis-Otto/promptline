@@ -1,0 +1,3 @@
+### Added
+
+- **Choose one picture and go on.** The new pictures of the chat now ask *4 drafts – choose one*, number their thumbnails, go through with the arrow keys, and have one clear button, **Use This One**. A click sends your choice at once, and the agent goes on with that picture, placing, vectorizing or engraving it as you asked, without asking again; the other drafts fold away and **Show All** brings them back. The phone chooses the same way, with **Use This One** under the picture shown whole. The agent now sees new pictures itself, small, and leaves the choice to you unless you tell it to pick.

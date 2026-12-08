@@ -716,6 +716,9 @@ replies.addEventListener("click", (event) => {
 const viewer = $<HTMLDialogElement>("#viewer");
 const viewerPicture = $<HTMLImageElement>(".viewer-picture");
 let viewed: Viewed | null = null;
+// Whether the viewer shows the pictures of a slideshow, which Use This One chooses from.
+let choosing = false;
+const viewerChoose = $<HTMLButtonElement>(".viewer-choose");
 function showViewed() {
   if (!viewed) {
     return;
@@ -731,15 +734,17 @@ function showViewed() {
   for (const step of viewer.querySelectorAll<HTMLElement>(".viewer-step")) {
     step.hidden = keys.length < 2;
   }
+  viewerChoose.hidden = !choosing;
+  viewerChoose.textContent = text("chat.choosePicture");
 }
 messages.addEventListener("click", (event) => {
   const tile = (event.target as Element).closest<HTMLElement>("[data-picture]");
   if (!tile?.dataset.picture) {
     return;
   }
-  const keys = tile
-    .closest<HTMLElement>("[data-slides]")
-    ?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
+  const slides = tile.closest<HTMLElement>("[data-slides]");
+  choosing = Boolean(slides);
+  const keys = slides?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
   viewed = { keys, at: Math.max(0, keys.indexOf(tile.dataset.picture)) };
   showViewed();
   viewer.showModal();
@@ -755,6 +760,29 @@ for (const step of viewer.querySelectorAll<HTMLButtonElement>(".viewer-step")) {
 $<HTMLButtonElement>(".viewer-close").addEventListener("click", () =>
   viewer.close(),
 );
+// The picture shown chosen, as Use This One does in the window: the chat goes on with it.
+viewerChoose.addEventListener("click", () => {
+  const key = viewed?.keys[viewed.at];
+  if (!key) {
+    return;
+  }
+  viewerChoose.disabled = true;
+  void post("/api/act", { type: "choose", key })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then(
+      (acted) => {
+        if (acted.ok) {
+          viewer.close();
+        } else {
+          toast(acted.message || text("phone.chooseFailed"));
+        }
+      },
+      () => toast(text("phone.chooseFailed")),
+    )
+    .finally(() => {
+      viewerChoose.disabled = false;
+    });
+});
 let swipeFrom: number | null = null;
 viewerPicture.addEventListener("pointerdown", (event) => {
   swipeFrom = event.clientX;

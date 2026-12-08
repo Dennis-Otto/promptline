@@ -23,12 +23,15 @@ contextBridge.exposeInMainWorld("app", {
     nest: (ids: readonly string[], turn: boolean): Promise<unknown> =>
         ipcRenderer.invoke("nest", { ids, turn }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
-    // A message to the agent of the chat, whose events come back one by one.
+    // A message to the agent of the chat, whose events come back one by one, with a
+    // picture of a slideshow that the user chose.
     chat: (
         prompt: string,
         files: readonly { name: string; data: Uint8Array }[] = [],
         references: readonly unknown[] = [],
-    ): Promise<void> => ipcRenderer.invoke("chat", prompt, files, references),
+        choice: unknown = null,
+    ): Promise<void> =>
+        ipcRenderer.invoke("chat", prompt, files, references, choice),
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
@@ -51,8 +54,9 @@ contextBridge.exposeInMainWorld("app", {
         id: string,
         prompt: string,
         references: readonly unknown[] = [],
+        choice: unknown = null,
     ): Promise<boolean> =>
-        ipcRenderer.invoke("chat-steer", id, prompt, references),
+        ipcRenderer.invoke("chat-steer", id, prompt, references, choice),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
     onChatReplaced: (listener: (log: unknown) => void): void => {
