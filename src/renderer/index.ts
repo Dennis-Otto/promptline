@@ -191,10 +191,10 @@ import {
   withPreset,
 } from "../shared/document/material-library.ts";
 import {
+  chooseMaterialEdit,
   laserProblem,
   MATERIALS,
   type Material,
-  materialEdit,
   materialOf,
 } from "../shared/document/materials.ts";
 import type {
@@ -259,7 +259,6 @@ import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import {
   DEFAULT_STAMP,
-  rubberIn,
   STAMP_RUBBER,
   type Stamp,
   type StampNames,
@@ -506,16 +505,19 @@ import {
 import {
   alignedText,
   bedToggled,
+  chosenText,
   cutText,
   DEVICE_NAMES,
   type DeviceStatuses,
   deviceButtonText,
   deviceEdit,
   deviceOf,
+  followedMaterial,
   forgottenHeights,
   foundDevices,
   freedText,
   heightMarks,
+  helpToggled,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
@@ -527,7 +529,6 @@ import {
   mosaicRequest,
   mosaicText,
   openingDevice,
-  presetThickness,
   readThickness,
   type SheetDevice,
   scannedText,
@@ -540,11 +541,9 @@ import { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
-  EDIT_MATERIALS,
   iconSvg,
   layerObjects,
   layerPatchEdit,
-  materialPickerHtml,
   mergeDownEdit,
   moveLayerEdit,
   PRESET_ACTIONS,
@@ -557,6 +556,11 @@ import {
   followMarks,
   pickMark,
 } from "./marks.ts";
+import {
+  EDIT_MATERIALS,
+  materialOptionsHtml,
+  pickerChoiceOf,
+} from "./material-picker.ts";
 import { testMaterial, testView, withTestView } from "./material-test-view.ts";
 import {
   materialDetailHtml,
@@ -667,7 +671,12 @@ import {
 } from "./size-tag.ts";
 import { openPad, type SketchPad } from "./sketch/index.ts";
 import { sketchSheetHtml } from "./sketch-sheet.ts";
-import { readStampSheet, stampSheetHtml } from "./stamp-sheet.ts";
+import {
+  readStampSheet,
+  stampMaterial,
+  stampRubber,
+  stampSheetHtml,
+} from "./stamp-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   readStickerSheet,
@@ -7543,11 +7552,13 @@ const materialSelect = document.querySelector("#material") as HTMLSelectElement;
  * renaming one, which keeps its field; and the material of the drawing above them.
  */
 function showLayers(shown: Document) {
-  materialSelect.innerHTML = materialPickerHtml(
-    chosenMaterial(shown, library.materials, locale),
-    library.materials,
-    locale,
-  );
+  const chosen = chosenMaterial(shown, library.materials, locale);
+  materialSelect.innerHTML = materialOptionsHtml(library.materials, locale, {
+    chosen: chosen?.id ?? null,
+    ...(chosen && !chosen.material ? { missing: chosen.name } : {}),
+    none: text("layers.material"),
+  });
+  materialSelect.dataset.chosen = chosen?.id ?? "";
   if (!layerList.querySelector("input.rename")) {
     layerList.innerHTML = layerRows(
       shown,
@@ -8222,30 +8233,81 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
-// The material: what the laser does on each layer by its process, as one step, and
-// the material that the drawing keeps; the last line opens the sheet of the materials.
+/**
+ * Makes a material of the library the drawing's, as both pickers of the drawing's
+ * material do, the layers panel and the sheet of the xTool devices: what the laser does
+ * on each layer by its process and the material that the drawing keeps, as one step,
+ * which both pickers then show. A material that no layer has values for is the
+ * drawing's all the same, which its tooltip says. Returns what it did, in a line.
+ */
+function chooseMaterial(id: string): string | null {
+  const material = materialOf(id, library.materials);
+  if (!(current && material)) {
+    return null;
+  }
+  const made = chooseMaterialEdit(current, material, locale);
+  const said = chosenText(material, made.layers.length, locale);
+  materialSelect.title =
+    made.layers.length > 0 ? text("layers.materialHint") : said;
+  void commit(made);
+  return said;
+}
+// The material of the layers panel; its last line opens the sheet of the materials.
 materialSelect.addEventListener("change", () => {
-  const chosen = materialSelect.value;
-  const material = materialOf(chosen, library.materials);
+  chooseMaterial(materialSelect.value);
   if (current) {
     showLayers(current);
   }
-  if (chosen === EDIT_MATERIALS) {
+});
+// "Edit Materials…", the last line of every material picker, opens the sheet of the
+// materials over the sheet that has the picker; the picker keeps what it showed, and
+// the sheet that owns it hears nothing of the line. Each other choice is kept, so that
+// the picker can go back to it.
+document.addEventListener(
+  "change",
+  (event) => {
+    const picker = event.target;
+    if (
+      !(
+        picker instanceof HTMLSelectElement &&
+        (picker === materialSelect || picker.dataset.picker !== undefined)
+      )
+    ) {
+      return;
+    }
+    if (picker.value !== EDIT_MATERIALS) {
+      picker.dataset.chosen = picker.value;
+      return;
+    }
+    event.stopImmediatePropagation();
+    picker.value = picker.dataset.chosen ?? "";
     openMaterialsSheet();
-    return;
-  }
-  if (current && material) {
-    // One whose processes none of the layers have says so on the menu.
-    try {
-      void commit(materialEdit(current, material, locale));
-      materialSelect.removeAttribute("aria-invalid");
-      materialSelect.title = text("layers.materialHint");
-    } catch (error) {
-      materialSelect.setAttribute("aria-invalid", "true");
-      materialSelect.title = `${text("refused.material")}: ${(error as Error).message}`;
+  },
+  true,
+);
+/**
+ * Draws the material pickers of the open sheets again for the library as it is now,
+ * each keeping its choice; one whose material went tells its sheet, as a choice does.
+ * The sheet of the xTool devices draws itself.
+ */
+function showMaterialPickers() {
+  for (const picker of document.querySelectorAll<HTMLSelectElement>(
+    "dialog[open] select[data-picker]:not(#laser-form select)",
+  )) {
+    const before = picker.value;
+    picker.innerHTML = materialOptionsHtml(
+      library.materials,
+      locale,
+      pickerChoiceOf(picker.dataset, before, [STAMP_RUBBER]),
+    );
+    if (picker.value !== before) {
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }
-});
+  if (laserSheet.open) {
+    showLaser(laserFields());
+  }
+}
 /** Takes the library that main says, and shows it where it shows. */
 function showLibrary(view: LibraryView) {
   library = view;
@@ -8255,6 +8317,7 @@ function showLibrary(view: LibraryView) {
   if (materialsSheet.open) {
     showMaterialsSheet();
   }
+  showMaterialPickers();
 }
 void window.app.materials().then(showLibrary);
 window.app.onMaterials(showLibrary);
@@ -11354,7 +11417,16 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
     return;
   }
-  laserState = { ...laserState, ...changes };
+  // The picker shows the drawing's material, as the layers panel does, and the
+  // thickness follows it where it changed.
+  const chosen = current
+    ? chosenMaterial(current, library.materials, locale)
+    : null;
+  laserState = followedMaterial(
+    { ...laserState, ...changes },
+    chosen?.id ?? null,
+    library.materials,
+  );
   const plates = current ? platesOf(current) : 1;
   laserForm.innerHTML = laserSheetHtml(
     laserState,
@@ -11372,6 +11444,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
         }
       : undefined,
     library.materials,
+    chosen,
   );
 }
 async function openLaserSheet() {
@@ -11513,11 +11586,14 @@ window.app.onMosaicProgress((done, of) => {
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
-    const thickness = presetThickness(field.value, library.materials);
-    const input =
-      laserForm.querySelector<HTMLInputElement>('[name="thickness"]');
-    if (thickness !== null && input) {
-      input.value = thickness;
+    // The material chosen is the drawing's, as in the layers panel, as one step; the
+    // sheet draws itself again once the document changed, the thickness following.
+    // A choice that changes nothing goes back to the drawing's material.
+    const said = chooseMaterial(field.value);
+    if (said && laserState) {
+      laserState = { ...laserState, message: said, failed: false };
+    } else {
+      showLaser(laserFields());
     }
     return;
   }
@@ -11542,6 +11618,13 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action.startsWith("help:")) {
+    // The "?" of an action shows its explanation under it, or hides it again.
+    laserState = helpToggled(
+      { ...laserState, ...laserFields() },
+      action.slice(5),
+    );
+    showLaser();
   } else if (action === "cancel-mosaic") {
     // The photo of the moment ends first, then the head goes home.
     void window.app.laser.cancelMosaic();
@@ -12119,18 +12202,25 @@ const stampSheet = document.querySelector("#stamp-sheet") as HTMLDialogElement;
 const stampForm = document.querySelector("#stamp-form") as HTMLFormElement;
 /** The values of the last stamp, which the sheet starts from the next time. */
 let lastStamp: Stamp = DEFAULT_STAMP;
-/** The rubber of the library, or the one that the stamp adds to it. */
-function stampRubber(): Material {
-  return rubberIn(library.materials) ?? STAMP_RUBBER;
+/** The material of the last stamp, which the sheet starts from the next time; the rubber at first. */
+let lastStampMaterial: string | null = null;
+/** The material that the picker of the stamp sheet chose, else the rubber. */
+function stampChosen(): Material {
+  return stampMaterial(
+    stampForm.querySelector<HTMLSelectElement>('select[name="material"]')
+      ?.value,
+    library.materials,
+  );
 }
 function openStampSheet() {
   if (!current || stillThere(current, selection).length === 0) {
     return;
   }
   stampForm.innerHTML = stampSheetHtml(
-    stampRubber().name[locale],
+    library.materials,
     locale,
     lastStamp,
+    lastStampMaterial ?? stampRubber(library.materials).id,
   );
   stampSheet.showModal();
   stampForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
@@ -12176,7 +12266,7 @@ function stampMade(): ReturnType<typeof stampEdit> | string | null {
       stamp,
       geometry,
       stampNames(),
-      stampRubber(),
+      stampChosen(),
       locale,
     ) ?? text("stamp.nothing")
   );
@@ -12194,8 +12284,13 @@ stampForm.addEventListener("submit", (event) => {
     return;
   }
   lastStamp = stampValues() as Stamp;
+  const material = stampChosen();
+  lastStampMaterial = material.id;
   // The drawing names the rubber now, which the library keeps where it has none.
-  if (!rubberIn(library.materials)) {
+  if (
+    material.id === STAMP_RUBBER.id &&
+    !library.materials.some((each) => each.id === STAMP_RUBBER.id)
+  ) {
     void keepMaterial(window.app.saveMaterial(STAMP_RUBBER));
   }
 });

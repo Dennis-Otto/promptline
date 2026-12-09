@@ -5,7 +5,6 @@ import { ADD_GROUPS, addMenuHtml } from "../src/renderer/add-menu.ts";
 import { addMenu } from "../src/renderer/menu.ts";
 import {
   gridSize,
-  materialChoice,
   readTestGridSheet,
   testGridSheetHtml,
   testGridSummary,
@@ -14,6 +13,14 @@ import { History } from "../src/shared/document/history.ts";
 import { MATERIALS } from "../src/shared/document/materials.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { evenValues } from "../src/shared/document/test-grid.ts";
+
+/** A material of the user's own, whose name lacks its thickness. */
+const OWN = {
+  id: "own-felt",
+  name: { en: "Felt", de: "Filz" },
+  thickness: 4,
+  laser: { cut: { power: 30, speed: 20, passes: 1 } },
+};
 
 /** The values that the sheet starts with, for the engraving of a vector. */
 const START = {
@@ -52,10 +59,11 @@ describe("the sheet of a material test", () => {
     assert.match(html, /name="passes" value="1"/);
     assert.match(html, /title="Von der niedrigsten bis zur höchsten Leistung/);
     assert.match(html, /data-grid="cancel"/);
-    // Without a material, none is chosen, and the title suggests one.
+    // Without a material, none is chosen, and the title suggests one; the picker still
+    // edits the materials.
     assert.match(
       html,
-      /<select name="material"><option value="" selected>Kein Material<\/option><\/select>/,
+      /<select name="material" data-picker data-chosen="" data-none="Kein Material" data-none-always><option value="" selected>Kein Material<\/option><hr><option value="::edit">Materialien bearbeiten …<\/option><\/select>/,
     );
     assert.match(html, /placeholder="z\. B\. Birke Sperrholz 3 mm"/);
     assert.match(
@@ -83,12 +91,11 @@ describe("the sheet of a material test", () => {
       testGridSheetHtml("score", "en", MATERIALS, "slate"),
       /name="powerFrom" value="5"/,
     );
-    // The choice offers only the materials that it can.
-    const cutting = materialChoice(MATERIALS, null, "en", (each) =>
-      Boolean(each.laser.cut),
+    // The same picker as everywhere, with the materials of the user's own first.
+    assert.match(
+      testGridSheetHtml("cut", "en", [...MATERIALS, OWN], "own-felt"),
+      /<option value="">No material<\/option><optgroup label="Your materials"><option value="own-felt" selected>Felt · 4 mm<\/option><\/optgroup><optgroup label="From Promptline">/,
     );
-    assert.doesNotMatch(cutting, /slate/);
-    assert.match(cutting, /<option value="plywood-3">Birch plywood 3 mm/);
   });
 
   it("makes the grid of its values, and says how large it is", () => {

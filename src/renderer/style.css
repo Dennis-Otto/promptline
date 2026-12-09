@@ -5959,58 +5959,134 @@ body.thinking .quick-actions {
   justify-self: end;
 }
 
+/* What the device does, as a grouped list: a row for each action, its icon and its
+   label, a smaller button beside it, and a "?" that opens its explanation below. The
+   first row is the main one, its icon in the accent. */
+#laser-sheet .laser-actions {
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  list-style: none;
+}
+
+#laser-sheet .laser-action {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-right: 6px;
+}
+
+#laser-sheet .laser-row + .laser-action {
+  border-top: 0.5px solid var(--separator);
+}
+
+#laser-sheet .laser-action-button {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 0;
+  text-align: left;
+}
+
+#laser-sheet .laser-action-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--material-solid);
+  color: var(--text-secondary);
+}
+
+#laser-sheet .laser-action.main .laser-action-icon {
+  background: var(--accent);
+  color: white;
+}
+
+#laser-sheet .laser-action-icon .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+#laser-sheet .laser-action-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#laser-sheet .laser-action.main .laser-action-label {
+  font-weight: 500;
+}
+
+#laser-sheet .laser-action-more {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background: var(--material-solid);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#laser-sheet .laser-action-help {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+
+#laser-sheet .laser-action-help[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+#laser-sheet .laser-action-help .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+#laser-sheet .laser-help-text {
+  margin: 0;
+  padding: 0 12px 10px 46px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 #settings #provider-keys .key-form .lucide {
   width: 14px;
   height: 14px;
 }
 
-/* A step of the X1, the measurement by the red dot or the alignment of its camera: its
-   hint, then its buttons, each on one line, the row breaking between them. */
+/* A step of the sheet with its hint over its buttons, as the plates of a drawing of
+   several. */
 #laser-sheet .laser-step {
   margin-top: 10px;
 }
 
-/* What moves the head and never ran on a real X1, until the user tried it. */
+/* What moves the head and never ran on a real X1, until the user tried it: a small,
+   quiet tag beside the label. */
 #laser-sheet .experimental {
-  display: inline-block;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: rgb(255 159 10 / 18%);
-  color: #b25000;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  vertical-align: 1px;
+  flex: none;
+  padding: 0 5px;
+  border: 0.5px solid var(--separator);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
 }
 
-/* On a button, the flask sits on its corner, taking no room from the row. */
-#laser-sheet [data-laser="capture-measured"] {
-  position: relative;
-}
-
-#laser-sheet .experimental.flask {
-  position: absolute;
-  top: -7px;
-  right: -5px;
-  padding: 1px 3px;
-  background: #fff1dc;
-  box-shadow: 0 0 0 1px rgb(255 159 10 / 45%);
-  line-height: 0;
-}
-
-#laser-sheet #laser-form .experimental.flask svg {
-  width: 13px;
-  height: 13px;
-}
-
-@media (prefers-color-scheme: dark) {
-  #laser-sheet .experimental {
-    color: #ffb340;
-  }
-
-  #laser-sheet .experimental.flask {
-    background: #3a2a12;
-  }
+/* The material of the drawing takes room for its name and thickness. */
+#laser-sheet .setting select[name="material"] {
+  width: 220px;
 }
 
 #laser-sheet .laser-step-buttons {

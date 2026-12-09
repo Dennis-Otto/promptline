@@ -5541,6 +5541,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await phoneSteps(page, app);
   await speedSteps(page, app);
   await materialsSteps(page, app);
+  await materialPickerSteps(page, app);
   await sizesSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
@@ -7534,6 +7535,312 @@ async function materialsSteps(page, app) {
   expect(
     unknown.value === id && unknown.text?.includes("Probe Kork"),
     `The menu of the material shows ${JSON.stringify(unknown)} once it is deleted.`,
+  );
+}
+
+/**
+ * One material picker everywhere: the sheet of the xTool devices shows the drawing's
+ * material in the same menu as the layers panel, Promptline's materials in their
+ * group, each thickness said once, and *Edit Materials…* last, which opens the library
+ * over the sheet. Chosen there, a material is the drawing's, with the values of its
+ * layers and the thickness, as one step that one undo takes back from both menus. The
+ * actions of the X1 stand as a calm list whose "?" opens an explanation, with small
+ * tags where untried; German fits, light and dark. A material test keeps a material of
+ * its own in the same menu. The main process stands in for a paired X1, so nothing
+ * reaches a device.
+ */
+async function materialPickerSteps(page, app) {
+  const language = await page.evaluate(() => document.documentElement.lang);
+  const status = await page.evaluate(() => window.app.laser.status());
+  const laserStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("laser-status");
+      ipcMain.handle("laser-status", () => status);
+    }, status);
+  await laserStatus({
+    paired: true,
+    ip: "192.0.2.10",
+    name: "xTool X1",
+    serial: null,
+    busy: false,
+  });
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.click('[data-panel="layers"]');
+  await page.selectOption("#material", "plywood-3");
+  await page.waitForFunction(
+    async () => (await window.app.document()).material?.id === "plywood-3",
+  );
+  const before = await page.evaluate(async () =>
+    (await window.app.document()).layers.map((layer) => layer.laser),
+  );
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="capture"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const pickers = () =>
+    page.evaluate(async () => {
+      const sheet = document.querySelector(
+        '#laser-sheet select[name="material"]',
+      );
+      const panel = document.querySelector("#material");
+      return {
+        drawing: (await window.app.document()).material?.id,
+        sheet: sheet?.value,
+        panel: panel.value,
+        thickness: document.querySelector(
+          '#laser-sheet input[name="thickness"]',
+        )?.value,
+        groups: [...(sheet?.querySelectorAll("optgroup") ?? [])].map(
+          (group) => group.label,
+        ),
+        labels: [...(sheet?.options ?? [])].map((option) => option.textContent),
+        panelLabels: [...panel.options].map((option) => option.textContent),
+        said: document.querySelector('#laser-sheet [role="status"]')
+          ?.textContent,
+      };
+    });
+  const opened = await pickers();
+  expect(
+    opened.sheet === "plywood-3" &&
+      opened.panel === "plywood-3" &&
+      opened.thickness === "3" &&
+      opened.groups.at(-1) === "Von Promptline" &&
+      opened.labels.includes("Birkensperrholz 3 mm") &&
+      opened.labels.includes("Schiefer · 5 mm") &&
+      !opened.labels.some((label) => /(\d+(?:,\d+)?) mm · \1 mm/.test(label)) &&
+      opened.labels.at(-1) === "Materialien bearbeiten …" &&
+      JSON.stringify(opened.labels) === JSON.stringify(opened.panelLabels),
+    `The device sheet opened its material as ${JSON.stringify(opened)}.`,
+  );
+  // Chosen in the device sheet, slate is the drawing's, in the layers panel too, and
+  // the thickness follows it.
+  await page.selectOption('#laser-sheet select[name="material"]', "slate");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet input[name="thickness"]')?.value ===
+        "5" && document.querySelector("#material")?.value === "slate",
+    null,
+    { timeout: 15_000 },
+  );
+  const chosen = await pickers();
+  expect(
+    chosen.drawing === "slate" &&
+      chosen.sheet === "slate" &&
+      chosen.said?.includes("Schiefer"),
+    `Choosing slate in the device sheet gave ${JSON.stringify(chosen)}.`,
+  );
+  // One undo takes back the material, the values of the layers and the thickness.
+  const undone = await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet input[name="thickness"]')?.value ===
+        "3" &&
+      document.querySelector('#laser-sheet select[name="material"]')?.value ===
+        "plywood-3",
+    null,
+    { timeout: 15_000 },
+  );
+  const back = await pickers();
+  const layersBack = await page.evaluate(async () =>
+    (await window.app.document()).layers.map((layer) => layer.laser),
+  );
+  expect(
+    undone === "Set the material Slate" &&
+      back.drawing === "plywood-3" &&
+      back.panel === "plywood-3" &&
+      JSON.stringify(layersBack) === JSON.stringify(before),
+    `Undo of the material undid "${undone}" to ${JSON.stringify(back)}, the layers ${JSON.stringify(layersBack)}.`,
+  );
+  // The actions as a calm list: a tooltip each, the explanation behind its "?", and a
+  // small tag where untried. In German, light and dark, nothing breaks or is cut off.
+  await page.click('#laser-sheet [data-laser="help:measure"]');
+  await page.waitForSelector("#laser-sheet .laser-help-text");
+  const calm = await page.evaluate(() => {
+    const tags = [...document.querySelectorAll("#laser-sheet .experimental")];
+    return {
+      help: document.querySelector("#laser-sheet .laser-help-text").textContent,
+      expanded: document
+        .querySelector('#laser-sheet [data-laser="help:measure"]')
+        .getAttribute("aria-expanded"),
+      order: [
+        ...document.querySelectorAll("#laser-sheet .laser-action-button"),
+      ].map((button) => button.dataset.laser),
+      tip: document.querySelector('#laser-sheet [data-laser="capture"]').title,
+      tags: tags.map((tag) => tag.textContent),
+      sizes: tags.map((tag) =>
+        Number.parseFloat(getComputedStyle(tag).fontSize),
+      ),
+      paragraphs: document.querySelectorAll("#laser-sheet .laser-actions p")
+        .length,
+      bottom: [
+        ...document.querySelectorAll("#laser-sheet .sheet-buttons button"),
+      ].map((button) => button.textContent),
+    };
+  });
+  expect(
+    calm.help.startsWith("Miss die Höhe") &&
+      calm.expanded === "true" &&
+      calm.order.join() ===
+        "capture,capture-measured,on-material,measure,capture-mosaic,align" &&
+      calm.tip === "Das Bett fotografieren und das Material darauf finden" &&
+      calm.tags.length === 4 &&
+      calm.tags.every((tag) => tag === "Experimentell") &&
+      calm.sizes.every((size) => size <= 11) &&
+      calm.paragraphs === 1 &&
+      calm.bottom.join() === "Schließen",
+    `The device sheet shows its actions as ${JSON.stringify(calm)}.`,
+  );
+  const crowded = () =>
+    page.evaluate(() => {
+      const sheet = document
+        .querySelector("#laser-form")
+        .getBoundingClientRect();
+      return [
+        ...document.querySelectorAll(
+          "#laser-sheet button, #laser-sheet select, #laser-sheet .laser-action-label",
+        ),
+      ]
+        .filter(
+          (each) =>
+            each.scrollHeight > each.clientHeight + 1 ||
+            each.scrollWidth > each.clientWidth + 1 ||
+            each.getBoundingClientRect().right > sheet.right + 1,
+        )
+        .map((each) => each.textContent.slice(0, 40) || each.name);
+    });
+  const wasDark = await page.evaluate(
+    () => matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    const cut = await crowded();
+    const look = await page.evaluate(() => {
+      const label = document.querySelector("#laser-sheet .laser-action-label");
+      const icon = document.querySelector(
+        "#laser-sheet .laser-action.main .laser-action-icon",
+      );
+      return [getComputedStyle(label).color, getComputedStyle(icon).color];
+    });
+    expect(
+      cut.length === 0 &&
+        look[0].startsWith(
+          colorScheme === "dark" ? "rgba(255, 255, 255" : "rgba(0, 0, 0",
+        ) &&
+        look[1] === "rgb(255, 255, 255)",
+      `In ${colorScheme}, the device sheet cuts ${cut.join(", ")} and shows ${look.join(" and ")}.`,
+    );
+  }
+  await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
+  await page.click('#laser-sheet [data-laser="help:measure"]');
+  await page.waitForFunction(
+    () => !document.querySelector("#laser-sheet .laser-help-text"),
+  );
+  // Its last line opens the library over the sheet, which keeps its material; a new
+  // material of the user's own then stands first in its own group.
+  await page.selectOption('#laser-sheet select[name="material"]', "::edit");
+  await page.waitForSelector(
+    '#materials-sheet[open] [data-materials-act="new"]',
+  );
+  const kept = await pickers();
+  expect(
+    kept.sheet === "plywood-3" &&
+      kept.drawing === "plywood-3" &&
+      (await page.evaluate(() => document.querySelector("#laser-sheet").open)),
+    `Edit Materials… left the device sheet at ${JSON.stringify(kept)}.`,
+  );
+  await page.click('#materials-sheet [data-materials-act="new"]');
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("name") === "name",
+  );
+  await page.fill('#materials-form [name="name"]', "Probe Filz");
+  await page.press('#materials-form [name="name"]', "Enter");
+  await page.waitForFunction(() =>
+    document
+      .querySelector('#laser-sheet select[name="material"] optgroup')
+      ?.textContent.includes("Probe Filz"),
+  );
+  const own = await pickers();
+  expect(
+    own.groups[0] === "Eigene Materialien" &&
+      own.groups.at(-1) === "Von Promptline" &&
+      own.labels.some((label) => /^Probe Filz · [\d,]+ mm$/.test(label)) &&
+      own.sheet === "plywood-3",
+    `With a material of the user's own, the device sheet offers ${JSON.stringify(own)}.`,
+  );
+  await page.click('#materials-sheet [data-materials-act="delete"]');
+  await page.waitForSelector("#alert[open]");
+  await page.click("#alert button.default");
+  await page.waitForFunction(
+    () =>
+      !document
+        .querySelector('#laser-sheet select[name="material"]')
+        ?.textContent.includes("Probe Filz"),
+  );
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  await page.waitForSelector("#materials-sheet", { state: "hidden" });
+  expect(
+    await page.evaluate(() => document.querySelector("#laser-sheet").open),
+    "Closing the library closed the device sheet as well.",
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.waitForSelector("#laser-sheet", { state: "hidden" });
+  // A material test tests a material of its own on purpose, in the same menu, whose
+  // last line opens the library too.
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="test-grid"]');
+  await page.waitForSelector("#grid-sheet[open]");
+  const grid = await page.evaluate(() => {
+    const picker = document.querySelector('#grid-form [name="material"]');
+    return {
+      value: picker.value,
+      first: picker.options[0]?.textContent,
+      last: [...picker.options].at(-1)?.textContent,
+      groups: [...picker.querySelectorAll("optgroup")].map(
+        (group) => group.label,
+      ),
+    };
+  });
+  expect(
+    grid.value === "plywood-3" &&
+      grid.first === "Kein Material" &&
+      grid.last === "Materialien bearbeiten …" &&
+      grid.groups.at(-1) === "Von Promptline",
+    `The material test offers its material as ${JSON.stringify(grid)}.`,
+  );
+  await page.selectOption('#grid-form [name="material"]', "walnut-3");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#grid-sheet")?.open &&
+      document.querySelector('#grid-form [name="material"]')?.value ===
+        "walnut-3",
+  );
+  await page.selectOption('#grid-form [name="material"]', "::edit");
+  await page.waitForSelector(
+    '#materials-sheet[open] [data-materials-act="done"]',
+  );
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  await page.waitForSelector("#materials-sheet", { state: "hidden" });
+  const tested = await page.evaluate(async () => ({
+    open: document.querySelector("#grid-sheet").open,
+    test: document.querySelector('#grid-form [name="material"]')?.value,
+    drawing: (await window.app.document()).material?.id,
+  }));
+  expect(
+    tested.open && tested.test === "walnut-3" && tested.drawing === "plywood-3",
+    `After the library, the material test shows ${JSON.stringify(tested)}.`,
+  );
+  await page.click('#grid-form [data-grid="cancel"]');
+  await page.waitForSelector("#grid-sheet", { state: "hidden" });
+  await laserStatus(status);
+  await page.evaluate(
+    (language) => window.app.setSettings({ language }),
+    language,
+  );
+  await page.waitForFunction(
+    (language) => document.documentElement.lang === language,
+    language,
   );
 }
 
@@ -10321,7 +10628,13 @@ async function stampSteps(page, app) {
   await command("stamp");
   await page.waitForSelector("#stamp-sheet[open]");
   const again = await page.inputValue('#stamp-form input[name="margin"]');
-  expect(again === "4", `The sheet opened again with the margin ${again}.`);
+  const againMaterial = await page.inputValue(
+    '#stamp-form select[name="material"]',
+  );
+  expect(
+    again === "4" && againMaterial === "own-stamp-rubber",
+    `The sheet opened again with the margin ${again} and ${againMaterial}.`,
+  );
   await page.click('#stamp-form [data-stamp="cancel"]');
   await page.waitForSelector("#stamp-sheet", { state: "hidden" });
   // The chat makes one by the name of the letter, without the notch.

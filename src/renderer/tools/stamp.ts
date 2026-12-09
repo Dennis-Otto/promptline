@@ -11,8 +11,8 @@
 
 import { CUT_STYLE } from "../../shared/document/folding.ts";
 import {
+  chooseMaterialEdit,
   type Material,
-  materialEdit,
 } from "../../shared/document/materials.ts";
 import { outlineBox } from "../../shared/document/measure.ts";
 import {
@@ -207,7 +207,7 @@ export function stampEdit(
     ),
   ];
   if (material) {
-    for (const operation of materialEdit(running, material, locale)
+    for (const operation of chooseMaterialEdit(running, material, locale)
       .operations) {
       run(operation);
     }

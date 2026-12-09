@@ -1001,7 +1001,7 @@ const EN = {
   "stamp.margin": "Margin",
   "stamp.handle": "Notch at the top",
   "stamp.hint":
-    "The selection comes mirrored, so that the stamp prints it the right way round; everything around it inside the frame is engraved away, and the frame is cut out. The notch shows which way up the stamp goes onto its handle. The drawing takes the material {material}.",
+    "The selection comes mirrored, so that the stamp prints it the right way round; everything around it inside the frame is engraved away, and the frame is cut out. The notch shows which way up the stamp goes onto its handle. The drawing takes the material chosen.",
   "stamp.make": "Make Stamp",
   "stamp.refused": "The margin is above 0 and at most {most} mm.",
   "stamp.nothing":
@@ -1741,6 +1741,22 @@ const EN = {
   "laser.experimental": "Experimental",
   "laser.experimentalHint":
     "Not yet tested on a real X1: the head moves. Try it with room above the material, and tell whether it works.",
+  "laser.actions": "What the device does",
+  "laser.help": "What “{action}” does",
+  "laser.captureHint":
+    "Takes a photo of the bed with the camera chosen, its light on, and lays it straight onto the artboard for the thickness, or the height measured. Promptline finds the material on it, which nesting then fills.",
+  "laser.tipCapture": "Photograph the bed and find the material on it",
+  "laser.tipCaptureMeasured":
+    "A photo, then the height of the largest piece by the red dot",
+  "laser.tipOnMaterial":
+    "A photo with its height, your design onto the largest piece, then xTool Studio",
+  "laser.tipMeasure": "Measure the height where you click in the picture",
+  "laser.tipMosaic": "A sharp photo of the selection by the close camera",
+  "laser.tipAlign": "Align the camera with the laser by the scored test cross",
+  "laser.tipScan": "Fetch the last scan of the mat from the C1",
+  "laser.tipCut":
+    "Fetch the scan and draw a cut line around each printed shape",
+  "laser.tipFree": "Find what of a sheet used before is still free",
   "laser.measurePoints": "Several Points",
   "laser.measurePick":
     "Click the material where the red dot should measure, away from its edges.",
@@ -2155,6 +2171,7 @@ const EN = {
   "materials.origin.built-in": "From Promptline",
   "materials.origin.edited": "From Promptline, changed",
   "materials.origin.own": "Your own",
+  "materials.groupOwn": "Your materials",
   "materials.processHint":
     "The standard values of the process, and your presets. Empty values: the material has none for this process.",
   "materials.power": "Power",
@@ -3210,7 +3227,7 @@ const DE: Record<MessageKey, string> = {
   "stamp.margin": "Rand",
   "stamp.handle": "Kerbe für oben",
   "stamp.hint":
-    "Die Auswahl wird gespiegelt, damit der Stempel sie richtig herum druckt; alles um sie herum im Rahmen wird weggraviert, und der Rahmen wird ausgeschnitten. Die Kerbe zeigt, wie herum der Stempel auf den Griff kommt. Die Zeichnung bekommt das Material {material}.",
+    "Die Auswahl wird gespiegelt, damit der Stempel sie richtig herum druckt; alles um sie herum im Rahmen wird weggraviert, und der Rahmen wird ausgeschnitten. Die Kerbe zeigt, wie herum der Stempel auf den Griff kommt. Die Zeichnung bekommt das gewählte Material.",
   "stamp.make": "Stempel erstellen",
   "stamp.refused": "Der Rand ist über 0 und höchstens {most} mm.",
   "stamp.nothing":
@@ -3956,6 +3973,23 @@ const DE: Record<MessageKey, string> = {
   "laser.experimental": "Experimentell",
   "laser.experimentalHint":
     "Noch nicht an einem echten X1 getestet: Der Kopf fährt dabei. Probier es mit Abstand zum Material und sag Bescheid, ob es klappt.",
+  "laser.actions": "Was das Gerät macht",
+  "laser.help": "Was „{action}“ macht",
+  "laser.captureHint":
+    "Nimmt ein Foto des Betts mit der gewählten Kamera auf, mit Licht, und legt es gerade auf die Arbeitsfläche, für die Dicke oder die gemessene Höhe. Promptline findet das Material darauf, das das Verschachteln dann füllt.",
+  "laser.tipCapture": "Das Bett fotografieren und das Material darauf finden",
+  "laser.tipCaptureMeasured":
+    "Ein Foto, dann die Höhe des größten Stücks mit dem roten Punkt",
+  "laser.tipOnMaterial":
+    "Ein Foto mit Höhe, dein Design aufs größte Stück, dann xTool Studio",
+  "laser.tipMeasure": "Die Höhe dort messen, wo du ins Bild klickst",
+  "laser.tipMosaic": "Ein scharfes Foto der Auswahl mit der Nahkamera",
+  "laser.tipAlign":
+    "Die Kamera am geritzten Testkreuz auf den Laser ausrichten",
+  "laser.tipScan": "Den letzten Scan der Matte vom C1 holen",
+  "laser.tipCut":
+    "Den Scan holen und um jede gedruckte Form eine Schnittlinie ziehen",
+  "laser.tipFree": "Finden, was von einem benutzten Bogen noch frei ist",
   "laser.measurePoints": "Mehrere Punkte",
   "laser.measurePick":
     "Klicke auf das Material, wo der rote Punkt messen soll, nicht an einer Kante.",
@@ -4381,6 +4415,7 @@ const DE: Record<MessageKey, string> = {
   "materials.origin.built-in": "Von Promptline",
   "materials.origin.edited": "Von Promptline, geändert",
   "materials.origin.own": "Eigenes Material",
+  "materials.groupOwn": "Eigene Materialien",
   "materials.processHint":
     "Die Standardwerte des Prozesses und deine Presets. Leere Werte: Das Material hat für diesen Prozess keine.",
   "materials.power": "Leistung",

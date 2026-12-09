@@ -20,6 +20,7 @@ import { MAX_KERF } from "../shared/document/model.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
+import { materialPickerHtml } from "./material-picker.ts";
 
 /** The names of what an inlay adds, in a language. */
 export function inlayNamesOf(locale: Locale = "en"): InlayNames {
@@ -64,13 +65,9 @@ export function inlaySheetHtml(
 ): string {
   const text = textOf(locale);
   const say = (key: Parameters<typeof text>[0]) => escapeHtml(text(key));
-  const options = (selected: string) =>
-    materials
-      .map(
-        (material) =>
-          `<option value="${escapeHtml(material.id)}"${material.id === selected ? " selected" : ""}>${escapeHtml(material.name[locale])}</option>`,
-      )
-      .join("");
+  // The same picker as everywhere, of the materials that the laser cuts.
+  const picker = (name: string, chosen: string) =>
+    materialPickerHtml(name, materials, locale, { chosen, cutsOnly: true });
   const kerf = (name: string, label: string, id: string) =>
     `<label class="setting"><span>${escapeHtml(label)}</span><span class="with-unit"><input name="${name}" value="${escapeHtml(
       kerfField(
@@ -83,9 +80,9 @@ export function inlaySheetHtml(
   return (
     `<p class="hint">${say("inlay.hint")}</p>` +
     `<div class="settings-group">` +
-    `<label class="setting"><span>${say("inlay.base")}</span><select name="base">${options(chosen.base)}</select></label>` +
+    `<label class="setting"><span>${say("inlay.base")}</span>${picker("base", chosen.base)}</label>` +
     kerf("baseKerf", text("inlay.baseKerf"), chosen.base) +
-    `<label class="setting"><span>${say("inlay.insert")}</span><select name="insert">${options(chosen.insert)}</select></label>` +
+    `<label class="setting"><span>${say("inlay.insert")}</span>${picker("insert", chosen.insert)}</label>` +
     kerf("insertKerf", text("inlay.insertKerf"), chosen.insert) +
     // The fit from tight to loose, exact in its middle.
     `<div class="setting fit"><span>${say("inlay.fit")}</span>` +

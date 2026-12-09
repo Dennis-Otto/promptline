@@ -3,11 +3,11 @@ import { describe, it } from "node:test";
 import { MaterialStore } from "../src/main/material-store.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import {
-  cuts,
   kerfTestSheetHtml,
   kerfTestSummary,
   readKerfTestSheet,
 } from "../src/renderer/kerf-test-sheet.ts";
+import { cuts } from "../src/renderer/material-picker.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -244,11 +244,13 @@ describe("the sheet of a kerf test", () => {
     assert.match(html, /name="depth" value="10"/);
     assert.match(html, /title="Vom weitesten bis zum engsten Schlitz, in mm"/);
     assert.match(html, /data-kerf="cancel"/);
-    // A material that isn't cut is no choice, so none is chosen.
+    // A material that isn't cut is no choice, so none is chosen; the picker is the same
+    // as everywhere, of the materials that the laser cuts.
     assert.match(
       kerfTestSheetHtml("en", MATERIALS, "slate"),
-      /<option value="" selected>No material<\/option>/,
+      /<select name="material" data-picker data-chosen="" data-none="No material" data-none-always data-cuts-only><option value="" selected>No material<\/option>/,
     );
+    assert.match(html, /Materialien bearbeiten …<\/option><\/select>/);
     assert.match(kerfTestSheetHtml(), /name="from" value="0.05"/);
   });
 

@@ -198,6 +198,7 @@ import {
   MAX_THICKNESS,
   type MaterialProcess,
   matchingPreset,
+  materialLabel,
   presetEdit,
   presetNamed,
   presetsOf,
@@ -206,10 +207,10 @@ import {
   withPreset,
 } from "../../shared/document/material-library.ts";
 import {
+  chooseMaterialEdit,
   type Laser,
   MATERIALS,
   type Material,
-  materialEdit,
   materialOf,
 } from "../../shared/document/materials.ts";
 import {
@@ -714,6 +715,11 @@ function materialEntry(material: Material) {
   return {
     id: material.id,
     name: material.name,
+    // As every picker of the window names it, with its thickness where the name lacks it.
+    label: {
+      en: materialLabel(material, "en"),
+      de: materialLabel(material, "de"),
+    },
     own: !builtIn(material.id),
     thickness: material.thickness,
     ...(material.kerf ? { kerf: material.kerf } : {}),
@@ -2576,7 +2582,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -2610,7 +2616,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Returns the layers set.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
     input: {
       material: z
         .string()
@@ -2618,16 +2624,12 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { material }) => {
-      const made = materialEdit(
+      const made = chooseMaterialEdit(
         workspace.history.document,
         materialById(workspace, material),
       );
       step(workspace, made.label, made.operations);
-      return {
-        layers: made.operations.flatMap((operation) =>
-          operation.type === "update-layer" ? [operation.id] : [],
-        ),
-      };
+      return { layers: made.layers };
     },
   }),
   tool({

@@ -3,13 +3,31 @@
  * paired or not, its working area and address, a check where the drawing is set up for
  * it, and a button that removes its pairing. A device chosen in the list sets the
  * artboard to its working area, as one step. Pairing a device searches the network for
- * both. Below the list, what the device chosen does: for the X1, its photo of the bed
- * with the material found on it and the test cross that aligns the camera with the
- * laser, and the detail photo of its close camera; for the C1, its last scan of the
- * mat. For both, whether the canvas shows the picture and the project keeps it. Plain functions, so that the tests run them without
- * a page; index.ts wires them to the DOM and to the calls of the main process.
+ * both. Below the list, what the device chosen does, as a calm list of buttons, each
+ * with a short tooltip and a small "?" that opens its explanation: for the X1, the
+ * camera, the material of the drawing in the same picker as the layers panel, and its
+ * thickness; then the photo, the photo with its height, the design onto the material,
+ * the height, the detail photo and the alignment of the camera; for the C1, its last
+ * scan of the mat. For both, whether the canvas shows the picture and the project
+ * keeps it. Plain functions, so that the tests run them without a page; index.ts wires
+ * them to the DOM and to the calls of the main process.
  */
-import { Camera, Check, FlaskConical, Plus, ScanLine, Trash2 } from "lucide";
+import {
+  ArrowDownToDot,
+  Camera,
+  Check,
+  CircleQuestionMark,
+  Crosshair,
+  Focus,
+  type IconNode,
+  Plus,
+  ScanLine,
+  Scissors,
+  SquareDashed,
+  Target,
+  Trash2,
+  ZoomIn,
+} from "lucide";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type {
   LaserAnswer,
@@ -30,10 +48,11 @@ import {
   type Point,
 } from "../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../shared/document/machines.ts";
+import type { ChosenMaterial } from "../shared/document/material-library.ts";
 import {
+  chooseMaterialEdit,
   MATERIALS,
   type Material,
-  materialEdit,
   materialOf,
 } from "../shared/document/materials.ts";
 import type { Document } from "../shared/document/model.ts";
@@ -46,6 +65,7 @@ import {
 } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { materialPickerHtml } from "./material-picker.ts";
 import type { Edit } from "./tools/shapes.ts";
 
 /** The devices of the sheet: the X1 and its cameras, the C1 and its scanner. */
@@ -83,7 +103,10 @@ export interface LaserSheetState {
   /** The address that the user typed, for a device that the search doesn't reach. */
   readonly address: string;
   readonly camera: BedCamera;
-  /** The preset of the material, or "" for another. */
+  /**
+   * The material of the drawing, which the picker of the sheet shows as the layers
+   * panel does, or "" for none; the thickness of the field is its own.
+   */
   readonly material: string;
   readonly thickness: string;
   /** What the last call said, and whether it went wrong. */
@@ -93,6 +116,8 @@ export interface LaserSheetState {
   readonly suggestion: MaterialGuess | null;
   /** How far the detail photo that runs is: its photos done, of how many. */
   readonly mosaic: { readonly done: number; readonly of: number } | null;
+  /** The action whose explanation the sheet shows under its button, by its "?", or null. */
+  readonly help: string | null;
 }
 
 /**
@@ -114,13 +139,44 @@ export function laserSheetState(
     found: [],
     address: "",
     camera: "far",
-    material: preset?.id ?? "",
+    material: material ?? "",
     thickness: preset ? String(preset.thickness) : "3",
     message: "",
     failed: false,
     suggestion: null,
     mosaic: null,
+    help: null,
   };
+}
+
+/**
+ * The sheet with the material of the drawing, which both pickers show: where the
+ * drawing names another material than the sheet showed, as after a choice in the layers
+ * panel, an undo or a step of the chat, the sheet takes it, and the thickness of its
+ * field becomes the material's; else the sheet stays as it is, a thickness typed too.
+ */
+export function followedMaterial(
+  state: LaserSheetState,
+  material: string | null,
+  library: readonly Material[] = MATERIALS,
+): LaserSheetState {
+  const id = material ?? "";
+  if (id === state.material) {
+    return state;
+  }
+  return {
+    ...state,
+    material: id,
+    thickness: presetThickness(id, library) ?? state.thickness,
+  };
+}
+
+/** The sheet with the explanation of an action shown, or hidden where it showed. */
+export function helpToggled(
+  state: LaserSheetState,
+  action: string,
+): LaserSheetState {
+  return { ...state, help: state.help === action ? null : action };
 }
 
 /**
@@ -355,10 +411,144 @@ export function laserPlatesHtml(
   );
 }
 
+/** A button of the sheet's list of actions: what it does, how it looks and what explains it. */
+interface LaserAction {
+  /** What the button does, as its data-laser says. */
+  readonly action: string;
+  readonly label: MessageKey;
+  readonly icon: IconNode;
+  /** The tooltip of the button, a short line. */
+  readonly tip: MessageKey;
+  /** The explanation that the "?" opens. */
+  readonly hint: MessageKey;
+  /** Whether it moves the head of the X1 and never ran on a real one, until the user tried it. */
+  readonly untried?: boolean;
+  /** A smaller button beside it, which does the same another way or prepares it. */
+  readonly more?: { readonly action: string; readonly label: MessageKey };
+}
+
+/**
+ * What the X1 does, in the order a user goes: the photo, the photo with its height, the
+ * design onto the material, the height alone, the detail photo, and the alignment.
+ */
+const X1_ACTIONS: readonly LaserAction[] = [
+  {
+    action: "capture",
+    label: "laser.capture",
+    icon: Camera,
+    tip: "laser.tipCapture",
+    hint: "laser.captureHint",
+  },
+  {
+    action: "capture-measured",
+    label: "laser.captureMeasured",
+    icon: Focus,
+    tip: "laser.tipCaptureMeasured",
+    hint: "laser.captureMeasuredHint",
+    untried: true,
+  },
+  {
+    action: "on-material",
+    label: "laser.onMaterial",
+    icon: Target,
+    tip: "laser.tipOnMaterial",
+    hint: "laser.onMaterialHint",
+    untried: true,
+  },
+  {
+    action: "measure",
+    label: "laser.measure",
+    icon: ArrowDownToDot,
+    tip: "laser.tipMeasure",
+    hint: "laser.measureHint",
+    untried: true,
+    more: { action: "measure-points", label: "laser.measurePoints" },
+  },
+  {
+    action: "capture-mosaic",
+    label: "laser.captureMosaic",
+    icon: ZoomIn,
+    tip: "laser.tipMosaic",
+    hint: "laser.mosaicHint",
+    untried: true,
+  },
+  {
+    action: "align",
+    label: "laser.align",
+    icon: Crosshair,
+    tip: "laser.tipAlign",
+    hint: "laser.alignHint",
+    more: { action: "cross", label: "laser.addCross" },
+  },
+];
+
+/** What the C1 does: its last scan, the cut around a print, and the free area of a scan under the drawing. */
+const C1_ACTIONS: readonly LaserAction[] = [
+  {
+    action: "scan",
+    label: "laser.scan",
+    icon: ScanLine,
+    tip: "laser.tipScan",
+    hint: "laser.scanHint",
+  },
+  {
+    action: "cut-scan",
+    label: "laser.cut",
+    icon: Scissors,
+    tip: "laser.tipCut",
+    hint: "laser.cutHint",
+  },
+  {
+    action: "free",
+    label: "laser.free",
+    icon: SquareDashed,
+    tip: "laser.tipFree",
+    hint: "laser.freeHint",
+  },
+];
+
+/**
+ * The list of actions as HTML: a row for each, its button with its icon and its label,
+ * the quiet tag of what is untried, a smaller button beside it, and its "?", which
+ * shows its explanation under the row. The first is the main one, as a photo or a scan.
+ */
+function actionsHtml(
+  actions: readonly LaserAction[],
+  state: LaserSheetState,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
+  const busy = state.busy ? " disabled" : "";
+  const rows = actions.map((each, index) => {
+    const label = say(each.label);
+    const open = state.help === each.action;
+    const tag = each.untried
+      ? `<span class="experimental" title="${say("laser.experimentalHint")}">${say("laser.experimental")}</span>`
+      : "";
+    const more = each.more
+      ? `<button type="button" data-laser="${each.more.action}" class="laser-action-more"${busy}>${say(each.more.label)}</button>`
+      : "";
+    return (
+      `<li class="laser-row laser-action${index === 0 ? " main" : ""}">` +
+      `<button type="button" data-laser="${each.action}" class="laser-action-button" title="${say(each.tip)}"${busy}>` +
+      `<span class="laser-action-icon">${iconSvg(each.icon)}</span><span class="laser-action-label">${label}</span>${tag}</button>` +
+      more +
+      `<button type="button" data-laser="help:${each.action}" class="laser-action-help" aria-expanded="${open}" aria-label="${say("laser.help", { action: text(each.label) })}" title="${say("laser.help", { action: text(each.label) })}">${iconSvg(CircleQuestionMark)}</button>` +
+      `</li>` +
+      (open
+        ? `<li class="laser-row laser-action-hint"><p class="laser-help-text">${say(each.hint)}</p></li>`
+        : "")
+    );
+  });
+  return `<ul class="laser-actions" aria-label="${say("laser.actions")}">${rows.join("")}</ul>`;
+}
+
 /**
  * The form of the sheet as HTML, for its state, the bed of the document and the
  * machine whose working area its artboard is; for a drawing of several plates, the
- * plate that the laser runs now.
+ * plate that the laser runs now. The picker of the material shows the material of the
+ * drawing as the layers panel does, the one given, else the sheet's of the library.
  */
 export function laserSheetHtml(
   state: LaserSheetState,
@@ -367,22 +557,14 @@ export function laserSheetHtml(
   machine?: string,
   plate?: LaserPlate,
   library: readonly Material[] = MATERIALS,
+  chosen?: ChosenMaterial | null,
 ): string {
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
   const busy = state.busy ? " disabled" : "";
   const plates = laserPlatesHtml(plate, locale, busy);
-  const button = (action: string, label: string, kind = "", title = "") =>
-    `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${title ? ` title="${title}"` : ""}${busy}>${label}</button>`;
-  // A step of the X1 with its own buttons under its hint, which keeps the buttons at
-  // the bottom to closing and the photo.
-  // What moves the head of the X1 and never ran on a real one is marked, until the
-  // user tried it.
-  const experimental = `<span class="experimental" title="${say("laser.experimentalHint")}">${say("laser.experimental")}</span>`;
-  // In the row at the bottom, where the words would crowd it, a flask on the corner says as much.
-  const flask = `<span class="experimental flask" role="img" aria-label="${say("laser.experimental")}">${iconSvg(FlaskConical)}</span>`;
-  const step = (hint: MessageKey, buttons: string, untried = false) =>
-    `<div class="laser-step"><p class="hint">${untried ? `${experimental} ` : ""}${say(hint)}</p><div class="laser-step-buttons">${buttons}</div></div>`;
+  const button = (action: string, label: string, kind = "") =>
+    `<button type="button" data-laser="${action}"${kind ? ` class="${kind}"` : ""}${busy}>${label}</button>`;
   // While a detail photo runs, how far it is, and its button that cancels it.
   const message =
     state.busy && state.mosaic
@@ -409,10 +591,10 @@ export function laserSheetHtml(
     const forget = status.paired
       ? `<button type="button" class="device-forget" data-laser="forget:${each}" title="${say("laser.forgetDevice", { device: DEVICE_NAMES[each] })}" aria-label="${say("laser.forgetDevice", { device: DEVICE_NAMES[each] })}"${busy}>${iconSvg(Trash2)}</button>`
       : "";
-    const chosen = each === state.device && !state.adding;
+    const picked = each === state.device && !state.adding;
     return (
-      `<li class="device-row${chosen ? " chosen" : ""}${status.paired ? " paired" : ""}">` +
-      `<button type="button" class="device-use" data-laser="use:${each}"${chosen ? ' aria-current="true"' : ""}${busy}>` +
+      `<li class="device-row${picked ? " chosen" : ""}${status.paired ? " paired" : ""}">` +
+      `<button type="button" class="device-use" data-laser="use:${each}"${picked ? ' aria-current="true"' : ""}${busy}>` +
       `<span class="device-icon">${iconSvg(DEVICE_ICONS[each])}</span>` +
       `<span class="device-text"><span class="device-name">${name}</span><span class="device-detail">${size} · ${where}</span></span>` +
       `${used}</button>${forget}</li>`
@@ -428,6 +610,7 @@ export function laserSheetHtml(
   const shown = bed?.photo
     ? `<div class="settings-group">${check("shown", "laser.showPhoto", bed.shown)}${check("kept", "laser.keepPhoto", bed.kept)}</div>`
     : "";
+  const close = `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}</div>`;
   if (state.adding) {
     const found = state.found
       .map((each, index) => {
@@ -459,36 +642,31 @@ export function laserSheetHtml(
     );
   }
   if (state.device === "c1") {
-    // Print on paper and scan it: the last scan with cut lines around the print.
-    const cut = step(
-      "laser.cutHint",
-      button("cut-scan", say("laser.cut"), "laser-step-button"),
+    // The free area only of a scan under the drawing, a sheet used before.
+    const actions = C1_ACTIONS.filter(
+      (each) => each.action !== "free" || bed?.photo?.camera === "scan",
     );
-    // With a scan under the drawing: what of a sheet used before is still free.
-    const scanned =
-      bed?.photo?.camera === "scan"
-        ? step(
-            "laser.freeHint",
-            button("free", say("laser.free"), "laser-step-button"),
-          )
-        : "";
     return (
       list +
       plates +
-      `<p class="hint">${say("laser.scanHint")}</p>` +
-      cut +
-      scanned +
+      actionsHtml(actions, state, locale) +
       shown +
       message +
-      `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("scan", say("laser.scan"), "primary")}</div>`
+      close
     );
   }
-  const options = library
-    .map(
-      ({ id, name, thickness }) =>
-        `<option value="${id}"${id === state.material ? " selected" : ""}>${escapeHtml(name[locale])} · ${formatNumber(locale, thickness)} mm</option>`,
-    )
-    .join("");
+  // The material of the drawing, as the layers panel shows it: choosing one here makes
+  // it the drawing's, and its thickness that of the field.
+  const material =
+    chosen === undefined
+      ? state.material
+        ? {
+            id: state.material,
+            name: state.material,
+            material: materialOf(state.material, library),
+          }
+        : null
+      : chosen;
   const cameras = BED_CAMERAS.map(
     (camera) =>
       `<option value="${camera}"${camera === state.camera ? " selected" : ""}>${say(CAMERA_KEYS[camera])}</option>`,
@@ -498,39 +676,24 @@ export function laserSheetHtml(
     plates +
     `<div class="settings-group">` +
     `<label class="setting"><span>${say("laser.camera")}</span><select name="camera">${cameras}</select></label>` +
-    `<label class="setting"><span>${say("laser.material")}</span><select name="material"><option value=""${state.material ? "" : " selected"}>${say("laser.materialOther")}</option>${options}</select></label>` +
+    `<label class="setting"><span>${say("laser.material")}</span>${materialPickerHtml(
+      "material",
+      library,
+      locale,
+      {
+        chosen: material?.id ?? null,
+        ...(material && !material.material ? { missing: material.name } : {}),
+        none: text("laser.materialOther"),
+      },
+    )}</label>` +
     `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
     suggestionHtml(state, locale) +
-    step(
-      "laser.onMaterialHint",
-      button("on-material", say("laser.onMaterial"), "laser-step-button"),
-      true,
-    ) +
-    step(
-      "laser.measureHint",
-      button("measure", say("laser.measure"), "laser-step-button") +
-        button(
-          "measure-points",
-          say("laser.measurePoints"),
-          "laser-step-button",
-        ),
-      true,
-    ) +
+    actionsHtml(X1_ACTIONS, state, locale) +
     heightHtml(bed, locale, busy) +
-    step(
-      "laser.mosaicHint",
-      button("capture-mosaic", say("laser.captureMosaic"), "laser-step-button"),
-      true,
-    ) +
     shown +
-    step(
-      "laser.alignHint",
-      button("cross", say("laser.addCross"), "laser-step-button") +
-        button("align", say("laser.align"), "laser-step-button"),
-    ) +
     message +
-    `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("capture-measured", `${say("laser.captureMeasured")}${flask}`, "", `${say("laser.experimental")}: ${say("laser.captureMeasuredHint")} ${say("laser.experimentalHint")}`)}${button("capture", say("laser.capture"), "primary")}</div>`
+    close
   );
 }
 
@@ -642,9 +805,9 @@ function suggestionHtml(state: LaserSheetState, locale: Locale): string {
 }
 
 /**
- * What taking the suggested material changes: the preset chosen in the sheet, and the
- * step that sets the laser of each layer for it, as set_material does; no step where no
- * layer has a process that the material has values for. The thickness stays, as the
+ * What taking the suggested material changes: the material of the sheet, and the step
+ * that makes it the drawing's, with the laser of each layer for it, as the pickers and
+ * set_material do; no step where the library lacks it. The thickness stays, as the
  * photo was made straight for it.
  */
 export function takenSuggestion(
@@ -658,23 +821,30 @@ export function takenSuggestion(
   if (!preset) {
     return { changes: { suggestion: null }, edit: null };
   }
-  let edit: Edit | null = null;
-  try {
-    edit = materialEdit(document, preset, locale);
-  } catch {
-    edit = null;
-  }
+  const edit = chooseMaterialEdit(document, preset, locale);
   return {
     changes: {
       material: preset.id,
       suggestion: null,
-      message: textOf(locale)(edit ? "laser.taken" : "laser.takenNoLayer", {
-        material: preset.name[locale],
-      }),
+      message: chosenText(preset, edit.layers.length, locale),
       failed: false,
     },
     edit,
   };
+}
+
+/**
+ * What choosing a material for the drawing did, in a line: the layers have its values
+ * now, or none has a process that it has values for.
+ */
+export function chosenText(
+  material: Material,
+  layers: number,
+  locale: Locale = "en",
+): string {
+  return textOf(locale)(layers > 0 ? "laser.taken" : "laser.takenNoLayer", {
+    material: material.name[locale],
+  });
 }
 
 /** The thickness in mm that the sheet says, or why it can't be. */
@@ -828,15 +998,15 @@ export function mosaicChanges(shot: MosaicShot): Partial<LaserSheetState> {
   };
 }
 
-/** What the fields of the form say, by their names, for the state of the sheet. */
+/** What the fields of the form say, by their names, for the state of the sheet; the material aside. */
 export function sheetFields(
   values: Readonly<Record<string, string>>,
 ): Partial<LaserSheetState> {
-  const { address, camera, material, thickness } = values;
+  // The material is the drawing's, which the sheet follows, not what its picker says.
+  const { address, camera, thickness } = values;
   return {
     ...(address === undefined ? {} : { address }),
     ...(camera === "far" || camera === "near" ? { camera } : {}),
-    ...(material === undefined ? {} : { material }),
     ...(thickness === undefined ? {} : { thickness }),
   };
 }
