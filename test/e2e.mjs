@@ -5782,6 +5782,25 @@ async function liveSteps(page, app) {
       timeout: 15_000,
     },
   );
+  // Nothing of it is cut off or reaches past the sheet, in German too.
+  const cramped = await page.evaluate(() => {
+    const sheet = document.querySelector("#laser-form").getBoundingClientRect();
+    return [
+      ...document.querySelectorAll(
+        "#laser-sheet .laser-live button, #laser-sheet .live-picture",
+      ),
+    ]
+      .filter(
+        (each) =>
+          each.scrollWidth > each.clientWidth + 1 ||
+          each.getBoundingClientRect().right > sheet.right + 1,
+      )
+      .map((each) => each.textContent.slice(0, 40));
+  });
+  expect(
+    cramped.length === 0,
+    `The live picture of the sheet cuts ${cramped.join(", ")}.`,
+  );
   await page.click("#laser-sheet .live-still");
   await page.waitForSelector(
     '#laser-sheet .live-still[data-laser="camera:far"] img',
@@ -9306,7 +9325,7 @@ async function materialPickerSteps(page, app) {
     calm.help.startsWith("Miss die Höhe") &&
       calm.expanded === "true" &&
       calm.order.join() ===
-        "capture,capture-measured,on-material,measure,capture-mosaic,align" &&
+        "capture,live,capture-measured,on-material,measure,capture-mosaic,align" &&
       calm.tip === "Das Bett fotografieren und das Material darauf finden" &&
       calm.tags.length === 4 &&
       calm.tags.every((tag) => tag === "Experimentell") &&
