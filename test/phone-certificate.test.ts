@@ -94,6 +94,14 @@ describe("the certificate of the HTTPS bridge", () => {
     );
   });
 
+  it("has a serial of 16 bytes that OpenSSL reads each time, as DER wants it", () => {
+    for (let made = 0; made < 600; made += 1) {
+      const serial = new X509Certificate(madeCertificate([], NOW).cert)
+        .serialNumber;
+      assert.match(serial, /^[4-7][0-9A-F]{31}$/);
+    }
+  });
+
   it("is kept with the user's data, for new addresses too, and made anew before it ends or for a key that isn't its own", () => {
     const file = path.join(folder(), "phone-certificate.json");
     const first = phoneCertificate(file, ["192.168.1.20"], NOW);

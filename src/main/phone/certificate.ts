@@ -113,8 +113,9 @@ export function madeCertificate(
     namedCurve: "P-256",
   });
   const serial = randomBytes(16);
-  // A positive number, without the bit of a sign.
-  serial[0] = (serial[0] as number) & 0x7f;
+  // A positive number, without the bit of a sign, and of 16 bytes: a first byte of 0
+  // before one under 0x80 is no DER, which OpenSSL then refused, one time in 256.
+  serial[0] = ((serial[0] as number) & 0x7f) | 0x40;
   const names = [
     tlv(0x82, text("promptline.local")),
     ...addresses.map((address) =>
