@@ -6026,6 +6026,23 @@ async function safariSteps(page, app, playing) {
       offered.hint,
     `The app on the home screen offers Safari as ${JSON.stringify(offered)}.`,
   );
+  // The page behind the bar has the bar's colour, which iOS 26 gives the space under
+  // the status bar, and the tab below it the page's own: no seam at the top.
+  const colours = await app1.evaluate(() => {
+    const colour = (element) => getComputedStyle(element).backgroundColor;
+    return {
+      html: colour(document.documentElement),
+      body: colour(document.body),
+      bar: colour(document.querySelector(".bar")),
+      live: colour(document.querySelector("#live")),
+    };
+  });
+  expect(
+    colours.html === colours.bar &&
+      colours.body === colours.bar &&
+      colours.live !== colours.bar,
+    `The top of the app on the home screen is ${JSON.stringify(colours)}.`,
+  );
   // iOS opens Safari, and the app goes behind: back in front, it watches no more.
   const first = await openSafari();
   await app1.evaluate(() => {
