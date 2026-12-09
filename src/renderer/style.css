@@ -98,6 +98,15 @@ body {
   pointer-events: none;
 }
 
+/*
+ * Once software draws on its layer, the canvas below still shows the last picture that
+ * WebGL drew, which would cover the live video where the drawing leaves its frame clear:
+ * the canvas shows nothing then, and still takes every event of the pointer.
+ */
+#canvas:has(~ #canvas-software) {
+  opacity: 0;
+}
+
 /* A failure as the page starts, above the canvas that couldn't start. */
 .start-failure {
   position: fixed;

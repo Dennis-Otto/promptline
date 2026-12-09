@@ -5754,6 +5754,33 @@ async function liveSteps(page, app) {
     through.of > 0 && through.video >= through.of / 2,
     `The video doesn't show under the artboard: ${JSON.stringify(through)}`,
   );
+  // Where the system takes WebGL away from the canvas, as when a GPU resets or on the
+  // Linux of the CI, the drawing goes on in software, on a layer above the canvas: the
+  // video still shows through it, not the last picture that WebGL left on the canvas.
+  await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    (canvas.getContext("webgl2") ?? canvas.getContext("webgl"))
+      ?.getExtension("WEBGL_lose_context")
+      ?.loseContext();
+  });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.renderer === "software",
+    null,
+    { timeout: 10_000 },
+  );
+  let lost = await brownish();
+  for (
+    let tries = 0;
+    tries < 20 && !(lost.of > 0 && lost.video >= lost.of / 2);
+    tries += 1
+  ) {
+    await page.waitForTimeout(250);
+    lost = await brownish();
+  }
+  expect(
+    lost.of > 0 && lost.video >= lost.of / 2,
+    `Without WebGL, the video doesn't show under the artboard: ${JSON.stringify(lost)}`,
+  );
   // The pictures come, the drawing isn't drawn again for them.
   const before = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
