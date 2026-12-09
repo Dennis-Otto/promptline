@@ -4718,7 +4718,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const letters = new Set(parts.map((part) => part.letter));
-      const unknown = (args.steps ?? [])
+      const unknown = args.steps
         .flatMap((step) => step.parts ?? [])
         .filter((letter) => !letters.has(letter));
       if (unknown.length > 0) {
