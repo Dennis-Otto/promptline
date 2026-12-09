@@ -25,9 +25,11 @@ Option 1, and a card in the chat.
 - **The print.** A hidden window with `javascript: false` and the sandbox loads the page from a file of its own, which goes again after, and prints it with its own CSS for the page. The page has no script, and every text in it is escaped.
 - **The card.** The PDF goes into a folder of its own among the files of the chat, and the chat shows it with its name and size. **Download** saves it where the user chooses; **Open** opens it in the program of the system. The card stays in the chat of the project.
 - **Pictures.** The slideshow and a picture chosen download the same way: by their file where the chat holds it, else by the picture itself. Main saves only files of the chat, or the data of a PNG, a JPEG or a PDF, and opens only PDFs of the chat.
+- **Lines on the canvas.** The user saw the cut lines strong on the phone and faint on the PC: the phone draws each line 1.5 pixels wide, the window drew a cut of 0.1 mm at its own width, less than a pixel at most zooms. The window now draws no line thinner than 1.5 pixels of the screen, by the scale of the view and of the object. A wider line keeps its width; the view made of its material shows the width of the burn, and the previews and the exports draw each line as it is.
 
 ## Consequences
 
 - No new dependency: the PDF is Chromium's own, with its fonts and its text that can be searched and copied.
 - The look of a guide is the same each time, and a change of its CSS changes every guide.
+- On the canvas, a line thinner than 1.5 pixels shows wider than it is cut; its width shows in the inspector and in the view made of its material.
 - A guide downloads after a restart of the app only while its file is still there: the chat keeps its card, not its bytes.
