@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.8.1](https://github.com/Dennis-Otto/promptline/compare/v1.8.0...v1.8.1) (2026-12-09)
+
+
+### Bug fixes
+
+* **phone:** the close camera isn't stretched on the iPhone after a switch ([#356](https://github.com/Dennis-Otto/promptline/issues/356)) ([5a010f0](https://github.com/Dennis-Otto/promptline/commit/5a010f0f3beaa036b8d86e3bc5e909e76f806d4d))
+* take a photo of grainy material under the drawing, and name Promptline's own errors its own ([#354](https://github.com/Dennis-Otto/promptline/issues/354)) ([39b08b7](https://github.com/Dennis-Otto/promptline/commit/39b08b747930b4224a31ab3250f5c8cfe0e11982))
+
 ## [1.8.0](https://github.com/Dennis-Otto/promptline/compare/v1.7.0...v1.8.0) (2026-12-09)
 
 ### Added
