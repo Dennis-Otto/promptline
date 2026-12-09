@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.9.0](https://github.com/Dennis-Otto/promptline/compare/v1.8.1...v1.9.0) (2026-12-09)
+
+
+### Features
+
+* **chat:** the agent reads SVG files, a message takes 50 files, motifs of others, many plates scroll ([#359](https://github.com/Dennis-Otto/promptline/issues/359)) ([315d304](https://github.com/Dennis-Otto/promptline/commit/315d3040c7132b8faf7bfe1ba5f6f226b95fba5e))
+
+
+### Bug fixes
+
+* **phone:** open Safari from the home-screen app by HTTPS, and no dark seam at the top ([#357](https://github.com/Dennis-Otto/promptline/issues/357)) ([417e948](https://github.com/Dennis-Otto/promptline/commit/417e948f283198ea648dc0be7f268ac576647af5))
+
 ## [1.8.1](https://github.com/Dennis-Otto/promptline/compare/v1.8.0...v1.8.1) (2026-12-09)
 
 ### Fixed
