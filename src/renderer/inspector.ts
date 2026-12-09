@@ -65,7 +65,7 @@ import {
   type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
-import { inlayShapes } from "../shared/document/inlay.ts";
+import { hasInlayShape } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { joinable } from "../shared/document/join.ts";
 import { processLengths } from "../shared/document/length.ts";
@@ -840,7 +840,7 @@ export function inspect(
       : ordered;
   // Shapes that make the pockets of a base plate and the inserts that fill them.
   const inlaid =
-    inspection.contour !== undefined && inlayShapes(document, ids).length > 0
+    inspection.contour !== undefined && hasInlayShape(document, ids)
       ? { ...cutting, inlay: true }
       : cutting;
   const sized =

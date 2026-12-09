@@ -19,6 +19,7 @@ import {
 import {
   type Document,
   type DrawObject,
+  type Id,
   isReserved,
   type Matrix,
   type Picture,
@@ -295,33 +296,61 @@ function setUp(
   result.setStrokeWidth(width);
 }
 
-/** How many parsed paths the canvas keeps, the ones drawn last. */
-export const KEPT_PATHS = 2000;
+/**
+ * How many parsed paths the canvas keeps, the ones drawn last, and how many characters
+ * of path data they may have in all. Both are far more than a traced picture of
+ * thousands of paths needs: a drawing that has more paths than the canvas keeps parses
+ * every one of them again at each frame, as the oldest goes just before it is drawn.
+ */
+export const KEPT_PATHS = 50_000;
+export const KEPT_PATH_DATA = 16_000_000;
+
+/** Paths or bounds kept by their data, and how many characters of data they have. */
+interface Kept<T> {
+  readonly entries: Map<string, T>;
+  data: number;
+}
+
+function keptOf<T>(store: WeakMap<Kit, Kept<T>>, kit: Kit): Kept<T> {
+  let kept = store.get(kit);
+  if (!kept) {
+    kept = { entries: new Map(), data: 0 };
+    store.set(kit, kept);
+  }
+  return kept;
+}
+
+/** Whether kept paths or bounds hold more than the canvas keeps. */
+function overfull(kept: Kept<unknown>): boolean {
+  return kept.entries.size > KEPT_PATHS || kept.data > KEPT_PATH_DATA;
+}
 
 /**
  * The paths of the canvas, parsed from their data once and kept while they are drawn:
  * a large path parsed again at each frame, such as the grain of the sample, is what
  * slows a drawing down. The ones drawn longest ago go, and free their memory.
  */
-const parsedPaths = new WeakMap<Kit, Map<string, Path | null>>();
+const parsedPaths = new WeakMap<Kit, Kept<Path | null>>();
 export function keptPath(kit: Kit, d: string): Path | null {
-  let kept = parsedPaths.get(kit);
-  if (!kept) {
-    kept = new Map();
-    parsedPaths.set(kit, kept);
-  }
-  const known = kept.get(d);
+  const kept = keptOf(parsedPaths, kit);
+  const known = kept.entries.get(d);
   if (known !== undefined) {
     // Drawn now: the last to go.
-    kept.delete(d);
-    kept.set(d, known);
+    kept.entries.delete(d);
+    kept.entries.set(d, known);
     return known;
   }
   const path = kit.Path.MakeFromSVGString(d);
-  kept.set(d, path);
-  if (kept.size > KEPT_PATHS) {
-    const [oldest, gone] = kept.entries().next().value as [string, Path | null];
-    kept.delete(oldest);
+  kept.entries.set(d, path);
+  kept.data += d.length;
+  // The ones drawn longest ago go, but never the one drawn now.
+  while (overfull(kept) && kept.entries.size > 1) {
+    const [oldest, gone] = kept.entries.entries().next().value as [
+      string,
+      Path | null,
+    ];
+    kept.entries.delete(oldest);
+    kept.data -= oldest.length;
     gone?.delete();
   }
   return path;
@@ -405,9 +434,18 @@ export const PROCESS_LINES: Record<Process, string> = {
 };
 
 /**
+ * A part of the objects of a drawing: all but some, which a drag moves, for the picture
+ * that its frames keep under them; or only those, which each frame draws over it.
+ */
+export type DrawPart =
+  | { readonly skip: ReadonlySet<Id> }
+  | { readonly only: ReadonlySet<Id> };
+
+/**
  * Draws the document in the view onto the canvas, and says what it drew; in the outline
  * view each shape as its hairline, in its own colour or, by "process", in the colour of
- * its process.
+ * its process. With a part, only those objects: those that a drag moves come without
+ * the artboard under them, over the picture of the rest.
  */
 export function drawDocument(
   kit: Kit,
@@ -420,7 +458,189 @@ export function drawDocument(
   look: Look | null = null,
   bed = false,
   plates = 1,
+  part: DrawPart | null = null,
 ): Drawn {
+  const toScreen = viewMatrix(view);
+  const only = part && "only" in part ? part.only : null;
+  const skip = part && "skip" in part ? part.skip : null;
+  if (!only) {
+    drawBackdrop(kit, canvas, document, view, colors, grid, look, bed, plates);
+  }
+
+  let objects = 0;
+  let skipped = 0;
+  // The outlines that a laser cuts or scores come last, over every fill: whatever the
+  // order of the layers, a fill never hides a line that the machine will cut.
+  const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
+    [];
+  // A shape with tabs strokes its outline with their gaps.
+  const tabbed = (
+    object: Exclude<DrawObject, Picture>,
+  ): Exclude<DrawObject, Picture> => {
+    const d = tabbedOutline(object);
+    return d ? { ...object, kind: "path", d } : object;
+  };
+  // One paint for each colour, style and width that the objects take, made once for
+  // the drawing and freed at its end: thousands of paths in a few colours take a few.
+  const paints = new Map<string, Paint>();
+  const paintOf = (color: string, style: "fill" | "stroke", width = 0) => {
+    const key = `${style} ${width} ${color}`;
+    let made = paints.get(key);
+    if (!made) {
+      made = paint(kit, color, style, width);
+      paints.set(key, made);
+    }
+    return made;
+  };
+  const draw = (object: Exclude<DrawObject, Picture>, each: Paint) => {
+    canvas.save();
+    canvas.concat(rows(multiply(toScreen, object.transform)));
+    const drawn = shape(kit, canvas, object, each);
+    canvas.restore();
+    return drawn;
+  };
+  /** Draws with a paint of its own, such as a gradient, which goes after. */
+  const drawOnce = (object: Exclude<DrawObject, Picture>, each: Paint) => {
+    const drawn = draw(object, each);
+    each.delete();
+    return drawn;
+  };
+  for (const layer of document.layers) {
+    if (!layer.visible) {
+      continue;
+    }
+    for (const id of layer.objects) {
+      const own = document.objects[id];
+      if (!own || (only ? !only.has(id) : skip?.has(id))) {
+        continue;
+      }
+      // Made of its material: in the colours of the burn, and only what is made.
+      const object = look
+        ? lookedObject(own, own.process ?? layer.process, look)
+        : own;
+      if (!object) {
+        continue;
+      }
+      // The outline view: each shape as the hairline of its outline, a picture as its
+      // frame; one that only helps to draw is such a hairline in every view, in purple.
+      if ((outline && !look) || object.helper) {
+        const color = object.helper
+          ? colors.helper
+          : outline === "process"
+            ? PROCESS_LINES[object.process ?? layer.process]
+            : (object.style.stroke ??
+              object.style.gradient?.stops[0]?.color ??
+              object.style.fill ??
+              colors.edge);
+        const outlined =
+          object.kind === "image"
+            ? ({
+                ...object,
+                kind: "rect",
+                cornerRadius: 0,
+              } as unknown as Exclude<DrawObject, Picture>)
+            : tabbed(object);
+        // An area kept free shows the place it keeps, tinted in purple.
+        if (isReserved(object)) {
+          const tint = paint(kit, colors.helper, "fill");
+          tint.setAlphaf(RESERVED_TINT);
+          drawOnce(outlined, tint);
+        }
+        const shown = draw(outlined, paintOf(color, "stroke"));
+        if (shown) {
+          objects += 1;
+        } else {
+          skipped += 1;
+        }
+        continue;
+      }
+      if (object.kind === "image") {
+        canvas.save();
+        canvas.concat(rows(multiply(toScreen, object.transform)));
+        // A depth map lies on the photo that it came from, which its clear light would
+        // show: on a sheet of its own, it shows the relief alone. Made of its material,
+        // the photo isn't made, so the burn shows on the material there.
+        if (object.depth && !look) {
+          const sheet = paint(kit, colors.artboard, "fill");
+          canvas.drawRect(
+            kit.XYWHRect(0, 0, object.width, object.height),
+            sheet,
+          );
+          sheet.delete();
+        }
+        const shown = drawPicture(kit, canvas, object, look !== null);
+        canvas.restore();
+        if (shown) {
+          objects += 1;
+        } else {
+          skipped += 1;
+        }
+        continue;
+      }
+      const process = object.process ?? layer.process;
+      const cuts = process === "cut" || process === "score";
+      let drawn = true;
+      if (object.style.gradient) {
+        drawn = drawOnce(
+          object,
+          gradientPaint(kit, object, object.style.gradient),
+        );
+      } else if (object.style.fill) {
+        drawn = draw(object, paintOf(object.style.fill, "fill"));
+      }
+      if (object.style.stroke && cuts) {
+        outlines.push({ object, drawn });
+        continue;
+      }
+      if (object.style.stroke) {
+        // A stroke of 0 mm is a hairline, as thin as the screen draws.
+        const stroke = paintOf(
+          object.style.stroke,
+          "stroke",
+          object.style.strokeWidth,
+        );
+        drawn = draw(tabbed(object), stroke) && drawn;
+      }
+      if (drawn) {
+        objects += 1;
+      } else {
+        skipped += 1;
+      }
+    }
+  }
+  for (const { object, drawn } of outlines) {
+    const stroke = paintOf(
+      object.style.stroke as string,
+      "stroke",
+      object.style.strokeWidth,
+    );
+    if (draw(tabbed(object), stroke) && drawn) {
+      objects += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+  for (const each of paints.values()) {
+    each.delete();
+  }
+  return { objects, skipped };
+}
+
+/**
+ * The background of a drawing: the canvas in its colour, the artboard and the sheets
+ * beside it, the bed of the laser where it shows, and the grid.
+ */
+function drawBackdrop(
+  kit: Kit,
+  canvas: Canvas,
+  document: Document,
+  view: View,
+  colors: CanvasColors,
+  grid: Grid | null,
+  look: Look | null,
+  bed: boolean,
+  plates: number,
+): void {
   canvas.clear(kit.parseColorString(colors.background));
   const toScreen = viewMatrix(view);
   canvas.save();
@@ -490,178 +710,43 @@ export function drawDocument(
   }
   boardEdge.delete();
   canvas.restore();
-
-  let objects = 0;
-  let skipped = 0;
-  // The outlines that a laser cuts or scores come last, over every fill: whatever the
-  // order of the layers, a fill never hides a line that the machine will cut.
-  const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
-    [];
-  // A shape with tabs strokes its outline with their gaps.
-  const tabbed = (
-    object: Exclude<DrawObject, Picture>,
-  ): Exclude<DrawObject, Picture> => {
-    const d = tabbedOutline(object);
-    return d ? { ...object, kind: "path", d } : object;
-  };
-  const draw = (object: Exclude<DrawObject, Picture>, each: Paint) => {
-    canvas.save();
-    canvas.concat(rows(multiply(toScreen, object.transform)));
-    const drawn = shape(kit, canvas, object, each);
-    canvas.restore();
-    each.delete();
-    return drawn;
-  };
-  for (const layer of document.layers) {
-    if (!layer.visible) {
-      continue;
-    }
-    for (const id of layer.objects) {
-      const own = document.objects[id];
-      if (!own) {
-        continue;
-      }
-      // Made of its material: in the colours of the burn, and only what is made.
-      const object = look
-        ? lookedObject(own, own.process ?? layer.process, look)
-        : own;
-      if (!object) {
-        continue;
-      }
-      // The outline view: each shape as the hairline of its outline, a picture as its
-      // frame; one that only helps to draw is such a hairline in every view, in purple.
-      if ((outline && !look) || object.helper) {
-        const color = object.helper
-          ? colors.helper
-          : outline === "process"
-            ? PROCESS_LINES[object.process ?? layer.process]
-            : (object.style.stroke ??
-              object.style.gradient?.stops[0]?.color ??
-              object.style.fill ??
-              colors.edge);
-        const outlined =
-          object.kind === "image"
-            ? ({
-                ...object,
-                kind: "rect",
-                cornerRadius: 0,
-              } as unknown as Exclude<DrawObject, Picture>)
-            : tabbed(object);
-        // An area kept free shows the place it keeps, tinted in purple.
-        if (isReserved(object)) {
-          const tint = paint(kit, colors.helper, "fill");
-          tint.setAlphaf(RESERVED_TINT);
-          draw(outlined, tint);
-        }
-        const shown = draw(outlined, paint(kit, color, "stroke", 0));
-        if (shown) {
-          objects += 1;
-        } else {
-          skipped += 1;
-        }
-        continue;
-      }
-      if (object.kind === "image") {
-        canvas.save();
-        canvas.concat(rows(multiply(toScreen, object.transform)));
-        // A depth map lies on the photo that it came from, which its clear light would
-        // show: on a sheet of its own, it shows the relief alone. Made of its material,
-        // the photo isn't made, so the burn shows on the material there.
-        if (object.depth && !look) {
-          const sheet = paint(kit, colors.artboard, "fill");
-          canvas.drawRect(
-            kit.XYWHRect(0, 0, object.width, object.height),
-            sheet,
-          );
-          sheet.delete();
-        }
-        const shown = drawPicture(kit, canvas, object, look !== null);
-        canvas.restore();
-        if (shown) {
-          objects += 1;
-        } else {
-          skipped += 1;
-        }
-        continue;
-      }
-      const process = object.process ?? layer.process;
-      const cuts = process === "cut" || process === "score";
-      let drawn = true;
-      if (object.style.gradient) {
-        drawn = draw(object, gradientPaint(kit, object, object.style.gradient));
-      } else if (object.style.fill) {
-        drawn = draw(object, paint(kit, object.style.fill, "fill"));
-      }
-      if (object.style.stroke && cuts) {
-        outlines.push({ object, drawn });
-        continue;
-      }
-      if (object.style.stroke) {
-        // A stroke of 0 mm is a hairline, as thin as the screen draws.
-        const stroke = paint(
-          kit,
-          object.style.stroke,
-          "stroke",
-          object.style.strokeWidth,
-        );
-        drawn = draw(tabbed(object), stroke) && drawn;
-      }
-      if (drawn) {
-        objects += 1;
-      } else {
-        skipped += 1;
-      }
-    }
-  }
-  for (const { object, drawn } of outlines) {
-    const stroke = paint(
-      kit,
-      object.style.stroke as string,
-      "stroke",
-      object.style.strokeWidth,
-    );
-    if (draw(tabbed(object), stroke) && drawn) {
-      objects += 1;
-    } else {
-      skipped += 1;
-    }
-  }
-  return { objects, skipped };
 }
 
 type Bounds = readonly [number, number, number, number];
 
 /** The bounds of the path data measured last, by its data, for each CanvasKit. */
-const measuredBounds = new WeakMap<Kit, Map<string, Bounds | null>>();
+const measuredBounds = new WeakMap<Kit, Kept<Bounds | null>>();
 
 /**
  * The bounds of SVG path data, as CanvasKit measures them; null for data it can't read.
  * Kept for the data, as the inspector, the snapping and the selection ask for the
- * same paths at each paint, and a move changes an object's place, not its data.
+ * same paths at each paint, and a move changes an object's place, not its data. A
+ * path that the canvas keeps parsed is measured without parsing it again.
  */
 export function pathBounds(kit: Kit, d: string): Bounds | null {
-  let kept = measuredBounds.get(kit);
-  if (!kept) {
-    kept = new Map();
-    measuredBounds.set(kit, kept);
-  }
-  const known = kept.get(d);
+  const kept = keptOf(measuredBounds, kit);
+  const known = kept.entries.get(d);
   if (known !== undefined) {
     return known;
   }
-  const path = kit.Path.MakeFromSVGString(d);
+  const drawn = parsedPaths.get(kit)?.entries.get(d);
+  const path = drawn === undefined ? kit.Path.MakeFromSVGString(d) : drawn;
   let bounds: Bounds | null = null;
   if (path) {
     const [left = 0, top = 0, right = 0, bottom = 0] = Array.from(
       path.computeTightBounds(),
     );
-    path.delete();
+    if (drawn === undefined) {
+      path.delete();
+    }
     bounds = [left, top, right, bottom];
   }
-  if (kept.size >= KEPT_PATHS) {
-    kept.clear();
+  kept.entries.set(d, bounds);
+  kept.data += d.length;
+  if (overfull(kept)) {
+    kept.entries.clear();
+    kept.data = 0;
   }
-  kept.set(d, bounds);
   return bounds;
 }
 

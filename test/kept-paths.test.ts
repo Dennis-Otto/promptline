@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { KEPT_PATHS, keptPath } from "../src/renderer/canvas/draw.ts";
+import {
+  KEPT_PATH_DATA,
+  KEPT_PATHS,
+  keptPath,
+  pathBounds,
+} from "../src/renderer/canvas/draw.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 
 /** A kit whose paths name their data, and which notes each parse and each delete. */
@@ -11,7 +16,13 @@ function pathKit() {
     Path: {
       MakeFromSVGString: (d: string) => {
         parsed.push(d);
-        return d === "broken" ? null : { d, delete: () => freed.push(d) };
+        return d === "broken"
+          ? null
+          : {
+              d,
+              computeTightBounds: () => new Float32Array([0, 0, d.length, 1]),
+              delete: () => freed.push(d),
+            };
       },
     },
   } as unknown as Kit;
@@ -43,5 +54,36 @@ describe("the paths that the canvas keeps", () => {
     // The one that doesn't parse has nothing to free.
     keptPath(kit, `M${KEPT_PATHS} 0`);
     assert.deepEqual(freed, ["M0 0"]);
+  });
+
+  it("lets paths go once their data grows too long, however few they are", () => {
+    const { kit, freed } = pathKit();
+    // Paths of more than half the data kept, named by their first letters.
+    const long = (name: string) =>
+      `M${name}${"0".repeat(KEPT_PATH_DATA * 0.6)}`;
+    keptPath(kit, long("a"));
+    keptPath(kit, long("b"));
+    keptPath(kit, "M2 2");
+    keptPath(kit, long("c"));
+    const names = () => freed.map((d) => d.slice(0, 2));
+    // Each long one lets the one drawn longest ago go, until the data fits again.
+    assert.deepEqual(names(), ["Ma", "Mb"]);
+    // The last one stays, however long it is.
+    const longest = long("d").repeat(2);
+    keptPath(kit, longest);
+    const kept = keptPath(kit, longest) as unknown as { d: string };
+    assert.equal(kept.d.length, longest.length);
+    assert.deepEqual(names(), ["Ma", "Mb", "M2", "Mc"]);
+  });
+
+  it("measures a path that it keeps without parsing it again, and keeps it", () => {
+    const { kit, parsed, freed } = pathKit();
+    keptPath(kit, "M0 0 L10 10");
+    assert.deepEqual(pathBounds(kit, "M0 0 L10 10"), [0, 0, 11, 1]);
+    assert.deepEqual(parsed, ["M0 0 L10 10"]);
+    assert.deepEqual(freed, []);
+    // A path that it doesn't keep is parsed to be measured, and freed after.
+    assert.deepEqual(pathBounds(kit, "M5 5"), [0, 0, 4, 1]);
+    assert.deepEqual(freed, ["M5 5"]);
   });
 });

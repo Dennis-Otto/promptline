@@ -25,7 +25,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
-import type { Point } from "../src/shared/document/region.ts";
+import { outlinesOf, type Point } from "../src/shared/document/region.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** A path of points, closed unless said. */
@@ -164,6 +164,37 @@ describe("the box of what is drawn", () => {
     near(tight.y, 20, 0.05);
     near(tight.height, 30, 0.05);
     assert.deepEqual([tight.x, tight.width], [10, 40]);
+  });
+
+  it("measures a path that is moved, scaled or mirrored to the same numbers as point by point", () => {
+    const curve = {
+      ...pathOf("curve", []),
+      d: "M0 40 C0 0 40 0 40 40 Q20 60 3.3 41.7 Z M50 5 L61.25 -7",
+    } as DrawObject;
+    for (const transform of [
+      [1, 0, 0, 1, 0, 0],
+      [1, 0, 0, 1, 10.1, -3.7],
+      [2.5, 0, 0, 0.3, 7, 9],
+      [-1, 0, 0, 1, 100, 0],
+      [1, 0, 0, -1.75, 0, 33.3],
+    ] as const) {
+      const moved = { ...curve, transform } as DrawObject;
+      const { loops, lines } = outlinesOf(moved);
+      const points = [...loops, ...lines].flat();
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      const [x, y] = [Math.min(...xs), Math.min(...ys)];
+      assert.deepEqual(outlineBox(moved), {
+        x,
+        y,
+        width: Math.max(...xs) - x,
+        height: Math.max(...ys) - y,
+      });
+    }
+    // A path of no line, moved or turned, has no box.
+    const dot = { ...curve, d: "M0 0" } as DrawObject;
+    assert.equal(outlineBox(dot), null);
+    assert.equal(outlineBox({ ...dot, transform: [0, 1, -1, 0, 0, 0] }), null);
   });
 
   it("frames a picture by its corners as it is turned, and a text without its outline not at all", () => {
