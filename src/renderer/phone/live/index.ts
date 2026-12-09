@@ -121,6 +121,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   let camera: BedCamera | null = null;
   /** Whether the track of the pictures of each size turns them, as the init segments said. */
   const seen = new Map<string, boolean>();
+  /** Plays the camera chosen, where HLS plays another: set while HLS plays. */
+  let retune: (() => void) | null = null;
   /** The last ask of the chat that the page heard, so that each is done once. */
   let askedN: number | null = null;
   let detach: (() => void) | null = null;
@@ -405,23 +407,40 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     };
   };
 
-  /** The video as HLS, which the browser's own player plays, and keeps playing in picture-in-picture. */
+  /**
+   * The video as HLS, which the browser's own player plays, and keeps playing in
+   * picture-in-picture: the newest video of the camera chosen, and anew from the
+   * other camera's once it is chosen, since Safari on the iPhone keeps the size of the
+   * pictures before a discontinuity and stretches the close camera's to the far one's.
+   */
   const playHls = (key: string): (() => void) => {
-    const address = `/api/live/live.m3u8?w=${key}`;
     let over = false;
     let timer: number | undefined;
+    /** The camera whose video plays, or is on its way. */
+    let tuned: BedCamera | null = null;
     const load = async () => {
+      const wanted = camera;
+      tuned = wanted;
+      const address = `/api/live/live.m3u8?w=${key}${wanted ? `&c=${wanted}` : ""}`;
       const answer = await fetch(address, { cache: "no-store" }).catch(
         () => null,
       );
-      if (over) {
+      if (over || tuned !== wanted) {
         return;
       }
       if (answer?.ok) {
+        // Over the pictures of the other camera, which show until then, and in
+        // picture-in-picture too.
         video.src = address;
         void video.play().catch(() => undefined);
       } else {
         timer = window.setTimeout(load, 700);
+      }
+    };
+    retune = () => {
+      if (camera !== tuned) {
+        window.clearTimeout(timer);
+        void load();
       }
     };
     const broke = () => {
@@ -434,6 +453,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     void load();
     return () => {
       over = true;
+      retune = null;
       window.clearTimeout(timer);
       video.removeEventListener("error", broke);
       video.removeEventListener("ended", broke);
@@ -805,6 +825,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       const was = camera;
       state = next;
       camera = next?.camera ?? null;
+      retune?.();
       if (asking && camera === asking) {
         asking = null;
       } else if (

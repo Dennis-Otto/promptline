@@ -289,13 +289,18 @@ export class PhoneLive {
     };
   }
 
-  /** The playlist of HLS for a watch: null for a key that is no watch, "" before the first segment. */
-  playlist(key: string): string | null {
+  /**
+   * The playlist of HLS for a watch, of the newest video of a camera if one is named:
+   * null for a key that is no watch, "" before the first segment of it.
+   */
+  playlist(key: string, camera?: BedCamera): string | null {
     const watcher = this.#heard(key);
     if (!watcher) {
       return null;
     }
-    return this.#hls.playlist(`?w=${key}`, watcher.ended !== null) ?? "";
+    return (
+      this.#hls.playlist(`?w=${key}`, watcher.ended !== null, camera) ?? ""
+    );
   }
 
   /** A segment of HLS by its number, or an init segment by its video; null where there is none. */
@@ -529,7 +534,11 @@ export async function serveLive(
       response.end();
     }
   } else if (path === "live.m3u8") {
-    const listed = live.playlist(key);
+    const camera = url.searchParams.get("c");
+    const listed = live.playlist(
+      key,
+      camera === "near" || camera === "far" ? camera : undefined,
+    );
     if (listed) {
       send(200, "application/vnd.apple.mpegurl", listed);
     } else {

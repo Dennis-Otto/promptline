@@ -516,6 +516,20 @@ describe("the live video on the server of the phone", () => {
         playlist.body.toString(),
         new RegExp(`s-0.m4s\\?w=${watcher}`),
       );
+      // For a camera: its newest video, and nothing while the other camera's plays; a
+      // camera that is none is no camera.
+      assert.equal(
+        (await get(`/api/live/live.m3u8?w=${watcher}&c=far`)).status,
+        200,
+      );
+      assert.equal(
+        (await get(`/api/live/live.m3u8?w=${watcher}&c=near`)).status,
+        404,
+      );
+      assert.equal(
+        (await get(`/api/live/live.m3u8?w=${watcher}&c=side`)).status,
+        200,
+      );
       const segment = await get(`/api/live/s-0.m4s?w=${watcher}`, cookie);
       assert.equal(segment.status, 200);
       assert.equal(segment.headers["content-type"], "video/mp4");

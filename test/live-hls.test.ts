@@ -30,8 +30,12 @@ function pictures(stream: number, count: number, from = 0, every = 20) {
   );
 }
 
-const lines = (hls: HlsLive, query = "", ended = false) =>
-  (hls.playlist(query, ended) ?? "").split("\n");
+const lines = (
+  hls: HlsLive,
+  query = "",
+  ended = false,
+  camera?: "far" | "near",
+) => (hls.playlist(query, ended, camera) ?? "").split("\n");
 
 describe("the live video as HLS", () => {
   it("has no playlist before the first segment", () => {
@@ -133,6 +137,39 @@ describe("the live video as HLS", () => {
     assert.ok(!later.includes("#EXT-X-DISCONTINUITY"));
     assert.equal(hls.init(1), null);
     assert.ok(hls.init(2));
+  });
+
+  it("lists for a camera only its newest video, and nothing until the newest is the camera's", () => {
+    // Safari on the iPhone kept the size of the far camera's pictures across the
+    // discontinuity and stretched the close camera's to it: a player that starts on the
+    // close camera's own video crosses none.
+    const hls = new HlsLive();
+    hls.add(init(1));
+    for (const picture of pictures(1, 41)) {
+      hls.add(picture);
+    }
+    assert.equal(hls.playlist("", false, "near"), null);
+    assert.ok(hls.playlist("", false, "far")?.includes("init-1.mp4"));
+    hls.add({ ...init(2), camera: "near", width: 640, height: 480 });
+    for (const picture of pictures(2, 21, 41)) {
+      hls.add(picture);
+    }
+    assert.deepEqual(lines(hls, "?w=k", false, "near"), [
+      "#EXTM3U",
+      "#EXT-X-VERSION:7",
+      "#EXT-X-TARGETDURATION:1",
+      "#EXT-X-MEDIA-SEQUENCE:3",
+      "#EXT-X-DISCONTINUITY-SEQUENCE:1",
+      '#EXT-X-MAP:URI="init-2.mp4?w=k"',
+      "#EXTINF:0.950,",
+      "s-3.m4s?w=k",
+      "",
+    ]);
+    // A player still on the far camera hears nothing more; without a camera, all as before.
+    assert.equal(hls.playlist("", false, "far"), null);
+    assert.ok(lines(hls).includes("#EXT-X-DISCONTINUITY"));
+    // A watch that ended ends its playlist, whatever camera it played.
+    assert.equal(lines(hls, "", true, "far").at(-2), "#EXT-X-ENDLIST");
   });
 
   it("forgets everything once nobody watches, and the next video comes after a discontinuity", () => {
