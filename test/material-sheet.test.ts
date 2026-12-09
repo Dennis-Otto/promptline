@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
-import { ADD_GROUPS, addMenuHtml } from "../src/renderer/add-menu.ts";
+import {
+  ADD_COLUMNS,
+  ADD_GROUPS,
+  addMatches,
+  addMenuHtml,
+} from "../src/renderer/add-menu.ts";
 import { addMenu } from "../src/renderer/menu.ts";
 import {
   gridSize,
@@ -204,31 +209,40 @@ describe("the sheet of a material test", () => {
 });
 
 describe("the menu of the +", () => {
-  it("has every entry of the menu once, in groups of tiles, each with its icon and what it is for", () => {
+  it("has every entry of the menu once, in groups under headings, each tile with its icon and what it is for", () => {
     const commands = ADD_GROUPS.flatMap((group) => group.commands);
     const entries = addMenu("en").flatMap((item) =>
       "id" in item ? [item.id] : [],
     );
-    assert.deepEqual([...commands].sort(), [...entries].sort());
+    assert.deepEqual(commands, entries);
+    assert.deepEqual(
+      ADD_COLUMNS.flat(),
+      ADD_GROUPS.map((group) => group.group),
+    );
     const html = addMenuHtml("de");
-    // Each group under its title, its tiles side by side.
+    // The search at the top, then the groups in their columns.
     assert.match(
       html,
-      /<div class="add-group" role="group" aria-label="Werkstatt"><h3>Werkstatt<\/h3><div class="add-tiles"><button type="button" role="menuitem" data-add="test-grid"><strong>Materialtest …<\/strong><span>[^<]+<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button>/,
+      /^<label class="add-search"><svg [^>]*>.*?<\/svg><input type="search" name="add-search" placeholder="Suchen" aria-label="Suchen" autocomplete="off" spellcheck="false"><\/label><div class="add-columns"><div class="add-column"><div class="add-group" role="group" aria-label="Formen" data-group="shapes"><h3>Formen<\/h3>/,
+    );
+    assert.equal(html.match(/class="add-column"/g)?.length, ADD_COLUMNS.length);
+    for (const title of [
+      "Formen",
+      "Codes &amp; Text",
+      "Konstruktion",
+      "Karten &amp; Papier",
+      "Testen",
+      "Einfügen",
+    ]) {
+      assert.match(html, new RegExp(`<h3>${title}</h3>`));
+    }
+    assert.match(
+      html,
+      /<div class="add-group" role="group" aria-label="Testen" data-group="test"><h3>Testen<\/h3><div class="add-tiles"><button type="button" role="menuitem" data-add="test-grid"><strong>Materialtest …<\/strong><span>[^<]+<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button>/,
     );
     assert.match(
       html,
       /data-add="registration"><strong>Passermarken<\/strong><span>[^<]{20,}<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button><\/div><\/div>/,
-    );
-    // A group of more than four tiles takes the whole width; the others don't.
-    assert.match(
-      html,
-      /<div class="add-group wide" role="group" aria-label="Teile zum Schneiden">/,
-    );
-    assert.equal(html.match(/class="add-group wide"/g)?.length, 1);
-    assert.equal(
-      html.match(/class="add-group"/g)?.length,
-      ADD_GROUPS.length - 1,
     );
     // Each tile has its icon, and the line at the bottom says what one is for.
     assert.equal(
@@ -237,8 +251,27 @@ describe("the menu of the +", () => {
     );
     assert.match(
       html,
-      /<\/div><\/div><p class="add-line" aria-hidden="true"><\/p>$/,
+      /<\/div><\/div><\/div><\/div><p class="add-none" hidden><\/p><p class="add-line" aria-hidden="true"><\/p>$/,
     );
     assert.match(addMenuHtml(), /<h3>Shapes<\/h3>/);
+  });
+
+  it("finds its entries as one types, by name, in either language, by other words and what they are for", () => {
+    assert.deepEqual(
+      addMatches("", "de"),
+      ADD_GROUPS.flatMap((group) => group.commands),
+    );
+    assert.deepEqual(addMatches("qr", "de"), ["qr-code"]);
+    assert.deepEqual(addMatches("Barcode", "de")[0], "barcode");
+    assert.equal(addMatches("falt", "de")[0], "folding-box");
+    assert.ok(addMatches("schachtel", "de").includes("folding-box"));
+    assert.equal(addMatches("box", "de")[0], "finger-box");
+    // English words find the German names, and the other way round.
+    assert.equal(addMatches("gear", "de")[0], "gear");
+    assert.equal(addMatches("Zahnrad", "en")[0], "gear");
+    assert.equal(addMatches("Stempel", "de").length, 0);
+    assert.ok(addMatches("kerf", "de").includes("kerf-test"));
+    assert.ok(addMatches("Material", "de").includes("test-grid"));
+    assert.deepEqual(addMatches("zzzz", "de"), []);
   });
 });

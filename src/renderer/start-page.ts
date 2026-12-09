@@ -10,9 +10,10 @@ import type { IconNode } from "lucide";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { ADD_ICONS } from "./add-menu.ts";
+import { commandLabel, commandOf } from "./commands.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
-import { addMenu, type MenuCommand } from "./menu.ts";
+import type { MenuCommand } from "./menu.ts";
 
 /** The ideas of the start page, each a message to the chat; the sticker asks for a photo first. */
 export const START_IDEAS = [
@@ -45,15 +46,12 @@ export function startPageHtml(
     (idea) =>
       `<button type="button" class="idea" data-idea="${idea}" title="${escapeHtml(text(`start.idea.${idea}.prompt` as MessageKey))}"><strong>${escapeHtml(text(`start.idea.${idea}` as MessageKey))}</strong><span>${escapeHtml(text(`start.idea.${idea}.hint` as MessageKey))}</span></button>`,
   ).join("");
-  const labels = new Map(
-    addMenu(locale).flatMap((item) =>
-      // The name without the dots of the menu: the card itself says more follows.
-      "id" in item ? [[item.id, item.label.replace(/\s*…$/, "")] as const] : [],
-    ),
-  );
+  // The name without the dots of the menu: the card itself says more follows.
+  const label = (part: MenuCommand) =>
+    commandLabel(commandOf(part), locale).replace(/\s*…$/, "");
   const parts = START_PARTS.map(
     (part) =>
-      `<button type="button" class="idea part" data-add="${part}" title="${escapeHtml(text(`add.hint.${part}` as MessageKey))}">${iconSvg(ADD_ICONS[part] as IconNode).replace('class="lucide"', 'class="lucide start-icon"')}<strong>${escapeHtml(labels.get(part) as string)}</strong></button>`,
+      `<button type="button" class="idea part" data-add="${part}" title="${escapeHtml(text(`add.hint.${part}` as MessageKey))}">${iconSvg(ADD_ICONS[part] as IconNode).replace('class="lucide"', 'class="lucide start-icon"')}<strong>${escapeHtml(label(part))}</strong></button>`,
   ).join("");
   const list = (
     title: MessageKey,

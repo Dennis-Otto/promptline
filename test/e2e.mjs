@@ -298,8 +298,8 @@ The page says: ${JSON.stringify(shown)}`);
       String(Object.keys(welcome.objects).length),
       { timeout: 5_000 },
     );
-    // The groups of the inspector start closed; one opened stays open, here and
-    // after a restart. The steps then find every group open.
+    // "More …" of the inspector starts closed; opened, it stays open, here and
+    // after a restart. The steps then find it open.
     const panel = await page.$eval(
       '.segmented [aria-selected="true"]',
       (tab) => tab.dataset.panel,
@@ -308,25 +308,19 @@ The page says: ${JSON.stringify(shown)}`);
     await page.click('#layers .node[data-object="frame"]');
     await page.click('[data-panel="inspector"]');
     expect(
-      (await page.$(
-        '#panel-inspector details[data-group="make"]:not([open])',
-      )) !== null,
-      "The group Create of the inspector isn't closed at first.",
+      (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+        null &&
+        (await page.$("#panel-inspector #more-actions[hidden]")) !== null,
+      "More … of the inspector isn't closed at first.",
     );
-    await page.click('#panel-inspector details[data-group="make"] > summary');
+    await page.click("#panel-inspector [data-more]");
     await page.waitForFunction(
       () =>
         JSON.parse(
           localStorage.getItem("promptline.inspector.open") ?? "[]",
-        ).join() === "make",
+        ).join() === "more",
       null,
       { timeout: 5_000 },
-    );
-    await page.evaluate(() =>
-      localStorage.setItem(
-        "promptline.inspector.open",
-        JSON.stringify(["bend", "make", "link", "laser"]),
-      ),
     );
     await page.keyboard.press("Escape");
     await page.click(`[data-panel="${panel}"]`);
@@ -3353,11 +3347,10 @@ async function steps(page, app) {
   };
   const openMake = async () => {
     if (
-      (await page.$(
-        '#panel-inspector details[data-group="make"]:not([open])',
-      )) !== null
+      (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+      null
     ) {
-      await page.click('#panel-inspector details[data-group="make"] > summary');
+      await page.click("#panel-inspector [data-more]");
     }
   };
   await page.click('[data-panel="layers"]');
@@ -4509,10 +4502,13 @@ async function steps(page, app) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
-  await page.click('#panel-inspector [data-act="raster:atkinson"]');
+  await page.selectOption(
+    '#panel-inspector select[name="raster-mode"]',
+    "atkinson",
+  );
   await page.waitForSelector(
-    '#panel-inspector [data-act="raster:atkinson"][aria-pressed="true"]',
-    { timeout: 5_000 },
+    '#panel-inspector [data-act="raster:atkinson"][selected]',
+    { state: "attached", timeout: 5_000 },
   );
   expect(
     page.workers().some((worker) => worker.url().endsWith("/dither.js")),
@@ -4520,8 +4516,8 @@ async function steps(page, app) {
   );
   await page.evaluate(() => window.app.undo());
   await page.waitForSelector(
-    '#panel-inspector [data-act="raster:none"][aria-pressed="true"]',
-    { timeout: 5_000 },
+    '#panel-inspector [data-act="raster:none"][selected]',
+    { state: "attached", timeout: 5_000 },
   );
   // Crop starts the framing of a part, which Escape ends without a step.
   await page.click('#panel-inspector [data-act="crop"]');
@@ -5554,6 +5550,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stampSteps(page, app);
   await inlaySteps(page, app);
   await personalizeSteps(page, app);
+  await commandSteps(page);
 }
 
 /** A rectangle of the walks of the check, outlined in black and without a fill. */
@@ -9739,10 +9736,13 @@ async function photoSteps(page) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="portrait"] .name');
   await page.click('[data-panel="inspector"]');
-  await page.click('#panel-inspector [data-act="raster:floyd-steinberg"]');
+  await page.selectOption(
+    '#panel-inspector select[name="raster-mode"]',
+    "floyd-steinberg",
+  );
   await page.waitForSelector(
-    '#panel-inspector [data-act="raster:floyd-steinberg"][aria-pressed="true"]',
-    { timeout: 5_000 },
+    '#panel-inspector [data-act="raster:floyd-steinberg"][selected]',
+    { state: "attached", timeout: 5_000 },
   );
   const sliders = await page.evaluate(() => ({
     names: [
@@ -10622,11 +10622,10 @@ async function inlaySteps(page, app) {
     state: "attached",
   });
   if (
-    (await page.$(
-      '#panel-inspector details[data-group="make"]:not([open])',
-    )) !== null
+    (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+    null
   ) {
-    await page.click('#panel-inspector details[data-group="make"] > summary');
+    await page.click("#panel-inspector [data-more]");
   }
   await page.click('#panel-inspector [data-act="inlay"]');
   await page.waitForSelector("#inlay-sheet[open]");
@@ -10938,4 +10937,262 @@ async function personalizeSteps(page, app) {
     }
   }
   console.log(`A series of names walked in ${Date.now() - started} ms.`);
+}
+
+/**
+ * The inspector shows the few buttons that the selection needs most and "More …" with
+ * the rest by task; the search of commands, from Ctrl+K or its button, finds what runs
+ * on the selection by any word for it, the last used first, and Enter runs it; the "+"
+ * finds as one types. German names fit without wrapping.
+ */
+async function commandSteps(page) {
+  const started = Date.now();
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    return window.app.edit("A plate", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...Object.keys(shown.groups ?? {}).map((id) => ({
+        type: "remove-group",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "c-plate",
+          kind: "rect",
+          name: "Sample plate",
+          transform: [1, 0, 0, 1, 40, 40],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 40,
+          height: 20,
+          cornerRadius: 0,
+        },
+      },
+    ]);
+  });
+  expect(!refused, `The plate was refused: ${refused}.`);
+  const drawn = () =>
+    page.evaluate(() =>
+      Number(document.querySelector("#canvas").dataset.objects),
+    );
+  const objectsBecome = (count) =>
+    page.waitForFunction(
+      (count) =>
+        document.querySelector("#canvas").dataset.objects === String(count),
+      count,
+      { timeout: 5_000 },
+    );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="c-plate"]');
+  await page.click('[data-panel="inspector"]');
+  // In sight: a few buttons and More …, open as it was left at the start.
+  const sight = await page.evaluate(() => ({
+    primary: [
+      ...document.querySelectorAll(
+        "#panel-inspector .actions.primary [data-act]",
+      ),
+    ].map((each) => each.dataset.act),
+    more: document
+      .querySelector("#panel-inspector [data-more]")
+      ?.getAttribute("aria-expanded"),
+    tasks: [
+      ...document.querySelectorAll("#panel-inspector .more-group h4"),
+    ].map((each) => each.textContent),
+  }));
+  expect(
+    sight.primary.length >= 1 &&
+      sight.primary.length <= 5 &&
+      sight.more === "true" &&
+      sight.tasks.join() === "Make,Arrange,Shape,Laser",
+    `The inspector showed ${JSON.stringify(sight)}.`,
+  );
+  // Closed, More … hides the rest, and stays closed for the next selection.
+  await page.click("#panel-inspector [data-more]");
+  await page.waitForSelector("#panel-inspector #more-actions", {
+    state: "hidden",
+  });
+  expect(
+    !(await page.isVisible('#panel-inspector [data-act="contour:out"]')) &&
+      (await page.evaluate(() =>
+        localStorage.getItem("promptline.inspector.open"),
+      )) === "[]",
+    "More … didn't close.",
+  );
+  // Ctrl+K finds Offset Outside, hidden in More …, and Enter runs it.
+  const before = await drawn();
+  await page.keyboard.press("Control+K");
+  await page.waitForSelector("#palette[open]");
+  await page.keyboard.type("outside");
+  const found = await page.textContent(
+    '#palette-list [aria-selected="true"] .label',
+  );
+  expect(found === "Offset Outside", `The search offered ${found} first.`);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#palette", { state: "hidden" });
+  await objectsBecome(before + 1);
+  await page.evaluate(() => window.app.undo());
+  await objectsBecome(before);
+  // The button of the title bar opens it too, the command used last first; another
+  // word finds a command, a German one too.
+  await page.click('#titlebar [data-command="search"]');
+  await page.waitForSelector("#palette[open]");
+  const recent = await page.evaluate(() => {
+    const entry = document.querySelector("#palette-list .entry");
+    return {
+      label: entry?.querySelector(".label")?.textContent,
+      kind: entry?.querySelector(".kind")?.textContent,
+      recent: entry?.classList.contains("recent"),
+      input: document.activeElement?.id,
+    };
+  });
+  expect(
+    recent.label === "Offset Outside" &&
+      recent.kind === "Shape" &&
+      recent.recent &&
+      recent.input === "palette-input",
+    `The search began with ${JSON.stringify(recent)}.`,
+  );
+  const firstFor = async (typed) => {
+    await page.fill("#palette-input", typed);
+    return page.textContent('#palette-list [aria-selected="true"] .label');
+  };
+  const words = {
+    Stempel: await firstFor("Stempel"),
+    QR: await firstFor("QR"),
+    Material: [
+      await firstFor("Material"),
+      ...(await page.$$eval("#palette-list .entry .label", (labels) =>
+        labels.map((each) => each.textContent),
+      )),
+    ],
+  };
+  expect(
+    words.Stempel === "As Stamp" &&
+      words.QR === "QR Code" &&
+      words.Material[0] === "Material Test" &&
+      words.Material.includes("Materials"),
+    `Other words found ${JSON.stringify(words)}.`,
+  );
+  // A sentence that names no command goes to the chat.
+  const asked = await firstFor("make a lid for this plate");
+  expect(
+    asked === "Ask the chat: “make a lid for this plate”",
+    `A sentence offered ${asked}.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#palette", { state: "hidden" });
+  // Without a selection, what needs one isn't offered.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="c-plate"]');
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected === "",
+  );
+  await page.keyboard.press("Control+K");
+  await page.waitForSelector("#palette[open]");
+  const unselected = await page.evaluate(async () => {
+    const input = document.querySelector("#palette-input");
+    input.value = "outside";
+    input.dispatchEvent(new Event("input"));
+    return [...document.querySelectorAll("#palette-list .entry")].map(
+      (each) => each.className,
+    );
+  });
+  expect(
+    unselected.join() === "entry ask",
+    `Without a selection the search offered ${unselected}.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#palette", { state: "hidden" });
+  // The "+" finds as one types; Enter adds what fits best.
+  await page.click('#tools [data-command="add"]');
+  await page.waitForSelector("#add-menu:not([hidden])");
+  expect(
+    (await page.evaluate(() => document.activeElement?.name)) === "add-search",
+    "The field of the + has no focus.",
+  );
+  await page.keyboard.type("gear");
+  const fits = await page.evaluate(() => ({
+    tiles: [
+      ...document.querySelectorAll("#add-menu [data-add]:not([hidden])"),
+    ].map((each) => each.dataset.add),
+    groups: [
+      ...document.querySelectorAll("#add-menu .add-group:not([hidden]) h3"),
+    ].map((each) => each.textContent),
+  }));
+  expect(
+    fits.tiles.join() === "gear" && fits.groups.join() === "Construction",
+    `The + left ${JSON.stringify(fits)}.`,
+  );
+  await page.fill('#add-menu input[name="add-search"]', "zzzz");
+  expect(
+    (await page.textContent("#add-menu .add-none")) ===
+      "Nothing fits “zzzz”." && (await page.isVisible("#add-menu .add-none")),
+    "The + didn't say that nothing fits.",
+  );
+  await page.fill('#add-menu input[name="add-search"]', "Zahnrad");
+  const gears = await drawn();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#add-menu", { state: "hidden" });
+  await objectsBecome(gears + 1);
+  await page.evaluate(() => window.app.undo());
+  await objectsBecome(gears);
+  // In German, the names of the +, of the inspector and of the search fit in one
+  // line, and the + needs no scrolling.
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  const wraps = (selector) =>
+    page.evaluate(
+      (selector) =>
+        [...document.querySelectorAll(selector)]
+          .filter((each) => each.getClientRects().length > 0)
+          .flatMap((each) =>
+            each.getBoundingClientRect().height >
+              2 * parseFloat(getComputedStyle(each).fontSize) + 6 ||
+            each.scrollWidth > each.clientWidth + 1
+              ? [each.textContent]
+              : [],
+          ),
+      selector,
+    );
+  await page.click('#tools [data-command="add"]');
+  await page.waitForSelector("#add-menu:not([hidden])");
+  const plus = {
+    wrapped: await wraps("#add-menu [data-add] strong, #add-menu h3"),
+    scrolls: await page.evaluate(() => {
+      const menu = document.querySelector("#add-menu");
+      return menu.scrollHeight > menu.clientHeight + 1;
+    }),
+  };
+  await page.keyboard.press("Escape");
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="c-plate"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click("#panel-inspector [data-more]");
+  const inspector = await wraps(
+    "#panel-inspector .actions button, #panel-inspector .more-group h4",
+  );
+  await page.keyboard.press("Control+K");
+  await page.waitForSelector("#palette[open]");
+  const search = await wraps("#palette-list .entry .label");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  expect(
+    plus.wrapped.length === 0 &&
+      !plus.scrolls &&
+      inspector.length === 0 &&
+      search.length === 0,
+    `German names wrap: ${JSON.stringify({ plus, inspector, search })}.`,
+  );
+  console.log(`The commands walked in ${Date.now() - started} ms.`);
 }

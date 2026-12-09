@@ -31,6 +31,7 @@ import {
   Redo2,
   Ruler,
   Scan,
+  Search,
   Send,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -337,7 +338,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
-import { addMenuHtml } from "./add-menu.ts";
+import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
@@ -426,6 +427,13 @@ import {
   switchedValues,
   textFieldOf,
 } from "./code-sheet.ts";
+import {
+  type CommandId,
+  type FileCommand,
+  type Offered,
+  recentOf,
+  usedNow,
+} from "./commands.ts";
 import {
   compareSheetHtml,
   compareStatus,
@@ -847,6 +855,7 @@ createIcons({
     Redo2,
     Ruler,
     Scan,
+    Search,
     SlidersHorizontal,
     Sparkles,
     Square,
@@ -1920,6 +1929,12 @@ function localizePage() {
       "title",
       text("window.redoKeys", { keys: mac ? "⇧⌘Z" : "Ctrl+Y" }),
     );
+  document
+    .querySelector<HTMLElement>("[data-command=search]")
+    ?.setAttribute(
+      "title",
+      text("palette.search", { keys: mac ? "⌘K" : "Ctrl+K" }),
+    );
 }
 localizePage();
 await mount(document, window.app, paint, text);
@@ -2555,12 +2570,39 @@ function openAddMenu(button: HTMLElement) {
   addPanel.innerHTML = addMenuHtml(locale);
   const box = button.getBoundingClientRect();
   addPanel.style.left = `${box.right + 10}px`;
+  addPanel.style.width = "";
   addPanel.hidden = false;
+  // As wide as all of it, also while the search leaves fewer tiles.
+  addPanel.style.width = `${addPanel.offsetWidth}px`;
   // Beside the button, as high as it fits into the window above its bottom.
   addPanel.style.top = `${Math.max(8, Math.min(box.top - 8, innerHeight - addPanel.offsetHeight - 16))}px`;
   button.setAttribute("aria-expanded", "true");
-  addPanel.querySelector<HTMLElement>("[data-add]")?.focus();
+  addPanel.querySelector<HTMLInputElement>('input[name="add-search"]')?.focus();
 }
+// What is typed into the field of the menu leaves the tiles that fit it, the groups
+// without one hidden, and says so where none fits.
+function filterAddMenu(query: string): MenuCommand[] {
+  const fits = addMatches(query, locale);
+  for (const tile of addPanel.querySelectorAll<HTMLElement>("[data-add]")) {
+    tile.hidden = !fits.includes(tile.dataset.add as MenuCommand);
+  }
+  for (const group of addPanel.querySelectorAll<HTMLElement>(".add-group")) {
+    group.hidden = !group.querySelector("[data-add]:not([hidden])");
+  }
+  const none = addPanel.querySelector<HTMLElement>(".add-none");
+  if (none) {
+    none.hidden = fits.length > 0;
+    none.textContent =
+      fits.length > 0 ? "" : text("add.none", { query: query.trim() });
+  }
+  return fits;
+}
+addPanel.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement;
+  if (field.name === "add-search") {
+    filterAddMenu(field.value);
+  }
+});
 document.querySelector("#tools")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     '[data-command="add"]',
@@ -2592,8 +2634,21 @@ for (const kind of ["pointerover", "focusin"] as const) {
   });
 }
 addPanel.addEventListener("keydown", (event) => {
-  const entries = [...addPanel.querySelectorAll<HTMLElement>("[data-add]")];
+  const entries = [
+    ...addPanel.querySelectorAll<HTMLElement>("[data-add]:not([hidden])"),
+  ];
   const at = entries.indexOf(document.activeElement as HTMLElement);
+  const field = event.target as HTMLInputElement;
+  // Enter in the field adds what fits best.
+  if (field.name === "add-search" && event.key === "Enter") {
+    event.preventDefault();
+    const best = filterAddMenu(field.value)[0];
+    if (best) {
+      closeAddMenu();
+      void run(best);
+    }
+    return;
+  }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
     const step = event.key === "ArrowDown" ? 1 : -1;
@@ -2620,6 +2675,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   switch (button?.dataset.command) {
     case "settings":
       return openSettings();
+    case "search":
+      return openPalette();
     case "file": {
       const box = button.getBoundingClientRect();
       return void window.app.fileMenu(box.left, box.bottom + 4);
@@ -4922,8 +4979,10 @@ startPage.addEventListener("click", (event) => {
   }
 });
 
-// The palette, which Ctrl+K or ⌘K opens anywhere: what is typed goes to the chat, or
-// to a command, a recipe or a panel that it names.
+// The search of commands, which Ctrl+K or ⌘K or the button of the title bar opens
+// anywhere: it finds every command that runs on the selection now, from the menus, the
+// "+", the inspector and the context menu, those used last first, and Enter runs it;
+// what names no command goes to the chat.
 const palette = document.querySelector("#palette") as HTMLDialogElement;
 const paletteInput = document.querySelector(
   "#palette-input",
@@ -4931,14 +4990,85 @@ const paletteInput = document.querySelector(
 const paletteList = document.querySelector("#palette-list") as HTMLElement;
 let paletteShown: PaletteEntry[] = [];
 let paletteActive = 0;
-function paletteEntriesNow(): PaletteEntry[] {
-  return paletteEntries(
-    current
-      ? [addMenu(locale), contextMenu(canvasMenuState(current), locale)]
-      : [addMenu(locale)],
-    recipes,
-    locale,
+// The commands used last, also after a restart: a convenience of this computer.
+const RECENT_KEY = "promptline.commands.recent";
+function recentCommands(): string[] {
+  try {
+    return recentOf(JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"));
+  } catch {
+    return [];
+  }
+}
+// The layer of the selection, which the commands of a layer act on from the search.
+function selectedLayer(shown: Document): string | null {
+  const first = stillThere(shown, selection)[0];
+  return (
+    shown.layers.find((layer) => first && layer.objects.includes(first))?.id ??
+    null
   );
+}
+// What runs now: the menus as they are for the selection, and the buttons of the
+// inspector for it, which shows its selection whichever panel is in front.
+function offeredNow(): Offered {
+  if (!current) {
+    return { menus: [addMenu(locale)], acts: [] };
+  }
+  const layer = selectedLayer(current);
+  const index = current.layers.findIndex((each) => each.id === layer);
+  return {
+    menus: [
+      addMenu(locale),
+      contextMenu(canvasMenuState(current), locale),
+      ...(layer ? [layerMenu(index > 0, locale)] : []),
+    ],
+    acts: [
+      ...inspector.querySelectorAll<HTMLElement>(
+        "[data-act]:not([disabled]):not(.action-check input)",
+      ),
+    ].map((each) => each.dataset.act as string),
+  };
+}
+function paletteEntriesNow(): PaletteEntry[] {
+  return paletteEntries(offeredNow(), recipes, recentCommands(), locale);
+}
+// A command of the search runs as its menu entry, its button or its key would.
+function runCommand(id: CommandId) {
+  try {
+    localStorage.setItem(
+      RECENT_KEY,
+      JSON.stringify(usedNow(recentCommands(), id)),
+    );
+  } catch {
+    // Without the storage, the search finds the commands in their order.
+  }
+  if (id === "settings") {
+    openSettings();
+  } else if (id.startsWith("panel:")) {
+    showPanel(id.slice("panel:".length) as Panel);
+  } else if (id.startsWith("tool:")) {
+    chooseTool(id.slice("tool:".length) as Tool);
+  } else if (id.startsWith("file:")) {
+    void window.app.project(id.slice("file:".length) as FileCommand);
+  } else if (id.startsWith("act:")) {
+    // A button of the inspector, also one in "More …": clicked as the user would; a
+    // way of engraving chosen in its pop-up button.
+    const name = id.slice("act:".length);
+    const control = [
+      ...inspector.querySelectorAll<HTMLElement>("[data-act]"),
+    ].find((each) => each.dataset.act === name);
+    if (control instanceof HTMLOptionElement) {
+      const choice = control.parentElement as HTMLSelectElement;
+      choice.value = control.value;
+      choice.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      control?.click();
+    }
+  } else {
+    if (id.startsWith("layer-") && current) {
+      menuLayer = selectedLayer(current);
+    }
+    void run(id as MenuCommand);
+  }
 }
 function showPalette() {
   paletteShown = searchPalette(paletteEntriesNow(), paletteInput.value, locale);
@@ -4975,13 +5105,10 @@ function choosePalette(entry: PaletteEntry | undefined) {
       void send(entry.prompt, selectionItems());
       return;
     case "command":
-      void run(entry.command);
+      runCommand(entry.id);
       return;
     case "recipe":
       runRecipe(entry.id);
-      return;
-    case "panel":
-      showPanel(entry.panel);
       return;
   }
 }
@@ -5041,6 +5168,11 @@ addEventListener(
 inspector.addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
   if (!current) {
+    return;
+  }
+  // The way of engraving a picture, chosen in its pop-up button.
+  if (input.name === "raster-mode") {
+    engraveMode(current, input.value);
     return;
   }
   // The expression of a parameter, which every field that names it follows.
@@ -6261,28 +6393,54 @@ function openGroups(): ReadonlySet<string> {
     return new Set();
   }
 }
-// A disclosure that opens or closes keeps that; its toggle doesn't bubble.
-inspector.addEventListener(
-  "toggle",
-  (event) => {
-    const group = event.target;
-    if (!(group instanceof HTMLDetailsElement && group.dataset.group)) {
-      return;
-    }
-    const open = new Set(openGroups());
-    if (group.open) {
-      open.add(group.dataset.group);
-    } else {
-      open.delete(group.dataset.group);
-    }
-    try {
-      localStorage.setItem(GROUPS_KEY, JSON.stringify([...open]));
-    } catch {
-      // Without the storage, the group stays as it is until the next selection.
-    }
-  },
-  true,
-);
+// A picture engraved by the page, which has CanvasKit, or as it came; a new mode keeps
+// the adjustments, Invert swaps light and dark, and Reset takes the adjustments back.
+function engraveMode(shown: Document, mode: string) {
+  const id = stillThere(shown, selection)[0] as string;
+  const picture = shown.objects[id];
+  const before = picture?.kind === "image" ? picture.raster : undefined;
+  const raster =
+    mode === "reset"
+      ? before
+        ? unadjusted(before)
+        : null
+      : mode === "none"
+        ? null
+        : mode === "optimize"
+          ? // What suits a laser, on a dark material where it was inverted, at
+            // the lines that it had.
+            {
+              ...engravingRaster(before?.invert ? "dark" : "light"),
+              ...(before?.linesPerMm ? { linesPerMm: before.linesPerMm } : {}),
+            }
+          : mode === "invert" || mode === "levels"
+            ? before
+              ? { ...before, [mode]: !before[mode] }
+              : null
+            : ({ ...before, mode } as Raster);
+  void engraveAs(id, raster);
+}
+
+// "More …" opens or closes below the buttons, and stays so for the next selection.
+function toggleMore(button: HTMLElement) {
+  const opened = button.getAttribute("aria-expanded") !== "true";
+  button.setAttribute("aria-expanded", String(opened));
+  const area = inspector.querySelector<HTMLElement>("#more-actions");
+  if (area) {
+    area.hidden = !opened;
+  }
+  const open = new Set(openGroups());
+  if (opened) {
+    open.add("more");
+  } else {
+    open.delete("more");
+  }
+  try {
+    localStorage.setItem(GROUPS_KEY, JSON.stringify([...open]));
+  } catch {
+    // Without the storage, "More …" stays as it is until the next selection.
+  }
+}
 
 // The parameters under a field that takes a formula, as "=" begins one or a name in it
 // is typed: those whose names fit, the first marked, which a click, Enter or Tab puts
@@ -6403,6 +6561,11 @@ inspector.addEventListener("focusout", (event) => {
 });
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  const more = target.closest<HTMLElement>("button[data-more]");
+  if (more) {
+    toggleMore(more);
+    return;
+  }
   // The chain in the width: a typed width or height keeps the proportions, or not.
   if (target.closest("button[data-ratio]")) {
     event.preventDefault();
@@ -6866,35 +7029,10 @@ inspector.addEventListener("click", (event) => {
       // Each method side by side, as it engraves; a click on one takes it.
       openCompare(stillThere(current, selection)[0] as string);
     } else if (what.startsWith("raster:")) {
-      // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
-      // keeps the adjustments, Invert swaps light and dark, and Reset takes the
-      // adjustments back.
-      const mode = what.slice("raster:".length);
-      const id = stillThere(current, selection)[0] as string;
-      const picture = current.objects[id];
-      const before = picture?.kind === "image" ? picture.raster : undefined;
-      const raster =
-        mode === "reset"
-          ? before
-            ? unadjusted(before)
-            : null
-          : mode === "none"
-            ? null
-            : mode === "optimize"
-              ? // What suits a laser, on a dark material where it was inverted, at
-                // the lines that it had.
-                {
-                  ...engravingRaster(before?.invert ? "dark" : "light"),
-                  ...(before?.linesPerMm
-                    ? { linesPerMm: before.linesPerMm }
-                    : {}),
-                }
-              : mode === "invert" || mode === "levels"
-                ? before
-                  ? { ...before, [mode]: !before[mode] }
-                  : null
-                : ({ ...before, mode } as Raster);
-      void engraveAs(id, raster);
+      engraveMode(current, what.slice("raster:".length));
+    } else if (what.startsWith("menu:")) {
+      // A command of the menus that the inspector offers too, such as Group.
+      void run(what.slice("menu:".length) as MenuCommand);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
       const edit = textEdit(

@@ -1,68 +1,72 @@
 /**
- * The palette of commands, which Ctrl+K or ⌘K opens: one field that asks the chat
- * first, as Promptline is made around it, and below finds every command of the menus,
- * the recipes of the user and the panels by a few letters of their names. Plain
- * functions, so that the tests run them without a page.
+ * The search of commands, which Ctrl+K or ⌘K and the button of the title bar open: one
+ * field that finds every command that can run on the selection now, by its name in
+ * German or English or another word for it, the last used first, and Enter runs it;
+ * what finds no command goes to the chat, as Promptline is made around it. The
+ * recipes of the user come along. Plain functions, so that the tests run them without
+ * a page.
  */
 import { type Locale, textOf } from "../shared/i18n.ts";
+import {
+  COMMANDS,
+  type CommandId,
+  canRun,
+  commandLabel,
+  commandOf,
+  commandScore,
+  folded,
+  type Offered,
+  type Task,
+} from "./commands.ts";
 import { escapeHtml } from "./html.ts";
-import type { MenuCommand, MenuItem } from "./menu.ts";
 
-/** The panels of the sidebar, which the palette opens. */
-export const PALETTE_PANELS = [
-  "chat",
-  "layers",
-  "inspector",
-  "history",
-  "features",
-] as const;
-export type PalettePanel = (typeof PALETTE_PANELS)[number];
+export { folded };
 
-/** What the palette offers: the chat, a command, a recipe or a panel. */
+/** A command as the search offers it. */
+export interface CommandEntry {
+  readonly kind: "command";
+  readonly label: string;
+  readonly id: CommandId;
+  readonly task: Task;
+  readonly accelerator?: string;
+  /** Whether it is among those used last. */
+  readonly recent?: boolean;
+}
+
+/** What the search offers: the chat, a command or a recipe. */
 export type PaletteEntry =
   | { readonly kind: "ask"; readonly label: string; readonly prompt: string }
-  | {
-      readonly kind: "command";
-      readonly label: string;
-      readonly command: MenuCommand;
-      readonly accelerator?: string;
-    }
-  | { readonly kind: "recipe"; readonly label: string; readonly id: string }
-  | {
-      readonly kind: "panel";
-      readonly label: string;
-      readonly panel: PalettePanel;
-    };
+  | CommandEntry
+  | { readonly kind: "recipe"; readonly label: string; readonly id: string };
 
-/** The most entries that the palette lists at once. */
+/** The most entries that the search lists at once. */
 export const MAX_ENTRIES = 40;
 
 /**
- * The entries of the palette: the commands of the menus that can run now, each once,
- * the recipes, and the panels.
+ * The entries of the search: the commands that can run now, those used last first,
+ * then the recipes, then the other commands in the order of the list.
  */
 export function paletteEntries(
-  menus: readonly (readonly MenuItem[])[],
+  offered: Offered,
   recipes: readonly { readonly id: string; readonly name: string }[],
+  recent: readonly string[] = [],
   locale: Locale = "en",
 ): PaletteEntry[] {
-  const text = textOf(locale);
-  const seen = new Set<string>();
-  const commands = menus.flat().flatMap((item): PaletteEntry[] => {
-    if ("separator" in item || item.enabled === false || seen.has(item.id)) {
-      return [];
-    }
-    seen.add(item.id);
-    return [
-      {
-        kind: "command",
-        label: item.label.replace(/…$|\s…$/, "").trim(),
-        command: item.id,
-        ...(item.accelerator ? { accelerator: item.accelerator } : {}),
-      },
-    ];
-  });
+  const commands = COMMANDS.filter((command) => canRun(command, offered)).map(
+    (command): CommandEntry => ({
+      kind: "command",
+      label: commandLabel(command, locale).replace(/\s*…$/, ""),
+      id: command.id,
+      task: command.task,
+      ...(command.accelerator ? { accelerator: command.accelerator } : {}),
+      ...(recent.includes(command.id) ? { recent: true } : {}),
+    }),
+  );
+  const used = recent.flatMap((id) =>
+    commands.filter((entry) => entry.id === id),
+  );
   return [
+    ...used,
     ...recipes.map(
       (recipe): PaletteEntry => ({
         kind: "recipe",
@@ -70,26 +74,14 @@ export function paletteEntries(
         id: recipe.id,
       }),
     ),
-    ...commands,
-    ...PALETTE_PANELS.map(
-      (panel): PaletteEntry => ({
-        kind: "panel",
-        label: text(`palette.panel.${panel}`),
-        panel,
-      }),
-    ),
+    ...commands.filter((entry) => !used.includes(entry)),
   ];
 }
 
-/** A text as the search compares it: lower case, without accents. */
-export function folded(words: string): string {
-  return words.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-}
-
 /**
- * What the palette shows for what was typed: first the question to the chat, then
- * the entries whose name has each word typed, those that start with it first; all of
- * them, recipes first, where nothing is typed yet.
+ * What the search shows for what was typed: the commands and recipes that each word
+ * typed names, the best first, where one used last counts as fitting better, then the
+ * question to the chat; all of them where nothing is typed yet.
  */
 export function searchPalette(
   entries: readonly PaletteEntry[],
@@ -101,32 +93,36 @@ export function searchPalette(
     return entries.slice(0, MAX_ENTRIES);
   }
   const words = folded(typed).split(/\s+/);
-  const scored = entries.flatMap((entry) => {
-    const name = folded(entry.label);
-    if (!words.every((word) => name.includes(word))) {
-      return [];
-    }
-    // A name that starts with the first word comes first, then a word of it that does.
-    const first = words[0] as string;
-    const score = name.startsWith(first)
-      ? 0
-      : name.split(/[\s\-–·]+/).some((part) => part.startsWith(first))
-        ? 1
-        : 2;
-    return [{ entry, score }];
-  });
-  scored.sort((a, b) => a.score - b.score);
+  const scored = entries.flatMap(
+    (entry, at): { entry: PaletteEntry; score: number; at: number }[] => {
+      if (entry.kind === "command") {
+        const score = commandScore(commandOf(entry.id), typed, locale);
+        return score === null
+          ? []
+          : [{ entry, score: score - (entry.recent ? 2 : 0), at }];
+      }
+      // A recipe by the words of its name, one whose name starts with them first.
+      const name = folded(entry.label);
+      if (!words.every((word) => name.includes(word))) {
+        return [];
+      }
+      return [
+        { entry, score: name.startsWith(words[0] as string) ? 0 : 1, at },
+      ];
+    },
+  );
+  scored.sort((a, b) => a.score - b.score || a.at - b.at);
   return [
+    ...scored.map(({ entry }) => entry).slice(0, MAX_ENTRIES - 1),
     {
-      kind: "ask",
+      kind: "ask" as const,
       label: textOf(locale)("palette.ask", { prompt: typed }),
       prompt: typed,
     },
-    ...scored.map(({ entry }) => entry).slice(0, MAX_ENTRIES - 1),
   ];
 }
 
-/** A shortcut as the palette shows it, for the platform. */
+/** A shortcut as the search shows it, for the platform. */
 export function shortcutText(accelerator: string, mac: boolean): string {
   return accelerator
     .replace("CmdOrCtrl", mac ? "⌘" : "Ctrl")
@@ -135,7 +131,7 @@ export function shortcutText(accelerator: string, mac: boolean): string {
     .replace(/\+/g, mac ? "" : "+");
 }
 
-/** The list of the palette as HTML, the active entry marked. */
+/** The list of the search as HTML, the active entry marked, each with its task and shortcut. */
 export function paletteHtml(
   shown: readonly PaletteEntry[],
   active: number,
@@ -148,13 +144,17 @@ export function paletteHtml(
   }
   return shown
     .map((entry, at) => {
-      const kind = text(`palette.kind.${entry.kind}`);
+      const kind = text(
+        entry.kind === "command"
+          ? `task.${entry.task}`
+          : `palette.kind.${entry.kind}`,
+      );
       const keys =
         entry.kind === "command" && entry.accelerator
           ? `<kbd>${escapeHtml(shortcutText(entry.accelerator, mac))}</kbd>`
           : "";
       return (
-        `<div role="option" id="palette-${at}" data-at="${at}" class="entry ${entry.kind}"${at === active ? ' aria-selected="true"' : ""}>` +
+        `<div role="option" id="palette-${at}" data-at="${at}" class="entry ${entry.kind}${entry.kind === "command" && entry.recent ? " recent" : ""}"${at === active ? ' aria-selected="true"' : ""}>` +
         `<span class="label">${escapeHtml(entry.label)}</span>` +
         `<span class="kind">${escapeHtml(kind)}</span>${keys}</div>`
       );

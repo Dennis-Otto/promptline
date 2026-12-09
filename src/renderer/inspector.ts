@@ -67,6 +67,7 @@ import {
 import type { Gradient } from "../shared/document/gradient.ts";
 import { inlayShapes } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
+import { joinable } from "../shared/document/join.ts";
 import { processLengths } from "../shared/document/length.ts";
 import {
   lettersOf,
@@ -128,6 +129,7 @@ import {
 } from "../shared/i18n.ts";
 import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
+import type { Task } from "./commands.ts";
 import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
@@ -328,6 +330,10 @@ const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
 };
 
 export interface Inspection {
+  /** What is selected, which decides the buttons in sight: none for the artboard. */
+  readonly kind?: "text" | "shape" | "image" | "several" | "part";
+  /** Whether the selection can become a rubber stamp, which "More …" offers. */
+  readonly stamp?: boolean;
   /** Whether every selected object only helps to draw, as its button shows it. */
   readonly helper?: boolean;
   /** Whether every selected object keeps an area of the material free. */
@@ -363,6 +369,8 @@ export interface Inspection {
   readonly letters?: { readonly width: string; readonly islands: boolean };
   /** The radius that the corners of the selected paths are rounded by, as typed. */
   readonly corners?: string;
+  /** Whether the ends of the selected paths meet, so that they join into one. */
+  readonly join?: boolean;
   /** The numbers of a repeat of the selection, as its fields show them. */
   readonly repeat?: RepeatFields;
   /** The parameters of the document, below the artboard. */
@@ -799,9 +807,9 @@ export function inspect(
     own,
   );
   const ids = stillThere(document, selection);
-  // A path's sharp corners can be rounded.
+  // A path's sharp corners can be rounded, and open paths whose ends meet joined.
   const inspection = ids.some((id) => document.objects[id]?.kind === "path")
-    ? { ...plain, corners }
+    ? { ...plain, corners, ...(joinable(document, ids) ? { join: true } : {}) }
     : plain;
   // The length of the paths, of the selection or of the whole document.
   const text = textOf(locale);
@@ -849,6 +857,7 @@ export function inspect(
     ids.length > 0
       ? {
           ...listedLengths,
+          stamp: true,
           helper: ids.every((id) => document.objects[id]?.helper === true),
           reserved: ids.every((id) =>
             isReserved(document.objects[id] as DrawObject),
@@ -1082,6 +1091,7 @@ function inspectPlain(
     const group = document.groups?.[boxGroup] as Group;
     const size = group.box as BoxSize;
     return {
+      kind: "part",
       title: group.name,
       detail: text("kind.box"),
       fields: [
@@ -1130,6 +1140,7 @@ function inspectPlain(
               field("cardHeight", mm(folding.height), "mm", text),
             ];
     return {
+      kind: "part",
       title: group.name,
       detail: text(`folding.${folding.kind}`),
       fields: [...sizes, ...position],
@@ -1154,6 +1165,7 @@ function inspectPlain(
     const group = document.groups?.[topperGroup] as Group;
     const topper = group.topper as Topper;
     return {
+      kind: "part",
       title: group.name,
       detail: text("kind.topper"),
       font: topper.fontFamily,
@@ -1187,7 +1199,27 @@ function inspectPlain(
           },
         ]
       : [];
+    // Several objects kept together as a group, or taken apart again, as the context
+    // menu offers it.
+    const grouped = ids.some((id) => document.objects[id]?.group);
+    const grouping = [
+      {
+        act: "menu:group",
+        label: text("menu.group"),
+        hint: text("hint.group"),
+      },
+      ...(grouped
+        ? [
+            {
+              act: "menu:ungroup",
+              label: text("menu.ungroup"),
+              hint: text("hint.ungroup"),
+            },
+          ]
+        : []),
+    ];
     return {
+      kind: "several",
       title: text("inspector.objects", { count: ids.length }),
       detail: box ? severalDetail(document, ids, box, text, mm) : "",
       fields: [...position, ...boxSize, ...diameter],
@@ -1198,6 +1230,7 @@ function inspectPlain(
           label: text(`menu.${op}`),
           icon: BOOLEAN_ICONS[op] as IconNode,
         })),
+        ...grouping,
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
@@ -1344,6 +1377,7 @@ function inspectPlain(
         ]
       : [];
     return {
+      kind: "image",
       title: object.name,
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation, ...engraving],
@@ -1415,6 +1449,7 @@ function inspectPlain(
     };
   }
   return {
+    kind: object.kind === "text" ? "text" : "shape",
     title: object.name,
     detail: text(generator ? `kind.${generator.type}` : `kind.${object.kind}`),
     fields: [
@@ -1458,33 +1493,53 @@ function inspectPlain(
   };
 }
 
-/** The inspector as HTML: the values of the selection, or a hint without one. */
-/** The groups of the inspector that fold away, in their order. */
-export const GROUPS = ["bend", "make", "link", "laser"] as const;
+/** The parts of the inspector that fold away, and stay as the user left them: "More …". */
+export const GROUPS = ["more"] as const;
 export type InspectorGroup = (typeof GROUPS)[number];
+
+/** The tasks of "More …", in their order, each under its heading. */
+export const MORE_TASKS = [
+  "make",
+  "arrange",
+  "shape",
+  "picture",
+  "laser",
+] as const satisfies readonly Task[];
+export type MoreTask = (typeof MORE_TASKS)[number];
+
+/** The most buttons with names that stay in sight; the rest go into "More …". */
+export const MAX_PRIMARY = 5;
 
 /** The fields that belong to the laser rather than to the shape. */
 const LASER_FIELDS: readonly string[] = ["tabs", "tabWidth"];
 
+/** The modes of engraving a picture, which one pop-up button chooses. */
+const ENGRAVE_MODES: readonly string[] = ["none", ...RASTER_MODES];
+
 /**
- * A group that folds away, as the disclosure of macOS: its title, a dot where it holds
- * something set while it is closed, and its content; nothing where it has none.
+ * The task of a button of the inspector where "More …" holds it rather than the row of
+ * the buttons in sight: the less common ways to trace a picture, and the outline of a
+ * stroke. The others stay in sight.
  */
-function groupHtml(
-  name: InspectorGroup,
-  title: string,
-  hint: string,
-  body: string,
-  open: ReadonlySet<string>,
-  set: boolean,
-): string {
-  return body
-    ? `<details class="group" data-group="${name}"${open.has(name) ? " open" : ""}>` +
-        `<summary title="${escapeHtml(hint)}"><span>${escapeHtml(title)}</span>${set ? '<span class="set" aria-hidden="true"></span>' : ""}</summary>` +
-        `<div class="group-body">${body}</div></details>`
-    : "";
+function moreTaskOf(action: Action): MoreTask | null {
+  return [
+    "trace",
+    "trace:colors",
+    "layered",
+    "depth",
+    "depth:local",
+    "depth:picture-model",
+  ].includes(action.act)
+    ? "picture"
+    : action.act === "outline-stroke"
+      ? "shape"
+      : null;
 }
 
+/**
+ * The inspector as HTML: the values of the selection, then the few buttons that its
+ * kind needs most, and "More …" with the rest, task by task; or a hint without one.
+ */
 export function inspectorHtml(
   inspection: Inspection | null,
   locale: Locale = "en",
@@ -1535,8 +1590,6 @@ export function inspectorHtml(
   const tabsSet = laserFields.some(
     (each) => each.key === "tabs" && each.value !== "0",
   );
-  // The buttons of the selection: with icons in a row of their own, then the others,
-  // a checkbox where it qualifies the action before it.
   // Each action with a tooltip of what it does, as its name alone doesn't say it.
   const hintOf = (action: Action) =>
     ` title="${escapeHtml(action.hint ?? text(ACT_HINTS[action.act] as MessageKey))}"`;
@@ -1546,36 +1599,86 @@ export function inspectorHtml(
       : action.icon && !action.labelled
         ? `<button type="button" class="icon-action" data-act="${escapeHtml(action.act)}" aria-label="${escapeHtml(action.label)}" title="${escapeHtml(action.label)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${iconSvg(action.icon)}</button>`
         : `<button type="button"${action.icon ? ' class="labelled-action"' : ""} data-act="${escapeHtml(action.act)}"${hintOf(action)}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${action.icon ? iconSvg(action.icon).replace('width="24" height="24"', 'width="14" height="14"') : ""}${escapeHtml(action.label)}</button>`;
-  const withIcons = (inspection.actions ?? []).filter(
-    (each) => each.icon && !each.labelled,
+  // A plain button of the inspector, with its tooltip.
+  const button = (act: string, label: MessageKey, hint: MessageKey) =>
+    `<button type="button" data-act="${act}" title="${escapeHtml(text(hint))}">${escapeHtml(text(label))}</button>`;
+  // The rows of "More …", by their tasks: its buttons first, then its rows of fields.
+  const more = Object.fromEntries(
+    MORE_TASKS.map((task) => [
+      task,
+      { buttons: [] as string[], rows: [] as string[] },
+    ]),
+  ) as Record<MoreTask, { buttons: string[]; rows: string[] }>;
+  const kind = inspection.kind;
+  // The buttons of the selection: with icons in a row of their own, then the others,
+  // a checkbox where it qualifies the action before it; a picture chooses how it is
+  // engraved with one pop-up button.
+  const actions = inspection.actions ?? [];
+  const withIcons = actions.filter((each) => each.icon && !each.labelled);
+  const engraving = actions.filter(
+    (each) =>
+      each.act.startsWith("raster:") &&
+      ENGRAVE_MODES.includes(each.act.slice("raster:".length)),
   );
-  const plain = (inspection.actions ?? []).filter(
-    (each) => (!each.icon || each.labelled) && each.act !== "outline-stroke",
+  const toggles = actions.filter(
+    (each) => each.act === "raster:invert" || each.act === "raster:levels",
   );
-  const outline = (inspection.actions ?? [])
-    .filter((each) => each.act === "outline-stroke")
-    .map(
-      (each) =>
-        `<div class="actions"><button type="button" data-act="${escapeHtml(each.act)}">${escapeHtml(each.label)}</button></div>`,
-    )
-    .join("");
-  const actions =
-    (withIcons.length > 0
+  const own = actions.flatMap((action) => {
+    if (
+      withIcons.includes(action) ||
+      engraving.includes(action) ||
+      toggles.includes(action)
+    ) {
+      return [];
+    }
+    const task = moreTaskOf(action);
+    if (task) {
+      more[task].buttons.push(actionHtml(action));
+      return [];
+    }
+    return [actionHtml(action)];
+  });
+  // A series of names of the design, where it holds a text that takes them: in sight
+  // for a text, else under Make.
+  const series = inspection.series
+    ? `<button type="button" data-act="series" title="${escapeHtml(text("series.hint"))}">${escapeHtml(text("menu.series"))}</button>`
+    : "";
+  if (series && kind !== "text") {
+    more.make.buttons.push(series);
+  }
+  // Dimension lines of the selection, as helpers that no export takes; a picture has
+  // more of its own to show.
+  const dimension = inspection.dimension
+    ? `<button type="button" data-act="dimension" aria-pressed="${Boolean(inspection.dimensioned)}" title="${escapeHtml(text(inspection.dimensioned ? "dimension.removeHint" : "dimension.hint"))}">${escapeHtml(text(inspection.dimensioned ? "dimension.remove" : "dimension.add"))}</button>`
+    : "";
+  if (dimension && kind === "image") {
+    more.make.buttons.push(dimension);
+  }
+  // The buttons with names in sight: the few that the kind of selection needs most.
+  const primary = [
+    ...(kind === "text" ? [series] : []),
+    ...own,
+    ...(kind === "image" ? [] : [dimension]),
+  ].filter(Boolean);
+  const icons =
+    withIcons.length > 0
       ? `<span class="section-title">${escapeHtml(inspection.iconsTitle ?? "")}</span><div class="icon-actions">${withIcons.map(actionHtml).join("")}</div>`
-      : "") +
-    (plain.length > 0
-      ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
-      : "");
+      : "";
+  const engraveRow =
+    engraving.length > 0
+      ? `<div class="engrave-row"><label class="field field-select"><span class="label">${escapeHtml(text("inspector.engraving"))}</span>` +
+        `<select name="raster-mode" title="${escapeHtml(text("hint.engraving"))}">${engraving
+          .map(
+            (each) =>
+              `<option value="${escapeHtml(each.act.slice("raster:".length))}" data-act="${escapeHtml(each.act)}" title="${escapeHtml(text(ACT_HINTS[each.act] as MessageKey))}"${each.pressed ? " selected" : ""}>${escapeHtml(each.label)}</option>`,
+          )
+          .join("")}</select></label>` +
+        (toggles.length > 0
+          ? `<div class="actions">${toggles.map(actionHtml).join("")}</div>`
+          : "") +
+        "</div>"
+      : "";
   // The buttons that align or distribute, as icons with their names as tooltips.
-  // A series of names of the design, where it holds a text that takes them.
-  const series =
-    (inspection.series
-      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint"))}">${escapeHtml(text("menu.series"))}</button></div>`
-      : "") +
-    // Dimension lines of the selection, as helpers that no export takes.
-    (inspection.dimension
-      ? `<div class="actions dimension"><button type="button" data-act="dimension" aria-pressed="${Boolean(inspection.dimensioned)}" title="${escapeHtml(text(inspection.dimensioned ? "dimension.removeHint" : "dimension.hint"))}">${escapeHtml(text(inspection.dimensioned ? "dimension.remove" : "dimension.add"))}</button></div>`
-      : "");
   const align = inspection.align
     ? `<span class="section-title">${escapeHtml(inspection.alignTitle ?? "")}</span><div class="align">${inspection.align
         .map((how) => {
@@ -1585,10 +1688,9 @@ export function inspectorHtml(
         .join("")}</div>`
     : "";
   // Two or more spaced by a gap, side by side or one under another.
-  const spacing =
-    inspection.spacing === undefined
-      ? ""
-      : `<div class="spacing"><label class="field field-mm"><span class="label" title="${escapeHtml(text("inspector.spacing"))}">${escapeHtml(text("inspector.spacing"))}</span>` +
+  if (inspection.spacing !== undefined) {
+    more.arrange.rows.push(
+      `<div class="spacing"><label class="field field-mm"><span class="label" title="${escapeHtml(text("inspector.spacing"))}">${escapeHtml(text("inspector.spacing"))}</span>` +
         `<input name="spacing" value="${escapeHtml(inspection.spacing)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         (["horizontal", "vertical"] as const)
           .map((how) => {
@@ -1596,80 +1698,116 @@ export function inspectorHtml(
             return `<button type="button" data-act="space:${how}" aria-label="${label}" title="${label}">${iconSvg(ALIGN_ICONS[how])}</button>`;
           })
           .join("") +
-        "</div>";
-  // The corners of the selected paths, rounded by a radius.
-  const roundRow =
-    inspection.corners === undefined
-      ? ""
-      : `<div class="contour"><span class="title">${escapeHtml(text("inspector.round"))}</span>` +
-        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.radius"))}">${escapeHtml(text("field.radius"))}</span>` +
-        `<input name="round-radius" value="${escapeHtml(inspection.corners)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-        `<button type="button" data-act="round">${escapeHtml(text("inspector.roundAct"))}</button></div>`;
+        "</div>",
+    );
+  }
+  // How many more fit onto the free material, and the button that places them.
+  if (inspection.fits) {
+    more.arrange.rows.push(fitsHtml(inspection.fits, locale));
+  }
   // A repeat: a grid of columns and rows with a gap, or a number around a circle.
   const repeatField = (key: keyof RepeatFields, value: string, unit: boolean) =>
     `<label class="field field-${unit ? "mm" : "text"}"><span class="label" title="${escapeHtml(text(`field.repeat.${key}`))}">${escapeHtml(text(`field.repeat.${key}`))}</span>` +
     `<input name="repeat-${key}" value="${escapeHtml(value)}" spellcheck="false" autocomplete="off" inputmode="decimal">${unit ? '<span class="unit">mm</span>' : ""}</label>`;
-  const repeat = inspection.repeat
-    ? `<div class="repeat"><span class="title">${escapeHtml(text("inspector.repeat"))}</span>` +
-      repeatField("columns", inspection.repeat.columns, false) +
-      repeatField("rows", inspection.repeat.rows, false) +
-      repeatField("gap", inspection.repeat.gap, true) +
-      `<button type="button" data-act="repeat:grid" title="${escapeHtml(text("hint.repeatGrid"))}">${escapeHtml(text("inspector.grid"))}</button>` +
-      repeatField("count", inspection.repeat.count, false) +
-      repeatField("radius", inspection.repeat.radius, true) +
-      `<span></span><button type="button" data-act="repeat:circle" title="${escapeHtml(text("hint.repeatCircle"))}">${escapeHtml(text("inspector.circle"))}</button></div>`
-    : "";
+  if (inspection.repeat) {
+    more.arrange.rows.push(
+      `<div class="repeat"><span class="title">${escapeHtml(text("inspector.repeat"))}</span>` +
+        repeatField("columns", inspection.repeat.columns, false) +
+        repeatField("rows", inspection.repeat.rows, false) +
+        repeatField("gap", inspection.repeat.gap, true) +
+        `<button type="button" data-act="repeat:grid" title="${escapeHtml(text("hint.repeatGrid"))}">${escapeHtml(text("inspector.grid"))}</button>` +
+        repeatField("count", inspection.repeat.count, false) +
+        repeatField("radius", inspection.repeat.radius, true) +
+        `<span></span><button type="button" data-act="repeat:circle" title="${escapeHtml(text("hint.repeatCircle"))}">${escapeHtml(text("inspector.circle"))}</button></div>`,
+    );
+  }
+  // What the one object follows or keeps its centre on, under its title.
+  const follow = followRow(inspection, text);
+  if (follow) {
+    more.arrange.rows.push(
+      `<div class="linked"><span class="title">${escapeHtml(text("link.title"))}</span>${follow}</div>`,
+    );
+  }
   // The contour at a distance: its field, and a button for each side.
-  const contour =
-    inspection.contour === undefined
-      ? ""
-      : `<div class="contour"><span class="title">${escapeHtml(text("inspector.contour"))}</span>` +
+  if (inspection.contour !== undefined) {
+    more.shape.rows.push(
+      `<div class="contour"><span class="title">${escapeHtml(text("inspector.contour"))}</span>` +
         `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.offset"))}">${escapeHtml(text("field.offset"))}</span>` +
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-        `<button type="button" data-act="contour:out" title="${escapeHtml(text("hint.contourOut"))}">${escapeHtml(text("inspector.outside"))}</button>` +
-        `<button type="button" data-act="contour:in" title="${escapeHtml(text("hint.contourIn"))}">${escapeHtml(text("inspector.inside"))}</button>` +
-        // A sticker: printed, its contour at the distance cut.
-        `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>` +
-        // Vinyl: a frame and lines between the parts, so that the waste peels off.
-        `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button>` +
-        // Wood: pockets of a base plate and the inserts of another material.
-        (inspection.inlay
-          ? `<button type="button" data-act="inlay" title="${escapeHtml(text("hint.inlay"))}">${escapeHtml(text("inspector.inlay"))}</button>`
-          : "") +
-        // The C1: a sheet full of the sticker, and peel tabs for die-cut stickers.
-        (inspection.cutter
-          ? `<button type="button" data-act="sticker-sheet" title="${escapeHtml(text("inspector.stickerSheetHint"))}">${escapeHtml(text("inspector.stickerSheet"))}</button>` +
-            `<button type="button" data-act="peel-tabs" title="${escapeHtml(text("inspector.peelTabsHint"))}">${escapeHtml(text("inspector.peelTabs"))}</button>`
-          : "") +
-        "</div>";
+        button("contour:out", "inspector.outside", "hint.contourOut") +
+        button("contour:in", "inspector.inside", "hint.contourIn") +
+        "</div>",
+    );
+    // A sticker: printed, its contour at the distance cut.
+    more.make.buttons.push(
+      button("sticker", "inspector.sticker", "inspector.stickerHint"),
+      // Vinyl: a frame and lines between the parts, so that the waste peels off.
+      button("weeding", "inspector.weeding", "inspector.weedingHint"),
+      // Wood: pockets of a base plate and the inserts of another material.
+      ...(inspection.inlay
+        ? [button("inlay", "inspector.inlay", "hint.inlay")]
+        : []),
+      // The C1: a sheet full of the sticker, and peel tabs for die-cut stickers.
+      ...(inspection.cutter
+        ? [
+            button(
+              "sticker-sheet",
+              "inspector.stickerSheet",
+              "inspector.stickerSheetHint",
+            ),
+            button("peel-tabs", "inspector.peelTabs", "inspector.peelTabsHint"),
+          ]
+        : []),
+    );
+  }
+  // The selection as a rubber stamp: mirrored, the rest engraved away, and cut out.
+  if (inspection.stamp) {
+    more.make.buttons.push(button("menu:stamp", "menu.stamp", "hint.stamp"));
+  }
+  // The corners of the selected paths, rounded by a radius.
+  if (inspection.corners !== undefined) {
+    more.shape.rows.push(
+      `<div class="contour"><span class="title">${escapeHtml(text("inspector.round"))}</span>` +
+        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.radius"))}">${escapeHtml(text("field.radius"))}</span>` +
+        `<input name="round-radius" value="${escapeHtml(inspection.corners)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+        `<button type="button" data-act="round">${escapeHtml(text("inspector.roundAct"))}</button></div>`,
+    );
+  }
+  // Open paths whose ends meet, joined into one, as the context menu offers it.
+  if (inspection.join) {
+    more.shape.buttons.push(button("menu:join", "menu.join", "hint.join"));
+  }
+  // How the one text bends, under its title.
+  const bend = bendRow(inspection, text);
+  if (bend) {
+    more.shape.rows.push(
+      `<div class="bending"><span class="title">${escapeHtml(text("bend.title"))}</span>${bend}</div>`,
+    );
+  }
   // Letters held by bridges, or welded: the width of both, and their buttons.
-  const lettersRow = inspection.letters
-    ? `<div class="contour letters"><span class="title">${escapeHtml(text("inspector.letters"))}</span>` +
-      `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.lettersWidth"))}">${escapeHtml(text("field.lettersWidth"))}</span>` +
-      `<input name="letters-width" value="${escapeHtml(inspection.letters.width)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
-      (inspection.letters.islands
-        ? actionHtml({
-            act: "letters:stencil",
-            label: text("inspector.lettersStencil"),
-          })
-        : "<span></span>") +
-      actionHtml({
-        act: "letters:weld",
-        label: text("inspector.lettersWeld"),
-      }) +
-      actionHtml({
-        act: "letters:bar",
-        label: text("inspector.lettersBar"),
-        check: true,
-      }) +
-      "</div>"
-    : "";
-  const hint = inspection.hint
-    ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
-    : "";
-  const parameters = inspection.parameters
-    ? parametersHtml(inspection.parameters, text)
-    : "";
+  if (inspection.letters) {
+    more.make.rows.push(
+      `<div class="contour letters"><span class="title">${escapeHtml(text("inspector.letters"))}</span>` +
+        `<label class="field field-mm"><span class="label" title="${escapeHtml(text("field.lettersWidth"))}">${escapeHtml(text("field.lettersWidth"))}</span>` +
+        `<input name="letters-width" value="${escapeHtml(inspection.letters.width)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
+        (inspection.letters.islands
+          ? actionHtml({
+              act: "letters:stencil",
+              label: text("inspector.lettersStencil"),
+            })
+          : "<span></span>") +
+        actionHtml({
+          act: "letters:weld",
+          label: text("inspector.lettersWeld"),
+        }) +
+        actionHtml({
+          act: "letters:bar",
+          label: text("inspector.lettersBar"),
+          check: true,
+        }) +
+        "</div>",
+    );
+  }
   const lengths = inspection.lengths
     ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${inspection.lengths
         .map(
@@ -1681,6 +1819,61 @@ export function inspectorHtml(
           ? `<div class="actions"><button type="button" data-act="cut-order" title="${escapeHtml(text("inspector.cutOrderHint"))}">${escapeHtml(text("inspector.cutOrder"))}</button></div>`
           : ""
       }</div>`
+    : "";
+  // The laser: helpers, areas kept free, the tabs and the lengths of the ways.
+  if (inspection.helper !== undefined) {
+    more.laser.rows.push(
+      `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>` +
+        `<label class="helper-row" title="${escapeHtml(text("reserve.hint"))}"><input type="checkbox" data-act="reserved"${inspection.reserved ? " checked" : ""}><span>${escapeHtml(text("reserve.toggle"))}</span></label>` +
+        (laserFields.length > 0
+          ? `<form class="fields">${laserFields.map(fieldHtml).join("")}</form>`
+          : "") +
+        lengths,
+    );
+  }
+  // "More …" in the row of the buttons, a dot on it where it holds something set
+  // while it is closed, and below the row what it holds, each task under its heading.
+  const sections = MORE_TASKS.flatMap((task) => {
+    const { buttons, rows } = more[task];
+    return buttons.length + rows.length > 0
+      ? [
+          `<section class="more-group" data-task="${task}"><h4>${escapeHtml(text(`task.${task}`))}</h4>` +
+            (buttons.length > 0
+              ? `<div class="actions">${buttons.join("")}</div>`
+              : "") +
+            rows.join("") +
+            "</section>",
+        ]
+      : [];
+  });
+  const opened = open.has("more");
+  const set =
+    Boolean(
+      inspection.bend &&
+        (inspection.bend.along ||
+          inspection.bend.arcFrom ||
+          inspection.bend.direction !== "none"),
+    ) ||
+    Boolean(inspection.follow?.label || inspection.follow?.centre) ||
+    Boolean(inspection.helper) ||
+    tabsSet;
+  const moreButton =
+    sections.length > 0
+      ? `<button type="button" class="more-button" data-more aria-expanded="${opened}" aria-controls="more-actions" title="${escapeHtml(text("inspector.moreHint"))}">${escapeHtml(text("inspector.moreActions"))}${set ? '<span class="set" aria-hidden="true"></span>' : ""}</button>`
+      : "";
+  const row =
+    primary.length + moreButton.length > 0
+      ? `<div class="actions${kind ? " primary" : ""}">${primary.join("")}${moreButton}</div>`
+      : "";
+  const moreArea =
+    sections.length > 0
+      ? `<div class="more-actions" id="more-actions"${opened ? "" : " hidden"}>${sections.join("")}</div>`
+      : "";
+  const hint = inspection.hint
+    ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
+    : "";
+  const parameters = inspection.parameters
+    ? parametersHtml(inspection.parameters, text)
     : "";
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
@@ -1695,53 +1888,10 @@ export function inspectorHtml(
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
-    `${series}${align}${spacing}${actions}` +
-    (inspection.fits ? fitsHtml(inspection.fits, locale) : "") +
-    // What is used less folds away, each group as it was left.
-    groupHtml(
-      "bend",
-      text("bend.title"),
-      text("group.hint.bend"),
-      bendRow(inspection, text),
-      open,
-      Boolean(
-        inspection.bend &&
-          (inspection.bend.along ||
-            inspection.bend.arcFrom ||
-            inspection.bend.direction !== "none"),
-      ),
-    ) +
-    groupHtml(
-      "make",
-      text("group.make"),
-      text("group.hint.make"),
-      `${contour}${roundRow}${lettersRow}${repeat}${outline}`,
-      open,
-      false,
-    ) +
-    groupHtml(
-      "link",
-      text("link.title"),
-      text("group.hint.link"),
-      followRow(inspection, text),
-      open,
-      Boolean(inspection.follow?.label || inspection.follow?.centre),
-    ) +
+    `${engraveRow}${align}${icons}${row}${moreArea}` +
     (inspection.helper === undefined
       ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
-      : groupHtml(
-          "laser",
-          text("group.laser"),
-          text("group.hint.laser"),
-          `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>` +
-            `<label class="helper-row" title="${escapeHtml(text("reserve.hint"))}"><input type="checkbox" data-act="reserved"${inspection.reserved ? " checked" : ""}><span>${escapeHtml(text("reserve.toggle"))}</span></label>` +
-            (laserFields.length > 0
-              ? `<form class="fields">${laserFields.map(fieldHtml).join("")}</form>`
-              : "") +
-            lengths,
-          open,
-          inspection.helper || tabsSet,
-        )) +
+      : "") +
     `${constraintList(inspection, text)}${hint}${parameters}`
   );
 }

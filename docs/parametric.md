@@ -22,7 +22,7 @@ Agents use `add_part`, with the type and its numbers, and with `id` to change on
 
 A **cake topper** from the + menu is a name to cut, in a font of its own, standing on one stake in the middle or on two: its letters are welded into one piece, united where they touch and joined by short connectors just above their line where they don't, the dot of an i to its stem, and along a bar under them unless that is switched off. Its group keeps the name, the font, the height of the capitals, the stakes with their length, width and point, and the bar; the inspector changes them, and its outline is drawn anew. Agents use `add_cake_topper` and `update_cake_topper`.
 
-The same welding joins the letters of any text or path, with *Join* under *Letters* in the inspector, and *Bridges* holds the islands of letters, such as the middle of an O, as a stencil needs them. Agents use `weld_letters` and `add_stencil_bridges`.
+The same welding joins the letters of any text or path, with *Join* under *Letters* in the inspector, in *More… → Make*, and *Bridges* holds the islands of letters, such as the middle of an O, as a stencil needs them. Agents use `weld_letters` and `add_stencil_bridges`.
 
 A **jigsaw puzzle** from the + menu fills an area, or covers the picture selected, with pieces to cut.
 
@@ -72,7 +72,7 @@ A text can run along another path, rectangle or ellipse instead of a line of its
 
 - **On the curve.** Its letters stand on the curve, the middle of the text at a share of its length, and a distance above it lifts them off it. Flipped, the text reads the other way along the curve at the same place, as along the bottom of a circle from the left.
 - **With the curve.** The text follows the curve whenever that one moves or changes its shape, in the same step, and dragging the text slides it along the curve.
-- **In the inspector.** "An Kurve" in the section *Bend* waits for a click on the curve, whose place there becomes the middle of the text. A text in a font of the computer follows once the app has read the font, as it does when the window shows the text.
+- **In the inspector.** "An Kurve" in the section *Bend*, under *More… → Shape*, waits for a click on the curve, whose place there becomes the middle of the text. A text in a font of the computer follows once the app has read the font, as it does when the window shows the text.
 
 Agents use `text_along` with `curve`, `at`, `offset` and `flip`, and without `curve` to let it go.
 
