@@ -1507,6 +1507,7 @@ function showPlates(at: View, shown: Document) {
     }
     plateBar.dataset.count = String(summaries.length);
     showPlateEdges();
+    fitStatusBarSoon();
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
@@ -1546,6 +1547,51 @@ function showPlateEdges() {
 // Scroll events don't bubble, so the bar hears its track's as they pass down to it.
 plateBar.addEventListener("scroll", showPlateEdges, true);
 new ResizeObserver(showPlateEdges).observe(plateBar);
+// Where the status bar is too narrow for all that it shows, as in a small window beside
+// the sidebar, the place of the pointer gives way and each plate shows only its name;
+// where even that leaves no room for a whole plate, the zoom, and then the measure: the
+// plates keep their room, so that each one can be chosen, as their track would
+// otherwise shrink to nothing under the sidebar.
+const statusBar = document.querySelector("#statusbar") as HTMLElement;
+/** Whether the status bar shows all that it holds, and a whole plate where they scroll. */
+function statusBarFits(): boolean {
+  const track = plateTrack();
+  const plate = track?.querySelector<HTMLElement>(".plate");
+  return (
+    statusBar.scrollWidth - statusBar.clientWidth <= 0.5 &&
+    !(track && plate && track.clientWidth < plate.offsetWidth)
+  );
+}
+/** What the status bar leaves out, one after the other, where it is too narrow. */
+const STATUS_GIVES = ["data-tight", "data-no-zoom", "data-no-measured"];
+function fitStatusBar() {
+  // Measured with all that it shows first, at once, so that no frame shows it so.
+  for (const each of STATUS_GIVES) {
+    statusBar.removeAttribute(each);
+  }
+  for (const each of STATUS_GIVES) {
+    if (statusBarFits()) {
+      return;
+    }
+    statusBar.toggleAttribute(each, true);
+  }
+}
+let statusFitting = 0;
+/** Fits the status bar at the next frame, once for all that changed its room. */
+function fitStatusBarSoon() {
+  cancelAnimationFrame(statusFitting);
+  statusFitting = requestAnimationFrame(fitStatusBar);
+}
+// Its room changes with the window and the sidebar, and what it holds with each part.
+const roomObserver = new ResizeObserver(fitStatusBarSoon);
+for (const each of [
+  statusBar,
+  ...statusBar.children,
+  document.querySelector("#sidebar") as HTMLElement,
+]) {
+  roomObserver.observe(each);
+}
+window.addEventListener("resize", fitStatusBarSoon);
 // The wheel of a mouse scrolls the plates sideways, as a trackpad does.
 plateBar.addEventListener(
   "wheel",
@@ -3282,6 +3328,7 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "sidebar": {
       const hidden = document.body.classList.toggle("sidebar-hidden");
       button.setAttribute("aria-pressed", String(!hidden));
+      fitStatusBarSoon();
       return;
     }
   }

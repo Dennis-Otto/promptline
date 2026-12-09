@@ -7815,6 +7815,33 @@ async function platesSteps(page, app) {
     (await page.evaluate(() => window.app.plate())) === 1,
     "The app didn't learn which plate the window shows.",
   );
+  // In the narrowest window, beside the sidebar, the place of the pointer gives way to
+  // the plates, which a click still chooses: their track would shrink to nothing under
+  // the sidebar else.
+  const windowKept = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const kept = {
+      size: window.getContentSize(),
+      maximized: window.isMaximized(),
+    };
+    window.unmaximize();
+    window.setContentSize(900, kept.size[1]);
+    return kept;
+  });
+  await page.waitForSelector("#statusbar[data-tight]");
+  for (const plate of ["0", "1"]) {
+    await page.click(`#plate-bar [data-plate="${plate}"]`);
+    await page.waitForSelector(
+      `#plate-bar [data-plate="${plate}"][aria-pressed="true"]`,
+    );
+  }
+  await app.evaluate(({ BrowserWindow }, kept) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.setContentSize(kept.size[0], kept.size[1]);
+    if (kept.maximized) {
+      window.maximize();
+    }
+  }, windowKept);
   // xTool Studio is nowhere, so that no real one opens; the file it would open stays.
   await app.evaluate(() => {
     globalThis.platesKept = {
