@@ -5763,6 +5763,38 @@ async function phoneLiveSteps(page, app) {
       null,
       { timeout: 20_000 },
     );
+    // The close camera, chosen on the other phone: the page plays the close camera's
+    // own video anew, since Safari on the iPhone kept the size of the far camera's
+    // pictures across the discontinuity and stretched the close camera's to it.
+    const hlsSource = () =>
+      second.$eval(".live-video", (video) => video.getAttribute("src") ?? "");
+    expect(
+      (await hlsSource()).includes("&c=far"),
+      `The HLS of the phone plays the far camera's video: ${await hlsSource()}.`,
+    );
+    await phone.click('[data-live-camera="near"]');
+    await second.waitForFunction(
+      () =>
+        document
+          .querySelector(".live-video")
+          .getAttribute("src")
+          ?.includes("&c=near"),
+      null,
+      { timeout: 20_000 },
+    );
+    if (
+      await second.$eval(
+        ".live-video",
+        (video) => video.canPlayType("application/vnd.apple.mpegurl") !== "",
+      )
+    ) {
+      await playing(second, "near");
+    }
+    await phone.click('[data-live-camera="far"]');
+    await playing(phone, "far");
+    console.log(
+      "Phone live: HLS starts the close camera's own video anew after a switch.",
+    );
     // A browser with neither: still pictures, which the window's worker makes.
     await second.evaluate(() =>
       localStorage.setItem("promptline-live-mode", "jpeg"),

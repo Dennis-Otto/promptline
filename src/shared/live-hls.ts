@@ -5,8 +5,11 @@
  * of them, as RFC 8216 describes a live playlist with fragmented MP4. Plain HTTP has no
  * low-latency HLS, which needs HTTP/2, so a player starts three segments behind the
  * newest: about four seconds behind the laser. A new video, as of the other camera,
- * comes after a discontinuity with its own init segment.
+ * comes after a discontinuity with its own init segment; a playlist for a camera names
+ * only the newest video, of that camera, as Safari on the iPhone keeps the size of the
+ * pictures before a discontinuity and stretches those after it.
  */
+import type { BedCamera } from "./document/bed.ts";
 import type { Mp4Fragment, Mp4Part } from "./live-mp4.ts";
 import { joined, TIMESCALE } from "./live-mp4.ts";
 
@@ -45,6 +48,8 @@ interface Open {
 export class HlsLive {
   readonly #segments: Segment[] = [];
   readonly #inits = new Map<number, Uint8Array>();
+  /** The camera of each video, by its number, as its init segment says. */
+  readonly #cameras = new Map<number, BedCamera>();
   #open: Open | null = null;
   #next = 0;
   /** How many discontinuities left the playlist. */
@@ -56,6 +61,7 @@ export class HlsLive {
   add(part: Mp4Part): void {
     if (part.kind === "init") {
       this.#inits.set(part.stream, part.data);
+      this.#cameras.set(part.stream, part.camera);
       return;
     }
     const open = this.#open;
@@ -108,6 +114,7 @@ export class HlsLive {
     for (const stream of this.#inits.keys()) {
       if (!streams.has(stream) && stream < open.stream) {
         this.#inits.delete(stream);
+        this.#cameras.delete(stream);
       }
     }
   }
@@ -120,10 +127,19 @@ export class HlsLive {
   /**
    * The playlist of the newest segments, each address followed by `query`, such as the
    * key of the phone's watch; ended where the phone's watch ended, so that its player
-   * stops; null before the first segment.
+   * stops; null before the first segment. For a camera, only the segments of the newest
+   * video, and null until that is the camera's: a player that starts on it never
+   * crosses a discontinuity into pictures of another size.
    */
-  playlist(query = "", ended = false): string | null {
-    const listed = this.#listed();
+  playlist(query = "", ended = false, camera?: BedCamera): string | null {
+    let listed = this.#listed();
+    const newest = this.#segments.at(-1);
+    if (camera && !ended) {
+      if (!newest || this.#cameras.get(newest.stream) !== camera) {
+        return null;
+      }
+      listed = listed.filter((segment) => segment.stream === newest.stream);
+    }
     const first = listed[0];
     if (!first) {
       return null;
@@ -178,6 +194,7 @@ export class HlsLive {
     }
     this.#segments.length = 0;
     this.#inits.clear();
+    this.#cameras.clear();
     this.#open = null;
     this.#stream = null;
   }
