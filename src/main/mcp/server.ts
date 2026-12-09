@@ -65,6 +65,8 @@ export interface McpOptions {
   readonly openInXtool?: Workspace["openInXtool"];
   /** Saving a file for xTool Studio for each plate, for save_xtool_files. */
   readonly saveXtool?: Workspace["saveXtool"];
+  /** An assembly guide as a PDF that the chat offers to download, for make_assembly_guide. */
+  readonly offerGuide?: Workspace["offerGuide"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
   /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
@@ -114,6 +116,7 @@ export const INSTRUCTIONS = [
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates beside the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
   "Place SVG files that the user sends with import_svg rather than writing their paths out again: with fill, it makes them all one size, as large as fits on the material, and nests them there; with own_size, each keeps the size of its file. Where you build on a file, change it or improve it, read it first with read_svg, which shows all of it, and then change the placed shapes with the tools.",
   "Motifs of others, such as characters of games, films and comics, logos and brands: the user decides what they make for themselves. Say once, in one short sentence, that the motif belongs to someone else and suits private use only, then draw it, trace it or generate it with generate_pictures as asked; don't refuse it for that alone. Where the picture model refuses it by its own rules, say so plainly and offer to trace a picture of the motif that the user sends; don't disguise the motif to get past the picture model.",
+  "Where the user asks for assembly instructions, make them with make_assembly_guide: name the parts, give each step one plain action with the letters of its parts, and add a picture of the chat to the cover and to a step where it helps, such as one that generate_pictures made of it. The chat offers the PDF to download; say that it is there.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
@@ -253,6 +256,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       rates: options.rates,
       machines: options.machines,
       saveSvg: options.saveSvg,
+      offerGuide: options.offerGuide,
       openInXtool: options.openInXtool,
       saveXtool: options.saveXtool,
       laser: options.laser,

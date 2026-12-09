@@ -10,6 +10,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
+  FileText,
   Paperclip,
   X,
 } from "lucide";
@@ -180,6 +182,17 @@ export interface AppApi {
   stopChat(): Promise<void>;
   /** Ends the try of the turn that hangs, which then sends its message once more. */
   retryChat(): Promise<void>;
+  /**
+   * Saves a file of the chat where the user chooses: by its file, else a picture by its
+   * data URL; saved, cancelled, or gone where the chat holds it no more.
+   */
+  downloadFile(asked: {
+    file?: string;
+    url?: string;
+    name?: string;
+  }): Promise<"saved" | "cancelled" | "gone">;
+  /** Opens a PDF of the chat in the program of the system; whether it did. */
+  openFile(file: string): Promise<boolean>;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects that go with it; false where no turn runs.
@@ -517,6 +530,13 @@ export type ChatEvent =
     }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
+  /** A file that the chat offers to download, such as an assembly guide as a PDF. */
+  | {
+      readonly type: "download";
+      readonly file: string;
+      readonly name: string;
+      readonly size: number;
+    }
   /** Pictures that are made in the background: since when, and how it ended. */
   | {
       readonly type: "picture-job";
@@ -777,7 +797,9 @@ export function chatEventHtml(
     case "pictures":
       return slideshowHtml(event.pictures, text, event.chosen);
     case "picture":
-      return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"></li>`;
+      return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"><button type="button" class="picture-download" aria-label="${escapeHtml(text("chat.download"))}" title="${escapeHtml(text("chat.download"))}">${iconOfSize(Download, 14)}</button></li>`;
+    case "download":
+      return downloadHtml(event, text);
     case "picture-job":
       return pictureJobHtml(event, text);
     default:
@@ -1036,9 +1058,45 @@ export function slideshowHtml(
       .join("")}</div>` +
     `<div class="slide-actions"><button type="button" class="primary slide-choose" data-pick="choose">${escapeHtml(text("chat.choosePicture"))}</button>` +
     `<div class="slide-more"><button type="button" class="slide-quiet" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button>` +
-    `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button></div></div>` +
+    `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
+    `<button type="button" class="slide-quiet slide-download" data-pick="download">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div>` +
     "</li>"
   );
+}
+
+/** An icon of Lucide at a size of its own, in pixels. */
+function iconOfSize(icon: Parameters<typeof iconSvg>[0], size: number): string {
+  return iconSvg(icon).replace(
+    'width="24" height="24"',
+    `width="${size}" height="${size}"`,
+  );
+}
+
+/** A size of a file as the chat shows it: in KB below a MB, else in MB with a tenth. */
+export function fileSizeText(bytes: number, text: Text): string {
+  const tenths = Math.round((bytes / 1024 / 1024) * 10);
+  return tenths < 10
+    ? text("chat.sizeKb", { n: Math.max(1, Math.round(bytes / 1024)) })
+    : text("chat.sizeMb", {
+        whole: Math.floor(tenths / 10),
+        tenth: tenths % 10,
+      });
+}
+
+/** The card of a file that the chat offers, such as a guide as a PDF: to download, and to open. */
+export function downloadHtml(
+  event: {
+    readonly file: string;
+    readonly name: string;
+    readonly size: number;
+  },
+  text: Text,
+): string {
+  const pdf = /\.pdf$/i.test(event.name);
+  const open = pdf
+    ? `<button type="button" class="download-open" data-file="${escapeHtml(event.file)}">${escapeHtml(text("chat.openFile"))}</button>`
+    : "";
+  return `<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(event.name)}</b><small class="download-size">${escapeHtml(pdf ? text("chat.guideFile", { size: fileSizeText(event.size, text) }) : fileSizeText(event.size, text))}</small></div><div class="download-actions">${open}<button type="button" class="primary download-save" data-file="${escapeHtml(event.file)}" data-name="${escapeHtml(event.name)}">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div></li>`;
 }
 
 /** What draws a document onto the canvas, as index.ts sets it up with CanvasKit. */

@@ -95,6 +95,13 @@ export type ChatEntry =
   | { readonly type: "error"; readonly message: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
   | { readonly type: "picture"; readonly src: string }
+  /** A file that the chat offered to download, such as an assembly guide as a PDF. */
+  | {
+      readonly type: "download";
+      readonly file: string;
+      readonly name: string;
+      readonly size: number;
+    }
   /** New pictures to choose from, as the slideshow of the chat shows them, and the one chosen. */
   | {
       readonly type: "pictures";
@@ -261,6 +268,20 @@ export function entryFrom(raw: unknown): ChatEntry | null {
         entry.src.length <= MAX_PICTURE_URL &&
         /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(entry.src)
         ? { type: "picture", src: entry.src }
+        : null;
+    case "download":
+      return typeof entry.file === "string" &&
+        entry.file.length <= 4096 &&
+        typeof entry.name === "string" &&
+        entry.name.length <= 200 &&
+        Number.isSafeInteger(entry.size) &&
+        (entry.size as number) >= 0
+        ? {
+            type: "download",
+            file: entry.file,
+            name: entry.name,
+            size: entry.size as number,
+          }
         : null;
     case "pictures": {
       const pictures = Array.isArray(entry.pictures)

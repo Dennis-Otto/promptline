@@ -1,0 +1,658 @@
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { attachedFiles } from "../src/main/attached.ts";
+import {
+  downloadChatFile,
+  downloadOf,
+  openChatFile,
+} from "../src/main/chat-download.ts";
+import {
+  GUIDE_FOOTER,
+  type GuideElectron,
+  guidePdf,
+  keptGuide,
+} from "../src/main/guide-pdf.ts";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  chatEventHtml,
+  fileSizeText,
+  slideshowHtml,
+} from "../src/renderer/page.ts";
+import {
+  type Guide,
+  guideFileName,
+  guideHtml,
+  guideParts,
+  partLetter,
+  partsPicture,
+} from "../src/shared/assembly-guide.ts";
+import { entryFrom } from "../src/shared/chat-log.ts";
+import { History } from "../src/shared/document/history.ts";
+import { createDocument, type Document } from "../src/shared/document/model.ts";
+import { textOf } from "../src/shared/i18n.ts";
+
+const rect = (
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  group?: string,
+) => ({
+  id,
+  kind: "rect" as const,
+  name: `Part ${id}`,
+  transform: [1, 0, 0, 1, x, y] as const,
+  style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+  process: null,
+  width,
+  height,
+  cornerRadius: 0,
+  ...(group ? { group } : {}),
+});
+
+const base = createDocument({ width: 300, height: 200 });
+/** A base and a small peg to cut, a name to engrave, and a part on a hidden layer. */
+const design = {
+  ...base,
+  layers: [
+    {
+      ...base.layers[0],
+      id: "cut",
+      name: "Cut",
+      process: "cut",
+      objects: ["a", "b"],
+    },
+    {
+      id: "engrave",
+      name: "Engrave",
+      visible: true,
+      locked: false,
+      process: "engrave",
+      objects: ["c"],
+    },
+    {
+      id: "hidden",
+      name: "Hidden",
+      visible: false,
+      locked: false,
+      process: "cut",
+      objects: ["d"],
+    },
+  ],
+  objects: {
+    a: rect("a", 10, 10, 120, 80),
+    b: rect("b", 150, 10, 5.25, 8),
+    c: rect("c", 20, 20, 30, 10),
+    d: rect("d", 0, 0, 10, 10),
+  },
+} as unknown as Document;
+/** The same with the base and its name as one group, and an empty group. */
+const grouped = {
+  ...design,
+  groups: {
+    empty: { id: "empty", name: "Empty" },
+    base: { id: "base", name: "Base" },
+  },
+  objects: {
+    ...design.objects,
+    a: rect("a", 10, 10, 120, 80, "base"),
+    c: rect("c", 20, 20, 30, 10, "base"),
+  },
+} as unknown as Document;
+
+const de = textOf("de");
+const en = textOf("en");
+
+describe("the parts of an assembly guide", () => {
+  it("are lettered A to Z, then AA to AZ", () => {
+    assert.deepEqual([0, 1, 25, 26, 51].map(partLetter), [
+      "A",
+      "B",
+      "Z",
+      "AA",
+      "AZ",
+    ]);
+  });
+
+  it("are each object cut, or each group, or as asked, each with its picture and size", () => {
+    const cut = guideParts(design);
+    assert.deepEqual(
+      cut.map(({ letter, name, count, width, height }) => ({
+        letter,
+        name,
+        count,
+        width,
+        height,
+      })),
+      [
+        { letter: "A", name: "Part a", count: 1, width: 120, height: 80 },
+        { letter: "B", name: "Part b", count: 1, width: 5.25, height: 8 },
+      ],
+    );
+    // The picture of a part: its outline in grey, fitted to what it draws.
+    assert.match(
+      cut[0]?.picture ?? "",
+      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="5\.2 5\.2 129\.6 89\.6" fill-rule="evenodd"[^>]*><rect[^>]* fill="#ffffff" stroke="#4a4a52" stroke-width="0\.75"/,
+    );
+    // A group is a part; an empty one draws nothing and is none, and takes no letter.
+    assert.deepEqual(
+      guideParts(grouped).map((part) => [part.letter, part.name]),
+      [["A", "Base"]],
+    );
+    const asked = guideParts(grouped, [
+      { name: "Base", ids: ["base"], count: 1 },
+      { name: "Peg", ids: ["b"], count: 4 },
+    ]);
+    assert.deepEqual(
+      asked.map((part) => [part.letter, part.name, part.count]),
+      [
+        ["A", "Base", 1],
+        ["B", "Peg", 4],
+      ],
+    );
+    // What a step takes shows filled in the accent.
+    assert.match(
+      partsPicture(design, ["b"], true)?.svg ?? "",
+      /fill="#d6e6ff" stroke="#0a64d8"/,
+    );
+    assert.equal(partsPicture(design, []), null);
+  });
+});
+
+const PICTURE = "data:image/png;base64,iVBORw0KGgo=";
+
+describe("the page of an assembly guide", () => {
+  const parts = guideParts(design, [
+    { name: "Base", ids: ["a"] },
+    { name: "Peg <small>", ids: ["b"], count: 4 },
+  ]);
+  const full: Guide = {
+    title: 'Box "Mia" & lid',
+    subtitle: "For the desk",
+    intro: "A box for pens.\n\nIt holds ten.",
+    time: "30 min",
+    difficulty: "hard",
+    tools: ["Holzleim", "Schleifpapier 240"],
+    cover: { url: PICTURE },
+    parts,
+    steps: [
+      {
+        text: "Stecke die Stifte B in die Löcher von A.\nDrücke fest.",
+        parts: ["A", "B", "X"],
+        picture: PICTURE,
+        tip: "Ein Tropfen Leim genügt.",
+        warning: "Nicht <zu> fest drücken.",
+      },
+      { text: "Lass es trocknen.", parts: [] },
+    ],
+    finish: "Fertig zum Gebrauch.",
+  };
+
+  it("has a cover, what the user needs and the steps, in the user's language, all of it escaped", () => {
+    const html = guideHtml(full, de);
+    assert.match(
+      html,
+      /^<!doctype html><html><head><meta charset="utf-8"><title>Box &quot;Mia&quot; &amp; lid<\/title><style>/,
+    );
+    assert.match(html, /@page \{ size: A4;/);
+    assert.match(
+      html,
+      /<section class="cover"><div class="kind">Montageanleitung<\/div><h1>Box &quot;Mia&quot; &amp; lid<\/h1><div class="subtitle">For the desk<\/div><div class="picture"><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><\/div>/,
+    );
+    // Its facts: the time, how hard, how many parts in all and how many steps.
+    assert.match(
+      html,
+      /<div class="fact"><b>Dauer<\/b>30 min<\/div><div class="fact"><b>Schwierigkeit<\/b>anspruchsvoll<\/div><div class="fact"><b>Teile<\/b>5<\/div><div class="fact"><b>Schritte<\/b>2<\/div>/,
+    );
+    assert.match(
+      html,
+      /<div class="intro"><p>A box for pens\.<\/p><p>It holds ten\.<\/p><\/div>/,
+    );
+    assert.match(html, /Erstellt mit Promptline/);
+    assert.match(
+      html,
+      /<h2>Was du brauchst<\/h2><h3 class="sub">Werkzeug und Material<\/h3><ul class="tools"><li>Holzleim<\/li><li>Schleifpapier 240<\/li><\/ul><h3 class="sub">Teile<\/h3>/,
+    );
+    // Each part with its letter, its count, its outline, its name and its size.
+    assert.match(
+      html,
+      /<div class="part"><div class="head"><span class="letter">B<\/span><span class="count">4×<\/span><\/div><div class="shape"><svg[\s\S]*?<\/svg><\/div><div class="name">Peg &lt;small&gt;<\/div><div class="size">5\.3 × 8 mm<\/div><\/div>/,
+    );
+    assert.match(html, /<div class="size">120 × 80 mm<\/div>/);
+    // A step: its number, its words with their lines, its parts known, its picture,
+    // its tip and its caution.
+    assert.match(
+      html,
+      /<div class="step"><div class="number">1<\/div><div><h3>Schritt 1<\/h3><p>Stecke die Stifte B in die Löcher von A\.<br>Drücke fest\.<\/p><div class="uses"><div class="use"><span class="letter">A<\/span>/,
+    );
+    assert.match(html, /<span>Peg &lt;small&gt; \(4×\)<\/span>/);
+    assert.doesNotMatch(html, /class="letter">X</);
+    assert.match(
+      html,
+      /<div class="picture"><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><\/div><div class="note tip"><b>Tipp<\/b><span>Ein Tropfen Leim genügt\.<\/span><\/div><div class="note warning"><b>Achtung<\/b><span>Nicht &lt;zu&gt; fest drücken\.<\/span><\/div>/,
+    );
+    assert.match(
+      html,
+      /<div class="step"><div class="number">2<\/div><div><h3>Schritt 2<\/h3><p>Lass es trocknen\.<\/p><\/div><\/div><div class="finish"><h2>Fertig<\/h2><p>Fertig zum Gebrauch\.<\/p><\/div><\/section><\/body><\/html>$/,
+    );
+  });
+
+  it("leaves out what the guide hasn't", () => {
+    const plain: Guide = {
+      title: "Peg",
+      tools: [],
+      cover: { svg: "<svg></svg>" },
+      parts: parts.slice(0, 1),
+      steps: [{ text: "Sand it.", parts: [] }],
+    };
+    const html = guideHtml(plain, en);
+    assert.match(
+      html,
+      /<h1>Peg<\/h1><div class="picture"><svg><\/svg><\/div><div class="facts"><div class="fact"><b>Parts<\/b>1<\/div><div class="fact"><b>Steps<\/b>1<\/div><\/div><div class="made">Made with Promptline<\/div>/,
+    );
+    assert.match(html, /<h2>What you need<\/h2><h3 class="sub">Parts<\/h3>/);
+    assert.doesNotMatch(html, /class="(subtitle|intro|tools|finish)"/);
+    assert.match(
+      guideHtml({ ...plain, cover: null, difficulty: "easy" }, en),
+      /<h1>Peg<\/h1><div class="facts"><div class="fact"><b>Difficulty<\/b>easy<\/div>/,
+    );
+  });
+
+  it("is saved under its title, without the characters a file name can't hold", () => {
+    assert.equal(guideFileName('Box: "Mia" / 2'), "Box- -Mia- - 2.pdf");
+    assert.equal(guideFileName(" ?* "), "--.pdf");
+    assert.equal(guideFileName("   "), "Guide.pdf");
+  });
+});
+
+describe("the chat tool make_assembly_guide", () => {
+  const tool = TOOLS.find((each) => each.name === "make_assembly_guide");
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  new DataView(png.buffer).setUint32(16, 60);
+  new DataView(png.buffer).setUint32(20, 40);
+  const photo = "/chat/5/Schritt.png";
+  const space = (document: Document) => {
+    const pages: { html: string; name: string }[] = [];
+    const attached = attachedFiles(() => png);
+    attached.add(photo);
+    const workspace: Workspace = {
+      history: new History(document),
+      client: "Claude Code",
+      changed: () => {},
+      attachment: attached.read,
+      offerGuide: async (html, name) => {
+        pages.push({ html, name });
+        return `/chat/guides/${name}`;
+      },
+    };
+    return { workspace, pages };
+  };
+
+  it("makes the page of the guide, which the chat offers, changing nothing", async () => {
+    assert.ok(tool);
+    assert.equal(tool.readOnly, true);
+    const { workspace, pages } = space(design);
+    const before = workspace.history.document;
+    const made = await tool.run(workspace, {
+      title: "Box",
+      language: "de",
+      picture: photo,
+      steps: [
+        { text: "Leg A hin.", parts: ["A"], picture: photo, tip: "Gerade." },
+        { text: "Steck B ein.", parts: ["B"] },
+      ],
+    } as never);
+    assert.deepEqual(made, {
+      file: "/chat/guides/Box.pdf",
+      parts: 2,
+      steps: 2,
+    });
+    assert.equal(workspace.history.document, before);
+    assert.equal(pages[0]?.name, "Box.pdf");
+    assert.match(pages[0]?.html ?? "", /<h3>Schritt 1<\/h3>/);
+    assert.equal(
+      pages[0]?.html.match(/<img src="data:image\/png;base64,/g)?.length,
+      2,
+    );
+  });
+
+  it("shows the whole design on the cover without a picture, and none for an empty one", async () => {
+    assert.ok(tool);
+    const { workspace, pages } = space(design);
+    await tool.run(workspace, {
+      title: "Box",
+      steps: [{ text: "Sand it." }],
+    } as never);
+    assert.match(pages[0]?.html ?? "", /<div class="picture"><svg /);
+    assert.match(pages[0]?.html ?? "", /<h3>Step 1<\/h3>/);
+    const empty = space(createDocument());
+    await tool.run(empty.workspace, {
+      title: "Nothing",
+      steps: [{ text: "Wait." }],
+    } as never);
+    assert.doesNotMatch(empty.pages[0]?.html ?? "", /class="picture"/);
+  });
+
+  it("refuses letters that the guide hasn't, and a client that saves no PDF", async () => {
+    assert.ok(tool);
+    await assert.rejects(
+      async () =>
+        tool.run(space(design).workspace, {
+          title: "Box",
+          steps: [{ text: "Glue.", parts: ["A", "Q", "Q"] }],
+        } as never),
+      /The steps name parts that the guide hasn't: Q; its parts are A, B\./,
+    );
+    await assert.rejects(
+      async () =>
+        tool.run(space(grouped).workspace, {
+          title: "Box",
+          parts: [
+            { name: "Base", ids: ["base"] },
+            { name: "Ghost", ids: ["empty"] },
+          ],
+          steps: [{ text: "Glue." }],
+        } as never),
+      /These parts draw nothing: Ghost\./,
+    );
+    await assert.rejects(
+      async () =>
+        tool.run(space(createDocument()).workspace, {
+          title: "Box",
+          steps: [{ text: "Glue.", parts: ["A"] }],
+        } as never),
+      /its parts are none\./,
+    );
+    const { workspace } = space(design);
+    await assert.rejects(
+      async () =>
+        tool.run({ ...workspace, offerGuide: undefined }, {
+          title: "Box",
+          steps: [{ text: "Glue." }],
+        } as never),
+      /This client makes no PDF/,
+    );
+  });
+});
+
+describe("the PDF of an assembly guide", () => {
+  /** Electron as far as the guide needs it, which records what it was asked. */
+  const fake = (fail = false) => {
+    const seen = {
+      windows: [] as unknown[],
+      loaded: [] as string[],
+      printed: [] as unknown[],
+      destroyed: 0,
+    };
+    class BrowserWindow {
+      constructor(settings: unknown) {
+        seen.windows.push(settings);
+      }
+      async loadFile(file: string) {
+        seen.loaded.push(readFileSync(file, "utf8"));
+      }
+      webContents = {
+        printToPDF: async (settings: unknown) => {
+          seen.printed.push(settings);
+          if (fail) {
+            throw new Error("The printer broke.");
+          }
+          return Buffer.from("%PDF-1.7 guide");
+        },
+      };
+      destroy() {
+        seen.destroyed += 1;
+      }
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-guide-test-"));
+    return {
+      electron: { BrowserWindow } as unknown as GuideElectron,
+      seen,
+      folder,
+    };
+  };
+
+  it("is printed on A4 by a hidden window without scripts, from a file that goes again", async () => {
+    const { electron, seen, folder } = fake();
+    const bytes = await guidePdf(electron, "<p>Guide</p>", folder);
+    assert.equal(Buffer.from(bytes).toString(), "%PDF-1.7 guide");
+    assert.deepEqual(seen.windows, [
+      {
+        show: false,
+        webPreferences: {
+          javascript: false,
+          sandbox: true,
+          contextIsolation: true,
+        },
+      },
+    ]);
+    assert.deepEqual(seen.loaded, ["<p>Guide</p>"]);
+    assert.deepEqual(seen.printed, [
+      {
+        pageSize: "A4",
+        printBackground: true,
+        preferCSSPageSize: true,
+        displayHeaderFooter: true,
+        headerTemplate: "<span></span>",
+        footerTemplate: GUIDE_FOOTER,
+      },
+    ]);
+    assert.equal(seen.destroyed, 1);
+    assert.deepEqual(readdirSync(folder), []);
+  });
+
+  it("closes its window and its file where printing fails", async () => {
+    const { electron, seen, folder } = fake(true);
+    await assert.rejects(
+      guidePdf(electron, "<p>Guide</p>", folder),
+      /The printer broke/,
+    );
+    assert.equal(seen.destroyed, 1);
+    assert.deepEqual(readdirSync(folder), []);
+  });
+
+  it("is kept under its name in a folder of its own, for the chat to offer", async () => {
+    const { electron, folder } = fake();
+    const kept = await keptGuide(electron, "<p>Guide</p>", "Box.pdf", folder);
+    assert.equal(path.basename(kept.file), "Box.pdf");
+    assert.match(path.basename(path.dirname(kept.file)), /^promptline-guide-/);
+    assert.equal(kept.size, 14);
+    assert.equal(readFileSync(kept.file, "utf8"), "%PDF-1.7 guide");
+  });
+});
+
+describe("a file of the chat to download", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-download-test-"));
+  const guide = path.join(folder, "Box.pdf");
+  writeFileSync(guide, "%PDF-1.7 guide");
+  const picture = path.join(folder, "picture-1.png");
+  writeFileSync(picture, "png");
+  const attached = attachedFiles();
+  attached.add(guide);
+  attached.add(picture);
+  const PDF_URL = `data:application/pdf;base64,${Buffer.from("%PDF").toString("base64")}`;
+
+  it("is a file of the chat by its path, else a picture or a PDF by its data URL", () => {
+    const found = (asked: unknown) => {
+      const one = downloadOf(asked, attached.read);
+      return one && { name: one.name, text: Buffer.from(one.bytes).toString() };
+    };
+    assert.deepEqual(found({ file: guide }), {
+      name: "Box.pdf",
+      text: "%PDF-1.7 guide",
+    });
+    // Its name as the chat gives it, with the extension of its file.
+    assert.deepEqual(
+      found({ file: picture, name: "Fuchs" })?.name,
+      "Fuchs.png",
+    );
+    assert.deepEqual(
+      found({ file: picture, name: "a/b:c.PNG" })?.name,
+      "b-c.PNG",
+    );
+    assert.deepEqual(
+      found({ file: picture, name: "Fuchs.jpeg" })?.name,
+      "Fuchs.jpeg.png",
+    );
+    // A file that the chat doesn't hold, by its data URL where it has one.
+    assert.deepEqual(
+      found({ file: "/elsewhere/key.png", url: PICTURE, name: "Fuchs.jpeg" }),
+      {
+        name: "Fuchs.jpeg.png",
+        text: Buffer.from("iVBORw0KGgo=", "base64").toString(),
+      },
+    );
+    assert.deepEqual(
+      found({ url: "data:image/jpeg;base64,/9j/", name: "Fuchs.jpeg" })?.name,
+      "Fuchs.jpeg",
+    );
+    assert.deepEqual(found({ url: PDF_URL })?.name, "download.pdf");
+    assert.equal(found({ file: "/elsewhere/key.png" }), null);
+    assert.equal(found({ url: "data:text/html;base64,PGI+" }), null);
+    assert.equal(found({ url: 3 }), null);
+    assert.equal(found(null), null);
+    // A file without an extension keeps its name.
+    const plain = path.join(folder, "notes");
+    writeFileSync(plain, "n");
+    attached.add(plain);
+    assert.equal(found({ file: plain })?.name, "notes.bin");
+  });
+
+  it("is saved where the user chooses, or not where they cancel or it is gone", async () => {
+    const asked: unknown[] = [];
+    let answer: { canceled: boolean; filePath?: string } = { canceled: true };
+    const electron = {
+      dialog: {
+        showSaveDialog: async (settings: unknown) => {
+          asked.push(settings);
+          return answer;
+        },
+      },
+    } as never;
+    const target = path.join(folder, "saved.pdf");
+    assert.equal(
+      await downloadChatFile(electron, { file: guide }, attached.read),
+      "cancelled",
+    );
+    answer = { canceled: false, filePath: "" };
+    assert.equal(
+      await downloadChatFile(electron, { file: guide }, attached.read),
+      "cancelled",
+    );
+    answer = { canceled: false, filePath: target };
+    assert.equal(
+      await downloadChatFile(electron, { file: guide }, attached.read),
+      "saved",
+    );
+    assert.equal(readFileSync(target, "utf8"), "%PDF-1.7 guide");
+    assert.deepEqual(asked[0], {
+      defaultPath: "Box.pdf",
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    assert.equal(
+      await downloadChatFile(
+        electron,
+        { file: "/elsewhere/a.pdf" },
+        attached.read,
+      ),
+      "gone",
+    );
+    assert.equal(asked.length, 3);
+    assert.equal(existsSync(path.join(folder, "a.pdf")), false);
+  });
+
+  it("opens where it is a PDF of the chat", async () => {
+    const opened: string[] = [];
+    const electron = (answer: string) =>
+      ({
+        shell: {
+          openPath: async (file: string) => {
+            opened.push(file);
+            return answer;
+          },
+        },
+      }) as never;
+    assert.equal(await openChatFile(electron(""), guide, attached.read), true);
+    assert.equal(
+      await openChatFile(electron("No program"), guide, attached.read),
+      false,
+    );
+    assert.deepEqual(opened, [guide, guide]);
+    assert.equal(
+      await openChatFile(electron(""), picture, attached.read),
+      false,
+    );
+    assert.equal(await openChatFile(electron(""), 3, attached.read), false);
+    assert.equal(
+      await openChatFile(electron(""), "/elsewhere/a.pdf", attached.read),
+      false,
+    );
+    assert.equal(opened.length, 2);
+  });
+});
+
+describe("a file that the chat offers to download", () => {
+  const offered = {
+    type: "download",
+    file: "/chat/guide/Box.pdf",
+    name: 'Box "Mia".pdf',
+    size: 1_572_864,
+  } as const;
+
+  it("is a card with its name and size, to open where it is a PDF, and to download", () => {
+    const html = chatEventHtml(offered, de) ?? "";
+    assert.match(
+      html,
+      /^<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true"><svg [^>]*width="20" height="20"[^>]*>[\s\S]*?<\/svg><\/span><div class="download-text"><b class="download-name">Box &quot;Mia&quot;\.pdf<\/b><small class="download-size">PDF · 1,5 MB<\/small><\/div><div class="download-actions"><button type="button" class="download-open" data-file="\/chat\/guide\/Box\.pdf">Öffnen<\/button><button type="button" class="primary download-save" data-file="\/chat\/guide\/Box\.pdf" data-name="Box &quot;Mia&quot;\.pdf"><svg [^>]*width="14" height="14"[^>]*>[\s\S]*?<\/svg>Herunterladen<\/button><\/div><\/div><\/li>$/,
+    );
+    const picture =
+      chatEventHtml({ ...offered, name: "Fox.png", size: 2048 }) ?? "";
+    assert.match(picture, /<small class="download-size">2 KB<\/small>/);
+    assert.doesNotMatch(picture, /download-open/);
+    assert.match(picture, />Download<\/button>/);
+  });
+
+  it("tells its size in KB below a MB, else in MB with a tenth, as the language writes it", () => {
+    assert.equal(fileSizeText(100, en), "1 KB");
+    assert.equal(fileSizeText(200 * 1024, de), "200 KB");
+    assert.equal(fileSizeText(1_006_633, en), "1.0 MB");
+    assert.equal(fileSizeText(12_000_000, de), "11,4 MB");
+  });
+
+  it("stays in the chat of the project, and only as a file of the chat", () => {
+    assert.deepEqual(entryFrom(offered), offered);
+    for (const wrong of [
+      { ...offered, file: 3 },
+      { ...offered, file: "x".repeat(4097) },
+      { ...offered, name: null },
+      { ...offered, name: "x".repeat(201) },
+      { ...offered, size: -1 },
+      { ...offered, size: 1.5 },
+      { ...offered, size: "1" },
+    ]) {
+      assert.equal(entryFrom(wrong), null, JSON.stringify(wrong).slice(0, 80));
+    }
+  });
+
+  it("is a picture of the chat too, from its slideshow or once chosen", () => {
+    assert.match(
+      slideshowHtml([{ path: "/codex/a.png", thumb: PICTURE }], de),
+      /data-pick="keep">Im Chat behalten<\/button><button type="button" class="slide-quiet slide-download" data-pick="download"><svg [^>]*>[\s\S]*?<\/svg>Herunterladen<\/button><\/div>/,
+    );
+    assert.match(
+      chatEventHtml({ type: "picture", src: PICTURE }, de) ?? "",
+      /<img src="data:image\/png;base64,iVBORw0KGgo=" alt="Das gewählte Bild"><button type="button" class="picture-download" aria-label="Herunterladen" title="Herunterladen"><svg /,
+    );
+  });
+});

@@ -118,6 +118,7 @@ function fakeElectron(
       removeListener: (event: string) => this.contentsListeners.delete(event),
       isLoading: () => this.loading,
       getURL: () => this.url ?? "",
+      printToPDF: async () => Buffer.from("%PDF-1.7"),
     };
     isDestroyed() {
       return false;
@@ -162,6 +163,14 @@ function fakeElectron(
     loadURL(url: string) {
       this.url = url;
       return Promise.resolve();
+    }
+    /** The page of a file, such as that of a guide to print as a PDF. */
+    loadFile(file: string) {
+      this.url = file;
+      return Promise.resolve();
+    }
+    destroy() {
+      this.closed += 1;
     }
     on(event: string, listener: Listener) {
       this.listeners.set(event, listener);
@@ -280,6 +289,10 @@ function fakeElectron(
     shell: {
       openExternal: async (url: string) => calls.push(`open ${url}`),
       showItemInFolder: (file: string) => calls.push(`show ${file}`),
+      openPath: async (file: string) => {
+        calls.push(`open path ${file}`);
+        return "";
+      },
     },
   } as unknown as ElectronApi;
 
@@ -2156,6 +2169,28 @@ describe("the chat of the app", () => {
       Object.keys(options?.history.document.objects ?? {}).length,
       before + 1,
     );
+    // An assembly guide as a PDF in the chat, which its card downloads and opens.
+    const guide =
+      (await options?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
+    assert.equal(path.basename(guide), "Box.pdf");
+    const offered = fake.sent.at(-1) as [
+      string,
+      { type: string; file: string; name: string; size: number },
+    ];
+    assert.deepEqual(offered, [
+      "chat-event",
+      { type: "download", file: guide, name: "Box.pdf", size: 8 },
+    ]);
+    const withGuide = fake.handlers.get("chat-log")?.(...([{}] as never[])) as {
+      entries: { type: string }[];
+    };
+    assert.equal(withGuide.entries.at(-1)?.type, "download");
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.equal(await call("chat-open", guide), true);
+    assert.ok(fake.calls.includes(`open path ${guide}`));
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
+    assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {

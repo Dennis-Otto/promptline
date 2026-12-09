@@ -38,3 +38,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0354](0354-specks-under-2-mm2-are-the-materials-own-and-a-photo-keeps-no-more-than-a-bed-does.md) | Specks under 2 mm² are the material's own, and a photo keeps no more than a bed does | accepted |
 | [0357](0357-the-home-screen-app-opens-safari-by-https-which-promptline-answers-with-a-certificate-of-its-own.md) | The home-screen app opens Safari by HTTPS, which Promptline answers with a certificate of its own | accepted |
 | [0359](0359-the-agent-reads-svg-files-a-message-takes-50-files-and-the-user-decides-on-motifs.md) | The agent reads SVG files, a message takes 50 files, and the user decides on motifs | accepted |
+| [0360](0360-assembly-guides-and-downloads-in-the-chat.md) | Assembly guides as a PDF, and downloads in the chat | accepted |

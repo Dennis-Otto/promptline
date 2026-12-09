@@ -4930,6 +4930,71 @@ async function chooseSlide(file: string) {
     thumb ? { path: file, thumb } : { path: file },
   );
 }
+/**
+ * Downloads a file of the chat from its button, which then says for a moment that it
+ * is saved, or for good that the chat holds it no more.
+ */
+async function downloadFrom(
+  button: HTMLButtonElement,
+  asked: { file?: string; url?: string; name?: string },
+) {
+  button.disabled = true;
+  const done = await window.app.downloadFile(asked);
+  button.disabled = done === "gone";
+  if (done === "cancelled") {
+    return;
+  }
+  const label = button.getAttribute("aria-label");
+  const words =
+    button.lastChild?.nodeType === Node.TEXT_NODE ? button.lastChild : null;
+  const before = words?.textContent ?? "";
+  const said = text(done === "saved" ? "chat.downloaded" : "chat.downloadGone");
+  button.dataset.done = done;
+  button.title = said;
+  if (label) {
+    button.setAttribute("aria-label", said);
+  }
+  if (words) {
+    words.textContent = said;
+  }
+  if (done === "saved") {
+    setTimeout(() => {
+      delete button.dataset.done;
+      button.title = label ?? "";
+      if (label) {
+        button.setAttribute("aria-label", label);
+      }
+      if (words) {
+        words.textContent = before;
+      }
+    }, 2500);
+  }
+}
+// A file that the chat offers, such as an assembly guide, downloaded or opened from its
+// card; a picture chosen in the chat downloaded from its button.
+messages.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const save = target.closest<HTMLButtonElement>(".download-save");
+  if (save) {
+    void downloadFrom(save, {
+      file: save.dataset.file ?? "",
+      name: save.dataset.name ?? "",
+    });
+    return;
+  }
+  const open = target.closest<HTMLButtonElement>(".download-open");
+  if (open) {
+    void window.app.openFile(open.dataset.file ?? "");
+    return;
+  }
+  const picture = target.closest<HTMLButtonElement>(".picture-download");
+  if (picture) {
+    void downloadFrom(picture, {
+      url: picture.parentElement?.querySelector("img")?.src ?? "",
+      name: text("chat.pictureFile"),
+    });
+  }
+});
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
   const slideshow = target.closest<HTMLElement>(".slideshow");
@@ -4959,6 +5024,15 @@ messages.addEventListener("click", (event) => {
   } else if (pick) {
     const file = files[now]?.dataset.path;
     if (!file) {
+      return;
+    }
+    // A picture of the slideshow downloaded, which stays to choose from.
+    if (pick.dataset.pick === "download") {
+      void downloadFrom(pick as HTMLButtonElement, {
+        file,
+        url: files[now]?.dataset.url ?? "",
+        name: file.split(/[\\/]/).pop() ?? "",
+      });
       return;
     }
     if (pick.dataset.pick === "choose") {
