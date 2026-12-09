@@ -35,3 +35,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0345](0345-large-drawings-stay-smooth-every-command-is-one-search-away-and-the-x1-shows-its-live-video.md) | Large drawings stay smooth, every command is one search away, and the X1 shows its live video | accepted |
 | [0348](0348-the-phone-shows-the-x1s-live-video-made-once-for-every-phone.md) | The phone shows the X1's live video, made once for every phone | accepted |
 | [0350](0350-the-home-screen-app-hands-the-live-video-to-safari-by-a-link-that-holds-once.md) | The home-screen app hands the live video to Safari by a link that holds once | accepted |
+| [0354](0354-specks-under-2-mm2-are-the-materials-own-and-a-photo-keeps-no-more-than-a-bed-does.md) | Specks under 2 mm² are the material's own, and a photo keeps no more than a bed does | accepted |
