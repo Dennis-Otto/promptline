@@ -9,10 +9,13 @@ requests when there is none.
 
 ## [1.8.0](https://github.com/Dennis-Otto/promptline/compare/v1.7.0...v1.8.0) (2026-12-09)
 
+### Added
 
-### Features
+- **From the iPhone's home screen to Safari in one tap.** The app on the home screen has no picture in picture, so its tab *Live* offers *Open in Safari*: Safari opens on the live video, paired by itself, and *Picture in Picture* there keeps it playing over the home screen. The link holds once, for 2 minutes, and only a paired phone gets one; Safari shows up in the list of phones as *iPhone · Safari*, once for each phone, and a Safari that is paired already pairs nothing new. Where iOS doesn't open Safari, the app offers the link to copy, and a link used or run out says so. Not yet tested on an iPhone.
 
-* **phone:** open the live video in Safari from the iPhone's home screen ([#350](https://github.com/Dennis-Otto/promptline/issues/350)) ([908cb2f](https://github.com/Dennis-Otto/promptline/commit/908cb2f175127870484f61cc628e9b4c5270e6a3))
+### Fixed
+
+- **The close camera fits a small phone.** On a phone of 375 × 667 points, the upright picture of the close camera was cut off at the top and bottom of the tab *Live*; it now fits, with black at its sides. In the dark appearance, the edge of the picture shows.
 
 ## [1.7.0](https://github.com/Dennis-Otto/promptline/compare/v1.6.0...v1.7.0) (2026-12-09)
 
