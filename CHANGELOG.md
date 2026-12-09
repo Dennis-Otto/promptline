@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.7.0](https://github.com/Dennis-Otto/promptline/compare/v1.6.0...v1.7.0) (2026-12-09)
 
+### Added
 
-### Features
-
-* **phone:** show the X1's live video on the phone, with picture in picture ([#348](https://github.com/Dennis-Otto/promptline/issues/348)) ([dd80670](https://github.com/Dennis-Otto/promptline/commit/dd806703022c969c8a7ab44bea6d63bb3c03d14b))
+- **The X1's live video on the phone.** The tab *Live* of Promptline Lite shows what a camera of the X1 films, *Overview* or *Close-up*, the close camera upright, with *LIVE* and the pictures a second. *Picture in Picture* keeps it playing in a small window over the home screen and other apps, in Safari on the iPhone and in Chrome on Android; the page says where the browser can't, such as the app on the iPhone's home screen. Promptline stays the only client of the X1 and passes the video on as it comes, made once for every phone, so three phones watch at about the cost of one; the camera is the same everywhere, and a switch on one phone shows *Camera switched* on the others. The video runs while a window or a phone watches, picture in picture included, for at most 30 minutes there; a browser without the video gets still pictures, about ten a second. `live_view` with `phone` opens it from the chat. Not yet tested on an X1 or on a real phone.
 
 ## [1.6.0](https://github.com/Dennis-Otto/promptline/compare/v1.5.0...v1.6.0) (2026-12-09)
 
