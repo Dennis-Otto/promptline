@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import fc from "fast-check";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import type { Box } from "../src/shared/document/align.ts";
+import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   cutOrder,
@@ -314,5 +317,117 @@ describe("the job of the laser", () => {
       ((await order.run(own, {} as never)) as { changed: boolean }).changed,
       true,
     );
+  });
+});
+
+/**
+ * The order of the cuts as Promptline worked it out before it grew a grid, in the
+ * square of the number of the objects: the reference that the fast one must match.
+ */
+function slowCutOrder(document: Document, ids: readonly string[]): string[] {
+  const middle = (box: Box) => [box.x + box.width / 2, box.y + box.height / 2];
+  const within = (inner: Box, outer: Box) =>
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.width <= outer.x + outer.width &&
+    inner.y + inner.height <= outer.y + outer.height &&
+    inner.width * inner.height < outer.width * outer.height;
+  const found = ids.flatMap((id) => {
+    const box = boxOf(document.objects[id] as DrawObject);
+    return box ? [{ id, box }] : [];
+  });
+  const left = found.map((one) => ({
+    ...one,
+    depth: found.filter((other) => other !== one && within(one.box, other.box))
+      .length,
+  }));
+  const order: string[] = [];
+  let at = [0, 0];
+  while (left.length > 0) {
+    const deepest = Math.max(...left.map((each) => each.depth));
+    const next = left
+      .filter((each) => each.depth === deepest)
+      .reduce((best, each) => {
+        const [bx, by] = middle(best.box) as [number, number];
+        const [ex, ey] = middle(each.box) as [number, number];
+        return Math.hypot(ex - (at[0] as number), ey - (at[1] as number)) <
+          Math.hypot(bx - (at[0] as number), by - (at[1] as number))
+          ? each
+          : best;
+      });
+    order.push(next.id);
+    at = middle(next.box);
+    left.splice(left.indexOf(next), 1);
+  }
+  return [...order, ...ids.filter((id) => !order.includes(id))];
+}
+
+describe("the order of the cuts of many objects", () => {
+  /** A layer that cuts the rectangles, each [x, y, width, height]. */
+  const cutting = (boxes: readonly (readonly number[])[]) => {
+    const objects = boxes.map(([x, y, width, height], at) =>
+      rect(`Probe ${at}`, x ?? 0, y ?? 0, width ?? 0, height ?? 0),
+    );
+    return {
+      document: made([{ layer: { process: "cut" }, objects }]),
+      ids: objects.map((each) => each.id),
+    };
+  };
+
+  it("orders any rectangles as the slow way did, ties and all", () => {
+    const whole = fc.tuple(
+      fc.integer({ min: -20, max: 40 }),
+      fc.integer({ min: -20, max: 40 }),
+      fc.integer({ min: 0, max: 30 }),
+      fc.integer({ min: 0, max: 30 }),
+    );
+    const any = fc.tuple(
+      fc.double({ min: -500, max: 500, noNaN: true }),
+      fc.double({ min: -500, max: 500, noNaN: true }),
+      fc.double({ min: 0, max: 300, noNaN: true }),
+      fc.double({ min: 0, max: 300, noNaN: true }),
+    );
+    for (const box of [whole, any]) {
+      fc.assert(
+        fc.property(fc.array(box, { maxLength: 80 }), (boxes) => {
+          const { document, ids } = cutting(boxes);
+          assert.deepEqual(
+            cutOrder(document, ids),
+            slowCutOrder(document, ids),
+          );
+        }),
+        { numRuns: 300 },
+      );
+    }
+  });
+
+  it("orders a grid of thousands with frames around it as the slow way did", () => {
+    const boxes = Array.from({ length: 1500 }, (_, at) => [
+      (at % 50) * 10 + (at % 7) * 0.3,
+      Math.floor(at / 50) * 6,
+      3 + (at % 5),
+      3 + (at % 3),
+    ]);
+    // Two frames, one in the other, and a part far off the rest.
+    boxes.push([-5, -5, 600, 400], [-10, -10, 700, 500], [5000, 5000, 4, 4]);
+    const { document, ids } = cutting(boxes);
+    assert.deepEqual(cutOrder(document, ids), slowCutOrder(document, ids));
+  });
+
+  it("orders 20000 objects in a time near their number", () => {
+    const boxes = Array.from({ length: 20_000 }, (_, at) => [
+      (at % 200) * 10,
+      Math.floor(at / 200) * 6,
+      4,
+      3,
+    ]);
+    const { document, ids } = cutting(boxes);
+    const started = performance.now();
+    const order = cutOrder(document, ids);
+    // The slow way took minutes for as many.
+    assert.ok(performance.now() - started < 5_000);
+    assert.equal(new Set(order).size, ids.length);
+    // From the origin to the nearest, then down the rows, which lie nearer than the columns.
+    assert.deepEqual(order.slice(0, 3), ["Probe 0", "Probe 200", "Probe 400"]);
   });
 });
