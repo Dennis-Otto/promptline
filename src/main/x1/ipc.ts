@@ -173,7 +173,8 @@ export async function answered<T>(
     }
     return {
       ok: false,
-      problem: error instanceof InputError ? "input" : "refused",
+      // An error of Promptline's own, which the device didn't refuse.
+      problem: error instanceof InputError ? "input" : "failed",
       message,
     };
   }

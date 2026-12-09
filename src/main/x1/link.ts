@@ -41,7 +41,9 @@ export type LaserProblem =
   /** The red dot of the X1 doesn't reach the point to measure. */
   | "out-of-reach"
   /** The lid of the X1 is open, so that it doesn't measure. */
-  | "lid-open";
+  | "lid-open"
+  /** Promptline itself failed, not the device: an error of its own. */
+  | "failed";
 
 export class LaserError extends Error {
   readonly problem: LaserProblem;

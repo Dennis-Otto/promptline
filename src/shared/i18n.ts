@@ -1874,6 +1874,7 @@ const EN = {
   "laser.problemTimeout": "The {device} took too long to answer.",
   "laser.problemClosed": "The connection to the {device} closed.",
   "laser.problemRefused": "The {device} refused: {message}",
+  "laser.problemFailed": "Promptline couldn't finish this: {message}",
   "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
@@ -4269,6 +4270,7 @@ const DE: Record<MessageKey, string> = {
   "laser.problemTimeout": "Der {device} hat zu lange nicht geantwortet.",
   "laser.problemClosed": "Die Verbindung zum {device} wurde getrennt.",
   "laser.problemRefused": "Der {device} hat abgelehnt: {message}",
+  "laser.problemFailed": "Promptline konnte das nicht abschließen: {message}",
   "laser.problemTransfer":
     "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
   "xtool.notOpened":
