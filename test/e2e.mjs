@@ -5540,6 +5540,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
+  await canvasSteps(page, app);
   await materialsSteps(page, app);
   await sizesSteps(page, app);
   await editSteps(page, app);
@@ -7325,6 +7326,253 @@ async function speedSteps(page, app) {
     );
   } finally {
     await app.evaluate(() => clearInterval(globalThis.speedProbe.timer));
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** A project of many small stars in rows, each a path of its own. */
+function starsProject(count) {
+  const start = welcomeDocument();
+  const layers = start.layers.map((layer) => ({ ...layer, objects: [] }));
+  const objects = {};
+  for (let at = 0; at < count; at += 1) {
+    const [x, y] = [10 + (at % 60) * 10, 10 + Math.floor(at / 60) * 6];
+    const points = Array.from({ length: 24 }, (_, corner) => {
+      const angle = (corner * 15 * Math.PI) / 180;
+      const radius = corner % 2 ? 1.5 : 3;
+      return `${(x + radius * Math.cos(angle)).toFixed(2)} ${(y + radius * Math.sin(angle)).toFixed(2)}`;
+    });
+    const id = `star-${at}`;
+    objects[id] = {
+      id,
+      kind: "path",
+      name: `Star ${at + 1}`,
+      transform: [1, 0, 0, 1, 0, 0],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+      d: `M${points.join(" L")} Z`,
+    };
+    layers[0].objects.push(id);
+  }
+  return packProject({ ...start, objects, layers }, "0.0.0", {
+    session: null,
+    entries: [],
+  });
+}
+
+/**
+ * A drawing of 3000 paths, as a user zooms, pans and moves in it: the canvas follows a
+ * zoom and a pan with the picture of its last drawing and draws it sharp again once the
+ * view rests, exactly as a drawing anew; a change of the selection alone shows the
+ * picture as it was, to the pixel; a drag of one star draws it over the picture of the
+ * others, and letting go draws all anew with the star moved.
+ */
+async function canvasSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-canvas-"));
+  const file = path.join(folder, "Sterne.promptline");
+  writeFileSync(file, starsProject(3000));
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  /** Notes each picture that the canvas shows from now on, for what follows to look at. */
+  const watchPictures = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector("#canvas");
+      globalThis.pictures = [];
+      globalThis.pictureWatch?.disconnect();
+      globalThis.pictureWatch = new MutationObserver(() =>
+        globalThis.pictures.push(canvas.dataset.picture),
+      );
+      globalThis.pictureWatch.observe(canvas, {
+        attributeFilter: ["data-picture", "data-objects"],
+      });
+    });
+  const pictures = () => page.evaluate(() => globalThis.pictures);
+  const viewOf = () => page.$eval("#canvas", (canvas) => canvas.dataset.view);
+  /** Waits until the canvas shows its drawing anew, sharp, for two frames. */
+  const sharp = async () => {
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.picture !== "scaled",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+  };
+  try {
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+    await page.evaluate(() => window.app.project("open"));
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#title")?.textContent === "Sterne" &&
+        Number(document.querySelector("#canvas").dataset.objects) === 3000,
+      null,
+      { timeout: 30_000 },
+    );
+    const canvas = page.locator("#canvas");
+    const box = await canvas.boundingBox();
+    const mod =
+      (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+        ? "Meta"
+        : "Control";
+    /** Where a point of the artboard is on the page, as the canvas shows it now. */
+    const onPage = async (x, y) => {
+      const [scale, left, top] = (await viewOf()).split(",").map(Number);
+      return [box.x + left + x * scale, box.y + top + y * scale];
+    };
+    /**
+     * The picture of the stars as the screen shows it, without the panels that float
+     * over the canvas beside them.
+     */
+    const stars = async () => {
+      const [left, top] = await onPage(5, 5);
+      const [right, bottom] = await onPage(605, 309);
+      return page.screenshot({
+        clip: { x: left, y: top, width: right - left, height: bottom - top },
+      });
+    };
+    // The pointer rests on the canvas below the stars, where nothing lights up.
+    const empty = await onPage(300, 312);
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document.elementFromPoint(x, y) === document.querySelector("#canvas"),
+        empty,
+      ),
+      "Something lies over the canvas below the stars.",
+    );
+    await page.mouse.move(...empty);
+    await sharp();
+    const first = await stars();
+
+    // Select All, then Escape: the picture of the drawing as it was, to the pixel.
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(`${mod}+a`);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.selected.split(" ").length ===
+        3000,
+      null,
+      { timeout: 10_000 },
+    );
+    await watchPictures();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.selected === "",
+    );
+    await sharp();
+    expect(
+      (await pictures()).includes("kept"),
+      `The canvas drew 3000 paths anew for a change of the selection: ${JSON.stringify(await pictures())}.`,
+    );
+    expect(
+      (await stars()).equals(first),
+      "The picture of the drawing kept for the selection differs from the drawing.",
+    );
+
+    // A drag of one star by its right tip: the star over the picture of the others.
+    const tip = await onPage(13, 10);
+    await page.mouse.move(...tip);
+    await watchPictures();
+    await page.mouse.down();
+    await page.mouse.move(tip[0] + 40, tip[1] + 30, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      async () =>
+        (await window.app.document()).objects["star-0"].transform[4] > 0,
+      null,
+      { timeout: 30_000 },
+    );
+    await sharp();
+    const dragged = await pictures();
+    expect(
+      dragged.includes("under") && dragged.at(-1) === "",
+      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then all anew.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async () =>
+        (await window.app.document()).objects["star-0"].transform[4] === 0,
+      null,
+      { timeout: 30_000 },
+    );
+    await page.mouse.move(...empty);
+    await sharp();
+
+    // A zoom with Ctrl and the wheel, and a pan with the middle button.
+    await watchPictures();
+    const before = await viewOf();
+    await page.keyboard.down("Control");
+    for (let step = 0; step < 4; step += 1) {
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(16);
+    }
+    await page.keyboard.up("Control");
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(empty[0] + 60, empty[1] - 40, { steps: 6 });
+    await page.mouse.up({ button: "middle" });
+    await page.waitForTimeout(300);
+    await sharp();
+    const moved = await pictures();
+    expect(
+      (await viewOf()) !== before &&
+        moved.includes("scaled") &&
+        moved.at(-1) === "",
+      `The zoom and the pan showed ${JSON.stringify(moved)}, not the picture scaled and then drawn sharp.`,
+    );
+    // Sharp again, exactly as a drawing anew: the outline view on and off again.
+    const rested = await stars();
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "true",
+    );
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "false",
+    );
+    await sharp();
+    expect(
+      (await stars()).equals(rested),
+      "The drawing after the zoom and the pan differs from the same drawn anew.",
+    );
+    await page.evaluate(() => globalThis.pictureWatch.disconnect());
+
+    // The tab goes again, saved where it has the undone drag as a change.
+    if (await page.isVisible("#doc-tabs [aria-selected=true] .doc-dirty")) {
+      await page.evaluate(() => window.app.project("save"));
+      await page.waitForSelector("#doc-tabs [aria-selected=true] .doc-dirty", {
+        state: "detached",
+        timeout: 30_000,
+      });
+    }
+    await page.evaluate(async () => {
+      const tab = document.querySelector("#doc-tabs [aria-selected=true]");
+      await window.app.closeTab(Number(tab.dataset.tab));
+    });
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+          (each) => each.textContent === "Sterne",
+        ),
+      null,
+      { timeout: 10_000 },
+    );
+  } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }

@@ -12,6 +12,7 @@
  * their own, as they are of the other material. Plain functions, as the window, the
  * chat and the tests make the same inlay; the offsets come from CanvasKit (Geometry).
  */
+import { kept } from "../kept.ts";
 import { inZone } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { MAX_FIT } from "./inlay-part.ts";
@@ -160,6 +161,18 @@ export function inlayStart(
   return { base, insert };
 }
 
+/** How many paths inlayShapes keeps it known of whether they are closed all round. */
+export const KEPT_CLOSED = 10_000;
+
+/**
+ * Whether path data is closed all round, kept for the data: the inspector asks it of
+ * each selected path at each drawing, thousands of them in a traced picture.
+ */
+const closedAllRound = kept((d) => {
+  const parts = parsePath(d);
+  return !!parts && parts.length > 0 && parts.every((part) => part.closed);
+}, KEPT_CLOSED);
+
 /** Whether a group is a pocket or an insert of an inlay already. */
 function inInlay(document: Document, object: DrawObject): boolean {
   return !!(object.group && document.groups?.[object.group]?.inlay);
@@ -172,27 +185,33 @@ function inInlay(document: Document, object: DrawObject): boolean {
  * insert of an inlay already.
  */
 export function inlayShapes(document: Document, ids: readonly Id[]): Id[] {
-  return ids.filter((id) => {
-    const object = document.objects[id];
-    if (!object || object.helper === true || inInlay(document, object)) {
+  return ids.filter((id) => isInlayShape(document, id));
+}
+
+/**
+ * Whether any of the objects is a shape that an inlay can be made of, as the inspector
+ * asks it: the first that is one answers, of a selection of thousands of paths.
+ */
+export function hasInlayShape(document: Document, ids: readonly Id[]): boolean {
+  return ids.some((id) => isInlayShape(document, id));
+}
+
+function isInlayShape(document: Document, id: Id): boolean {
+  const object = document.objects[id];
+  if (!object || object.helper === true || inInlay(document, object)) {
+    return false;
+  }
+  switch (object.kind) {
+    case "rect":
+    case "ellipse":
+      return true;
+    case "path":
+      return closedAllRound(object.d);
+    case "text":
+      return !!object.d && !isSingleLine(object.fontFamily);
+    default:
       return false;
-    }
-    switch (object.kind) {
-      case "rect":
-      case "ellipse":
-        return true;
-      case "path": {
-        const parts = parsePath(object.d);
-        return (
-          !!parts && parts.length > 0 && parts.every((part) => part.closed)
-        );
-      }
-      case "text":
-        return !!object.d && !isSingleLine(object.fontFamily);
-      default:
-        return false;
-    }
-  });
+  }
 }
 
 /** Why an inlay of shapes can't be made, or null where it can. */

@@ -98,6 +98,7 @@ Promptline runs an **MCP server** while it is open. Claude Desktop, Cursor or Cl
 Professional, calm and technical, like an editor of the Mac with the precision of a program of CAD, and the same on Windows, macOS and Linux, as [decision 0028](decisions/0028-the-window-follows-apples-human-interface-guidelines.md) decides after Apple's Human Interface Guidelines:
 
 - The canvas is a technical drawing: a grid in mm that follows the zoom, rulers in mm that count from the corner of the artboard, a status bar with the position of the pointer, the zoom, the grid and its snapping.
+- The canvas stays smooth with thousands of paths. A zoom or a pan shows the picture of the last drawing, scaled and moved, and draws it sharp again once the view rests; a change of the selection alone shows that picture as it was; a drag draws only the objects it moves, over the picture of the others. The picture is never what the machine gets: the drawing anew, which the canvas shows at rest, is the one that the test compares with the SVG.
 - The canvas fills the window. The toolbar, the tools and the sidebar float above it, of a translucent material that lets the drawing show through, and each can hide.
 - Light and dark appearances, the accent colour of the system, and its settings of contrast, transparency and motion.
 - The icons of Lucide, the same on every system, and the font of the interface of each system.

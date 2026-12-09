@@ -345,6 +345,8 @@ import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
   DISTANCE_COLOR,
+  type Drawn,
+  type DrawPart,
   drawDocument,
   drawFindingMark,
   drawGuides,
@@ -388,6 +390,14 @@ import {
   zoomPercent,
 } from "./canvas/grid.ts";
 import { rasterize, rasterizeView } from "./canvas/raster.ts";
+import {
+  drawScene,
+  PANELS_GAP,
+  panelsDue,
+  REST,
+  Scenes,
+  sameView,
+} from "./canvas/scene.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fitBox,
@@ -769,6 +779,7 @@ import {
   toPathData,
   toWorld,
 } from "./tools/points.ts";
+import { changedObjects, draggedTo } from "./tools/preview.ts";
 import {
   boundsOf,
   moveEdit,
@@ -912,6 +923,8 @@ const drawing = surfaces(kit, () => {
   return layer;
 });
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
+// The picture of the last drawing of a large document, which a moving view shows.
+const scenes = new Scenes();
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 /** The drawing as a nesting of an agent tries it now, which the canvas shows until its step. */
@@ -979,6 +992,7 @@ let autoView: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
 canvas.addEventListener("webglcontextlost", () => {
+  scenes.forget();
   drawing.lost();
   repaint();
 });
@@ -1000,6 +1014,11 @@ let library: LibraryView = {
 };
 /** The selection that the inspector showed last; a new one fades in. */
 let lastInspected = "";
+/** How often the list of the layers was written, and the selection marked in it last. */
+let treeWritten = 0;
+let treeMarked = { written: -1, selected: "" };
+/** The drag on the canvas that goes on, which the first drawing already asks for. */
+let gesture: Gesture | null = null;
 /** The number of the glide of the view; a newer one, or a view set by hand, ends it. */
 let gliding = 0;
 /** How many steps the list of the history showed last, so that a new one comes in; -1 before the first. */
@@ -1476,8 +1495,20 @@ function drawRulers(shown: View) {
   drawRuler(rulerY, "y", shown);
 }
 
+/**
+ * How the canvas draws: "whole" draws the document anew with the inspector and the
+ * panels that follow the document and the selection; "view", for a view that moves,
+ * draws the canvas alone, a large document as the picture of its last drawing; and
+ * "sharp" draws the canvas alone anew, once a moving view rests.
+ */
+type Frame = "whole" | "view" | "sharp";
+/** How long the last drawing of the canvas took to reach the screen, in ms. */
+let lastFlush = 0;
+/** Whether the canvas shows the picture of a drawing, scaled, until it draws it sharp. */
+let blurred = false;
+
 /** Draws a document, the current one or a preview of a step, and marks the canvas. */
-function draw(shown: Document) {
+function draw(shown: Document, frame: Frame = "whole") {
   const ratio = window.devicePixelRatio;
   // One surface for every drawing at this size, as surface.ts keeps it.
   const surface = drawing.surface(
@@ -1492,20 +1523,85 @@ function draw(shown: Document) {
   }
   // The grid follows the zoom in pixels of the screen, not of the canvas.
   const spacing = gridSpacing(gridSetting, view.scale / ratio);
-  const drawn = drawDocument(
-    kit,
-    surface.getCanvas(),
+  const colors = canvasColors(dark.matches);
+  const plates = Math.max(platesOf(shown), looking ? orderShown : 1);
+  // What a picture of the drawing shows, which a moving view takes only for the same.
+  const shows = [
     shown,
-    view,
-    canvasColors(dark.matches),
-    gridShown && !materialView
-      ? { spacing, strength: minorStrength(spacing, view.scale / ratio) }
-      : null,
+    colors,
+    gridShown,
+    gridSetting,
     outlineView,
-    materialView ? lookOf(documentMaterial(shown)) : null,
-    true,
-    Math.max(platesOf(shown), looking ? orderShown : 1),
-  );
+    materialView,
+    plates,
+  ];
+  // The picture of the last drawing, where it shows the same: scaled for a moving view,
+  // as it was where only what lies over it changes, such as the selection.
+  const scene = scenes.usable(surface, shows, frame === "view" ? null : view);
+  const drawOf = (document: Document, part: DrawPart | null = null) =>
+    drawDocument(
+      kit,
+      surface.getCanvas(),
+      document,
+      view as View,
+      colors,
+      gridShown && !materialView
+        ? {
+            spacing,
+            strength: minorStrength(spacing, (view as View).scale / ratio),
+          }
+        : null,
+      outlineView,
+      materialView ? lookOf(documentMaterial(document)) : null,
+      true,
+      plates,
+      part,
+    );
+  // A frame of a drag of a slow drawing: the objects it moves over the picture of the
+  // others, which the first frame takes.
+  const moved =
+    !scene && gesture && current && scenes.slow()
+      ? changedObjects(current, shown)
+      : null;
+  let drawn: Drawn;
+  if (scene) {
+    drawScene(kit, surface.getCanvas(), scene, view, colors.background);
+    drawn = scene.drawn;
+  } else if (moved && current) {
+    const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
+    let under = scenes.under(surface, rest);
+    if (under) {
+      drawScene(kit, surface.getCanvas(), under, view, colors.background);
+    } else {
+      under = scenes.drewUnder(
+        surface,
+        view,
+        drawOf(shown, { skip: moved }),
+        rest,
+      );
+    }
+    const over = drawOf(shown, { only: moved });
+    drawn = {
+      objects: under.drawn.objects + over.objects,
+      skipped: under.drawn.skipped + over.skipped,
+    };
+  } else {
+    const started = performance.now();
+    drawn = drawOf(shown);
+    // Before the guides and the selection come over it, the picture of a slow drawing.
+    scenes.drew(
+      surface,
+      view,
+      drawn,
+      shows,
+      performance.now() - started + lastFlush,
+    );
+  }
+  blurred = scene !== null && !sameView(scene.view, view);
+  // Which picture the canvas shows: of the last drawing, scaled or as it was; of all
+  // but what a drag moves, under it; or none, drawn anew.
+  const picture = scene ? "kept" : moved ? "under" : "";
+  canvas.dataset.picture = blurred ? "scaled" : picture;
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
     : "";
@@ -1602,7 +1698,9 @@ function draw(shown: Document) {
       .map((value) => value / ratio)
       .join(",");
   }
-  markTree(selected);
+  if (frame === "whole") {
+    markTree(selected);
+  }
   // The points being edited: how many, and where the first is in pixels of the page.
   const editing = pointsOverlay();
   if (editing && view) {
@@ -1615,16 +1713,43 @@ function draw(shown: Document) {
   }
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
   // The inspector stays while a marker of a gradient or the slider of a bend or of an
-  // adjustment moves.
-  if (!(draggedStop || bending || adjusting)) {
-    showInspector(shown, selected);
-    showQuickActions(shown, selected);
-    showStartPage(shown);
+  // adjustment moves, and while the view alone moves, which changes nothing it shows.
+  if (frame === "whole" && !(draggedStop || bending || adjusting)) {
+    showPanels(shown, selected);
   }
+  const flushed = performance.now();
   surface.flush();
+  lastFlush = scene || moved ? lastFlush : performance.now() - flushed;
   canvas.dataset.objects = String(drawn.objects);
   canvas.dataset.skipped = String(drawn.skipped);
   return drawn;
+}
+
+/** When the panels beside the canvas followed last, and how long that took, in ms. */
+let panelsAt = 0;
+let panelsTook = 0;
+/** The panels of a frame of a drag that they skipped, which follow a moment later. */
+let panelsLater: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Shows the inspector, the quick actions and the start page for a drawing. While a drag
+ * goes on, panels that take long follow it a few times a second, and the frame they
+ * skipped a moment later, so that the canvas keeps up with the pointer.
+ */
+function showPanels(shown: Document, selected: readonly string[]) {
+  const now = performance.now();
+  clearTimeout(panelsLater);
+  if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
+    panelsLater = setTimeout(
+      () => showPanels(shown, selected),
+      PANELS_GAP - (now - panelsAt),
+    );
+    return;
+  }
+  showInspector(shown, selected);
+  showQuickActions(shown, selected);
+  showStartPage(shown);
+  panelsAt = now;
+  panelsTook = performance.now() - now;
 }
 
 function paint(shown: Document) {
@@ -1857,6 +1982,39 @@ function repaint(next?: View) {
   }
 }
 
+/** The wait until the canvas draws sharp what a moving view showed as a picture. */
+let rest: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Draws a frame of a view that moves, as a zoom, a pan or a glide does: the canvas
+ * alone, a large document as the picture of its last drawing, which the canvas draws
+ * sharp again once the view rests a moment.
+ */
+function viewFrame() {
+  const shown = looking ?? current;
+  if (!shown) {
+    return;
+  }
+  draw(shown, "view");
+  clearTimeout(rest);
+  if (blurred) {
+    rest = setTimeout(() => {
+      const still = looking ?? current;
+      if (blurred && still) {
+        draw(still, "sharp");
+      }
+    }, REST);
+  }
+}
+
+/** Moves the view by hand, as the wheel or the hand does, which ends a glide. */
+function moveView(next: View) {
+  if (current) {
+    gliding += 1;
+    view = next;
+    viewFrame();
+  }
+}
+
 /**
  * Moves the view to another in a quarter of a second, zooming evenly, as the zoom
  * buttons and fitting the artboard or the selection do; at once where the system asks
@@ -1885,9 +2043,13 @@ function glide(target: View) {
       offsetX: from.offsetX + (target.offsetX - from.offsetX) * eased,
       offsetY: from.offsetY + (target.offsetY - from.offsetY) * eased,
     };
-    paint(current);
+    // The frames on the way show the canvas alone; the last draws all anew, sharp.
     if (t < 1) {
+      viewFrame();
       requestAnimationFrame(step);
+    } else {
+      clearTimeout(rest);
+      paint(current);
     }
   };
   requestAnimationFrame(step);
@@ -2282,7 +2444,7 @@ window.app.onNestProgress((look) => {
 // A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
 window.app.onDocumentChanged((changed) => {
   // The lists first, so that they show the document whether the canvas can draw or not.
-  showLayers(changed);
+  showLayers(changed, true);
   void showHistory();
   showFeatures(changed);
   paint(changed);
@@ -2964,6 +3126,11 @@ addEventListener("keydown", (event) => {
       event.preventDefault();
       nudging = nudgeRun(nudging, selection, performance.now());
       const moved = moveEdit(current, selection, ...nudge);
+      // The canvas shows the nudge at once, as a drag does; the step and the panels
+      // follow once the history has it, which takes a moment for thousands of objects.
+      if (moved) {
+        draw(draggedTo(current, moved.operations), "sharp");
+      }
       void commit(moved && { ...moved, joins: nudging.key });
       return;
     }
@@ -3046,7 +3213,6 @@ type Gesture =
     }
   | { kind: "points"; ref: PointRef; edit: Edit | null }
   | { kind: "crop"; from: [number, number]; to: [number, number] };
-let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
   toDocument(
     shown,
@@ -3452,9 +3618,7 @@ canvas.addEventListener("pointermove", (event) => {
         gesture.ref.what === "at" ? "Move a point" : "Move a handle",
       );
       draw(
-        gesture.edit
-          ? applyAll(current, gesture.edit.operations).document
-          : current,
+        gesture.edit ? draggedTo(current, gesture.edit.operations) : current,
       );
     }
     return;
@@ -3470,7 +3634,7 @@ canvas.addEventListener("pointermove", (event) => {
       transformPath,
     );
     const scaled = gesture.edit
-      ? applyAll(current, gesture.edit.operations).document
+      ? draggedTo(current, gesture.edit.operations)
       : current;
     const frame = frameIn(scaled);
     showSizeTag(event, frame && sizeText(frame, locale));
@@ -3492,11 +3656,7 @@ canvas.addEventListener("pointermove", (event) => {
       transformPath,
     );
     canvas.style.cursor = "grabbing";
-    draw(
-      gesture.edit
-        ? applyAll(current, gesture.edit.operations).document
-        : current,
-    );
+    draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
     return;
   }
   if (!(gesture && view && current)) {
@@ -3510,7 +3670,7 @@ canvas.addEventListener("pointermove", (event) => {
       (event.clientY - gesture.y) * ratio,
     );
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
-    repaint(moved);
+    moveView(moved);
     return;
   }
   if (gesture.kind === "crop") {
@@ -3594,11 +3754,7 @@ canvas.addEventListener("pointermove", (event) => {
         : [];
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
     showSizeTag(event, gesture.edit && offsetText(dx, dy, locale));
-    draw(
-      gesture.edit
-        ? applyAll(current, gesture.edit.operations).document
-        : current,
-    );
+    draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
     return;
   }
   if (gesture.kind !== "shape") {
@@ -3618,11 +3774,7 @@ canvas.addEventListener("pointermove", (event) => {
       ? shapeEdit(current, kind, box, freeName(current, text(`kind.${kind}`)))
       : null;
   showSizeTag(event, box ? sizeText(box, locale) : null);
-  draw(
-    gesture.edit
-      ? applyAll(current, gesture.edit.operations).document
-      : current,
-  );
+  draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
 });
 /**
  * The move of a drag at the distance typed, along the direction dragged, as CAD does:
@@ -3643,7 +3795,7 @@ function moveTyped(move: Extract<Gesture, { kind: "move" }>) {
       ? offsetText(dx, dy, locale)
       : typedText(move.typed, locale),
   );
-  draw(move.edit ? applyAll(current, move.edit.operations).document : current);
+  draw(move.edit ? draggedTo(current, move.edit.operations) : current);
 }
 const finish = async (event: PointerEvent) => {
   const done = gesture;
@@ -3703,7 +3855,7 @@ canvas.addEventListener(
     }
     const ratio = window.devicePixelRatio;
     // Pinch and Ctrl with the wheel zoom about the pointer; the wheel alone pans.
-    repaint(
+    moveView(
       event.ctrlKey
         ? zoom(
             view,
@@ -7541,42 +7693,69 @@ const materialSelect = document.querySelector("#material") as HTMLSelectElement;
 /**
  * Lists the layers again, with the presets of the material, unless the user is
  * renaming one, which keeps its field; and the material of the drawing above them.
+ * After a step of the document, a list that comes out the same stays as it is.
  */
-function showLayers(shown: Document) {
-  materialSelect.innerHTML = materialPickerHtml(
+function showLayers(shown: Document, stepped = false) {
+  const picker = materialPickerHtml(
     chosenMaterial(shown, library.materials, locale),
     library.materials,
     locale,
   );
+  // After a step, each list is written again only where it changed: a move of
+  // thousands of objects leaves their rows as they are, which the page would otherwise
+  // build anew. Otherwise always, as after a field of a name that replaced a row.
+  if (!stepped || picker !== shownPicker) {
+    shownPicker = picker;
+    materialSelect.innerHTML = picker;
+  }
   if (!layerList.querySelector("input.rename")) {
-    layerList.innerHTML = layerRows(
+    // After a step, the rows without the selection, which the drawing that follows marks
+    // in them: so a step of a large selection, such as a nudge, finds the rows the same.
+    const rows = layerRows(
       shown,
       text,
-      { selection, collapsed: collapsedGroups },
+      { selection: stepped ? [] : selection, collapsed: collapsedGroups },
       library.materials,
     );
+    if (!stepped || rows !== shownRows) {
+      shownRows = rows;
+      layerList.innerHTML = rows;
+      treeWritten += 1;
+    }
   }
 }
+/** What the material picker and the list of the layers show, as written last. */
+let shownPicker = "";
+let shownRows = "";
 /** Marks the selection in the tree of the objects, without drawing it again. */
 function markTree(selected: readonly string[]) {
+  // The same selection in the same rows is marked already.
+  const marked = { written: treeWritten, selected: selected.join(" ") };
+  if (
+    marked.written === treeMarked.written &&
+    marked.selected === treeMarked.selected
+  ) {
+    return;
+  }
+  treeMarked = marked;
   // The first drawing comes before the panel's constant, so it asks the page.
   const tree = document.querySelector("#layers") as HTMLElement;
+  // A set, as a tree of thousands of objects asks for each whether it is selected.
+  const chosen = new Set(selected);
+  // Only a mark that changes is set, so that the rows of a large tree stay as they are.
+  const mark = (node: HTMLElement, on: boolean) => {
+    if (node.getAttribute("aria-selected") !== String(on)) {
+      node.setAttribute("aria-selected", String(on));
+    }
+  };
   for (const node of tree.querySelectorAll<HTMLElement>(".node[data-object]")) {
-    node.setAttribute(
-      "aria-selected",
-      String(selected.includes(node.dataset.object as string)),
-    );
+    mark(node, chosen.has(node.dataset.object as string));
   }
   for (const node of tree.querySelectorAll<HTMLElement>(".node[data-group]")) {
     const members = current
       ? membersOf(current, node.dataset.group as string)
       : [];
-    node.setAttribute(
-      "aria-selected",
-      String(
-        members.length > 0 && members.every((id) => selected.includes(id)),
-      ),
-    );
+    mark(node, members.length > 0 && members.every((id) => chosen.has(id)));
   }
 }
 function layerIdOf(target: EventTarget | null): string | null {
