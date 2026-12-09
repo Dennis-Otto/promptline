@@ -75,7 +75,12 @@ import {
   startMachineOf,
 } from "../shared/settings.ts";
 import { pngSize, sketchNoteOf, withSketches } from "../shared/sketch.ts";
-import { autoModel } from "./agents/auto-model.ts";
+import {
+  autoModel,
+  FAST_MODEL,
+  offeredReplies,
+  quickReply,
+} from "./agents/auto-model.ts";
 import {
   CLAUDE_ENVIRONMENT,
   ClaudeChat,
@@ -97,6 +102,7 @@ import {
 } from "./agents/codex-chat.ts";
 import { readiness } from "./agents/readiness.ts";
 import { Steering, steerPrompt } from "./agents/steer.ts";
+import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -1285,6 +1291,9 @@ export function startApp(
     // phone keeps or takes back; none once the chat goes on, or goes with its tab.
     let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
       null;
+    // The keys of the problems that the check gave the agent back in this chat, which
+    // it never gives again.
+    const told = new Set<string>();
     chatHolder = {
       get: () => chatLog,
       set: (log: ChatLog) => {
@@ -1292,6 +1301,7 @@ export function startApp(
         claude?.close();
         chatLog = log;
         openTurn = null;
+        told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-replaced", log);
         }
@@ -1377,6 +1387,16 @@ export function startApp(
       turn?.abort();
     };
     ipcMain.handle("chat-stop", stopTurn);
+    // The try of the turn that runs, which "Try again" ends, for the turn to send its
+    // message once more, where the agent hung.
+    let attempt: { readonly stop: AbortController; retry: boolean } | null =
+      null;
+    ipcMain.handle("chat-retry", () => {
+      if (attempt) {
+        attempt.retry = true;
+        attempt.stop.abort();
+      }
+    });
     // The message of the chat that runs: what the user writes meanwhile, which its
     // agent reads at its next step, and how the chat shows each.
     let steering: {
@@ -1504,6 +1524,8 @@ export function startApp(
             ? fileKey(file.data)
             : null,
         );
+        // The answers that the agent offered last, which a click sends as they are.
+        const offered = offeredReplies(chatLog);
         chatLog = logged(chatLog, {
           type: "user",
           agent,
@@ -1592,22 +1614,24 @@ export function startApp(
         const before = history.steps.length;
         const drawn = history.document;
         let done = false;
-        // The model of the message, where the chat leaves it to the message.
-        const model =
+        // The model of the message, where the chat leaves it to the message. A click on
+        // an answer that only goes on with what is there goes fast, where the process
+        // takes another model without a restart: the default of Claude Code has no
+        // alias to go back to, and a new process takes longer than the fast model saves.
+        const asked = { prompt, followUp: resumed !== null, files: all.length };
+        const quick = quickReply(asked, offered);
+        const usual =
           settings.claudeModel === "auto"
-            ? autoModel({
-                prompt,
-                followUp: resumed !== null,
-                files: all.length,
-              })
+            ? autoModel(asked)
             : settings.claudeModel;
+        const model = quick && usual !== "" ? FAST_MODEL : usual;
         // The pictures of the message go with its first turn only.
         let images = [
           ...paths.filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file)),
           ...(chosen ? [chosen.file] : []),
         ];
         // A turn of the agent of this message, in its session as it is now.
-        const ask = (message: string) =>
+        const ask = (message: string, signal: AbortSignal) =>
           agent === "codex"
             ? askCodex(
                 (args) =>
@@ -1619,11 +1643,11 @@ export function startApp(
                   url: running.url,
                   session: sessionOf(chatLog, agent),
                   model: settings.codexModel,
-                  effort: settings.chatEffort,
+                  effort: quick ? "low" : settings.chatEffort,
                   images,
                 },
                 text,
-                stopping.signal,
+                signal,
                 steers,
               )
             : (claude as ClaudeChat).turn(
@@ -1639,7 +1663,7 @@ export function startApp(
                   effort: settings.chatEffort,
                 },
                 text,
-                stopping.signal,
+                signal,
                 steers,
               );
         // Every message of the turn in the language that the user writes in, the last
@@ -1679,7 +1703,25 @@ export function startApp(
         let checked = false;
         for (;;) {
           done = false;
-          for await (const chat of ask(message)) {
+          // A try of its own, which the user may end to try again where it hangs.
+          const tried = { stop: new AbortController(), retry: false };
+          attempt = tried;
+          const steps = history.steps.length;
+          for await (const chat of watchdog(
+            ask(message, AbortSignal.any([stopping.signal, tried.stop.signal])),
+            // How long it may say nothing before the chat offers to try again;
+            // shorter for the walks of the tests, read at each try.
+            Number(environment.PROMPTLINE_STALL_MS) || STALL_AFTER,
+          )) {
+            // That it says nothing goes to the window alone, as what a try that the
+            // user ended says as it ends.
+            if (chat.type === "stalled") {
+              event.sender.send("chat-event", chat);
+              continue;
+            }
+            if (tried.retry) {
+              continue;
+            }
             if (chat.type === "steered") {
               steered(chat.id);
               continue;
@@ -1690,8 +1732,13 @@ export function startApp(
             done ||= chat.type === "done";
             emit(chat);
           }
+          attempt = null;
           if (stopping.signal.aborted) {
             break;
+          }
+          if (tried.retry) {
+            message = retryMessage(message, history.steps.length !== steps);
+            continue;
           }
           const late = steers.take();
           if (late.length > 0) {
@@ -1710,11 +1757,17 @@ export function startApp(
                   before: leanDocument(drawn),
                   after: leanDocument(after),
                   machines: settings.machines,
+                  told: [...told],
                 })
               : [];
           checked = true;
           if (problems.length === 0) {
             break;
+          }
+          for (const problem of problems) {
+            for (const place of problem.places) {
+              told.add(place.key);
+            }
           }
           event.sender.send("chat-event", {
             type: "review",

@@ -58,6 +58,11 @@ import {
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
+import {
+  acknowledgeEdit,
+  keysOf as findingKeys,
+  restoreEdit,
+} from "../shared/document/acknowledge.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import {
   alongEdit,
@@ -71,7 +76,7 @@ import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
-import type { Finding } from "../shared/document/check.ts";
+import type { Finding, Place } from "../shared/document/check.ts";
 import {
   type ConstraintKind,
   constrainEdit,
@@ -175,6 +180,7 @@ import type {
 import {
   type Along,
   type ArcFrom,
+  isReserved,
   MAX_KERF,
   newId,
   PLATE_SPACE,
@@ -310,6 +316,7 @@ import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
   DISTANCE_COLOR,
   drawDocument,
+  drawFindingMark,
   drawGuides,
   drawHighlight,
   drawMarquee,
@@ -365,7 +372,14 @@ import {
   pictureModelOptions,
   workingText,
 } from "./chat-models.ts";
-import { checkListHtml, countOf, worstOf } from "./check-list.ts";
+import {
+  type CheckListState,
+  checkListHtml,
+  countOf,
+  nextPlace,
+  placeBox,
+  worstOf,
+} from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
 import { depthLookText } from "./depth-bar.ts";
@@ -998,6 +1012,10 @@ const checkButton = document.querySelector("#check") as HTMLButtonElement;
 const checkList = document.querySelector("#check-list") as HTMLElement;
 let checked: Document | null = null;
 let findings: Finding[] = [];
+/** How many places the check lists no more, and the place of a finding that it shows. */
+let checkState: CheckListState = {};
+/** Where the place of a finding is, which the canvas rings, while the list shows it. */
+let findingSpot: [number, number] | null = null;
 /** The path that the pen draws, until it ends. */
 const pen: { draft: Draft | null; dragging: boolean; hover: Point | null } = {
   draft: null,
@@ -1457,11 +1475,17 @@ function draw(shown: Document) {
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
+  if (findingSpot && !checkList.hidden) {
+    drawFindingMark(kit, surface.getCanvas(), findingSpot, view, ratio);
+  }
   const hovered = pickHover ? shown.objects[pickHover] : undefined;
   if (hovered) {
     drawHighlight(kit, surface.getCanvas(), hovered, view, accent, ratio);
   }
   canvas.dataset.snapped = snapMark ? snapMark.join(",") : "";
+  // The place of a finding that the ring marks, for the walks of the tests.
+  canvas.dataset.finding =
+    findingSpot && !checkList.hidden ? findingSpot.join(",") : "";
   if (gesture?.kind === "marquee" || gesture?.kind === "crop") {
     drawMarquee(
       kit,
@@ -4230,6 +4254,10 @@ function endLive() {
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   showPendingChat();
+  // Whatever the agent does next ends the word that it says nothing.
+  for (const row of messages.querySelectorAll(".stall-row")) {
+    row.remove();
+  }
   offerReplies(entry);
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
@@ -4414,6 +4442,17 @@ messages.addEventListener("click", (event) => {
       );
       turnRow.classList.add("done");
     });
+    return;
+  }
+  // A turn that hangs goes again, or stops.
+  if (target.closest(".stall-retry")) {
+    target.closest(".stall-row")?.remove();
+    void window.app.retryChat();
+    return;
+  }
+  if (target.closest(".stall-stop")) {
+    target.closest(".stall-row")?.remove();
+    void window.app.stopChat();
     return;
   }
   if (target.closest(".retry") && lastMessage) {
@@ -6242,8 +6281,11 @@ inspector.addEventListener("click", (event) => {
     repaint();
     return;
   }
-  // A button below the fields, such as a size of the artboard.
-  const act = target.closest<HTMLElement>("button[data-act]");
+  // A button below the fields, such as a size of the artboard, or the box of a helper
+  // or of an area kept free, which acts at once; the other boxes qualify a button.
+  const act = target.closest<HTMLElement>(
+    'button[data-act], input[data-act="helper"], input[data-act="reserved"]',
+  );
   if (act && current) {
     const what = act.dataset.act as string;
     if (what.startsWith("parameter:")) {
@@ -6440,7 +6482,8 @@ inspector.addEventListener("click", (event) => {
         ],
       });
     } else if (what === "helper") {
-      // Every selected object only helps to draw, or none does any more.
+      // Every selected object only helps to draw, or none does any more, nor keeps an
+      // area free.
       const ids = stillThere(current, selection);
       const helper = !ids.every((id) => current?.objects[id]?.helper === true);
       void commit({
@@ -6448,7 +6491,25 @@ inspector.addEventListener("click", (event) => {
         operations: ids.map((id) => ({
           type: "update-object" as const,
           id,
-          patch: { helper },
+          patch: helper ? { helper } : { helper, reserved: undefined },
+        })),
+      });
+    } else if (what === "reserved") {
+      // Every selected object keeps an area of the material free, as a helper, or none
+      // does any more and each stays a helper.
+      const shown = current;
+      const ids = stillThere(shown, selection);
+      const reserved = !ids.every((id) =>
+        isReserved(shown.objects[id] as DrawObject),
+      );
+      void commit({
+        label: reserved ? "Keep areas free" : "Free the areas kept free",
+        operations: ids.map((id) => ({
+          type: "update-object" as const,
+          id,
+          patch: reserved
+            ? { helper: true, reserved: true }
+            : { reserved: undefined },
         })),
       });
     } else if (what === "arcFrom:pick") {
@@ -8728,14 +8789,17 @@ async function combine(op: BooleanOp) {
 function showCheck(shown: Document) {
   checked = shown;
   checkButton.dataset.checking = "";
-  checkSoon(shown, settings.machines, (found) => {
+  checkSoon(shown, settings.machines, (found, accepted) => {
     if (checked === shown) {
-      showFindings(shown, found);
+      showFindings(shown, found, accepted);
     }
   });
 }
-function showFindings(shown: Document, found: Finding[]) {
+function showFindings(shown: Document, found: Finding[], accepted = 0) {
   findings = found;
+  // Another document has other findings: the place shown goes with the old ones.
+  checkState = { accepted };
+  findingSpot = null;
   delete checkButton.dataset.checking;
   const count = countOf(findings);
   checkButton.className = worstOf(findings);
@@ -8743,12 +8807,46 @@ function showFindings(shown: Document, found: Finding[]) {
     ? String(count)
     : "";
   if (!checkList.hidden) {
-    checkList.innerHTML = checkListHtml(findings, shown, text, locale);
+    checkList.innerHTML = checkListHtml(
+      findings,
+      shown,
+      text,
+      locale,
+      checkState,
+    );
   }
 }
 function closeCheck() {
   checkList.hidden = true;
   checkButton.setAttribute("aria-expanded", "false");
+  if (findingSpot) {
+    findingSpot = null;
+    repaint();
+  }
+}
+/**
+ * Shows a place of a finding: selects its objects and zooms to them, or to the place
+ * itself where they are large, which a ring marks.
+ */
+function showPlace(shown: Document, place: Place) {
+  chooseTool("select");
+  selection = stillThere(shown, [...place.ids]);
+  findingSpot =
+    place.x === undefined || place.y === undefined ? null : [place.x, place.y];
+  const box = placeBox(
+    frameOf(
+      selection.flatMap((id) => {
+        const each = boundsOf(shown.objects[id] as DrawObject, measure);
+        return each ? [each] : [];
+      }),
+    ),
+    findingSpot,
+  );
+  if (box) {
+    glide(fitBox(box, canvas.width, canvas.height, insets()));
+  } else {
+    repaint();
+  }
 }
 checkButton.addEventListener("click", (event) => {
   event.stopPropagation();
@@ -8757,29 +8855,60 @@ checkButton.addEventListener("click", (event) => {
     return;
   }
   if (current) {
-    checkList.innerHTML = checkListHtml(findings, current, text, locale);
+    checkList.innerHTML = checkListHtml(
+      findings,
+      current,
+      text,
+      locale,
+      checkState,
+    );
   }
   checkList.hidden = false;
   checkButton.setAttribute("aria-expanded", "true");
 });
 checkList.addEventListener("click", (event) => {
   event.stopPropagation();
-  const button = (event.target as Element).closest<HTMLElement>(
-    "[data-finding]",
-  );
-  const finding = button && findings[Number(button.dataset.finding)];
+  const target = event.target as Element;
+  const shown = current;
+  if (!shown) {
+    return;
+  }
+  // What stood shows again; a finding stands, which the check lists no more.
+  if (target.closest("[data-restore]")) {
+    void commit(restoreEdit(shown));
+    return;
+  }
+  const accept = target.closest<HTMLElement>("[data-accept]");
+  const standing = accept && findings[Number(accept.dataset.accept)];
+  if (standing) {
+    void commit(acknowledgeEdit(shown, findingKeys([standing])));
+    return;
+  }
+  const button = target.closest<HTMLElement>("[data-finding]");
+  const index = Number(button?.dataset.finding);
+  const finding = button && findings[index];
   if (!finding) {
     return;
   }
-  closeCheck();
-  // A finding of a layer shows the layers; one of objects selects them.
+  // A finding of a layer shows the layers; one of objects shows its places, one after
+  // the other, while the list stays open.
   if (finding.layer) {
+    closeCheck();
     showPanel("layers");
     return;
   }
-  chooseTool("select");
-  selection = [...finding.ids];
-  repaint();
+  checkState = {
+    ...checkState,
+    shown: nextPlace(checkState.shown, index, finding.places.length),
+  };
+  checkList.innerHTML = checkListHtml(
+    findings,
+    shown,
+    text,
+    locale,
+    checkState,
+  );
+  showPlace(shown, finding.places[checkState.shown?.place ?? 0] as Place);
 });
 document.addEventListener("click", () => {
   if (!checkList.hidden) {
@@ -9626,10 +9755,16 @@ async function answerOf(asked: Document, request: GeometryRequest) {
 }
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
-window.app.onPicture(({ id, document: asked, dpi, look }) => {
+window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
   window.app.answerPicture(
     id,
-    rasterize(kit, asked, dpi, look ? lookOf(documentMaterial(asked)) : null),
+    rasterize(
+      kit,
+      asked,
+      dpi,
+      look ? lookOf(documentMaterial(asked)) : null,
+      view,
+    ),
   );
 });
 

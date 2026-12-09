@@ -3,9 +3,12 @@ import { describe, it } from "node:test";
 import {
   autoModel,
   FAST_MODEL,
+  offeredReplies,
+  quickReply,
   SHORT_MESSAGE,
   STRONG_MODEL,
 } from "../src/main/agents/auto-model.ts";
+import type { ChatLog } from "../src/shared/chat-log.ts";
 
 const followUp = (prompt: string, files = 0) =>
   autoModel({ prompt, followUp: true, files });
@@ -48,6 +51,46 @@ describe("the model that Automatic takes for a message", () => {
     // A word that holds one of them inside it is none of them.
     assert.equal(followUp("Renew the spacing"), FAST_MODEL);
     assert.equal(followUp("Rename the layer"), FAST_MODEL);
+  });
+
+  it("sends a click on an answer that the agent offered to the fast model, where it is small", () => {
+    const log = (...entries: unknown[]) =>
+      ({ session: "s-1", entries }) as ChatLog;
+    const offered = offeredReplies(
+      log(
+        { type: "user", prompt: "Zeichne ein Schild", chips: [] },
+        {
+          type: "text",
+          text: "Fertig.",
+          replies: ["Öffne es in xTool Studio", "Erstelle eine neue Version"],
+        },
+        { type: "done", ok: true, text: "" },
+      ),
+    );
+    assert.deepEqual(offered, [
+      "Öffne es in xTool Studio",
+      "Erstelle eine neue Version",
+    ]);
+    const message = (prompt: string) => ({ prompt, followUp: true, files: 0 });
+    assert.ok(quickReply(message(" Öffne es in xTool Studio "), offered));
+    // What starts something new stays with the strong model, as does what isn't offered.
+    assert.ok(!quickReply(message("Erstelle eine neue Version"), offered));
+    assert.ok(!quickReply(message("Öffne es"), offered));
+    // Answers to a message before the user's last one are offered no more.
+    assert.deepEqual(
+      offeredReplies(
+        log(
+          { type: "text", text: "Fertig.", replies: ["Ja"] },
+          { type: "user", prompt: "Ja", chips: [] },
+        ),
+      ),
+      [],
+    );
+    assert.deepEqual(
+      offeredReplies(log({ type: "text", text: "Fertig." })),
+      [],
+    );
+    assert.deepEqual(offeredReplies(log()), []);
   });
 
   it("names models that Claude Code takes", () => {

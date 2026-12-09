@@ -6,6 +6,7 @@ import {
   BED_VEIL,
   DARK,
   drawDocument,
+  drawFindingMark,
   drawGuides,
   drawHighlight,
   drawMarquee,
@@ -13,13 +14,16 @@ import {
   drawPoints,
   drawSelection,
   drawSnapMark,
+  FINDING_COLOR,
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
   KEPT_PATHS,
   LIGHT,
   PICTURES,
+  PROCESS_LINES,
   pathBounds,
+  RESERVED_TINT,
   ROTATE_GAP,
   ZONE_COLOR,
   zonePath,
@@ -309,6 +313,58 @@ describe("the picture of the artboard", () => {
       "snapshot.delete",
       "surface.delete",
     ]);
+  });
+
+  it("draws a region of the artboard at full size, its outlines by process, over the bed", () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const welcome = welcomeDocument();
+    const fake = rasterKit(true, png);
+    assert.equal(
+      rasterize(fake.kit, welcome, 254, null, {
+        region: { x: 10, y: 20, width: 30, height: 15 },
+        outline: true,
+      }),
+      png,
+    );
+    // 10 pixels per mm, from the corner of the region.
+    assert.deepEqual(fake.sizes, [[300, 150]]);
+    assert.ok(
+      fake.calls.some((call) => call.startsWith("concat [10,0,-100,0,10,-200")),
+    );
+    // Each outline in the colour of its process, nothing filled.
+    const lines = fake.calls.filter((call) =>
+      /stroke:#[0-9a-f]+:0$/.test(call),
+    );
+    assert.ok(
+      lines.some((call) => call.endsWith(`stroke:${PROCESS_LINES.cut}:0`)),
+    );
+    assert.ok(
+      lines.some((call) =>
+        call.endsWith(`stroke:${PROCESS_LINES["engrave-vector"]}:0`),
+      ),
+    );
+    assert.ok(!fake.calls.some((call) => / fill:#(?!ffffff)/.test(call)));
+    // The photo of the bed under the drawing, whether the window shows it or not.
+    const bed = {
+      shown: false,
+      kept: false,
+      photo: {
+        src: "data:image/jpeg;base64,AAAAAA==",
+        x: 0,
+        y: 0,
+        width: 300,
+        height: 200,
+        taken: "2026-12-05T10:00:00.000Z",
+        camera: "far" as const,
+        thickness: 3,
+      },
+    };
+    const photographed = rasterKit(true, png);
+    rasterize(photographed.kit, { ...welcome, bed }, 25.4, null, { bed: true });
+    assert.ok(photographed.calls.includes("image [0,0,2,1] [0,0,300,200]"));
+    const without = rasterKit(true, png);
+    rasterize(without.kit, welcome, 25.4, null, { bed: true });
+    assert.ok(!without.calls.some((call) => call.startsWith("image ")));
   });
 
   it("says why where the picture is too large, has no surface or no encoding", () => {
@@ -659,6 +715,24 @@ describe("drawDocument", () => {
     );
   });
 
+  it("tints an area kept free in purple under its hairline", () => {
+    const kept = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { helper: true, reserved: true },
+      },
+    ]).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, kept, view);
+    assert.deepEqual(
+      fake.calls
+        .filter((call) => call.includes("#af52de"))
+        .map((call) => call.replace(/^oval .* (fill|stroke)/, "$1")),
+      [`fill:#af52de@${RESERVED_TINT}:0`, "stroke:#af52de:0"],
+    );
+  });
+
   it("draws the place of each variant beside the artboard as a sheet like it, with its edge", () => {
     const document = applyAll(
       welcomeDocument(),
@@ -813,6 +887,17 @@ describe("drawDocument", () => {
       drawDocument(broken.kit, broken.canvas, document, view, LIGHT, null, true)
         .skipped > 0,
     );
+  });
+
+  it("rings the place of a finding of the check, its size in pixels at every zoom", () => {
+    const fake = fakeKit();
+    drawFindingMark(fake.kit, fake.canvas, [10, 5], view, 2);
+    assert.deepEqual(fake.calls, [
+      `oval [${10 * view.scale + view.offsetX - 24},${5 * view.scale + view.offsetY - 24},48,48] stroke:${FINDING_COLOR}:4`,
+    ]);
+    assert.equal(fake.deleted(), 1);
+    drawFindingMark(fake.kit, fake.canvas, [0, 0], view);
+    assert.match(fake.calls[1] as string, / stroke:#ff3b30:2$/);
   });
 
   it("marks the point that the pointer snapped to with a small square", () => {
@@ -1490,6 +1575,7 @@ describe("mount", () => {
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
+    retryChat: async () => {},
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,

@@ -241,11 +241,25 @@ function nearestOn(
   return { at: [from[0] + dx * share, from[1] + dy * share], share };
 }
 
+/** A place where two objects meet on the artboard: their ids, and the point in mm. */
+export interface Spot {
+  readonly ids: readonly [Id, Id];
+  readonly at: Point;
+}
+
 /** The pairs of objects, each as its two ids, whose lines run along each other for SHARED mm or more. */
 export function doubleLines(lines: readonly Line[]): [Id, Id][] {
+  return doubleLineSpots(lines).map((spot) => [...spot.ids]);
+}
+
+/**
+ * The pairs of objects whose lines run along each other for SHARED mm or more, each
+ * with the middle of the first stretch that they share.
+ */
+export function doubleLineSpots(lines: readonly Line[]): Spot[] {
   const segments = segmentsOf(lines);
   const grid = new Grid(segments, 5, SAME);
-  const shared = new Map<string, number>();
+  const shared = new Map<string, { length: number; at: Point }>();
   grid.forEachPair((i, j) => {
     const a = segments[i] as Segment;
     const b = segments[j] as Segment;
@@ -258,28 +272,28 @@ export function doubleLines(lines: readonly Line[]): [Id, Id][] {
     const length = sharedLength([long.from, long.to], [short.from, short.to]);
     if (length > 0) {
       const key = a.id < b.id ? `${a.id}\n${b.id}` : `${b.id}\n${a.id}`;
-      shared.set(key, (shared.get(key) ?? 0) + length);
+      const known = shared.get(key);
+      shared.set(key, {
+        length: (known?.length ?? 0) + length,
+        at: known?.at ?? middle(short.from, short.to),
+      });
     }
   });
   return [...shared]
-    .filter(([, length]) => length >= SHARED)
-    .map(([key]) => key.split("\n") as [Id, Id]);
+    .filter(([, { length }]) => length >= SHARED)
+    .map(([key, { at }]) => ({ ids: key.split("\n") as [Id, Id], at }));
 }
 
-/** The pairs of objects whose closed outlines cross each other. */
-export function crossings(lines: readonly Line[]): [Id, Id][] {
-  const segments = segmentsOf(lines.filter((line) => line.closed));
-  const grid = new Grid(segments, 5, 0);
-  const found = new Map<string, [Id, Id]>();
-  grid.forEachPair((i, j) => {
-    const a = segments[i] as Segment;
-    const b = segments[j] as Segment;
-    if (crosses([a.from, a.to], [b.from, b.to])) {
-      const pair: [Id, Id] = a.id < b.id ? [a.id, b.id] : [b.id, a.id];
-      found.set(pair.join("\n"), pair);
-    }
-  });
-  return [...found.values()];
+/** The middle between two points. */
+const middle = (a: Point, b: Point): Point => [
+  (a[0] + b[0]) / 2,
+  (a[1] + b[1]) / 2,
+];
+
+/** Where two segments that cross meet. */
+function crossingPoint(p: Point, q: Point, r: Point, s: Point): Point {
+  const share = cross(p, r, s) / (cross(p, r, s) - cross(q, r, s));
+  return [p[0] + (q[0] - p[0]) * share, p[1] + (q[1] - p[1]) * share];
 }
 
 /**
@@ -290,6 +304,25 @@ export function crossings(lines: readonly Line[]): [Id, Id][] {
  * other checks, and a sharp corner counts only where it is sharper than about 30°.
  */
 export function finerThan(lines: readonly Line[], width: number): Id[] {
+  return [...new Set(narrowSpots(lines, width).map((spot) => spot.id))];
+}
+
+/** A narrow place of an object: its id, the object across it, and its middle. */
+export interface NarrowSpot {
+  readonly id: Id;
+  /** The object across the narrow place, the same one across a web. */
+  readonly other: Id;
+  readonly at: Point;
+}
+
+/**
+ * The narrow places of finerThan, the first found of each object, in the order of the
+ * lines, each with the object across it and the middle of the place.
+ */
+export function narrowSpots(
+  lines: readonly Line[],
+  width: number,
+): NarrowSpot[] {
   const closed = lines.filter((line) => line.closed);
   const segments = segmentsOf(closed);
   const total = segments.reduce(
@@ -300,7 +333,7 @@ export function finerThan(lines: readonly Line[], width: number): Id[] {
   // A point every half width, fewer in a large design.
   const step = Math.max(width / 2, total / MOST_SAMPLES);
   const grid = new Grid(segments, Math.max(1, width * 4), width);
-  const found = new Set<Id>();
+  const found = new Map<Id, NarrowSpot>();
   for (const segment of segments) {
     if (found.has(segment.id)) {
       continue;
@@ -344,13 +377,285 @@ export function finerThan(lines: readonly Line[], width: number): Id[] {
             continue;
           }
         }
-        found.add(segment.id);
-        found.add(near.id);
+        const spot = middle(point, at);
+        found.set(segment.id, { id: segment.id, other: near.id, at: spot });
+        if (!found.has(near.id)) {
+          found.set(near.id, { id: near.id, other: segment.id, at: spot });
+        }
         break;
       }
     }
   }
-  return lines
-    .map((line) => line.id)
-    .filter((id, index, ids) => found.has(id) && ids.indexOf(id) === index);
+  const order = lines.map((line) => line.id);
+  return [...found.values()].sort(
+    (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
+  );
+}
+
+/** An outline of an object of a part, such as a group, which other parts keep apart from. */
+export interface PartLine extends Line {
+  /** The part that the object belongs to: its group, or the object alone. */
+  readonly part: string;
+}
+
+/** How near two objects of different parts come: their ids, how far apart, and where. */
+export interface Approach {
+  readonly ids: readonly [Id, Id];
+  /** The least distance in mm, 0 where their lines meet. */
+  readonly distance: number;
+  /** Whether their lines cross, each through the other. */
+  readonly crossing: boolean;
+  /** The middle between the nearest points, or a point where they cross. */
+  readonly at: Point;
+}
+
+/**
+ * The nearest points of two segments, and how far apart they are; 0 at a point where
+ * they cross. In plain numbers, as it runs for every pair of segments near each other.
+ */
+function segmentGap(
+  p: Point,
+  q: Point,
+  r: Point,
+  s: Point,
+): { distance: number; at: Point; crossing: boolean } {
+  if (crosses([p, q], [r, s])) {
+    return { distance: 0, at: crossingPoint(p, q, r, s), crossing: true };
+  }
+  // The square of the least distance of an end of one to the other, and its points.
+  let least = Number.POSITIVE_INFINITY;
+  let x = 0;
+  let y = 0;
+  const towards = (point: Point, from: Point, to: Point) => {
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const share = Math.max(
+      0,
+      Math.min(
+        1,
+        ((point[0] - from[0]) * dx + (point[1] - from[1]) * dy) /
+          (dx * dx + dy * dy),
+      ),
+    );
+    const nx = from[0] + dx * share;
+    const ny = from[1] + dy * share;
+    const square = (nx - point[0]) ** 2 + (ny - point[1]) ** 2;
+    if (square < least) {
+      least = square;
+      x = (point[0] + nx) / 2;
+      y = (point[1] + ny) / 2;
+    }
+  };
+  towards(p, r, s);
+  towards(q, r, s);
+  towards(r, p, q);
+  towards(s, p, q);
+  return { distance: Math.sqrt(least), at: [x, y], crossing: false };
+}
+
+/** Whether the boxes of two segments lie further apart than a distance, in x or in y. */
+function apart(a: Segment, b: Segment, distance: number): boolean {
+  return (
+    Math.min(a.from[0], a.to[0]) - Math.max(b.from[0], b.to[0]) > distance ||
+    Math.min(b.from[0], b.to[0]) - Math.max(a.from[0], a.to[0]) > distance ||
+    Math.min(a.from[1], a.to[1]) - Math.max(b.from[1], b.to[1]) > distance ||
+    Math.min(b.from[1], b.to[1]) - Math.max(a.from[1], a.to[1]) > distance
+  );
+}
+
+/** An outline that meetings takes: its part, and whether its crossings count. */
+export interface MeetLine extends Line {
+  /** The part that it belongs to, or null for an outline that only crosses others. */
+  readonly part: string | null;
+  /** Whether it is a closed outline to cut, whose crossings with others count. */
+  readonly crossable: boolean;
+}
+
+/** Where outlines meet, as meetings finds them. */
+export interface Meetings {
+  /** The pairs of objects whose crossable outlines cross, each with a point where they do. */
+  readonly crossings: Spot[];
+  /**
+   * How near the objects of different parts come, for those nearer than the reach,
+   * other than those whose crossable outlines cross.
+   */
+  readonly approaches: Approach[];
+}
+
+/**
+ * Where outlines meet. First the pairs of objects whose closed outlines to cut cross,
+ * each with a point where they do, on a grid as fine as their segments need. Then for
+ * each other pair of objects of different parts whose lines come nearer than the reach,
+ * how near they come and where: 0 where they cross, at a point where they do. The grid
+ * of this second pass takes only the segments that come near an object of another part
+ * that they don't cross already, as most segments of parts laid on each other don't.
+ * Lines of one part, such as a sign with its holes and its text, never count against
+ * each other.
+ */
+export function meetings(lines: readonly MeetLine[], reach: number): Meetings {
+  const segments = segmentsOf(lines);
+  // The objects and the parts by number, so that a pair has a number of its own, not a
+  // string; -1 for an outline of no part.
+  const numbers = new Map<Id, number>();
+  const parts = new Map<string, number>();
+  const numberOf = new Int32Array(lines.length);
+  const partOf = new Int32Array(lines.length);
+  lines.forEach((line, index) => {
+    if (!numbers.has(line.id)) {
+      numbers.set(line.id, numbers.size);
+    }
+    numberOf[index] = numbers.get(line.id) as number;
+    if (line.part !== null && !parts.has(line.part)) {
+      parts.set(line.part, parts.size);
+    }
+    partOf[index] = line.part === null ? -1 : (parts.get(line.part) as number);
+  });
+  const count = numbers.size;
+  const pairKey = (one: number, two: number) =>
+    one < two ? one * count + two : two * count + one;
+  const keyOf = (a: Segment, b: Segment) =>
+    pairKey(numberOf[a.line] as number, numberOf[b.line] as number);
+  // The outlines to cut that cross, the first place found of each pair of objects.
+  const crossed = new Map<number, Spot>();
+  const sharp = segments.filter(
+    (segment) => (lines[segment.line] as MeetLine).crossable,
+  );
+  new Grid(sharp, 5, 0).forEachPair((i, j) => {
+    const a = sharp[i] as Segment;
+    const b = sharp[j] as Segment;
+    const key = keyOf(a, b);
+    if (!crossed.has(key) && crosses([a.from, a.to], [b.from, b.to])) {
+      crossed.set(key, {
+        ids: pairOf(a.id, b.id),
+        at: crossingPoint(a.from, a.to, b.from, b.to),
+      });
+    }
+  });
+  // The box of each object of a part, its part, and its segments.
+  const left = new Float64Array(count).fill(Infinity);
+  const right = new Float64Array(count).fill(-Infinity);
+  const top = new Float64Array(count).fill(Infinity);
+  const bottom = new Float64Array(count).fill(-Infinity);
+  const partOfObject = new Int32Array(count);
+  const own = new Map<number, Segment[]>();
+  for (const segment of segments) {
+    const { line, from, to } = segment;
+    const part = partOf[line] as number;
+    if (part < 0) {
+      continue;
+    }
+    const object = numberOf[line] as number;
+    partOfObject[object] = part;
+    left[object] = Math.min(left[object] as number, from[0], to[0]);
+    right[object] = Math.max(right[object] as number, from[0], to[0]);
+    top[object] = Math.min(top[object] as number, from[1], to[1]);
+    bottom[object] = Math.max(bottom[object] as number, from[1], to[1]);
+    const list = own.get(object);
+    if (list) {
+      list.push(segment);
+    } else {
+      own.set(object, [segment]);
+    }
+  }
+  // Whether a segment comes within the reach of the box of an object.
+  const close = ({ from, to }: Segment, object: number) =>
+    Math.min(from[0], to[0]) - (right[object] as number) <= reach &&
+    (left[object] as number) - Math.max(from[0], to[0]) <= reach &&
+    Math.min(from[1], to[1]) - (bottom[object] as number) <= reach &&
+    (top[object] as number) - Math.max(from[1], to[1]) <= reach;
+  // Each pair of objects of different parts whose boxes come within the reach of each
+  // other and that don't cross, with the segments of each near the box of the other.
+  const nearest: Approach[] = [];
+  const order = [...own.keys()].sort(
+    (one, two) => (left[one] as number) - (left[two] as number),
+  );
+  order.forEach((one, index) => {
+    for (let next = index + 1; next < order.length; next += 1) {
+      const two = order[next] as number;
+      // In the order of their left edges, those further right come no nearer.
+      if ((left[two] as number) - (right[one] as number) > reach) {
+        break;
+      }
+      if (
+        partOfObject[one] === partOfObject[two] ||
+        (top[two] as number) - (bottom[one] as number) > reach ||
+        (top[one] as number) - (bottom[two] as number) > reach ||
+        crossed.has(pairKey(one, two))
+      ) {
+        continue;
+      }
+      const ones = own.get(one) as Segment[];
+      const twos = own.get(two) as Segment[];
+      const gap = nearestGap(
+        [
+          ...ones.filter((segment) => close(segment, two)),
+          ...twos.filter((segment) => close(segment, one)),
+        ],
+        reach,
+      );
+      if (gap) {
+        nearest.push({
+          ids: pairOf((ones[0] as Segment).id, (twos[0] as Segment).id),
+          ...gap,
+        });
+      }
+    }
+  });
+  return { crossings: [...crossed.values()], approaches: nearest };
+}
+
+/**
+ * How near the segments of two objects come, where nearer than the reach, on a grid of
+ * their own: 0 where they cross, at a point where they do. In plain numbers, with few
+ * branches, as it runs for every pair of their segments near each other.
+ */
+function nearestGap(
+  segments: readonly Segment[],
+  reach: number,
+): Omit<Approach, "ids"> | null {
+  let best: Omit<Approach, "ids"> | null = null;
+  new Grid(segments, Math.max(1, reach * 4), reach).forEachPair((i, j) => {
+    const a = segments[i] as Segment;
+    const b = segments[j] as Segment;
+    // Boxes further apart than the reach, or than the nearest found, come no nearer;
+    // and a crossing found is as near as they come.
+    if (best?.crossing || apart(a, b, best ? best.distance : reach)) {
+      return;
+    }
+    const gap = segmentGap(a.from, a.to, b.from, b.to);
+    if (
+      gap.distance < reach &&
+      (best === null || gap.crossing || gap.distance < best.distance)
+    ) {
+      best = gap;
+    }
+  });
+  return best;
+}
+
+/** Two ids in their order. */
+function pairOf(one: Id, two: Id): [Id, Id] {
+  return one < two ? [one, two] : [two, one];
+}
+
+/** The pairs of objects whose closed outlines cross each other, as meetings finds them. */
+export function crossings(lines: readonly Line[]): [Id, Id][] {
+  return meetings(
+    lines.map((line) => ({ ...line, part: null, crossable: line.closed })),
+    0,
+  ).crossings.map((spot) => [...spot.ids]);
+}
+
+/**
+ * For each pair of objects of different parts whose lines come nearer than the reach,
+ * how near they come and where, as meetings finds them.
+ */
+export function approaches(
+  lines: readonly PartLine[],
+  reach: number,
+): Approach[] {
+  return meetings(
+    lines.map((line) => ({ ...line, crossable: false })),
+    reach,
+  ).approaches;
 }

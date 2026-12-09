@@ -17,6 +17,11 @@ import {
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
 import {
+  acknowledgeEdit,
+  restoreEdit,
+  withSource,
+} from "../../shared/document/acknowledge.ts";
+import {
   ALIGNMENTS,
   alignEdit,
   DISTRIBUTIONS,
@@ -45,7 +50,12 @@ import {
 } from "../../shared/document/bed.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
-import { boxOf, leanDocument } from "../../shared/document/check.ts";
+import {
+  boxOf,
+  checkReport,
+  FINDINGS,
+  leanDocument,
+} from "../../shared/document/check.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
@@ -171,7 +181,9 @@ import {
   DocumentError,
   type DrawObject,
   type Generated,
+  type Layer,
   MAX_CENTRE_DISTANCE,
+  MAX_CHECK_MARKS,
   MAX_GUIDES,
   newId,
   type Path,
@@ -1001,6 +1013,47 @@ export function isToolImage(result: unknown): result is ToolImage {
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
 export const PREVIEW_PIXELS = 768;
 
+/** The most pixels on the longer side of a preview that the agent may ask for. */
+export const MAX_PREVIEW_PIXELS = 1600;
+
+/** The highest density of a preview, 100 pixels per mm, which shows a tenth of a mm. */
+export const MAX_PREVIEW_DPI = 2540;
+
+/** How a preview shows the drawing. */
+export const PREVIEW_MODES = [
+  "drawing",
+  "outline",
+  "material",
+  "as-lasered",
+] as const;
+
+/**
+ * The box of what a document draws on the artboard, with a margin of a twentieth of its
+ * longer side and at least 2 mm, or null where it draws nothing.
+ */
+export function contentBox(
+  document: Document,
+): { x: number; y: number; width: number; height: number } | null {
+  const boxes = Object.values(document.objects).flatMap((object) => {
+    const box = boxOf(object);
+    return box ? [box] : [];
+  });
+  if (boxes.length === 0) {
+    return null;
+  }
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  const margin = Math.max(2, Math.max(right - left, bottom - top) / 20);
+  return {
+    x: left - margin,
+    y: top - margin,
+    width: right - left + 2 * margin,
+    height: bottom - top + 2 * margin,
+  };
+}
+
 /** Where the fonts of this computer come from: their families, and the bytes of one. */
 export interface FontSource {
   families(): Promise<readonly { family: string; style: string }[]>;
@@ -1195,6 +1248,40 @@ function groupNamed(document: Document, ref: string) {
 const GROUPED =
   "Ids or names of objects, or of groups, which stand for all their objects";
 
+/** Whether a key names a kind of finding and objects or groups of the document. */
+function knownKey(document: Document, key: string): boolean {
+  const colon = key.indexOf(":");
+  const kind = key.slice(0, colon);
+  return (
+    colon > 0 &&
+    (FINDINGS as readonly string[]).includes(kind) &&
+    key
+      .slice(colon + 1)
+      .split("+")
+      .every(
+        (id) =>
+          document.objects[id] !== undefined ||
+          document.groups?.[id] !== undefined,
+      )
+  );
+}
+
+/**
+ * The ids that findings about objects or groups, named by their ids or names, may name:
+ * those of the objects and their groups, and those of the groups and their objects.
+ */
+function partsAbout(document: Document, refs: readonly string[]): Set<string> {
+  const about = new Set<string>();
+  for (const id of idsOf(document, refs)) {
+    const { group } = document.objects[id] as DrawObject;
+    about.add(id);
+    if (group) {
+      about.add(group);
+    }
+  }
+  return about;
+}
+
 /** Refuses a name that another object or group has, as names are aliases. */
 function checkFreeName(document: Document, name: string, id: string): void {
   const taken =
@@ -1209,6 +1296,55 @@ function checkFreeName(document: Document, name: string, id: string): void {
       `The name ${name} belongs to another object or group; names are aliases, one each.`,
     );
   }
+}
+
+/** The most names that personalize_picture takes at once. */
+export const MAX_NAMES = 30;
+
+/** What the picture model is asked for each name of personalize_picture. */
+export function designPrompt(name: string, more?: string): string {
+  return `The same design as this picture, in its style, its line weights and its layout, but with the words "${name}" in place of its own words, written the way the picture writes them.${more ? ` ${more}` : ""} Black shapes on white, crisp and clean, for a laser.`;
+}
+
+/**
+ * The picture that personalize_picture starts from, as a data URL: a picture of the
+ * drawing as it is, other objects or a group as the window draws them, or a picture
+ * of the chat.
+ */
+async function templatePicture(
+  workspace: Workspace,
+  ref: string,
+): Promise<string> {
+  const document = workspace.history.document;
+  let parts: string[];
+  try {
+    parts = idsOf(document, [ref]);
+  } catch {
+    return chatPicture(workspace, ref).url;
+  }
+  const only = document.objects[parts[0] as string] as DrawObject;
+  if (parts.length === 1 && only.kind === "image") {
+    return only.src;
+  }
+  if (!workspace.picture) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which draws the template as a picture.",
+    );
+  }
+  const shown = withOnly(document, parts);
+  const region = contentBox(shown) ?? { x: 0, y: 0, ...shown.artboard };
+  const picture = await workspace.picture(
+    shown,
+    (PREVIEW_PIXELS * 25.4) / Math.max(region.width, region.height),
+    false,
+    { region },
+  );
+  if (!(picture instanceof Uint8Array)) {
+    throw new DocumentError(
+      `The window drew no picture of the template: ${picture.unavailable}.`,
+    );
+  }
+  return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
 }
 
 /** A light grey square that holds the place of a picture that is still being made. */
@@ -1415,6 +1551,27 @@ function layerId(document: Document, ref: string): string {
   );
 }
 
+/**
+ * Commits a step that puts in a file of the user's, with the findings of the check that
+ * its shapes bring as they come marked as in the template: the chat gives the agent
+ * none of them back, and the check panel says where they came from.
+ */
+function sourceStep(
+  workspace: Workspace,
+  label: string,
+  operations: readonly Operation[],
+): Document {
+  return step(
+    workspace,
+    label,
+    withSource(
+      workspace.history.document,
+      operations,
+      workspace.machines?.() ?? [],
+    ),
+  );
+}
+
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
 function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
@@ -1540,15 +1697,193 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard or beyond the working area of the machine that the artboard names, and processes that the machine doesn't offer (errors); open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export (warnings); layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
-    input: {},
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+    input: {
+      gap: mm(
+        "The least gap between parts and from areas kept free, 1 unless given",
+      )
+        .min(0)
+        .max(50)
+        .optional(),
+      accepted: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to list the findings that the user or an agent let stand as well, apart from the others; else only their count",
+        ),
+    },
     readOnly: true,
     // Off the main process: in a large design the check takes long.
-    run: (workspace) =>
+    run: (workspace, { gap, accepted }) =>
       (workspace.work ?? inlineWork).run("check", {
         document: leanDocument(workspace.history.document),
         machines: workspace.machines?.() ?? [],
+        gap,
+        accepted,
       }),
+  }),
+  tool({
+    name: "acknowledge_findings",
+    title: "Let findings of the check stand",
+    description:
+      "Lets findings of check_document stand that are meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had: the check lists them no more and the chat doesn't give them back. Names them by their keys, as check_document and the message of the check give them, or by a kind and the objects, groups or names that they are about; with restore: true, shows them again, or every one let stand without keys, kind or ids. One step, which an undo takes back. Returns the keys.",
+    input: {
+      keys: z
+        .array(z.string().min(1).max(400))
+        .max(MAX_CHECK_MARKS)
+        .optional()
+        .describe("The keys of the places, such as overlap:path-1+path-2"),
+      kind: z
+        .enum(FINDINGS)
+        .optional()
+        .describe(
+          "The kind of the findings, where the call names them by kind",
+        ),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The ids or names of the objects or groups whose findings these are",
+        ),
+      gap: mm("The gap that check_document was called with, 1 unless given")
+        .min(0)
+        .max(50)
+        .optional(),
+      restore: z
+        .boolean()
+        .optional()
+        .describe("Whether to show findings that were let stand again"),
+    },
+    readOnly: false,
+    run: (workspace, { keys, kind, ids, gap, restore }) => {
+      const document = workspace.history.document;
+      for (const key of keys ?? []) {
+        if (!knownKey(document, key)) {
+          throw new DocumentError(
+            `${key} is no key of a finding of this document; check_document gives them.`,
+          );
+        }
+      }
+      const report = checkReport(
+        document,
+        workspace.machines?.() ?? [],
+        gap === undefined ? {} : { gap },
+      );
+      const about = ids === undefined ? null : partsAbout(document, ids);
+      const chosen =
+        kind === undefined && about === null
+          ? [...(keys ?? [])]
+          : [
+              ...(keys ?? []),
+              ...(restore ? report.accepted : report.findings)
+                .filter(
+                  (finding) => kind === undefined || finding.kind === kind,
+                )
+                .flatMap((finding) => finding.places)
+                .filter(
+                  (place) =>
+                    about === null || place.ids.some((id) => about.has(id)),
+                )
+                .map((place) => place.key),
+            ];
+      if (restore) {
+        const edit = restoreEdit(
+          document,
+          keys === undefined && kind === undefined && ids === undefined
+            ? undefined
+            : chosen,
+        );
+        if (edit) {
+          step(workspace, edit.label, edit.operations);
+        }
+        return { restored: edit !== null, keys: chosen };
+      }
+      if (chosen.length === 0) {
+        throw new DocumentError(
+          "No finding of the check has these keys, this kind or these objects; check_document lists them.",
+        );
+      }
+      const edit = acknowledgeEdit(document, chosen);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return { accepted: chosen.length, keys: chosen };
+    },
+  }),
+  tool({
+    name: "reserve_area",
+    title: "Keep an area free",
+    description:
+      "Keeps an area of the material free, such as where a clamp holds it, a hole or a flaw of the board, or the place of a part still to come: a rectangle at x, y (its top left corner) of width and height, or the objects of ids, which become such areas. An area kept free is a helper: it shows on the canvas in purple and is never lasered, but the check reports any part on it or nearer than the gap, and nest_objects lays no part there. update_object with reserved: false makes it a plain helper again. Returns the ids.",
+    input: {
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "The ids or names of objects or groups to keep free instead of a rectangle",
+        ),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { x, y, width, height, ids, name, layer }) => {
+      const document = workspace.history.document;
+      if (ids) {
+        const parts = idsOf(document, ids);
+        step(
+          workspace,
+          parts.length === 1 ? "Keep an area free" : "Keep areas free",
+          parts.map((id) => ({
+            type: "update-object" as const,
+            id,
+            patch: { helper: true, reserved: true },
+          })),
+        );
+        return { ids: parts };
+      }
+      if (
+        x === undefined ||
+        y === undefined ||
+        width === undefined ||
+        height === undefined
+      ) {
+        throw new DocumentError(
+          "An area to keep free needs x, y, width and height, or the ids of objects.",
+        );
+      }
+      const id = newId(document, "reserved");
+      if (name !== undefined) {
+        checkFreeName(document, name, id);
+      }
+      const target = targetLayer(document, layer);
+      step(workspace, "Keep an area free", [
+        {
+          type: "add-object",
+          layer: target,
+          index: (document.layers.find((each) => each.id === target) as Layer)
+            .objects.length,
+          object: {
+            id,
+            name: name ?? id,
+            kind: "rect",
+            transform: [1, 0, 0, 1, x, y],
+            width,
+            height,
+            cornerRadius: 0,
+            style: DEFAULT_STYLE,
+            process: null,
+            helper: true,
+            reserved: true,
+          },
+        },
+      ]);
+      return { ids: [id] };
+    },
   }),
   tool({
     name: "order_cuts",
@@ -1826,6 +2161,12 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether the object only helps to draw, such as a line to measure from: it stays in the project, but no export, length of the cuts or check takes it",
         ),
+      reserved: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the object keeps an area of the material free, such as a clamp, a hole of the board or a place for a later part: it becomes a helper that is never lasered, and the check and the nesting treat what it covers as taken; false makes it a plain helper",
+        ),
       tabs: z
         .object({
           count: z.number().int().min(1).max(100),
@@ -1864,11 +2205,21 @@ export const TOOLS: readonly Tool[] = [
         strokeWidth,
         gradient: shade,
         capHeight: caps,
+        reserved,
         id: _id,
         ids: _ids,
         ...rest
       } = args;
       const object = document.objects[named.id] as DrawObject;
+      // An area kept free is a helper; an object that is no helper keeps nothing free.
+      if (reserved === true) {
+        if (rest.helper === false) {
+          throw new DocumentError(
+            "An area kept free is a helper: it can't be reserved and no helper at once.",
+          );
+        }
+        rest.helper = true;
+      }
       // A path, an ellipse or a text is scaled by the box of what it draws.
       const scaled =
         object.kind === "rect" || object.kind === "image"
@@ -1904,6 +2255,14 @@ export const TOOLS: readonly Tool[] = [
       // Tabs of null are none.
       if (rest.tabs === null) {
         patch.tabs = undefined;
+      }
+      if (reserved === true) {
+        patch.reserved = true;
+      } else if (
+        object.reserved !== undefined &&
+        (reserved === false || rest.helper === false)
+      ) {
+        patch.reserved = undefined;
       }
       // The rest of the change, once a text has its outline.
       const finish = () => {
@@ -4963,7 +5322,7 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most 768 pixels on its longer side, for checking what was drawn: the whole document, or only the objects named by ids or names, where they lie. Returns the picture and its size.",
+      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
     input: {
       ids: z
         .array(z.string())
@@ -4971,9 +5330,35 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Ids or names of the objects to show alone, or of their groups or layers",
         ),
+      zoom: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the picture shows only the box of what it shows, at its full size",
+        ),
+      region: z
+        .object({
+          x: mm("The left edge"),
+          y: mm("The top edge"),
+          width: mm("The width").positive(),
+          height: mm("The height").positive(),
+        })
+        .optional()
+        .describe("The part of the artboard to show, in mm"),
+      mode: z
+        .enum(PREVIEW_MODES)
+        .optional()
+        .describe("How the picture shows the drawing, drawing unless given"),
+      pixels: z
+        .number()
+        .int()
+        .min(128)
+        .max(MAX_PREVIEW_PIXELS)
+        .optional()
+        .describe("The pixels of the longer side, 768 unless given"),
     },
     readOnly: true,
-    run: async (workspace, { ids }) => {
+    run: async (workspace, { ids, zoom, region, mode, pixels }) => {
       if (!workspace.picture) {
         throw new DocumentError(
           "This takes the window of Promptline, which draws the canvas.",
@@ -4984,17 +5369,42 @@ export const TOOLS: readonly Tool[] = [
         ? withOnly(document, idsOf(document, ids, true))
         : document;
       const { width, height } = shown.artboard;
-      // The density that fits the longer side into the pixels of a preview.
-      const dpi = (PREVIEW_PIXELS * 25.4) / Math.max(width, height);
-      const picture = await workspace.picture(shown, dpi);
+      const area = region ?? (zoom ? contentBox(shown) : null);
+      const side = area
+        ? Math.max(area.width, area.height)
+        : Math.max(width, height);
+      // The density that fits the longer side into the pixels of the picture.
+      const dpi = Math.min(
+        MAX_PREVIEW_DPI,
+        ((pixels ?? PREVIEW_PIXELS) * 25.4) / side,
+      );
+      const bed = mode === "material";
+      const picture = await workspace.picture(
+        shown,
+        dpi,
+        mode === "as-lasered",
+        {
+          ...(area ? { region: area } : {}),
+          ...(mode === "outline" ? { outline: true } : {}),
+          ...(bed ? { bed } : {}),
+        },
+      );
       if (!(picture instanceof Uint8Array)) {
         throw new DocumentError(
           `The window drew no picture: ${picture.unavailable}.`,
         );
       }
+      const round = (value: number) => Math.round(value * 10) / 10;
+      const what = area
+        ? `The region from ${round(area.x)}, ${round(area.y)} mm of ${round(area.width)} × ${round(area.height)} mm`
+        : `The artboard of ${width} × ${height} mm`;
+      const how =
+        mode && mode !== "drawing"
+          ? `, as ${mode}${bed && !document.bed?.photo ? " without a photo of the bed, which capture_bed takes" : ""}`
+          : "";
       return {
         image: picture,
-        text: `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi${ids ? `, only ${ids.join(", ")}` : ""}.`,
+        text: `${what} at ${Math.round(dpi)} dpi, ${round(dpi / 25.4)} pixels per mm${ids ? `, only ${ids.join(", ")}` : ""}${how}.`,
       } satisfies ToolImage;
     },
   }),
@@ -5945,6 +6355,69 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "personalize_picture",
+    title: "Make a design anew for other names",
+    description:
+      "Makes the same design with other names or words, for a design that is organic or traced, such as a drawn or generated picture with a name in it, which combine_shapes can't rebuild cleanly: the picture model draws the template anew for each name, in its style and layout, count pictures each (2 unless given). The template is a picture, an object or a group of the drawing by its id or name, which Promptline draws as a picture first, or a picture of the chat by its path. Unless all, it makes only the first name, as a sample for the user to judge before the rest; with all, every name. Each name is a job of the background, as generate_pictures makes them, which the chat shows as a slideshow in the order of the names, where the user chooses one each. Then vectorize each choice, bring it to the size of the template, put it on a layer that cuts, and nest them. Returns the jobs by name, and the names not yet made.",
+    input: {
+      template: z
+        .string()
+        .min(1)
+        .describe(
+          "The id or the name of a picture, an object or a group, or the path of a picture of the chat",
+        ),
+      names: z
+        .array(z.string().min(1).max(80))
+        .min(1)
+        .max(MAX_NAMES)
+        .describe("The names or words, one design each"),
+      prompt: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          "What else the new designs keep or change, such as the font or the paw prints",
+        ),
+      count: z.number().int().min(1).max(4).optional(),
+      all: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to make every name now, after the user liked the sample; else the first alone",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { template, names, prompt, count, all }) => {
+      const generate = workspace.generate;
+      if (!generate) {
+        throw new DocumentError(
+          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+        );
+      }
+      const source = await templatePicture(workspace, template);
+      const chosen = all ? names : names.slice(0, 1);
+      const made: { name: string; job?: string; files?: string[] }[] = [];
+      for (const name of chosen) {
+        const make = () =>
+          generate(designPrompt(name, prompt), count ?? 2, [source]);
+        if (workspace.pictureJobs) {
+          made.push({
+            name,
+            job: workspace.pictureJobs.start(count ?? 2, make),
+          });
+        } else {
+          // Without the jobs of the app, the tool waits for the pictures of each.
+          const pictures = await make();
+          if ("why" in pictures) {
+            throw new DocumentError(`Codex made no picture: ${pictures.why}`);
+          }
+          made.push({ name, files: pictures.files });
+        }
+      }
+      return { made, left: names.slice(chosen.length) };
+    },
+  }),
+  tool({
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
     description:
@@ -6325,7 +6798,7 @@ export const TOOLS: readonly Tool[] = [
           gap: args.gap,
           by: by === "size" ? "longer" : by,
         });
-        const after = step(workspace, made.label, [...made.operations]);
+        const after = sourceStep(workspace, made.label, made.operations);
         return {
           groups: made.groups,
           size,
@@ -6342,7 +6815,7 @@ export const TOOLS: readonly Tool[] = [
         files,
         options,
         (look) => workspace.progress?.(look),
-        (filled) => step(workspace, filled.label, [...filled.operations]),
+        (filled) => sourceStep(workspace, filled.label, filled.operations),
       );
       if (outcome.kind === "cancelled") {
         throw new DocumentError(
@@ -6397,7 +6870,7 @@ export const TOOLS: readonly Tool[] = [
         read.document,
         name.replace(/\.xs$/i, ""),
       );
-      step(workspace, edit.label, edit.operations);
+      sourceStep(workspace, edit.label, edit.operations);
       return { layers: edit.layers, objects, skipped: read.skipped };
     },
   }),
@@ -7058,7 +7531,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -7191,6 +7664,8 @@ const ONE_AT_A_TIME = [
   "lineHeight",
   "align",
   "arc",
+  // reserve_area keeps several objects free at once.
+  "reserved",
 ] as const;
 
 /** The fields of update_object that only some kinds of object have, and those kinds. */

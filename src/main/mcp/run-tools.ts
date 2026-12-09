@@ -54,6 +54,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   restore_checkpoint: IN_HISTORY,
   generate_pictures: PICTURES,
   wait_for_pictures: PICTURES,
+  personalize_picture: PICTURES,
   sticker_from_picture:
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",

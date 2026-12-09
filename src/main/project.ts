@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
+import { withSource } from "../shared/document/acknowledge.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
@@ -398,10 +399,11 @@ export class Project {
       ),
     ];
     try {
+      // What the file brings as it is the check marks as in the template.
       this.#history.commit({
         label: `Import ${name}`,
         author: { kind: "user" },
-        operations,
+        operations: withSource(document, operations),
       });
     } catch (error) {
       return fail((error as Error).message);
@@ -487,7 +489,7 @@ export class Project {
     this.#history.commit({
       label: edit.label,
       author: { kind: "user" },
-      operations: edit.operations,
+      operations: withSource(this.#history.document, edit.operations),
     });
     this.#changed(this.#history.document);
     await this.#leftOut(name, read.skipped);

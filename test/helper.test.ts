@@ -68,6 +68,16 @@ describe("objects that only help to draw", () => {
     );
     // Pressed only where every selected object helps; none without a selection.
     assert.match(html(["circle", "star"]), /data-act="helper"><span>/);
+    // Beside it, whether the objects keep an area of the material free.
+    assert.match(
+      html(["circle"]),
+      /<label class="helper-row" title="Ein Hilfsobjekt, das nie gelasert wird: [^"]+"><input type="checkbox" data-act="reserved"><span>Fläche freihalten<\/span><\/label>/,
+    );
+    const kept = applyAll(helped(), [
+      { type: "update-object", id: "circle", patch: { reserved: true } },
+    ]).document;
+    assert.match(html(["circle"], kept), /data-act="reserved" checked>/);
+    assert.match(html(["circle", "star"], kept), /data-act="reserved">/);
     assert.equal(html([]).includes("helper-row"), false);
     const rows = layerRows(helped());
     assert.match(

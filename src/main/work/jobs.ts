@@ -6,7 +6,12 @@
  */
 import { strToU8, zipSync } from "fflate";
 import type { ChatLog } from "../../shared/chat-log.ts";
-import { checkDocument, type Finding } from "../../shared/document/check.ts";
+import { keysOf } from "../../shared/document/acknowledge.ts";
+import {
+  type Finding,
+  checkReport as findingsOf,
+  MIN_GAP,
+} from "../../shared/document/check.ts";
 import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
@@ -21,9 +26,30 @@ export interface Packed {
   readonly chat: ChatLog;
 }
 
-/** What check_document tells the agent: the findings, the lengths and the time of the job. */
+/** The most places of a finding that check_document lists; it counts the rest. */
+export const LISTED_PLACES = 30;
+
+/** A finding as check_document lists it: its first places, and how many more there are. */
+export type ListedFinding = Finding & { readonly morePlaces?: number };
+
+/** A finding with its first places only, and how many more there are. */
+export function listedFinding(finding: Finding): ListedFinding {
+  const more = finding.places.length - LISTED_PLACES;
+  return {
+    ...finding,
+    places: finding.places.slice(0, LISTED_PLACES),
+    ...(more > 0 ? { morePlaces: more } : {}),
+  };
+}
+
+/**
+ * What check_document tells the agent: the gap that it checked with, the findings with
+ * their places, those let stand or how many, the lengths and the time of the job.
+ */
 export interface CheckReport {
-  readonly findings: Finding[];
+  readonly gap: number;
+  readonly findings: ListedFinding[];
+  readonly accepted: ListedFinding[] | number;
   readonly lengths: { process: string; mm: number }[];
   readonly time: {
     seconds: number;
@@ -51,13 +77,27 @@ export function timeOf(
   };
 }
 
-/** The check of a design for the machine, with the lengths and the time of its job. */
+/**
+ * The check of a design for the machine, parts nearer than the gap counted too close,
+ * with the findings let stand where asked for, and the lengths and the time of its job.
+ */
 export function checkReport(
   document: Document,
   machines: readonly Machine[],
+  gap?: number,
+  accepted = false,
 ): CheckReport {
+  const report = findingsOf(
+    document,
+    machines,
+    gap === undefined ? {} : { gap },
+  );
   return {
-    findings: checkDocument(document, machines),
+    gap: gap ?? MIN_GAP,
+    findings: report.findings.map(listedFinding),
+    accepted: accepted
+      ? report.accepted.map(listedFinding)
+      : keysOf(report.accepted).length,
     lengths: processLengths(document).map(({ process, length }) => ({
       process,
       mm: Math.round(length * 10) / 10,
@@ -100,10 +140,14 @@ export const JOBS = {
   check: ({
     document,
     machines,
+    gap,
+    accepted,
   }: {
     document: Document;
     machines: readonly Machine[];
-  }) => checkReport(document, machines),
+    gap?: number | undefined;
+    accepted?: boolean | undefined;
+  }) => checkReport(document, machines, gap, accepted),
   /** How long the laser runs a document, as timeOf. */
   time: ({
     document,
@@ -122,16 +166,18 @@ export const JOBS = {
     rates: Rates;
     quantity: number;
   }) => priceOf(document, rates, quantity),
-  /** The problems that a turn of the agent made, as newProblems. */
+  /** The problems that a turn of the agent made, as newProblems, without those the agent was told of. */
   newProblems: ({
     before,
     after,
     machines,
+    told,
   }: {
     before: Document;
     after: Document;
     machines: readonly Machine[];
-  }) => newProblems(before, after, machines),
+    told: readonly string[];
+  }) => newProblems(before, after, machines, new Set(told)),
 };
 
 export type Jobs = typeof JOBS;

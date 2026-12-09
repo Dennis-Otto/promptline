@@ -6,8 +6,9 @@
  * fails, the page checks itself, as before.
  */
 
+import { keysOf } from "../shared/document/acknowledge.ts";
 import {
-  checkDocument,
+  checkReport,
   type Finding,
   leanDocument,
 } from "../shared/document/check.ts";
@@ -21,10 +22,14 @@ export interface CheckJob {
   readonly machines: readonly Machine[];
 }
 
-/** The answer of the worker to a job: its findings, by the id of the job. */
+/**
+ * The answer of the worker to a job, by the id of the job: its findings, and how many
+ * places the user or an agent let stand.
+ */
 export interface CheckAnswer {
   readonly id: number;
   readonly findings: Finding[];
+  readonly accepted: number;
 }
 
 /** What the page needs of a worker: posting a job, and hearing its answers and its failure. */
@@ -37,14 +42,22 @@ export interface CheckWorker {
 
 /** The worker's answer to a job, which it computes. */
 export function answerCheck(job: CheckJob): CheckAnswer {
-  return { id: job.id, findings: checkDocument(job.document, job.machines) };
+  const report = checkReport(job.document, job.machines);
+  return {
+    id: job.id,
+    findings: report.findings,
+    accepted: keysOf(report.accepted).length,
+  };
 }
 
-/** Checks a document a moment later, and calls back with its findings, unless a newer one came. */
+/**
+ * Checks a document a moment later, and calls back with its findings and how many
+ * places stand, unless a newer one came.
+ */
 export type Check = (
   document: Document,
   machines: readonly Machine[],
-  done: (findings: Finding[]) => void,
+  done: (findings: Finding[], accepted: number) => void,
 ) => void;
 
 /** How long the check waits after a change for the next one, in ms. */
@@ -66,13 +79,13 @@ export function checker(
   let timer: unknown = null;
   let waiting: {
     readonly job: CheckJob;
-    readonly done: (findings: Finding[]) => void;
+    readonly done: (findings: Finding[], accepted: number) => void;
   } | null = null;
   const answered = (answer: CheckAnswer) => {
     if (waiting && answer.id === waiting.job.id) {
       const { done } = waiting;
       waiting = null;
-      done(answer.findings);
+      done(answer.findings, answer.accepted);
     }
   };
   const begin = (): CheckWorker | null => {

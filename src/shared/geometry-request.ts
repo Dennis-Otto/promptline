@@ -154,6 +154,26 @@ export interface AskedPicture {
   readonly dpi: number;
   /** Whether the picture shows the drawing as it looks made in its material. */
   readonly look?: boolean;
+  /** What part of the artboard the picture shows, and how, beyond the drawing as it is. */
+  readonly view?: PictureView;
+}
+
+/** A part of the artboard and how a picture shows it, for the agent to look closely. */
+export interface PictureView {
+  /** The part of the artboard in mm that the picture shows, in place of the whole. */
+  readonly region?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  /**
+   * Whether each shape shows as the hairline of its outline in the colour of its
+   * process, as the laser follows it, without fills: holes and white lines show.
+   */
+  readonly outline?: boolean;
+  /** Whether the photo of the bed lies under the drawing, where the document has one. */
+  readonly bed?: boolean;
 }
 
 /** The step that the page computed, or null where nothing would change. */

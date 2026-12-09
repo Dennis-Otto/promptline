@@ -1135,6 +1135,16 @@ describe("the chat of the app", () => {
       log.entries.find((entry) => entry.type === "text"),
       said,
     );
+    // A click on one of them stays with the default of Claude Code, which a new
+    // process would take, and goes to the fast model from a model the chat chose.
+    await fake.handlers.get("chat")?.(...([event, "Red"] as never[]));
+    assert.ok(!runs[1]?.args.includes("--model"));
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { claudeModel: "opus" }] as never[]),
+    );
+    await fake.handlers.get("chat")?.(...([event, "Blue"] as never[]));
+    const quick = runs[2]?.args ?? [];
+    assert.equal(quick[quick.indexOf("--model") + 1], "haiku");
   });
 
   it("tells the phone through Home Assistant as the turn ends while the user is away", async () => {
@@ -1290,9 +1300,13 @@ describe("the chat of the app", () => {
   });
 
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
+    // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
       "test/fixtures/codex-add-rect.jsonl",
       "utf8",
+    ).replace(
+      "lies in the middle.",
+      "lies in the middle.\\n<replies>\\nOpen it in xTool Studio\\n</replies>",
     );
     const catalog = JSON.stringify({
       models: [
@@ -1412,6 +1426,10 @@ describe("the chat of the app", () => {
       runs.at(-1)?.prompt,
       `And another${languageNote("en")}${REPLIES_NOTE}`,
     );
+    // A click on the answer that it offered goes at low effort, at once.
+    await chat?.(...([event, "Open it in xTool Studio"] as never[]));
+    const quick = runs.at(-1)?.args ?? [];
+    assert.ok(quick.includes("model_reasoning_effort=low"));
     // A picture that goes with a message goes to Codex as a picture.
     await chat?.(
       ...([
@@ -2198,6 +2216,105 @@ describe("the chat of the app", () => {
     // A stopped turn keeps its session for the next message.
     const log = fake.handlers.get("chat-log") as () => ChatLog;
     assert.equal(log().session, "s-9");
+  });
+
+  it("tries a turn that hangs again when the page asks, and says that it waits", async () => {
+    const fake = fakeElectron(false);
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const written: string[] = [];
+    let spawned = 0;
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: () => {
+        spawned += 1;
+        const hangs = spawned < 3;
+        // The second try changes the drawing before it hangs.
+        if (spawned === 2) {
+          fake.served[0]?.history.commit({
+            label: "Name the layer",
+            author: { kind: "agent", client: "Claude Code" },
+            operations: [
+              { type: "update-layer", id: "layer-1", patch: { name: "Probe" } },
+            ],
+          });
+        }
+        let finish: () => void = () => {};
+        const closed = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return {
+          stdin: {
+            write: (text: string) => {
+              written.push(text);
+              return true;
+            },
+            end: () => {},
+          },
+          stdout: (async function* () {
+            yield line({ type: "system", subtype: "init", session_id: "s-4" });
+            if (!hangs) {
+              yield line({ type: "result", subtype: "success", result: "ok" });
+            }
+            await closed;
+          })(),
+          stderr: chunks(""),
+          on: (name: string, listener: (code: number) => void) => {
+            if (name === "close") void closed.then(() => listener(143));
+          },
+          kill: () => finish(),
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_STALL_MS: "20" },
+      agents,
+    );
+    await fake.becomeReady();
+    const retry = fake.handlers.get("chat-retry");
+    // Nothing to try again while no turn runs.
+    retry?.();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const turn = fake.handlers.get("chat")?.(...([event, "Go"] as never[]));
+    const said = (type: string) =>
+      sent.filter(
+        ([channel, chat]) =>
+          channel === "chat-event" && (chat as { type: string }).type === type,
+      );
+    while (said("stalled").length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.deepEqual(said("stalled")[0]?.[1], { type: "stalled", seconds: 0 });
+    retry?.();
+    while (spawned < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    retry?.();
+    await turn;
+    assert.equal(spawned, 3);
+    const prompts = written.map(
+      (text) => JSON.parse(text).message.content[0].text as string,
+    );
+    // The same message where nothing changed; where the try changed the drawing, one
+    // that goes on from it.
+    assert.match(prompts[0] as string, /^Go/);
+    assert.match(prompts[1] as string, /^Go/);
+    assert.match(
+      prompts[2] as string,
+      /^Your answer to the message below stopped while you worked[^\n]+\nGo/,
+    );
+    // What an ended try says as it ends never goes to the window.
+    assert.deepEqual(
+      said("done").map(([, chat]) => chat),
+      [{ type: "done", ok: true, text: "ok" }],
+    );
   });
 
   it("gives the agent what the user writes while it works, and shows it where the agent read it", async () => {

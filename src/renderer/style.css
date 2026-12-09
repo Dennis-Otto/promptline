@@ -1793,6 +1793,67 @@ body[data-guide-drag="x"] {
   background: #e8590c;
 }
 
+/* A finding and its button that lets it stand, side by side; the word of a template
+   and the place shown after the text. */
+#check-list .findings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+#check-list .finding .what {
+  flex: 1;
+}
+
+#check-list .source,
+#check-list .place {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 14%, transparent);
+}
+
+#check-list .place {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+#check-list .accept {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+#check-list .accept:hover {
+  color: #2f9e44;
+}
+
+#check-list .accept svg {
+  width: 16px;
+  height: 16px;
+}
+
+#check-list .accepted {
+  margin: 6px 8px 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#check-list .restore {
+  padding: 0;
+  color: var(--accent);
+  background: none;
+  font-size: 12px;
+}
+
 /* The gradient of a shape: its kind, its bar with a marker for each colour, its
    angle and the buttons of the selected marker. */
 #panel-inspector .gradient {
@@ -3211,6 +3272,34 @@ body.resizing-sidebar {
 .message .copy .lucide {
   width: 13px;
   height: 13px;
+}
+
+/* A turn that says nothing for a while: try it again, or stop it. */
+.stall-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.stall-retry,
+.stall-stop {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* Trying again is what the user most likely wants: the one prominent button, which
+   reads as well in the dark as in the light, whatever the accent of the system. */
+.stall-retry {
+  background: var(--accent);
+  color: white;
 }
 
 /* After a turn that failed or was stopped: the last message once more. */

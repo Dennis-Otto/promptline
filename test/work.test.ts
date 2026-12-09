@@ -154,10 +154,23 @@ describe("the long work of the main process", () => {
       before: drawing(),
       after: drawing(900),
       machines: [],
+      told: [],
     });
     assert.deepEqual(
       problems.map((problem) => [problem.kind, problem.ids]),
       [["outside", ["sq"]]],
+    );
+    // What the agent was told of in this chat, it isn't told again.
+    assert.deepEqual(
+      JOBS.newProblems({
+        before: drawing(),
+        after: drawing(900),
+        machines: [],
+        told: problems.flatMap((problem) =>
+          problem.places.map((place) => place.key),
+        ),
+      }),
+      [],
     );
   });
 

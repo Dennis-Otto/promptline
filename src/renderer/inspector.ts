@@ -79,13 +79,14 @@ import {
   newOwnMachine,
 } from "../shared/document/machines.ts";
 import { partsApart, roundSelected } from "../shared/document/measure.ts";
-import type {
-  Document,
-  DrawObject,
-  Generated,
-  Group,
-  Id,
-  Style,
+import {
+  type Document,
+  type DrawObject,
+  type Generated,
+  type Group,
+  type Id,
+  isReserved,
+  type Style,
 } from "../shared/document/model.ts";
 import {
   applyAll,
@@ -320,6 +321,8 @@ const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
 export interface Inspection {
   /** Whether every selected object only helps to draw, as its button shows it. */
   readonly helper?: boolean;
+  /** Whether every selected object keeps an area of the material free. */
+  readonly reserved?: boolean;
   /** How the one selected text bends, with the radius of its arc as its field shows it. */
   readonly bend?: {
     readonly direction: BendDirection;
@@ -828,6 +831,9 @@ export function inspect(
       ? {
           ...listedLengths,
           helper: ids.every((id) => document.objects[id]?.helper === true),
+          reserved: ids.every((id) =>
+            isReserved(document.objects[id] as DrawObject),
+          ),
         }
       : listedLengths;
   // One text bends up or down, by the angle that it spans on its circle.
@@ -1708,6 +1714,7 @@ export function inspectorHtml(
           text("group.laser"),
           text("group.hint.laser"),
           `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>` +
+            `<label class="helper-row" title="${escapeHtml(text("reserve.hint"))}"><input type="checkbox" data-act="reserved"${inspection.reserved ? " checked" : ""}><span>${escapeHtml(text("reserve.toggle"))}</span></label>` +
             (laserFields.length > 0
               ? `<form class="fields">${laserFields.map(fieldHtml).join("")}</form>`
               : "") +

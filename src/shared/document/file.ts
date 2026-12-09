@@ -11,6 +11,7 @@ import type { Bed } from "./bed.ts";
 import { namesOf } from "./formula.ts";
 import { migrated, type RawDocument } from "./migrations.ts";
 import {
+  type CheckMarks,
   checkArtboard,
   type Document,
   DocumentError,
@@ -90,6 +91,10 @@ export function documentFrom(data: unknown): Document {
       type: "set-material",
       material: raw.material as DocumentMaterial,
     });
+  }
+  // What the check keeps: the findings let stand, and those that came with a file.
+  if (raw.check !== undefined) {
+    operations.push({ type: "set-check", check: raw.check as CheckMarks });
   }
   // The bed as the camera of the laser saw it.
   if (raw.bed !== undefined) {

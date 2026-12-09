@@ -12,8 +12,10 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | --- | --- |
 | `get_document` | below 150 objects, the artboard and the layers from the top, with their objects and groups; every property with `detail`. From 150 objects, or with `summary`, a summary: each layer and group with how many objects of which kinds it holds and its box in mm. `layer`, `group` or `ids` list objects a page at a time (`offset`, `limit`, `next`), each with its layer, group and box; `fields` picks properties. Pictures come as their type and size in bytes and pixels, never their pixels; path data over 20,000 characters only where `fields` names `d` |
 | `get_feature_tree` | the parameters and the parametric objects in the order they are made, each with what it depends on |
-| `render_preview` | a picture of the artboard as the window draws it, at most 768 pixels on its longer side, or of some objects alone, as an image for the agent |
-| `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it; also the length of the paths by process |
+| `render_preview` | a picture for the agent, small unless asked: the artboard, some objects, or a region up close, as drawn, in outlines, in its material or as lasered, as [previews](#previews) say |
+| `check_document` | what xTool Studio would get wrong, as [the check](#the-check) lists it, each finding with its places in mm and their keys; also the length of the paths by process |
+| `acknowledge_findings` | findings left as they are, by their keys or by a kind and objects, so that the list and the agent no longer see them; with `restore`, shown again |
+| `reserve_area` | an [area kept free](check-and-chat.md#areas-kept-free), never lasered and taken by the check and the nesting, such as under a clamp: objects, or a rectangle in mm |
 | `measure` | the box in mm of objects, groups or layers by their outlines, not by the handles of their curves; with `diameter`, the diameter of the round part of each, the circle that fits its largest outline, such as a bauble without its hanger, and how round it is; several also as one box, two also how far apart they are, outline to outline and middle to middle, and whether they overlap; with `free`, the largest empty rectangle of a plate, the rest of the material |
 | `add_dimensions` | dimension lines for the user to see, the width above and the height to the left, as helpers on a layer of their own; returns the box that they measure |
 | `set_guides` | the guides of the rulers, vertical at x or horizontal at y, which moves and new shapes snap to |
@@ -48,6 +50,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `weld_letters` | the letters of a text or a path welded into one piece, as a name to cut out: united where they touch, joined to their neighbour by a connector just above their line where they don't, the dot of an i to its stem, and along a bar where asked; returns how many pieces are left, 1 where all hold together |
 | `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws by its outline, or its `width`, its `height` or the `diameter` of its round part, such as the outer diameter of a bauble without its hanger; returns the box of each; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
 | `import_xs` | a project of xTool Studio (`.xs`) sent with a message of the chat, its objects where xTool Studio draws them, on a layer for each process with the power, speed and passes of the project; into an empty document with the working area of its machine, else as layers on top; names what it left out |
+| `personalize_picture` | a design made anew for other names from a picture or objects: a picture job for each name, the first alone as a sample, the rest with `all` |
 | `move_objects` | objects onto a layer, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
 | `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
@@ -122,7 +125,7 @@ Each round of the model makes the user wait, many seconds each, far longer than 
 - **All or nothing.** Where a call fails, the calls after it don't run, and the changes before it are taken back, so that the drawing is as it was. The error names the call and why it failed, with the answers of the calls before it. A call that names no tool, has wrong arguments or can't run inside `run_tools` stops it before any call runs.
 - **Answers.** It returns the answer of each call in order. An answer over 3,000 characters is cut short: its lists to their first 10 items, its long texts, and else its JSON; the tool called alone answers in full. The pictures of `render_preview` and the like follow the answer.
 - **What it takes.** The tools that read, `render_preview`, the geometry of the window (`combine_shapes`, `add_contour` and the like) and the nestings (`nest_objects`, `import_svg` with fill, `count_fits` with place) run inside it, each in turn; a nesting shows its tries as it searches, and Escape ends it and with it the whole call.
-- **What it doesn't take.** `run_tools` itself; `undo`, `redo`, `checkpoint` and `restore_checkpoint`, as `run_tools` is one step itself; what waits for the picture model, the user or a machine: `generate_pictures`, `wait_for_pictures`, `sticker_from_picture`, `vectorize_picture` with `prepare` or `saveSvg`, `make_depth_map` with `method` `picture-model`, `open_in_xtool`, `save_xtool_files`, `capture_bed`, `capture_detail_photo`, `measure_height`, `align_camera`, `fetch_c1_scan` and `cut_scan` unless `fetch` is false; and what changes the user's library of materials or templates, which a call that fails couldn't take back: `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `rename_preset`, `add_material_sample` and `save_template`.
+- **What it doesn't take.** `run_tools` itself; `undo`, `redo`, `checkpoint` and `restore_checkpoint`, as `run_tools` is one step itself; what waits for the picture model, the user or a machine: `generate_pictures`, `wait_for_pictures`, `personalize_picture`, `sticker_from_picture`, `vectorize_picture` with `prepare` or `saveSvg`, `make_depth_map` with `method` `picture-model`, `open_in_xtool`, `save_xtool_files`, `capture_bed`, `capture_detail_photo`, `measure_height`, `align_camera`, `fetch_c1_scan` and `cut_scan` unless `fetch` is false; and what changes the user's library of materials or templates, which a call that fails couldn't take back: `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `rename_preset`, `add_material_sample` and `save_template`.
 
 The arguments of a call can't use the answer of a call before it, such as the id of a new shape: a call that needs one goes into the next round. Names help here, as a call can name an object that a call before it named, such as `add_text` with `name` and then `update_object` with that name. The chat shows the call as one row with its label, and the agent's instructions ask it to put the changes that don't need each other's answers into one `run_tools`.
 
@@ -133,6 +136,17 @@ The arguments of a call can't use the answer of a call before it, such as the id
 - **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1.
 - **Warnings:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; parts under 0.5 mm; text that stays out of the export.
 - **Notes:** layers without a process, and hidden layers.
+
+It looks at the parts of all layers at once, a part being a group or an object of no group: parts on each other, of any layers, are a warning, as are parts to cut nearer than the least gap of 1 mm, unless one lies in the other; anything on, in, around or nearer than the gap to an area kept free (`reserve_area`) is an error. Each finding has its places, each with the ids of its objects, the point in mm where they meet and a key, such as `too-close:gear-a+gear-b`.
+
+A finding that a file or a template brought is marked as such (`source`), and the check after a turn never gives it to the agent. `acknowledge_findings` leaves a finding as it is, until it changes. `check_document` takes another least gap with `gap`, and lists the findings left as they are with `accepted`. `update_object` with `reserved` makes an object an area kept free, and a helper as well; `reserved: false` or `helper: false` ends it. [The check and the chat](check-and-chat.md) says how the user works with them.
+
+### Previews
+
+`render_preview` draws a picture for the agent, 768 pixels on its longer side unless `pixels` asks for 128 to 1600:
+
+- **Where:** the artboard; some objects or groups alone (`ids`); with `zoom`, only their box with a small margin, at the full size of the picture; or a region in mm (`region`), such as 30 mm around a place of the check, at up to 2540 dpi, so that a gap of 1 mm shows as a gap.
+- **How** (`mode`): as the window draws it (`drawing`); as the hairlines of the outlines in the colour of their process, without fills, so that holes and the openings of letters show as the laser follows them (`outline`: cut red, score blue, engrave black, a picture grey, no process light grey); over the photo of the bed, which `capture_bed` takes (`material`); or as it looks burnt into its material (`as-lasered`).
 
 ### Raster engraving
 
@@ -226,9 +240,13 @@ The list of models has **Automatic**, which chooses a model for each message by 
 - **Opus**, the strongest, for the first message of a chat, a message with files or links, a message longer than 160 characters, and a message that starts something new. These words count as starting something new, in English and German: draw, create, design, generate, build, new, picture, photo, box, series; zeichne, erstelle, entwirf, gestalte, generiere, baue, neu, Bild, Foto, Box, Schachtel, Serie, with their endings.
 - **Haiku**, the fastest, for any other message: a short change in a chat that goes on, such as "Make it 10 mm wider" or "Round its corners with 3 mm".
 
+A click on an answer that the agent offered as a button, such as "Open it in xTool Studio", that is such a small change by this rule goes to Haiku from any model that the list chose, such as Opus, and to Codex at the low effort. With the default of Claude Code it stays as it is: that model has no alias to switch back to, and a new process takes longer than Haiku saves.
+
 The process of the chat switches between them by `set_model` without a restart. The rule lives in `src/main/agents/auto-model.ts`. Measured on six follow-ups in one process (three small changes, twice), the median answer took 4.0 s with Haiku, 4.6 s with Opus and 5.6 s with Sonnet, which is why Sonnet is not the fast one.
 
 The instructions of the server ask the agent to work in few rounds: the calls that don't depend on each other in one message, the document read once, and one preview at the end. Each round of the model is a wait for the user.
+
+Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, the chat shows how long it waits, with **Try again** and **Stop**. Try again ends the process and sends the message once more; where the agent had changed the drawing already, the message asks it to read the drawing again and go on with what is left. `PROMPTLINE_STALL_MS` takes another while, in ms, for the tests.
 
 If `claude` is missing or not signed in, the chat says so and how to fix it. Codex follows once it can be tested.
 

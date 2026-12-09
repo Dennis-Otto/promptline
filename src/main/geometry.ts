@@ -10,6 +10,7 @@ import { applyAll } from "../shared/document/operations.ts";
 import type {
   GeometryAnswer,
   GeometryRequest,
+  PictureView,
 } from "../shared/geometry-request.ts";
 import { askPage, LATE, PAGE_TIMEOUT, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
@@ -63,12 +64,14 @@ export function pageGeometry(
 
 /**
  * Asks the window for the artboard as PNG at a density, or as it looks made in its
- * material where `look` says so; the bytes, or why not.
+ * material where `look` says so, or a part of it as the view says; the bytes, or why
+ * not.
  */
 export type AskPicture = (
   document: Document,
   dpi: number,
   look?: boolean,
+  view?: PictureView,
 ) => Promise<Uint8Array | Unavailable>;
 
 export function pagePicture(
@@ -77,7 +80,7 @@ export function pagePicture(
   timeout: number = PAGE_TIMEOUT,
 ): AskPicture {
   const ask = askPage<
-    { document: Document; dpi: number; look: boolean },
+    { document: Document; dpi: number; look: boolean; view?: PictureView },
     Uint8Array
   >(
     ipc,
@@ -94,7 +97,8 @@ export function pagePicture(
           },
     timeout,
   );
-  return (document, dpi, look = false) => ask({ document, dpi, look });
+  return (document, dpi, look = false, view) =>
+    ask({ document, dpi, look, ...(view ? { view } : {}) });
 }
 
 /**

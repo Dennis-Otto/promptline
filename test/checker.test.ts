@@ -101,11 +101,12 @@ function timers() {
 }
 
 describe("the check for the machine off the page", () => {
-  it("answers a job with the findings of its document, by its id", () => {
+  it("answers a job with the findings of its document and how many stand, by its id", () => {
     const shown = document();
     assert.deepEqual(answerCheck({ id: 3, document: shown, machines: [] }), {
       id: 3,
       findings: checkDocument(shown, []),
+      accepted: 0,
     });
   });
 

@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld("app", {
     },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
+    // Ends the try of the turn that hangs, which then sends its message once more.
+    retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
     // A message for the turn that runs, which its agent reads at its next step.
     steerChat: (
         id: string,
