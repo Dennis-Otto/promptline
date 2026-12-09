@@ -5524,6 +5524,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await chatPictureSteps(page, app);
   await sketchSteps(page, app);
   await codesSteps(page, app);
+  await stampSteps(page, app);
 }
 
 /**
@@ -8417,6 +8418,192 @@ async function codesSteps(page, app) {
         made.code.content.text === "Muster" &&
         made.code.width === 12,
       `The chat made the code ${JSON.stringify(made?.code)}.`,
+    );
+  } finally {
+    await client.close();
+  }
+}
+
+/**
+ * A rubber stamp, as the user makes one: a letter on the canvas, a right click on it,
+ * As Stamp … in its menu, a sheet whose margin the canvas shows at once, and Make
+ * Stamp, which mirrors the letter, engraves around it inside a frame and cuts the
+ * frame with its notch, in one step, the drawing and the library taking the rubber;
+ * undo takes it back, and the chat makes one with make_stamp.
+ */
+async function stampSteps(page, app) {
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  // An L of 20 by 10 mm, its foot reaching right, so that the mirror shows.
+  const letter = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer = shown.layers.find((each) => !each.locked)?.id;
+    const refused = await window.app.edit("Draw a letter for the stamp", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer,
+        index: 0,
+        object: {
+          id: "stamp-letter",
+          kind: "path",
+          name: "Probe",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          d: "M50 40 H56 V44 H70 V50 H50 Z",
+        },
+      },
+    ]);
+    return refused ? null : "stamp-letter";
+  });
+  expect(letter, "The letter for the stamp wasn't drawn.");
+  await command("select-all");
+  await command("zoom-selection");
+  await page.waitForTimeout(300);
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  // A right click on the letter opens its menu, natively, which the main process
+  // records here instead of showing.
+  await app.evaluate(({ Menu }) => {
+    globalThis.recordedMenus = [];
+    Menu.buildFromTemplate = (template) => {
+      globalThis.recordedMenus.push(template);
+      return { popup() {} };
+    };
+  });
+  const [x, y] = await onPage(53, 47);
+  await page.mouse.click(x, y, { button: "right" });
+  let labels = [];
+  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
+    await page.waitForTimeout(100);
+    labels = await app.evaluate(() =>
+      (globalThis.recordedMenus.at(-1) ?? []).map((item) => item.label ?? "—"),
+    );
+  }
+  const label = labels.find((each) =>
+    ["As Stamp…", "Als Stempel …"].includes(each),
+  );
+  expect(label, `The menu of the letter shows ${labels.join(", ")}.`);
+  await app.evaluate(
+    (_, label) =>
+      globalThis.recordedMenus
+        .at(-1)
+        .find((item) => item.label === label)
+        .click(),
+    label,
+  );
+  await page.waitForSelector("#stamp-sheet[open]");
+  const focused = await page.evaluate(() =>
+    document.activeElement?.getAttribute("name"),
+  );
+  expect(focused === "margin", `The sheet of a stamp focused ${focused}.`);
+  // The canvas shows the stamp at once, and again as the margin changes.
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === "true",
+  );
+  await page.fill('#stamp-form input[name="margin"]', "0");
+  await page.click('#stamp-form button[type="submit"]');
+  await page.waitForSelector("#stamp-form .refusal:not([hidden])");
+  await page.fill('#stamp-form input[name="margin"]', "4");
+  await page.click('#stamp-form button[type="submit"]');
+  await page.waitForSelector("#stamp-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === undefined,
+  );
+  const made = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layerOf = (id) =>
+      shown.layers.find((layer) => layer.objects.includes(id));
+    const members = Object.values(shown.objects).filter((each) => each.group);
+    return {
+      letter: Boolean(shown.objects["stamp-letter"]),
+      group: shown.groups?.[members[0]?.group]?.name,
+      members: members.map((each) => ({
+        d: each.d,
+        process: layerOf(each.id)?.process,
+        laser: layerOf(each.id)?.laser,
+      })),
+      material: shown.material,
+      library: (await window.app.materials()).materials.some(
+        (each) => each.id === "own-stamp-rubber",
+      ),
+    };
+  });
+  const outline = made.members.find((each) => each.process === "cut");
+  const engraving = made.members.find(
+    (each) => each.process === "engrave-vector",
+  );
+  expect(
+    !made.letter &&
+      ["Stamp", "Stempel"].includes(made.group) &&
+      made.members.length === 2 &&
+      outline?.d === "M46 36 H58 L60 38 L62 36 H74 V54 H46 Z" &&
+      engraving?.laser?.passes === 2 &&
+      made.material?.id === "own-stamp-rubber" &&
+      made.library,
+    `Make Stamp made ${JSON.stringify(made)}.`,
+  );
+  const undone = await page.evaluate(() => window.app.undo());
+  expect(
+    undone === "Make a stamp of 1 object(s)",
+    `Undo after Make Stamp undid "${undone}".`,
+  );
+  const back = await page.evaluate(
+    async () => (await window.app.document()).objects["stamp-letter"]?.d,
+  );
+  expect(
+    back === "M50 40 H56 V44 H70 V50 H50 Z",
+    `Undo brought back the letter as ${back}.`,
+  );
+  // The sheet opens again with the margin of the last stamp.
+  await command("select-all");
+  await command("stamp");
+  await page.waitForSelector("#stamp-sheet[open]");
+  const again = await page.inputValue('#stamp-form input[name="margin"]');
+  expect(again === "4", `The sheet opened again with the margin ${again}.`);
+  await page.click('#stamp-form [data-stamp="cancel"]');
+  await page.waitForSelector("#stamp-sheet", { state: "hidden" });
+  // The chat makes one by the name of the letter, without the notch.
+  const client = await mcpClient(page, "Stamp agent");
+  if (client === null) {
+    console.log(
+      "The stamps of the chat go untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  try {
+    const stamp = await callTool(client, "make_stamp", {
+      ids: ["Probe"],
+      margin: 2,
+      handle: false,
+    });
+    const cut = await page.evaluate(
+      async (id) => (await window.app.document()).objects[id]?.d,
+      stamp.ids[1],
+    );
+    expect(
+      stamp.material === "Stamp rubber" &&
+        stamp.library === undefined &&
+        cut === "M48 38 H72 V52 H48 Z",
+      `The chat made the stamp ${JSON.stringify(stamp)} cut along ${cut}.`,
     );
   } finally {
     await client.close();

@@ -73,6 +73,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 | Feature | What you ask | What happens |
 | --- | --- | --- |
 | Sticker contour | "Make stickers of these" | a cut contour at a distance around each motif, for the C1 |
+| Rubber stamp | "Make a stamp of this" | *As Stamp …* in the context menu: the design mirrored, raised in a frame at a margin whose rest is engraved away, the frame cut with a notch for the top of the handle, on Stamp rubber, in one step (`make_stamp`) |
 | Fabrication check | "Is this ready for the laser?" | open paths, double lines, details finer than the kerf, overlaps, objects outside the working area |
 | Boxes and joints | "A box 10 × 8 × 5 cm of 3 mm poplar" | the parts with finger joints, compensated for the kerf |
 | Nesting | "Fit these on one sheet" | the parts arranged on the material with the least waste |

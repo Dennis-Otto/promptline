@@ -231,6 +231,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Add the barcode of (.+)$/, (a) => `Barcode für „${a}“ hinzufügen`],
   [/^Change the code of (.+)$/, (a) => `Code für „${a}“ ändern`],
   [
+    /^Make a stamp of (\d+) Objekt\(e\)$/,
+    (a) => `Stempel aus ${a} Objekt(en) erstellen`,
+  ],
+  [
     /^Add a test grid of (\d+) squares$/,
     (a) => `Materialtest mit ${a} Feldern hinzufügen`,
   ],

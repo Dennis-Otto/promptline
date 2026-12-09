@@ -42,6 +42,7 @@ describe("the context menu", () => {
       "—",
       "Flip Horizontally",
       "Flip Vertically",
+      "As Stamp…",
       "—",
       "Group",
       "—",

@@ -22,6 +22,7 @@ describe("the names of the steps in German", () => {
         "Barcode für „4006381333931“ hinzufügen",
       ],
       ["Change the code of Muster", "Code für „Muster“ ändern"],
+      ["Make a stamp of 2 object(s)", "Stempel aus 2 Objekt(en) erstellen"],
       ["Add Box", "Box hinzufügen"],
       ["Change the layer layer-1", "Ebene layer-1 ändern"],
       ["Change the stroke width", "Konturstärke ändern"],

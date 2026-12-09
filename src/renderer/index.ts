@@ -226,6 +226,13 @@ import { smoothEdit } from "../shared/document/smooth-path.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import {
+  DEFAULT_STAMP,
+  rubberIn,
+  STAMP_RUBBER,
+  type Stamp,
+  type StampNames,
+} from "../shared/document/stamp.ts";
+import {
   printed,
   stickerOf,
   stickerSheetEdit,
@@ -570,6 +577,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type SketchPad } from "./sketch/index.ts";
 import { sketchSheetHtml } from "./sketch-sheet.ts";
+import { readStampSheet, stampSheetHtml } from "./stamp-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   readStickerSheet,
@@ -689,6 +697,7 @@ import {
   shapeOfTool,
 } from "./tools/shapes.ts";
 import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
+import { stampEdit } from "./tools/stamp.ts";
 import { newTextEdit, textEdit } from "./tools/text.ts";
 import {
   cursorOf,
@@ -5376,6 +5385,9 @@ async function run(command: MenuCommand) {
     case "barcode":
       openCodeSheet("code128");
       return;
+    case "stamp":
+      openStampSheet();
+      return;
     case "icon":
       void openIconSheet();
       return;
@@ -9324,6 +9336,16 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     request.kind === "topper"
   ) {
     edit = lettersAnswer(asked, request, geometry);
+  } else if (request.kind === "stamp") {
+    edit = stampEdit(
+      asked,
+      request.ids,
+      request.stamp,
+      geometry,
+      stampNames(),
+      request.material,
+      locale,
+    );
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
@@ -10966,6 +10988,94 @@ const showWeedingPreview = previewSheet(weedingSheet, weedingForm, weedingMade);
 weedingForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sheetDone(weedingSheet, weedingForm, weedingMade(), (made) => made.ids);
+});
+
+// The sheet that makes a rubber stamp of the selection: the canvas shows the stamp as
+// the margin and the notch change, and its button makes it in one step, with the
+// rubber of the library as the material of the drawing; a library without one gets it.
+const stampSheet = document.querySelector("#stamp-sheet") as HTMLDialogElement;
+const stampForm = document.querySelector("#stamp-form") as HTMLFormElement;
+/** The values of the last stamp, which the sheet starts from the next time. */
+let lastStamp: Stamp = DEFAULT_STAMP;
+/** The rubber of the library, or the one that the stamp adds to it. */
+function stampRubber(): Material {
+  return rubberIn(library.materials) ?? STAMP_RUBBER;
+}
+function openStampSheet() {
+  if (!current || stillThere(current, selection).length === 0) {
+    return;
+  }
+  stampForm.innerHTML = stampSheetHtml(
+    stampRubber().name[locale],
+    locale,
+    lastStamp,
+  );
+  stampSheet.showModal();
+  stampForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
+  showStampPreview();
+}
+stampForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-stamp="cancel"]')) {
+    stampSheet.close();
+  }
+});
+/** The names of a stamp and of what it makes, in the language. */
+function stampNames(): StampNames {
+  return {
+    group: text("stamp.name.group"),
+    engraving: text("stamp.name.engraving"),
+    outline: text("stamp.name.outline"),
+    engraveLayer: text("process.engrave-vector"),
+    cutLayer: text("process.cut"),
+  };
+}
+/** The values of the sheet, or why they are wrong. */
+function stampValues(): Stamp | string {
+  const values: Record<string, string> = {};
+  for (const field of stampForm.querySelectorAll<HTMLInputElement>("input")) {
+    values[field.name] =
+      field.type === "checkbox" ? (field.checked ? "on" : "") : field.value;
+  }
+  return readStampSheet(values, locale);
+}
+/** The stamp that the sheet makes, or why it can't. */
+function stampMade(): ReturnType<typeof stampEdit> | string | null {
+  if (!current) {
+    return null;
+  }
+  const stamp = stampValues();
+  if (typeof stamp === "string") {
+    return stamp;
+  }
+  return (
+    stampEdit(
+      current,
+      stillThere(current, selection),
+      stamp,
+      geometry,
+      stampNames(),
+      stampRubber(),
+      locale,
+    ) ?? text("stamp.nothing")
+  );
+}
+const showStampPreview = previewSheet(stampSheet, stampForm, stampMade);
+stampForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const made = sheetDone(
+    stampSheet,
+    stampForm,
+    stampMade(),
+    (made) => made.ids,
+  );
+  if (!made) {
+    return;
+  }
+  lastStamp = stampValues() as Stamp;
+  // The drawing names the rubber now, which the library keeps where it has none.
+  if (!rubberIn(library.materials)) {
+    void keepMaterial(window.app.saveMaterial(STAMP_RUBBER));
+  }
 });
 
 /** The names of the layers and the lines of a peel help, in the language. */

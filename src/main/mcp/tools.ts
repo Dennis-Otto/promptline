@@ -293,6 +293,12 @@ import {
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import {
+  DEFAULT_STAMP,
+  MAX_STAMP_MARGIN,
+  rubberIn,
+  STAMP_RUBBER,
+} from "../../shared/document/stamp.ts";
+import {
   DEFAULT_STICKER_SHEET,
   MAX_GAP,
   printed,
@@ -4734,6 +4740,53 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "make_stamp",
+    title: "Make a stamp",
+    description: `Makes a rubber stamp of a design, named by ids or names: its fills and strokes, united and mirrored across so that the stamp prints them the right way round, stand raised; everything around them inside a frame margin mm away (${DEFAULT_STAMP.margin} unless given) is engraved away, on the top layer that engraves vectors, and the frame is cut, on the top layer that cuts, with a small notch in the middle of its top edge that shows which way up it goes onto its handle, unless handle is false. The design gives way to the stamp, a group, and the drawing takes the rubber of the library as its material, with its values on those layers; a library without one gets ${STAMP_RUBBER.name.en} (${STAMP_RUBBER.name.de}). Pictures and helpers raise nothing and stay. One step. Returns the ids of the group, of the engraving and of the outline, and the name of the material.`,
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      margin: mm("How far the frame lies from the design")
+        .positive()
+        .max(MAX_STAMP_MARGIN)
+        .optional(),
+      handle: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the frame has the notch of the handle, true unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, margin, handle }) => {
+      const there = rubberIn(libraryOf(workspace));
+      const material = there ?? STAMP_RUBBER;
+      const { added } = await geometryStep(
+        workspace,
+        {
+          kind: "stamp",
+          ids,
+          stamp: {
+            margin: margin ?? DEFAULT_STAMP.margin,
+            handle: handle ?? DEFAULT_STAMP.handle,
+          },
+          material,
+        },
+        "None of these has anything that a stamp raises: a shape with a fill or a stroke, or a text.",
+      );
+      const engraving = workspace.history.document.objects[
+        added[0] as string
+      ] as DrawObject;
+      return {
+        group: engraving.group,
+        ids: added,
+        material: material.name.en,
+        ...(there || !workspace.materials
+          ? {}
+          : { library: keptRubber(workspace.materials) }),
+      };
+    },
+  }),
+  tool({
     name: "constrain_side",
     title: "Constrain a side of a path",
     description:
@@ -7065,6 +7118,16 @@ function codeFrom(input: CodeInput, before: Code | undefined): Code {
     throw new DocumentError(`That code makes none: ${problem}.`);
   }
   return code;
+}
+
+/** Keeps the rubber of a stamp in the library, which had none, and says so, or why not. */
+function keptRubber(library: MaterialLibrary): string {
+  try {
+    library.save(STAMP_RUBBER);
+    return `${STAMP_RUBBER.name.en} is a material of the library now.`;
+  } catch (error) {
+    return `${(error as Error).message} The drawing keeps the values of ${STAMP_RUBBER.name.en} all the same.`;
+  }
 }
 
 async function geometryStep(

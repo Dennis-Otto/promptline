@@ -8,8 +8,10 @@ import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
+import type { Material } from "./document/materials.ts";
 import type { Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
+import type { Stamp } from "./document/stamp.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
 
 export type GeometryRequest =
@@ -112,6 +114,13 @@ export type GeometryRequest =
       readonly place:
         | { readonly x: number; readonly y: number; readonly layer: string }
         | { readonly group: string };
+    }
+  | {
+      /** The shapes made into a rubber stamp, and the drawing into its rubber where given. */
+      readonly kind: "stamp";
+      readonly ids: readonly string[];
+      readonly stamp: Stamp;
+      readonly material: Material | null;
     }
   | {
       /** An icon of the library, put into the drawing as the area that its lines cover. */
