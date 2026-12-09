@@ -1372,6 +1372,7 @@ describe("mount", () => {
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
     onDocumentChanged: () => {},
+    documentWhole: async () => ({ number: 1, document }),
     onNestProgress: () => {},
     nest: async () => null,
     nestCancel: async () => false,

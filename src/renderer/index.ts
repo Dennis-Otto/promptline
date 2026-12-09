@@ -443,6 +443,7 @@ import {
   tabMenu,
   tabsHtml,
 } from "./doc-tabs.ts";
+import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
@@ -677,6 +678,7 @@ import {
   stickerSheetHtml,
   stickerSheetShown,
 } from "./sticker-sheet.ts";
+import { TabPictures } from "./tab-pictures.ts";
 import {
   templateFieldsHtml,
   templateGridHtml,
@@ -914,6 +916,45 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
+// The picture of each tab with a large drawing, taken after each drawing, which shows
+// at once when its tab is chosen again, on a layer above the canvas, while the drawing
+// itself follows a moment later.
+const pictures = new TabPictures(
+  () => document.createElement("canvas"),
+  (into, of) => {
+    if (into.width !== of.width || into.height !== of.height) {
+      into.width = of.width;
+      into.height = of.height;
+    }
+    // What shows: the canvas, or the layer that software draws on once WebGL is gone.
+    const shown =
+      drawing.renderer === "webgl"
+        ? canvas
+        : (document.querySelector<HTMLCanvasElement>("#canvas-software") ??
+          canvas);
+    const context = into.getContext("2d");
+    context?.clearRect(0, 0, into.width, into.height);
+    context?.drawImage(shown, 0, 0);
+  },
+);
+/** The picture that shows above the canvas now, until the drawing is drawn. */
+let pictureShown: HTMLCanvasElement | null = null;
+function hidePicture() {
+  pictureShown?.remove();
+  pictureShown = null;
+}
+/** The tab whose document the canvas draws, and the revision of its history. */
+let pictureTab: number | null = null;
+let shownRevision: number | undefined;
+/** What a picture taken of the canvas now shows. */
+function pictureOf() {
+  return {
+    revision: shownRevision,
+    width: canvas.width,
+    height: canvas.height,
+    dark: dark.matches,
+  };
+}
 /** The drawing as a nesting of an agent tries it now, which the canvas shows until its step. */
 let looking: Document | null = null;
 // The sheet whose preview the canvas shows, how it makes it, and the document it was
@@ -1644,7 +1685,12 @@ function paint(shown: Document) {
   if (sheetPreview && shown !== sheetPreviewBase) {
     scheduleSheetPreview();
   }
-  return draw(looking ?? shown);
+  const drawn = draw(looking ?? shown);
+  // The picture of the tab, while WebGL still holds the drawing, which it clears once shown.
+  if (pictureTab !== null) {
+    pictures.keep(pictureTab, pictureOf(), drawn.objects);
+  }
+  return drawn;
 }
 
 /** The policy of the page allows no style in the markup, so the swatches get theirs here. */
@@ -1949,36 +1995,63 @@ function showTabs(list: TabList) {
       }
     }
   }
+  // A tab that closed leaves its picture and its document behind.
+  for (const id of knownTabs) {
+    if (!list.tabs.some((tab) => tab.id === id)) {
+      pictures.forget(id);
+      documents.forget(id);
+    }
+  }
   knownTabs = new Set(list.tabs.map((tab) => tab.id));
-  if (list.active === shownTab) {
-    return;
-  }
-  if (shownTab !== null) {
-    tabViews.set(shownTab, { view, selection });
-  }
-  const first = shownTab === null;
-  shownTab = list.active;
   for (const id of tabViews.keys()) {
     if (!list.tabs.some((tab) => tab.id === id)) {
       tabViews.delete(id);
     }
   }
-  const kept = tabViews.get(list.active);
+  // The document of a tab chosen comes with its tab and took it up already; a list
+  // of another tab without its document takes it up here.
+  if (list.active !== shownTab) {
+    const first = shownTab === null;
+    enterTab(list.active, first ? undefined : current);
+    if (!first) {
+      repaint();
+    }
+  }
+}
+/**
+ * Takes up the tab whose document comes, before it is drawn once: keeps the view and
+ * the selection of the tab shown, and brings back those of the tab, or shows the
+ * whole of a document that the window sees for the first time, given it.
+ */
+function enterTab(id: number, shown: Document | undefined) {
+  if (shownTab !== null) {
+    tabViews.set(shownTab, { view, selection });
+  }
+  shownTab = id;
+  pictureTab = id;
+  const kept = tabViews.get(id);
   selection = kept?.selection ?? [];
   // A tab with a view of its own keeps it; a new one shows all its variants.
   variantsSeen = kept?.view ? null : 0;
   platesSeen = kept?.view ? null : 1;
-  // The plate that the project of the tab shows.
+  // The plate that the project of the tab shows, drawn again only where it is another.
   void window.app.plate().then((at) => {
-    plateShown = at;
-    repaint();
+    if (at !== plateShown) {
+      plateShown = at;
+      repaint();
+    }
   });
   // Another document shows in its own place at once, rather than gliding there from
   // the place of the one before, which is no place of its own.
-  if (kept?.view) {
-    repaint(kept.view);
-  } else if (!first && current) {
-    repaint(fitBox(wholeArea(current), canvas.width, canvas.height, insets()));
+  const next = kept?.view
+    ? kept.view
+    : shown
+      ? fitBox(wholeArea(shown), canvas.width, canvas.height, insets())
+      : undefined;
+  if (next) {
+    // A view set by hand ends a glide.
+    gliding += 1;
+    view = next;
   }
 }
 /**
@@ -2279,14 +2352,53 @@ window.app.onNestProgress((look) => {
     draw(shown);
   }
 });
-// A step, by hand or of an agent, changed the document: draw it, and list its layers, again.
-window.app.onDocumentChanged((changed) => {
-  // The lists first, so that they show the document whether the canvas can draw or not.
-  showLayers(changed);
-  void showHistory();
-  showFeatures(changed);
-  paint(changed);
-});
+// A step, by hand or of an agent, changed the document: draw it, and list its layers,
+// again. The main process sends what the step changed, which the stream applies to the
+// document before, so that every object the step left alone stays the same object.
+const documents = new DocumentStream(
+  () => window.app.documentWhole(),
+  (changed, message) => {
+    shownRevision = message.revision;
+    // The document of another tab takes up its tab first, and is drawn once, in its view.
+    const switched =
+      message.tab !== undefined &&
+      shownTab !== null &&
+      message.tab !== shownTab;
+    if (switched) {
+      enterTab(message.tab as number, changed);
+    }
+    // The lists first, so that they show the document whether the canvas can draw or not.
+    showLayers(changed);
+    void showHistory();
+    showFeatures(changed);
+    // A large drawing of a tab chosen again shows as its picture at once, and is drawn
+    // once the picture shows.
+    const picture = switched
+      ? pictures.picture(message.tab as number, pictureOf())
+      : null;
+    hidePicture();
+    if (!picture) {
+      paint(changed);
+      return;
+    }
+    // The picture itself goes above the canvas, as a layer that lets the pointer through.
+    current = changed;
+    picture.id = "canvas-picture";
+    picture.setAttribute("aria-hidden", "true");
+    canvas.after(picture);
+    pictureShown = picture;
+    canvas.dataset.picture = String(message.tab);
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (current) {
+          paint(current);
+        }
+        hidePicture();
+      }),
+    );
+  },
+);
+window.app.onDocumentChanged((message) => documents.take(message));
 
 // The feature tree, while its panel shows: a click on an object selects it.
 const featureList = document.querySelector("#features") as HTMLUListElement;
@@ -2415,6 +2527,9 @@ function showPanel(panel: Panel) {
   placeIndicator();
   void showHistory();
   showFeatures();
+  if (panel === "layers" && treesWaiting && current) {
+    showLayers(current);
+  }
 }
 
 /** Plays an animation of the CSS once, by its class, again where it played before. */
@@ -7538,6 +7653,9 @@ canvas.addEventListener("dblclick", () => {
 // click, the order by dragging, a new layer and a deleted one, each one step.
 const layerList = document.querySelector("#layers") as HTMLElement;
 const materialSelect = document.querySelector("#material") as HTMLSelectElement;
+const layersPanel = document.querySelector("#panel-layers") as HTMLElement;
+/** Whether the objects of the layers wait for their panel to show. */
+let treesWaiting = false;
 /**
  * Lists the layers again, with the presets of the material, unless the user is
  * renaming one, which keeps its field; and the material of the drawing above them.
@@ -7548,12 +7666,17 @@ function showLayers(shown: Document) {
     library.materials,
     locale,
   );
+  // A panel that doesn't show lists its layers without their objects, which may be
+  // thousands, and lists them once it shows.
+  const shows = !layersPanel.hidden;
+  treesWaiting = !shows;
   if (!layerList.querySelector("input.rename")) {
     layerList.innerHTML = layerRows(
       shown,
       text,
       { selection, collapsed: collapsedGroups },
       library.materials,
+      shows,
     );
   }
 }

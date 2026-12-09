@@ -754,14 +754,53 @@ describe("the MCP server of the app", () => {
     // Only the token of the chat, which no other client knows.
     assert.deepEqual([...options.clients.values()], ["Claude Code", "Codex"]);
     options.changed(options.history.document);
+    // The first document goes whole, with its tab and the revision of its history.
     assert.deepEqual(fake.sent, [
-      ["document-changed", options.history.document],
+      [
+        "document-changed",
+        {
+          number: 1,
+          tab: 1,
+          revision: options.history.revision,
+          document: options.history.document,
+        },
+      ],
       ["project-changed", "Untitled"],
       [
         "tabs-changed",
         { active: 1, tabs: [{ id: 1, name: "Untitled", dirty: false }] },
       ],
     ]);
+    // The next goes as what changed, here nothing; a window that asks gets it whole.
+    fake.sent.length = 0;
+    options.changed(options.history.document);
+    assert.deepEqual(fake.sent[0], [
+      "document-changed",
+      {
+        number: 2,
+        tab: 1,
+        revision: options.history.revision,
+        base: 1,
+        patch: {
+          keys: Object.keys(options.history.document),
+          fields: {},
+          objects: [],
+          removed: [],
+        },
+      },
+    ]);
+    const [window] = fake.windows;
+    assert.deepEqual(
+      fake.handlers.get("document-whole")?.(
+        ...([{ sender: window?.webContents }] as never[]),
+      ),
+      {
+        number: 3,
+        tab: 1,
+        revision: options.history.revision,
+        document: options.history.document,
+      },
+    );
     // The geometry asks the window, whose page still loads here.
     assert.deepEqual(
       await options.geometry?.(

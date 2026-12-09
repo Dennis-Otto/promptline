@@ -9,12 +9,15 @@ contextBridge.exposeInMainWorld("app", {
     document: (): Promise<unknown> => ipcRenderer.invoke("document"),
     // The accent colour of the system and its name, for the look of the window.
     appearance: (): Promise<unknown> => ipcRenderer.invoke("appearance"),
-    // The document again after each step, by hand or of an agent, which the page draws.
-    onDocumentChanged: (listener: (document: unknown) => void): void => {
-        ipcRenderer.on("document-changed", (_event, document) =>
-            listener(document),
+    // The document again after each step, by hand or of an agent, which the page draws:
+    // whole the first time, then what the step changed, which the page applies.
+    onDocumentChanged: (listener: (message: unknown) => void): void => {
+        ipcRenderer.on("document-changed", (_event, message) =>
+            listener(message),
         );
     },
+    // The document whole, for a page that got a change of one it doesn't have.
+    documentWhole: (): Promise<unknown> => ipcRenderer.invoke("document-whole"),
     // What a nesting tries while it searches, then null, which the page shows.
     onNestProgress: (listener: (look: unknown) => void): void => {
         ipcRenderer.on("nest-progress", (_event, look) => listener(look));

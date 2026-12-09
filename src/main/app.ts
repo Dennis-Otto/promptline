@@ -120,6 +120,7 @@ import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { makeDepthMap } from "./depth-maps.ts";
 import { DepthModel, depthModelSpec } from "./depth-model.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
+import { DocumentFeed } from "./document-feed.ts";
 import {
   TAB_COMMANDS,
   type TabCommand,
@@ -923,6 +924,13 @@ export function startApp(
     });
     // The page draws the document as the history has it now.
     ipcMain.handle("document", () => history.document);
+    // Each window gets the document whole once, then what each step changed in it, and
+    // whole again where its page asks, as after it loaded again.
+    const feed = new DocumentFeed();
+    const about = () => ({ tab: tabs?.active, revision: history.revision });
+    ipcMain.handle("document-whole", (event) =>
+      feed.whole(event.sender, history.document, about()),
+    );
     // Each window draws the document again after each step, and shows the title of
     // the project; on macOS the window marks its changes and its file too.
     let recent = paths.recent ? readRecent(paths.recent) : [];
@@ -945,7 +953,10 @@ export function startApp(
         nesting.cancel();
       }
       for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send("document-changed", document);
+        window.webContents.send(
+          "document-changed",
+          feed.message(window.webContents, document, about()),
+        );
         window.webContents.send("project-changed", project?.title);
         window.webContents.send("tabs-changed", tabs?.list());
         if (platform === "darwin" && project) {

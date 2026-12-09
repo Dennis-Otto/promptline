@@ -376,7 +376,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5540,6 +5540,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
+  await historySteps(page);
   await materialsSteps(page, app);
   await sizesSteps(page, app);
   await editSteps(page, app);
@@ -7327,6 +7328,119 @@ async function speedSteps(page, app) {
     await app.evaluate(() => clearInterval(globalThis.speedProbe.timer));
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+/**
+ * A large step, as the user goes: 1500 paths come in one step in a tab of their own,
+ * which undo takes back and redo brings again, each at once; another tab and back
+ * shows the drawing at once, as the picture of the tab, and draws it right after; and
+ * the panel of the layers lists the objects once it shows. The sheets that the page
+ * loads the first time they open are walked by their own steps, such as codesSteps.
+ */
+async function historySteps(page) {
+  const drawn = (count) =>
+    page.waitForFunction(
+      (n) => document.querySelector("#canvas").dataset.objects === n,
+      String(count),
+      { timeout: 20_000 },
+    );
+  await page.evaluate(() => window.app.project("new-tab"));
+  await drawn(0);
+  const { active: large } = await page.evaluate(() => window.app.tabs());
+  const layer = (await page.evaluate(() => window.app.document())).layers[0].id;
+  const operations = Array.from({ length: 1500 }, (_, index) => ({
+    type: "add-object",
+    layer,
+    index,
+    object: {
+      id: `Probe ${index}`,
+      kind: "path",
+      name: `Probe ${index}`,
+      transform: [1, 0, 0, 1, (index % 50) * 4, Math.floor(index / 50) * 4],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.2 },
+      process: null,
+      d: "M 0 0 L 3 0 L 3 3 Z",
+    },
+  }));
+  await page.evaluate((all) => window.app.edit("Probe", all), operations);
+  await drawn(1500);
+  // Undo, as Edit > Undo asks, takes the step back, and redo brings it again, each at once.
+  const timed = async (step, count) => {
+    const start = Date.now();
+    await page.evaluate((name) => window.app[name](), step);
+    await drawn(count);
+    return Date.now() - start;
+  };
+  const undoing = await timed("undo", 0);
+  const redoing = await timed("redo", 1500);
+  expect(
+    undoing < 3_000 && redoing < 5_000,
+    `Undo of 1500 paths took ${undoing} ms, redo ${redoing} ms.`,
+  );
+  // Another tab, and back by its tab: the picture shows before the drawing is drawn.
+  await page.evaluate(() => window.app.project("new-tab"));
+  await drawn(0);
+  const { active: other } = await page.evaluate(() => window.app.tabs());
+  const back = await page.evaluate(async (id) => {
+    const canvas = document.querySelector("#canvas");
+    delete canvas.dataset.picture;
+    const start = performance.now();
+    const marks = {};
+    const done = new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (
+          marks.picture === undefined &&
+          canvas.dataset.picture === String(id)
+        ) {
+          marks.picture = performance.now() - start;
+          marks.drawnThen = canvas.dataset.objects;
+        }
+        if (canvas.dataset.objects === "1500") {
+          marks.drawn = performance.now() - start;
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(canvas, { attributes: true });
+    });
+    document.querySelector(`#doc-tabs [data-tab="${id}"]`).click();
+    await Promise.race([
+      done,
+      new Promise((resolve) => setTimeout(resolve, 20_000)),
+    ]);
+    return marks;
+  }, large);
+  expect(
+    back.picture !== undefined &&
+      back.drawnThen === "0" &&
+      back.picture < 1_000 &&
+      back.drawn < 10_000,
+    `Back to the large tab: ${JSON.stringify(back)}.`,
+  );
+  // The panel of the layers lists the objects once it shows.
+  await page.click('[data-panel="layers"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#layers .node[data-object]").length === 1500,
+    null,
+    { timeout: 20_000 },
+  );
+  await page.click('[data-panel="chat"]');
+  // The two tabs go again; the large one asks about its changes, which go.
+  await page.evaluate((id) => window.app.closeTab(id), other);
+  await page.evaluate((id) => {
+    void window.app.closeTab(id);
+  }, large);
+  await page.waitForSelector("#alert[open]");
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForFunction(
+    (ids) =>
+      ids.every(
+        (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      ),
+    [large, other],
+    { timeout: 10_000 },
+  );
 }
 
 /**
@@ -9271,16 +9385,31 @@ async function batchSteps(page) {
       `run_tools made the sample as ${JSON.stringify(made).slice(0, 600)}.`,
     );
     // The texts of the drawing, each as the window got it.
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       globalThis.batchSeen = [];
-      window.app.onDocumentChanged((shown) =>
+      // The window gets each step as what it changed, so the objects follow it here.
+      const objects = { ...(await window.app.document()).objects };
+      window.app.onDocumentChanged((message) => {
+        if ("document" in message) {
+          for (const id of Object.keys(objects)) {
+            delete objects[id];
+          }
+          Object.assign(objects, message.document.objects);
+        } else {
+          for (const id of message.patch.removed) {
+            delete objects[id];
+          }
+          for (const [id, object] of message.patch.objects) {
+            objects[id] = object;
+          }
+        }
         globalThis.batchSeen.push({
           at: performance.now(),
-          muster: Object.values(shown.objects).filter((object) =>
+          muster: Object.values(objects).filter((object) =>
             object.text?.startsWith("Muster"),
           ).length,
-        }),
-      );
+        });
+      });
     });
     const stepsBefore = (await page.evaluate(() => window.app.history())).done
       .length;

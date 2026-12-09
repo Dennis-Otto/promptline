@@ -1,0 +1,418 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import fc from "fast-check";
+import { DocumentFeed } from "../src/main/document-feed.ts";
+import { DocumentStream } from "../src/renderer/document-stream.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { apply, type Operation } from "../src/shared/document/operations.ts";
+import {
+  type DocumentMessage,
+  documentPatch,
+  KEPT_TABS,
+  KeptDocuments,
+  patched,
+} from "../src/shared/document/patch.ts";
+
+function rect(id: string, x = 0): DrawObject {
+  return {
+    id,
+    kind: "rect",
+    name: id,
+    transform: [1, 0, 0, 1, x, 0],
+    style: DEFAULT_STYLE,
+    process: null,
+    width: 10,
+    height: 5,
+    cornerRadius: 0,
+  } as DrawObject;
+}
+
+/** A document with the objects of the ids on its one layer, in their order. */
+function withObjects(...ids: string[]): Document {
+  let document = createDocument();
+  const layer = document.layers[0]?.id as string;
+  ids.forEach((id, index) => {
+    document = apply(document, {
+      type: "add-object",
+      object: rect(id),
+      layer,
+      index,
+    }).document;
+  });
+  return document;
+}
+
+/** The document after the operations, each on the one before. */
+function after(document: Document, ...operations: Operation[]): Document {
+  return operations.reduce(
+    (at, operation) => apply(at, operation).document,
+    document,
+  );
+}
+
+describe("documentPatch and patched", () => {
+  it("gives nothing for the same document, and the same document back", () => {
+    const document = withObjects("Probe");
+    const patch = documentPatch(document, document);
+    assert.deepEqual(patch, {
+      keys: Object.keys(document),
+      fields: {},
+      objects: [],
+      removed: [],
+    });
+    assert.equal(patched(document, patch), document);
+  });
+
+  it("carries the objects added, changed and removed, and keeps every other as it was", () => {
+    const before = withObjects("a", "b", "c");
+    const layer = before.layers[0]?.id as string;
+    const changed = after(
+      before,
+      { type: "update-object", id: "b", patch: { name: "Muster" } },
+      { type: "remove-object", id: "c" },
+      { type: "add-object", object: rect("d"), layer, index: 0 },
+    );
+    const patch = documentPatch(before, changed);
+    assert.deepEqual(
+      patch.objects.map(([id]) => id),
+      ["b", "d"],
+    );
+    assert.deepEqual(patch.removed, ["c"]);
+    assert.equal(patch.order, undefined);
+    assert.deepEqual(Object.keys(patch.fields), ["layers"]);
+    const made = patched(before, patch);
+    assert.deepEqual(made, changed);
+    assert.deepEqual(Object.keys(made.objects), Object.keys(changed.objects));
+    // The object that the step left alone is the same object, which the window's caches know.
+    assert.equal(made.objects.a, before.objects.a);
+    assert.equal(made.artboard, before.artboard);
+  });
+
+  it("gives the order of the objects where the step changed it", () => {
+    const before = withObjects("a", "b");
+    const layer = before.layers[0]?.id as string;
+    // An object taken away and put back comes last in the record of the main process.
+    const changed = after(
+      before,
+      { type: "remove-object", id: "a" },
+      { type: "add-object", object: rect("a", 5), layer, index: 0 },
+    );
+    const patch = documentPatch(before, changed);
+    assert.deepEqual(patch.order, ["b", "a"]);
+    const made = patched(before, patch);
+    assert.deepEqual(Object.keys(made.objects), ["b", "a"]);
+    assert.equal(made.objects.b, before.objects.b);
+    assert.deepEqual(made, changed);
+  });
+
+  it("puts an object of the id __proto__ as an object, never as the prototype", () => {
+    // No operation adds one, but a record may hold it as an own key.
+    const before = withObjects("a");
+    const objects = { ...before.objects };
+    Object.defineProperty(objects, "__proto__", {
+      value: rect("__proto__"),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const changed = { ...before, objects } as Document;
+    const made = patched(before, documentPatch(before, changed));
+    assert.ok(Object.hasOwn(made.objects, "__proto__"));
+    assert.equal(Object.getPrototypeOf(made.objects), Object.prototype);
+    assert.deepEqual(Object.keys(made.objects), ["a", "__proto__"]);
+  });
+
+  it("follows the fields of the document that a step adds, takes away or reorders", () => {
+    const before = withObjects("a");
+    const { artboard, ...rest } = before;
+    // A field taken away, and the same fields in another order.
+    const without = rest as unknown as Document;
+    const lessPatch = documentPatch(before, without);
+    assert.deepEqual(lessPatch.fields, {});
+    const less = patched(before, lessPatch);
+    assert.notEqual(less, before);
+    assert.deepEqual(Object.keys(less), Object.keys(without));
+    const reordered = { artboard, ...rest } as Document;
+    const again = patched(before, documentPatch(before, reordered));
+    assert.notEqual(again, before);
+    assert.deepEqual(Object.keys(again), Object.keys(reordered));
+    // A field that only the later one has.
+    const more = { ...before, guides: [] } as unknown as Document;
+    const morePatch = documentPatch(before, more);
+    assert.deepEqual(morePatch.fields, { guides: [] });
+    assert.deepEqual(patched(before, morePatch), more);
+  });
+
+  it("makes the document after any run of steps from the one before", () => {
+    const step = fc.oneof(
+      fc.record({
+        kind: fc.constant("add"),
+        id: fc.constantFrom("a", "b", "c", "d", "7"),
+      }),
+      fc.record({
+        kind: fc.constant("remove"),
+        id: fc.constantFrom("a", "b", "c", "d", "7"),
+      }),
+      fc.record({
+        kind: fc.constant("move"),
+        id: fc.constantFrom("a", "b", "c", "d", "7"),
+        x: fc.integer({ min: -5, max: 5 }),
+      }),
+    );
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
+        const before = withObjects("a", "b");
+        let document = before;
+        const layer = document.layers[0]?.id as string;
+        for (const each of steps) {
+          const there = Object.hasOwn(document.objects, each.id);
+          if (each.kind === "add" && !there) {
+            document = apply(document, {
+              type: "add-object",
+              object: rect(each.id),
+              layer,
+              index: 0,
+            }).document;
+          } else if (each.kind === "remove" && there) {
+            document = apply(document, {
+              type: "remove-object",
+              id: each.id,
+            }).document;
+          } else if (each.kind === "move" && there) {
+            document = apply(document, {
+              type: "update-object",
+              id: each.id,
+              patch: { transform: [1, 0, 0, 1, "x" in each ? each.x : 0, 0] },
+            }).document;
+          }
+        }
+        const made = patched(before, documentPatch(before, document));
+        assert.deepEqual(made, document);
+        assert.deepEqual(
+          Object.keys(made.objects),
+          Object.keys(document.objects),
+        );
+        for (const [id, object] of Object.entries(made.objects)) {
+          if (document.objects[id] === before.objects[id]) {
+            assert.equal(object, before.objects[id]);
+          }
+        }
+      }),
+    );
+  });
+});
+
+describe("KeptDocuments", () => {
+  it("keeps the last document of the tabs shown last, and of no tab as one of its own", () => {
+    const kept = new KeptDocuments();
+    const document = createDocument();
+    assert.equal(kept.of(1), undefined);
+    kept.keep(undefined, document, 1);
+    assert.deepEqual(kept.of(undefined), { document, number: 1 });
+    for (let tab = 1; tab <= KEPT_TABS; tab += 1) {
+      kept.keep(tab, document, tab + 1);
+    }
+    // The tab of no number was shown longest ago, and went.
+    assert.equal(kept.of(undefined), undefined);
+    assert.deepEqual(kept.of(1), { document, number: 2 });
+    // Shown again, a tab is the last shown.
+    kept.keep(1, document, 20);
+    kept.keep(KEPT_TABS + 1, document, 21);
+    assert.deepEqual(kept.of(1), { document, number: 20 });
+    assert.equal(kept.of(2), undefined);
+    // A tab that closed leaves its document behind.
+    kept.forget(1);
+    assert.equal(kept.of(1), undefined);
+  });
+});
+
+describe("DocumentFeed", () => {
+  it("sends a window the first document whole, then what each step changed in it", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const first = withObjects("a");
+    const layer = first.layers[0]?.id as string;
+    const second = after(first, {
+      type: "add-object",
+      object: rect("b"),
+      layer,
+      index: 1,
+    });
+    assert.deepEqual(feed.message(window, first, { tab: 1, revision: 1 }), {
+      number: 1,
+      tab: 1,
+      revision: 1,
+      document: first,
+    });
+    const message = feed.message(window, second, { tab: 1, revision: 2 });
+    assert.ok("patch" in message);
+    assert.equal(message.base, 1);
+    assert.deepEqual(
+      message.patch.objects.map(([id]) => id),
+      ["b"],
+    );
+    // Another window gets its first document whole, and with no word of a tab.
+    assert.deepEqual(feed.message({}, second), { number: 3, document: second });
+  });
+
+  it("patches a tab chosen again on its own last document, and sends it whole where asked", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const large = withObjects("a", "b");
+    const empty = createDocument();
+    feed.message(window, large, { tab: 1 });
+    // A new tab has no document before, and goes whole.
+    assert.ok("document" in feed.message(window, empty, { tab: 2 }));
+    const back = feed.message(window, large, { tab: 1 });
+    assert.ok("patch" in back);
+    assert.equal(back.base, 1);
+    assert.deepEqual(back.patch.objects, []);
+    // A window that lost its documents gets the whole one, and patches on it after.
+    assert.deepEqual(feed.whole(window, large, { tab: 1 }), {
+      number: 4,
+      tab: 1,
+      document: large,
+    });
+    assert.ok("document" in feed.message(window, empty, { tab: 2 }));
+    assert.deepEqual(feed.whole(window, empty), { number: 6, document: empty });
+  });
+});
+
+describe("DocumentStream", () => {
+  /** A stream whose main process answers with the whole document of the feed. */
+  function streamed(whole: () => Promise<DocumentMessage>) {
+    const shown: [Document, DocumentMessage][] = [];
+    const asked: number[] = [];
+    const stream = new DocumentStream(
+      () => {
+        asked.push(asked.length);
+        return whole();
+      },
+      (document, message) => shown.push([document, message]),
+    );
+    return { stream, shown, asked };
+  }
+
+  it("shows each document as the feed sends it, whole or as a patch on the one of its tab", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const { stream, shown, asked } = streamed(async () => {
+      throw new Error("never asked");
+    });
+    const large = withObjects("a", "b");
+    const layer = large.layers[0]?.id as string;
+    const larger = after(large, {
+      type: "add-object",
+      object: rect("c"),
+      layer,
+      index: 2,
+    });
+    const empty = createDocument();
+    for (const [document, tab] of [
+      [large, 1],
+      [larger, 1],
+      [empty, 2],
+      [larger, 1],
+    ] as const) {
+      stream.take(feed.message(window, document, { tab }));
+    }
+    assert.deepEqual(asked, []);
+    assert.deepEqual(
+      shown.map(([document]) => document),
+      [large, larger, empty, larger],
+    );
+    // The tab chosen again is the very document that the window had of it.
+    assert.equal(shown[3]?.[0], shown[1]?.[0]);
+    assert.equal(shown[1]?.[0].objects.a, large.objects.a);
+    assert.equal(shown[3]?.[1].tab, 1);
+  });
+
+  /**
+   * A main process that sends each document to a window through the feed, and answers
+   * the window's question for the whole document a moment later, as IPC does.
+   */
+  function mainProcess(first: Document) {
+    const feed = new DocumentFeed();
+    const window = {};
+    let current = first;
+    let fail = false;
+    return {
+      send: (document: Document) => {
+        current = document;
+        return feed.message(window, document);
+      },
+      whole: async () => {
+        await Promise.resolve();
+        if (fail) {
+          throw new Error("The window closed.");
+        }
+        return feed.whole(window, current);
+      },
+      failing: (failing: boolean) => {
+        fail = failing;
+      },
+    };
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("asks once for the whole document where a patch is on one it doesn't have", async () => {
+    const first = withObjects("a");
+    const second = withObjects("a", "b");
+    const main = mainProcess(first);
+    // The window lost the first document, as when its page loaded again.
+    main.send(first);
+    const { stream, shown, asked } = streamed(main.whole);
+    stream.take(main.send(second));
+    // A patch that comes while it asks is in the whole one already.
+    stream.take(main.send(first));
+    assert.deepEqual(asked, [0]);
+    await settled();
+    assert.deepEqual(
+      shown.map(([document]) => Object.keys(document.objects)),
+      [["a"]],
+    );
+    // The next step patches the whole one.
+    stream.take(main.send(second));
+    assert.deepEqual(asked, [0]);
+    assert.deepEqual(
+      shown.map(([document]) => Object.keys(document.objects)),
+      [["a"], ["a", "b"]],
+    );
+  });
+
+  it("asks again at the next step where the main process didn't answer", async () => {
+    const first = withObjects("a");
+    const main = mainProcess(first);
+    main.send(first);
+    main.failing(true);
+    const { stream, shown, asked } = streamed(main.whole);
+    stream.take(main.send(first));
+    await settled();
+    assert.deepEqual(shown, []);
+    main.failing(false);
+    stream.take(main.send(first));
+    await settled();
+    assert.deepEqual(asked, [0, 1]);
+    assert.equal(shown.length, 1);
+  });
+
+  it("asks for the whole document of a tab whose document it forgot as the tab closed", async () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const first = withObjects("a");
+    const { stream, shown, asked } = streamed(async () =>
+      feed.whole(window, first, { tab: 1 }),
+    );
+    stream.take(feed.message(window, first, { tab: 1 }));
+    stream.forget(1);
+    stream.take(feed.message(window, first, { tab: 1 }));
+    assert.deepEqual(asked, [0]);
+    await settled();
+    assert.equal(shown.length, 2);
+  });
+});

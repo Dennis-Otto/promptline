@@ -251,12 +251,15 @@ export function treeOf(
 /**
  * The rows of the panel, the top layer first, as the canvas stacks them, each with its
  * tree, and with the presets of the material of the drawing where the library has it.
+ * Without the trees, for a panel that doesn't show, the rows of the layers alone: a
+ * large drawing has thousands of objects, which the panel lists once it shows.
  */
 export function layerRows(
   document: Document,
   text: Text = textOf("en"),
   state: TreeState = { selection: [], collapsed: new Set() },
   library: readonly Material[] = MATERIALS,
+  trees = true,
 ): string {
   const last = document.layers.length === 1;
   const material = chosenMaterial(document, library)?.material ?? null;
@@ -315,7 +318,7 @@ export function layerRows(
             "</span>") +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
         "</li>" +
-        treeOf(document, layer, state, text)
+        (trees ? treeOf(document, layer, state, text) : "")
       );
     })
     .join("");

@@ -338,6 +338,21 @@ describe("the tree of the objects and the commands of groups", () => {
     assert.ok(!layerRows(empty).includes('data-layer="x">'));
   });
 
+  it("lists the layers without their objects for a panel that doesn't show", () => {
+    const state = { selection: [], collapsed: new Set<string>() };
+    const shown = layerRows(grouped, textOf("en"), state);
+    const hidden = layerRows(grouped, textOf("en"), state, undefined, false);
+    assert.ok(!hidden.includes('class="tree"'));
+    assert.ok(!hidden.includes("data-object="));
+    // The rows of the layers are those of the panel that shows.
+    const layers = (rows: string) =>
+      [...rows.matchAll(/<li class="layer[^"]*" data-layer="([^"]+)"/g)].map(
+        (match) => match[1],
+      );
+    assert.deepEqual(layers(hidden), layers(shown));
+    assert.ok(layers(shown).length > 0);
+  });
+
   it("group with Ctrl+G, ungroup with Shift, and offer both in the context menu", () => {
     const key = (shiftKey: boolean) =>
       commandForKey(

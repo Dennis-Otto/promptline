@@ -69,7 +69,8 @@ body {
 }
 
 #canvas,
-#canvas-software {
+#canvas-software,
+#canvas-picture {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -77,8 +78,12 @@ body {
   display: block;
 }
 
-/* The layer that software draws on once WebGL is gone, which lets the pointer through. */
-#canvas-software {
+/*
+ * The layer that software draws on once WebGL is gone, and the picture of a large
+ * drawing of a tab chosen again until it is drawn, which let the pointer through.
+ */
+#canvas-software,
+#canvas-picture {
   pointer-events: none;
 }
 
