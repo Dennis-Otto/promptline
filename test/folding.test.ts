@@ -444,7 +444,7 @@ describe("a folding thing in the window and the chat", () => {
 
   it("adds each kind from the menu of the +, under paper", () => {
     const html = addMenuHtml("de");
-    assert.match(html, /<h3>Papier und Karton<\/h3>/);
+    assert.match(html, /<h3>Karten &amp; Papier<\/h3>/);
     assert.match(html, /data-add="folding-box"><strong>Faltschachtel …/);
     assert.match(html, /data-add="card"><strong>Grußkarte …/);
     assert.match(html, /data-add="envelope"><strong>Briefumschlag …/);

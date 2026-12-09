@@ -136,6 +136,9 @@ export class FakeX1 {
   requests: Json[] = [];
   opened: Channel[] = [];
   sockets: FakeSocket[] = [];
+  /** The sockets of the live video, and what Promptline sent on them, such as its pings. */
+  media: FakeSocket[] = [];
+  mediaRequests: Json[] = [];
   unreachable = false;
   /** How many bytes each packet of a file holds. */
   packet = 700;
@@ -151,11 +154,32 @@ export class FakeX1 {
     const socket = new FakeSocket((self, type, payload) =>
       channel === "instruction"
         ? this.#instruction(self, type, payload)
-        : this.#stream(self, type, payload),
+        : channel === "file_stream"
+          ? this.#stream(self, type, payload)
+          : this.mediaRequests.push(JSON.parse(decoder.decode(payload))),
     );
     this.sockets.push(socket);
+    if (channel === "media_stream") {
+      this.media.push(socket);
+    }
     return socket;
   };
+
+  /**
+   * Sends an access unit of H.264 on the last socket of the live video, behind the byte
+   * of its stream, as the X1 does: 0 for the overview camera, 1 for the close one.
+   */
+  video(unit: Uint8Array, stream = 0): void {
+    const payload = new Uint8Array(unit.length + 1);
+    payload[0] = stream;
+    payload.set(unit, 1);
+    this.media.at(-1)?.receive(frameOf(payload, PAYLOAD.media, false));
+  }
+
+  /** The X1 closes the last socket of the live video, as when another client takes it over. */
+  dropVideo(): void {
+    this.media.at(-1)?.drop("taken over");
+  }
 
   /** Sends an event of the laser itself on its last link of instructions. */
   push(event: unknown): void {
@@ -321,3 +345,20 @@ export class FakeX1 {
     }
   }
 }
+
+/** A NAL unit of H.264 of a type behind a start code of four bytes, with a little made-up data. */
+export const nal = (type: number, ...data: number[]) => [
+  0,
+  0,
+  0,
+  1,
+  type,
+  ...data,
+];
+/** The parameter sets of the Baseline profile at level 3.1, as an encoder writes them. */
+export const SPS = nal(0x67, 0x42, 0x00, 0x1f, 0xe9, 0x02);
+export const PPS = nal(0x68, 0xce, 0x3c, 0x80);
+export const IDR = nal(0x65, 0x88, 0x84, 0x00, 0x00, 0x03, 0x00);
+export const SLICE = nal(0x41, 0x9a, 0x02);
+/** An access unit of NAL units, in Annex B. */
+export const unitOf = (...parts: number[][]) => new Uint8Array(parts.flat());

@@ -7,7 +7,7 @@
  * than the design; never larger. Plain functions, so that the window and the chat lay
  * them the same.
  */
-import { inZone, zoneArea } from "./bed.ts";
+import { inZone, readingOrder, zoneArea } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { followOperations } from "./follow.ts";
 import {
@@ -76,34 +76,9 @@ export function bedPieces(
         area: zoneArea(loops),
       };
     })
-    .filter((piece) => piece.area >= MIN_PIECE_AREA)
-    .sort(
-      (one, two) =>
-        one.bounds.y +
-        one.bounds.height / 2 -
-        (two.bounds.y + two.bounds.height / 2),
-    );
-  const rows: (typeof pieces)[] = [];
-  let bottom = Number.NEGATIVE_INFINITY;
-  for (const piece of pieces) {
-    const middle = piece.bounds.y + piece.bounds.height / 2;
-    const row = rows.at(-1);
-    if (row && middle <= bottom) {
-      row.push(piece);
-    } else {
-      rows.push([piece]);
-      bottom = piece.bounds.y + piece.bounds.height;
-    }
-  }
-  return rows.flatMap((row) =>
-    row
-      .sort(
-        (one, two) =>
-          one.bounds.x +
-          one.bounds.width / 2 -
-          (two.bounds.x + two.bounds.width / 2),
-      )
-      .map(({ loops, box, bounds }) => ({ loops, box, bounds })),
+    .filter((piece) => piece.area >= MIN_PIECE_AREA);
+  return readingOrder(pieces, ({ bounds }) => bounds).map(
+    ({ loops, box, bounds }) => ({ loops, box, bounds }),
   );
 }
 

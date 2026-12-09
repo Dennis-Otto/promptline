@@ -121,6 +121,25 @@ describe("the context menu", () => {
     for (const item of items) {
       assert.ok("separator" in item || MENU_COMMANDS.includes(item.id));
     }
+    // With an X1 paired, the live video of its camera under the drawing, on or off.
+    const live = contextMenu(
+      {
+        selected: 0,
+        canPaste: true,
+        gridShown: false,
+        snapping: true,
+        liveView: true,
+      },
+      "de",
+    );
+    assert.deepEqual(
+      live.flatMap((item) =>
+        "separator" in item || item.id !== "live-view"
+          ? []
+          : [[item.label, item.checked]],
+      ),
+      [["Livebild des X1", true]],
+    );
   });
 });
 
@@ -190,35 +209,34 @@ describe("the shortcuts of the commands", () => {
 });
 
 describe("the menu of the + of the tools", () => {
-  it("adds the shapes that are made, a cake topper, a QR code and a picture", () => {
+  it("adds shapes, codes and text, parts to build, paper, tests and what is inserted", () => {
     assert.deepEqual(labels(addMenu("de")), [
       "Vieleck",
       "Stern",
+      "Anhänger",
+      "Untersetzer",
+      "QR-Code …",
+      "Barcode …",
+      "Tortenstecker …",
+      "Box mit Fingerzinken …",
       "Biegescharnier",
       "Puzzle",
       "Zahnrad",
       "Schwalbenschwanz-Verbindung",
       "T-Nut für Schraube",
-      "Anhänger",
-      "Untersetzer",
       "Langloch",
-      "Box mit Fingerzinken …",
-      "Faltschachtel …",
       "Grußkarte …",
       "Briefumschlag …",
-      "Tortenstecker …",
-      "QR-Code …",
-      "Barcode …",
+      "Faltschachtel …",
       "Materialtest …",
       "Fugentest …",
       "Passermarken",
       "Icon …",
       "Meine Vorlagen …",
-      "—",
       "Bild importieren …",
     ]);
     for (const item of addMenu()) {
-      assert.ok("separator" in item || MENU_COMMANDS.includes(item.id));
+      assert.ok("id" in item && MENU_COMMANDS.includes(item.id));
     }
   });
 });

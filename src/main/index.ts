@@ -34,7 +34,7 @@ import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
 import { WorkThread } from "./work/thread.ts";
-import { codec, x1Laser } from "./x1/index.ts";
+import { codec, x1Laser, x1Live } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -213,6 +213,9 @@ const materials = new MaterialStore(
   codec,
 );
 
+// The user's X1, and the live video of its cameras.
+const laser = x1Laser(app.getPath("userData"), () => materials.list());
+
 startApp(
   {
     app,
@@ -254,7 +257,7 @@ startApp(
   undefined,
   { spawn: spawnClaude, configFile, attachments },
   undefined,
-  x1Laser(app.getPath("userData"), () => materials.list()),
+  laser,
   new ProviderKeys(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
@@ -275,4 +278,5 @@ startApp(
   // loads from the app's archive as the main process does.
   new WorkThread(() => new Worker(new URL("./work/index.js", import.meta.url))),
   materials,
+  x1Live(laser),
 );

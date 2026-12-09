@@ -69,6 +69,8 @@ export interface McpOptions {
   readonly laser?: Workspace["laser"];
   /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
   readonly confirmMove?: Workspace["confirmMove"];
+  /** The live video of the X1 on the canvas of the window, for live_view. */
+  readonly liveView?: Workspace["liveView"];
   readonly cutter?: Workspace["cutter"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
@@ -121,7 +123,7 @@ export const INSTRUCTIONS = [
   "Parts to cut out go on a layer that cuts, never on one that engraves; look at the process of the layer of each part before you call it done.",
   "To take a design to the laser, call open_in_xtool, or save_xtool_files for files; never tell the user to export it through a menu.",
   "Say that a design is done only after you checked it: check_document finds nothing open that isn't meant so, render_preview with zoom or a region shows the gaps between the parts, and with mode outline the holes and fills as the laser follows them, and where there is a template, your design beside it looks like it. A fill never opens or closes a hole for the laser, so don't fill openings of letters only to look right. Say in a sentence what you checked.",
-  "For 2D work on material that lies on the bed, set the material and take or read the photo of the bed first, then place the parts on it; keep clamps, flaws of the board and places for later parts free with reserve_area, which the check and the nesting keep parts off.",
+  "For 2D work on material that lies on the bed, set the material and take or read the photo of the bed first, then place the parts on it; keep the holders that the photo found free with reserve_area and holders: true, and flaws of the board and places for later parts with reserve_area too, which the check and the nesting keep parts off; outline_pieces draws the edge of a piece found as a path.",
   "Where the user wants the same design with other names or words, and it is organic or traced, such as a drawn or generated picture, don't rebuild it with combine_shapes: call personalize_picture with the template and the names, which makes the first name as a sample; once the user likes it, make the others with all, let the user choose one for each name, vectorize each choice, bring it to the size of the template on a layer that cuts, and nest them.",
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
@@ -254,6 +256,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       saveXtool: options.saveXtool,
       laser: options.laser,
       confirmMove: options.confirmMove,
+      liveView: options.liveView,
       cutter: options.cutter,
       progress: options.progress,
       nesting: options.nesting,

@@ -3,8 +3,10 @@
  * photo made straight onto the artboard in mm, which the canvas shows under the drawing
  * and no export writes, and the zone where
  * material lies, less a margin from its edges, its holes and its burns, where objects
- * belong. A document keeps them as any other change, so that a step undoes them; the
- * project keeps the photo only where the user wants it kept.
+ * belong; with the outline of each piece of material found on the photo and of each
+ * holder, such as a clamp, that holds one down. A document keeps them as any other
+ * change, so that a step undoes them; the project keeps the photo only where the user
+ * wants it kept.
  */
 
 /** A point in mm on the artboard. */
@@ -39,6 +41,19 @@ export interface BedPhoto {
   readonly thickness: number;
 }
 
+/**
+ * The outline of something found on the photo of the bed: closed loops in mm on the
+ * artboard, holes inside the loops that hold them, as the rule of even and odd fills
+ * them.
+ */
+export type BedShape = readonly (readonly Point[])[];
+
+/** What a photo of the bed found on it: the pieces of material and what holds them down. */
+export interface BedOutlines {
+  readonly pieces: readonly BedShape[];
+  readonly holders: readonly BedShape[];
+}
+
 /** The bed: its photo, whether the canvas shows it and the project keeps it, and the zone. */
 export interface Bed {
   readonly photo?: BedPhoto | undefined;
@@ -57,6 +72,18 @@ export interface Bed {
    * of the overview camera lies at their mean, and the canvas marks where they are.
    */
   readonly heights?: readonly BedHeight[] | undefined;
+  /**
+   * The pieces of material that the photo showed, each by its outline, in the order
+   * that a reader goes: rows from the top, each from the left. None where the photo
+   * found none.
+   */
+  readonly pieces?: readonly BedShape[] | undefined;
+  /**
+   * What holds the material down on the photo, such as clamps, weights or magnets,
+   * each by its outline, in the order that a reader goes: no material, which areas
+   * kept free keep the parts off once the user wants it.
+   */
+  readonly holders?: readonly BedShape[] | undefined;
 }
 
 /**
@@ -128,6 +155,32 @@ export function zoneProblem(zone: unknown): string | null {
     : null;
 }
 
+/** The most pieces and holders a bed keeps, each. */
+export const MAX_BED_SHAPES = 200;
+
+/** Why the pieces or the holders of a bed are wrong, or null for right ones. */
+function shapesProblem(shapes: unknown, what: string): string | null {
+  if (!Array.isArray(shapes) || shapes.length > MAX_BED_SHAPES) {
+    return `the ${what} of the bed are a list of at most ${MAX_BED_SHAPES} outlines`;
+  }
+  let points = 0;
+  for (const shape of shapes) {
+    const problem =
+      Array.isArray(shape) && shape.length > 0
+        ? zoneProblem(shape)
+        : "it has a loop or more";
+    if (problem) {
+      return `each of the ${what} of the bed is an outline of loops as the zone is: ${problem}`;
+    }
+    for (const loop of shape as Point[][]) {
+      points += loop.length;
+    }
+  }
+  return points > MAX_ZONE_POINTS
+    ? `the ${what} of the bed have at most ${MAX_ZONE_POINTS} points`
+    : null;
+}
+
 /** Why a bed is wrong, or null for one that is right. */
 export function bedProblem(bed: unknown): string | null {
   if (!bed || typeof bed !== "object") {
@@ -180,7 +233,53 @@ export function bedProblem(bed: unknown): string | null {
       return `the heights of the bed are 1 to ${MAX_HEIGHTS} points, each with x, y and its height in mm`;
     }
   }
+  for (const what of ["pieces", "holders"] as const) {
+    const problem =
+      raw[what] === undefined ? null : shapesProblem(raw[what], what);
+    if (problem) {
+      return problem;
+    }
+  }
   return raw.zone === undefined ? null : zoneProblem(raw.zone);
+}
+
+/** A box in mm: its left and top edges, and its size. */
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Things in the order that a reader goes, by their boxes: rows from the top, each from
+ * the left, a thing in the row of the first one whose height its middle lies within.
+ */
+export function readingOrder<T>(
+  things: readonly T[],
+  boxOf: (thing: T) => Box,
+): T[] {
+  const middle = (thing: T, across: boolean) => {
+    const box = boxOf(thing);
+    return across ? box.x + box.width / 2 : box.y + box.height / 2;
+  };
+  const rows: T[][] = [];
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const thing of [...things].sort(
+    (one, two) => middle(one, false) - middle(two, false),
+  )) {
+    const row = rows.at(-1);
+    if (row && middle(thing, false) <= bottom) {
+      row.push(thing);
+    } else {
+      const box = boxOf(thing);
+      rows.push([thing]);
+      bottom = box.y + box.height;
+    }
+  }
+  return rows.flatMap((row) =>
+    row.sort((one, two) => middle(one, true) - middle(two, true)),
+  );
 }
 
 /** Whether a point lies in a zone, by the rule of even and odd. */
@@ -294,13 +393,15 @@ export function zoneCells(
 /**
  * The bed with a new photo and the zone found on it: shown, kept as before, and
  * without the zone of an older photo where the new one found none; with the heights
- * that the photo lies at, where the red dot measured them.
+ * that the photo lies at, where the red dot measured them, and the pieces and holders
+ * that the photo found, if any, never those of an older one.
  */
 export function photographedBed(
   before: Bed | undefined,
   photo: BedPhoto,
   zone: readonly (readonly Point[])[],
   heights?: readonly BedHeight[],
+  outlines?: BedOutlines,
 ): Bed {
   return {
     shown: true,
@@ -308,6 +409,8 @@ export function photographedBed(
     photo,
     ...(zone.length > 0 ? { zone } : {}),
     ...(heights?.length ? { heights } : {}),
+    ...(outlines?.pieces.length ? { pieces: outlines.pieces } : {}),
+    ...(outlines?.holders.length ? { holders: outlines.holders } : {}),
   };
 }
 

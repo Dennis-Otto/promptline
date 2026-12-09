@@ -90,8 +90,48 @@ describe("the tools of the materials", () => {
       kerf: 0.15,
     });
     // Slate has no cut; anodised aluminium neither.
-    const slate = listed.materials.find((each) => each.id === "slate");
+    const slate = listed.materials.find((each) => each.id === "slate") as
+      | { label?: unknown; processes: Record<string, unknown[]> }
+      | undefined;
     assert.equal(slate?.processes.cut, undefined);
+    // Each has the label of the window's pickers, which says the thickness once.
+    assert.deepEqual(slate?.label, {
+      en: "Slate · 5 mm",
+      de: "Schiefer · 5 mm",
+    });
+    assert.deepEqual((plywood as { label?: unknown } | undefined)?.label, {
+      en: "Birch plywood 3 mm",
+      de: "Birkensperrholz 3 mm",
+    });
+  });
+
+  it("set a material that no layer has values for as the drawing's alone, as the window does", () => {
+    const { space, call } = workspace();
+    const document = space.history.document;
+    space.history.commit({
+      label: "Only cuts",
+      author: { kind: "user" },
+      operations: document.layers.map((layer) => ({
+        type: "update-layer" as const,
+        id: layer.id,
+        patch: { process: "cut" as const },
+      })),
+    });
+    const layers = space.history.document.layers.map((layer) => layer.laser);
+    assert.deepEqual(call("set_material", { material: "slate" }), {
+      layers: [],
+    });
+    assert.deepEqual(space.history.document.material, {
+      id: "slate",
+      name: "Slate",
+    });
+    assert.deepEqual(
+      space.history.document.layers.map((layer) => layer.laser),
+      layers,
+    );
+    // One step, which one undo takes back.
+    space.history.undo();
+    assert.equal(space.history.document.material, undefined);
   });
 
   it("set the user's material, keep a layer's values as a preset and apply it to another layer", () => {

@@ -14,6 +14,7 @@ describe("the sheet of the shortcuts", () => {
     assert.equal(keysOf("Shift+Arrows", "darwin"), "⇧← ↑ → ↓");
     assert.equal(keysOf("CmdOrCtrl+Wheel", "win32", "de"), "Ctrl+Mausrad");
     assert.equal(keysOf("Middle", "win32"), "Middle button");
+    assert.equal(keysOf("SpaceDrag", "darwin", "de"), "Leertaste + Ziehen");
     assert.equal(keysOf("Alt+F1", "darwin"), "⌥F1");
   });
 

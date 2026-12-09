@@ -8,9 +8,11 @@
  */
 
 import { inZone } from "./bed.ts";
+import { polylines } from "./dxf.ts";
 import {
   type Document,
   type DrawObject,
+  IDENTITY,
   type Id,
   plateLeft,
   withoutHelpers,
@@ -76,14 +78,69 @@ function outlinesOfIds(document: Document, ids: readonly Id[]): Outlines {
  * its outline yet.
  */
 export function outlineBox(object: DrawObject): Bounds | null {
+  const [a, b, c, d, e, f] = object.transform;
   if (object.kind === "ellipse") {
-    const [a, b, c, d, e, f] = object.transform;
     const across = Math.hypot(a * object.radiusX, c * object.radiusY);
     const down = Math.hypot(b * object.radiusX, d * object.radiusY);
     return { x: e - across, y: f - down, width: 2 * across, height: 2 * down };
   }
+  // A path or a text that is moved or scaled but not turned: the edges of its outline in
+  // its own coordinates, kept for its data, moved and scaled as each point would be, so
+  // that a selection of thousands of paths is measured at once, to the same numbers.
+  if (
+    (object.kind === "path" || object.kind === "text") &&
+    b === 0 &&
+    c === 0
+  ) {
+    const edges = ownEdges(object);
+    if (!edges) {
+      return null;
+    }
+    const [left, top, right, bottom] = edges;
+    const [x0, x1] = [a * left + e, a * right + e];
+    const [y0, y1] = [d * top + f, d * bottom + f];
+    const x = Math.min(x0, x1);
+    const y = Math.min(y0, y1);
+    return { x, y, width: Math.max(x0, x1) - x, height: Math.max(y0, y1) - y };
+  }
   const { loops, lines } = outlinesOfObject(object);
   return boundsOf([...loops, ...lines]);
+}
+
+/** The edges of the outlines of a path or a text in their own coordinates, by its polylines. */
+const ownEdgesOf = new WeakMap<
+  object,
+  readonly [number, number, number, number] | null
+>();
+function ownEdges(
+  object: DrawObject,
+): readonly [number, number, number, number] | null {
+  const lines = polylines(object);
+  if (!lines) {
+    return null;
+  }
+  // The polylines of the same data are the same, as dxf.ts keeps them.
+  const known = ownEdgesOf.get(lines);
+  if (known !== undefined) {
+    return known;
+  }
+  const own = outlinesOf({ ...object, transform: IDENTITY });
+  let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  for (const line of [...own.loops, ...own.lines]) {
+    for (const [x, y] of line) {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  const edges =
+    left === Number.POSITIVE_INFINITY
+      ? null
+      : ([left, top, right, bottom] as const);
+  ownEdgesOf.set(lines, edges);
+  return edges;
 }
 
 /** The box of what objects draw together, such as the shapes of a file; null where none draws. */

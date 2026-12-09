@@ -40,6 +40,7 @@ import type { McpOptions } from "../src/main/mcp/server.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
+import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -47,9 +48,11 @@ import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { FakeClock } from "./x1-fakes.ts";
 
 type Listener = (...args: never[]) => unknown;
 
@@ -530,6 +533,98 @@ describe("startApp", () => {
     assert.equal(bare.handlers.get("cutter-status"), undefined);
   });
 
+  it("shows the X1's live video in the windows, lets the chat switch it, and ends it with the app", async () => {
+    const fake = fakeElectron(false);
+    const listeners: ((status: LiveStatus) => void)[] = [];
+    const wishes: unknown[] = [];
+    let ended = 0;
+    const live: LiveHost["live"] = {
+      status: { state: "off", camera: null },
+      want: async (wish) => {
+        wishes.push(wish);
+        return live.status;
+      },
+      watch: () => () => undefined,
+      onStatus: (listener) => {
+        listeners.push(listener);
+        return () => undefined;
+      },
+      end: () => {
+        ended += 1;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        live,
+        channel: () => ({
+          port1: {
+            postMessage: () => undefined,
+            close: () => undefined,
+            on: () => undefined,
+          },
+          port2: "port",
+        }),
+        clock: new FakeClock(),
+      },
+    );
+    await fake.becomeReady();
+    assert.ok(fake.handlers.get("laser-live"));
+    // Every window hears how the video stands.
+    listeners.forEach((listener) => {
+      listener({ state: "live", camera: "far" });
+    });
+    assert.deepEqual(fake.sent.at(-1), [
+      "laser-live-state",
+      { state: "live", camera: "far" },
+    ]);
+    // The chat's request goes to the window of the drawing, off at once.
+    const view = fake.served[0]?.liveView;
+    assert.ok(view);
+    assert.deepEqual(await view({ camera: "far", on: false }), {
+      state: "off",
+      camera: null,
+    });
+    assert.deepEqual(fake.sent.at(-1), [
+      "live-view",
+      { camera: "far", on: false },
+    ]);
+    // Minimised or hidden, the page hears it, which it doesn't by itself, and shown again.
+    const window = fake.windows[0] as unknown as {
+      listeners: Map<string, () => void>;
+    };
+    for (const [event, shown] of [
+      ["minimize", false],
+      ["restore", true],
+      ["hide", false],
+      ["show", true],
+    ] as const) {
+      window.listeners.get(event)?.();
+      assert.deepEqual(fake.sent.at(-1), ["window-shown", shown]);
+    }
+    // Without the window of the drawing, the chat hears so.
+    fake.windows.splice(0);
+    await assert.rejects(view({ camera: "far", on: false }), /window/);
+    fake.appListeners.get("will-quit")?.(
+      ...([{ preventDefault: () => undefined }] as never[]),
+    );
+    assert.equal(ended, 1);
+    assert.deepEqual(wishes, []);
+  });
+
   it("asks before the X1 moves its head in a window of its own, light or dark as the app is", async (t) => {
     // The window shows when its page says how high it is, not after a while.
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -754,14 +849,53 @@ describe("the MCP server of the app", () => {
     // Only the token of the chat, which no other client knows.
     assert.deepEqual([...options.clients.values()], ["Claude Code", "Codex"]);
     options.changed(options.history.document);
+    // The first document goes whole, with its tab and the revision of its history.
     assert.deepEqual(fake.sent, [
-      ["document-changed", options.history.document],
+      [
+        "document-changed",
+        {
+          number: 1,
+          tab: 1,
+          revision: options.history.revision,
+          document: options.history.document,
+        },
+      ],
       ["project-changed", "Untitled"],
       [
         "tabs-changed",
         { active: 1, tabs: [{ id: 1, name: "Untitled", dirty: false }] },
       ],
     ]);
+    // The next goes as what changed, here nothing; a window that asks gets it whole.
+    fake.sent.length = 0;
+    options.changed(options.history.document);
+    assert.deepEqual(fake.sent[0], [
+      "document-changed",
+      {
+        number: 2,
+        tab: 1,
+        revision: options.history.revision,
+        base: 1,
+        patch: {
+          keys: Object.keys(options.history.document),
+          fields: {},
+          objects: [],
+          removed: [],
+        },
+      },
+    ]);
+    const [window] = fake.windows;
+    assert.deepEqual(
+      fake.handlers.get("document-whole")?.(
+        ...([{ sender: window?.webContents }] as never[]),
+      ),
+      {
+        number: 3,
+        tab: 1,
+        revision: options.history.revision,
+        document: options.history.document,
+      },
+    );
     // The geometry asks the window, whose page still loads here.
     assert.deepEqual(
       await options.geometry?.(

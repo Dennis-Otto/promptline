@@ -4,13 +4,16 @@ import type { LaserStatus } from "../src/main/x1/laser.ts";
 import {
   alignedText,
   bedToggled,
+  chosenText,
   type DeviceStatuses,
   deviceButtonText,
   deviceEdit,
   deviceOf,
+  followedMaterial,
   forgottenHeights,
   foundDevices,
   heightMarks,
+  helpToggled,
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
@@ -31,6 +34,7 @@ import {
   unpaired,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
+import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -98,6 +102,7 @@ describe("the list of the xTool devices", () => {
       failed: false,
       suggestion: null,
       mosaic: null,
+      help: null,
     });
     const other = laserSheetState(NONE, null);
     assert.equal(other.adding, true);
@@ -376,7 +381,8 @@ describe("the sheet of the X1", () => {
     const html = laserSheetHtml(state, BED);
     assert.match(html, /<option value="far" selected>Overview \(lid\)/);
     assert.match(html, /<option value="plywood-3" selected>/);
-    assert.match(html, /<option value="">Other/);
+    // Other is the placeholder while no material is chosen, not a choice beside them.
+    assert.doesNotMatch(html, /<option value="">Other/);
     assert.match(html, /name="shown" checked/);
     assert.match(html, /name="kept">/);
     assert.match(
@@ -401,37 +407,216 @@ describe("the sheet of the X1", () => {
     assert.match(plain, /<option value="" selected>Anderes/);
     assert.match(plain, /<option value="near" selected>/);
     assert.doesNotMatch(plain, /name="shown"/);
-    // Two buttons of the red dot under their hint: one measures where the user then
-    // clicks, the other at several points that the user clicks first.
+    // What the X1 does, as a calm list of buttons in the order a user goes: the photo,
+    // the photo with its height, the design onto the material, the height, the detail
+    // photo, the alignment. Each has its tooltip and its "?", no paragraph of text.
+    assert.deepEqual(
+      [
+        ...html.matchAll(
+          /class="laser-action-button" title="[^"]*"(?: aria-pressed="false")?>.*?<span class="laser-action-label">([^<]*)</g,
+        ),
+      ].map((match) => match[1]),
+      [
+        "Take photo",
+        "Live video",
+        "Photo with Height",
+        "Place on Material",
+        "Measure Height",
+        "Detail Photo (Close Camera)",
+        "Align the camera",
+      ],
+    );
     assert.match(
       html,
-      /<div class="laser-step"><p class="hint"><span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span> Measure the height as xTool Studio does: [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="measure" class="laser-step-button">Measure Height<\/button><button type="button" data-laser="measure-points" class="laser-step-button">Several Points<\/button><\/div><\/div>/,
+      /<ul class="laser-actions" aria-label="What the device does"><li class="laser-row laser-action main"><button type="button" data-laser="capture" class="laser-action-button" title="Photograph the bed and find the material on it"><span class="laser-action-icon"><svg [^>]*>[\s\S]*?<\/svg><\/span><span class="laser-action-label">Take photo<\/span><\/button><button type="button" data-laser="help:capture" class="laser-action-help" aria-expanded="false" aria-label="What “Take photo” does" title="What “Take photo” does"><svg/,
+    );
+    assert.doesNotMatch(html, /<p class="hint">/);
+    assert.doesNotMatch(html, /laser-step|flask/);
+    // What moves the head and never ran on a real X1 has a small, quiet tag.
+    assert.equal(
+      html.match(
+        /<span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span>/g,
+      )?.length,
+      4,
+    );
+    assert.match(
+      html,
+      /data-laser="capture-measured" class="laser-action-button" title="A photo, then the height of the largest piece by the red dot">[\s\S]*?<span class="laser-action-label">Photo with Height<\/span><span class="experimental"/,
+    );
+    // Two buttons of the red dot: one measures where the user then clicks, the other
+    // at several points that the user clicks first.
+    assert.match(
+      html,
+      /<span class="laser-action-label">Measure Height<\/span><span class="experimental"[^>]*>Experimental<\/span><\/button><button type="button" data-laser="measure-points" class="laser-action-more">Several Points<\/button><button type="button" data-laser="help:measure"/,
     );
     assert.doesNotMatch(html, /measure-bed|measure-material/);
-    // Above them, a design laid onto the material in one go, untried as well.
+    // The test cross beside the alignment, which it prepares.
     assert.match(
       html,
-      /<div class="laser-step"><p class="hint"><span class="experimental" title="Not yet tested on a real X1: [^"]*">Experimental<\/span> In one go: a photo with the height, [^<]*<\/p><div class="laser-step-buttons"><button type="button" data-laser="on-material" class="laser-step-button">Place on Material<\/button><\/div><\/div><div class="laser-step"><p class="hint"><span class="experimental"[^>]*>Experimental<\/span> Measure the height/,
+      /<span class="laser-action-label">Align the camera<\/span><\/button><button type="button" data-laser="cross" class="laser-action-more">Add test cross<\/button>/,
     );
     // Without a height measured, there is no line of it.
     assert.doesNotMatch(html, /laser-height|forget-height/);
     assert.doesNotMatch(plain, /laser-height/);
-    // The test cross and the alignment stand under their hint too, so that the buttons
-    // at the bottom are only closing and the photos, which fit beside each other.
+    // At the bottom, only the button that closes.
     assert.match(
       html,
-      /<div class="laser-step-buttons"><button type="button" data-laser="cross" class="laser-step-button">[^<]*<\/button><button type="button" data-laser="align" class="laser-step-button">/,
-    );
-    assert.match(
-      html,
-      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><button type="button" data-laser="capture-measured" title="Experimental: Takes a photo with the overview camera, [^"]*Not yet tested on a real X1[^"]*">Photo with Height<span class="experimental flask" role="img" aria-label="Experimental"><svg [\s\S]*?<\/svg><\/span><\/button><button type="button" data-laser="capture" class="primary">/,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><\/div>$/,
     );
     assert.match(
       plain,
-      />Foto mit Höhe<span class="experimental flask" role="img" aria-label="Experimentell">/,
+      /<span class="laser-action-label">Foto mit Höhe<\/span><span class="experimental" [^>]*>Experimentell<\/span>/,
     );
     assert.doesNotMatch(html, /Not yet tested on an X1/);
-    assert.match(plain, />Höhe messen<\/button><button [^>]*>Mehrere Punkte</);
+    assert.match(plain, />Höhe messen<\/span>.*?<button [^>]*>Mehrere Punkte</);
+    // While a call runs, every action waits, but its explanation still opens.
+    const busy = laserSheetHtml({ ...state, busy: true }, BED);
+    assert.match(
+      busy,
+      /data-laser="capture" class="laser-action-button" title="[^"]*" disabled>/,
+    );
+    assert.match(
+      busy,
+      /data-laser="cross" class="laser-action-more" disabled>/,
+    );
+    assert.match(
+      busy,
+      /data-laser="help:capture" class="laser-action-help" aria-expanded="false" [^>]*><svg/,
+    );
+  });
+
+  it("opens the live picture under its button, one camera at a time", () => {
+    const state = laserSheetState(X1_ONLY, null);
+    const closed = laserSheetHtml(state, BED);
+    assert.match(
+      closed,
+      /data-laser="live" class="laser-action-button" title="Watch a camera of the X1 live" aria-pressed="false">/,
+    );
+    assert.doesNotMatch(closed, /laser-live-row/);
+    const open = laserSheetHtml(
+      {
+        ...state,
+        live: {
+          status: { state: "starting", camera: "near" },
+          stats: {
+            fps: 0,
+            frames: 0,
+            dropped: 0,
+            camera: null,
+            width: 0,
+            height: 0,
+          },
+          camera: "near",
+          stills: { far: null, near: null },
+          unsupported: false,
+        },
+      },
+      BED,
+      "de",
+    );
+    assert.match(
+      open,
+      /data-laser="live" class="laser-action-button" title="Eine Kamera des X1 live ansehen" aria-pressed="true">[\s\S]*?<span class="laser-action-label">Livebild<\/span><\/button><button type="button" data-laser="help:live"[^>]*><svg[\s\S]*?<\/svg><\/button><\/li><li class="laser-row laser-live-row"><div class="laser-live"><div class="live-cameras" role="group" aria-label="Kamera">/,
+    );
+    assert.match(
+      open,
+      /<p class="live-note" role="status">Livebild startet …<\/p>/,
+    );
+    assert.match(open, /Übersicht · Standbild · tippen für Livebild/);
+  });
+
+  it('opens the explanation of an action under it by its "?", and closes it again', () => {
+    const state = laserSheetState(X1_ONLY, null);
+    const open = helpToggled(state, "measure");
+    assert.equal(open.help, "measure");
+    assert.equal(helpToggled(open, "measure").help, null);
+    assert.equal(helpToggled(open, "align").help, "align");
+    const html = laserSheetHtml(open, BED, "de");
+    assert.match(
+      html,
+      /data-laser="help:measure" class="laser-action-help" aria-expanded="true" aria-label="Was „Höhe messen“ macht"[^>]*><svg[\s\S]*?<\/svg><\/button><\/li><li class="laser-row laser-action-hint"><p class="laser-help-text">Miss die Höhe wie in xTool Studio: [^<]*<\/p><\/li><li class="laser-row laser-action"><button type="button" data-laser="capture-mosaic"/,
+    );
+    assert.equal(html.match(/laser-help-text/g)?.length, 1);
+    // The photo has its explanation too.
+    assert.match(
+      laserSheetHtml(helpToggled(state, "capture"), BED),
+      /<p class="laser-help-text">Takes a photo of the bed with the camera chosen, [^<]*nesting then fills\.<\/p>/,
+    );
+  });
+
+  it("shows the material of the drawing in the same picker as the layers panel, and follows it", () => {
+    // The thickness is the material's where it is named; the picker groups the
+    // materials, edits them on its last line, and says each thickness once.
+    const state = laserSheetState(X1_ONLY, "slate");
+    assert.equal(state.thickness, "5");
+    const html = laserSheetHtml(state, BED, "de");
+    assert.match(
+      html,
+      /<span>Material<\/span><select name="material" data-picker data-chosen="slate" data-none="Anderes"><optgroup label="Von Promptline"><option value="plywood-3">Birkensperrholz 3 mm<\/option>/,
+    );
+    assert.match(
+      html,
+      /<option value="slate" selected>Schiefer · 5 mm<\/option>/,
+    );
+    assert.doesNotMatch(html, /3 mm · 3 mm|value="">Anderes/);
+    assert.match(
+      html,
+      /<hr><option value="::edit">Materialien bearbeiten …<\/option><\/select>/,
+    );
+    // A material of the drawing that the library lacks shows by its name, as in the
+    // layers panel.
+    assert.match(
+      laserSheetHtml(
+        { ...state, material: "own-cork" },
+        BED,
+        "de",
+        undefined,
+        undefined,
+        undefined,
+        { id: "own-cork", name: "Kork", material: null },
+      ),
+      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Sammlung\)<\/option>/,
+    );
+    assert.match(
+      laserSheetHtml({ ...state, material: "own-cork" }, BED),
+      /<option value="own-cork" selected disabled>own-cork \(not in the library\)/,
+    );
+    // Without a material, the placeholder says Other.
+    assert.match(
+      laserSheetHtml(
+        laserSheetState(X1_ONLY, null),
+        BED,
+        "en",
+        undefined,
+        undefined,
+        undefined,
+        null,
+      ),
+      /data-none="Other"><option value="" selected>Other<\/option>/,
+    );
+    // The drawing names another material, as after a choice in the layers panel or an
+    // undo: the sheet takes it and its thickness. The same one leaves a thickness typed.
+    const typed = { ...state, thickness: "5,2" };
+    assert.equal(followedMaterial(typed, "slate"), typed);
+    const plywood = followedMaterial(typed, "plywood-6");
+    assert.deepEqual([plywood.material, plywood.thickness], ["plywood-6", "6"]);
+    const none = followedMaterial(typed, null);
+    assert.deepEqual([none.material, none.thickness], ["", "5,2"]);
+    const missing = followedMaterial(typed, "own-cork");
+    assert.deepEqual(
+      [missing.material, missing.thickness],
+      ["own-cork", "5,2"],
+    );
+    // What choosing a material did, in a line.
+    const slate = MATERIALS.find((each) => each.id === "slate") as Material;
+    assert.equal(
+      chosenText(slate, 2, "de"),
+      "Die Ebenen haben jetzt die Werte für Schiefer.",
+    );
+    assert.equal(
+      chosenText(slate, 0),
+      "Slate is chosen; no layer has a process that it has values for.",
+    );
   });
 
   it("shows the height that the red dot measured, with a button that forgets it", () => {
@@ -446,7 +631,7 @@ describe("the sheet of the X1", () => {
     const html = laserSheetHtml(laserSheetState(X1_ONLY, null), measured, "de");
     assert.match(
       html,
-      /data-laser="measure-points" class="laser-step-button">Mehrere Punkte<\/button><\/div><\/div><div class="laser-height" role="note"><span>Fotos liegen auf der gemessenen Höhe von 49,3 mm\.<\/span><button type="button" data-laser="forget-height" class="laser-step-button">Verwerfen<\/button><\/div>/,
+      /<\/ul><div class="laser-height" role="note"><span>Fotos liegen auf der gemessenen Höhe von 49,3 mm\.<\/span><button type="button" data-laser="forget-height" class="laser-step-button">Verwerfen<\/button><\/div>/,
     );
     // While a call runs, its button waits.
     assert.match(
@@ -515,7 +700,15 @@ describe("the sheet of the X1", () => {
     const html = laserSheetHtml(laserSheetState(X1_ONLY, null), BED, "de");
     assert.match(
       html,
-      /<div class="laser-step"><p class="hint"><span class="experimental" [^>]*>Experimentell<\/span> Detailfoto: Die Nahkamera fotografiert die Auswahl, [^<]*Übersichtskamera\.<\/p><div class="laser-step-buttons"><button type="button" data-laser="capture-mosaic" class="laser-step-button">Detailfoto \(Nahkamera\)<\/button><\/div><\/div>/,
+      /<button type="button" data-laser="capture-mosaic" class="laser-action-button" title="Ein scharfes Foto der Auswahl mit der Nahkamera">[\s\S]*?<span class="laser-action-label">Detailfoto \(Nahkamera\)<\/span><span class="experimental" [^>]*>Experimentell<\/span><\/button>/,
+    );
+    assert.match(
+      laserSheetHtml(
+        { ...laserSheetState(X1_ONLY, null), help: "capture-mosaic" },
+        BED,
+        "de",
+      ),
+      /<p class="laser-help-text">Detailfoto: Die Nahkamera fotografiert die Auswahl, [^<]*Übersichtskamera\.<\/p>/,
     );
     // While it runs: its bar, how far it is, and its button that cancels, which works
     // while the others wait.
@@ -535,7 +728,7 @@ describe("the sheet of the X1", () => {
     );
     assert.match(
       running,
-      /data-laser="capture-mosaic" class="laser-step-button" disabled/,
+      /data-laser="capture-mosaic" class="laser-action-button" title="[^"]*" disabled/,
     );
     // Once it ended, the line says what it did.
     assert.doesNotMatch(
@@ -670,7 +863,8 @@ describe("the sheet of the X1", () => {
     });
     assert.equal(taken.edit?.label, "Set the material Poplar plywood 3 mm");
     assert.ok((taken.edit?.operations.length ?? 0) > 0);
-    // Without a layer that the material has values for, only the sheet chooses it.
+    // Without a layer that the material has values for, the drawing takes the
+    // material alone, so that both pickers show it.
     const scored = takenSuggestion(
       { ...state, suggestion: { ...guess, material: "slate", kind: "slate" } },
       {
@@ -681,7 +875,9 @@ describe("the sheet of the X1", () => {
         })),
       },
     );
-    assert.equal(scored.edit, null);
+    assert.deepEqual(scored.edit?.operations, [
+      { type: "set-material", material: { id: "slate", name: "Slate" } },
+    ]);
     assert.equal(
       scored.changes.message,
       "Slate is chosen; no layer has a process that it has values for.",
@@ -886,7 +1082,7 @@ describe("the sheet of the X1", () => {
         material: "",
         thickness: "4",
       }),
-      { address: "10.0.0.9", camera: "near", material: "", thickness: "4" },
+      { address: "10.0.0.9", camera: "near", thickness: "4" },
     );
     assert.deepEqual(sheetFields({ camera: "far" }), { camera: "far" });
     assert.deepEqual(sheetFields({ camera: "side" }), {});
@@ -912,12 +1108,41 @@ describe("the sheet of the C1", () => {
       "c1",
     );
     assert.match(html, /data-laser="use:c1" aria-current="true">/);
-    assert.match(html, /starts none, as a scan pulls the mat through/);
+    // Its actions as the X1's, the scan first; a scan that isn't under the drawing has
+    // no free area to find.
+    assert.deepEqual(
+      [
+        ...html.matchAll(/data-laser="([^"]*)" class="laser-action-button"/g),
+      ].map((match) => match[1]),
+      ["scan", "cut-scan"],
+    );
+    assert.match(
+      html,
+      /<li class="laser-row laser-action main"><button type="button" data-laser="scan" class="laser-action-button" title="Fetch the last scan of the mat from the C1">/,
+    );
+    assert.doesNotMatch(html, /starts none, as a scan pulls the mat through/);
+    assert.match(
+      laserSheetHtml(
+        { ...laserSheetState(BOTH, null, "c1"), help: "scan" },
+        BED,
+      ),
+      /<p class="laser-help-text">Promptline fetches the last scan that the C1 keeps and starts none, as a scan pulls the mat through/,
+    );
     assert.match(html, /name="shown" checked/);
     assert.match(html, /<p class="hint" role="status">Fetching the scan/);
     assert.match(
       html,
-      /data-laser="close">Close<\/button><button type="button" data-laser="scan" class="primary">Fetch last scan<\/button>/,
+      /<div class="sheet-buttons"><button type="button" data-laser="close">Close<\/button><\/div>$/,
+    );
+    const scanned = laserSheetHtml(
+      laserSheetState(BOTH, null, "c1"),
+      { ...BED, photo: { ...(BED.photo as BedPhoto), camera: "scan" } },
+      "de",
+      "c1",
+    );
+    assert.match(
+      scanned,
+      /data-laser="free" class="laser-action-button" title="Finden, was von einem benutzten Bogen noch frei ist">[\s\S]*?Freie Fläche finden</,
     );
     assert.doesNotMatch(html, /name="camera"/);
     assert.doesNotMatch(html, /measure-bed/);

@@ -131,10 +131,12 @@ The box keeps its sizes, its thickness and its kerf: one change of the thickness
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/palette.dark.png">
-  <img src="images/screenshots/palette.png" alt="The command palette over the sample project, opened with Ctrl+K: what is typed goes to the chat with the selection, and below it are the commands of the menus, the recipes and the panels that match nest." width="1280">
+  <img src="images/screenshots/palette.png" alt="The search of commands over the sample project, opened with Ctrl+K: the commands, recipes and panels that match nest, and the question to the chat with the selection." width="1280">
 </picture>
 
-Ctrl+K, or ⌘K on a Mac, sends what you type to the chat, or finds any command, recipe or panel.
+Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, finds every command that runs on the selection: those of the menus, of the +, of the inspector and of the context menu, by their names in English or German or another word for them, such as *QR*, *Stamp* or *depth map*, the ones used last first. Enter runs the first; what names no command goes to the chat, as do the recipes.
+
+The inspector shows the few buttons that the selection needs most, and *More…* holds the rest by task: *Make*, *Arrange*, *Shape*, *Picture* and *Laser*; it stays open or closed as you left it. The + of the tools groups what it adds under *Shapes*, *Codes & text*, *Construction*, *Cards & paper*, *Tests* and *Insert*, and its search field finds a part as you type.
 
 ## Promptline and xTool Studio
 

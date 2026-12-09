@@ -1,9 +1,10 @@
 /**
- * The menu of the "+" of the tools, drawn by the page: what it adds, in groups of tiles
- * side by side, each with its icon and name, and below them a line that says what the
- * tile under the pointer or the focus is for, which a menu of the system can't show
- * on Windows; all of it at once, without scrolling. A plain function, so that the
- * tests run it without a page.
+ * The menu of the "+" of the tools, drawn by the page: a field at the top that finds
+ * what it adds as one types, then what it adds in groups with headings, each tile with
+ * its icon and name, and below them a line that says what the tile under the pointer
+ * or the focus is for, which a menu of the system can't show on Windows; all of it at
+ * once, without scrolling. The groups and the names come from the list of commands.
+ * Plain functions, so that the tests run them without a page.
  */
 import {
   Barcode,
@@ -27,14 +28,23 @@ import {
   RectangleHorizontal,
   Rows3,
   Ruler,
+  Search,
   Shapes,
   Star,
   Tag,
 } from "lucide";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import {
+  type AddGroup,
+  addCommands,
+  commandLabel,
+  commandOf,
+  commandScore,
+  ADD_GROUPS as GROUPS,
+} from "./commands.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
-import { addMenu, type MenuCommand } from "./menu.ts";
+import type { MenuCommand } from "./menu.ts";
 
 /** The icon of each tile. */
 export const ADD_ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
@@ -63,64 +73,78 @@ export const ADD_ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
   import: ImagePlus,
 };
 
-/** The groups of more tiles than this take the whole width of the menu. */
-const WIDE = 4;
-
-/** The groups of the menu, by the commands in each. */
+/** The groups of the menu, by their titles and the commands in each. */
 export const ADD_GROUPS: readonly {
+  readonly group: AddGroup;
   readonly title: MessageKey;
   readonly commands: readonly MenuCommand[];
-}[] = [
-  {
-    title: "add.shapes",
-    commands: ["polygon", "star", "qr-code", "barcode"],
-  },
-  {
-    title: "add.parts",
-    commands: [
-      "finger-box",
-      "hinge",
-      "puzzle",
-      "gear",
-      "dovetail",
-      "tslot",
-      "tag",
-      "coaster",
-      "cake-topper",
-      "slot",
-    ],
-  },
-  { title: "add.paper", commands: ["folding-box", "card", "envelope"] },
-  {
-    title: "add.workshop",
-    commands: ["test-grid", "kerf-test", "registration"],
-  },
-  { title: "add.library", commands: ["icon", "template"] },
-  { title: "add.pictures", commands: ["import"] },
+}[] = GROUPS.map((group) => ({
+  group,
+  title: `add.${group}`,
+  commands: addCommands(group),
+}));
+
+/**
+ * The columns of the menu, each a few groups one under another, so that the longest
+ * German name fits in one line and the menu needs no scrolling.
+ */
+export const ADD_COLUMNS: readonly (readonly AddGroup[])[] = [
+  ["shapes", "codes"],
+  ["build"],
+  ["paper", "test", "insert"],
 ];
 
 /**
- * The menu as HTML: each group under its title, each entry a tile with its line, which
- * the line at the bottom shows for the tile under the pointer or the focus.
+ * The menu as HTML: the field of the search, each group under its title in its
+ * column, each entry a tile with its line, which the line at the bottom shows for the
+ * tile under the pointer or the focus.
  */
 export function addMenuHtml(locale: Locale = "en"): string {
   const text = textOf(locale);
-  const labels = new Map(
-    addMenu(locale).flatMap((item) =>
-      "id" in item ? [[item.id, item.label] as const] : [],
-    ),
+  const tile = (command: MenuCommand) =>
+    `<button type="button" role="menuitem" data-add="${command}"><strong>${escapeHtml(commandLabel(commandOf(command), locale))}</strong><span>${escapeHtml(text(`add.hint.${command}` as MessageKey))}</span>${iconSvg(ADD_ICONS[command] as IconNode).replace('class="lucide"', 'class="lucide add-icon"')}</button>`;
+  const group = (name: AddGroup) => {
+    const title = escapeHtml(text(`add.${name}`));
+    return (
+      `<div class="add-group" role="group" aria-label="${title}" data-group="${name}"><h3>${title}</h3><div class="add-tiles">` +
+      addCommands(name).map(tile).join("") +
+      "</div></div>"
+    );
+  };
+  const search = escapeHtml(text("add.search"));
+  return (
+    `<label class="add-search">${iconSvg(Search)}<input type="search" name="add-search" placeholder="${search}" aria-label="${search}" autocomplete="off" spellcheck="false"></label>` +
+    `<div class="add-columns">${ADD_COLUMNS.map(
+      (column) => `<div class="add-column">${column.map(group).join("")}</div>`,
+    ).join("")}</div>` +
+    '<p class="add-none" hidden></p><p class="add-line" aria-hidden="true"></p>'
   );
-  return ADD_GROUPS.map(
-    (group) =>
-      `<div class="add-group${group.commands.length > WIDE ? " wide" : ""}" role="group" aria-label="${escapeHtml(text(group.title))}"><h3>${escapeHtml(text(group.title))}</h3><div class="add-tiles">` +
-      group.commands
-        .map(
-          (command) =>
-            `<button type="button" role="menuitem" data-add="${command}"><strong>${escapeHtml(labels.get(command) as string)}</strong><span>${escapeHtml(text(`add.hint.${command}` as MessageKey))}</span>${iconSvg(ADD_ICONS[command] as IconNode).replace('class="lucide"', 'class="lucide add-icon"')}</button>`,
-        )
-        .join("") +
-      "</div></div>",
-  )
-    .concat('<p class="add-line" aria-hidden="true"></p>')
-    .join("");
+}
+
+/**
+ * The entries of the menu that fit what was typed, the best first, by their names in
+ * either language, their other words and what they are for; all of them in their
+ * order for nothing typed.
+ */
+export function addMatches(
+  query: string,
+  locale: Locale = "en",
+): MenuCommand[] {
+  const all = GROUPS.flatMap(addCommands);
+  if (!query.trim()) {
+    return all;
+  }
+  const text = textOf(locale);
+  return all
+    .flatMap((id) => {
+      const score = commandScore(
+        commandOf(id),
+        query,
+        locale,
+        text(`add.hint.${id}` as MessageKey),
+      );
+      return score === null ? [] : [{ id, score }];
+    })
+    .sort((a, b) => a.score - b.score)
+    .map(({ id }) => id);
 }

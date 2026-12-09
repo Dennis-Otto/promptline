@@ -29,7 +29,8 @@ import {
   STATE_EVENT,
   WORK,
 } from "../src/main/x1/laser.ts";
-import { type LaserError, X1Link } from "../src/main/x1/link.ts";
+import { CAMERA_LIVE, type LaserError, X1Link } from "../src/main/x1/link.ts";
+import { LiveVideo } from "../src/main/x1/live.ts";
 import {
   BED_SPEED,
   CALIBRATION_BLOCK,
@@ -55,7 +56,16 @@ import { exposure } from "../src/shared/camera/light.ts";
 import type { Surface } from "../src/shared/camera/recognise.ts";
 import { MAX_HEIGHTS, type Point } from "../src/shared/document/bed.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
-import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
+import type { LiveUnit } from "../src/shared/live.ts";
+import {
+  FakeClock,
+  FakeX1,
+  IDR,
+  PPS,
+  SPS,
+  settle,
+  unitOf,
+} from "./x1-fakes.ts";
 
 /** A camera a metre above its frame, looking straight down, a pixel to a mm at a metre. */
 const LENS = JSON.stringify({
@@ -551,6 +561,109 @@ describe("the X1 of the user", () => {
       ),
       false,
     );
+  });
+
+  it("opens a session for the live video, its picture lying where its photo would", async () => {
+    const { laser } = service(PAIRED);
+    const far = await laser.openLive("far", 3);
+    assert.equal(far.place.camera, "far");
+    assert.deepEqual(
+      [far.place.x, far.place.y],
+      [-ALIGNMENT[0], -ALIGNMENT[1]],
+    );
+    assert.equal(far.place.points.length, far.place.uv.length);
+    // At the height that the red dot measured, the picture lies straight elsewhere.
+    const measured = await laser.livePlace(far.link, "far", 3, 20);
+    assert.notDeepEqual(measured.uv, far.place.uv);
+    far.link.close();
+    const near = await laser.openLive("near", 3);
+    assert.equal(near.place.camera, "near");
+    assert.deepEqual([near.place.width, near.place.height], [150, 130]);
+    near.link.close();
+    // Without the camera's calibration, the session closes again.
+    const bare = service(PAIRED);
+    bare.x1.files.delete("global_cam.json");
+    await assert.rejects(bare.laser.openLive("far", 3));
+    assert.ok(bare.x1.sockets.length > 0);
+    assert.ok(bare.x1.sockets.every((socket) => socket.closed));
+  });
+
+  it("shows the paired laser's live video, and says when another client takes it over or holds it", async () => {
+    const { laser, x1, clock } = service(PAIRED);
+    x1.answers.set(CAMERA_LIVE, { code: 0, data: {} });
+    const live = new LiveVideo(laser, clock);
+    laser.setLive(live);
+    const units: LiveUnit[] = [];
+    live.watch((unit) => units.push(unit));
+    await live.want({ camera: "far", thickness: 3 });
+    x1.video(unitOf(SPS, PPS));
+    x1.video(unitOf(IDR));
+    await settle();
+    assert.equal(live.status.state, "live");
+    assert.deepEqual(units[0]?.unit, unitOf(SPS, PPS, IDR));
+    // A photo pauses it: the camera stops, and starts again after the photo.
+    x1.answers.set("/v1/platform/camera/snap", {
+      code: 0,
+      data: { filename: "far.jpg" },
+    });
+    await laser.capture("far", 3);
+    await settle();
+    const actions = x1.requests
+      .filter((request) => request.url === CAMERA_LIVE)
+      .map((request) => (request.params as { action: string }).action);
+    assert.deepEqual(actions, ["start", "stop", "start"]);
+    assert.equal(live.status.state, "starting");
+    // Another client, such as Home Assistant, takes the socket of the video over.
+    x1.video(unitOf(SPS, PPS, IDR));
+    await settle();
+    x1.dropVideo();
+    await settle();
+    assert.equal(live.status.state, "elsewhere");
+    // Another client holds the video: the camera refuses, and Promptline leaves it.
+    x1.answers.set(CAMERA_LIVE, { code: 3, msg: "busy" });
+    const held = await live.want({ camera: "far", thickness: 3 }, true);
+    assert.equal(held.state, "elsewhere");
+    assert.match(held.detail ?? "", /busy/);
+    live.end();
+    await settle();
+    assert.equal(live.status.state, "off");
+  });
+
+  it("pauses the live video for its work, and takes the darker photo after it again", async () => {
+    const { laser, x1 } = service(PAIRED);
+    const calls: string[] = [];
+    let stopped = true;
+    laser.setLive({
+      pause: async () => {
+        calls.push("pause");
+        return stopped;
+      },
+      resume: () => calls.push("resume"),
+      end: () => calls.push("end"),
+    });
+    let snaps = 0;
+    x1.answers.set("/v1/platform/camera/snap", () => {
+      snaps += 1;
+      return { code: 0, data: { filename: "far.jpg" } };
+    });
+    await laser.capture("far", 3);
+    assert.deepEqual(calls, ["pause", "resume"]);
+    // The first photo after the video is too dark: the second counts, and Promptline
+    // stops no video of its own with the camera's request.
+    assert.equal(snaps, 2);
+    assert.equal(
+      x1.requests.some((request) => request.url === "/v1/platform/camera/live"),
+      false,
+    );
+    // Where no video ran, one photo.
+    stopped = false;
+    snaps = 0;
+    await laser.capture("far", 3);
+    assert.equal(snaps, 1);
+    // Unpaired, the video ends for good.
+    laser.forget();
+    assert.equal(calls.at(-1), "end");
+    laser.setLive(null);
   });
 
   it("lets the camera measure the light first, and takes a photo blown to white again", async () => {

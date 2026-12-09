@@ -226,7 +226,10 @@ describe("the tools of the X1's bed", () => {
     assert.equal(result.type, "image/jpeg");
     assert.deepEqual([...result.image], [...Buffer.from("/9j/4AAQ", "base64")]);
     assert.match(result.text, /^The bed by the far camera, 615 × 320 mm/);
-    assert.match(result.text, /Material found: \[\{"box"/);
+    assert.match(
+      result.text,
+      /Material found, 1 piece\(s\) in the order that a reader goes, which read_bed and outline_pieces number from 1: \[\{"box"/,
+    );
     assert.match(result.text, /3000 mm² in 1 outline/);
     // Without a guess at its material, the agent hears that none suits.
     assert.match(result.text, /looks like none that Promptline tells apart/);
@@ -405,7 +408,7 @@ describe("the tools of the X1's bed", () => {
     assert.ok(isToolImage(result));
     assert.match(
       result.text,
-      /^A detail photo by the close camera from 3 photos, 200 × 100 mm from 100, 50, made straight for material of 6 mm\. Material found:/,
+      /^A detail photo by the close camera from 3 photos, 200 × 100 mm from 100, 50, made straight for material of 6 mm\. Material found, 1 piece\(s\)/,
     );
     assert.equal(space.history.document.bed?.photo?.camera, "near");
     assert.equal(space.history.steps.at(-1)?.label, "Take a detail photo");
@@ -492,6 +495,58 @@ describe("the tools of the X1's bed", () => {
       workspace(fakeLaser().laser).call("align_camera", { material: "steel" }),
       /Give the thickness/,
     );
+  });
+
+  it("switch the live video of the canvas on and off, and say how it stands", async () => {
+    const asked: unknown[] = [];
+    const { space, call } = workspace(fakeLaser().laser);
+    const view = (status: Record<string, unknown>) => {
+      (space as { liveView?: unknown }).liveView = async (request: unknown) => {
+        asked.push(request);
+        return status;
+      };
+    };
+    view({ state: "live", camera: "far" });
+    assert.deepEqual(await call("live_view", { on: true }), {
+      state: "live",
+      camera: "far",
+      says: "The live video runs on the canvas, for the user to watch.",
+    });
+    view({
+      state: "elsewhere",
+      camera: "near",
+      detail: "The laser refused it: 3 busy",
+    });
+    const elsewhere = await call("live_view", { on: true, camera: "near" });
+    assert.match(String(elsewhere.says), /Home Assistant or xTool Studio/);
+    assert.equal(elsewhere.detail, "The laser refused it: 3 busy");
+    view({ state: "off", camera: null });
+    assert.equal(
+      (await call("live_view", { on: false })).says,
+      "The live view is off.",
+    );
+    assert.deepEqual(asked, [
+      { camera: "far", on: true },
+      { camera: "near", on: true },
+      { camera: "far", on: false },
+    ]);
+    // Without a pairing, nothing to show; without the window, nowhere to show it; off
+    // needs no pairing.
+    await assert.rejects(
+      workspace(fakeLaser(false).laser).call("live_view", { on: true }),
+      /No X1 is paired yet/,
+    );
+    await assert.rejects(
+      workspace(fakeLaser().laser).call("live_view", { on: false }),
+      /takes the window of Promptline/,
+    );
+    const states = ["starting", "paused", "unavailable"];
+    for (const state of states) {
+      view({ state, camera: "far" });
+      assert.ok(
+        String((await call("live_view", { on: true })).says).length > 20,
+      );
+    }
   });
 
   it("measure the height at points once the user lets the head move, as one step", async () => {
@@ -636,6 +691,8 @@ describe("the tools of the X1's bed", () => {
       shown: false,
       kept: false,
       zone: null,
+      pieces: [],
+      holders: [],
       paired: false,
       c1Paired: false,
     });

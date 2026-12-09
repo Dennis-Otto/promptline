@@ -404,7 +404,7 @@ describe("cutting around the print from the window and the chat", () => {
     );
     assert.match(
       html,
-      /data-laser="cut-scan" class="laser-step-button">Druck ausschneiden</,
+      /data-laser="cut-scan" class="laser-action-button" title="Den Scan holen und um jede gedruckte Form eine Schnittlinie ziehen">[\s\S]*?<span class="laser-action-label">Druck ausschneiden</,
     );
     assert.equal(
       cutText({ shapes: 3 }, "de"),

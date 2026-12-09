@@ -29,7 +29,6 @@ import {
   mergeLayerEdit,
 } from "../shared/document/layer-removal.ts";
 import {
-  type ChosenMaterial,
   chosenMaterial,
   MATERIAL_PROCESSES,
   matchingPreset,
@@ -51,7 +50,7 @@ import {
   type LayerPatch,
   type Operation,
 } from "../shared/document/operations.ts";
-import { type Locale, type Text, textOf } from "../shared/i18n.ts";
+import { type Text, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { copiesEdit, copyOf } from "./tools/edit.ts";
 import type { Edit } from "./tools/shapes.ts";
@@ -74,43 +73,12 @@ function processOption(process: Process, chosen: Process, text: Text): string {
   return `<option value="${process}"${process === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
 }
 
-/** The choice of the material picker that opens the sheet of the materials. */
-export const EDIT_MATERIALS = "::edit";
-
 /** The choices of the dropdown of presets that keep, rename and delete one. */
 export const PRESET_ACTIONS = {
   save: "::save",
   rename: "::rename",
   delete: "::delete",
 } as const;
-
-/**
- * The choices of the material picker: the material of the drawing chosen, else the
- * word Material; the materials of the library; one that the library lacks, as on
- * another computer, by the name that the drawing keeps; and the line that edits them.
- */
-export function materialPickerHtml(
-  chosen: ChosenMaterial | null,
-  library: readonly Material[],
-  locale: Locale,
-): string {
-  const text = textOf(locale);
-  return (
-    (chosen
-      ? ""
-      : `<option value="" selected>${escapeHtml(text("layers.material"))}</option>`) +
-    library
-      .map(
-        (material) =>
-          `<option value="${escapeHtml(material.id)}"${material.id === chosen?.id ? " selected" : ""}>${escapeHtml(material.name[locale])}</option>`,
-      )
-      .join("") +
-    (chosen && !chosen.material
-      ? `<option value="${escapeHtml(chosen.id)}" selected disabled>${escapeHtml(text("materials.unknown", { name: chosen.name }))}</option>`
-      : "") +
-    `<hr><option value="${EDIT_MATERIALS}">${escapeHtml(text("materials.edit"))}</option>`
-  );
-}
 
 /**
  * The dropdown of the presets of a material for the process of a layer: its standard
@@ -251,12 +219,15 @@ export function treeOf(
 /**
  * The rows of the panel, the top layer first, as the canvas stacks them, each with its
  * tree, and with the presets of the material of the drawing where the library has it.
+ * Without the trees, for a panel that doesn't show, the rows of the layers alone: a
+ * large drawing has thousands of objects, which the panel lists once it shows.
  */
 export function layerRows(
   document: Document,
   text: Text = textOf("en"),
   state: TreeState = { selection: [], collapsed: new Set() },
   library: readonly Material[] = MATERIALS,
+  trees = true,
 ): string {
   const last = document.layers.length === 1;
   const material = chosenMaterial(document, library)?.material ?? null;
@@ -315,7 +286,7 @@ export function layerRows(
             "</span>") +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
         "</li>" +
-        treeOf(document, layer, state, text)
+        (trees ? treeOf(document, layer, state, text) : "")
       );
     })
     .join("");

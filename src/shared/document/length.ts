@@ -9,8 +9,8 @@ import {
   type Document,
   type DrawObject,
   type Id,
+  objectOf,
   type Process,
-  processOf,
   withoutHelpers,
 } from "./model.ts";
 import { tabbedPolylines } from "./tabs.ts";
@@ -77,7 +77,10 @@ export function processLengths(
   const cut = withoutHelpers(document);
   for (const layer of cut.layers.filter((each) => each.visible)) {
     for (const id of layer.objects) {
-      const process = processOf(document, id) as LineProcess;
+      // The object's own process, or that of the layer that holds it: this one, which
+      // spares looking for it among the layers, thousands of times for a large drawing.
+      const process = (objectOf(document, id).process ??
+        layer.process) as LineProcess;
       const length =
         (chosen === null || chosen.has(id)) && LINE_PROCESSES.includes(process)
           ? outlineLength(document.objects[id] as DrawObject)

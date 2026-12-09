@@ -18,6 +18,7 @@ import {
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
+import { materialPickerHtml } from "./material-picker.ts";
 
 /** About how large a test grid is on the artboard, in mm, with its labels and its title. */
 export function gridSize(grid: TestGrid): { width: number; height: number } {
@@ -31,30 +32,6 @@ export function gridSize(grid: TestGrid): { width: number; height: number } {
 
 const field = (name: string, value: string | number, width = "") =>
   `<input name="${name}" value="${escapeHtml(String(value))}" inputmode="decimal" autocomplete="off"${width ? ` class="${width}"` : ""}>`;
-
-/**
- * The choice of a material of the library, the one chosen selected, and none for a test
- * of no material; the materials that `can` takes only.
- */
-export function materialChoice(
-  materials: readonly Material[],
-  chosen: string | null,
-  locale: Locale,
-  can: (material: Material) => boolean = () => true,
-): string {
-  const text = textOf(locale);
-  return (
-    `<select name="material"><option value=""${chosen ? "" : " selected"}>${escapeHtml(text("grid.noMaterial"))}</option>` +
-    materials
-      .filter(can)
-      .map(
-        (each) =>
-          `<option value="${escapeHtml(each.id)}"${each.id === chosen ? " selected" : ""}>${escapeHtml(each.name[locale])}</option>`,
-      )
-      .join("") +
-    "</select>"
-  );
-}
 
 /**
  * The form of the sheet as HTML: the material and the process chosen, with the ranges
@@ -84,7 +61,7 @@ export function testGridSheetHtml(
   return (
     `<p class="hint">${escapeHtml(text("grid.hint"))}</p>` +
     `<div class="settings-group">` +
-    `<label class="setting"><span>${escapeHtml(text("grid.material"))}</span>${materialChoice(materials, material?.id ?? null, locale)}</label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.material"))}</span>${materialPickerHtml("material", materials, locale, { chosen: material?.id ?? null, none: text("grid.noMaterial"), noneAlways: true })}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.process"))}</span><select name="process">${processes}</select></label>` +
     `<label class="setting"><span title="${escapeHtml(text("grid.powerHint"))}">${escapeHtml(text("grid.power"))}</span>${range("power", start.power, "%")}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.powerSteps"))}</span>${field("powerSteps", start.power.steps, "short")}</label>` +

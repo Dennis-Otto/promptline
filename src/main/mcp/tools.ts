@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
+import { foundAgain } from "../../shared/camera/found.ts";
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
@@ -37,10 +38,10 @@ import {
 } from "../../shared/document/background.ts";
 import {
   BED_CAMERAS,
-  type Bed,
   type BedCamera,
   type BedPhoto,
   type Point as BedPoint,
+  type BedShape,
   MAX_HEIGHTS,
   MEASURE_LABEL,
   meanHeight,
@@ -48,6 +49,11 @@ import {
   photographedBed,
   zoneArea,
 } from "../../shared/document/bed.ts";
+import {
+  freeHolders,
+  keepHoldersFreeEdit,
+  pieceOutlinesEdit,
+} from "../../shared/document/bed-shapes.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import {
@@ -186,6 +192,7 @@ import {
 } from "../../shared/document/letters.ts";
 import {
   allMachines,
+  MACHINES,
   type Machine,
   machineOf,
 } from "../../shared/document/machines.ts";
@@ -198,6 +205,7 @@ import {
   MAX_THICKNESS,
   type MaterialProcess,
   matchingPreset,
+  materialLabel,
   presetEdit,
   presetNamed,
   presetsOf,
@@ -206,10 +214,10 @@ import {
   withPreset,
 } from "../../shared/document/material-library.ts";
 import {
+  chooseMaterialEdit,
   type Laser,
   MATERIALS,
   type Material,
-  materialEdit,
   materialOf,
 } from "../../shared/document/materials.ts";
 import {
@@ -393,6 +401,7 @@ import {
 import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
+  simplified,
 } from "../../shared/document/trace.ts";
 import { MOST_UPSCALE } from "../../shared/document/upscale.ts";
 import {
@@ -411,6 +420,7 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
+import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import { inlayShown } from "../inlay.ts";
@@ -480,6 +490,7 @@ import type {
   MeasuredCapture,
   MosaicResult,
 } from "../x1/laser.ts";
+import type { LiveRequest } from "../x1/live-ipc.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -601,6 +612,13 @@ export interface Workspace {
   readonly pictureModel?: DepthHost["pictureModel"];
   /** Shows the window how a depth map comes along; without it, nothing shows. */
   readonly showDepth?: DepthHost["showDepth"];
+  /**
+   * Switches the live video of the X1 on the canvas of the window on or off, and gives
+   * how it stands once that settled; without it, the client shows none.
+   */
+  readonly liveView?:
+    | ((request: LiveRequest) => Promise<LiveStatus>)
+    | undefined;
 }
 
 /** What the tools take of the user's library of materials. */
@@ -714,6 +732,11 @@ function materialEntry(material: Material) {
   return {
     id: material.id,
     name: material.name,
+    // As every picker of the window names it, with its thickness where the name lacks it.
+    label: {
+      en: materialLabel(material, "en"),
+      de: materialLabel(material, "de"),
+    },
     own: !builtIn(material.id),
     thickness: material.thickness,
     ...(material.kerf ? { kerf: material.kerf } : {}),
@@ -803,6 +826,20 @@ async function iconsOf(workspace: Workspace): Promise<readonly Icon[]> {
   return icons;
 }
 
+/** What live_view says of each state of the live video. */
+const LIVE_SAYS: Record<LiveState, string> = {
+  off: "The live view is off.",
+  starting:
+    "The live video is starting on the canvas; the user sees it in a moment.",
+  live: "The live video runs on the canvas, for the user to watch.",
+  paused:
+    "The live video pauses while the X1 takes a photo or measures, and goes on afterwards.",
+  elsewhere:
+    "The X1 shows its live video elsewhere now, such as in Home Assistant or xTool Studio: the user closes it there and tries again in the window.",
+  unavailable:
+    "The live video isn't available: the X1 is off, not connected or not paired.",
+};
+
 /** The X1 of the workspace, paired; a DocumentError says what is missing. */
 function pairedLaser(workspace: Workspace): BedLaser {
   if (!workspace.laser) {
@@ -818,13 +855,23 @@ function pairedLaser(workspace: Workspace): BedLaser {
   return workspace.laser;
 }
 
-/** What a photo of the bed found, in sentences for the agent: the material, its zone, its look. */
+/**
+ * What a photo of the bed found, in sentences for the agent: the material piece by
+ * piece, its zone, what holds it down, and its look.
+ */
 function foundText(capture: Capture): string {
   return `${
     capture.pieces.length === 0
       ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
-      : `Material found: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
-  } ${suggestionText(capture.material)}`;
+      : `Material found, ${capture.pieces.length} piece(s) in the order that a reader goes, which read_bed and outline_pieces number from 1: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
+  }${holdersText(capture.holders ?? [])} ${suggestionText(capture.material)}`;
+}
+
+/** What holds the material down on a photo, in a sentence for the agent; none without holders. */
+function holdersText(holders: readonly unknown[]): string {
+  return holders.length === 0
+    ? ""
+    : ` Holders found, such as clamps, weights or magnets, which are no material: ${JSON.stringify(holders)}. reserve_area with holders: true keeps them free, so that the check and nest_objects keep parts off them; do so before nesting.`;
 }
 
 /** What the photo suggests of the material of its largest piece, in a sentence for the agent. */
@@ -905,9 +952,37 @@ function stairsWarning(
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
-/** The bed of a document as a short view: its photo, whether shown and kept, and its zone. */
-function bedSummary(bed: Bed | undefined) {
+/** An outline of the bed as a short view: its number from 1, box and area in mm, and outline to 0.5 mm. */
+function shapeSummary(shape: BedShape, index: number) {
+  const outline = shape[0] as BedPoint[];
+  const xs = outline.map(([x]) => x);
+  const ys = outline.map(([, y]) => y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return {
+    number: index + 1,
+    box: {
+      x: tenth(left),
+      y: tenth(top),
+      width: tenth(Math.max(...xs) - left),
+      height: tenth(Math.max(...ys) - top),
+    },
+    area: Math.round(zoneArea(shape)),
+    holes: shape.length - 1,
+    outline: simplified([...outline, outline[0] as BedPoint], 0.5)
+      .slice(0, -1)
+      .map(([x, y]) => [tenth(x), tenth(y)]),
+  };
+}
+
+/**
+ * The bed of a document as a short view: its photo, whether shown and kept, its zone,
+ * the pieces of material found on the photo, and the holders, each whether an area
+ * kept free covers it.
+ */
+function bedSummary(document: Document) {
+  const bed = document.bed;
   const photo = bed?.photo;
+  const open = freeHolders(document);
   return {
     photo: photo
       ? {
@@ -930,6 +1005,11 @@ function bedSummary(bed: Bed | undefined) {
           ),
         }
       : null,
+    pieces: (bed?.pieces ?? []).map(shapeSummary),
+    holders: (bed?.holders ?? []).map((holder, index) => ({
+      ...shapeSummary(holder, index),
+      keptFree: !open.includes(index + 1),
+    })),
   };
 }
 
@@ -1896,7 +1976,7 @@ export const TOOLS: readonly Tool[] = [
     name: "reserve_area",
     title: "Keep an area free",
     description:
-      "Keeps an area of the material free, such as where a clamp holds it, a hole or a flaw of the board, or the place of a part still to come: a rectangle at x, y (its top left corner) of width and height, or the objects of ids, which become such areas. An area kept free is a helper: it shows on the canvas in purple and is never lasered, but the check reports any part on it or nearer than the gap, and nest_objects lays no part there. update_object with reserved: false makes it a plain helper again. Returns the ids.",
+      "Keeps an area of the material free, such as where a clamp holds it, a hole or a flaw of the board, or the place of a part still to come: a rectangle at x, y (its top left corner) of width and height, the objects of ids, which become such areas, or the holders that the photo of the bed found, such as clamps, weights or magnets: one rectangle each, turned with it and 2 mm larger on every side, named Holder and its number. An area kept free is a helper: it shows on the canvas in purple and is never lasered, but the check reports any part on it or nearer than the gap, and nest_objects lays no part there. update_object with reserved: false makes it a plain helper again. Returns the ids.",
     input: {
       x: mm("The left edge").optional(),
       y: mm("The top edge").optional(),
@@ -1909,12 +1989,33 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The ids or names of objects or groups to keep free instead of a rectangle",
         ),
+      holders: z
+        .union([z.literal(true), z.array(z.number().int().min(1)).min(1)])
+        .optional()
+        .describe(
+          "The holders that the photo of the bed found, instead of a rectangle: true for every one that no area covers yet, or their numbers from 1 as read_bed lists them",
+        ),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id of the layer"),
     },
     readOnly: false,
-    run: (workspace, { x, y, width, height, ids, name, layer }) => {
+    run: (workspace, { x, y, width, height, ids, holders, name, layer }) => {
       const document = workspace.history.document;
+      if (holders !== undefined) {
+        const edit = keepHoldersFreeEdit(
+          document,
+          holders === true ? undefined : holders,
+          layer,
+        );
+        if (edit.ids.length === 0) {
+          return {
+            ids: [],
+            note: "An area kept free covers every holder already.",
+          };
+        }
+        step(workspace, edit.label, edit.operations);
+        return { ids: edit.ids };
+      }
       if (ids) {
         const parts = idsOf(document, ids);
         step(
@@ -1965,6 +2066,28 @@ export const TOOLS: readonly Tool[] = [
         },
       ]);
       return { ids: [id] };
+    },
+  }),
+  tool({
+    name: "outline_pieces",
+    title: "Outline the pieces as paths",
+    description:
+      "Draws the outlines of pieces of material that the photo of the bed found as paths, as one step: the edge of each piece with its holes, curved where it goes on smoothly and with corners where it turns, on a layer, the top one that isn't locked unless given, named Outline of piece and its number. To cut the shape of a piece again, to engrave along its edge, or to lay a design within it. The pieces by their numbers from 1 as read_bed lists them, else every one. Returns the ids.",
+    input: {
+      pieces: z
+        .array(z.number().int().min(1))
+        .min(1)
+        .optional()
+        .describe(
+          "The numbers of the pieces, from 1 as read_bed lists them; every piece without them",
+        ),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { pieces, layer }) => {
+      const edit = pieceOutlinesEdit(workspace.history.document, pieces, layer);
+      step(workspace, edit.label, edit.operations);
+      return { ids: edit.ids };
     },
   }),
   tool({
@@ -2576,7 +2699,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -2610,7 +2733,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Returns the layers set.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
     input: {
       material: z
         .string()
@@ -2618,16 +2741,12 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { material }) => {
-      const made = materialEdit(
+      const made = chooseMaterialEdit(
         workspace.history.document,
         materialById(workspace, material),
       );
       step(workspace, made.label, made.operations);
-      return {
-        layers: made.operations.flatMap((operation) =>
-          operation.type === "update-layer" ? [operation.id] : [],
-        ),
-      };
+      return { layers: made.layers };
     },
   }),
   tool({
@@ -4743,7 +4862,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it and the zone where objects belong, 3 mm clear of its edges, holes and burns; and puts both under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes), the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -4820,6 +4939,7 @@ export const TOOLS: readonly Tool[] = [
             capture.photo,
             capture.zone,
             heights,
+            capture.outlines,
           ),
         },
       ]);
@@ -4906,6 +5026,7 @@ export const TOOLS: readonly Tool[] = [
             capture.photo,
             capture.zone,
             workspace.history.document.bed?.heights,
+            capture.outlines,
           ),
         },
       ]);
@@ -4935,11 +5056,18 @@ export const TOOLS: readonly Tool[] = [
           "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
         );
       }
-      const { photo, zone, pieces } = await workspace.cutter.lastScan();
+      const { photo, zone, pieces, outlines } =
+        await workspace.cutter.lastScan();
       step(workspace, "Fetch the scan of the C1", [
         {
           type: "set-bed",
-          bed: photographedBed(workspace.history.document.bed, photo, zone),
+          bed: photographedBed(
+            workspace.history.document.bed,
+            photo,
+            zone,
+            undefined,
+            outlines,
+          ),
         },
       ]);
       return {
@@ -4957,7 +5085,7 @@ export const TOOLS: readonly Tool[] = [
     name: "read_bed",
     title: "Read the bed",
     description:
-      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near or scan, time, thickness, place), whether the canvas shows it and the project keeps it, and the zone where objects belong, its outlines in mm; with photo, the photo itself too. Also whether an X1 and a C1 are paired.",
+      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near or scan, time, thickness, place), whether the canvas shows it and the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
     input: {
       photo: z.boolean().optional().describe("Also the photo, to look at"),
     },
@@ -4965,7 +5093,7 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { photo }) => {
       const bed = workspace.history.document.bed;
       const summary = {
-        ...bedSummary(bed),
+        ...bedSummary(workspace.history.document),
         paired: workspace.laser?.status().paired ?? false,
         c1Paired: workspace.cutter?.status().paired ?? false,
       };
@@ -4984,7 +5112,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_material_zone",
     title: "Set where the material lies",
     description:
-      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
+      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With find, the material is found again on the photo under the drawing as capture_bed finds it, piece by piece and with the holders. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
     input: {
       rectangles: z
         .array(
@@ -5025,18 +5153,59 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Finds the free sheet on the scan of the C1 under the drawing, less the margin",
         ),
+      find: z
+        .boolean()
+        .optional()
+        .describe(
+          "Finds the material, its pieces and its holders again on the photo of the bed under the drawing, such as one that set_bed_photo kept from an older project",
+        ),
     },
     readOnly: false,
-    run: (workspace, { rectangles, outlines, margin, clear, scan }) => {
+    run: (workspace, { rectangles, outlines, margin, clear, scan, find }) => {
       const { zone: _zone, ...rest } = workspace.history.document.bed ?? {
         shown: true,
         kept: false,
       };
+      if (find) {
+        const photo = rest.photo;
+        // The codec of the window reads the photo, which the C1's link shares.
+        const cutter = workspace.cutter;
+        const again =
+          photo && cutter
+            ? foundAgain(
+                photo,
+                (src) => cutter.picture(src),
+                MACHINES[0] as Machine,
+              )
+            : null;
+        if (!again) {
+          throw new DocumentError(
+            "The drawing has no photo of the bed under it that Promptline reads: capture_bed takes one.",
+          );
+        }
+        const { pieces: _pieces, holders: _holders, ...bed } = rest;
+        step(workspace, "Find the material on the photo", [
+          {
+            type: "set-bed",
+            bed: {
+              ...bed,
+              ...(again.zone.length > 0 ? { zone: again.zone } : {}),
+              ...(again.outlines.pieces.length > 0
+                ? { pieces: again.outlines.pieces }
+                : {}),
+              ...(again.outlines.holders.length > 0
+                ? { holders: again.outlines.holders }
+                : {}),
+            },
+          },
+        ]);
+        return bedSummary(workspace.history.document);
+      }
       if (clear) {
         step(workspace, "Clear the material zone", [
           { type: "set-bed", bed: rest },
         ]);
-        return bedSummary(workspace.history.document.bed);
+        return bedSummary(workspace.history.document);
       }
       const by = margin ?? 3;
       if (scan) {
@@ -5061,7 +5230,7 @@ export const TOOLS: readonly Tool[] = [
         step(workspace, "Find the free material", [
           { type: "set-bed", bed: { ...rest, zone: free } },
         ]);
-        return bedSummary(workspace.history.document.bed);
+        return bedSummary(workspace.history.document);
       }
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
@@ -5082,7 +5251,7 @@ export const TOOLS: readonly Tool[] = [
       step(workspace, "Set the material zone", [
         { type: "set-bed", bed: { ...rest, zone } },
       ]);
-      return bedSummary(workspace.history.document.bed);
+      return bedSummary(workspace.history.document);
     },
   }),
   tool({
@@ -5135,7 +5304,13 @@ export const TOOLS: readonly Tool[] = [
         photo = scan.photo;
         before.push({
           type: "set-bed",
-          bed: photographedBed(document.bed, scan.photo, scan.zone),
+          bed: photographedBed(
+            document.bed,
+            scan.photo,
+            scan.zone,
+            undefined,
+            scan.outlines,
+          ),
         });
       }
       const edit = scanCutEdit(
@@ -5183,7 +5358,7 @@ export const TOOLS: readonly Tool[] = [
           },
         },
       ]);
-      return bedSummary(workspace.history.document.bed);
+      return bedSummary(workspace.history.document);
     },
   }),
   tool({
@@ -5241,7 +5416,13 @@ export const TOOLS: readonly Tool[] = [
         {
           type: "set-bed",
           bed: again
-            ? photographedBed(bed, again.photo, again.zone, heights)
+            ? photographedBed(
+                bed,
+                again.photo,
+                again.zone,
+                heights,
+                again.outlines,
+              )
             : { shown: true, kept: false, ...bed, heights },
         },
       ]);
@@ -5281,6 +5462,39 @@ export const TOOLS: readonly Tool[] = [
       pairedLaser(workspace).alignCamera(
         thicknessOf(thickness, material, libraryOf(workspace)),
       ),
+  }),
+  tool({
+    name: "live_view",
+    title: "Show the X1's live video",
+    description:
+      "Switches the live video of the user's xTool X1 on or off on the canvas of the window, for the user to watch: the overview camera's video (far) lies straight under the drawing where its photo would lie, so that the user lays parts onto the material in real time; the close camera's (near) beside the laser head. One camera at a time, as the X1 sends one. You can't watch the video yourself: take a photo with capture_bed to see the bed. The video pauses for each photo or measurement, and stops by itself when the window is hidden or nobody touches it for 10 minutes. Another client of the X1, such as Home Assistant or xTool Studio, may show its video already; then the answer says so, and the user tries again in the window. Returns how the live view stands: live, starting, paused, elsewhere, unavailable or off.",
+    input: {
+      on: z
+        .boolean()
+        .describe("true shows the live video on the canvas, false stops it"),
+      camera: z
+        .enum(BED_CAMERAS)
+        .optional()
+        .describe("far, the overview camera in the lid, unless near"),
+    },
+    readOnly: true,
+    run: async (workspace, { on, camera }) => {
+      if (on) {
+        pairedLaser(workspace);
+      }
+      if (!workspace.liveView) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which shows the live video.",
+        );
+      }
+      const status = await workspace.liveView({ camera: camera ?? "far", on });
+      return {
+        state: status.state,
+        camera: status.camera,
+        says: LIVE_SAYS[status.state],
+        ...(status.detail ? { detail: status.detail } : {}),
+      };
+    },
   }),
   tool({
     name: "move_objects",
@@ -8143,7 +8357,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

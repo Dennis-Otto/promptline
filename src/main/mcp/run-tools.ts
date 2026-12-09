@@ -63,6 +63,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   capture_detail_photo: MACHINE,
   measure_height: MACHINE,
   align_camera: MACHINE,
+  live_view: MACHINE,
   fetch_c1_scan: MACHINE,
   add_material: LIBRARY,
   update_material: LIBRARY,

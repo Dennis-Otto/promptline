@@ -18,6 +18,7 @@ import type { Pasted } from "../main/clipboard.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
+import type { LiveRequest } from "../main/x1/live-ipc.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
   Attachment,
@@ -36,6 +37,7 @@ import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
 import type { DepthMethod, Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import type { DocumentMessage } from "../shared/document/patch.ts";
 import type { PersonalLayout } from "../shared/document/personal-job.ts";
 import type {
   PersonalAsk,
@@ -56,6 +58,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { LiveStatus } from "../shared/live.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import type {
   NotifyStatus,
@@ -85,8 +88,13 @@ export interface Appearance {
 export interface AppApi {
   document(): Promise<Document>;
   appearance(): Promise<Appearance>;
-  /** Calls the listener with the document after each step of an agent. */
-  onDocumentChanged(listener: (document: Document) => void): void;
+  /**
+   * Calls the listener after each step, by hand or of an agent, with the document
+   * whole or what the step changed in it, which a DocumentStream applies.
+   */
+  onDocumentChanged(listener: (message: DocumentMessage) => void): void;
+  /** The document whole, for a page that got a change of a document it doesn't have. */
+  documentWhole(): Promise<DocumentMessage>;
   /** Calls the listener with what a nesting tries, then with null. */
   onNestProgress(listener: (look: NestLook | null) => void): void;
   /**
@@ -384,6 +392,12 @@ export interface AppApi {
   onLaserButton(listener: () => void): void;
   /** Calls the listener after each photo of a detail photo: how many are done, of how many. */
   onMosaicProgress(listener: (done: number, of: number) => void): void;
+  /** Calls the listener each time the live video of the X1 changes how it stands. */
+  onLiveState(listener: (status: LiveStatus) => void): void;
+  /** Calls the listener when the chat switches the live view of the canvas on or off. */
+  onLiveView(listener: (request: LiveRequest) => void): void;
+  /** Calls the listener when the window is minimised or hidden, and shown again. */
+  onWindowShown(listener: (shown: boolean) => void): void;
   /** The user's C1: found, paired by its button, and its last scan of the mat. */
   readonly cutter: CutterCalls;
   /** Calls the listener when the C1 waits for its button to be pressed. */
@@ -436,6 +450,7 @@ export type FileCommand =
   | "export"
   | "import"
   | "open-in-xtool"
+  | "save-xtool"
   | "sample"
   | "new-tab"
   | "close-tab"
@@ -1103,6 +1118,43 @@ export function zoomForKey(event: {
     Digit2: "zoom-selection",
   } as const;
   return zooms[event.code as keyof typeof zooms] ?? null;
+}
+
+/** The kinds of input that hold no text to type, whose keys therefore have no undo of their own. */
+const UNTYPED_INPUTS = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+/**
+ * Whether the target of a key is a field that the user types text into, which keeps
+ * Ctrl+Z (⌘Z) for its own undo of what was typed: a field of text, a box of several
+ * lines or editable text. A box to tick, a slider, a list to choose from or a button
+ * holds no typed text, so the keys of the history undo the drawing there.
+ */
+export function typesText(target: unknown): boolean {
+  const element = target as {
+    readonly tagName?: unknown;
+    readonly type?: unknown;
+    readonly isContentEditable?: unknown;
+  } | null;
+  if (typeof element?.tagName !== "string") {
+    return false;
+  }
+  const tag = element.tagName.toLowerCase();
+  return (
+    tag === "textarea" ||
+    (tag === "input" && !UNTYPED_INPUTS.has(String(element.type))) ||
+    element.isContentEditable === true
+  );
 }
 
 /**

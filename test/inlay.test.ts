@@ -1263,6 +1263,11 @@ describe("the sheet of an inlay", () => {
       html,
       /<option value="walnut-3" selected>Nussbaumsperrholz 3 mm</,
     );
+    // The same picker as everywhere, of the materials that the laser cuts.
+    assert.match(
+      html,
+      /<span>Grundplatte<\/span><select name="base" data-picker data-chosen="plywood-3" data-cuts-only><optgroup label="Von Promptline">/,
+    );
     assert.match(html, /name="baseKerf" value="0,15"/);
     assert.match(
       html,

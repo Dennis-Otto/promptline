@@ -24,6 +24,17 @@
   --ruler-background: rgb(250 250 252 / 92%);
   --ruler-text: rgb(60 60 67 / 70%);
   --gap: 12px;
+  /* The pointers that Promptline draws itself, as src/renderer/cursors.ts makes them:
+     dark lines with a white halo, which show on the white paper and the dark canvas
+     alike, where the system's own crosshair may be white. */
+  --cursor-cross:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' viewBox='0 0 25 25'%3E%3Cpath d='M12.5 2v7.5M12.5 15.5v7.5M2 12.5h7.5M15.5 12.5h7.5' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M12.5 2v7.5M12.5 15.5v7.5M2 12.5h7.5M15.5 12.5h7.5' fill='none' stroke='%231d1d1f' stroke-width='1'/%3E%3C/svg%3E")
+    12 12,
+    crosshair;
+  --cursor-text:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='25' viewBox='0 0 15 25'%3E%3Cpath d='M4.5 3.5h6M4.5 21.5h6M7.5 3.5v18' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M4.5 3.5h6M4.5 21.5h6M7.5 3.5v18' fill='none' stroke='%231d1d1f' stroke-width='1'/%3E%3C/svg%3E")
+    7 12,
+    text;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,7 +80,8 @@ body {
 }
 
 #canvas,
-#canvas-software {
+#canvas-software,
+#canvas-picture {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -77,9 +89,22 @@ body {
   display: block;
 }
 
-/* The layer that software draws on once WebGL is gone, which lets the pointer through. */
-#canvas-software {
+/*
+ * The layer that software draws on once WebGL is gone, and the picture of a large
+ * drawing of a tab chosen again until it is drawn, which let the pointer through.
+ */
+#canvas-software,
+#canvas-picture {
   pointer-events: none;
+}
+
+/*
+ * Once software draws on its layer, the canvas below still shows the last picture that
+ * WebGL drew, which would cover the live video where the drawing leaves its frame clear:
+ * the canvas shows nothing then, and still takes every event of the pointer.
+ */
+#canvas:has(~ #canvas-software) {
+  opacity: 0;
 }
 
 /* A failure as the page starts, above the canvas that couldn't start. */
@@ -1126,22 +1151,31 @@ body.thinking .working {
   }
 }
 
-/* The pointer says what a drag on the canvas does. */
+/* The pointer says what a drag on the canvas does: a shape, a path, a measure or the
+   part of a picture to keep starts where the crosshair is, a text where the I-beam is. */
 #canvas:is(
   [data-active-tool="rectangle"],
   [data-active-tool="ellipse"],
-  [data-active-tool="pen"]
+  [data-active-tool="pen"],
+  [data-active-tool="measure"],
+  [data-cropping]
 ) {
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
 }
 
-#canvas[data-active-tool="hand"] {
+#canvas[data-active-tool="text"] {
+  cursor: var(--cursor-text);
+}
+
+/* The hand, and Space held over the canvas with any tool, move the view. */
+#canvas[data-active-tool="hand"],
+#canvas[data-space] {
   cursor: grab;
 }
 
 /* While the user chooses where the red dot of the X1 measures. */
 #canvas[data-measuring] {
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
 }
 
 #canvas[data-active-tool="hand"]:active,
@@ -3867,64 +3901,98 @@ body.resizing-sidebar {
   font-size: 12px;
 }
 
-/* A group of the inspector that folds away, as a disclosure of macOS: its title with a
-   chevron that turns, and a dot where it holds something set while it is closed. */
-#panel-inspector .group {
-  margin-top: 12px;
-  border-top: 0.5px solid var(--separator);
-}
-
-#panel-inspector .group > summary {
-  display: flex;
+/* The few buttons that the selection needs most, then "More …" with a chevron that
+   turns and a dot where it holds something set while it is closed. */
+#panel-inspector .actions.primary .more-button {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 0 2px;
-  list-style: none;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: default;
-  user-select: none;
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+  white-space: nowrap;
 }
 
-#panel-inspector .group > summary::-webkit-details-marker {
-  display: none;
-}
-
-#panel-inspector .group > summary::before {
+#panel-inspector .more-button::after {
   content: "";
-  width: 6px;
-  height: 6px;
-  margin: 0 3px 0 1px;
+  width: 5px;
+  height: 5px;
+  margin: 0 1px 2px 0;
   border-right: 1.5px solid var(--text-secondary);
   border-bottom: 1.5px solid var(--text-secondary);
-  transform: rotate(-45deg);
+  transform: rotate(45deg);
   transition: transform 0.15s ease;
 }
 
-#panel-inspector .group[open] > summary::before {
-  transform: rotate(45deg);
+#panel-inspector .more-button[aria-expanded="true"]::after {
+  margin: 2px 1px 0 0;
+  transform: rotate(-135deg);
 }
 
-#panel-inspector .group > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-#panel-inspector .group:not([open]) > summary .set {
+#panel-inspector .more-button .set {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
 }
 
-#panel-inspector .group-body {
-  padding-bottom: 4px;
+#panel-inspector .more-button[aria-expanded="true"] .set {
+  display: none;
 }
 
-#panel-inspector .group > .group-body > .fields {
+/* What "More …" holds: each task under its heading, its buttons, then its rows. */
+#panel-inspector .more-actions {
+  margin-top: 10px;
+  border-top: 0.5px solid var(--separator);
+}
+
+#panel-inspector .more-actions[hidden] {
+  display: none;
+}
+
+#panel-inspector .more-group {
+  padding-top: 10px;
+}
+
+#panel-inspector .more-group h4 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+#panel-inspector .more-group > .actions {
+  margin-top: 6px;
+}
+
+#panel-inspector .more-group > .actions button {
+  white-space: nowrap;
+}
+
+#panel-inspector .more-group > form.fields {
   margin-top: 8px;
+}
+
+/* How a picture is engraved: one pop-up button, Invert and Levels beside it. */
+#panel-inspector .engrave-row {
+  margin-top: 10px;
+}
+
+#panel-inspector select[name="raster-mode"] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+  outline: none;
+}
+
+#panel-inspector .engrave-row .actions {
+  margin-top: 6px;
 }
 
 /* The line between the tools and the "+" that adds a shape, a QR code or a picture. */
@@ -4017,24 +4085,9 @@ body.resizing-sidebar {
     animation: fade-up 0.18s var(--ease-out);
   }
 
-  /* A group of the inspector unfolds to its height and folds away again. */
-  #panel-inspector .group {
-    interpolate-size: allow-keywords;
-  }
-
-  #panel-inspector .group::details-content {
-    block-size: 0;
-    overflow: hidden;
-    opacity: 0;
-    transition:
-      block-size 0.24s var(--ease-out),
-      opacity 0.2s ease,
-      content-visibility 0.24s allow-discrete;
-  }
-
-  #panel-inspector .group[open]::details-content {
-    block-size: auto;
-    opacity: 1;
+  /* What "More …" holds comes in below its button. */
+  #panel-inspector .more-actions:not([hidden]) {
+    animation: fade-up 0.18s var(--ease-out);
   }
 
   /* A new document tab grows in, a new step of the history and each message of
@@ -4562,7 +4615,7 @@ body.resizing-sidebar {
 #sketch-sheet .sketch-ink {
   position: relative;
   height: auto;
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
   touch-action: none;
 }
 
@@ -5717,17 +5770,18 @@ body.thinking .quick-actions {
   font-size: 12px;
 }
 
-/* The menu of the "+": groups of tiles side by side, each its icon and name, a large
-   group across the whole width, and at the bottom the line of what the tile under the
-   pointer or the focus is for; all of it at once, without scrolling. */
+/* The menu of the "+": the field of the search at the top, then the groups in three
+   columns, each tile its icon and name in one line, and at the bottom the line of what
+   the tile under the pointer or the focus is for; all of it at once, without
+   scrolling. */
 #add-menu {
   position: fixed;
   z-index: 30;
-  display: grid;
-  grid-auto-flow: row dense;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 14px;
-  width: min(640px, calc(100vw - 90px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 90px);
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   padding: 10px;
@@ -5739,33 +5793,81 @@ body.thinking .quick-actions {
   display: none;
 }
 
-#add-menu .add-group.wide,
-#add-menu .add-line {
-  grid-column: 1 / -1;
+#add-menu .add-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+
+#add-menu .add-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#add-menu .add-search > .lucide {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+#add-menu .add-search input[name="add-search"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  user-select: text;
+}
+
+#add-menu .add-columns {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  gap: 0 12px;
+  align-items: start;
+}
+
+#add-menu .add-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#add-menu .add-group[hidden],
+#add-menu [data-add][hidden],
+#add-menu .add-none[hidden] {
+  display: none;
 }
 
 #add-menu .add-group h3 {
-  margin: 2px 8px 4px;
+  margin: 2px 8px 2px;
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 #add-menu .add-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 #add-menu [data-add] {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  min-height: 34px;
-  padding: 5px 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: transparent;
   color: inherit;
@@ -5781,9 +5883,9 @@ body.thinking .quick-actions {
 }
 
 #add-menu [data-add] strong {
-  min-width: 0;
   font-weight: 500;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 /* Each tile keeps its line for the screen reader; the line at the bottom shows it. */
@@ -5802,9 +5904,17 @@ body.thinking .quick-actions {
   outline: none;
 }
 
+#add-menu .add-none {
+  margin: 4px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 #add-menu .add-line {
   min-height: 2.7em;
-  margin: 2px 0 0;
+  max-width: 0;
+  min-width: 100%;
+  margin: 0;
   padding: 8px 8px 0;
   border-top: 1px solid var(--separator, var(--fill));
   color: var(--text-secondary);
@@ -5959,58 +6069,139 @@ body.thinking .quick-actions {
   justify-self: end;
 }
 
+/* What the device does, as a grouped list: a row for each action, its icon and its
+   label, a smaller button beside it, and a "?" that opens its explanation below. The
+   first row is the main one, its icon in the accent. */
+#laser-sheet .laser-actions {
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  list-style: none;
+}
+
+/* Where a font runs wider, as on Linux, what sits beside the button moves to a line of
+   its own, right-aligned, rather than cutting the name of the action. */
+#laser-sheet .laser-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding-right: 6px;
+}
+
+#laser-sheet .laser-row + .laser-action {
+  border-top: 0.5px solid var(--separator);
+}
+
+#laser-sheet .laser-action-button {
+  display: flex;
+  flex: 1 0 auto;
+  max-width: 100%;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 0;
+  text-align: left;
+}
+
+#laser-sheet .laser-action-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--material-solid);
+  color: var(--text-secondary);
+}
+
+#laser-sheet .laser-action.main .laser-action-icon {
+  background: var(--accent);
+  color: white;
+}
+
+#laser-sheet .laser-action-icon .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+#laser-sheet .laser-action-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#laser-sheet .laser-action.main .laser-action-label {
+  font-weight: 500;
+}
+
+#laser-sheet .laser-action-more {
+  flex: none;
+  margin-left: auto;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background: var(--material-solid);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#laser-sheet .laser-action-help {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+
+#laser-sheet .laser-action-help[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+#laser-sheet .laser-action-help .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+#laser-sheet .laser-help-text {
+  margin: 0;
+  padding: 0 12px 10px 46px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 #settings #provider-keys .key-form .lucide {
   width: 14px;
   height: 14px;
 }
 
-/* A step of the X1, the measurement by the red dot or the alignment of its camera: its
-   hint, then its buttons, each on one line, the row breaking between them. */
+/* A step of the sheet with its hint over its buttons, as the plates of a drawing of
+   several. */
 #laser-sheet .laser-step {
   margin-top: 10px;
 }
 
-/* What moves the head and never ran on a real X1, until the user tried it. */
+/* What moves the head and never ran on a real X1, until the user tried it: a small,
+   quiet tag beside the label. */
 #laser-sheet .experimental {
-  display: inline-block;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: rgb(255 159 10 / 18%);
-  color: #b25000;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  vertical-align: 1px;
+  flex: none;
+  padding: 0 5px;
+  border: 0.5px solid var(--separator);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
 }
 
-/* On a button, the flask sits on its corner, taking no room from the row. */
-#laser-sheet [data-laser="capture-measured"] {
-  position: relative;
-}
-
-#laser-sheet .experimental.flask {
-  position: absolute;
-  top: -7px;
-  right: -5px;
-  padding: 1px 3px;
-  background: #fff1dc;
-  box-shadow: 0 0 0 1px rgb(255 159 10 / 45%);
-  line-height: 0;
-}
-
-#laser-sheet #laser-form .experimental.flask svg {
-  width: 13px;
-  height: 13px;
-}
-
-@media (prefers-color-scheme: dark) {
-  #laser-sheet .experimental {
-    color: #ffb340;
-  }
-
-  #laser-sheet .experimental.flask {
-    background: #3a2a12;
-  }
+/* The material of the drawing takes room for its name and thickness. */
+#laser-sheet .setting select[name="material"] {
+  width: 220px;
 }
 
 #laser-sheet .laser-step-buttons {
@@ -7145,4 +7336,224 @@ body.sidebar-hidden #statusbar {
   gap: 4px;
   color: var(--text-secondary);
   font-size: 11px;
+}
+
+/* The live video of the X1 under the drawing: its layer lies at the top left of the
+   window, and its transform puts it where the view shows the bed, so that a zoom or a
+   pan moves it without drawing it again. What the camera doesn't see stays dark. */
+#live-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  background: rgb(40 40 44);
+  pointer-events: none;
+}
+
+/* The bar of the live video, above the status bar. */
+#live-bar {
+  position: fixed;
+  left: calc(var(--ruler) + var(--gap));
+  bottom: calc(var(--gap) + 40px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: min(
+    720px,
+    calc(100vw - var(--ruler) - 3 * var(--gap) - var(--sidebar-width, 320px))
+  );
+  min-height: 34px;
+  padding: 4px 4px 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 19;
+}
+
+#live-bar[hidden] {
+  display: none;
+}
+
+.live-mark,
+.live-badge {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+/* The icons of the live video, by a class of their own. */
+svg.live-icon {
+  width: 14px;
+  height: 14px;
+}
+
+svg.live-icon.large {
+  width: 18px;
+  height: 18px;
+}
+
+.live-mark b,
+.live-badge b {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+/* Live: the mark in red, as a camera that records. */
+.live-mark.on,
+.live-badge {
+  color: #e03131;
+}
+
+/* A longer line, such as why there is no picture, takes two lines at most. */
+#live-bar .live-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+#live-bar .live-again,
+#live-bar .live-stop {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+}
+
+#live-bar .live-again {
+  background: var(--fill);
+}
+
+#live-bar .live-stop {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* One camera at a time: the overview or the close camera, as two buttons in one. */
+.live-cameras {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+button.live-camera {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+button.live-camera[aria-pressed="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  font-weight: 500;
+}
+
+/* The live picture of the sheet: the toggle of the cameras, the 16:9 picture, and the
+   other camera's still under it. */
+#laser-sheet .laser-live-row {
+  padding: 0 10px 10px 46px;
+}
+
+#laser-sheet .laser-live {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+#laser-sheet .live-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--material-solid);
+}
+
+#laser-sheet .live-slot,
+#laser-sheet .live-slot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The picture shows only once it has one; the line in its place says why until then. */
+#laser-sheet .live-picture:not(.showing) .live-slot {
+  visibility: hidden;
+}
+
+#laser-sheet .live-picture.showing {
+  background: rgb(20 20 22);
+}
+
+#laser-sheet .live-note {
+  position: relative;
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+#laser-sheet .live-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 55%);
+  color: white;
+}
+
+#laser-sheet .live-badge b {
+  color: #ff6b6b;
+}
+
+#laser-sheet .live-still {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 10px 4px 4px;
+  border-radius: var(--radius-control);
+  background: var(--material-solid);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+}
+
+#laser-sheet .live-still img,
+#laser-sheet .live-still-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 80px;
+  height: 45px;
+  border-radius: 6px;
+  background: var(--fill);
+  object-fit: contain;
+}
+
+/* The "Live video" action stays pressed while its picture shows. */
+#laser-sheet .laser-action-button[aria-pressed="true"] .laser-action-icon {
+  background: #e03131;
+  color: white;
 }

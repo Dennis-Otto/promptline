@@ -18,6 +18,7 @@ import {
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
+  HOLDER_COLOR,
   KEPT_PATHS,
   LIGHT,
   PICTURES,
@@ -592,7 +593,7 @@ describe("drawDocument", () => {
     drawDocument(
       bare.kit,
       bare.canvas,
-      { ...document, bed: { shown: true, kept: false, zone } },
+      { ...document, bed: { shown: true, kept: false, zone, holders: [zone] } },
       view,
       LIGHT,
       null,
@@ -602,6 +603,10 @@ describe("drawDocument", () => {
     );
     assert.ok(!bare.calls.some((call) => call.startsWith("image")));
     assert.ok(bare.calls.some((call) => call.includes(ZONE_COLOR)));
+    // The holders, such as clamps, in their own colour.
+    assert.ok(
+      bare.calls.some((call) => call.endsWith(`stroke:${HOLDER_COLOR}:0.75`)),
+    );
     const unread = fakeKit(false);
     drawDocument(
       unread.kit,
@@ -958,6 +963,62 @@ describe("drawDocument", () => {
     assert.equal(fake.deleted(), 2 + 1 + 1 + 2 + 1);
   });
 
+  it("draws all but the objects that a drag moves, or only those over the rest", () => {
+    const whole = fakeKit();
+    drawDocument(whole.kit, whole.canvas, welcomeDocument(), view);
+    const under = fakeKit();
+    assert.deepEqual(
+      drawDocument(
+        under.kit,
+        under.canvas,
+        welcomeDocument(),
+        view,
+        undefined,
+        null,
+        false,
+        null,
+        false,
+        1,
+        { skip: new Set(["star", "title"]) },
+      ),
+      { objects: 2, skipped: 0 },
+    );
+    const over = fakeKit();
+    assert.deepEqual(
+      drawDocument(
+        over.kit,
+        over.canvas,
+        welcomeDocument(),
+        view,
+        undefined,
+        null,
+        false,
+        null,
+        false,
+        1,
+        { only: new Set(["star", "title"]) },
+      ),
+      { objects: 2, skipped: 0 },
+    );
+    // The objects over the picture come without the canvas and the artboard under them.
+    assert.equal(under.calls[0]?.startsWith("clear "), true);
+    assert.equal(
+      over.calls.some((call) => call.startsWith("clear ")),
+      false,
+    );
+    assert.equal(
+      over.calls.some((call) => call.startsWith("rect ")),
+      false,
+    );
+    // Together they draw every path that the whole drawing draws.
+    const paths = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("path ")).sort();
+    assert.deepEqual(
+      paths([...under.calls, ...over.calls]),
+      paths(whole.calls),
+    );
+  });
+
   it("leaves out a hidden layer and an object whose path doesn't parse", () => {
     let document: Document = welcomeDocument();
     document = apply(document, {
@@ -1009,6 +1070,59 @@ describe("drawDocument", () => {
       skipped: 0,
     });
     assert.ok(fake.calls.includes("rect [0,0,4,2] stroke:#000000:0.1"));
+  });
+});
+
+describe("the live video under the canvas", () => {
+  it("leaves its frame clear over the backdrop, where the view shows it, and only there", () => {
+    const document = createDocument({ width: 20, height: 10 });
+    const view = { scale: 2, offsetX: 5, offsetY: 1 };
+    const hole = { x: -1, y: 2, width: 30, height: 15 };
+    const holed = fakeKit();
+    drawDocument(
+      holed.kit,
+      holed.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      hole,
+    );
+    const clip = holed.calls.indexOf('clip [3,5,60,30] "intersect" true');
+    assert.ok(clip > 0);
+    assert.deepEqual(holed.calls.slice(clip - 1, clip + 3), [
+      "save ",
+      'clip [3,5,60,30] "intersect" true',
+      'clear "rgba(0,0,0,0)"',
+      "restore ",
+    ]);
+    // After the artboard, before anything drawn on it.
+    assert.ok(
+      holed.calls.findIndex((call) => call.startsWith("rect [5,1,40,20]")) <
+        clip,
+    );
+    // The objects that a drag moves, drawn over the kept picture, leave it as it is.
+    const moved = fakeKit();
+    drawDocument(
+      moved.kit,
+      moved.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      1,
+      { only: new Set() },
+      hole,
+    );
+    assert.ok(!moved.calls.some((call) => call.startsWith("clip")));
   });
 });
 
@@ -1372,6 +1486,7 @@ describe("mount", () => {
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
     onDocumentChanged: () => {},
+    documentWhole: async () => ({ number: 1, document }),
     onNestProgress: () => {},
     nest: async () => null,
     nestCancel: async () => false,
@@ -1488,6 +1603,10 @@ describe("mount", () => {
         message: "",
       }),
       measure: async () => ({ ok: true as const, value: null }),
+      live: async () => ({
+        ok: true as const,
+        value: { state: "off" as const, camera: null },
+      }),
       captureMeasured: async () => ({
         ok: false as const,
         problem: "pairing" as const,
@@ -1502,6 +1621,9 @@ describe("mount", () => {
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},
+    onLiveState: () => {},
+    onLiveView: () => {},
+    onWindowShown: () => {},
     cutter: {
       status: async () => ({
         paired: false,

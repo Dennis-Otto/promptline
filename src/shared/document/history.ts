@@ -48,6 +48,34 @@ export interface Checkpoint {
 /** How many checkpoints a document keeps; a new one beyond them drops the oldest. */
 export const MAX_CHECKPOINTS = 30;
 
+/**
+ * Whether operations leave the document as they found it in a way that shows at a
+ * glance: they add objects, change only those, and remove each of them again, as a
+ * text that was written and then emptied. Anything else, or nothing, may change it.
+ */
+export function leavesNothing(operations: readonly Operation[]): boolean {
+  const added = new Set<string>();
+  const removed = new Set<string>();
+  for (const operation of operations) {
+    const id = operation.type === "add-object" ? operation.object.id : null;
+    if (id !== null && !added.has(id)) {
+      added.add(id);
+    } else if (
+      !(
+        (operation.type === "remove-object" ||
+          operation.type === "update-object") &&
+        added.has(operation.id) &&
+        !removed.has(operation.id)
+      )
+    ) {
+      return false;
+    } else if (operation.type === "remove-object") {
+      removed.add(operation.id);
+    }
+  }
+  return added.size > 0 && removed.size === added.size;
+}
+
 /** All that a history holds, parked while the window works on another document. */
 export interface HistoryState {
   readonly document: Document;
@@ -213,15 +241,23 @@ export class History {
     // The objects that follow a side go where it is now, in the same step, through a
     // few rounds for those that follow one that moved; a ring of them stops there.
     // One that the step moves itself slides along its side to where it was put first.
+    // Each round applies only what it adds, onto the document that the step made so far.
     let operations = transaction.operations;
     let applied = applyAll(this.#document, operations);
+    const more = (added: readonly Operation[]) => {
+      const next = applyAll(applied.document, added);
+      operations = [...operations, ...added];
+      applied = {
+        document: next.document,
+        inverses: [...next.inverses, ...applied.inverses],
+      };
+    };
     const slides = [
       ...slideOperations(applied.document, operations),
       ...alongSlides(applied.document, operations),
     ];
     if (slides.length > 0) {
-      operations = [...operations, ...slides];
-      applied = applyAll(this.#document, operations);
+      more(slides);
     }
     for (let round = 0; round < FOLLOW_ROUNDS; round += 1) {
       const moves = [
@@ -231,14 +267,12 @@ export class History {
       if (moves.length === 0) {
         break;
       }
-      operations = [...operations, ...moves];
-      applied = applyAll(this.#document, operations);
+      more(moves);
     }
     // The texts along a curve take it as it is now, where the main process knows their font.
     const laid = this.layout ? this.layout(applied.document) : [];
     if (laid.length > 0) {
-      operations = [...operations, ...laid];
-      applied = applyAll(this.#document, operations);
+      more(laid);
     }
     const { document, inverses } = applied;
     this.#document = document;
@@ -249,13 +283,17 @@ export class History {
       this.#undone.length === 0
     ) {
       // One step with the newest: its operations then these, undone the other way round.
-      this.#done[this.#done.length - 1] = {
-        transaction: {
-          ...newest.transaction,
-          operations: [...newest.transaction.operations, ...operations],
-        },
-        inverses: [...inverses, ...newest.inverses],
-      };
+      const joined = [...newest.transaction.operations, ...operations];
+      if (leavesNothing(joined)) {
+        // A step that takes away all that it added, as a text written and emptied
+        // again, is no step: undo never takes back what nobody sees.
+        this.#done.pop();
+      } else {
+        this.#done[this.#done.length - 1] = {
+          transaction: { ...newest.transaction, operations: joined },
+          inverses: [...inverses, ...newest.inverses],
+        };
+      }
     } else {
       this.#done.push({
         transaction: { ...transaction, operations },

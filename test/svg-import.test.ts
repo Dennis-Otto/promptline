@@ -211,6 +211,7 @@ describe("importing an SVG file", () => {
   <rect width="0" height="5"/>
   <circle r="0"/>
   <path d="Q1 1"/>
+  <path/>
   <polygon points="1 2"/>
   <rect width="96" height="96" fill="url(#g)"/>
   <unknown/>

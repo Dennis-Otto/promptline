@@ -28,7 +28,6 @@ import {
   guidesProblem,
   type Id,
   type Layer,
-  layerHolding,
   layerOf,
   objectOf,
   type Parameter,
@@ -255,8 +254,20 @@ function checkWhole(document: Document): void {
   }
 }
 
-/** Applies an operation, or throws a DocumentError and changes nothing. */
-export function apply(document: Document, operation: Operation): Applied {
+/** The operations on one object, which a draft applies in place. */
+type ObjectOperation = Extract<
+  Operation,
+  { type: "add-object" | "remove-object" | "update-object" | "move-object" }
+>;
+
+/**
+ * Applies an operation other than one on an object to a whole document, or throws a
+ * DocumentError and changes nothing.
+ */
+function applyWhole(
+  document: Document,
+  operation: Exclude<Operation, ObjectOperation>,
+): Applied {
   switch (operation.type) {
     case "set-document": {
       checkWhole(operation.document);
@@ -348,146 +359,6 @@ export function apply(document: Document, operation: Operation): Applied {
           type: "move-layer",
           id: layer.id,
           index: document.layers.indexOf(layer),
-        },
-      };
-    }
-    case "add-object": {
-      checkObject(operation.object);
-      checkGroupOf(document, operation.object);
-      if (document.objects[operation.object.id]) {
-        throw new DocumentError(
-          `The document has an object ${operation.object.id} already.`,
-        );
-      }
-      const layer = layerOf(document, operation.layer);
-      checkIndex(
-        operation.index,
-        layer.objects.length,
-        `the object ${operation.object.id}`,
-      );
-      return {
-        document: {
-          ...withLayer(document, {
-            ...layer,
-            objects: inserted(
-              layer.objects,
-              operation.index,
-              operation.object.id,
-            ),
-          }),
-          objects: {
-            ...document.objects,
-            [operation.object.id]: operation.object,
-          },
-        },
-        inverse: { type: "remove-object", id: operation.object.id },
-      };
-    }
-    case "remove-object": {
-      const object = objectOf(document, operation.id);
-      const layer = layerHolding(document, operation.id);
-      const { [operation.id]: _removed, ...objects } = document.objects;
-      return {
-        document: {
-          ...withLayer(document, {
-            ...layer,
-            objects: layer.objects.filter((id) => id !== operation.id),
-          }),
-          objects,
-        },
-        inverse: {
-          type: "add-object",
-          object,
-          layer: layer.id,
-          index: layer.objects.indexOf(operation.id),
-        },
-      };
-    }
-    case "update-object": {
-      const object = objectOf(document, operation.id);
-      const forbidden = Object.keys(operation.patch).filter(
-        (key) => key === "id" || key === "kind",
-      );
-      if (forbidden.length > 0) {
-        throw new DocumentError(
-          `An update of the object ${object.id} can't change its ${forbidden.join(" or ")}.`,
-        );
-      }
-      // A group is the one key that an object may lack and still take.
-      const unknown = Object.keys(operation.patch).filter(
-        (key) =>
-          !(key in object) &&
-          key !== "group" &&
-          key !== "locked" &&
-          key !== "helper" &&
-          key !== "reserved" &&
-          key !== "variant" &&
-          key !== "tabs" &&
-          key !== "formulas" &&
-          key !== "follows" &&
-          key !== "centres" &&
-          !((key === "along" || key === "arcFrom") && object.kind === "text") &&
-          !(
-            (key === "generator" || key === "constraints") &&
-            object.kind === "path"
-          ) &&
-          !(
-            (key === "original" || key === "raster") &&
-            object.kind === "image"
-          ) &&
-          !(
-            (key === "letterSpacing" ||
-              key === "lineHeight" ||
-              key === "align" ||
-              key === "arc") &&
-            object.kind === "text"
-          ),
-      );
-      if (unknown.length > 0) {
-        throw new DocumentError(
-          `An object of the kind ${object.kind} has no ${unknown.join(", ")}.`,
-        );
-      }
-      const updated = { ...object, ...operation.patch } as DrawObject;
-      checkObject(updated);
-      checkGroupOf(document, updated);
-      return {
-        document: {
-          ...document,
-          objects: { ...document.objects, [object.id]: updated },
-        },
-        inverse: {
-          type: "update-object",
-          id: object.id,
-          patch: previous(object, operation.patch),
-        },
-      };
-    }
-    case "move-object": {
-      objectOf(document, operation.id);
-      const from = layerHolding(document, operation.id);
-      const to = layerOf(document, operation.layer);
-      const left = {
-        ...from,
-        objects: from.objects.filter((id) => id !== operation.id),
-      };
-      const target = to.id === from.id ? left : to;
-      checkIndex(
-        operation.index,
-        target.objects.length,
-        `the object ${operation.id}`,
-      );
-      const moved = withLayer(withLayer(document, left), {
-        ...target,
-        objects: inserted(target.objects, operation.index, operation.id),
-      });
-      return {
-        document: moved,
-        inverse: {
-          type: "move-object",
-          id: operation.id,
-          layer: from.id,
-          index: from.objects.indexOf(operation.id),
         },
       };
     }
@@ -751,19 +622,276 @@ export function apply(document: Document, operation: Operation): Applied {
 }
 
 /**
+ * The place of an id in a list, looked for from both ends at once, or -1: a step mostly
+ * takes objects away at an end, such as the undo of an add the newest first, which
+ * then costs no search of the whole list.
+ */
+function placeOf(list: readonly Id[], id: Id): number {
+  for (let front = 0, back = list.length - 1; front <= back; ) {
+    if (list[front] === id) {
+      return front;
+    }
+    if (list[back] === id) {
+      return back;
+    }
+    front += 1;
+    back -= 1;
+  }
+  return -1;
+}
+
+/** A document whose fields a draft sets while it works on its own copy. */
+type Drafted = { -readonly [Key in keyof Document]: Document[Key] };
+
+/**
+ * Puts an object into a record of objects under its id. A plain assignment of the id
+ * "__proto__" would set the prototype of the record rather than add an object, as the
+ * object literals of a whole document never do.
+ */
+function put(objects: Record<Id, DrawObject>, id: Id, object: DrawObject) {
+  Object.defineProperty(objects, id, {
+    value: object,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+/**
+ * A document that a run of operations changes in place, so that a step of thousands of
+ * objects takes a time in their number rather than in its square: the record of the
+ * objects, the list of the layers and the list of each layer that the run changes are
+ * copied once, at their first change, rather than at each operation. The document it
+ * began with is never changed, nor one that it handed out; every object that the run
+ * leaves as it was stays the same object.
+ */
+class Draft {
+  /** The document so far: while it changes, a shallow copy of the draft's own. */
+  #document: Drafted;
+  /** The document handed out last, or the one the draft began with, while nothing changed since. */
+  #kept: Document | null;
+  /** Whether the record of the objects is a copy of the draft's own. */
+  #ownObjects = false;
+  /** Whether the list of the layers is a copy of the draft's own. */
+  #ownLayers = false;
+  /** The layers that the draft copied, whose lists of objects it changes in place. */
+  readonly #copied = new Set<Layer>();
+
+  constructor(document: Document) {
+    this.#document = document;
+    this.#kept = document;
+  }
+
+  /** The document as the operations so far left it, which the draft never changes again. */
+  done(): Document {
+    this.#kept ??= this.#document;
+    return this.#kept;
+  }
+
+  /** Applies an operation and gives the one that undoes it, or throws a DocumentError. */
+  apply(operation: Operation): Operation {
+    switch (operation.type) {
+      case "add-object":
+        return this.#add(operation);
+      case "remove-object":
+        return this.#remove(operation);
+      case "update-object":
+        return this.#update(operation);
+      case "move-object":
+        return this.#move(operation);
+      default: {
+        const applied = applyWhole(this.done(), operation);
+        this.#document = applied.document;
+        this.#kept = applied.document;
+        return applied.inverse;
+      }
+    }
+  }
+
+  /** Starts a copy of the draft's own once it changes a document that it handed out. */
+  #thaw(): void {
+    if (this.#kept !== null) {
+      this.#document = { ...this.#kept };
+      this.#kept = null;
+      this.#ownObjects = false;
+      this.#ownLayers = false;
+      this.#copied.clear();
+    }
+  }
+
+  /** The record of the objects, as the draft's own copy, which it changes in place. */
+  #objects(): Record<Id, DrawObject> {
+    this.#thaw();
+    if (!this.#ownObjects) {
+      this.#document.objects = { ...this.#document.objects };
+      this.#ownObjects = true;
+    }
+    return this.#document.objects as Record<Id, DrawObject>;
+  }
+
+  /** The list of the objects of the layer at a place, as the draft's own copy. */
+  #objectsOn(at: number): Id[] {
+    this.#thaw();
+    if (!this.#ownLayers) {
+      this.#document.layers = [...this.#document.layers];
+      this.#ownLayers = true;
+    }
+    const layers = this.#document.layers as Layer[];
+    let layer = layers[at] as Layer;
+    if (!this.#copied.has(layer)) {
+      layer = { ...layer, objects: [...layer.objects] };
+      layers[at] = layer;
+      this.#copied.add(layer);
+    }
+    return layer.objects as Id[];
+  }
+
+  /**
+   * Where the object of an id lies: the place of its layer and its own place there. A
+   * document names each object on one layer once, as its operations and its check keep
+   * it, so the place is the same from whichever end it is looked for.
+   */
+  #holding(id: Id): [number, number] {
+    const layers = this.#document.layers;
+    for (let at = 0; at < layers.length; at += 1) {
+      const index = placeOf((layers[at] as Layer).objects, id);
+      if (index !== -1) {
+        return [at, index];
+      }
+    }
+    throw new DocumentError(`No layer holds the object ${id}.`);
+  }
+
+  #add(operation: Extract<Operation, { type: "add-object" }>): Operation {
+    const { object } = operation;
+    checkObject(object);
+    checkGroupOf(this.#document, object);
+    if (this.#document.objects[object.id]) {
+      throw new DocumentError(
+        `The document has an object ${object.id} already.`,
+      );
+    }
+    const layer = layerOf(this.#document, operation.layer);
+    checkIndex(
+      operation.index,
+      layer.objects.length,
+      `the object ${object.id}`,
+    );
+    this.#objectsOn(this.#document.layers.indexOf(layer)).splice(
+      operation.index,
+      0,
+      object.id,
+    );
+    put(this.#objects(), object.id, object);
+    return { type: "remove-object", id: object.id };
+  }
+
+  #remove(operation: Extract<Operation, { type: "remove-object" }>): Operation {
+    const object = objectOf(this.#document, operation.id);
+    const [at, index] = this.#holding(operation.id);
+    const layer = (this.#document.layers[at] as Layer).id;
+    this.#objectsOn(at).splice(index, 1);
+    delete this.#objects()[operation.id];
+    return { type: "add-object", object, layer, index };
+  }
+
+  #update(operation: Extract<Operation, { type: "update-object" }>): Operation {
+    const object = objectOf(this.#document, operation.id);
+    const forbidden = Object.keys(operation.patch).filter(
+      (key) => key === "id" || key === "kind",
+    );
+    if (forbidden.length > 0) {
+      throw new DocumentError(
+        `An update of the object ${object.id} can't change its ${forbidden.join(" or ")}.`,
+      );
+    }
+    // A group is the one key that an object may lack and still take.
+    const unknown = Object.keys(operation.patch).filter(
+      (key) =>
+        !(key in object) &&
+        key !== "group" &&
+        key !== "locked" &&
+        key !== "helper" &&
+        key !== "reserved" &&
+        key !== "variant" &&
+        key !== "tabs" &&
+        key !== "formulas" &&
+        key !== "follows" &&
+        key !== "centres" &&
+        !((key === "along" || key === "arcFrom") && object.kind === "text") &&
+        !(
+          (key === "generator" || key === "constraints") &&
+          object.kind === "path"
+        ) &&
+        !(
+          (key === "original" || key === "raster") &&
+          object.kind === "image"
+        ) &&
+        !(
+          (key === "letterSpacing" ||
+            key === "lineHeight" ||
+            key === "align" ||
+            key === "arc") &&
+          object.kind === "text"
+        ),
+    );
+    if (unknown.length > 0) {
+      throw new DocumentError(
+        `An object of the kind ${object.kind} has no ${unknown.join(", ")}.`,
+      );
+    }
+    const updated = { ...object, ...operation.patch } as DrawObject;
+    checkObject(updated);
+    checkGroupOf(this.#document, updated);
+    put(this.#objects(), object.id, updated);
+    return {
+      type: "update-object",
+      id: object.id,
+      patch: previous(object, operation.patch),
+    };
+  }
+
+  #move(operation: Extract<Operation, { type: "move-object" }>): Operation {
+    objectOf(this.#document, operation.id);
+    const [from, index] = this.#holding(operation.id);
+    const to = this.#document.layers.indexOf(
+      layerOf(this.#document, operation.layer),
+    );
+    const source = this.#document.layers[from] as Layer;
+    // On its own layer, the object leaves its place before it takes the new one.
+    const room =
+      (this.#document.layers[to] as Layer).objects.length -
+      (to === from ? 1 : 0);
+    checkIndex(operation.index, room, `the object ${operation.id}`);
+    this.#objectsOn(from).splice(index, 1);
+    this.#objectsOn(to).splice(operation.index, 0, operation.id);
+    return {
+      type: "move-object",
+      id: operation.id,
+      layer: source.id,
+      index,
+    };
+  }
+}
+
+/** Applies an operation, or throws a DocumentError and changes nothing. */
+export function apply(document: Document, operation: Operation): Applied {
+  const draft = new Draft(document);
+  const inverse = draft.apply(operation);
+  return { document: draft.done(), inverse };
+}
+
+/**
  * Applies the operations one after the other: all of them, or none, as one step.
- * The inverses come in the order that undoes them.
+ * The inverses come in the order that undoes them. The time grows with the number of
+ * the operations, not with its square: one draft takes them all.
  */
 export function applyAll(
   document: Document,
   operations: readonly Operation[],
 ): { document: Document; inverses: Operation[] } {
-  let current = document;
-  const inverses: Operation[] = [];
-  for (const operation of operations) {
-    const applied = apply(current, operation);
-    current = applied.document;
-    inverses.unshift(applied.inverse);
-  }
-  return { document: current, inverses };
+  const draft = new Draft(document);
+  const inverses = operations.map((operation) => draft.apply(operation));
+  inverses.reverse();
+  return { document: draft.done(), inverses };
 }

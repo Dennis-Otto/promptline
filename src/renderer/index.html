@@ -13,6 +13,9 @@
     <script type="module" src="./index.js"></script>
   </head>
   <body>
+    <!-- The live video of the X1 under the drawing, which leaves its frame clear: a
+         worker draws it, and the view moves it. -->
+    <canvas id="live-layer" aria-hidden="true" hidden></canvas>
     <!-- The content: the canvas fills the window, beneath everything else. -->
     <canvas
       id="canvas"
@@ -132,6 +135,18 @@
       >
         <i data-lucide="palette"></i>
       </button>
+      <button
+        type="button"
+        id="toggle-live"
+        aria-pressed="false"
+        aria-label="Live video"
+        title="Live video"
+        data-i18n-label="live.toggle"
+        data-i18n-title="live.toggle"
+        hidden
+      >
+        <i data-lucide="video"></i>
+      </button>
       <span class="divider"></span>
       <button
         type="button"
@@ -155,6 +170,15 @@
         data-i18n-label="plates.title"
       ></div>
     </div>
+    <!-- The live video of the canvas: how it stands, its camera, and its button that stops it. -->
+    <div
+      id="live-bar"
+      class="glass"
+      role="toolbar"
+      aria-label="Live video"
+      data-i18n-label="live.toggle"
+      hidden
+    ></div>
     <!-- What the check found, above the status bar, each finding selecting its objects. -->
     <div
       id="check-list"
@@ -251,6 +275,16 @@
         aria-label="View"
         data-i18n-label="window.view"
       >
+        <button
+          type="button"
+          data-command="search"
+          aria-haspopup="dialog"
+          aria-label="Find a command"
+          title="Find a command (Ctrl+K)"
+          data-i18n-label="palette.searchLabel"
+        >
+          <i data-lucide="search"></i>
+        </button>
         <button
           type="button"
           data-command="zoom-out"
@@ -775,7 +809,7 @@
       </header>
       <div class="update-body"></div>
     </dialog>
-    <!-- The palette: Ctrl+K asks the chat, or finds a command, a recipe or a panel. -->
+    <!-- The search of commands: Ctrl+K or its button finds a command or a recipe, or asks the chat. -->
     <dialog
       id="palette"
       class="glass"
@@ -790,7 +824,7 @@
         role="combobox"
         aria-expanded="true"
         aria-controls="palette-list"
-        placeholder="Ask the chat, or find a command…"
+        placeholder="Find a command, or ask the chat…"
         data-i18n-placeholder="palette.placeholder"
       >
       <div

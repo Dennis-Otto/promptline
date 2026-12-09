@@ -29,6 +29,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -298,8 +299,8 @@ The page says: ${JSON.stringify(shown)}`);
       String(Object.keys(welcome.objects).length),
       { timeout: 5_000 },
     );
-    // The groups of the inspector start closed; one opened stays open, here and
-    // after a restart. The steps then find every group open.
+    // "More …" of the inspector starts closed; opened, it stays open, here and
+    // after a restart. The steps then find it open.
     const panel = await page.$eval(
       '.segmented [aria-selected="true"]',
       (tab) => tab.dataset.panel,
@@ -308,25 +309,19 @@ The page says: ${JSON.stringify(shown)}`);
     await page.click('#layers .node[data-object="frame"]');
     await page.click('[data-panel="inspector"]');
     expect(
-      (await page.$(
-        '#panel-inspector details[data-group="make"]:not([open])',
-      )) !== null,
-      "The group Create of the inspector isn't closed at first.",
+      (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+        null &&
+        (await page.$("#panel-inspector #more-actions[hidden]")) !== null,
+      "More … of the inspector isn't closed at first.",
     );
-    await page.click('#panel-inspector details[data-group="make"] > summary');
+    await page.click("#panel-inspector [data-more]");
     await page.waitForFunction(
       () =>
         JSON.parse(
           localStorage.getItem("promptline.inspector.open") ?? "[]",
-        ).join() === "make",
+        ).join() === "more",
       null,
       { timeout: 5_000 },
-    );
-    await page.evaluate(() =>
-      localStorage.setItem(
-        "promptline.inspector.open",
-        JSON.stringify(["bend", "make", "link", "laser"]),
-      ),
     );
     await page.keyboard.press("Escape");
     await page.click(`[data-panel="${panel}"]`);
@@ -376,7 +371,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -750,7 +745,7 @@ async function steps(page, app) {
   );
   expect(
     laserCalls ===
-      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,measure,pair,status",
+      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,live,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
@@ -3353,11 +3348,10 @@ async function steps(page, app) {
   };
   const openMake = async () => {
     if (
-      (await page.$(
-        '#panel-inspector details[data-group="make"]:not([open])',
-      )) !== null
+      (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+      null
     ) {
-      await page.click('#panel-inspector details[data-group="make"] > summary');
+      await page.click("#panel-inspector [data-more]");
     }
   };
   await page.click('[data-panel="layers"]');
@@ -3842,7 +3836,7 @@ async function steps(page, app) {
 
   // The text tool: a click writes "Text" there and gives its words to the inspector,
   // selected to type over; Enter takes new words, and the canvas draws one more
-  // shape. Undo takes both steps back.
+  // shape. The words join the step that wrote the text, which undo takes back as one.
   const shapesNow = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );
@@ -3994,8 +3988,7 @@ async function steps(page, app) {
     `The side of the text made "${centred}".`,
   );
   const wrote = await page.evaluate(() => window.app.undo());
-  expect(wrote === "Change the text", `The words of the text made "${wrote}".`);
-  await page.evaluate(() => window.app.undo());
+  expect(wrote === "Write a text", `The text and its words made "${wrote}".`);
   await page.waitForFunction(
     (n) => document.querySelector("#canvas").dataset.objects === n,
     shapesNow,
@@ -4509,10 +4502,13 @@ async function steps(page, app) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
-  await page.click('#panel-inspector [data-act="raster:atkinson"]');
+  await page.selectOption(
+    '#panel-inspector select[name="raster-mode"]',
+    "atkinson",
+  );
   await page.waitForSelector(
-    '#panel-inspector [data-act="raster:atkinson"][aria-pressed="true"]',
-    { timeout: 5_000 },
+    '#panel-inspector [data-act="raster:atkinson"][selected]',
+    { state: "attached", timeout: 5_000 },
   );
   expect(
     page.workers().some((worker) => worker.url().endsWith("/dither.js")),
@@ -4520,8 +4516,8 @@ async function steps(page, app) {
   );
   await page.evaluate(() => window.app.undo());
   await page.waitForSelector(
-    '#panel-inspector [data-act="raster:none"][aria-pressed="true"]',
-    { timeout: 5_000 },
+    '#panel-inspector [data-act="raster:none"][selected]',
+    { state: "attached", timeout: 5_000 },
   );
   // Crop starts the framing of a part, which Escape ends without a step.
   await page.click('#panel-inspector [data-act="crop"]');
@@ -5540,7 +5536,10 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
+  await historySteps(page);
+  await canvasSteps(page, app);
   await materialsSteps(page, app);
+  await materialPickerSteps(page, app);
   await sizesSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
@@ -5554,6 +5553,1000 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stampSteps(page, app);
   await inlaySteps(page, app);
   await personalizeSteps(page, app);
+  await commandSteps(page);
+  await pointerSteps(page, app);
+  await bedSteps(page, app);
+  await liveSteps(page, app);
+}
+
+/**
+ * The X1's live video, with a stand-in of the X1 whose H.264 the page's own encoder
+ * makes, as a user goes: the chat needs a paired X1 for it; the button of the canvas
+ * lays the video under the drawing, which isn't drawn again for its pictures; the bar
+ * switches the camera; the sheet shows a small picture, with a still of the other
+ * camera that switches to it; the menu of a right click and the command switch it off
+ * and on; a hidden window stops it and a visible one starts it again; another client
+ * that holds the video or takes it over is said, with Try again, and Promptline takes
+ * nothing back by itself; the chat switches it off; one click stops it.
+ */
+async function liveSteps(page, app) {
+  const started = Date.now();
+  const client = await mcpClient(page, "Live test");
+  if (client) {
+    const answer = await client.callTool({
+      name: "live_view",
+      arguments: { on: true },
+    });
+    const said = answer.content.find((each) => each.type === "text")?.text;
+    expect(
+      answer.isError && /No X1 is paired/.test(said ?? ""),
+      `live_view without a paired X1 answered: ${said}`,
+    );
+  }
+  const supported = await page.evaluate(async () => {
+    if (
+      typeof VideoEncoder === "undefined" ||
+      typeof VideoDecoder === "undefined"
+    ) {
+      return false;
+    }
+    const [encode, decode] = await Promise.all([
+      VideoEncoder.isConfigSupported({
+        codec: "avc1.42001f",
+        width: 640,
+        height: 360,
+        avc: { format: "annexb" },
+      }),
+      VideoDecoder.isConfigSupported({ codec: "avc1.42001f" }),
+    ]);
+    return encode.supported === true && decode.supported === true;
+  });
+  if (!supported) {
+    console.log(
+      "Live: this Chromium neither encodes nor decodes H.264; the video isn't walked here.",
+    );
+    await client?.close();
+    return;
+  }
+  // The pictures of both cameras, made up: the overview camera's 16:9, the close
+  // camera's 4:3, each a pattern with a moving block and its number.
+  const far = await makeVideo(page, {
+    width: 1280,
+    height: 720,
+    frames: 40,
+    label: "Probe",
+    hue: 30,
+  });
+  const near = await makeVideo(page, {
+    width: 640,
+    height: 480,
+    frames: 40,
+    label: "Muster",
+    hue: 30,
+  });
+  const { artboard } = await page.evaluate(() => window.app.document());
+  const [width, height] = [artboard.width, artboard.height];
+  await fakeLive(
+    app,
+    { far, near },
+    {
+      far: fakePlace(
+        "far",
+        -width / 10,
+        -height / 10,
+        width * 1.2,
+        height * 1.2,
+      ),
+      near: fakePlace("near", width / 4, height / 4, width / 2, height / 2),
+    },
+  );
+  const fake = () =>
+    app.evaluate(() => ({
+      calls: globalThis.fakeLive.calls,
+      states: globalThis.fakeLive.states,
+    }));
+  const bar = () =>
+    page.evaluate(() => ({
+      ...document.querySelector("#live-bar").dataset,
+      hidden: document.querySelector("#live-bar").hidden,
+      layer: !document.querySelector("#live-layer").hidden,
+    }));
+  const framesOver = (frames, camera) =>
+    page.waitForFunction(
+      ({ frames, camera }) => {
+        const shown = document.querySelector("#live-bar").dataset;
+        return Number(shown.frames) > frames && shown.drawn === camera;
+      },
+      { frames, camera },
+      { timeout: 20_000 },
+    );
+  // The window learns of the pairing as the sheet of the devices opens.
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector('#laser-sheet[open] [data-laser="live"]', {
+    timeout: 15_000,
+  });
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.waitForSelector("#toggle-live:not([hidden])", { timeout: 10_000 });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "zoom-fit",
+    ),
+  );
+  // Each drawing of the whole canvas writes how many objects it drew.
+  await page.evaluate(() => {
+    globalThis.liveDraws = 0;
+    new MutationObserver((records) => {
+      globalThis.liveDraws += records.length;
+    }).observe(document.querySelector("#canvas"), {
+      attributes: true,
+      attributeFilter: ["data-objects"],
+    });
+  });
+
+  // The button of the canvas: the overview camera's video under the drawing.
+  await page.click("#toggle-live");
+  await framesOver(10, "far");
+  let shown = await bar();
+  expect(
+    !shown.hidden && shown.layer && shown.state === "live",
+    `The live video didn't show on the canvas: ${JSON.stringify(shown)}`,
+  );
+  expect(
+    (await fake()).calls[0]?.port === true,
+    `The first video came without a port: ${JSON.stringify((await fake()).calls)}`,
+  );
+  // Under the drawing: where the artboard lies, the video shows through it.
+  const brownish = async () => {
+    const box = await page.locator("#canvas").boundingBox();
+    const points = await page.evaluate(
+      ({ width, height }) => {
+        const canvas = document.querySelector("#canvas");
+        const frame = canvas.getBoundingClientRect();
+        const [scale, offsetX, offsetY] = canvas.dataset.view
+          .split(",")
+          .map(Number);
+        const inside = [];
+        for (const across of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+          for (const down of [0.3, 0.5, 0.7]) {
+            const [x, y] = [
+              offsetX + width * across * scale,
+              offsetY + height * down * scale,
+            ];
+            if (
+              document.elementFromPoint(frame.left + x, frame.top + y) ===
+              canvas
+            ) {
+              inside.push([x / frame.width, y / frame.height]);
+            }
+          }
+        }
+        return inside;
+      },
+      { width, height },
+    );
+    const png = (await page.screenshot({ clip: box })).toString("base64");
+    const colours = await coloursAt(page, png, points);
+    return {
+      of: colours.length,
+      video: colours.filter(([r, g, b]) => r - b > 12 && r + g + b < 420)
+        .length,
+      colours,
+    };
+  };
+  // The first picture comes a little after the video runs, and later on a busy runner,
+  // as the CI's check is after its unit tests; then the drawing clears its frame.
+  await page.waitForFunction(
+    () => Number(document.querySelector("#live-bar")?.dataset.frames) > 0,
+    null,
+    { timeout: 20_000 },
+  );
+  let through = await brownish();
+  for (
+    let tries = 0;
+    tries < 20 && !(through.of > 0 && through.video >= through.of / 2);
+    tries += 1
+  ) {
+    await page.waitForTimeout(250);
+    through = await brownish();
+  }
+  expect(
+    through.of > 0 && through.video >= through.of / 2,
+    `The video doesn't show under the artboard: ${JSON.stringify(through)}`,
+  );
+  // Where the system takes WebGL away from the canvas, as when a GPU resets or on the
+  // Linux of the CI, the drawing goes on in software, on a layer above the canvas: the
+  // video still shows through it, not the last picture that WebGL left on the canvas.
+  await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    (canvas.getContext("webgl2") ?? canvas.getContext("webgl"))
+      ?.getExtension("WEBGL_lose_context")
+      ?.loseContext();
+  });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.renderer === "software",
+    null,
+    { timeout: 10_000 },
+  );
+  let lost = await brownish();
+  for (
+    let tries = 0;
+    tries < 20 && !(lost.of > 0 && lost.video >= lost.of / 2);
+    tries += 1
+  ) {
+    await page.waitForTimeout(250);
+    lost = await brownish();
+  }
+  expect(
+    lost.of > 0 && lost.video >= lost.of / 2,
+    `Without WebGL, the video doesn't show under the artboard: ${JSON.stringify(lost)}`,
+  );
+  // The pictures come, the drawing isn't drawn again for them.
+  const before = await page.evaluate(() => ({
+    draws: globalThis.liveDraws,
+    frames: Number(document.querySelector("#live-bar").dataset.frames),
+  }));
+  await page.waitForTimeout(2000);
+  const after = await page.evaluate(() => ({
+    draws: globalThis.liveDraws,
+    frames: Number(document.querySelector("#live-bar").dataset.frames),
+    fps: Number(document.querySelector("#live-bar").dataset.fps),
+  }));
+  expect(
+    after.frames - before.frames >= 15 && after.fps >= 8,
+    `The video came at ${after.fps} pictures a second: ${JSON.stringify([before, after])}`,
+  );
+  expect(
+    after.draws - before.draws <= 2,
+    `The drawing was drawn ${after.draws - before.draws} times for 2 s of video.`,
+  );
+
+  // The bar switches to the close camera, and back.
+  await page.click('#live-bar [data-live="camera:near"]');
+  await framesOver(0, "near");
+  await page.click('#live-bar [data-live="camera:far"]');
+  await framesOver(0, "far");
+  expect(
+    (await fake()).calls.filter((call) => call.port).length === 1,
+    `Switching the camera opened another port: ${JSON.stringify((await fake()).calls)}`,
+  );
+
+  // The sheet: a small picture of the same camera, a still of the other below it,
+  // which switches to it.
+  await page.click('[data-command="laser"]');
+  await page.click('#laser-sheet [data-laser="live"]');
+  await page.waitForSelector("#laser-sheet .live-picture.showing canvas", {
+    timeout: 15_000,
+  });
+  await page.waitForSelector(
+    '#laser-sheet .live-still[data-laser="camera:near"] img',
+    {
+      timeout: 15_000,
+    },
+  );
+  // Nothing of it is cut off or reaches past the sheet, in German too.
+  const cramped = await page.evaluate(() => {
+    const sheet = document.querySelector("#laser-form").getBoundingClientRect();
+    return [
+      ...document.querySelectorAll(
+        "#laser-sheet .laser-live button, #laser-sheet .live-picture",
+      ),
+    ]
+      .filter(
+        (each) =>
+          each.scrollWidth > each.clientWidth + 1 ||
+          each.getBoundingClientRect().right > sheet.right + 1,
+      )
+      .map((each) => each.textContent.slice(0, 40));
+  });
+  expect(
+    cramped.length === 0,
+    `The live picture of the sheet cuts ${cramped.join(", ")}.`,
+  );
+  await page.click("#laser-sheet .live-still");
+  await page.waitForSelector(
+    '#laser-sheet .live-still[data-laser="camera:far"] img',
+    { timeout: 15_000 },
+  );
+  await framesOver(0, "near");
+  shown = await bar();
+  expect(
+    shown.camera === "near" && !shown.hidden,
+    `The still of the sheet didn't switch the canvas too: ${JSON.stringify(shown)}`,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+
+  // The menu of a right click switches it off, the command on again.
+  await recordMenus(app);
+  // The canvas fills the window under its bars, so a right click goes where the canvas
+  // itself takes it, not the bar of the live video, the status bar or a panel, which lie
+  // elsewhere with each size of the window; and where it hits no object, whose own menu
+  // has no live video. Spots nearest the bottom middle come first.
+  const spots = await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const box = canvas.getBoundingClientRect();
+    const found = [];
+    for (let row = 1; row < 12; row += 1) {
+      for (let column = 1; column < 12; column += 1) {
+        const x = box.left + (box.width * column) / 12;
+        const y = box.top + (box.height * row) / 12;
+        if (document.elementFromPoint(x, y) === canvas) {
+          found.push([x, y]);
+        }
+      }
+    }
+    const middle = [box.left + box.width / 2, box.bottom];
+    return found.sort(
+      (a, b) =>
+        Math.hypot(a[0] - middle[0], a[1] - middle[1]) -
+        Math.hypot(b[0] - middle[0], b[1] - middle[1]),
+    );
+  });
+  let item = null;
+  for (const [x, y] of spots.slice(0, 8)) {
+    await page.mouse.click(x, y, { button: "right" });
+    for (let tries = 0; tries < 10 && !item; tries += 1) {
+      await page.waitForTimeout(100);
+      item = await app.evaluate(() => {
+        const found = (globalThis.recordedMenus.at(-1) ?? []).find((each) =>
+          /Live Video of the X1|Livebild des X1/.test(each.label ?? ""),
+        );
+        return found ? { label: found.label, checked: found.checked } : null;
+      });
+    }
+    if (item) {
+      break;
+    }
+    // The click hit an object, which it chose: choose none again.
+    await page.keyboard.press("Escape");
+  }
+  expect(
+    item?.checked === true,
+    `The context menu offers ${JSON.stringify(item)}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((each) =>
+        /Live Video of the X1|Livebild des X1/.test(each.label ?? ""),
+      )
+      .click(),
+  );
+  await page.waitForSelector("#live-bar", { state: "hidden" });
+  expect(
+    (await fake()).calls.at(-1)?.camera === null,
+    "The live video ran on with nothing showing it.",
+  );
+  const gone = await brownish();
+  expect(
+    gone.video < through.video,
+    `The video still shows under the artboard: ${JSON.stringify(gone)}`,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "live-view",
+    ),
+  );
+  await framesOver(0, "near");
+
+  // Minimised, the window watches nothing and the X1 sends nothing; shown, it goes on.
+  const calls = (await fake()).calls.length;
+  const stopped = async () => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      if ((await fake()).calls.at(-1)?.camera === null) {
+        return true;
+      }
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.minimize(),
+  );
+  const minimised = await stopped();
+  if (!minimised) {
+    // Where the system has no window manager to minimise it, as on a CI, the page
+    // hears that it is hidden as it would.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", {
+        value: "hidden",
+        configurable: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await stopped(), "The hidden window kept the video.");
+  }
+  const hidden = await fake();
+  expect(
+    hidden.calls.length === calls + 1,
+    `The minimised window kept the video: ${JSON.stringify(hidden.calls.slice(calls))}`,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.restore(),
+  );
+  if (!minimised) {
+    await page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+  const frames = Number((await bar()).frames);
+  await framesOver(frames, "near");
+
+  // Another client takes the video over: Promptline says so, and leaves it.
+  await app.evaluate(() => globalThis.fakeLive.takeOver());
+  await page.waitForSelector('#live-bar [data-live="again"]', {
+    timeout: 10_000,
+  });
+  shown = await bar();
+  const text = await page.textContent("#live-bar");
+  expect(
+    shown.state === "elsewhere" &&
+      /Home Assistant|xTool Studio/.test(text ?? ""),
+    `The bar didn't say that the video shows elsewhere: ${text}`,
+  );
+  const taken = (await fake()).calls.length;
+  await page.waitForTimeout(1500);
+  expect(
+    (await fake()).calls.length === taken,
+    "Promptline fought for the video by itself.",
+  );
+  // Try again, now that it is free.
+  await app.evaluate(() => globalThis.fakeLive.release());
+  await page.click('#live-bar [data-live="again"]');
+  await framesOver(Number((await bar()).frames), "near");
+  expect(
+    (await fake()).calls.at(-1)?.again === true,
+    "Try again didn't ask once more.",
+  );
+  // Another client holds the video as Promptline asks for it.
+  await app.evaluate(() => globalThis.fakeLive.hold());
+  await page.click('#live-bar [data-live="camera:far"]');
+  await page.waitForFunction(
+    () => document.querySelector("#live-bar").dataset.state === "elsewhere",
+  );
+  await app.evaluate(() => globalThis.fakeLive.release());
+  await page.click('#live-bar [data-live="again"]');
+  await framesOver(0, "far");
+
+  // The chat switches it off, and the window's video too.
+  if (client) {
+    const off = await callTool(client, "live_view", { on: false });
+    expect(
+      off.state === "off",
+      `live_view off answered ${JSON.stringify(off)}`,
+    );
+    await client.close();
+  } else {
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send("live-view", {
+        camera: "far",
+        on: false,
+      }),
+    );
+  }
+  await page.waitForSelector("#live-bar", { state: "hidden" });
+  // The chat switches it on, as the window shows it.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("live-view", {
+      camera: "near",
+      on: true,
+    }),
+  );
+  await framesOver(0, "near");
+  // One click stops it.
+  await page.click('#live-bar [data-live="stop"]');
+  await page.waitForSelector("#live-bar", { state: "hidden" });
+  shown = await bar();
+  expect(
+    !shown.layer &&
+      (await page.getAttribute("#toggle-live", "aria-pressed")) === "false" &&
+      (await fake()).calls.at(-1)?.camera === null,
+    `The stop left the video running: ${JSON.stringify(shown)}`,
+  );
+  console.log(
+    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for 2 s of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
+  );
+}
+
+/**
+ * The pointer and the keys, as a user goes: the tools that draw show a crosshair of
+ * Promptline's own, dark with a white halo, and the text tool an I-beam; on the pad
+ * of a sketch the pen shows its colour and width and the eraser its size. The text
+ * tool keeps what was typed on Escape and on a click elsewhere, and a double click
+ * edits a text. Space held over the canvas moves the view with a drag. Ctrl+Z twice
+ * right after a nudge of many objects takes both steps back, and redo both again.
+ */
+async function pointerSteps(page, app) {
+  const mod =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+      ? "Meta"
+      : "Control";
+  await cursorSteps(page, app);
+  const layers = await probeLayers(page);
+  // An empty drawing, so that a click elsewhere lands on nothing; the start page,
+  // which an empty drawing shows, goes aside.
+  await clearProbes(page, { made: [] });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.objects === "0",
+  );
+  const blank = page.locator('#start-page:not([hidden]) [data-start="blank"]');
+  if (await blank.count()) {
+    await blank.click();
+  }
+  try {
+    await textToolSteps(page, mod);
+    await spacePanSteps(page, layers);
+    await undoKeySteps(page, mod, layers);
+  } finally {
+    await clearProbes(page, layers);
+  }
+}
+
+/**
+ * The pointers of the canvas and of the pad of a sketch: each tool that draws shows
+ * the crosshair of Promptline, and the text tool its I-beam; on the pad the pen shows
+ * a dot of its colour as wide as it draws, the eraser a ring of its size and a line
+ * the crosshair, in the window and on a paired phone.
+ */
+async function cursorSteps(page, app) {
+  await page.evaluate(() => document.activeElement?.blur());
+  const shown = {};
+  for (const [key, tool] of [
+    ["r", "rectangle"],
+    ["e", "ellipse"],
+    ["p", "pen"],
+    ["m", "measure"],
+    ["t", "text"],
+  ]) {
+    await page.keyboard.press(key);
+    shown[tool] = await page.$eval(
+      "#canvas",
+      (canvas) =>
+        `${canvas.dataset.activeTool} ${getComputedStyle(canvas).cursor}`,
+    );
+  }
+  await page.keyboard.press("v");
+  expect(
+    Object.entries(shown).every(([tool, cursor]) => {
+      const [, active, spot, fallback] =
+        cursor.match(
+          /^(\w+) url\("data:image\/svg\+xml,.+"\) (\d+ \d+), (\w+)$/,
+        ) ?? [];
+      return (
+        active === tool &&
+        (tool === "text"
+          ? spot === "7 12" && fallback === "text"
+          : spot === "12 12" && fallback === "crosshair")
+      );
+    }),
+    `The tools show the pointers ${JSON.stringify(shown).slice(0, 1200)}.`,
+  );
+  // The pad of a sketch: the pointer as the pen, in black, then red and thick, as
+  // the eraser and as a line.
+  await page.click('[data-panel="chat"]');
+  await page.click(".composer .sketch");
+  await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
+  const paper = await page.locator("#sketch-sheet .sketch-ink").boundingBox();
+  const onPaper = async () => {
+    await page.mouse.move(
+      paper.x + paper.width * 0.5,
+      paper.y + paper.height * 0.5,
+    );
+    await page.mouse.move(
+      paper.x + paper.width * 0.55,
+      paper.y + paper.height * 0.5,
+    );
+    return page.$eval("#sketch-sheet .sketch-ink", (ink) =>
+      decodeURIComponent(ink.style.cursor),
+    );
+  };
+  const pen = await onPaper();
+  await page.click('#sketch-sheet [data-color="red"]');
+  const red = await onPaper();
+  await page.click('#sketch-sheet [data-width="8"]');
+  const thick = await onPaper();
+  await page.click('#sketch-sheet [data-sketch-tool="eraser"]');
+  const eraser = await onPaper();
+  await page.click('#sketch-sheet [data-sketch-tool="line"]');
+  const line = await onPaper();
+  const size = (cursor) => Number(cursor.match(/width='(\d+)'/)?.[1]);
+  expect(
+    pen.includes("fill='#1d1d1f'") &&
+      red.includes("fill='#ff3b30'") &&
+      size(thick) > size(red) &&
+      eraser.includes("stroke='#1d1d1f'") &&
+      !/fill='#/.test(eraser) &&
+      size(eraser) > size(thick) &&
+      line.endsWith("12 12, crosshair"),
+    `The pad shows the pointers ${JSON.stringify({ pen, red, thick, eraser, line }).slice(0, 2000)}.`,
+  );
+  await page.click('#sketch-sheet [data-sketch="cancel"]');
+  await page.waitForSelector("#sketch-sheet:not([open])", {
+    state: "attached",
+  });
+  const phone = await pairPhone(page, app);
+  if (!phone) {
+    console.log(
+      "The pointer of the pad of the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+    );
+    return;
+  }
+  try {
+    await phone.click("#composer .sketch-open");
+    await phone.waitForSelector("#sketch[open] .sketch-ink");
+    const pad = await phone.locator("#sketch .sketch-ink").boundingBox();
+    await phone.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
+    await phone.mouse.move(pad.x + pad.width / 2 + 5, pad.y + pad.height / 2);
+    const onPhone = await phone.$eval("#sketch .sketch-ink", (ink) =>
+      decodeURIComponent(ink.style.cursor),
+    );
+    expect(
+      onPhone.includes("fill='#1d1d1f'"),
+      `The pad of the phone shows the pointer ${onPhone.slice(0, 600)}.`,
+    );
+    await phone.click('#sketch [data-sketch="cancel"]');
+  } finally {
+    await unpairPhone(page, phone);
+  }
+}
+
+/**
+ * The text tool as in xTool Studio: a click, "Anna" and Escape keep Anna, and "Ben"
+ * and a click elsewhere keep Ben, each text one step; a text emptied goes and leaves
+ * no step; undo takes each text back in one. A double click on a text gives its words
+ * to type over, and the text tool on a text edits it rather than writing another. A
+ * width typed for one shape goes to it, though another is clicked right after.
+ */
+async function textToolSteps(page, mod) {
+  const board = await page.locator("#canvas").boundingBox();
+  const steps = () =>
+    page.evaluate(async () => (await window.app.history()).done.length);
+  const hasWords = (expected) =>
+    page.waitForFunction(
+      async (expected) =>
+        JSON.stringify(
+          Object.values((await window.app.document()).objects)
+            .filter((object) => object.kind === "text")
+            .map((object) => object.text)
+            .sort(),
+        ) === JSON.stringify(expected),
+      expected,
+      { timeout: 5_000 },
+    );
+  const write = async (x, y) => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("t");
+    await page.mouse.click(
+      board.x + board.width * x,
+      board.y + board.height * y,
+    );
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.getAttribute("name") === "text" &&
+        document.activeElement.value === "Text",
+      null,
+      { timeout: 5_000 },
+    );
+  };
+  const start = await steps();
+  await write(0.25, 0.3);
+  await page.keyboard.type("Anna");
+  await page.keyboard.press("Escape");
+  await hasWords(["Anna"]);
+  await write(0.45, 0.3);
+  await page.keyboard.type("Ben");
+  await page.mouse.click(
+    board.x + board.width * 0.4,
+    board.y + board.height * 0.7,
+  );
+  await hasWords(["Anna", "Ben"]);
+  const written = (await steps()) - start;
+  expect(written === 2, `Two texts took ${written} steps.`);
+  // An emptied text goes, and leaves no step.
+  await write(0.55, 0.45);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    async (n) => (await window.app.history()).done.length === n,
+    start + 2,
+    { timeout: 5_000 },
+  );
+  await hasWords(["Anna", "Ben"]);
+  // Undo takes Ben back in one step, then Anna; redo brings Anna again.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+z`);
+  await hasWords(["Anna"]);
+  await page.keyboard.press(`${mod}+z`);
+  await hasWords([]);
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await hasWords(["Anna"]);
+  // A double click on Anna gives her words to type over.
+  const anna = await page.evaluate(async () =>
+    Object.values((await window.app.document()).objects).find(
+      (object) => object.kind === "text",
+    ),
+  );
+  const [scale, offsetX, offsetY] = (
+    await page.$eval("#canvas", (canvas) => canvas.dataset.view)
+  )
+    .split(",")
+    .map(Number);
+  const onAnna = [
+    board.x + (anna.transform[4] + 5) * scale + offsetX,
+    board.y + (anna.transform[5] + 6) * scale + offsetY,
+  ];
+  await page.mouse.dblclick(...onAnna);
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.getAttribute("name") === "text" &&
+      document.activeElement.value === "Anna",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.type("Carla");
+  await page.keyboard.press("Enter");
+  await hasWords(["Carla"]);
+  const changed = await page.evaluate(
+    async () => (await window.app.history()).done.at(-1)?.label,
+  );
+  expect(changed === "Change the text", `New words made "${changed}".`);
+  // The text tool on a text edits it, and Escape leaves it as it was.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("t");
+  await page.mouse.click(...onAnna);
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.getAttribute("name") === "text" &&
+      document.activeElement.value === "Carla",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await hasWords(["Carla"]);
+  // A width typed for one square goes to it, though the other is clicked right after.
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer = shown.layers.find((each) => each.visible && !each.locked).id;
+    const square = (id, x) => ({
+      type: "add-object",
+      layer,
+      index: 0,
+      object: {
+        id,
+        kind: "rect",
+        name: id,
+        transform: [1, 0, 0, 1, x, 120],
+        style: { fill: "#cccccc", stroke: "#000000", strokeWidth: 0.2 },
+        process: null,
+        width: 30,
+        height: 30,
+        cornerRadius: 0,
+      },
+    });
+    await window.app.edit("Two samples", [
+      square("sample-a", 40),
+      square("sample-b", 100),
+    ]);
+  });
+  const onSquare = (x) => [
+    board.x + (x + 15) * scale + offsetX,
+    board.y + 135 * scale + offsetY,
+  ];
+  await page.mouse.click(...onSquare(40));
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected === "sample-a",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#panel-inspector input[name="width"]', { clickCount: 3 });
+  await page.keyboard.type("55");
+  await page.mouse.click(...onSquare(100));
+  await page.waitForFunction(
+    async () => {
+      const { objects } = await window.app.document();
+      return objects["sample-a"]?.width === 55;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const widths = await page.evaluate(async () => {
+    const { objects } = await window.app.document();
+    return [objects["sample-a"]?.width, objects["sample-b"]?.width];
+  });
+  const selected = await page.$eval(
+    "#canvas",
+    (canvas) => canvas.dataset.selected,
+  );
+  expect(
+    widths.join() === "55,30" && selected === "sample-b",
+    `The width typed went to ${JSON.stringify({ widths, selected })}.`,
+  );
+}
+
+/**
+ * Space held over the canvas moves the view with a drag and moves nothing of the
+ * drawing, though a square lies under the pointer; the pointer grabs meanwhile.
+ */
+async function spacePanSteps(page, layers) {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("v");
+  const board = await page.locator("#canvas").boundingBox();
+  const middle = [board.x + board.width * 0.4, board.y + board.height * 0.5];
+  const [scale, offsetX, offsetY] = (
+    await page.$eval("#canvas", (canvas) => canvas.dataset.view)
+  )
+    .split(",")
+    .map(Number);
+  const under = [
+    (middle[0] - board.x - offsetX) / scale,
+    (middle[1] - board.y - offsetY) / scale,
+  ];
+  await page.evaluate(
+    ([layer, x, y]) =>
+      window.app.edit("Sample square", [
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id: "space-sample",
+            kind: "rect",
+            name: "Sample square",
+            transform: [1, 0, 0, 1, x - 20, y - 20],
+            style: { fill: "#cccccc", stroke: "#000000", strokeWidth: 0.2 },
+            process: null,
+            width: 40,
+            height: 40,
+            cornerRadius: 0,
+          },
+        },
+      ]),
+    [layers.cut, ...under],
+  );
+  await page.waitForFunction(
+    async () => (await window.app.document()).objects["space-sample"],
+    null,
+    { timeout: 5_000 },
+  );
+  const state = () =>
+    page.evaluate(async () => ({
+      view: document.querySelector("#canvas").dataset.view,
+      space: document.querySelector("#canvas").dataset.space ?? null,
+      steps: (await window.app.history()).done.length,
+      square: (await window.app.document()).objects[
+        "space-sample"
+      ]?.transform.join(),
+    }));
+  const before = await state();
+  await page.mouse.move(...middle);
+  await page.mouse.move(middle[0] + 3, middle[1] + 3);
+  await page.keyboard.down("Space");
+  const grab = await page.$eval(
+    "#canvas",
+    (canvas) => getComputedStyle(canvas).cursor,
+  );
+  await page.mouse.down();
+  await page.mouse.move(middle[0] + 120, middle[1] + 60, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  const after = await state();
+  expect(
+    grab === "grab" &&
+      after.view !== before.view &&
+      after.steps === before.steps &&
+      after.square === before.square &&
+      after.space === null,
+    `Space and a drag left ${JSON.stringify({ grab, before, after })}.`,
+  );
+  // The artboard fits the window again.
+  await page.keyboard.press("Shift+Digit1");
+}
+
+/**
+ * Undo and redo by key with many objects, as a traced picture has: Ctrl+Z twice right
+ * after a nudge of all of them takes back the nudges and then the objects, the second
+ * press as sure as the first; redo brings both back; a list chosen from last leaves
+ * the keys to the drawing; and a text typed right after its click, before its field
+ * is there in the large drawing, keeps every letter.
+ */
+async function undoKeySteps(page, mod, layers) {
+  const before = await page.$eval("#canvas", (canvas) =>
+    Number(canvas.dataset.objects),
+  );
+  await page.evaluate(async (layer) => {
+    await window.app.edit(
+      "Many samples",
+      Array.from({ length: 1000 }, (_, at) => ({
+        type: "add-object",
+        layer,
+        index: at,
+        object: {
+          id: `key-sample-${at}`,
+          kind: "rect",
+          name: `Sample ${at}`,
+          transform: [
+            1,
+            0,
+            0,
+            1,
+            10 + (at % 40) * 6,
+            10 + Math.floor(at / 40) * 6,
+          ],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 3,
+          height: 3,
+          cornerRadius: 0,
+        },
+      })),
+    );
+  }, layers.cut);
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    before + 1000,
+    { timeout: 30_000 },
+  );
+  const xIs = (x) =>
+    page.waitForFunction(
+      async (x) =>
+        (await window.app.document()).objects["key-sample-0"]?.transform[4] ===
+        x,
+      x,
+      { timeout: 30_000 },
+    );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("v");
+  await page.keyboard.press(`${mod}+a`);
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.selected.split(" ").length >= n,
+    1000,
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await xIs(12);
+  // Twice at once, the second right after the first, as a user goes back.
+  await page.keyboard.press(`${mod}+z`);
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    before,
+    { timeout: 30_000 },
+  );
+  // Redo brings the samples back, then their nudges: Ctrl+Y where the system has it.
+  await page.keyboard.press(mod === "Meta" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await xIs(12);
+  // A list chosen from last has no undo of its own: the keys undo the drawing there.
+  await page.focus("#grid-spacing");
+  await page.keyboard.press(`${mod}+z`);
+  await xIs(10);
+  // A text typed right after its click keeps every letter, though its field comes later.
+  await page.evaluate(() => document.activeElement?.blur());
+  const board = await page.locator("#canvas").boundingBox();
+  await page.keyboard.press("t");
+  await page.mouse.click(
+    board.x + board.width * 0.3,
+    board.y + board.height * 0.8,
+  );
+  await page.keyboard.type("Dora");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    async () =>
+      Object.values((await window.app.document()).objects).some(
+        (object) => object.kind === "text" && object.text === "Dora",
+      ),
+    null,
+    { timeout: 30_000 },
+  );
+  const tool = await page.$eval(
+    "#canvas",
+    (canvas) => canvas.dataset.activeTool,
+  );
+  expect(tool === "select", `Typing a text right away chose the tool ${tool}.`);
 }
 
 /** A rectangle of the walks of the check, outlined in black and without a fill. */
@@ -6237,6 +7230,366 @@ async function platesSteps(page, app) {
   });
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 0,
+  );
+}
+
+/**
+ * A made-up photo of the X1's bed under the drawing: two coasters, a board held by two
+ * white clamps, and a band of the frame along its top. The chat finds each piece and
+ * each holder on it, never the frame; Keep holders free in the sheet of the X1, in
+ * German, puts an area kept free on each clamp as one step, which undo takes back; a
+ * right click on a coaster draws its outline as a path; the check finds a part on a
+ * clamp, and the nesting lays the parts beside the clamps.
+ */
+async function bedSteps(page, app) {
+  const started = Date.now();
+  // The photo at 4 pixels per mm, as the overview camera's: the honeycomb, dark cells
+  // in bright walls, and on it what lies there, with a little noise of the camera.
+  const src = await page.evaluate(() => {
+    const [width, height, scale] = [400, 250, 4];
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const context = canvas.getContext("2d");
+    const image = context.createImageData(canvas.width, canvas.height);
+    const rect = (left, top, across, down) => (x, y) =>
+      x >= left && y >= top && x < left + across && y < top + down;
+    const disc = (cx, cy, r) => (x, y) => (x - cx) ** 2 + (y - cy) ** 2 < r * r;
+    const [poplar, clamp, frame] = [
+      [200, 172, 128],
+      [238, 238, 236],
+      [128, 130, 134],
+    ];
+    const things = [
+      [rect(0, 0, 400, 14), frame],
+      [disc(80, 75, 35), poplar],
+      [disc(165, 75, 35), poplar],
+      [rect(220, 40, 150, 180), poplar],
+      [rect(280, 30, 20, 25), clamp],
+      [rect(360, 120, 25, 20), clamp],
+    ];
+    let state = 7;
+    const random = () => {
+      state = (state * 16_807) % 2_147_483_647;
+      return state / 2_147_483_647 - 0.5;
+    };
+    for (let row = 0; row < canvas.height; row += 1) {
+      for (let column = 0; column < canvas.width; column += 1) {
+        const [x, y] = [(column + 0.5) / scale, (row + 0.5) / scale];
+        let colour = x % 6 < 1 || y % 6 < 1 ? [225, 225, 225] : [35, 35, 35];
+        for (const [shape, own] of things) {
+          if (shape(x, y)) {
+            colour = own;
+          }
+        }
+        const noise = random() * 6;
+        image.data.set(
+          [colour[0] + noise, colour[1] + noise, colour[2] + noise, 255],
+          (row * canvas.width + column) * 4,
+        );
+      }
+    }
+    context.putImageData(image, 0, 0);
+    return canvas.toDataURL("image/jpeg", 0.92);
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A photo of the bed", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-layer",
+        layer: {
+          id: "bed-cut",
+          name: "Cut",
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+        index: shown.layers.length,
+      },
+      {
+        type: "set-bed",
+        bed: {
+          shown: true,
+          kept: false,
+          photo: {
+            src,
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 250,
+            taken: "2026-12-09T09:00:00.000Z",
+            camera: "far",
+            thickness: 3,
+          },
+        },
+      },
+    ]);
+  }, src);
+  expect(!refused, `The photo of the bed was refused: ${refused}.`);
+  const client = await mcpClient(page, "Bed walk");
+  if (!client) {
+    return;
+  }
+  // The chat finds it all again on the photo: two coasters and the board, numbered
+  // as a reader goes, and the two clamps; the frame is no piece.
+  const before = Date.now();
+  const found = await callTool(client, "set_material_zone", { find: true });
+  const took = Date.now() - before;
+  const boxes = (list) =>
+    list.map(({ box }) =>
+      [box.x, box.y, box.width, box.height].map(Math.round),
+    );
+  const near = (box, expected) =>
+    box.every((value, at) => Math.abs(value - expected[at]) <= 2);
+  const pieces = boxes(found.pieces);
+  const holders = boxes(found.holders);
+  expect(
+    pieces.length === 3 &&
+      near(pieces[0], [45, 40, 70, 70]) &&
+      near(pieces[1], [130, 40, 70, 70]) &&
+      near(pieces[2], [220, 40, 150, 180]),
+    `The photo found the pieces ${JSON.stringify(pieces)}.`,
+  );
+  expect(
+    holders.length === 2 &&
+      near(holders[0], [280, 30, 20, 25]) &&
+      near(holders[1], [360, 120, 25, 20]) &&
+      found.holders.every(({ keptFree }) => keptFree === false),
+    `The photo found the holders ${JSON.stringify(found.holders)}.`,
+  );
+  // The sheet of the X1, in German: the holders with their button, which keeps them
+  // free as one step.
+  const unpaired = await page.evaluate(() => window.app.laser.status());
+  const laserStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("laser-status");
+      ipcMain.handle("laser-status", () => status);
+    }, status);
+  await laserStatus({
+    paired: true,
+    ip: "192.0.2.10",
+    name: "xTool X1",
+    serial: null,
+    busy: false,
+  });
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="keep-holders"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const line = await page.evaluate(() => {
+    const row = document.querySelector("#laser-sheet .laser-holders");
+    const button = row.querySelector("button");
+    const sheet = document.querySelector("#laser-form").getBoundingClientRect();
+    return {
+      text: row.querySelector("span").textContent,
+      label: button.textContent,
+      fits:
+        button.scrollHeight <= button.clientHeight + 1 &&
+        button.getBoundingClientRect().right <= sheet.right + 1,
+    };
+  });
+  expect(
+    line.text.startsWith("2 Halter auf dem Foto") &&
+      line.label === "Halter freihalten" &&
+      line.fits,
+    `The sheet shows the holders as ${JSON.stringify(line)}.`,
+  );
+  const reserved = () =>
+    page.evaluate(async () =>
+      Object.values((await window.app.document()).objects).filter(
+        (object) => object.reserved,
+      ),
+    );
+  await page.click('#laser-sheet [data-laser="keep-holders"]');
+  await page.waitForFunction(async () => {
+    const shown = await window.app.document();
+    return (
+      Object.values(shown.objects).filter((object) => object.reserved)
+        .length === 2
+    );
+  });
+  const kept = await reserved();
+  expect(
+    kept.map(({ name }) => name).join() === "Halter 1,Halter 2" &&
+      kept.every((each) => each.helper),
+    `Keep holders free made ${JSON.stringify(kept.map(({ name }) => name))}.`,
+  );
+  await page.waitForFunction(() =>
+    document
+      .querySelector("#laser-sheet .laser-holders")
+      ?.textContent.includes("werden freigehalten"),
+  );
+  // One undo takes both areas back, and redo brings them again.
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(async () =>
+    Object.values((await window.app.document()).objects).every(
+      (object) => !object.reserved,
+    ),
+  );
+  await page.evaluate(() => window.app.redo());
+  await page.waitForFunction(
+    async () =>
+      Object.values((await window.app.document()).objects).filter(
+        (object) => object.reserved,
+      ).length === 2,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await laserStatus(unpaired);
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  const read = await callTool(client, "read_bed");
+  expect(
+    read.holders.every(({ keptFree }) => keptFree),
+    `read_bed says of the holders ${JSON.stringify(read.holders)}.`,
+  );
+  // A right click on the first coaster: its outline as a path, selected.
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  await recordMenus(app);
+  const [x, y] = await onPage(80, 75);
+  await page.mouse.click(x, y, { button: "right" });
+  let labels = [];
+  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
+    await page.waitForTimeout(100);
+    labels = await app.evaluate(() =>
+      (globalThis.recordedMenus.at(-1) ?? []).map((item) => item.label ?? "—"),
+    );
+  }
+  expect(
+    labels.includes("Outline as Path") &&
+      labels.includes("All Outlines as Paths") &&
+      !labels.includes("Keep Holders Free"),
+    `The menu on a coaster shows ${labels.join(", ")}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Outline as Path")
+      .click(),
+  );
+  await page.waitForFunction(async () =>
+    Object.values((await window.app.document()).objects).some(
+      (object) => object.name === "Outline of piece 1",
+    ),
+  );
+  const outline = await page.evaluate(async () => {
+    const path = Object.values((await window.app.document()).objects).find(
+      (object) => object.name === "Outline of piece 1",
+    );
+    const numbers = path.d.match(/-?\d+(\.\d+)?/g).map(Number);
+    const xs = numbers.filter((_, at) => at % 2 === 0);
+    const ys = numbers.filter((_, at) => at % 2 === 1);
+    return [
+      Math.min(...xs),
+      Math.min(...ys),
+      Math.max(...xs) - Math.min(...xs),
+      Math.max(...ys) - Math.min(...ys),
+    ].map(Math.round);
+  });
+  expect(
+    near(outline, [45, 40, 70, 70]),
+    `The outline of the coaster lies at ${JSON.stringify(outline)}.`,
+  );
+  // A part laid on a clamp is what the check finds; nested, the parts lie on the
+  // material and off the clamps.
+  const parts = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const ids = Object.keys(shown.objects).filter(
+      (id) => shown.objects[id].kind === "path",
+    );
+    const made = Array.from({ length: 8 }, (_, at) => `bed-part-${at}`);
+    await window.app.edit("Parts for the bed", [
+      ...ids.map((id) => ({ type: "remove-object", id })),
+      ...made.map((id, at) => ({
+        type: "add-object",
+        layer: "bed-cut",
+        index: at,
+        object: {
+          id,
+          kind: "rect",
+          name: `Muster ${at + 1}`,
+          transform: [1, 0, 0, 1, 282, 32],
+          style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+          process: null,
+          width: 30,
+          height: 30,
+          cornerRadius: 0,
+        },
+      })),
+    ]);
+    return made;
+  });
+  const checked = await callTool(client, "check_document");
+  expect(
+    checked.findings.some((finding) => finding.kind === "reserved"),
+    `The check found ${JSON.stringify(checked.findings.map(({ kind }) => kind))}.`,
+  );
+  await callTool(client, "nest_objects", { ids: parts, plates: false });
+  const laid = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const boxOf = (object) => {
+      const [a, b, c, d, e, f] = object.transform;
+      const corners = [
+        [0, 0],
+        [object.width, 0],
+        [object.width, object.height],
+        [0, object.height],
+      ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+      const xs = corners.map(([x]) => x);
+      const ys = corners.map(([, y]) => y);
+      return [
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      ];
+    };
+    const objects = Object.values(shown.objects);
+    const areas = objects.filter((object) => object.reserved).map(boxOf);
+    return objects
+      .filter((object) => object.name.startsWith("Muster"))
+      .map(boxOf)
+      .filter((box) =>
+        areas.some(
+          (area) =>
+            box[0] < area[2] &&
+            area[0] < box[2] &&
+            box[1] < area[3] &&
+            area[1] < box[3],
+        ),
+      ).length;
+  });
+  expect(laid === 0, `${laid} nested parts lie on a clamp.`);
+  // Clean up: the drawing as the next walk expects it, without the bed.
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the bed walk", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      { type: "remove-layer", id: "bed-cut" },
+      { type: "set-bed", bed: null },
+    ]);
+  });
+  await client.close();
+  console.log(
+    `Bed: found 3 pieces and 2 holders in ${took} ms; the walk took ${Date.now() - started} ms.`,
   );
 }
 
@@ -7329,6 +8682,366 @@ async function speedSteps(page, app) {
   }
 }
 
+/** A project of many small stars in rows, each a path of its own. */
+function starsProject(count) {
+  const start = welcomeDocument();
+  const layers = start.layers.map((layer) => ({ ...layer, objects: [] }));
+  const objects = {};
+  for (let at = 0; at < count; at += 1) {
+    const [x, y] = [10 + (at % 60) * 10, 10 + Math.floor(at / 60) * 6];
+    const points = Array.from({ length: 24 }, (_, corner) => {
+      const angle = (corner * 15 * Math.PI) / 180;
+      const radius = corner % 2 ? 1.5 : 3;
+      return `${(x + radius * Math.cos(angle)).toFixed(2)} ${(y + radius * Math.sin(angle)).toFixed(2)}`;
+    });
+    const id = `star-${at}`;
+    objects[id] = {
+      id,
+      kind: "path",
+      name: `Star ${at + 1}`,
+      transform: [1, 0, 0, 1, 0, 0],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+      d: `M${points.join(" L")} Z`,
+    };
+    layers[0].objects.push(id);
+  }
+  return packProject({ ...start, objects, layers }, "0.0.0", {
+    session: null,
+    entries: [],
+  });
+}
+
+/**
+ * A drawing of 3000 paths, as a user zooms, pans and moves in it: the canvas follows a
+ * zoom and a pan with the picture of its last drawing and draws it sharp again once the
+ * view rests, exactly as a drawing anew; a change of the selection alone shows the
+ * picture as it was, to the pixel; a drag of one star draws it over the picture of the
+ * others, and letting go draws all anew with the star moved.
+ */
+async function canvasSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-canvas-"));
+  const file = path.join(folder, "Sterne.promptline");
+  writeFileSync(file, starsProject(3000));
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  /** Notes each picture that the canvas shows from now on, for what follows to look at. */
+  const watchPictures = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector("#canvas");
+      globalThis.pictures = [];
+      globalThis.pictureWatch?.disconnect();
+      globalThis.pictureWatch = new MutationObserver(() =>
+        globalThis.pictures.push(canvas.dataset.picture),
+      );
+      globalThis.pictureWatch.observe(canvas, {
+        attributeFilter: ["data-picture", "data-objects"],
+      });
+    });
+  const pictures = () => page.evaluate(() => globalThis.pictures);
+  const viewOf = () => page.$eval("#canvas", (canvas) => canvas.dataset.view);
+  /** Waits until the canvas shows its drawing anew, sharp, for two frames. */
+  const sharp = async () => {
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.picture !== "scaled",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+  };
+  try {
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+    await page.evaluate(() => window.app.project("open"));
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#title")?.textContent === "Sterne" &&
+        Number(document.querySelector("#canvas").dataset.objects) === 3000,
+      null,
+      { timeout: 30_000 },
+    );
+    const canvas = page.locator("#canvas");
+    const box = await canvas.boundingBox();
+    const mod =
+      (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+        ? "Meta"
+        : "Control";
+    /** Where a point of the artboard is on the page, as the canvas shows it now. */
+    const onPage = async (x, y) => {
+      const [scale, left, top] = (await viewOf()).split(",").map(Number);
+      return [box.x + left + x * scale, box.y + top + y * scale];
+    };
+    /**
+     * The picture of the stars as the screen shows it, without the panels that float
+     * over the canvas beside them.
+     */
+    const stars = async () => {
+      const [left, top] = await onPage(5, 5);
+      const [right, bottom] = await onPage(605, 309);
+      return page.screenshot({
+        clip: { x: left, y: top, width: right - left, height: bottom - top },
+      });
+    };
+    // The pointer rests on the canvas below the stars, where nothing lights up.
+    const empty = await onPage(300, 312);
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          document.elementFromPoint(x, y) === document.querySelector("#canvas"),
+        empty,
+      ),
+      "Something lies over the canvas below the stars.",
+    );
+    await page.mouse.move(...empty);
+    await sharp();
+    const first = await stars();
+
+    // Select All, then Escape: the picture of the drawing as it was, to the pixel.
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(`${mod}+a`);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.selected.split(" ").length ===
+        3000,
+      null,
+      { timeout: 10_000 },
+    );
+    await watchPictures();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.selected === "",
+    );
+    await sharp();
+    expect(
+      (await pictures()).includes("kept"),
+      `The canvas drew 3000 paths anew for a change of the selection: ${JSON.stringify(await pictures())}.`,
+    );
+    expect(
+      (await stars()).equals(first),
+      "The picture of the drawing kept for the selection differs from the drawing.",
+    );
+
+    // A drag of one star by its right tip: the star over the picture of the others.
+    const tip = await onPage(13, 10);
+    await page.mouse.move(...tip);
+    await watchPictures();
+    await page.mouse.down();
+    await page.mouse.move(tip[0] + 40, tip[1] + 30, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      async () =>
+        (await window.app.document()).objects["star-0"].transform[4] > 0,
+      null,
+      { timeout: 30_000 },
+    );
+    await sharp();
+    const dragged = await pictures();
+    expect(
+      dragged.includes("under") && dragged.at(-1) === "",
+      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then all anew.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async () =>
+        (await window.app.document()).objects["star-0"].transform[4] === 0,
+      null,
+      { timeout: 30_000 },
+    );
+    await page.mouse.move(...empty);
+    await sharp();
+
+    // A zoom with Ctrl and the wheel, and a pan with the middle button.
+    await watchPictures();
+    const before = await viewOf();
+    await page.keyboard.down("Control");
+    for (let step = 0; step < 4; step += 1) {
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(16);
+    }
+    await page.keyboard.up("Control");
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(empty[0] + 60, empty[1] - 40, { steps: 6 });
+    await page.mouse.up({ button: "middle" });
+    await page.waitForTimeout(300);
+    await sharp();
+    const moved = await pictures();
+    expect(
+      (await viewOf()) !== before &&
+        moved.includes("scaled") &&
+        moved.at(-1) === "",
+      `The zoom and the pan showed ${JSON.stringify(moved)}, not the picture scaled and then drawn sharp.`,
+    );
+    // Sharp again, exactly as a drawing anew: the outline view on and off again.
+    const rested = await stars();
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "true",
+    );
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "false",
+    );
+    await sharp();
+    expect(
+      (await stars()).equals(rested),
+      "The drawing after the zoom and the pan differs from the same drawn anew.",
+    );
+    await page.evaluate(() => globalThis.pictureWatch.disconnect());
+
+    // The tab goes again, saved where it has the undone drag as a change.
+    if (await page.isVisible("#doc-tabs [aria-selected=true] .doc-dirty")) {
+      await page.evaluate(() => window.app.project("save"));
+      await page.waitForSelector("#doc-tabs [aria-selected=true] .doc-dirty", {
+        state: "detached",
+        timeout: 30_000,
+      });
+    }
+    await page.evaluate(async () => {
+      const tab = document.querySelector("#doc-tabs [aria-selected=true]");
+      await window.app.closeTab(Number(tab.dataset.tab));
+    });
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+          (each) => each.textContent === "Sterne",
+        ),
+      null,
+      { timeout: 10_000 },
+    );
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A large step, as the user goes: 1500 paths come in one step in a tab of their own,
+ * which undo takes back and redo brings again, each at once; another tab and back
+ * shows the drawing at once, as the picture of the tab, and draws it right after; and
+ * the panel of the layers lists the objects once it shows. The sheets that the page
+ * loads the first time they open are walked by their own steps, such as codesSteps.
+ */
+async function historySteps(page) {
+  const drawn = (count) =>
+    page.waitForFunction(
+      (n) => document.querySelector("#canvas").dataset.objects === n,
+      String(count),
+      { timeout: 20_000 },
+    );
+  await page.evaluate(() => window.app.project("new-tab"));
+  await drawn(0);
+  const { active: large } = await page.evaluate(() => window.app.tabs());
+  const layer = (await page.evaluate(() => window.app.document())).layers[0].id;
+  const operations = Array.from({ length: 1500 }, (_, index) => ({
+    type: "add-object",
+    layer,
+    index,
+    object: {
+      id: `Probe ${index}`,
+      kind: "path",
+      name: `Probe ${index}`,
+      transform: [1, 0, 0, 1, (index % 50) * 4, Math.floor(index / 50) * 4],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.2 },
+      process: null,
+      d: "M 0 0 L 3 0 L 3 3 Z",
+    },
+  }));
+  await page.evaluate((all) => window.app.edit("Probe", all), operations);
+  await drawn(1500);
+  // Undo, as Edit > Undo asks, takes the step back, and redo brings it again, each at once.
+  const timed = async (step, count) => {
+    const start = Date.now();
+    await page.evaluate((name) => window.app[name](), step);
+    await drawn(count);
+    return Date.now() - start;
+  };
+  const undoing = await timed("undo", 0);
+  const redoing = await timed("redo", 1500);
+  expect(
+    undoing < 3_000 && redoing < 5_000,
+    `Undo of 1500 paths took ${undoing} ms, redo ${redoing} ms.`,
+  );
+  // Another tab, and back by its tab: the picture shows before the drawing is drawn.
+  await page.evaluate(() => window.app.project("new-tab"));
+  await drawn(0);
+  const { active: other } = await page.evaluate(() => window.app.tabs());
+  const back = await page.evaluate(async (id) => {
+    const canvas = document.querySelector("#canvas");
+    delete canvas.dataset.picture;
+    const start = performance.now();
+    const marks = {};
+    const done = new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (
+          marks.picture === undefined &&
+          canvas.dataset.picture === String(id)
+        ) {
+          marks.picture = performance.now() - start;
+          marks.drawnThen = canvas.dataset.objects;
+        }
+        if (canvas.dataset.objects === "1500") {
+          marks.drawn = performance.now() - start;
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(canvas, { attributes: true });
+    });
+    document.querySelector(`#doc-tabs [data-tab="${id}"]`).click();
+    await Promise.race([
+      done,
+      new Promise((resolve) => setTimeout(resolve, 20_000)),
+    ]);
+    return marks;
+  }, large);
+  expect(
+    back.picture !== undefined &&
+      back.drawnThen === "0" &&
+      back.picture < 1_000 &&
+      back.drawn < 10_000,
+    `Back to the large tab: ${JSON.stringify(back)}.`,
+  );
+  // The panel of the layers lists the objects once it shows.
+  await page.click('[data-panel="layers"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#layers .node[data-object]").length === 1500,
+    null,
+    { timeout: 20_000 },
+  );
+  await page.click('[data-panel="chat"]');
+  // The two tabs go again; the large one asks about its changes, which go.
+  await page.evaluate((id) => window.app.closeTab(id), other);
+  await page.evaluate((id) => {
+    void window.app.closeTab(id);
+  }, large);
+  await page.waitForSelector("#alert[open]");
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForFunction(
+    (ids) =>
+      ids.every(
+        (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      ),
+    [large, other],
+    { timeout: 10_000 },
+  );
+}
+
 /**
  * The user's materials, as a user goes: Edit Materials at the end of the material menu
  * opens the library, where a new material is named and learns an example photo from a
@@ -7534,6 +9247,312 @@ async function materialsSteps(page, app) {
   expect(
     unknown.value === id && unknown.text?.includes("Probe Kork"),
     `The menu of the material shows ${JSON.stringify(unknown)} once it is deleted.`,
+  );
+}
+
+/**
+ * One material picker everywhere: the sheet of the xTool devices shows the drawing's
+ * material in the same menu as the layers panel, Promptline's materials in their
+ * group, each thickness said once, and *Edit Materials…* last, which opens the library
+ * over the sheet. Chosen there, a material is the drawing's, with the values of its
+ * layers and the thickness, as one step that one undo takes back from both menus. The
+ * actions of the X1 stand as a calm list whose "?" opens an explanation, with small
+ * tags where untried; German fits, light and dark. A material test keeps a material of
+ * its own in the same menu. The main process stands in for a paired X1, so nothing
+ * reaches a device.
+ */
+async function materialPickerSteps(page, app) {
+  const language = await page.evaluate(() => document.documentElement.lang);
+  const status = await page.evaluate(() => window.app.laser.status());
+  const laserStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("laser-status");
+      ipcMain.handle("laser-status", () => status);
+    }, status);
+  await laserStatus({
+    paired: true,
+    ip: "192.0.2.10",
+    name: "xTool X1",
+    serial: null,
+    busy: false,
+  });
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.click('[data-panel="layers"]');
+  await page.selectOption("#material", "plywood-3");
+  await page.waitForFunction(
+    async () => (await window.app.document()).material?.id === "plywood-3",
+  );
+  const before = await page.evaluate(async () =>
+    (await window.app.document()).layers.map((layer) => layer.laser),
+  );
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="capture"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const pickers = () =>
+    page.evaluate(async () => {
+      const sheet = document.querySelector(
+        '#laser-sheet select[name="material"]',
+      );
+      const panel = document.querySelector("#material");
+      return {
+        drawing: (await window.app.document()).material?.id,
+        sheet: sheet?.value,
+        panel: panel.value,
+        thickness: document.querySelector(
+          '#laser-sheet input[name="thickness"]',
+        )?.value,
+        groups: [...(sheet?.querySelectorAll("optgroup") ?? [])].map(
+          (group) => group.label,
+        ),
+        labels: [...(sheet?.options ?? [])].map((option) => option.textContent),
+        panelLabels: [...panel.options].map((option) => option.textContent),
+        said: document.querySelector('#laser-sheet [role="status"]')
+          ?.textContent,
+      };
+    });
+  const opened = await pickers();
+  expect(
+    opened.sheet === "plywood-3" &&
+      opened.panel === "plywood-3" &&
+      opened.thickness === "3" &&
+      opened.groups.at(-1) === "Von Promptline" &&
+      opened.labels.includes("Birkensperrholz 3 mm") &&
+      opened.labels.includes("Schiefer · 5 mm") &&
+      !opened.labels.some((label) => /(\d+(?:,\d+)?) mm · \1 mm/.test(label)) &&
+      opened.labels.at(-1) === "Materialien bearbeiten …" &&
+      JSON.stringify(opened.labels) === JSON.stringify(opened.panelLabels),
+    `The device sheet opened its material as ${JSON.stringify(opened)}.`,
+  );
+  // Chosen in the device sheet, slate is the drawing's, in the layers panel too, and
+  // the thickness follows it.
+  await page.selectOption('#laser-sheet select[name="material"]', "slate");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet input[name="thickness"]')?.value ===
+        "5" && document.querySelector("#material")?.value === "slate",
+    null,
+    { timeout: 15_000 },
+  );
+  const chosen = await pickers();
+  expect(
+    chosen.drawing === "slate" &&
+      chosen.sheet === "slate" &&
+      chosen.said?.includes("Schiefer"),
+    `Choosing slate in the device sheet gave ${JSON.stringify(chosen)}.`,
+  );
+  // One undo takes back the material, the values of the layers and the thickness.
+  const undone = await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#laser-sheet input[name="thickness"]')?.value ===
+        "3" &&
+      document.querySelector('#laser-sheet select[name="material"]')?.value ===
+        "plywood-3",
+    null,
+    { timeout: 15_000 },
+  );
+  const back = await pickers();
+  const layersBack = await page.evaluate(async () =>
+    (await window.app.document()).layers.map((layer) => layer.laser),
+  );
+  expect(
+    undone === "Set the material Slate" &&
+      back.drawing === "plywood-3" &&
+      back.panel === "plywood-3" &&
+      JSON.stringify(layersBack) === JSON.stringify(before),
+    `Undo of the material undid "${undone}" to ${JSON.stringify(back)}, the layers ${JSON.stringify(layersBack)}.`,
+  );
+  // The actions as a calm list: a tooltip each, the explanation behind its "?", and a
+  // small tag where untried. In German, light and dark, nothing breaks or is cut off.
+  await page.click('#laser-sheet [data-laser="help:measure"]');
+  await page.waitForSelector("#laser-sheet .laser-help-text");
+  const calm = await page.evaluate(() => {
+    const tags = [...document.querySelectorAll("#laser-sheet .experimental")];
+    return {
+      help: document.querySelector("#laser-sheet .laser-help-text").textContent,
+      expanded: document
+        .querySelector('#laser-sheet [data-laser="help:measure"]')
+        .getAttribute("aria-expanded"),
+      order: [
+        ...document.querySelectorAll("#laser-sheet .laser-action-button"),
+      ].map((button) => button.dataset.laser),
+      tip: document.querySelector('#laser-sheet [data-laser="capture"]').title,
+      tags: tags.map((tag) => tag.textContent),
+      sizes: tags.map((tag) =>
+        Number.parseFloat(getComputedStyle(tag).fontSize),
+      ),
+      paragraphs: document.querySelectorAll("#laser-sheet .laser-actions p")
+        .length,
+      bottom: [
+        ...document.querySelectorAll("#laser-sheet .sheet-buttons button"),
+      ].map((button) => button.textContent),
+    };
+  });
+  expect(
+    calm.help.startsWith("Miss die Höhe") &&
+      calm.expanded === "true" &&
+      calm.order.join() ===
+        "capture,live,capture-measured,on-material,measure,capture-mosaic,align" &&
+      calm.tip === "Das Bett fotografieren und das Material darauf finden" &&
+      calm.tags.length === 4 &&
+      calm.tags.every((tag) => tag === "Experimentell") &&
+      calm.sizes.every((size) => size <= 11) &&
+      calm.paragraphs === 1 &&
+      calm.bottom.join() === "Schließen",
+    `The device sheet shows its actions as ${JSON.stringify(calm)}.`,
+  );
+  const crowded = () =>
+    page.evaluate(() => {
+      const sheet = document
+        .querySelector("#laser-form")
+        .getBoundingClientRect();
+      return [
+        ...document.querySelectorAll(
+          "#laser-sheet button, #laser-sheet select, #laser-sheet .laser-action-label",
+        ),
+      ]
+        .filter(
+          (each) =>
+            each.scrollHeight > each.clientHeight + 1 ||
+            each.scrollWidth > each.clientWidth + 1 ||
+            each.getBoundingClientRect().right > sheet.right + 1,
+        )
+        .map((each) => each.textContent.slice(0, 40) || each.name);
+    });
+  const wasDark = await page.evaluate(
+    () => matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    const cut = await crowded();
+    const look = await page.evaluate(() => {
+      const label = document.querySelector("#laser-sheet .laser-action-label");
+      const icon = document.querySelector(
+        "#laser-sheet .laser-action.main .laser-action-icon",
+      );
+      return [getComputedStyle(label).color, getComputedStyle(icon).color];
+    });
+    expect(
+      cut.length === 0 &&
+        look[0].startsWith(
+          colorScheme === "dark" ? "rgba(255, 255, 255" : "rgba(0, 0, 0",
+        ) &&
+        look[1] === "rgb(255, 255, 255)",
+      `In ${colorScheme}, the device sheet cuts ${cut.join(", ")} and shows ${look.join(" and ")}.`,
+    );
+  }
+  await page.emulateMedia({ colorScheme: wasDark ? "dark" : "light" });
+  await page.click('#laser-sheet [data-laser="help:measure"]');
+  await page.waitForFunction(
+    () => !document.querySelector("#laser-sheet .laser-help-text"),
+  );
+  // Its last line opens the library over the sheet, which keeps its material; a new
+  // material of the user's own then stands first in its own group.
+  await page.selectOption('#laser-sheet select[name="material"]', "::edit");
+  await page.waitForSelector(
+    '#materials-sheet[open] [data-materials-act="new"]',
+  );
+  const kept = await pickers();
+  expect(
+    kept.sheet === "plywood-3" &&
+      kept.drawing === "plywood-3" &&
+      (await page.evaluate(() => document.querySelector("#laser-sheet").open)),
+    `Edit Materials… left the device sheet at ${JSON.stringify(kept)}.`,
+  );
+  await page.click('#materials-sheet [data-materials-act="new"]');
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("name") === "name",
+  );
+  await page.fill('#materials-form [name="name"]', "Probe Filz");
+  await page.press('#materials-form [name="name"]', "Enter");
+  await page.waitForFunction(() =>
+    document
+      .querySelector('#laser-sheet select[name="material"] optgroup')
+      ?.textContent.includes("Probe Filz"),
+  );
+  const own = await pickers();
+  expect(
+    own.groups[0] === "Eigene Materialien" &&
+      own.groups.at(-1) === "Von Promptline" &&
+      own.labels.some((label) => /^Probe Filz · [\d,]+ mm$/.test(label)) &&
+      own.sheet === "plywood-3",
+    `With a material of the user's own, the device sheet offers ${JSON.stringify(own)}.`,
+  );
+  await page.click('#materials-sheet [data-materials-act="delete"]');
+  await page.waitForSelector("#alert[open]");
+  await page.click("#alert button.default");
+  await page.waitForFunction(
+    () =>
+      !document
+        .querySelector('#laser-sheet select[name="material"]')
+        ?.textContent.includes("Probe Filz"),
+  );
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  await page.waitForSelector("#materials-sheet", { state: "hidden" });
+  expect(
+    await page.evaluate(() => document.querySelector("#laser-sheet").open),
+    "Closing the library closed the device sheet as well.",
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.waitForSelector("#laser-sheet", { state: "hidden" });
+  // A material test tests a material of its own on purpose, in the same menu, whose
+  // last line opens the library too.
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="test-grid"]');
+  await page.waitForSelector("#grid-sheet[open]");
+  const grid = await page.evaluate(() => {
+    const picker = document.querySelector('#grid-form [name="material"]');
+    return {
+      value: picker.value,
+      first: picker.options[0]?.textContent,
+      last: [...picker.options].at(-1)?.textContent,
+      groups: [...picker.querySelectorAll("optgroup")].map(
+        (group) => group.label,
+      ),
+    };
+  });
+  expect(
+    grid.value === "plywood-3" &&
+      grid.first === "Kein Material" &&
+      grid.last === "Materialien bearbeiten …" &&
+      grid.groups.at(-1) === "Von Promptline",
+    `The material test offers its material as ${JSON.stringify(grid)}.`,
+  );
+  await page.selectOption('#grid-form [name="material"]', "walnut-3");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#grid-sheet")?.open &&
+      document.querySelector('#grid-form [name="material"]')?.value ===
+        "walnut-3",
+  );
+  await page.selectOption('#grid-form [name="material"]', "::edit");
+  await page.waitForSelector(
+    '#materials-sheet[open] [data-materials-act="done"]',
+  );
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  await page.waitForSelector("#materials-sheet", { state: "hidden" });
+  const tested = await page.evaluate(async () => ({
+    open: document.querySelector("#grid-sheet").open,
+    test: document.querySelector('#grid-form [name="material"]')?.value,
+    drawing: (await window.app.document()).material?.id,
+  }));
+  expect(
+    tested.open && tested.test === "walnut-3" && tested.drawing === "plywood-3",
+    `After the library, the material test shows ${JSON.stringify(tested)}.`,
+  );
+  await page.click('#grid-form [data-grid="cancel"]');
+  await page.waitForSelector("#grid-sheet", { state: "hidden" });
+  await laserStatus(status);
+  await page.evaluate(
+    (language) => window.app.setSettings({ language }),
+    language,
+  );
+  await page.waitForFunction(
+    (language) => document.documentElement.lang === language,
+    language,
   );
 }
 
@@ -9271,16 +11290,31 @@ async function batchSteps(page) {
       `run_tools made the sample as ${JSON.stringify(made).slice(0, 600)}.`,
     );
     // The texts of the drawing, each as the window got it.
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       globalThis.batchSeen = [];
-      window.app.onDocumentChanged((shown) =>
+      // The window gets each step as what it changed, so the objects follow it here.
+      const objects = { ...(await window.app.document()).objects };
+      window.app.onDocumentChanged((message) => {
+        if ("document" in message) {
+          for (const id of Object.keys(objects)) {
+            delete objects[id];
+          }
+          Object.assign(objects, message.document.objects);
+        } else {
+          for (const id of message.patch.removed) {
+            delete objects[id];
+          }
+          for (const [id, object] of message.patch.objects) {
+            objects[id] = object;
+          }
+        }
         globalThis.batchSeen.push({
           at: performance.now(),
-          muster: Object.values(shown.objects).filter((object) =>
+          muster: Object.values(objects).filter((object) =>
             object.text?.startsWith("Muster"),
           ).length,
-        }),
-      );
+        });
+      });
     });
     const stepsBefore = (await page.evaluate(() => window.app.history())).done
       .length;
@@ -9739,10 +11773,13 @@ async function photoSteps(page) {
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="portrait"] .name');
   await page.click('[data-panel="inspector"]');
-  await page.click('#panel-inspector [data-act="raster:floyd-steinberg"]');
+  await page.selectOption(
+    '#panel-inspector select[name="raster-mode"]',
+    "floyd-steinberg",
+  );
   await page.waitForSelector(
-    '#panel-inspector [data-act="raster:floyd-steinberg"][aria-pressed="true"]',
-    { timeout: 5_000 },
+    '#panel-inspector [data-act="raster:floyd-steinberg"][selected]',
+    { state: "attached", timeout: 5_000 },
   );
   const sliders = await page.evaluate(() => ({
     names: [
@@ -10321,7 +12358,13 @@ async function stampSteps(page, app) {
   await command("stamp");
   await page.waitForSelector("#stamp-sheet[open]");
   const again = await page.inputValue('#stamp-form input[name="margin"]');
-  expect(again === "4", `The sheet opened again with the margin ${again}.`);
+  const againMaterial = await page.inputValue(
+    '#stamp-form select[name="material"]',
+  );
+  expect(
+    again === "4" && againMaterial === "own-stamp-rubber",
+    `The sheet opened again with the margin ${again} and ${againMaterial}.`,
+  );
   await page.click('#stamp-form [data-stamp="cancel"]');
   await page.waitForSelector("#stamp-sheet", { state: "hidden" });
   // The chat makes one by the name of the letter, without the notch.
@@ -10622,11 +12665,10 @@ async function inlaySteps(page, app) {
     state: "attached",
   });
   if (
-    (await page.$(
-      '#panel-inspector details[data-group="make"]:not([open])',
-    )) !== null
+    (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+    null
   ) {
-    await page.click('#panel-inspector details[data-group="make"] > summary');
+    await page.click("#panel-inspector [data-more]");
   }
   await page.click('#panel-inspector [data-act="inlay"]');
   await page.waitForSelector("#inlay-sheet[open]");
@@ -10938,4 +12980,262 @@ async function personalizeSteps(page, app) {
     }
   }
   console.log(`A series of names walked in ${Date.now() - started} ms.`);
+}
+
+/**
+ * The inspector shows the few buttons that the selection needs most and "More …" with
+ * the rest by task; the search of commands, from Ctrl+K or its button, finds what runs
+ * on the selection by any word for it, the last used first, and Enter runs it; the "+"
+ * finds as one types. German names fit without wrapping.
+ */
+async function commandSteps(page) {
+  const started = Date.now();
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    return window.app.edit("A plate", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...Object.keys(shown.groups ?? {}).map((id) => ({
+        type: "remove-group",
+        id,
+      })),
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "c-plate",
+          kind: "rect",
+          name: "Sample plate",
+          transform: [1, 0, 0, 1, 40, 40],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 40,
+          height: 20,
+          cornerRadius: 0,
+        },
+      },
+    ]);
+  });
+  expect(!refused, `The plate was refused: ${refused}.`);
+  const drawn = () =>
+    page.evaluate(() =>
+      Number(document.querySelector("#canvas").dataset.objects),
+    );
+  const objectsBecome = (count) =>
+    page.waitForFunction(
+      (count) =>
+        document.querySelector("#canvas").dataset.objects === String(count),
+      count,
+      { timeout: 5_000 },
+    );
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="c-plate"]');
+  await page.click('[data-panel="inspector"]');
+  // In sight: a few buttons and More …, open as it was left at the start.
+  const sight = await page.evaluate(() => ({
+    primary: [
+      ...document.querySelectorAll(
+        "#panel-inspector .actions.primary [data-act]",
+      ),
+    ].map((each) => each.dataset.act),
+    more: document
+      .querySelector("#panel-inspector [data-more]")
+      ?.getAttribute("aria-expanded"),
+    tasks: [
+      ...document.querySelectorAll("#panel-inspector .more-group h4"),
+    ].map((each) => each.textContent),
+  }));
+  expect(
+    sight.primary.length >= 1 &&
+      sight.primary.length <= 5 &&
+      sight.more === "true" &&
+      sight.tasks.join() === "Make,Arrange,Shape,Laser",
+    `The inspector showed ${JSON.stringify(sight)}.`,
+  );
+  // Closed, More … hides the rest, and stays closed for the next selection.
+  await page.click("#panel-inspector [data-more]");
+  await page.waitForSelector("#panel-inspector #more-actions", {
+    state: "hidden",
+  });
+  expect(
+    !(await page.isVisible('#panel-inspector [data-act="contour:out"]')) &&
+      (await page.evaluate(() =>
+        localStorage.getItem("promptline.inspector.open"),
+      )) === "[]",
+    "More … didn't close.",
+  );
+  // Ctrl+K finds Offset Outside, hidden in More …, and Enter runs it.
+  const before = await drawn();
+  await page.keyboard.press("Control+K");
+  await page.waitForSelector("#palette[open]");
+  await page.keyboard.type("outside");
+  const found = await page.textContent(
+    '#palette-list [aria-selected="true"] .label',
+  );
+  expect(found === "Offset Outside", `The search offered ${found} first.`);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#palette", { state: "hidden" });
+  await objectsBecome(before + 1);
+  await page.evaluate(() => window.app.undo());
+  await objectsBecome(before);
+  // The button of the title bar opens it too, the command used last first; another
+  // word finds a command, a German one too.
+  await page.click('#titlebar [data-command="search"]');
+  await page.waitForSelector("#palette[open]");
+  const recent = await page.evaluate(() => {
+    const entry = document.querySelector("#palette-list .entry");
+    return {
+      label: entry?.querySelector(".label")?.textContent,
+      kind: entry?.querySelector(".kind")?.textContent,
+      recent: entry?.classList.contains("recent"),
+      input: document.activeElement?.id,
+    };
+  });
+  expect(
+    recent.label === "Offset Outside" &&
+      recent.kind === "Shape" &&
+      recent.recent &&
+      recent.input === "palette-input",
+    `The search began with ${JSON.stringify(recent)}.`,
+  );
+  const firstFor = async (typed) => {
+    await page.fill("#palette-input", typed);
+    return page.textContent('#palette-list [aria-selected="true"] .label');
+  };
+  const words = {
+    Stempel: await firstFor("Stempel"),
+    QR: await firstFor("QR"),
+    Material: [
+      await firstFor("Material"),
+      ...(await page.$$eval("#palette-list .entry .label", (labels) =>
+        labels.map((each) => each.textContent),
+      )),
+    ],
+  };
+  expect(
+    words.Stempel === "As Stamp" &&
+      words.QR === "QR Code" &&
+      words.Material[0] === "Material Test" &&
+      words.Material.includes("Materials"),
+    `Other words found ${JSON.stringify(words)}.`,
+  );
+  // A sentence that names no command goes to the chat.
+  const asked = await firstFor("make a lid for this plate");
+  expect(
+    asked === "Ask the chat: “make a lid for this plate”",
+    `A sentence offered ${asked}.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#palette", { state: "hidden" });
+  // Without a selection, what needs one isn't offered.
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="c-plate"]');
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected === "",
+  );
+  await page.keyboard.press("Control+K");
+  await page.waitForSelector("#palette[open]");
+  const unselected = await page.evaluate(async () => {
+    const input = document.querySelector("#palette-input");
+    input.value = "outside";
+    input.dispatchEvent(new Event("input"));
+    return [...document.querySelectorAll("#palette-list .entry")].map(
+      (each) => each.className,
+    );
+  });
+  expect(
+    unselected.join() === "entry ask",
+    `Without a selection the search offered ${unselected}.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#palette", { state: "hidden" });
+  // The "+" finds as one types; Enter adds what fits best.
+  await page.click('#tools [data-command="add"]');
+  await page.waitForSelector("#add-menu:not([hidden])");
+  expect(
+    (await page.evaluate(() => document.activeElement?.name)) === "add-search",
+    "The field of the + has no focus.",
+  );
+  await page.keyboard.type("gear");
+  const fits = await page.evaluate(() => ({
+    tiles: [
+      ...document.querySelectorAll("#add-menu [data-add]:not([hidden])"),
+    ].map((each) => each.dataset.add),
+    groups: [
+      ...document.querySelectorAll("#add-menu .add-group:not([hidden]) h3"),
+    ].map((each) => each.textContent),
+  }));
+  expect(
+    fits.tiles.join() === "gear" && fits.groups.join() === "Construction",
+    `The + left ${JSON.stringify(fits)}.`,
+  );
+  await page.fill('#add-menu input[name="add-search"]', "zzzz");
+  expect(
+    (await page.textContent("#add-menu .add-none")) ===
+      "Nothing fits “zzzz”." && (await page.isVisible("#add-menu .add-none")),
+    "The + didn't say that nothing fits.",
+  );
+  await page.fill('#add-menu input[name="add-search"]', "Zahnrad");
+  const gears = await drawn();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#add-menu", { state: "hidden" });
+  await objectsBecome(gears + 1);
+  await page.evaluate(() => window.app.undo());
+  await objectsBecome(gears);
+  // In German, the names of the +, of the inspector and of the search fit in one
+  // line, and the + needs no scrolling.
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  const wraps = (selector) =>
+    page.evaluate(
+      (selector) =>
+        [...document.querySelectorAll(selector)]
+          .filter((each) => each.getClientRects().length > 0)
+          .flatMap((each) =>
+            each.getBoundingClientRect().height >
+              2 * parseFloat(getComputedStyle(each).fontSize) + 6 ||
+            each.scrollWidth > each.clientWidth + 1
+              ? [each.textContent]
+              : [],
+          ),
+      selector,
+    );
+  await page.click('#tools [data-command="add"]');
+  await page.waitForSelector("#add-menu:not([hidden])");
+  const plus = {
+    wrapped: await wraps("#add-menu [data-add] strong, #add-menu h3"),
+    scrolls: await page.evaluate(() => {
+      const menu = document.querySelector("#add-menu");
+      return menu.scrollHeight > menu.clientHeight + 1;
+    }),
+  };
+  await page.keyboard.press("Escape");
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="c-plate"]');
+  await page.click('[data-panel="inspector"]');
+  await page.click("#panel-inspector [data-more]");
+  const inspector = await wraps(
+    "#panel-inspector .actions button, #panel-inspector .more-group h4",
+  );
+  await page.keyboard.press("Control+K");
+  await page.waitForSelector("#palette[open]");
+  const search = await wraps("#palette-list .entry .label");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  expect(
+    plus.wrapped.length === 0 &&
+      !plus.scrolls &&
+      inspector.length === 0 &&
+      search.length === 0,
+    `German names wrap: ${JSON.stringify({ plus, inspector, search })}.`,
+  );
+  console.log(`The commands walked in ${Date.now() - started} ms.`);
 }

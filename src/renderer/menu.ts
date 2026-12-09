@@ -5,7 +5,8 @@
  */
 
 import type { DepthMethod } from "../shared/document/model.ts";
-import { type Locale, textOf } from "../shared/i18n.ts";
+import type { Locale } from "../shared/i18n.ts";
+import { ADD_GROUPS, addCommands, menuItem } from "./commands.ts";
 
 export const MENU_COMMANDS = [
   "undo",
@@ -97,7 +98,11 @@ export const MENU_COMMANDS = [
   "clear-guides",
   "outline-view",
   "material-view",
+  "live-view",
   "save-preview",
+  "keep-holders",
+  "outline-piece",
+  "outline-pieces",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -134,6 +139,8 @@ export interface MenuState {
   readonly outlineView?: boolean;
   /** Whether the canvas shows the design made of its material. */
   readonly materialView?: boolean;
+  /** Whether the canvas shows the live video of the X1, where one is paired; none without. */
+  readonly liveView?: boolean | undefined;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has a path or a text with holes, which it can fill. */
@@ -158,6 +165,12 @@ export interface MenuState {
   readonly inlay?: boolean;
   /** Whether the selection holds a text, which a series of names can fill. */
   readonly texts?: boolean;
+  /** Whether the right click was on a piece of material that the photo of the bed found, whose outline can become a path. */
+  readonly pieceHere?: boolean;
+  /** Whether the photo of the bed found pieces of material, whose outlines can become paths. */
+  readonly pieces?: boolean;
+  /** Whether the photo of the bed found holders, such as clamps, that no area keeps free yet. */
+  readonly holders?: boolean;
 }
 
 /**
@@ -168,253 +181,119 @@ export function contextMenu(
   state: MenuState,
   locale: Locale = "en",
 ): MenuItem[] {
-  const text = textOf(locale);
-  const history: MenuItem[] = [
-    { id: "undo", label: text("menu.undo"), accelerator: "CmdOrCtrl+Z" },
-    { id: "redo", label: text("menu.redo"), accelerator: "Shift+CmdOrCtrl+Z" },
-  ];
-  const paste: MenuItem = {
-    id: "paste",
-    label: text("menu.paste"),
-    accelerator: "CmdOrCtrl+V",
-    enabled: state.canPaste,
-  };
+  // Each name and shortcut comes from the list of commands.
+  const item = (
+    id: MenuCommand,
+    more: { readonly enabled?: boolean; readonly checked?: boolean } = {},
+  ) => menuItem(id, locale, more);
+  // Commands that the selection offers where it qualifies, with a line after them.
+  const where = (offered: boolean | undefined, ...ids: MenuCommand[]) =>
+    offered ? ids.map((id) => item(id)) : [];
+  const history = [item("undo"), item("redo")];
+  const paste = item("paste", { enabled: state.canPaste });
   // The copies right where the originals were, as parts that must stay aligned.
-  const pasteInPlace: MenuItem = {
-    id: "paste-in-place",
-    label: text("menu.pasteInPlace"),
-    accelerator: "Shift+CmdOrCtrl+V",
-    enabled: state.canPaste,
-  };
+  const pasteInPlace = item("paste-in-place", { enabled: state.canPaste });
   if (state.selected > 0) {
+    // A depth map of the one picture, or a depth map made again the other way.
+    const depth: MenuCommand =
+      state.depthMap === "local"
+        ? "depth-map-picture-model"
+        : state.depthMap === "picture-model"
+          ? "depth-map-local"
+          : "depth-map";
+    const paths = [
+      ...where(state.editable, "edit-points"),
+      ...where(state.breakable, "break-apart"),
+      // The parts of a path: its holes filled, or the one under the pointer.
+      ...where(state.holeHere, "fill-hole-here"),
+      ...where(state.holes, "fill-holes"),
+      ...where(state.partHere, "remove-subpath-here"),
+      ...where(state.joinable, "join"),
+      ...where(state.paths, "normalize-paths", "smooth-paths"),
+      ...where(state.peelable, "peel-tabs"),
+    ];
+    const several = state.selected > 1;
     return [
       // The cell of a material test under the pointer, its values kept as a preset.
-      ...(state.testCell
-        ? [
-            {
-              id: "save-cell-preset",
-              label: text("menu.savePreset"),
-            } as const,
-            SEPARATOR,
-          ]
-        : []),
-      { id: "cut", label: text("menu.cut"), accelerator: "CmdOrCtrl+X" },
-      { id: "copy", label: text("menu.copy"), accelerator: "CmdOrCtrl+C" },
+      ...(state.testCell ? [item("save-cell-preset"), SEPARATOR] : []),
+      item("cut"),
+      item("copy"),
       paste,
       pasteInPlace,
-      {
-        id: "duplicate",
-        label: text("menu.duplicate"),
-        accelerator: "CmdOrCtrl+D",
-      },
-      { id: "delete", label: text("menu.delete"), accelerator: "Delete" },
-      { id: "export-selection", label: text("menu.exportSelection") },
+      item("duplicate"),
+      item("delete"),
+      item("export-selection"),
       // The selection into the chat, as objects that the next message points to.
-      { id: "refer", label: text("menu.refer") },
-      { id: "copy-style", label: text("menu.copyStyle") },
-      {
-        id: "paste-style",
-        label: text("menu.pasteStyle"),
-        enabled: state.canPasteStyle ?? false,
-      },
+      item("refer"),
+      item("copy-style"),
+      item("paste-style", { enabled: state.canPasteStyle ?? false }),
       SEPARATOR,
-      {
-        id: "front",
-        label: text("menu.front"),
-        accelerator: "Shift+CmdOrCtrl+]",
-      },
-      {
-        id: "forward",
-        label: text("menu.forward"),
-        accelerator: "CmdOrCtrl+]",
-      },
-      {
-        id: "backward",
-        label: text("menu.backward"),
-        accelerator: "CmdOrCtrl+[",
-      },
-      {
-        id: "back",
-        label: text("menu.back"),
-        accelerator: "Shift+CmdOrCtrl+[",
-      },
+      item("front"),
+      item("forward"),
+      item("backward"),
+      item("back"),
       SEPARATOR,
-      {
-        id: "zoom-selection",
-        label: text("menu.zoomSelection"),
-        accelerator: "Shift+2",
-      },
+      item("zoom-selection"),
       SEPARATOR,
-      { id: "select-same-color", label: text("menu.selectSameColor") },
-      { id: "select-same-process", label: text("menu.selectSameProcess") },
+      item("select-same-color"),
+      item("select-same-process"),
       SEPARATOR,
-      { id: "flip-horizontal", label: text("menu.flipHorizontal") },
-      { id: "flip-vertical", label: text("menu.flipVertical") },
+      item("flip-horizontal"),
+      item("flip-vertical"),
       // The selection as a rubber stamp: mirrored, the rest engraved away, and cut out.
-      { id: "stamp", label: text("menu.stamp") },
+      item("stamp"),
       SEPARATOR,
       ...(state.picture
         ? [
-            {
-              id: "remove-background",
-              label: text("menu.removeBackground"),
-            } as const,
-            // A depth map of it, or a depth map made again the other way.
-            state.depthMap === "local"
-              ? ({
-                  id: "depth-map-picture-model",
-                  label: text("depth.remakePictureModel"),
-                } as const)
-              : state.depthMap === "picture-model"
-                ? ({
-                    id: "depth-map-local",
-                    label: text("depth.remakeLocal"),
-                  } as const)
-                : ({ id: "depth-map", label: text("menu.depthMap") } as const),
-            {
-              id: "compare-engraving",
-              label: text("menu.compareEngraving"),
-            } as const,
+            item("remove-background"),
+            item(depth),
+            item("compare-engraving"),
             SEPARATOR,
           ]
         : []),
       // The design once for each name of a list, its text taking the names.
-      ...(state.texts
-        ? [{ id: "series", label: text("menu.series") } as const, SEPARATOR]
-        : []),
-      ...(state.editable ||
-      state.breakable ||
-      state.holes ||
-      state.partHere ||
-      state.joinable ||
-      state.peelable ||
-      state.paths
+      ...(state.texts ? [item("series"), SEPARATOR] : []),
+      ...(paths.length > 0 ? [...paths, SEPARATOR] : []),
+      ...where(several, "group"),
+      ...where(state.grouped, "ungroup"),
+      ...(several || state.grouped ? [SEPARATOR] : []),
+      ...(several
         ? [
-            ...(state.editable
-              ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
-              : []),
-            ...(state.breakable
-              ? [{ id: "break-apart", label: text("menu.breakApart") } as const]
-              : []),
-            // The parts of a path: its holes filled, or the one under the pointer.
-            ...(state.holeHere
-              ? [
-                  {
-                    id: "fill-hole-here",
-                    label: text("menu.fillHoleHere"),
-                  } as const,
-                ]
-              : []),
-            ...(state.holes
-              ? [{ id: "fill-holes", label: text("menu.fillHoles") } as const]
-              : []),
-            ...(state.partHere
-              ? [
-                  {
-                    id: "remove-subpath-here",
-                    label: text("menu.removeSubpathHere"),
-                  } as const,
-                ]
-              : []),
-            ...(state.joinable
-              ? [
-                  {
-                    id: "join",
-                    label: text("menu.join"),
-                    accelerator: "CmdOrCtrl+J",
-                  } as const,
-                ]
-              : []),
-            ...(state.paths
-              ? [
-                  {
-                    id: "normalize-paths",
-                    label: text("menu.normalizePaths"),
-                  } as const,
-                  {
-                    id: "smooth-paths",
-                    label: text("menu.smoothPaths"),
-                  } as const,
-                ]
-              : []),
-            ...(state.peelable
-              ? [{ id: "peel-tabs", label: text("menu.peelTabs") } as const]
-              : []),
-            SEPARATOR,
-          ]
-        : []),
-      ...(state.selected > 1
-        ? [
-            {
-              id: "group",
-              label: text("menu.group"),
-              accelerator: "CmdOrCtrl+G",
-            } as const,
-          ]
-        : []),
-      ...(state.grouped
-        ? [
-            {
-              id: "ungroup",
-              label: text("menu.ungroup"),
-              accelerator: "Shift+CmdOrCtrl+G",
-            } as const,
-          ]
-        : []),
-      ...(state.selected > 1 || state.grouped ? [SEPARATOR] : []),
-      ...(state.selected > 1
-        ? [
-            { id: "union", label: text("menu.union") } as const,
-            { id: "subtract", label: text("menu.subtract") } as const,
-            { id: "intersect", label: text("menu.intersect") } as const,
-            { id: "exclude", label: text("menu.exclude") } as const,
+            ...where(true, "union", "subtract", "intersect", "exclude"),
             SEPARATOR,
           ]
         : []),
       // The shapes as pockets of a base plate and the inserts that fill them.
-      ...(state.inlay
-        ? [{ id: "inlay", label: text("menu.inlay") } as const, SEPARATOR]
-        : []),
+      ...(state.inlay ? [item("inlay"), SEPARATOR] : []),
       ...history,
     ];
   }
+  // What the photo of the bed found: the piece under the pointer and every piece as
+  // paths, and the holders kept free.
+  const bed: MenuItem[] = [
+    ...where(state.pieceHere, "outline-piece"),
+    ...where(state.pieces, "outline-pieces"),
+    ...where(state.holders, "keep-holders"),
+  ];
   return [
     paste,
     pasteInPlace,
-    {
-      id: "select-all",
-      label: text("menu.selectAll"),
-      accelerator: "CmdOrCtrl+A",
-    },
+    item("select-all"),
     SEPARATOR,
-    { id: "polygon", label: text("menu.polygon") },
-    { id: "star", label: text("menu.star") },
-    { id: "hinge", label: text("menu.hinge") },
-    { id: "finger-box", label: text("menu.fingerBox") },
-    { id: "qr-code", label: text("menu.qrCode") },
+    ...(bed.length > 0 ? [...bed, SEPARATOR] : []),
+    ...where(true, "polygon", "star", "hinge", "finger-box", "qr-code"),
     SEPARATOR,
-    { id: "zoom-fit", label: text("menu.zoomFit"), accelerator: "Shift+1" },
-    {
-      id: "zoom-actual",
-      label: text("menu.zoomActual"),
-      accelerator: "Shift+0",
-    },
-    { id: "grid", label: text("menu.grid"), checked: state.gridShown },
-    { id: "snap", label: text("menu.snap"), checked: state.snapping },
-    {
-      id: "outline-view",
-      label: text("menu.outlineView"),
-      checked: state.outlineView ?? false,
-    },
-    {
-      id: "material-view",
-      label: text("menu.materialView"),
-      checked: state.materialView ?? false,
-    },
-    { id: "save-preview", label: text("menu.savePreview") },
-    ...(state.guides
-      ? [{ id: "clear-guides", label: text("menu.clearGuides") } as const]
-      : []),
+    item("zoom-fit"),
+    item("zoom-actual"),
+    item("grid", { checked: state.gridShown }),
+    item("snap", { checked: state.snapping }),
+    item("outline-view", { checked: state.outlineView ?? false }),
+    item("material-view", { checked: state.materialView ?? false }),
+    ...(state.liveView === undefined
+      ? []
+      : [item("live-view", { checked: state.liveView })]),
+    item("save-preview"),
+    ...where(state.guides, "clear-guides"),
     SEPARATOR,
     ...history,
   ];
@@ -425,15 +304,10 @@ export function layerMenu(
   canMerge: boolean,
   locale: Locale = "en",
 ): MenuItem[] {
-  const text = textOf(locale);
   return [
-    { id: "layer-select", label: text("layers.selectObjects") },
-    { id: "layer-duplicate", label: text("layers.duplicate") },
-    {
-      id: "layer-merge-down",
-      label: text("layers.mergeDown"),
-      enabled: canMerge,
-    },
+    menuItem("layer-select", locale),
+    menuItem("layer-duplicate", locale),
+    menuItem("layer-merge-down", locale, { enabled: canMerge }),
   ];
 }
 
@@ -485,33 +359,9 @@ export function commandForKey(
   }
 }
 
-/** The menu of the "+" of the tools: the shapes that are made, a QR code, and a picture. */
+/** The menu of the "+" of the tools: what it adds, group by group. */
 export function addMenu(locale: Locale = "en"): MenuItem[] {
-  const text = textOf(locale);
-  return [
-    { id: "polygon", label: text("menu.polygon") },
-    { id: "star", label: text("menu.star") },
-    { id: "hinge", label: text("menu.hinge") },
-    { id: "puzzle", label: text("menu.puzzle") },
-    { id: "gear", label: text("menu.gear") },
-    { id: "dovetail", label: text("menu.dovetail") },
-    { id: "tslot", label: text("menu.tslot") },
-    { id: "tag", label: text("menu.tag") },
-    { id: "coaster", label: text("menu.coaster") },
-    { id: "slot", label: text("menu.slot") },
-    { id: "finger-box", label: text("menu.fingerBox") },
-    { id: "folding-box", label: text("menu.foldingBox") },
-    { id: "card", label: text("menu.card") },
-    { id: "envelope", label: text("menu.envelope") },
-    { id: "cake-topper", label: text("menu.cakeTopper") },
-    { id: "qr-code", label: text("menu.qrCode") },
-    { id: "barcode", label: text("menu.barcode") },
-    { id: "test-grid", label: text("menu.testGrid") },
-    { id: "kerf-test", label: text("menu.kerfTest") },
-    { id: "registration", label: text("menu.registration") },
-    { id: "icon", label: text("menu.icon") },
-    { id: "template", label: text("menu.template") },
-    SEPARATOR,
-    { id: "import", label: text("menu.importPicture") },
-  ];
+  return ADD_GROUPS.flatMap((group) =>
+    addCommands(group).map((id) => menuItem(id, locale)),
+  );
 }

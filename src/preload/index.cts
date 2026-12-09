@@ -9,12 +9,15 @@ contextBridge.exposeInMainWorld("app", {
     document: (): Promise<unknown> => ipcRenderer.invoke("document"),
     // The accent colour of the system and its name, for the look of the window.
     appearance: (): Promise<unknown> => ipcRenderer.invoke("appearance"),
-    // The document again after each step, by hand or of an agent, which the page draws.
-    onDocumentChanged: (listener: (document: unknown) => void): void => {
-        ipcRenderer.on("document-changed", (_event, document) =>
-            listener(document),
+    // The document again after each step, by hand or of an agent, which the page draws:
+    // whole the first time, then what the step changed, which the page applies.
+    onDocumentChanged: (listener: (message: unknown) => void): void => {
+        ipcRenderer.on("document-changed", (_event, message) =>
+            listener(message),
         );
     },
+    // The document whole, for a page that got a change of one it doesn't have.
+    documentWhole: (): Promise<unknown> => ipcRenderer.invoke("document-whole"),
     // What a nesting tries while it searches, then null, which the page shows.
     onNestProgress: (listener: (look: unknown) => void): void => {
         ipcRenderer.on("nest-progress", (_event, look) => listener(look));
@@ -307,6 +310,29 @@ contextBridge.exposeInMainWorld("app", {
         // The main process asks the user first, as the head may move.
         measure: (points: unknown): Promise<unknown> =>
             ipcRenderer.invoke("laser-measure", points),
+        // The live video of a camera, or null for none; its pictures come on a port.
+        live: (
+            camera: string | null,
+            thickness: number,
+            options: unknown = {},
+        ): Promise<unknown> =>
+            ipcRenderer.invoke("laser-live", camera, thickness, options),
+    },
+    // How the live video of the X1 stands, each time that changes.
+    onLiveState: (listener: (status: unknown) => void): void => {
+        ipcRenderer.on("laser-live-state", (_event, status) =>
+            listener(status),
+        );
+    },
+    // The chat switches the live view of the canvas on or off.
+    onLiveView: (listener: (request: unknown) => void): void => {
+        ipcRenderer.on("live-view", (_event, request) => listener(request));
+    },
+    // The window minimised or hidden, and shown again, which the page itself doesn't hear.
+    onWindowShown: (listener: (shown: boolean) => void): void => {
+        ipcRenderer.on("window-shown", (_event, shown) =>
+            listener(shown === true),
+        );
     },
     onLaserButton: (listener: () => void): void => {
         ipcRenderer.on("laser-button", () => listener());
@@ -331,4 +357,12 @@ contextBridge.exposeInMainWorld("app", {
     onCutterButton: (listener: () => void): void => {
         ipcRenderer.on("cutter-button", () => listener());
     },
+});
+
+// The port of the units of the live video, which no bridge passes: it goes to the page
+// as a message of its own window, which the page hands to the worker that decodes it.
+ipcRenderer.on("laser-live-port", (event) => {
+    window.postMessage({ promptline: "laser-live-port" }, "*", [
+        ...event.ports,
+    ]);
 });

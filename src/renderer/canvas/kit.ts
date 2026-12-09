@@ -115,7 +115,7 @@ export interface Kit {
   BlendMode: { Multiply: Value };
   ClipOp: { Intersect: Value; Difference: Value };
   FilterMode?: { Linear: Value; Nearest: Value };
-  MipmapMode?: { Linear: Value };
+  MipmapMode?: { Linear: Value; None: Value };
   parseColorString(color: string): Value;
   Color4f(red: number, green: number, blue: number, alpha: number): Value;
   XYWHRect(x: number, y: number, width: number, height: number): Value;
