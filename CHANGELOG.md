@@ -9,15 +9,21 @@ requests when there is none.
 
 ## [1.9.0](https://github.com/Dennis-Otto/promptline/compare/v1.8.1...v1.9.0) (2026-12-09)
 
+### Added
 
-### Features
+- **The agent reads SVG files, to build on them.** The new tool `read_svg` shows what an SVG file from the chat holds: its size in mm, the box of what it draws, its elements, colours, groups and texts, and all of its markup in parts, where the Read tool of Claude Code cut long lines of path data. So the agent can change a design or improve it, not only place it. `import_svg` keeps the size that each file gives with `own_size`, such as the parts of a box drawn to measure.
 
-* **chat:** the agent reads SVG files, a message takes 50 files, motifs of others, many plates scroll ([#359](https://github.com/Dennis-Otto/promptline/issues/359)) ([315d304](https://github.com/Dennis-Otto/promptline/commit/315d3040c7132b8faf7bfe1ba5f6f226b95fba5e))
+### Changed
 
+- **Up to 50 files go with a message.** Each file has at most 20 MB, and all of them at most 200 MB together. Files that can't go are named in one line of the chat, with why, instead of a line for each.
+- **Motifs of others are your decision.** For a character of a game or a film, a logo or a brand, the agent says once that it suits private use only, then draws, traces or generates it as asked, instead of refusing. Where OpenAI's picture model refuses such a motif by its own rules, the chat says so in plain words and offers what works without it: a picture of the motif that you send, traced into lines.
 
-### Bug fixes
+### Fixed
 
-* **phone:** open Safari from the home-screen app by HTTPS, and no dark seam at the top ([#357](https://github.com/Dennis-Otto/promptline/issues/357)) ([417e948](https://github.com/Dennis-Otto/promptline/commit/417e948f283198ea648dc0be7f268ac576647af5))
+- **The certificate for Safari is always made.** About one start in 256 failed to make the certificate of the HTTPS bridge for the phone, as its random serial number was not always written as OpenSSL reads it.
+- **Open in Safari opens Safari.** On the iPhone, the button in the app on the home screen said *Safari cannot open the page, because the address is invalid*: iOS opens Safari from an app only for an address with HTTPS. Promptline now also listens with HTTPS on the port after its own, with a certificate that it makes itself, and sends Safari on to the page from there. The first time, Safari warns about that certificate: tap *Show Details*, then *visit this website*. Where there is no HTTPS port, the button offers the link to copy at once.
+- **No dark seam at the top of the app on the home screen.** On iOS 26, the space under the status bar takes the colour of the page behind it, no longer the one that Promptline names for it. That colour was black in the dark, so the bar met it in a dark band. The page behind the bar now has the bar's colour, and the chat, the canvas and the live video keep their own.
+- **Many plates scroll, and the check keeps its shield.** With many plates the status bar squeezed its other buttons: the shield of *Check for the Machine* shrank to nothing, and the plates were cut off without a way to reach them. Now only the plates give way. They scroll by the mouse wheel or the arrows at the ends of their bar, which fade where more plates lie. The arrow keys show the plate before or after, and the button that adds a plate stays in sight. In a small window beside the sidebar, the place of the pointer gives way, then the zoom and the measure where needed, and each plate shows only its name, so a whole plate always shows and each one can be chosen.
 
 ## [1.8.1](https://github.com/Dennis-Otto/promptline/compare/v1.8.0...v1.8.1) (2026-12-09)
 
