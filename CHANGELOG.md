@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.5.0](https://github.com/Dennis-Otto/promptline/compare/v1.4.0...v1.5.0) (2026-12-09)
+
+
+### Features
+
+* a window that never freezes, smarter nesting, your own materials, depth maps, codes, inlays and series of names ([#342](https://github.com/Dennis-Otto/promptline/issues/342)) ([8cc351b](https://github.com/Dennis-Otto/promptline/commit/8cc351bf02d787338412aac6a49bcf8dbd03ba51))
+
 ## [1.4.0](https://github.com/Dennis-Otto/promptline/compare/v1.3.1...v1.4.0) (2026-12-07)
 
 ### Added
