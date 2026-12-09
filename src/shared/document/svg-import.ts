@@ -75,7 +75,7 @@ export function lengthMm(value: string | undefined): number | null {
   return Number(match[1]) * (UNITS[unit] as number);
 }
 
-interface Tag {
+export interface Tag {
   readonly name: string;
   readonly attributes: Readonly<Record<string, string>>;
   readonly closing: boolean;
@@ -90,7 +90,7 @@ const ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-function decode(value: string): string {
+export function decode(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity) => {
     const name = String(entity);
     if (name.startsWith("#x") || name.startsWith("#X")) {
@@ -107,7 +107,7 @@ function decode(value: string): string {
  * The tags of the markup, in one pass that steps over comments, sections of
  * character data, declarations and instructions whole, and over text.
  */
-function tags(markup: string): Tag[] {
+export function tags(markup: string): Tag[] {
   const found: Tag[] = [];
   const tag =
     /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\?[\s\S]*?\?>|<(\/?)([a-zA-Z][\w:.-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;

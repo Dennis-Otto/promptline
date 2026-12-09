@@ -132,6 +132,12 @@ describe("the choice of a picture of a slideshow", () => {
     assert.match(PICTURE_INSTRUCTIONS, /don't choose one yourself/);
     assert.match(PICTURE_INSTRUCTIONS, /show_pictures/);
     assert.doesNotMatch(INSTRUCTIONS, /show_pictures/);
+    // Motifs of others the user decides on: a word on them, then the work, and no
+    // disguise to get past the picture model.
+    assert.match(
+      INSTRUCTIONS,
+      /Motifs of others[^\n]*the user decides what they make for themselves[^\n]*don't refuse it for that alone[^\n]*don't disguise the motif/,
+    );
   });
 });
 

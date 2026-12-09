@@ -1863,6 +1863,43 @@ async function steps(page, app) {
     ),
     "Taking a file off didn't give the field of the message the focus.",
   );
+  // The parts of a large project at once, 52 SVG files: 50 wait as chips, and one
+  // line of the chat names the two left out, not a line for each.
+  const failuresBefore = await page.$$eval(
+    "#messages .message.failure",
+    (lines) => lines.length,
+  );
+  await page.setInputFiles(
+    '.composer input[name="files"]',
+    Array.from({ length: 52 }, (_, n) => ({
+      name: `${String(n).padStart(2, "0")}_Teil.svg`,
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from("<svg/>"),
+    })),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".pending-files .pending-file").length === 50,
+    null,
+    { timeout: 5_000 },
+  );
+  const leftOut = await page.$$eval("#messages .message.failure", (lines) =>
+    lines.map((line) => line.textContent),
+  );
+  expect(
+    leftOut.length === failuresBefore + 1 &&
+      /50.*50_Teil\.svg, 51_Teil\.svg\.$/.test(leftOut.at(-1)),
+    `52 files left ${JSON.stringify(leftOut.slice(failuresBefore))} in the chat.`,
+  );
+  for (let left = 50; left > 0; left -= 1) {
+    await page.click(".pending-files .remove-file");
+  }
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".pending-files .pending-file").length === 0,
+    null,
+    { timeout: 5_000 },
+  );
   await page.evaluate(() => document.activeElement?.blur());
   // Shift+Enter starts a new line of the message, which stays unsent.
   await page.focus('.composer textarea[name="prompt"]');
@@ -7778,6 +7815,33 @@ async function platesSteps(page, app) {
     (await page.evaluate(() => window.app.plate())) === 1,
     "The app didn't learn which plate the window shows.",
   );
+  // In the narrowest window, beside the sidebar, the place of the pointer gives way to
+  // the plates, which a click still chooses: their track would shrink to nothing under
+  // the sidebar else.
+  const windowKept = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const kept = {
+      size: window.getContentSize(),
+      maximized: window.isMaximized(),
+    };
+    window.unmaximize();
+    window.setContentSize(900, kept.size[1]);
+    return kept;
+  });
+  await page.waitForSelector("#statusbar[data-tight]");
+  for (const plate of ["0", "1"]) {
+    await page.click(`#plate-bar [data-plate="${plate}"]`);
+    await page.waitForSelector(
+      `#plate-bar [data-plate="${plate}"][aria-pressed="true"]`,
+    );
+  }
+  await app.evaluate(({ BrowserWindow }, kept) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.setContentSize(kept.size[0], kept.size[1]);
+    if (kept.maximized) {
+      window.maximize();
+    }
+  }, windowKept);
   // xTool Studio is nowhere, so that no real one opens; the file it would open stays.
   await app.evaluate(() => {
     globalThis.platesKept = {
@@ -7881,6 +7945,66 @@ async function platesSteps(page, app) {
   await page.click("#plate-bar [data-plate-add]");
   await page.waitForSelector('#plate-bar [data-plate-remove="3"]');
   await page.click('#plate-bar [data-plate-remove="3"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 3,
+  );
+  // Many plates scroll in their track, by the arrows at its ends and by the wheel, and
+  // the rest of the status bar keeps its size: the shield of the check shrank to
+  // nothing once.
+  await page.evaluate(() =>
+    window.app.edit("Many plates", [{ type: "set-plates", plates: 30 }]),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#plate-bar .plate").length === 30 &&
+      document.querySelector("#plate-bar")?.hasAttribute("data-more"),
+    null,
+    { timeout: 5_000 },
+  );
+  const shieldWidth = await page.$eval(
+    "#check svg",
+    (svg) => svg.getBoundingClientRect().width,
+  );
+  expect(
+    shieldWidth >= 12,
+    `With 30 plates the shield of the check is ${shieldWidth} px wide.`,
+  );
+  const trackAt = () =>
+    page.$eval("#plate-bar .plate-track", (track) => track.scrollLeft);
+  await page.$eval("#plate-bar .plate-track", (track) => {
+    track.scrollLeft = 0;
+  });
+  await page.waitForSelector('#plate-bar [data-plate-scroll="-1"]:disabled');
+  await page.click('#plate-bar [data-plate-scroll="1"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#plate-bar .plate-track").scrollLeft > 50 &&
+      !document.querySelector('#plate-bar [data-plate-scroll="-1"]').disabled,
+    null,
+    { timeout: 5_000 },
+  );
+  const beforeWheel = await trackAt();
+  await page.hover("#plate-bar .plate-track");
+  await page.mouse.wheel(0, 300);
+  await page.waitForFunction(
+    (before) =>
+      document.querySelector("#plate-bar .plate-track").scrollLeft > before,
+    beforeWheel,
+    { timeout: 5_000 },
+  );
+  // The arrow keys show the next plate, and the focus stays on the plate shown.
+  await page.click('#plate-bar [data-plate="1"]');
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#plate-bar [aria-pressed="true"]')?.dataset
+        .plate === "2" && document.activeElement?.dataset.plate === "2",
+    null,
+    { timeout: 5_000 },
+  );
+  // The arrow key moved none of the objects selected: undo takes back the plates. It
+  // nudged the selection too once.
+  await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 3,
   );
@@ -10346,6 +10470,31 @@ async function sizesSteps(page, app) {
       (id) => back.objects[id].style.stroke === shown.objects[id].style.stroke,
     ),
     "One undo didn't take the stroke of the whole layer back.",
+  );
+  // The agent reads the file to build on it, all of it, and places it at the size
+  // that the file gives, which one undo takes back.
+  const read = await call("read_svg", { file: sent });
+  expect(
+    read.file === "Kugel.svg" &&
+      read.markup.length === read.characters &&
+      read.next === null &&
+      read.drawing !== null &&
+      read.size !== null,
+    `read_svg read ${JSON.stringify({ ...read, markup: read.markup.length })}.`,
+  );
+  const objectsBefore = Object.keys(back.objects).length;
+  const own = await call("import_svg", { files: [sent], own_size: true });
+  expect(
+    own.size === null &&
+      near(own.boxes[0].width, read.drawing.width) &&
+      near(own.boxes[0].height, read.drawing.height),
+    `import_svg with own_size placed ${JSON.stringify(own)} for ${JSON.stringify(read.drawing)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  expect(
+    Object.keys((await page.evaluate(() => window.app.document())).objects)
+      .length === objectsBefore,
+    "One undo didn't take the bauble at its own size back.",
   );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.

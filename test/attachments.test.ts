@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { pendingFilesHtml, userMessageHtml } from "../src/renderer/page.ts";
 import {
+  admitted,
   attachable,
   attachmentsOf,
+  leftOutLine,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
+  MAX_MESSAGE_BYTES,
   safeName,
   withAttachments,
   withReferences,
@@ -35,21 +38,40 @@ describe("files that go with a message of the chat", () => {
     }
   });
 
-  it("go with a message up to ten, each up to 20 MB, or say why not", () => {
+  it("go with a message up to 50, each up to 20 MB and 200 MB together, or say why not", () => {
+    assert.equal(MAX_ATTACHMENTS, 50);
+    assert.equal(MAX_MESSAGE_BYTES, 10 * MAX_ATTACHMENT_BYTES);
     assert.deepEqual(attachmentsOf(undefined, text), []);
     assert.deepEqual(attachmentsOf(null, text), []);
     const two = [file("a.png"), file("b.pdf")];
     assert.equal(attachmentsOf(two, text), two);
+    // The parts of a box, each an SVG of its own.
+    const parts = Array.from({ length: MAX_ATTACHMENTS }, (_, n) =>
+      file(`${String(n).padStart(2, "0")}_Teil.svg`),
+    );
+    assert.equal(attachmentsOf(parts, text), parts);
     assert.equal(
       attachmentsOf(
         Array.from({ length: MAX_ATTACHMENTS + 1 }, () => file("a.png")),
         text,
       ),
-      "At most 10 files go with a message.",
+      "At most 50 files go with a message.",
     );
     assert.equal(
       attachmentsOf("a.png", text),
-      "At most 10 files go with a message.",
+      "At most 50 files go with a message.",
+    );
+    // Eleven of the largest are more than a message takes together.
+    const large = new Uint8Array(MAX_ATTACHMENT_BYTES);
+    assert.equal(
+      attachmentsOf(
+        Array.from({ length: 11 }, (_, n) => ({
+          name: `${n}.pdf`,
+          data: large,
+        })),
+        text,
+      ),
+      "The files of a message have at most 200 MB together.",
     );
     for (const wrong of [
       [null],
@@ -72,6 +94,49 @@ describe("files that go with a message of the chat", () => {
     assert.equal(
       textOf("de")("chat.fileTooLarge", { name: "x.pdf", size: 20 }),
       "x.pdf ist größer als 20 MB.",
+    );
+  });
+
+  it("are taken as the user adds them, and those that can't go say so in one line", () => {
+    const MB = 1024 * 1024;
+    // Fourteen parts after 40 that wait: ten go, four stay out.
+    const parts = Array.from({ length: 14 }, (_, n) => ({
+      name: `${String(n).padStart(2, "0")}_Teil.svg`,
+      size: 1000,
+    }));
+    const some = admitted(parts, { count: 40, bytes: 40_000 });
+    assert.deepEqual(some.taken, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.deepEqual(
+      some.left.map((each) => each.why),
+      ["many", "many", "many", "many"],
+    );
+    assert.equal(
+      leftOutLine(some.left, text),
+      "At most 50 files go with a message. Left out: 10_Teil.svg, 11_Teil.svg, 12_Teil.svg and 1 more.",
+    );
+    assert.equal(
+      leftOutLine(some.left, textOf("de")),
+      "Höchstens 50 Dateien gehen mit einer Nachricht. Nicht dabei: 10_Teil.svg, 11_Teil.svg, 12_Teil.svg und 1 weitere.",
+    );
+    // Each reason a sentence of its own, in one line; a file that goes in between.
+    const mixed = admitted(
+      [
+        { name: "setup.exe", size: 10 },
+        { name: "huge.pdf", size: 21 * MB },
+        { name: "plan.pdf", size: 15 * MB },
+        { name: "more.pdf", size: 15 * MB },
+        { name: "Skizze.png", size: 10 },
+      ],
+      { count: 3, bytes: 180 * MB },
+    );
+    assert.deepEqual(mixed.taken, [2, 4]);
+    assert.equal(
+      leftOutLine(mixed.left, text),
+      "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, SVG, DXF, TXT or XS. Left out: setup.exe. A file has at most 20 MB. Left out: huge.pdf. The files of a message have at most 200 MB together. Left out: more.pdf.",
+    );
+    assert.equal(
+      leftOutLine(admitted([], { count: 0, bytes: 0 }).left, text),
+      null,
     );
   });
 
@@ -104,11 +169,16 @@ describe("files that go with a message of the chat", () => {
       withAttachments("", ["/a/s.png"]),
       "The user attached these files for reference; read each with the Read tool:\n- /a/s.png",
     );
-    // SVG files go to import_svg, as writing their paths out again takes long.
-    assert.equal(
-      withAttachments("Place these", ["/a/Star.SVG", "/a/s.png"]),
-      "Place these\n\nThe user attached these files for reference; read each with the Read tool:\n- /a/Star.SVG\n- /a/s.png\nPlace the SVG files with import_svg, which reads them; don't read them yourself.",
+    // SVG files the agent reads with read_svg, to build on them, and places with
+    // import_svg rather than writing their paths out again, which takes long.
+    const svg = withAttachments("Place these", ["/a/Star.SVG", "/a/s.png"]);
+    assert.match(
+      svg,
+      /^Place these\n\nThe user attached these files for reference; read each with the Read tool:\n- \/a\/Star\.SVG\n- \/a\/s\.png\nFor the SVG files, read_svg shows what each holds/,
     );
+    assert.match(svg, /build on them, change or improve them/);
+    assert.match(svg, /import_svg, with own_size to keep the size/);
+    assert.doesNotMatch(svg, /don't read/);
     // A project of xTool Studio is a zip, which import_xs reads.
     assert.match(
       withAttachments("Open it", ["/a/Probe.xs"]),

@@ -1,6 +1,7 @@
 /**
- * The files sent with the messages of the chat, which the tools add_picture and import_svg alone may
- * read: no client of the MCP server reads any other file of this computer through it.
+ * The files sent with the messages of the chat, which the tools of files, such as add_picture,
+ * import_svg and read_svg, alone may read: no client of the MCP server reads any other file of
+ * this computer through it.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";

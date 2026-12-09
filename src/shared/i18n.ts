@@ -279,6 +279,7 @@ const EN = {
   "chat.tool.replace_picture": "Replace a picture",
   "chat.tool.add_picture": "Place a picture",
   "chat.tool.import_svg": "Place SVG files",
+  "chat.tool.read_svg": "Read an SVG file",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
@@ -292,6 +293,8 @@ const EN = {
   "chat.stallStop": "Stop",
   "chat.pictureJob": "Pictures in the making: {count}",
   "chat.pictureJobFailed": "No pictures: {why}",
+  "chat.pictureRefused":
+    "The picture model of OpenAI refused this by its own rules, as it often does for characters of games and films, logos and real people; Promptline can't switch that off. A picture of the motif that you send yourself, Promptline traces into lines with Vectorize for the Laser, without a picture model.",
   "chat.lines": "Enter sends, Shift+Enter starts a new line",
   "layers.kerf": "Kerf",
   "layers.kerfOf": "The kerf of {name} in mm",
@@ -365,6 +368,13 @@ const EN = {
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
   "chat.tooManyFiles": "At most {count} files go with a message.",
+  "chat.filesTooLarge":
+    "The files of a message have at most {size} MB together.",
+  "chat.leftOutKind":
+    "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, SVG, DXF, TXT or XS.",
+  "chat.leftOutLarge": "A file has at most {size} MB.",
+  "chat.leftOut": "Left out: {names}.",
+  "chat.andMore": "{names} and {count} more",
   "chat.noFile": "A file came without its name or its content.",
   "chat.fileKind":
     "{name} can't go with a message: only pictures, PDFs and text, such as PNG, JPEG, PDF, SVG, DXF or TXT.",
@@ -880,6 +890,8 @@ const EN = {
   "plates.empty": "empty",
   "plates.show": "Shows plate {at}, which xTool Studio opens: {what}",
   "plates.add": "Add a plate beside the last",
+  "plates.earlier": "Earlier plates",
+  "plates.later": "Later plates",
   "plates.remove": "Remove the empty plate {at}",
   "plates.of": "Plate {at} of {of}",
   "plates.next": "Next Plate",
@@ -2656,6 +2668,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.replace_picture": "Bild ersetzen",
   "chat.tool.add_picture": "Bild platzieren",
   "chat.tool.import_svg": "SVG-Dateien platzieren",
+  "chat.tool.read_svg": "SVG-Datei lesen",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
@@ -2669,6 +2682,8 @@ const DE: Record<MessageKey, string> = {
   "chat.stallStop": "Abbrechen",
   "chat.pictureJob": "Bilder in Arbeit: {count}",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
+  "chat.pictureRefused":
+    "Das Bildmodell von OpenAI hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.",
   "chat.lines": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile",
   "layers.kerf": "Fuge",
   "layers.kerfOf": "Die Schnittfuge von {name} in mm",
@@ -2742,6 +2757,13 @@ const DE: Record<MessageKey, string> = {
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
   "chat.tooManyFiles": "Höchstens {count} Dateien gehen mit einer Nachricht.",
+  "chat.filesTooLarge":
+    "Die Dateien einer Nachricht haben zusammen höchstens {size} MB.",
+  "chat.leftOutKind":
+    "Nur Bilder, PDFs, Text und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, SVG, DXF, TXT oder XS.",
+  "chat.leftOutLarge": "Eine Datei hat höchstens {size} MB.",
+  "chat.leftOut": "Nicht dabei: {names}.",
+  "chat.andMore": "{names} und {count} weitere",
   "chat.noFile": "Eine Datei kam ohne ihren Namen oder ihren Inhalt.",
   "chat.fileKind":
     "{name} kann nicht mit einer Nachricht gehen: nur Bilder, PDFs und Text, etwa PNG, JPEG, PDF, SVG, DXF oder TXT.",
@@ -3264,6 +3286,8 @@ const DE: Record<MessageKey, string> = {
   "plates.empty": "leer",
   "plates.show": "Zeigt Platte {at}, die xTool Studio öffnet: {what}",
   "plates.add": "Eine Platte hinter der letzten hinzufügen",
+  "plates.earlier": "Frühere Platten",
+  "plates.later": "Spätere Platten",
   "plates.remove": "Die leere Platte {at} entfernen",
   "plates.of": "Platte {at} von {of}",
   "plates.next": "Nächste Platte",

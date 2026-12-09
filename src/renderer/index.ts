@@ -51,9 +51,8 @@ import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
 import {
-  attachable,
-  MAX_ATTACHMENT_BYTES,
-  MAX_ATTACHMENTS,
+  admitted,
+  leftOutLine,
   type ObjectReference,
 } from "../shared/attachments.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
@@ -625,9 +624,11 @@ import {
 import {
   plateBarHtml,
   plateBox,
+  plateEdges,
   plateTagAt,
   plateTagsHtml,
   plateWhat,
+  wheelAcross,
 } from "./plate-bar.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
@@ -1473,18 +1474,39 @@ function showPlates(at: View, shown: Document) {
   const summaries = plates > 1 ? plateSummaries(whole) : [];
   const key = `${locale}:${plateShown}:${JSON.stringify(summaries)}`;
   if (plateBar.dataset.shown !== key) {
+    // The focus stays in the bar: on the button that had it, such as the one that adds
+    // a plate, or on the plate shown where a plate had it, as the keys choose plates.
+    const active = document.activeElement as HTMLElement | null;
+    const focused = active && plateBar.contains(active) ? active : null;
+    const scrolled = plateTrack()?.scrollLeft ?? 0;
     plateBar.innerHTML = plateBarHtml(summaries, plateShown, locale);
     plateBar.dataset.shown = key;
-    // Where the plates are many, the bar scrolls: to a plate just added at its end,
-    // else to the plate shown.
-    if (summaries.length > Number(plateBar.dataset.count ?? 0)) {
-      plateBar.scrollLeft = plateBar.scrollWidth;
-    } else {
-      plateBar
-        .querySelector('[aria-pressed="true"]')
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const track = plateTrack();
+    const pressed = plateBar.querySelector<HTMLElement>(
+      '[aria-pressed="true"]',
+    );
+    // Where the plates are many, their track scrolls: to a plate just added at its
+    // end, else from where it was to the plate shown.
+    if (track && summaries.length > Number(plateBar.dataset.count ?? 0)) {
+      track.scrollLeft = track.scrollWidth;
+    } else if (track) {
+      track.scrollLeft = scrolled;
+      pressed?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    if (focused) {
+      const again =
+        focused.dataset.plateAdd !== undefined
+          ? plateBar.querySelector<HTMLElement>("[data-plate-add]")
+          : focused.dataset.plateScroll !== undefined
+            ? plateBar.querySelector<HTMLElement>(
+                `[data-plate-scroll="${focused.dataset.plateScroll}"]`,
+              )
+            : pressed;
+      again?.focus({ preventScroll: true });
     }
     plateBar.dataset.count = String(summaries.length);
+    showPlateEdges();
+    fitStatusBarSoon();
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
@@ -1501,6 +1523,111 @@ function showPlates(at: View, shown: Document) {
     tag.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
   }
 }
+/** The track of the plates, which scrolls where they are many; none for one plate. */
+function plateTrack(): HTMLElement | null {
+  return plateBar.querySelector<HTMLElement>(".plate-track");
+}
+/** The arrows at the ends of the track where the plates don't fit, and the fade of an end that hides more. */
+function showPlateEdges() {
+  const track = plateTrack();
+  const edges = track
+    ? plateEdges(track.scrollLeft, track.clientWidth, track.scrollWidth)
+    : { more: false, before: false, after: false };
+  plateBar.toggleAttribute("data-more", edges.more);
+  plateBar.toggleAttribute("data-before", edges.before);
+  plateBar.toggleAttribute("data-after", edges.after);
+  for (const arrow of plateBar.querySelectorAll<HTMLButtonElement>(
+    "[data-plate-scroll]",
+  )) {
+    arrow.disabled =
+      Number(arrow.dataset.plateScroll) < 0 ? !edges.before : !edges.after;
+  }
+}
+// Scroll events don't bubble, so the bar hears its track's as they pass down to it.
+plateBar.addEventListener("scroll", showPlateEdges, true);
+new ResizeObserver(showPlateEdges).observe(plateBar);
+// Where the status bar is too narrow for all that it shows, as in a small window beside
+// the sidebar, the place of the pointer gives way and each plate shows only its name;
+// where even that leaves no room for a whole plate, the zoom, and then the measure: the
+// plates keep their room, so that each one can be chosen, as their track would
+// otherwise shrink to nothing under the sidebar.
+const statusBar = document.querySelector("#statusbar") as HTMLElement;
+/** Whether the status bar shows all that it holds, and a whole plate where they scroll. */
+function statusBarFits(): boolean {
+  const whole = () => statusBar.scrollWidth - statusBar.clientWidth <= 0.5;
+  const track = plateTrack();
+  const plate = track?.querySelector<HTMLElement>(".plate");
+  if (!track || !plate) {
+    return whole();
+  }
+  // With the arrows of the track as they would be here, not as they were: none where
+  // all the plates fit, else both. Arrows of before would take room that they won't, or
+  // leave room that they take, and the bar would swing between two ways to fit.
+  plateBar.removeAttribute("data-more");
+  if (track.scrollWidth - track.clientWidth <= 0.5) {
+    return whole();
+  }
+  plateBar.setAttribute("data-more", "");
+  return whole() && track.clientWidth >= plate.offsetWidth;
+}
+/** What the status bar leaves out, one after the other, where it is too narrow. */
+const STATUS_GIVES = ["data-tight", "data-no-zoom", "data-no-measured"];
+function fitStatusBar() {
+  // Measured with all that it shows first, at once, so that no frame shows it so.
+  for (const each of STATUS_GIVES) {
+    statusBar.removeAttribute(each);
+  }
+  for (const each of STATUS_GIVES) {
+    if (statusBarFits()) {
+      break;
+    }
+    statusBar.toggleAttribute(each, true);
+  }
+  showPlateEdges();
+}
+let statusFitting = 0;
+/** Fits the status bar at the next frame, once for all that changed its room. */
+function fitStatusBarSoon() {
+  cancelAnimationFrame(statusFitting);
+  statusFitting = requestAnimationFrame(fitStatusBar);
+}
+// Its room changes with the window and the sidebar, and what it holds with each part.
+const roomObserver = new ResizeObserver(fitStatusBarSoon);
+for (const each of [
+  statusBar,
+  ...statusBar.children,
+  document.querySelector("#sidebar") as HTMLElement,
+]) {
+  roomObserver.observe(each);
+}
+window.addEventListener("resize", fitStatusBarSoon);
+// The wheel of a mouse scrolls the plates sideways, as a trackpad does.
+plateBar.addEventListener(
+  "wheel",
+  (event) => {
+    const track = plateTrack();
+    const across = wheelAcross(event.deltaX, event.deltaY);
+    if (!track || track.scrollWidth <= track.clientWidth || across === 0) {
+      return;
+    }
+    event.preventDefault();
+    track.scrollLeft += across;
+  },
+  { passive: false },
+);
+// The arrow keys show the plate before or after the one shown, as the bar is a toolbar.
+plateBar.addEventListener("keydown", (event) => {
+  if (
+    !(event.key === "ArrowLeft" || event.key === "ArrowRight") ||
+    !(event.target as Element).closest(".plate-track")
+  ) {
+    return;
+  }
+  // The plates' alone: the arrow keys move no object that is selected meanwhile.
+  event.preventDefault();
+  event.stopPropagation();
+  showPlate(plateShown + (event.key === "ArrowLeft" ? -1 : 1));
+});
 /** When the drawing takes more plates than before, the view shows them all. */
 function seePlates(shown: Document) {
   const plates = platesOf(shown);
@@ -1532,6 +1659,15 @@ function showPlate(at: number) {
 }
 plateBar.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>("button");
+  if (button?.dataset.plateScroll !== undefined) {
+    // An arrow scrolls the plates by most of what the track shows.
+    const track = plateTrack() as HTMLElement;
+    track.scrollBy({
+      left: Number(button.dataset.plateScroll) * track.clientWidth * 0.8,
+      behavior: "smooth",
+    });
+    return;
+  }
   if (!(button && current)) {
     return;
   }
@@ -3199,6 +3335,7 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "sidebar": {
       const hidden = document.body.classList.toggle("sidebar-hidden");
       button.setAttribute("aria-pressed", String(!hidden));
+      fitStatusBarSoon();
       return;
     }
   }
@@ -4511,29 +4648,32 @@ async function thumbnailOf(file: File): Promise<string | undefined> {
     return undefined;
   }
 }
-/** Files for the next message, a sketch with its note; one that can't go says why in the chat. */
+/**
+ * Files for the next message, a sketch with its note; those that can't go say so in
+ * one line of the chat, with why, however many there were.
+ */
 function addFiles(files: Iterable<File>, sketch?: SketchNote) {
-  for (const file of files) {
-    const why = !attachable(file.name)
-      ? text("chat.fileKind", { name: file.name })
-      : file.size > MAX_ATTACHMENT_BYTES
-        ? text("chat.fileTooLarge", { name: file.name, size: 20 })
-        : filesOf(pending).length >= MAX_ATTACHMENTS
-          ? text("chat.tooManyFiles", { count: MAX_ATTACHMENTS })
-          : null;
-    if (why) {
-      // An error always has its line in the chat.
-      show(chatEventHtml({ type: "error", message: why }, text) as string);
-    } else {
-      const item: Pending = sketch ? { file, sketch } : { file };
-      pending.push(item);
-      void thumbnailOf(file).then((thumb) => {
-        if (thumb) {
-          item.thumb = thumb;
-          showPending();
-        }
-      });
-    }
+  const chosen = [...files];
+  const waiting = filesOf(pending);
+  const { taken, left } = admitted(chosen, {
+    count: waiting.length,
+    bytes: waiting.reduce((sum, file) => sum + file.size, 0),
+  });
+  for (const at of taken) {
+    const file = chosen[at] as File;
+    const item: Pending = sketch ? { file, sketch } : { file };
+    pending.push(item);
+    void thumbnailOf(file).then((thumb) => {
+      if (thumb) {
+        item.thumb = thumb;
+        showPending();
+      }
+    });
+  }
+  const why = leftOutLine(left, text);
+  if (why) {
+    // An error always has its line in the chat.
+    show(chatEventHtml({ type: "error", message: why }, text) as string);
   }
   showPending();
 }

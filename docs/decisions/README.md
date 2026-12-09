@@ -37,3 +37,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0350](0350-the-home-screen-app-hands-the-live-video-to-safari-by-a-link-that-holds-once.md) | The home-screen app hands the live video to Safari by a link that holds once | accepted |
 | [0354](0354-specks-under-2-mm2-are-the-materials-own-and-a-photo-keeps-no-more-than-a-bed-does.md) | Specks under 2 mm² are the material's own, and a photo keeps no more than a bed does | accepted |
 | [0357](0357-the-home-screen-app-opens-safari-by-https-which-promptline-answers-with-a-certificate-of-its-own.md) | The home-screen app opens Safari by HTTPS, which Promptline answers with a certificate of its own | accepted |
+| [0359](0359-the-agent-reads-svg-files-a-message-takes-50-files-and-the-user-decides-on-motifs.md) | The agent reads SVG files, a message takes 50 files, and the user decides on motifs | accepted |
