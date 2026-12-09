@@ -34,3 +34,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0342](0342-long-work-runs-beside-the-window-and-the-user-watches-it-happen.md) | Long work runs beside the window, and the user watches it happen | accepted |
 | [0345](0345-large-drawings-stay-smooth-every-command-is-one-search-away-and-the-x1-shows-its-live-video.md) | Large drawings stay smooth, every command is one search away, and the X1 shows its live video | accepted |
 | [0348](0348-the-phone-shows-the-x1s-live-video-made-once-for-every-phone.md) | The phone shows the X1's live video, made once for every phone | accepted |
+| [0350](0350-the-home-screen-app-hands-the-live-video-to-safari-by-a-link-that-holds-once.md) | The home-screen app hands the live video to Safari by a link that holds once | accepted |
