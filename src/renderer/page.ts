@@ -469,8 +469,15 @@ export function slideSource(picture: SlideShown): string {
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
 
-/** The label of a tool of Promptline in the chat, or its own name for another. */
-export function toolLabel(name: string, text: Text): string {
+/**
+ * The label of a tool of Promptline in the chat, or its own name for another; a call of
+ * run_tools also says what its steps do together, by its label, once its input came.
+ */
+export function toolLabel(name: string, text: Text, input?: unknown): string {
+  const label = (input as { label?: unknown } | null | undefined)?.label;
+  if (name === "run_tools" && typeof label === "string" && label.trim()) {
+    return text("chat.batch", { label: label.trim() });
+  }
   const key = `chat.tool.${name}` as MessageKey;
   return key in MESSAGES.en ? text(key) : name;
 }
@@ -669,6 +676,7 @@ export function chatEventHtml(
       // With a button that copies what the agent wrote, as it wrote it.
       return `<li class="message agent" data-text="${escapeHtml(event.text)}">${markdownHtml(event.text)}<button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button></li>`;
     case "tool":
+      return toolRowHtml(event.id, event.name, undefined, text, event.input);
     case "calling":
       return toolRowHtml(event.id, event.name, undefined, text);
     case "error":
@@ -696,14 +704,15 @@ export function chatEventHtml(
 }
 
 /** The row of a tool that the agent called, with how it ended once it did. */
-function toolRowHtml(
+export function toolRowHtml(
   id: string,
   name: string,
   ok: boolean | undefined,
   text: Text,
+  input?: unknown,
 ): string {
   const ended = ok === undefined ? "" : ` data-ok="${ok}"`;
-  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(name, text))}</li>`;
+  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(name, text, input))}</li>`;
 }
 
 /**
@@ -739,7 +748,13 @@ export function chatLogHtml(
             return "";
           }
           rows.add(entry.id);
-          return toolRowHtml(entry.id, entry.name, ended.get(entry.id), text);
+          return toolRowHtml(
+            entry.id,
+            entry.name,
+            ended.get(entry.id),
+            text,
+            entry.input,
+          );
         case "tool-result":
           return "";
         default:

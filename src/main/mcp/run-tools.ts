@@ -1,0 +1,354 @@
+/**
+ * run_tools: many calls of the tools of Promptline in one call of an agent, so that a
+ * design of many small changes, such as twenty names, ten moves and an align, takes
+ * one round of the model rather than one round each, which made the user wait most.
+ * Its changes are one step of the history, which one undo takes back; the window draws
+ * each as it happens, as the user watches; and a call that fails takes back the calls
+ * before it, so that nothing of it stays half done.
+ */
+import { z } from "zod";
+import type { History, Transaction } from "../../shared/document/history.ts";
+import { DocumentError } from "../../shared/document/model.ts";
+import type { Tool, ToolImage, Workspace } from "./tools.ts";
+
+/** The most calls that one run_tools takes. */
+export const MAX_CALLS = 200;
+
+/** The longest answer of one call, in characters of its JSON, before it is cut. */
+export const MAX_RESULT = 3_000;
+
+/** How many items of a long list, and how many characters of a long text, an answer that is cut keeps. */
+export const KEPT_ITEMS = 10;
+export const KEPT_CHARACTERS = 200;
+
+/**
+ * How long run_tools waits after a change before the next call, in ms, so that the
+ * window draws each change and the user sees them come one by one: 25 a second.
+ */
+export const LIVE_PAUSE = 40;
+
+/** A pause of LIVE_PAUSE, which the window takes to draw the newest change. */
+export function livePause(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, LIVE_PAUSE));
+}
+
+/** Why a step of the history can't go inside run_tools. */
+const IN_HISTORY =
+  "run_tools is one step of the history itself: call it before or after run_tools";
+/** Why a tool that works a machine can't go inside run_tools. */
+const MACHINE =
+  "it works the user's X1 or C1 and may ask the user first: call it on its own";
+/** Why a change of the user's library can't go inside run_tools. */
+const LIBRARY =
+  "it changes the user's library, which run_tools couldn't take back if a later call failed: call it on its own";
+/** Why the picture model can't go inside run_tools. */
+const PICTURES =
+  "it waits for the picture model and for the user's choice: call it on its own";
+
+/** The tools that run_tools doesn't take, whatever their arguments, each with why. */
+export const REFUSED: Readonly<Record<string, string>> = {
+  run_tools: "run_tools doesn't run inside itself: put all the calls into one",
+  undo: IN_HISTORY,
+  redo: IN_HISTORY,
+  checkpoint: IN_HISTORY,
+  restore_checkpoint: IN_HISTORY,
+  generate_pictures: PICTURES,
+  wait_for_pictures: PICTURES,
+  sticker_from_picture:
+    "it waits a minute or two for the picture model: call it on its own",
+  open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",
+  save_xtool_files: "the user chooses a folder for it: call it on its own",
+  capture_bed: MACHINE,
+  capture_detail_photo: MACHINE,
+  measure_height: MACHINE,
+  align_camera: MACHINE,
+  fetch_c1_scan: MACHINE,
+  add_material: LIBRARY,
+  update_material: LIBRARY,
+  remove_material: LIBRARY,
+  restore_materials: LIBRARY,
+  save_preset: LIBRARY,
+  rename_preset: LIBRARY,
+  add_material_sample: LIBRARY,
+  save_template: LIBRARY,
+};
+
+/**
+ * Why run_tools doesn't take a call of a tool with its arguments, as the tool reads
+ * them, where only some arguments wait for the user or a machine; null where it takes
+ * it. vectorize_picture waits where the picture model prepares the picture or the user
+ * saves the drawing, make_depth_map where the picture model draws the depth map, which
+ * comes after the call, and cut_scan unless it takes the scan already under the drawing.
+ */
+export function refusedWith(
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+): string | null {
+  if (name === "vectorize_picture") {
+    if (args.prepare !== undefined && args.prepare !== "none") {
+      return "with prepare, it waits for the picture model: call it on its own, or without prepare";
+    }
+    if (args.saveSvg === true) {
+      return "with saveSvg, the user chooses where to save the drawing: call it on its own, or without saveSvg";
+    }
+  }
+  if (name === "make_depth_map" && args.method === "picture-model") {
+    return "with the picture model, the depth map comes after the call, as a job of pictures: call it on its own, or with method local";
+  }
+  if (name === "cut_scan" && args.fetch !== false) {
+    return "it fetches the scan of the user's C1: call it on its own, or with fetch false for the scan under the drawing";
+  }
+  return null;
+}
+
+/** What one call of run_tools asks for: a tool by its name, and its arguments. */
+export interface Call {
+  readonly tool: string;
+  readonly args?: Readonly<Record<string, unknown>> | undefined;
+}
+
+/** What run_tools is asked for: the label of its step, and its calls in order. */
+export interface RunRequest {
+  readonly label: string;
+  readonly calls: readonly Call[];
+}
+
+/** The answer of one call as run_tools gives it back: cut where it was long. */
+export interface Answered {
+  readonly tool: string;
+  readonly result: unknown;
+  /** How many characters the whole answer had, where it was cut. */
+  readonly cut?: number;
+  /** How many pictures it showed, which follow the answer of run_tools in order. */
+  readonly pictures?: number;
+}
+
+/** A picture that a call showed, which goes after the answer of run_tools. */
+type Picture = Pick<ToolImage, "image" | "type">;
+
+/** The answer of run_tools, without its pictures. */
+export interface RunAnswer {
+  readonly label: string;
+  /** How many steps of the history its changes are: 1, none where nothing changed. */
+  readonly steps: number;
+  readonly results: readonly Answered[];
+}
+
+/**
+ * An answer kept short: a text cut after KEPT_CHARACTERS, a list after KEPT_ITEMS
+ * with how many more there were, and so on inside it.
+ */
+function shortened(value: unknown): unknown {
+  if (typeof value === "string") {
+    return value.length > KEPT_CHARACTERS
+      ? `${value.slice(0, KEPT_CHARACTERS)}… (${value.length} characters)`
+      : value;
+  }
+  if (Array.isArray(value)) {
+    const kept = value.slice(0, KEPT_ITEMS).map(shortened);
+    return value.length > KEPT_ITEMS
+      ? [...kept, `… and ${value.length - KEPT_ITEMS} more`]
+      : kept;
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, each]) => [key, shortened(each)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * The answer of a call as run_tools gives it back: as it is up to MAX_RESULT
+ * characters; longer, its lists and texts shortened, and where that is still too long,
+ * its JSON cut off, with how long it was. A call answers the whole when called alone.
+ */
+export function trimmed(value: unknown): { result: unknown; cut?: number } {
+  const whole = JSON.stringify(value ?? null);
+  if (whole.length <= MAX_RESULT) {
+    return { result: value ?? null };
+  }
+  const short = shortened(value);
+  const text = JSON.stringify(short);
+  return {
+    result: text.length <= MAX_RESULT ? short : `${text.slice(0, MAX_RESULT)}…`,
+    cut: whole.length,
+  };
+}
+
+/** The text of a picture's answer as data where it is JSON, else as it is. */
+function readText(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * The history as the calls of run_tools see it: the history itself, which notes each
+ * step that they commit, so that run_tools makes those one step, or takes them back,
+ * and never a step that the user or another call made meanwhile.
+ */
+function recording(history: History, made: Transaction[]): History {
+  return new Proxy(history, {
+    get(target, key) {
+      if (key === "commit") {
+        return (transaction: Transaction) => {
+          const document = target.commit(transaction);
+          // A transaction without operations makes no step.
+          if (transaction.operations.length > 0) {
+            made.push(target.steps.at(-1) as Transaction);
+          }
+          return document;
+        };
+      }
+      // The history keeps its state in private fields, which only it may read.
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/** What is wrong with the arguments of a call, as zod found it, in one line. */
+function wrongArguments(error: z.ZodError): string {
+  return error.issues
+    .map((issue) =>
+      issue.path.length > 0
+        ? `${issue.path.join(".")}: ${issue.message}`
+        : issue.message,
+    )
+    .join("; ");
+}
+
+/** A call checked before anything runs: its tool, and its arguments as the tool reads them. */
+interface Checked {
+  readonly tool: Tool;
+  readonly args: Record<string, unknown>;
+}
+
+/**
+ * The calls, each checked before any of them runs: a DocumentError names the first
+ * that names no tool, has wrong arguments or that run_tools doesn't take, and why.
+ */
+function checkedCalls(
+  calls: readonly Call[],
+  tools: readonly Tool[],
+): Checked[] {
+  return calls.map((call, at) => {
+    const where = `Call ${at + 1} of ${calls.length}, ${call.tool},`;
+    const nothing = "Nothing ran, so nothing changed.";
+    const tool = tools.find((each) => each.name === call.tool);
+    if (!tool) {
+      throw new DocumentError(
+        `${where} names no tool of Promptline. ${nothing}`,
+      );
+    }
+    const refusedAlways = REFUSED[tool.name];
+    if (refusedAlways) {
+      throw new DocumentError(
+        `${where} can't run inside run_tools: ${refusedAlways}. ${nothing}`,
+      );
+    }
+    const parsed = z.object(tool.input).safeParse(call.args ?? {});
+    if (!parsed.success) {
+      throw new DocumentError(
+        `${where} has wrong arguments: ${wrongArguments(parsed.error)}. ${nothing}`,
+      );
+    }
+    const refused = refusedWith(tool.name, parsed.data);
+    if (refused) {
+      throw new DocumentError(
+        `${where} can't run inside run_tools: ${refused}. ${nothing}`,
+      );
+    }
+    return { tool, args: parsed.data };
+  });
+}
+
+/** The answers of calls as JSON, for the error of run_tools. */
+function answersText(answers: readonly Answered[]): string {
+  return answers.length === 0 ? "none" : JSON.stringify(answers);
+}
+
+/**
+ * Runs the calls of run_tools in order, each with the arguments that it gives, as the
+ * tool would run alone; the changes of all of them are one step of the history under
+ * the label, and the window gets each as it is made, with a pause after it to draw it
+ * where the workspace has one. Where a call fails, the calls after it don't run, and
+ * the steps of those before it are taken back, so that the drawing is as it was: the
+ * DocumentError names the call, says why, and gives the answers before it. Returns the
+ * answer of each call, cut where it is long, with the pictures that they showed after
+ * it, and how many steps the changes are. A call that names no tool, has wrong
+ * arguments or that run_tools doesn't take stops it before any call runs.
+ */
+export async function runTools(
+  workspace: Workspace,
+  { label, calls }: RunRequest,
+  tools: readonly Tool[],
+  isImage: (result: unknown) => result is ToolImage,
+): Promise<RunAnswer | ToolImage> {
+  const checked = checkedCalls(calls, tools);
+  const { history } = workspace;
+  const made: Transaction[] = [];
+  const space: Workspace = {
+    ...workspace,
+    history: recording(history, made),
+  };
+  const answers: Answered[] = [];
+  const pictures: Picture[] = [];
+  for (const [at, { tool, args }] of checked.entries()) {
+    const before = made.length;
+    let result: unknown;
+    try {
+      result = await tool.run(space, args);
+    } catch (error) {
+      const dropped = history.drop(made);
+      // What a step of someone else on top keeps of it, as one step all the same.
+      const kept = history.merge(made, label);
+      if (dropped + kept > 0) {
+        workspace.changed(history.document);
+      }
+      const back =
+        before === 0
+          ? "nothing had changed before it"
+          : kept === 0
+            ? "the changes before it were taken back, so nothing of run_tools stays"
+            : "a step was made meanwhile on top of changes before it, which stay as one step that undo takes back";
+      throw new DocumentError(
+        `Call ${at + 1} of ${calls.length}, ${tool.name}, failed: ${(error as Error).message} The calls after it didn't run, and ${back}. The answers before it: ${answersText(answers)}`,
+      );
+    }
+    if (isImage(result)) {
+      const shown = [result, ...(result.more ?? [])].map(
+        ({ image, type }): Picture => (type ? { image, type } : { image }),
+      );
+      pictures.push(...shown);
+      answers.push({
+        tool: tool.name,
+        ...trimmed(readText(result.text)),
+        pictures: shown.length,
+      });
+    } else {
+      answers.push({ tool: tool.name, ...trimmed(result) });
+    }
+    // The window draws the change before the next call makes another.
+    if (made.length > before && at < checked.length - 1) {
+      await workspace.drawn?.();
+    }
+  }
+  const steps = history.merge(made, label);
+  // The list of the history shows the steps as one, under the label.
+  if (steps > 0) {
+    workspace.changed(history.document);
+  }
+  const answer: RunAnswer = { label, steps, results: answers };
+  const [first, ...more] = pictures;
+  return first
+    ? {
+        ...first,
+        ...(more.length > 0 ? { more } : {}),
+        text: JSON.stringify(answer),
+      }
+    : answer;
+}

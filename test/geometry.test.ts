@@ -10,6 +10,11 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { PAGE_TIMEOUT } from "../src/main/page.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  type Bounds,
+  boxOfIds,
+  boxReport,
+} from "../src/shared/document/measure.ts";
+import {
   DocumentError,
   type DrawObject,
 } from "../src/shared/document/model.ts";
@@ -187,6 +192,7 @@ describe("the tools of geometry", () => {
       await call("combine_shapes", { ids: ["Star", "circle"], op: "union" }),
       {
         added: ["path-1"],
+        box: boxReport(boxOfIds(space.history.document, ["path-1"]) as Bounds),
       },
     );
     assert.deepEqual(asked, [

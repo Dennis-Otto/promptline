@@ -347,6 +347,7 @@ import {
   readDocument,
   SUMMARY_OBJECTS,
 } from "./reading.ts";
+import { KEPT_ITEMS, MAX_CALLS, MAX_RESULT, runTools } from "./run-tools.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -423,6 +424,12 @@ export interface Workspace {
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
   changed(document: Document): void;
+  /**
+   * Resolves once the window has had a moment to draw the newest step, so that
+   * run_tools shows each of its changes as it happens rather than only the last;
+   * without it, the next change follows at once.
+   */
+  readonly drawn?: (() => Promise<void>) | undefined;
   /** The geometry of the window, which combines shapes and draws contours. */
   readonly geometry?: AskGeometry | undefined;
   /** The fonts of this computer, for texts in another font than Inter. */
@@ -1564,7 +1571,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_shape",
     title: "Add a shape",
     description:
-      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id.",
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id, its layer and the box of what it draws: x, y, width and height in mm.",
     input: {
       kind: z.enum(["rect", "ellipse", "path", "polygon", "star", "hinge"]),
       slit: mm("How long a slit of a hinge is").positive().optional(),
@@ -1700,10 +1707,10 @@ export const TOOLS: readonly Tool[] = [
       const layer = targetLayer(document, args.layer);
       const index =
         document.layers.find((each) => each.id === layer)?.objects.length ?? 0;
-      step(workspace, `Add ${object.name}`, [
+      const after = step(workspace, `Add ${object.name}`, [
         { type: "add-object", object, layer, index },
       ]);
-      return { id, layer };
+      return { id, layer, ...boxAfter(after, [id]) };
     },
   }),
   tool({
@@ -3468,7 +3475,7 @@ export const TOOLS: readonly Tool[] = [
     name: "align_objects",
     title: "Align or distribute objects",
     description:
-      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved and the box of them all after it, in mm.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
@@ -3486,12 +3493,13 @@ export const TOOLS: readonly Tool[] = [
       if (!made) {
         return { moved: [] };
       }
-      step(workspace, made.label, made.operations);
+      const after = step(workspace, made.label, made.operations);
       return {
         // Each of its operations moves one object.
         moved: made.operations.map(
           (operation) => (operation as { id: string }).id,
         ),
+        ...boxAfter(after, found),
       };
     },
   }),
@@ -3499,7 +3507,7 @@ export const TOOLS: readonly Tool[] = [
     name: "repeat_objects",
     title: "Repeat objects",
     description:
-      "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies.",
+      "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies and the box of the objects and all the copies in mm.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       columns: z.number().int().min(1).optional(),
@@ -3530,8 +3538,8 @@ export const TOOLS: readonly Tool[] = [
       if (typeof made === "string") {
         throw new DocumentError(made);
       }
-      step(workspace, made.label, made.operations);
-      return { copies: made.ids };
+      const after = step(workspace, made.label, made.operations);
+      return { copies: made.ids, ...boxAfter(after, [...found, ...made.ids]) };
     },
   }),
   tool({
@@ -4546,7 +4554,7 @@ export const TOOLS: readonly Tool[] = [
     name: "group_objects",
     title: "Group objects",
     description:
-      "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group.",
+      "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group, its members and its box in mm.",
     input: {
       ids: z.array(z.string()).min(2).describe(GROUPED),
       name: z.string().min(1),
@@ -4583,8 +4591,12 @@ export const TOOLS: readonly Tool[] = [
           run({ type: "remove-group", id: group });
         }
       }
-      step(workspace, `Group ${order.length} objects as ${name}`, operations);
-      return { id, members: order };
+      const after = step(
+        workspace,
+        `Group ${order.length} objects as ${name}`,
+        operations,
+      );
+      return { id, members: order, ...boxAfter(after, order) };
     },
   }),
   tool({
@@ -5414,7 +5426,7 @@ export const TOOLS: readonly Tool[] = [
     name: "combine_shapes",
     title: "Combine shapes",
     description:
-      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id.",
+      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id and its box in mm.",
     input: {
       ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
@@ -5427,7 +5439,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_contour",
     title: "Add a contour at a distance",
     description:
-      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours.",
+      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours and the box of them all in mm.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: z
@@ -6342,7 +6354,7 @@ export const TOOLS: readonly Tool[] = [
     name: "outline_stroke",
     title: "Outline the stroke",
     description:
-      "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths.",
+      "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths and the box of them all in mm.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
     },
@@ -6378,7 +6390,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id and the name of the icon.",
+      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id, the name of the icon and its box in mm.",
     input: {
       name: z.string().min(1).describe("The name of the icon, or a word"),
       x: mm("The horizontal position").optional(),
@@ -6404,7 +6416,7 @@ export const TOOLS: readonly Tool[] = [
         throw new DocumentError(`The document has no layer ${layer}.`);
       }
       const size = args.size ?? ICON_SIZE;
-      const { added } = await geometryStep(workspace, {
+      const { added, ...box } = await geometryStep(workspace, {
         kind: "icon",
         ids: [],
         icon: { name: icon.name, nodes: icon.nodes },
@@ -6415,7 +6427,7 @@ export const TOOLS: readonly Tool[] = [
           layer,
         },
       });
-      return { id: added[0], icon: icon.name };
+      return { id: added[0], icon: icon.name, ...box };
     },
   }),
   tool({
@@ -6438,7 +6450,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_text",
     title: "Write a text",
     description:
-      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
+      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id, its layer and the box of its letters: x, y, width and height in mm.",
     input: {
       text: z.string().min(1).describe("The words; a new line starts a line"),
       x: mm("The horizontal position"),
@@ -6510,7 +6522,7 @@ export const TOOLS: readonly Tool[] = [
           const index =
             document.layers.find((each) => each.id === layer)?.objects.length ??
             0;
-          step(workspace, `Write ${object.name}`, [
+          const after = step(workspace, `Write ${object.name}`, [
             ...(single && !args.layer && !scoring
               ? [
                   {
@@ -6533,6 +6545,7 @@ export const TOOLS: readonly Tool[] = [
             id,
             layer,
             ...(args.capHeight === undefined ? {} : { fontSize }),
+            ...boxAfter(after, [id]),
           };
         },
       );
@@ -6920,6 +6933,40 @@ export const TOOLS: readonly Tool[] = [
       };
     },
   }),
+  tool({
+    name: "run_tools",
+    title: "Run several tools in one call",
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    input: {
+      label: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .describe(
+          'What the calls do together, as the history lists the step, in the language of the user, such as "Namen eintragen"',
+        ),
+      calls: z
+        .array(
+          z.object({
+            tool: z
+              .string()
+              .min(1)
+              .describe("The name of a tool, such as update_object"),
+            args: z
+              .record(z.string(), z.unknown())
+              .optional()
+              .describe("Its arguments, as the tool takes them alone"),
+          }),
+        )
+        .min(1)
+        .max(MAX_CALLS)
+        .describe("The calls, in the order they run"),
+    },
+    readOnly: false,
+    run: (workspace, request) =>
+      runTools(workspace, request, TOOLS, isToolImage),
+  }),
 ];
 
 /**
@@ -6933,7 +6980,7 @@ async function geometryStep(
   request: GeometryRequest,
   nothing?: string,
   more?: (after: Document, added: string[]) => readonly Operation[],
-): Promise<{ added: string[] }> {
+): Promise<{ added: string[]; box?: BoxReport }> {
   const document = workspace.history.document;
   const ids = idsOf(document, request.ids);
   if (!workspace.geometry) {
@@ -6965,8 +7012,8 @@ async function geometryStep(
         added,
       )
     : [];
-  step(workspace, answer.label, [...answer.operations, ...extra]);
-  return { added };
+  const after = step(workspace, answer.label, [...answer.operations, ...extra]);
+  return { added, ...boxAfter(after, added) };
 }
 
 /** The paint that update_object gives. */
@@ -7164,6 +7211,22 @@ function updateMany(
     ...(others.length > 0 ? { locked: others } : {}),
     ...(box ? { box: boxReport(box) } : {}),
   };
+}
+
+/** A box as the chat reads it, in mm to a hundredth. */
+type BoxReport = ReturnType<typeof boxReport>;
+
+/**
+ * The box of what objects draw together after a step, in mm, as the answer of a tool
+ * that adds or moves them gives it, so that the agent places the next object without
+ * measuring first; nothing where none of them draws.
+ */
+function boxAfter(
+  document: Document,
+  ids: readonly string[],
+): { box?: BoxReport } {
+  const box = boxOfIds(document, ids);
+  return box ? { box: boxReport(box) } : {};
 }
 
 /** The box of what each group draws, in mm, as the chat reads it. */

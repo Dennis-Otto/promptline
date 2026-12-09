@@ -5523,6 +5523,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await chatPictureSteps(page, app);
   await sketchSteps(page, app);
   await depthSteps(page, app);
+  await batchSteps(page);
 }
 
 /**
@@ -8001,15 +8002,16 @@ async function chatPictureSteps(page, app) {
 
 /**
  * Makes the chat talk to a stand-in for Claude Code in a folder, which says again what
- * it heard, so that a test sees what the agent reads; gives the settings to put back.
+ * it heard, so that a test sees what the agent reads, or another stand-in of the
+ * fixtures by its name; gives the settings to put back.
  */
-async function useEchoAgent(page, folder) {
+async function useEchoAgent(page, folder, stand = "echo-claude") {
   const echo = fileURLToPath(
-    new URL("./fixtures/echo-claude.mjs", import.meta.url),
+    new URL(`./fixtures/${stand}.mjs`, import.meta.url),
   );
   const echoClaude = path.join(
     folder,
-    process.platform === "win32" ? "echo-claude.cmd" : "echo-claude",
+    process.platform === "win32" ? `${stand}.cmd` : stand,
   );
   writeFileSync(
     echoClaude,
@@ -8706,5 +8708,222 @@ async function depthSteps(page, app) {
     );
     server.close();
     rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Many changes in one round of the chat, as a user watches them: twenty names and ten
+ * boxes, first changed by thirty-one calls of their own, as an agent made them before,
+ * then by one call of run_tools from a stand-in for Claude Code. The window draws each
+ * change of it as it comes; the chat shows one row, "Mehrere Schritte auf einmal:
+ * Namen eintragen", and the turn one step, which one undo takes back and redo brings
+ * again. A call that fails takes back the calls before it, and a tool that waits for
+ * the user is refused. The times of both ways go to the log.
+ */
+async function batchSteps(page) {
+  const client = await mcpClient(page, "e2e-run-tools");
+  if (!client) {
+    console.log(
+      "run_tools in the chat goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-batch-"));
+  const restore = await useEchoAgent(page, home, "batch-claude");
+  const { selfCheck, language } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({ selfCheck: false, language: "de" }),
+  );
+  try {
+    const cleared = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("Empty drawing", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      ]);
+    });
+    expect(!cleared, `The drawing wasn't emptied: ${cleared}.`);
+    const names = Array.from({ length: 20 }, (_, at) => `Name ${at + 1}`);
+    const boxes = Array.from({ length: 10 }, (_, at) => `Box ${at + 1}`);
+    const made = await callTool(client, "run_tools", {
+      label: "Probe anlegen",
+      calls: [
+        ...names.map((name, at) => ({
+          tool: "add_text",
+          args: { text: name, name, x: 10, y: 10 + 12 * at, fontSize: 8 },
+        })),
+        ...boxes.map((name, at) => ({
+          tool: "add_shape",
+          args: {
+            kind: "rect",
+            name,
+            x: 200 + 5 * at,
+            y: 10 + 20 * at,
+            width: 30,
+            height: 15,
+          },
+        })),
+      ],
+    });
+    expect(
+      made.steps === 1 &&
+        made.results.length === 30 &&
+        made.results.every((each) => each.result.box),
+      `run_tools made the sample as ${JSON.stringify(made).slice(0, 600)}.`,
+    );
+    // The texts of the drawing, each as the window got it.
+    await page.evaluate(() => {
+      globalThis.batchSeen = [];
+      window.app.onDocumentChanged((shown) =>
+        globalThis.batchSeen.push({
+          at: performance.now(),
+          muster: Object.values(shown.objects).filter((object) =>
+            object.text?.startsWith("Muster"),
+          ).length,
+        }),
+      );
+    });
+    const stepsBefore = (await page.evaluate(() => window.app.history())).done
+      .length;
+    // The way before: thirty-one calls, each a round of the model in a chat.
+    const alone = [
+      ...names.map((id, at) => ({
+        tool: "update_object",
+        args: { id, text: `Einzeln ${at + 1}` },
+      })),
+      ...boxes.map((id, at) => ({
+        tool: "update_object",
+        args: { id, left: 120 + 2 * at },
+      })),
+      { tool: "align_objects", args: { ids: boxes, how: "left" } },
+    ];
+    const aloneStarted = performance.now();
+    for (const { tool, args } of alone) {
+      await callTool(client, tool, args);
+    }
+    const aloneTime = performance.now() - aloneStarted;
+    const aloneSteps =
+      (await page.evaluate(() => window.app.history())).done.length -
+      stepsBefore;
+    expect(
+      aloneSteps === 31,
+      `The calls one by one made ${aloneSteps} steps, not 31.`,
+    );
+    // The way now: one call of run_tools in the chat.
+    await page.evaluate(() => {
+      globalThis.batchSeen = [];
+    });
+    const turns = await page.locator("#messages .turn-row").count();
+    await page.click('[data-panel="chat"]');
+    const sent = performance.now();
+    await page.fill('.composer textarea[name="prompt"]', "Trag die Namen ein");
+    await page.press('.composer textarea[name="prompt"]', "Enter");
+    // The row says what the call does, as soon as Claude Code streams it.
+    await page.waitForSelector('#messages .tool[data-call="batch-tool-1"]');
+    await page.waitForSelector(
+      '#messages .tool[data-call="batch-tool-1"][data-ok="true"]',
+      { timeout: 20_000 },
+    );
+    const chatTime = performance.now() - sent;
+    await agentSays(page, "Die Namen sind eingetragen.");
+    await page.waitForFunction(
+      (before) =>
+        document.querySelectorAll("#messages .turn-row").length > before,
+      turns,
+    );
+    const shown = await page.evaluate(() => ({
+      row: document
+        .querySelector('#messages .tool[data-call="batch-tool-1"]')
+        .textContent.trim(),
+      count: [...document.querySelectorAll("#messages .turn-row")].at(-1)
+        .dataset.count,
+      seen: globalThis.batchSeen,
+    }));
+    const live = shown.seen.filter(
+      (each) => each.muster > 0 && each.muster < 20,
+    );
+    const span = (shown.seen.at(-1)?.at ?? 0) - (shown.seen[0]?.at ?? 0);
+    expect(
+      shown.row.includes("Mehrere Schritte auf einmal: Namen eintragen") &&
+        shown.count === "1" &&
+        shown.seen.length >= 31 &&
+        live.length >= 18 &&
+        shown.seen.at(-1)?.muster === 20,
+      `The chat showed run_tools as ${JSON.stringify({ ...shown, seen: shown.seen.length, live: live.length })}.`,
+    );
+    const texts = () =>
+      page.evaluate(async (names) => {
+        const shown = await window.app.document();
+        return names.map(
+          (name) =>
+            Object.values(shown.objects).find((object) => object.name === name)
+              ?.text,
+        );
+      }, names);
+    const afterChat = await page.evaluate(async () => ({
+      step: (await window.app.history()).done.at(-1)?.label,
+      steps: (await window.app.history()).done.length,
+    }));
+    expect(
+      afterChat.step === "Namen eintragen" &&
+        afterChat.steps === stepsBefore + 32,
+      `After the chat the history was ${JSON.stringify(afterChat)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    const undone = await texts();
+    await page.evaluate(() => window.app.redo());
+    const redone = await texts();
+    expect(
+      undone.every((text, at) => text === `Einzeln ${at + 1}`) &&
+        redone.every((text, at) => text === `Muster ${at + 1}`),
+      `Undo and redo of run_tools gave ${JSON.stringify({ undone, redone })}.`,
+    );
+    // A call that fails takes back those before it; undo doesn't go inside.
+    const failed = await client.callTool({
+      name: "run_tools",
+      arguments: {
+        label: "Fehler",
+        calls: [
+          { tool: "update_object", args: { id: "Name 1", text: "Kaputt" } },
+          { tool: "update_object", args: { id: "Nope", left: 5 } },
+        ],
+      },
+    });
+    const refused = await client.callTool({
+      name: "run_tools",
+      arguments: { label: "Zurück", calls: [{ tool: "undo" }] },
+    });
+    const kept = await page.evaluate(async () => ({
+      step: (await window.app.history()).done.at(-1)?.label,
+      redo: (await window.app.history()).undone.length,
+    }));
+    const failedText = failed.content[0]?.text ?? "";
+    expect(
+      failed.isError &&
+        failedText.includes("Call 2 of 2, update_object, failed:") &&
+        failedText.includes("were taken back") &&
+        refused.isError &&
+        refused.content[0]?.text.includes("can't run inside run_tools") &&
+        (await texts())[0] === "Muster 1" &&
+        kept.step === "Namen eintragen" &&
+        kept.redo === 0,
+      `A failing run_tools left ${JSON.stringify({ failedText, refused: refused.content[0]?.text, kept, first: (await texts())[0] })}.`,
+    );
+    console.log(
+      `run_tools: 31 calls one by one took ${Math.round(aloneTime)} ms in 31 rounds and 31 steps; one call of run_tools in the chat took ${Math.round(chatTime)} ms from sending to its answer, with the agent started, in 1 round and 1 step, its ${shown.seen.length} changes drawn over ${Math.round(span)} ms.`,
+    );
+  } finally {
+    await client.close();
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      ...restore,
+      selfCheck,
+      language,
+    });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 }
