@@ -227,6 +227,9 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Flip (.+)$/, (a) => `${a} spiegeln`],
   [/^Add the layer (.+)$/, (a) => `Ebene ${a} hinzufügen`],
   [/^Add the QR code of (.+)$/, (a) => `QR-Code für „${a}“ hinzufügen`],
+  [/^Add the DataMatrix of (.+)$/, (a) => `DataMatrix für „${a}“ hinzufügen`],
+  [/^Add the barcode of (.+)$/, (a) => `Barcode für „${a}“ hinzufügen`],
+  [/^Change the code of (.+)$/, (a) => `Code für „${a}“ ändern`],
   [
     /^Add a test grid of (\d+) squares$/,
     (a) => `Materialtest mit ${a} Feldern hinzufügen`,

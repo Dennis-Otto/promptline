@@ -273,6 +273,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "letters:bar": "hint.lettersBar",
   "topper:bar": "hint.topperBar",
   "outline-stroke": "hint.outlineStroke",
+  code: "hint.code",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
   "raster:none": "hint.rasterNone",
@@ -1394,10 +1395,13 @@ function inspectPlain(
             },
           }
         : {})(lettersOf(object)),
-    // The buttons of a text, and that of a shape with a stroke, which can become
-    // the area that its stroke covers.
+    // The buttons of a text, that of a code, which opens its sheet again, and that of
+    // a shape with a stroke, which can become the area that its stroke covers.
     ...((list) => (list.length > 0 ? { actions: list } : {}))([
       ...("actions" in sides ? sides.actions : []),
+      ...(object.kind === "path" && object.code
+        ? [{ act: "code", label: text("code.edit") }]
+        : []),
       ...(object.style.stroke && object.style.strokeWidth > 0
         ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
         : []),

@@ -19,11 +19,14 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { codePayload } from "../src/shared/document/code-spec.ts";
 import { packProject } from "../src/shared/document/file.ts";
+import { qrModules } from "../src/shared/document/qr.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import { filledModules, readQr } from "./code-raster.ts";
 
 /** Fails with what the page shows instead of what it should. */
 function expect(ok, what) {
@@ -5520,6 +5523,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
   await sketchSteps(page, app);
+  await codesSteps(page, app);
 }
 
 /**
@@ -8204,5 +8208,217 @@ async function sketchSteps(page, app) {
       restore,
     );
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
+ * Codes, as a user makes them: QR Code … opens the sheet, whose preview shows the code
+ * of the text typed while the canvas shows where it goes; a Wi-Fi network takes fields
+ * of its own; Add makes one path that keeps the code, which a camera reads back; a
+ * double click opens the sheet again, and Apply changes the code in one step; Edit
+ * Code … in the inspector opens it too. Barcode … makes a Code 128 with its text
+ * beneath, an EAN-13 with a wrong check digit says the right one, and the chat adds
+ * a DataMatrix and changes it by its id.
+ */
+async function codesSteps(page, app) {
+  const command = (name) =>
+    app.evaluate(
+      ({ BrowserWindow }, name) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          name,
+        ),
+      name,
+    );
+  const cleared = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit(
+      "Clear the drawing for the codes",
+      Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+    );
+  });
+  expect(!cleared, `The drawing wasn't cleared for the codes: ${cleared}.`);
+  const codes = () =>
+    page.evaluate(async () =>
+      Object.values((await window.app.document()).objects).filter(
+        (each) => each.code,
+      ),
+    );
+  const sheetGone = async () => {
+    await page.waitForSelector("#code-sheet", { state: "hidden" });
+    await page.waitForFunction(
+      () => document.querySelector("#canvas")?.dataset.previewing === undefined,
+    );
+  };
+  await command("qr-code");
+  await page.waitForSelector("#code-sheet[open]");
+  const focused = await page.evaluate(() =>
+    document.activeElement?.getAttribute("name"),
+  );
+  expect(focused === "text", `The sheet of a code focused ${focused}.`);
+  await page.fill('#code-form input[name="text"]', "https://example.com/Probe");
+  await page.waitForSelector("#code-form .code-preview svg path");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === "true",
+  );
+  // A Wi-Fi network shows its own fields, and no code until it has its name.
+  await page.selectOption('#code-form select[name="kind"]', "wifi");
+  const fields = await page.evaluate(() =>
+    [...document.querySelectorAll("#code-form [data-part]")]
+      .filter((row) => !row.hidden)
+      .map((row) => row.querySelector("[name]")?.getAttribute("name")),
+  );
+  expect(
+    ["ssid", "password", "security", "hidden", "size", "level"].every((name) =>
+      fields.includes(name),
+    ) && !fields.some((name) => ["text", "name", "width"].includes(name)),
+    `A Wi-Fi code showed the fields ${fields}.`,
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#code-form .code-preview")?.innerHTML === "",
+  );
+  await page.fill('#code-form input[name="ssid"]', "Muster");
+  await page.fill('#code-form input[name="password"]', "probe-123");
+  await page.waitForSelector("#code-form .code-preview svg path");
+  await page.click('#code-form button[type="submit"]');
+  await sheetGone();
+  const [wifi] = await codes();
+  expect(
+    wifi?.code.type === "qr" &&
+      wifi.code.content.kind === "wifi" &&
+      wifi.code.content.ssid === "Muster" &&
+      wifi.code.content.security === "WPA" &&
+      wifi.code.width === 30,
+    `Add made the code ${JSON.stringify(wifi?.code)}.`,
+  );
+  const payload = codePayload(wifi.code.content);
+  const modules = qrModules(payload, wifi.code.level ?? "M").length;
+  const read = readQr(
+    filledModules(wifi.d, modules, modules, wifi.code.width / modules),
+  );
+  expect(
+    read === "WIFI:T:WPA;S:Muster;P:probe-123;;",
+    `A camera reads the code as ${read}.`,
+  );
+  // A double click on the middle of its finder at the top left opens it again.
+  await command("zoom-selection");
+  await page.waitForTimeout(300);
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  const finder = 3.5 * (wifi.code.width / modules);
+  const [fx, fy] = await onPage(
+    wifi.transform[4] + finder,
+    wifi.transform[5] + finder,
+  );
+  await page.mouse.dblclick(fx, fy);
+  await page.waitForSelector("#code-sheet[open]");
+  const reopened = await page.evaluate(() => ({
+    ssid: document.querySelector('#code-form input[name="ssid"]')?.value,
+    kind: document.querySelector('#code-form select[name="kind"]')?.value,
+  }));
+  expect(
+    reopened.ssid === "Muster" && reopened.kind === "wifi",
+    `The double click opened ${JSON.stringify(reopened)}.`,
+  );
+  await page.fill('#code-form input[name="size"]', "20");
+  await page.click('#code-form button[type="submit"]');
+  await sheetGone();
+  const [smaller] = await codes();
+  expect(
+    smaller?.id === wifi.id && smaller.code.width === 20,
+    `Apply made ${JSON.stringify(smaller?.code)} of ${smaller?.id}.`,
+  );
+  const changed = await page.evaluate(() => window.app.undo());
+  expect(
+    changed === "Change the code of Muster",
+    `Undo after Apply undid "${changed}".`,
+  );
+  // Edit Code … in the inspector opens the sheet as well.
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector button[data-act="code"]');
+  await page.waitForSelector("#code-sheet[open]");
+  await page.click('#code-form [data-code="cancel"]');
+  await sheetGone();
+  // Barcode … makes a Code 128 with its text beneath.
+  await command("barcode");
+  await page.waitForSelector("#code-sheet[open]");
+  const barcode = await page.evaluate(() => ({
+    type: document.querySelector('#code-form select[name="type"]')?.value,
+    width: document.querySelector('#code-form input[name="width"]')?.value,
+  }));
+  expect(
+    barcode.type === "code128" && barcode.width === "50",
+    `Barcode … opened ${JSON.stringify(barcode)}.`,
+  );
+  await page.fill('#code-form input[name="text"]', "Probe-42");
+  await page.waitForSelector("#code-form .code-preview svg path");
+  await page.click('#code-form button[type="submit"]');
+  await sheetGone();
+  const bars = (await codes()).find((each) => each.code.type === "code128");
+  expect(
+    bars?.code.label === true && /[LQC]/.test(bars.d),
+    `The barcode came as ${JSON.stringify(bars?.code)}.`,
+  );
+  // An EAN-13 starts at its own size, and a wrong check digit says the right one.
+  await command("barcode");
+  await page.waitForSelector("#code-sheet[open]");
+  await page.selectOption('#code-form select[name="type"]', "ean13");
+  const ean = await page.evaluate(() => ({
+    label: document.querySelector("#code-form [data-text-label]")?.textContent,
+    width: document.querySelector('#code-form input[name="width"]')?.value,
+    quiet: document.querySelector('#code-form input[name="quiet"]')?.value,
+  }));
+  expect(
+    ["Digits", "Ziffern"].includes(ean.label) &&
+      ["31.35", "31,35"].includes(ean.width) &&
+      ean.quiet === "11",
+    `An EAN-13 showed ${JSON.stringify(ean)}.`,
+  );
+  await page.fill('#code-form input[name="text"]', "4006381333932");
+  await page.click('#code-form button[type="submit"]');
+  await page.waitForSelector("#code-form .refusal:not([hidden])");
+  const why = await page.textContent("#code-form .refusal");
+  expect(/ 1\.$/.test(why ?? ""), `A wrong check digit said "${why}".`);
+  await page.fill('#code-form input[name="text"]', "400638133393");
+  await page.click('#code-form button[type="submit"]');
+  await sheetGone();
+  const article = (await codes()).find((each) => each.code.type === "ean13");
+  expect(
+    article?.code.content.text === "400638133393",
+    `The EAN-13 came as ${JSON.stringify(article?.code)}.`,
+  );
+  // The chat adds a DataMatrix and changes it by its id.
+  const client = await mcpClient(page, "Codes agent");
+  if (client === null) {
+    console.log(
+      "The codes of the chat go untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  try {
+    const matrix = await callTool(client, "add_code", {
+      type: "datamatrix",
+      text: "Probe",
+      x: 150,
+      y: 20,
+      size: 12,
+    });
+    await callTool(client, "add_code", { id: matrix.id, text: "Muster" });
+    const made = (await codes()).find((each) => each.id === matrix.id);
+    expect(
+      made?.code.type === "datamatrix" &&
+        made.code.content.text === "Muster" &&
+        made.code.width === 12,
+      `The chat made the code ${JSON.stringify(made?.code)}.`,
+    );
+  } finally {
+    await client.close();
   }
 }

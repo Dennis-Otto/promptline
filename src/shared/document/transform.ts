@@ -8,6 +8,7 @@
  * and the transforms keep only a turn, a flip and a place. The window moves the points
  * of paths with CanvasKit; elsewhere the path data moves them.
  */
+import { scaledCode } from "./code-spec.ts";
 import {
   generatorPath,
   generatorProblem,
@@ -127,7 +128,10 @@ function transformedObject(
       // new area with slits of the lengths it had, a puzzle with as many pieces.
       const generator = object.generator;
       if (!generator) {
-        return { transform, d };
+        // A code keeps its size, so that its sheet opens it as large as it is.
+        return object.code
+          ? { transform, d, code: scaledCode(object.code, scaleX, sy) }
+          : { transform, d };
       }
       if (generator.type === "hinge" || generator.type === "puzzle") {
         const area = {

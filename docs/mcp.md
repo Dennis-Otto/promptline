@@ -20,7 +20,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `export_svg` | the SVG that File > Export writes for xTool Studio (which also writes DXF and PNG) |
 | `add_shape` | a rectangle, an ellipse, a path, or a parametric polygon or star that keeps its numbers, in mm, on a layer, with a fill, a stroke or a gradient |
 | `add_text` | a text in a font (Inter unless given) and a size of font in mm, or as high as its capitals are to be (`capHeight`), which goes out as its outline; in a single-line font as strokes on a layer that scores |
-| `add_qr_code` | a QR code of a text as a filled path of its modules, in a size in mm and a level of correction |
+| `add_code` | a QR code of a text or a web address, a Wi-Fi network or a contact card, a DataMatrix, a Code 128 or an EAN-13 as one filled path, its dark modules merged into few closed outlines, in a size in mm with its quiet zone, a level of correction for a QR code, the text under a barcode, inverted where asked; the path keeps the code, so that a double click opens its sheet again, and with `id` the call changes it |
 | `search_icons` | the icons of the library, the free icons of Lucide, that fit words in English or German, such as `heart` or `Herz`, the best first; the popular ones without words |
 | `add_icon` | an icon by its name or a word, as the area that its lines cover: a filled path to cut or engrave, 30 mm unless given, on a layer |
 | `list_templates` | the user's own templates of the library, each with its fields: the placeholders of its texts, such as `{Name}`, and its parameters that are numbers, with their values |

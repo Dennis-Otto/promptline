@@ -6,6 +6,7 @@
  * tests run it without a page.
  */
 import {
+  Barcode,
   Bolt,
   BookOpen,
   Box,
@@ -40,6 +41,7 @@ export const ADD_ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
   polygon: Hexagon,
   star: Star,
   "qr-code": QrCode,
+  barcode: Barcode,
   "finger-box": Box,
   hinge: Rows3,
   puzzle: Puzzle,
@@ -69,7 +71,10 @@ export const ADD_GROUPS: readonly {
   readonly title: MessageKey;
   readonly commands: readonly MenuCommand[];
 }[] = [
-  { title: "add.shapes", commands: ["polygon", "star", "qr-code"] },
+  {
+    title: "add.shapes",
+    commands: ["polygon", "star", "qr-code", "barcode"],
+  },
   {
     title: "add.parts",
     commands: [

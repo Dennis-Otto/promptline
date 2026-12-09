@@ -2042,7 +2042,7 @@ body[data-guide-drag="x"] {
 #box-sheet,
 #topper-sheet,
 #problem-sheet,
-#qr-sheet,
+#code-sheet,
 #grid-sheet,
 #weeding-sheet,
 #folding-sheet,
@@ -2055,7 +2055,7 @@ body[data-guide-drag="x"] {
 #box-sheet::backdrop,
 #topper-sheet::backdrop,
 #problem-sheet::backdrop,
-#qr-sheet::backdrop,
+#code-sheet::backdrop,
 #grid-sheet::backdrop,
 #weeding-sheet::backdrop,
 #folding-sheet::backdrop,
@@ -2073,7 +2073,7 @@ dialog.previews {
 
 #box-sheet.previews::backdrop,
 #topper-sheet.previews::backdrop,
-#qr-sheet.previews::backdrop,
+#code-sheet.previews::backdrop,
 #grid-sheet.previews::backdrop,
 #weeding-sheet.previews::backdrop,
 #folding-sheet.previews::backdrop,
@@ -2085,7 +2085,7 @@ dialog.previews {
 #box-sheet header,
 #topper-sheet header,
 #problem-sheet header,
-#qr-sheet header,
+#code-sheet header,
 #grid-sheet header,
 #weeding-sheet header,
 #folding-sheet header,
@@ -2096,7 +2096,7 @@ dialog.previews {
 #box-sheet h2,
 #topper-sheet h2,
 #problem-sheet h2,
-#qr-sheet h2,
+#code-sheet h2,
 #grid-sheet h2,
 #weeding-sheet h2,
 #folding-sheet h2,
@@ -2107,6 +2107,7 @@ dialog.previews {
 }
 
 #box-sheet .refusal,
+#code-sheet .refusal,
 #weeding-sheet .refusal,
 #folding-sheet .refusal,
 #sticker-sheet .refusal,
@@ -2119,7 +2120,7 @@ dialog.previews {
 #box-sheet .alert-buttons button,
 #topper-sheet .alert-buttons button,
 #problem-sheet .alert-buttons button,
-#qr-sheet .alert-buttons button,
+#code-sheet .alert-buttons button,
 #grid-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
 #folding-sheet .alert-buttons button,
@@ -2133,7 +2134,7 @@ dialog.previews {
 
 #box-sheet .alert-buttons button.default,
 #topper-sheet .alert-buttons button.default,
-#qr-sheet .alert-buttons button.default,
+#code-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default,
 #weeding-sheet .alert-buttons button.default,
 #folding-sheet .alert-buttons button.default,
@@ -2141,6 +2142,35 @@ dialog.previews {
 #setup-sheet .alert-buttons button.default {
   background: var(--accent);
   color: white;
+}
+
+/* The sheet of a code: its two groups apart, and the code as it engraves, black on
+   the white of its quiet zone in either look, as a camera reads it. */
+#code-sheet .code-options {
+  margin-top: 12px;
+}
+
+#code-sheet .hint {
+  margin: 8px 2px 0;
+}
+
+#code-sheet .code-preview {
+  display: flex;
+  justify-content: center;
+  height: 150px;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: var(--radius-control);
+  background: #f4f4f5;
+}
+
+#code-sheet .code-preview:empty {
+  display: none;
+}
+
+#code-sheet .code-preview svg {
+  max-width: 100%;
+  height: 100%;
 }
 
 /* The lines of weeding and the cuts of a sticker sheet have long names: their menus

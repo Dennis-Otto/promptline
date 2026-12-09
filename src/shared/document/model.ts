@@ -7,6 +7,7 @@
 
 import type { Bed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
+import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
@@ -204,6 +205,8 @@ export interface Path extends Common {
   readonly generator?: Generator;
   /** Sides kept horizontal, vertical or of a length as its points move. */
   readonly constraints?: readonly SideConstraint[] | undefined;
+  /** The QR code or barcode that the path draws, which the sheet of codes opens again. */
+  readonly code?: Code | undefined;
 }
 
 export interface Text extends Common {
@@ -766,6 +769,12 @@ export function checkObject(object: DrawObject): void {
           throw new DocumentError(
             `The shape of ${what} makes none: ${problem}.`,
           );
+        }
+      }
+      if (object.code !== undefined) {
+        const problem = codeProblem(object.code);
+        if (problem) {
+          throw new DocumentError(`The code of ${what} is wrong: ${problem}.`);
         }
       }
       if (!/^[Mm]/.test(object.d.trim())) {

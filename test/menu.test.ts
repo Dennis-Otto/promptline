@@ -189,6 +189,7 @@ describe("the menu of the + of the tools", () => {
       "Briefumschlag …",
       "Tortenstecker …",
       "QR-Code …",
+      "Barcode …",
       "Materialtest …",
       "Passermarken",
       "Icon …",

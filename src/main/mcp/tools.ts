@@ -47,6 +47,29 @@ import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, leanDocument } from "../../shared/document/check.ts";
 import {
+  CODE_TYPES,
+  CONTACT_FIELDS,
+  type Code,
+  type CodeContent,
+  type CodeType,
+  codeProblem,
+  DEFAULT_QUIET,
+  DEFAULT_SIZE,
+  MAX_CODE_TEXT,
+  MAX_CONTACT_FIELD,
+  MAX_QUIET,
+  MAX_SSID,
+  MAX_WIFI_PASSWORD,
+  QR_LEVELS,
+  SQUARE_CODES,
+  WIFI_SECURITIES,
+} from "../../shared/document/code-spec.ts";
+import {
+  codeDrawing,
+  codeEdit,
+  refusalText,
+} from "../../shared/document/codes.ts";
+import {
   CONSTRAINT_KINDS,
   constrainEdit,
   pairs,
@@ -235,12 +258,6 @@ import {
   puzzleEdit,
 } from "../../shared/document/puzzle.ts";
 import {
-  MAX_QR_TEXT,
-  QR_LEVELS,
-  qrModules,
-  qrPathData,
-} from "../../shared/document/qr.ts";
-import {
   emptiedGroups,
   memberIds,
   membersOf,
@@ -341,6 +358,7 @@ import {
   DETAIL_PAGE,
   LONGEST_DATA,
   MAX_PAGE,
+  objectBox,
   PAGE,
   readDocument,
   SUMMARY_OBJECTS,
@@ -4608,56 +4626,111 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
-    name: "add_qr_code",
-    title: "Add a QR code",
-    description:
-      "Adds a QR code of a text, such as a web address, as a filled path of its dark modules, square, from its top left corner at x, y, in a size in mm (30 unless given), black, so that a laser engraves it; leave a margin of four modules around it free. The level says how much of the code may be lost and still read: L 7 %, M 15 % (unless given), Q 25 %, H 30 %. Returns its id.",
+    name: "add_code",
+    title: "Add a QR code or a barcode",
+    description: `Adds a code as one filled black path that a laser engraves, its dark modules merged into few closed outlines, from the top left corner of its first module at x, y: a QR code (type qr, unless given) of a text or a web address, of a Wi-Fi network that a phone joins (wifi), or of a contact card (contact); a DataMatrix of a text; a Code 128 of a text of plain ASCII; or an EAN-13 of 12 digits, which gets its check digit, or 13. A QR code or a DataMatrix is a square of size mm (${DEFAULT_SIZE.qr.width} and ${DEFAULT_SIZE.datamatrix.width} unless given); a barcode is width mm from its first bar to its last and its bars height mm high, with its text under them unless label is false. The level of a QR code says how much may be lost and still read: L 7 %, M 15 % (unless given), Q 25 %, H 30 %. quiet is the margin around it that must stay free, in modules (${CODE_TYPES.map((type) => `${type} ${DEFAULT_QUIET[type]}`).join(", ")} unless given); invert engraves the light modules and the quiet zone instead, for slate or anodised aluminium, which the laser makes lighter. The path keeps the code, so that the user opens it again by a double click; with id, the call changes that code instead, and what it leaves out stays. One step. Returns its id, its modules across and its box.`,
     input: {
-      text: z.string().min(1).max(MAX_QR_TEXT),
-      x: mm("The horizontal position"),
-      y: mm("The vertical position"),
-      size: mm("The width and the height of the code").positive().optional(),
+      type: z.enum(CODE_TYPES).optional().describe("qr unless given"),
+      text: z
+        .string()
+        .min(1)
+        .max(MAX_CODE_TEXT)
+        .optional()
+        .describe(
+          "What the code says: a text or a web address; the digits of an EAN-13",
+        ),
+      wifi: z
+        .object({
+          ssid: z.string().min(1).max(MAX_SSID).describe("The network's name"),
+          password: z.string().max(MAX_WIFI_PASSWORD).optional(),
+          security: z
+            .enum(WIFI_SECURITIES)
+            .optional()
+            .describe("WPA (WPA2 and WPA3 too) with a password, else nopass"),
+          hidden: z.boolean().optional(),
+        })
+        .optional()
+        .describe("A Wi-Fi network that a phone joins by the QR code"),
+      contact: z
+        .object({
+          name: z.string().min(1).max(MAX_CONTACT_FIELD),
+          ...(Object.fromEntries(
+            CONTACT_FIELDS.map((field) => [
+              field,
+              z.string().max(MAX_CONTACT_FIELD).optional(),
+            ]),
+          ) as Record<
+            (typeof CONTACT_FIELDS)[number],
+            z.ZodOptional<z.ZodString>
+          >),
+        })
+        .optional()
+        .describe(
+          "A contact card (vCard) that a phone saves by the QR code: the name, and optionally its organization, phone, email, url and address",
+        ),
+      x: mm("The horizontal position of a new code").optional(),
+      y: mm("The vertical position of a new code").optional(),
+      size: mm("The width and the height of a QR code or a DataMatrix")
+        .positive()
+        .optional(),
+      width: mm("The width of a barcode, from its first bar to its last")
+        .positive()
+        .optional(),
+      height: mm("The height of the bars of a barcode").positive().optional(),
       level: z.enum(QR_LEVELS).optional(),
+      quiet: z.number().int().min(0).max(MAX_QUIET).optional(),
+      label: z.boolean().optional(),
+      invert: z.boolean().optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id of the layer"),
+      id: z
+        .string()
+        .optional()
+        .describe("The id or the name of a code to change instead"),
     },
     readOnly: false,
-    run: (workspace, { text, x, y, size, level, name, layer: wanted }) => {
+    run: (workspace, input) => {
       const document = workspace.history.document;
-      const modules = qrModules(text, level);
-      if (!modules) {
+      const changed = input.id ? objectId(document, input.id) : undefined;
+      const before = changed ? document.objects[changed] : undefined;
+      if (changed && !(before?.kind === "path" && before.code)) {
         throw new DocumentError(
-          "The text is too long for a QR code at this level; take a lower level or a shorter text.",
+          `${before?.name} is no code: add_code without an id makes one.`,
         );
       }
-      const id = newId(document, "path");
-      if (name !== undefined) {
-        checkFreeName(document, name, id);
+      const code = codeFrom(
+        input,
+        before?.kind === "path" ? before.code : undefined,
+      );
+      const drawing = codeDrawing(code, mainFont());
+      if ("why" in drawing) {
+        throw new DocumentError(refusalText(drawing.why, drawing.check));
       }
-      const layer = targetLayer(document, wanted);
-      // The layer is there: targetLayer names one of the document.
-      const index = (
-        document.layers.find(
-          (each) => each.id === layer,
-        ) as Document["layers"][number]
-      ).objects.length;
-      step(workspace, `Add the QR code of ${text.slice(0, 40)}`, [
-        {
-          type: "add-object",
-          layer,
-          index,
-          object: {
-            id,
-            kind: "path",
-            name: name ?? "QR code",
-            transform: [1, 0, 0, 1, x, y],
-            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
-            process: null,
-            d: qrPathData(modules, size ?? 30),
-          },
-        },
-      ]);
-      return { id, layer, modules: modules.length };
+      let made: ReturnType<typeof codeEdit>;
+      if (changed) {
+        made = codeEdit(document, code, drawing, { id: changed });
+      } else {
+        if (input.x === undefined || input.y === undefined) {
+          throw new DocumentError("A new code needs its place, x and y.");
+        }
+        const id = newId(document, "path");
+        if (input.name !== undefined) {
+          checkFreeName(document, input.name, id);
+        }
+        made = codeEdit(document, code, drawing, {
+          layer: targetLayer(document, input.layer),
+          x: input.x,
+          y: input.y,
+          name: input.name ?? CODE_NAMES[code.type],
+        });
+      }
+      const after = step(workspace, made.label, made.operations);
+      const id = made.ids[0] as string;
+      return {
+        id,
+        modules: drawing.modules,
+        box: objectBox(after.objects[id] as DrawObject),
+      };
     },
   }),
   tool({
@@ -6887,6 +6960,113 @@ export const TOOLS: readonly Tool[] = [
  * nothing would change, the error says why: the message given, or for shapes combined
  * or a contour what the document shows, such as shapes that don't overlap.
  */
+/** The English name of a new code of each kind. */
+const CODE_NAMES: Readonly<Record<CodeType, string>> = {
+  qr: "QR code",
+  datamatrix: "DataMatrix",
+  code128: "Barcode",
+  ean13: "EAN-13",
+};
+
+/** What a call of add_code gives of a code. */
+interface CodeInput {
+  readonly type?: CodeType | undefined;
+  readonly text?: string | undefined;
+  readonly wifi?:
+    | {
+        readonly ssid: string;
+        readonly password?: string | undefined;
+        readonly security?: (typeof WIFI_SECURITIES)[number] | undefined;
+        readonly hidden?: boolean | undefined;
+      }
+    | undefined;
+  readonly contact?:
+    | ({ readonly name: string } & {
+        readonly [field in (typeof CONTACT_FIELDS)[number]]?:
+          | string
+          | undefined;
+      })
+    | undefined;
+  readonly size?: number | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly level?: (typeof QR_LEVELS)[number] | undefined;
+  readonly quiet?: number | undefined;
+  readonly label?: boolean | undefined;
+  readonly invert?: boolean | undefined;
+}
+
+/** What a code says, of the values given, without those left out. */
+function given(values: Record<string, unknown>): CodeContent {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as unknown as CodeContent;
+}
+
+/**
+ * The code that a call of add_code asks for: what it gives, and for what it leaves out,
+ * the code it changes or else the defaults of its kind; a DocumentError says what is
+ * wrong.
+ */
+function codeFrom(input: CodeInput, before: Code | undefined): Code {
+  const type = input.type ?? before?.type ?? "qr";
+  const said = [input.text, input.wifi, input.contact].filter(
+    (each) => each !== undefined,
+  ).length;
+  if (said > 1) {
+    throw new DocumentError(
+      "A code says one thing: a text, a wifi network or a contact.",
+    );
+  }
+  const content: CodeContent | undefined =
+    input.text !== undefined
+      ? { kind: "text", text: input.text }
+      : input.wifi
+        ? given({
+            kind: "wifi",
+            ...input.wifi,
+            security:
+              input.wifi.security ?? (input.wifi.password ? "WPA" : "nopass"),
+          })
+        : input.contact
+          ? given({ kind: "contact", ...input.contact })
+          : before?.content;
+  if (!content) {
+    throw new DocumentError(
+      "A code needs what it says: a text, a wifi network or a contact.",
+    );
+  }
+  const square = SQUARE_CODES.includes(type);
+  const kept = before && SQUARE_CODES.includes(before.type) === square;
+  const side = input.size ?? input.width;
+  const width =
+    (square ? side : input.width) ??
+    (kept ? before.width : DEFAULT_SIZE[type].width);
+  const height = square
+    ? width
+    : (input.height ?? (kept ? before.height : DEFAULT_SIZE[type].height));
+  const level = input.level ?? before?.level;
+  const invert = input.invert ?? before?.invert;
+  const label = input.label ?? before?.label ?? true;
+  const code: Code = {
+    type,
+    content,
+    ...(type === "qr" && level ? { level } : {}),
+    quiet:
+      input.quiet ??
+      (before?.type === type ? before.quiet : DEFAULT_QUIET[type]),
+    ...(invert ? { invert } : {}),
+    ...(square ? {} : { label }),
+    width,
+    height,
+  };
+  const problem = codeProblem(code);
+  if (problem) {
+    throw new DocumentError(`That code makes none: ${problem}.`);
+  }
+  return code;
+}
+
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,

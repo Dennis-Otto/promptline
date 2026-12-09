@@ -399,10 +399,11 @@ export function pointsEdit(
   if (object?.kind !== "path" || object.d === d || d === "") {
     return null;
   }
-  // Its points moved by hand, a parametric shape is a plain path from then on.
+  // Its points moved by hand, a parametric shape or a code is a plain path from then on.
   const patch = {
     d,
     ...(object.generator ? { generator: undefined } : {}),
+    ...(object.code ? { code: undefined } : {}),
     ...(constraints && object.constraints
       ? { constraints: constraints.length > 0 ? constraints : undefined }
       : {}),

@@ -16,6 +16,12 @@ describe("the names of the steps in German", () => {
       ["Flip Star", "Star spiegeln"],
       ["Add the layer Gravur", "Ebene Gravur hinzufügen"],
       ["Add the QR code of hello", "QR-Code für „hello“ hinzufügen"],
+      ["Add the DataMatrix of Probe", "DataMatrix für „Probe“ hinzufügen"],
+      [
+        "Add the barcode of 4006381333931",
+        "Barcode für „4006381333931“ hinzufügen",
+      ],
+      ["Change the code of Muster", "Code für „Muster“ ändern"],
       ["Add Box", "Box hinzufügen"],
       ["Change the layer layer-1", "Ebene layer-1 ändern"],
       ["Change the stroke width", "Konturstärke ändern"],
