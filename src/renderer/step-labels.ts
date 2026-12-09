@@ -231,6 +231,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     /^Add a test grid of (\d+) squares$/,
     (a) => `Materialtest mit ${a} Feldern hinzufügen`,
   ],
+  [
+    /^Add a kerf test of (\d+) slots$/,
+    (a) => `Fugentest mit ${a} Schlitzen hinzufügen`,
+  ],
   [/^Set the material (.+)$/, (a) => `Material ${a} setzen`],
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
   [/^Personalise 1 piece$/, () => "1 Werkstück personalisieren"],

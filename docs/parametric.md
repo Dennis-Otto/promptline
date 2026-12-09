@@ -16,9 +16,9 @@ Agents use `set_parameter`, and write formulas with `update_object`.
 
 ## Parametric shapes and parts
 
-The + menu adds shapes and parts that keep the numbers they are drawn from: a polygon, a star, a living hinge, a gear, a kerf comb, a dovetail joint, a T-slot, a tag, a coaster, and a **slot** with round ends, such as for a screw that slides or a strap. The slot is centred, as long overall as its length and as wide as its width, its ends true arcs for the laser. The inspector changes the numbers, and the outline follows.
+The + menu adds shapes and parts that keep the numbers they are drawn from: a polygon, a star, a living hinge, a gear, a dovetail joint, a T-slot, a tag, a coaster, and a **slot** with round ends, such as for a screw that slides or a strap. The slot is centred, as long overall as its length and as wide as its width, its ends true arcs for the laser. The inspector changes the numbers, and the outline follows.
 
-Agents use `add_part`, with the type and its numbers, and with `id` to change one.
+Agents use `add_part`, with the type and its numbers, and with `id` to change one; it also adds a kerf comb whose slots follow the thickness of the material. The + menu has the [kerf test](xtool-devices.md#material-tests) in its place, which keeps the kerf that it shows for the material.
 
 A **cake topper** from the + menu is a name to cut, in a font of its own, standing on one stake in the middle or on two: its letters are welded into one piece, united where they touch and joined by short connectors just above their line where they don't, the dot of an i to its stem, and along a bar under them unless that is switched off. Its group keeps the name, the font, the height of the capitals, the stakes with their length, width and point, and the bar; the inspector changes them, and its outline is drawn anew. Agents use `add_cake_topper` and `update_cake_topper`.
 

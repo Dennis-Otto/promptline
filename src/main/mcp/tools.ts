@@ -106,6 +106,10 @@ import {
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit, worldParts } from "../../shared/document/join.ts";
 import {
+  kerfTestEdit,
+  materialKerfTest,
+} from "../../shared/document/kerf-test.ts";
+import {
   agentLayers,
   deleteLayerEdit,
   emptiedLayers,
@@ -300,7 +304,11 @@ import {
   templateOf,
 } from "../../shared/document/templates.ts";
 import {
-  defaultTestGrid,
+  MAX_TEST_SIDE,
+  materialGrid,
+  TEST_PROCESSES,
+  type TestCell,
+  testCellOf,
   testGridEdit,
 } from "../../shared/document/test-grid.ts";
 import {
@@ -332,6 +340,7 @@ import {
 } from "../../shared/document/weeding.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
+import { textOf } from "../../shared/i18n.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { fillShown, inProcessThread, Nesting, nestShown } from "../nesting.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
@@ -556,6 +565,35 @@ function materialFor(workspace: Workspace, id: string | undefined): Material {
   }
   return chosen.material;
 }
+
+/**
+ * The material that a test is of: the one that a call names, else the drawing's where
+ * the library has it, else none, for a test of no material.
+ */
+function testMaterial(
+  workspace: Workspace,
+  id: string | undefined,
+): Material | null {
+  return id
+    ? materialById(workspace, id)
+    : (chosenMaterial(workspace.history.document, libraryOf(workspace))
+        ?.material ?? null);
+}
+
+/** The language of the user's words on what a tool makes, such as the labels of a test. */
+const language = z.enum(["en", "de"]).optional();
+
+/** A range of values that a test tries: from one to another in so many steps. */
+const testRange = (low: number, high: number, what: string) =>
+  z
+    .object({
+      from: z.number().min(low).max(high),
+      to: z.number().min(low).max(high),
+      steps: z.number().int().min(1).max(MAX_TEST_SIDE),
+    })
+    .describe(
+      `${what}: from one value to another, ${low} to ${high}, in 1 to ${MAX_TEST_SIDE} steps`,
+    );
 
 /** A layer of the document by its id or its name; a DocumentError where it has none. */
 function layerNamed(document: Document, ref: string) {
@@ -2228,20 +2266,41 @@ export const TOOLS: readonly Tool[] = [
     name: "save_preset",
     title: "Save a layer's values as a preset",
     description:
-      "Keeps what the laser does on a layer, its power, speed and passes, and for a cut its kerf, as a preset of the layer's process under a name, such as Dark, of the drawing's material unless another is named; in place of a preset of the same name. The layers panel then offers it for every layer of that process.",
+      "Keeps what the laser does on a layer, or on a cell of a material test, its power, speed and passes, and for a cut its kerf, as a preset of the process under a name, such as Dark, in place of a preset of the same name: of the material named, else the one that the cell's test tests, else the drawing's. The layers panel then offers it for every layer of that process.",
     input: {
-      layer: z.string().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe("The id or the name of the layer, where no cell is named"),
+      cell: z
+        .string()
+        .optional()
+        .describe(
+          "The id of a cell of a material test, as make_material_test returns them",
+        ),
       name: z.string().min(1).max(MAX_PRESET_NAME),
       material: z
         .string()
         .optional()
-        .describe("The id of the material, else the drawing's"),
+        .describe("The id of the material, else the test's or the drawing's"),
     },
     readOnly: false,
-    run: (workspace, { layer: ref, name, material: id }) => {
+    run: (workspace, { layer: ref, cell, name, material: id }) => {
       const library = changingLibrary(workspace);
-      const material = materialFor(workspace, id);
-      const layer = layerNamed(workspace.history.document, ref);
+      const document = workspace.history.document;
+      const found = cell ? testCellOf(document, cell) : null;
+      if (cell && !found) {
+        throw new DocumentError(
+          `${cell} is no cell of a material test: name a square or a circle of a grid that make_material_test made.`,
+        );
+      }
+      if (!(found || ref)) {
+        throw new DocumentError(
+          "Name the layer whose values to keep, or the cell of a material test.",
+        );
+      }
+      const material = materialFor(workspace, id ?? found?.material?.id);
+      const layer = found ? found.layer : layerNamed(document, ref as string);
       if (!(MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)) {
         throw new DocumentError(
           `The layer ${layer.name} has no process of the laser; a preset is of cut, score, engrave-vector or engrave-raster.`,
@@ -3206,81 +3265,144 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
-    name: "add_test_grid",
-    title: "Add a test grid of a material",
+    name: "make_material_test",
+    title: "Make a material test",
     description:
-      "Adds a test grid for a new material: a square of each power with each speed, each on a layer of its own whose laser has those values, labelled with the powers down the side and the speeds along the top. Engraved or cut once, it shows which values suit the material; the layer of the best square has them. Without powers and speeds it takes those that a process starts with. Returns the group.",
+      "Lays out a material test as one step, as xTool Studio's material test array does: a cell of each power with each speed, each on a layer of its own whose laser has those values, so that the export to xTool Studio and the SVG keep them; the powers down the side and the speeds along the top as engraved labels, under the material's name. An engraving fills squares, a score draws them, a cut cuts circles. Unless given, the ranges go from half to one and a half times the standard values of the material, the drawing's unless named, in 5 steps each; without a material, wide ranges. Promptline never lasers it: the user does in xTool Studio and names the best cell, whose values save_preset keeps by its cell id. Returns the group and each cell with its id, power, speed and passes.",
     input: {
-      process: process.describe("What the squares test, cut, score or engrave"),
-      powers: z.array(z.number().min(1).max(100)).min(1).max(10).optional(),
-      speeds: z.array(z.number().min(0.1).max(1000)).min(1).max(10).optional(),
-      x: mm("The left edge").optional(),
-      y: mm("The top edge").optional(),
+      process: z
+        .enum(TEST_PROCESSES)
+        .describe("What the cells test: engrave-vector, score or cut"),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "The id of a material of the library, as list_materials names it, else the drawing's",
+        ),
+      power: testRange(1, 100, "The power in %").optional(),
+      speed: testRange(0.1, 1000, "The speed in mm/s").optional(),
       passes: z
         .number()
         .int()
         .min(1)
         .max(50)
         .optional()
-        .describe("How often the laser runs over each square, 1 unless given"),
+        .describe(
+          "How often the laser runs over each cell, as the material's standard unless given",
+        ),
+      cell: mm("The side of a cell, 10 unless given")
+        .min(2)
+        .max(100)
+        .optional(),
+      gap: mm("The space between the cells, 4 unless given")
+        .min(0)
+        .max(50)
+        .optional(),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
       title: z
         .string()
         .max(60)
         .optional()
-        .describe(
-          "A title over the grid, such as the material, to tell several apart",
-        ),
-      powerLabel: z
-        .string()
-        .max(40)
-        .optional()
-        .describe(
-          'The words beside the powers in the language of the user, "Power (%)" unless given',
-        ),
-      speedLabel: z
-        .string()
-        .max(40)
-        .optional()
-        .describe(
-          'The words over the speeds in the language of the user, "Speed (mm/s)" unless given',
-        ),
+        .describe("A title over the grid, the material's name unless given"),
+      language: language.describe(
+        "The language of the user, for the labels and their decimal mark; en unless given",
+      ),
     },
     readOnly: false,
     run: (
       workspace,
-      {
-        process: chosen,
-        powers,
-        speeds,
-        x,
-        y,
-        passes,
-        title,
-        powerLabel,
-        speedLabel,
-      },
+      { process: chosen, material: id, language: locale = "en", ...rest },
     ) =>
       then(
         fontFor(workspace, workspace.history.document, FONT_FAMILY),
         (font) => {
-          const start = defaultTestGrid(chosen);
+          const text = textOf(locale);
           const made = testGridEdit(
             workspace.history.document,
-            {
-              ...start,
-              ...(powers ? { powers } : {}),
-              ...(speeds ? { speeds } : {}),
-              ...(x === undefined ? {} : { x }),
-              ...(y === undefined ? {} : { y }),
-              ...(passes === undefined ? {} : { passes }),
-              ...(title === undefined ? {} : { title }),
-              ...(powerLabel === undefined ? {} : { powerLabel }),
-              ...(speedLabel === undefined ? {} : { speedLabel }),
-            },
+            materialGrid({
+              ...rest,
+              process: chosen,
+              material: testMaterial(workspace, id),
+              locale,
+              powerLabel: text("grid.axisPower"),
+              speedLabel: text("grid.axisSpeed"),
+              decimal: locale === "de" ? "," : ".",
+            }),
             (words, size) => outlineOf(font, words, size, {}),
           );
           step(workspace, made.label, made.operations);
-          return { group: made.group };
+          const document = workspace.history.document;
+          return {
+            group: made.group,
+            cells: made.cells.map((id) => {
+              const { laser } = testCellOf(document, id) as TestCell;
+              return { id, ...laser };
+            }),
+          };
+        },
+      ),
+  }),
+  tool({
+    name: "make_kerf_test",
+    title: "Make a kerf test",
+    description:
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
+    input: {
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "The id of a material of the library to cut, as list_materials names it, else the drawing's",
+        ),
+      from: mm("The kerf of the widest slot").min(0).max(2).optional(),
+      to: mm("The kerf of the narrowest slot").min(0).max(2).optional(),
+      step: mm("The step from one slot's kerf to the next")
+        .positive()
+        .max(1)
+        .optional(),
+      tab: mm("The width of the tab, 6 unless given")
+        .positive()
+        .max(50)
+        .optional(),
+      depth: mm("How deep the slots go, 10 unless given")
+        .min(3)
+        .max(50)
+        .optional(),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      language: language.describe(
+        "The language of the user, for the words on the comb and the decimal mark; en unless given",
+      ),
+    },
+    readOnly: false,
+    run: (workspace, { material: id, language: locale = "en", ...rest }) =>
+      then(
+        fontFor(workspace, workspace.history.document, FONT_FAMILY),
+        (font) => {
+          const test = materialKerfTest({
+            ...rest,
+            material: testMaterial(workspace, id),
+            locale,
+            unit: textOf(locale)("kerf.unit"),
+            decimal: locale === "de" ? "," : ".",
+          });
+          if (typeof test === "string") {
+            throw new DocumentError(test);
+          }
+          const made = kerfTestEdit(
+            workspace.history.document,
+            test,
+            (words, size) => outlineOf(font, words, size, {}),
+          );
+          step(workspace, made.label, made.operations);
+          return {
+            group: made.group,
+            comb: made.comb,
+            tab: made.tab,
+            kerfs: test.kerfs,
+            ...(test.material ? { material: test.material.id } : {}),
+          };
         },
       ),
   }),

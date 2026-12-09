@@ -9,6 +9,7 @@ import type {
   Id,
   Matrix,
 } from "../../shared/document/model.ts";
+import { materialTestOf } from "../../shared/document/test-grid.ts";
 import type { Box, Edit } from "./shapes.ts";
 
 /** The bounds of SVG path data in mm, left, top, right and bottom, as CanvasKit measures them. */
@@ -132,8 +133,19 @@ export function hits(
 }
 
 /**
+ * Whether an object is a cell of a material test, a square or a circle of a grid's
+ * group, which a click picks inside its outline too, as the user picks the best one.
+ */
+function solidCell(document: Document, object: DrawObject): boolean {
+  return (
+    (object.kind === "rect" || object.kind === "ellipse") &&
+    materialTestOf(document, object.group)?.kind === "grid"
+  );
+}
+
+/**
  * The top object under the point, in mm, on a layer that is visible and not locked;
- * null where there is none.
+ * null where there is none. A cell of a material test is hit inside as though filled.
  */
 export function objectAt(
   document: Document,
@@ -147,11 +159,14 @@ export function objectAt(
     }
     for (const id of [...layer.objects].reverse()) {
       const object = document.objects[id];
-      if (
-        object &&
-        !object.locked &&
-        hits(object, point, tolerance, pathBounds)
-      ) {
+      if (!object || object.locked) {
+        continue;
+      }
+      const shown =
+        object.style.fill === null && solidCell(document, object)
+          ? { ...object, style: { ...object.style, fill: "#000000" } }
+          : object;
+      if (hits(shown, point, tolerance, pathBounds)) {
         return id;
       }
     }

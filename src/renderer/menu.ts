@@ -44,6 +44,8 @@ export const MENU_COMMANDS = [
   "envelope",
   "cake-topper",
   "test-grid",
+  "kerf-test",
+  "save-cell-preset",
   "registration",
   "qr-code",
   "icon",
@@ -64,7 +66,6 @@ export const MENU_COMMANDS = [
   "hinge",
   "puzzle",
   "gear",
-  "comb",
   "dovetail",
   "tslot",
   "tag",
@@ -140,6 +141,8 @@ export interface MenuState {
   readonly paths?: boolean;
   /** Whether the selection is one picture, whose plain background can be removed. */
   readonly picture?: boolean;
+  /** Whether the right click was on a cell of a material test, whose values can become a preset. */
+  readonly testCell?: boolean;
 }
 
 /**
@@ -170,6 +173,16 @@ export function contextMenu(
   };
   if (state.selected > 0) {
     return [
+      // The cell of a material test under the pointer, its values kept as a preset.
+      ...(state.testCell
+        ? [
+            {
+              id: "save-cell-preset",
+              label: text("menu.savePreset"),
+            } as const,
+            SEPARATOR,
+          ]
+        : []),
       { id: "cut", label: text("menu.cut"), accelerator: "CmdOrCtrl+X" },
       { id: "copy", label: text("menu.copy"), accelerator: "CmdOrCtrl+C" },
       paste,
@@ -440,7 +453,6 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "hinge", label: text("menu.hinge") },
     { id: "puzzle", label: text("menu.puzzle") },
     { id: "gear", label: text("menu.gear") },
-    { id: "comb", label: text("menu.comb") },
     { id: "dovetail", label: text("menu.dovetail") },
     { id: "tslot", label: text("menu.tslot") },
     { id: "tag", label: text("menu.tag") },
@@ -453,6 +465,7 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "cake-topper", label: text("menu.cakeTopper") },
     { id: "qr-code", label: text("menu.qrCode") },
     { id: "test-grid", label: text("menu.testGrid") },
+    { id: "kerf-test", label: text("menu.kerfTest") },
     { id: "registration", label: text("menu.registration") },
     { id: "icon", label: text("menu.icon") },
     { id: "template", label: text("menu.template") },

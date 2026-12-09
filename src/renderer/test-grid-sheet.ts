@@ -1,32 +1,23 @@
 /**
- * The sheet of a material test: what the laser does, the powers and the speeds from
- * one value to another in so many steps, how often it runs, and the size of a square.
- * Each square gets a layer of its own with its values; lasered once on a rest of the
- * material, the best square shows the values. Plain functions, for the tests.
+ * The sheet of a material test: the material of the user's library and what the laser
+ * does, the powers and the speeds from one value to another in so many steps, how often
+ * it runs, and the size of a cell. The ranges start around the standard values of the
+ * material. Each cell gets a layer of its own with its values; lasered once on a rest
+ * of the material, the best cell shows the values, which become a preset. Plain
+ * functions, for the tests.
  */
+import type { Material } from "../shared/document/materials.ts";
 import type { Process } from "../shared/document/model.ts";
 import {
-  defaultTestGrid,
   MAX_TEST_SIDE,
+  materialGrid,
+  startRanges,
+  TEST_PROCESSES,
   type TestGrid,
 } from "../shared/document/test-grid.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
-
-/** The processes that a material test tries. */
-export const TEST_PROCESSES = ["engrave-vector", "cut", "score"] as const;
-
-/** Values from one to another in so many even steps, rounded as the laser takes them. */
-export function spread(from: number, to: number, count: number): number[] {
-  if (count <= 1) {
-    return [from];
-  }
-  return Array.from({ length: count }, (_, at) => {
-    const value = from + ((to - from) * at) / (count - 1);
-    return value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
-  });
-}
 
 /** About how large a test grid is on the artboard, in mm, with its labels and its title. */
 export function gridSize(grid: TestGrid): { width: number; height: number } {
@@ -41,45 +32,79 @@ export function gridSize(grid: TestGrid): { width: number; height: number } {
 const field = (name: string, value: string | number, width = "") =>
   `<input name="${name}" value="${escapeHtml(String(value))}" inputmode="decimal" autocomplete="off"${width ? ` class="${width}"` : ""}>`;
 
-/** The form of the sheet as HTML, with the values that a process starts with. */
+/**
+ * The choice of a material of the library, the one chosen selected, and none for a test
+ * of no material; the materials that `can` takes only.
+ */
+export function materialChoice(
+  materials: readonly Material[],
+  chosen: string | null,
+  locale: Locale,
+  can: (material: Material) => boolean = () => true,
+): string {
+  const text = textOf(locale);
+  return (
+    `<select name="material"><option value=""${chosen ? "" : " selected"}>${escapeHtml(text("grid.noMaterial"))}</option>` +
+    materials
+      .filter(can)
+      .map(
+        (each) =>
+          `<option value="${escapeHtml(each.id)}"${each.id === chosen ? " selected" : ""}>${escapeHtml(each.name[locale])}</option>`,
+      )
+      .join("") +
+    "</select>"
+  );
+}
+
+/**
+ * The form of the sheet as HTML: the material and the process chosen, with the ranges
+ * that they start with, and the material's name as the title it suggests.
+ */
 export function testGridSheetHtml(
   process: Process = "engrave-vector",
   locale: Locale = "en",
+  materials: readonly Material[] = [],
+  chosen: string | null = null,
 ): string {
   const text = textOf(locale);
-  const start = defaultTestGrid(process);
+  const material = materials.find((each) => each.id === chosen) ?? null;
+  const start = startRanges(process, material?.laser[process]);
+  const decimal = (value: number) => formatNumber(locale, value);
   const range = (
     name: "power" | "speed",
-    values: readonly number[],
+    values: { from: number; to: number },
     unit: string,
   ) =>
-    `<span class="range">${field(`${name}From`, values[0] as number, "short")}<span class="dash">–</span>${field(`${name}To`, values.at(-1) as number, "short")}<span class="unit">${unit}</span></span>`;
+    `<span class="range">${field(`${name}From`, decimal(values.from), "short")}<span class="dash">–</span>${field(`${name}To`, decimal(values.to), "short")}<span class="unit">${unit}</span></span>`;
   const processes = TEST_PROCESSES.map(
     (each) =>
       `<option value="${each}"${each === process ? " selected" : ""}>${escapeHtml(text(`process.${each}`))}</option>`,
   ).join("");
+  const placeholder = material?.name[locale] ?? text("grid.labelHint");
   return (
     `<p class="hint">${escapeHtml(text("grid.hint"))}</p>` +
     `<div class="settings-group">` +
-    `<label class="setting"><span>${escapeHtml(text("grid.label"))}</span><input name="title" class="title" maxlength="60" autocomplete="off" placeholder="${escapeHtml(text("grid.labelHint"))}"></label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.material"))}</span>${materialChoice(materials, material?.id ?? null, locale)}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.process"))}</span><select name="process">${processes}</select></label>` +
-    `<label class="setting"><span title="${escapeHtml(text("grid.powerHint"))}">${escapeHtml(text("grid.power"))}</span>${range("power", start.powers, "%")}</label>` +
-    `<label class="setting"><span>${escapeHtml(text("grid.powerSteps"))}</span>${field("powerSteps", start.powers.length, "short")}</label>` +
-    `<label class="setting"><span title="${escapeHtml(text("grid.speedHint"))}">${escapeHtml(text("grid.speed"))}</span>${range("speed", start.speeds, "mm/s")}</label>` +
-    `<label class="setting"><span>${escapeHtml(text("grid.speedSteps"))}</span>${field("speedSteps", start.speeds.length, "short")}</label>` +
-    `<label class="setting"><span>${escapeHtml(text("grid.passes"))}</span>${field("passes", 1, "short")}</label>` +
+    `<label class="setting"><span title="${escapeHtml(text("grid.powerHint"))}">${escapeHtml(text("grid.power"))}</span>${range("power", start.power, "%")}</label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.powerSteps"))}</span>${field("powerSteps", start.power.steps, "short")}</label>` +
+    `<label class="setting"><span title="${escapeHtml(text("grid.speedHint"))}">${escapeHtml(text("grid.speed"))}</span>${range("speed", start.speed, "mm/s")}</label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.speedSteps"))}</span>${field("speedSteps", start.speed.steps, "short")}</label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.passes"))}</span>${field("passes", start.passes, "short")}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.cell"))}</span><span class="with-unit">${field("cell", 10)}<span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.gap"))}</span><span class="with-unit">${field("gap", 4)}<span class="unit">mm</span></span></label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.label"))}</span><input name="title" class="title" maxlength="60" autocomplete="off" placeholder="${escapeHtml(placeholder)}"></label>` +
     `</div><p class="grid-summary"></p><p class="refusal" hidden></p>` +
     `<div class="alert-buttons"><button type="button" data-grid="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("grid.make"))}</button></div>`
   );
 }
 
-/** The test grid from the values of the form, or why it isn't one. */
+/** The test grid from the values of the form, of the material chosen, or why it isn't one. */
 export function readTestGridSheet(
   values: Readonly<Record<string, string>>,
   locale: Locale = "en",
+  materials: readonly Material[] = [],
 ): TestGrid | string {
   const text = textOf(locale);
   const number = (name: string) => parseMm(values[name] ?? "");
@@ -123,28 +148,31 @@ export function readTestGridSheet(
     return text("grid.refusedCell");
   }
   const title = (values.title ?? "").trim().slice(0, 60);
-  return {
+  return materialGrid({
     process,
-    ...(title ? { title } : {}),
-    powerLabel: text("grid.axisPower"),
-    speedLabel: text("grid.axisSpeed"),
-    powers: spread(
-      powerFrom as number,
-      powerTo as number,
-      powerSteps as number,
-    ),
-    speeds: spread(
-      speedFrom as number,
-      speedTo as number,
-      speedSteps as number,
-    ),
+    material: materials.find((each) => each.id === values.material) ?? null,
+    locale,
+    power: {
+      from: powerFrom as number,
+      to: powerTo as number,
+      steps: powerSteps as number,
+    },
+    speed: {
+      from: speedFrom as number,
+      to: speedTo as number,
+      steps: speedSteps as number,
+    },
     passes: passes as number,
     cell: cell as number,
     gap: gap as number,
-  };
+    title,
+    powerLabel: text("grid.axisPower"),
+    speedLabel: text("grid.axisSpeed"),
+    decimal: locale === "de" ? "," : ".",
+  });
 }
 
-/** What the sheet says of the grid that its values make: how many squares, how large. */
+/** What the sheet says of the grid that its values make: how many cells, how large. */
 export function testGridSummary(
   read: TestGrid | string,
   locale: Locale = "en",

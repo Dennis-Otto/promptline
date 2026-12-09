@@ -8,6 +8,7 @@ import { type BoxSize, boxProblem } from "./box.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import { type Topper, topperProblem } from "./letters.ts";
+import { materialTestProblem } from "./material-test.ts";
 import {
   type Artboard,
   checkArtboard,
@@ -595,7 +596,7 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, topper, measures, weeding, folding } =
+      const { id, name, box, topper, measures, weeding, folding, test } =
         operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
@@ -610,6 +611,12 @@ export function apply(document: Document, operation: Operation): Applied {
         );
       }
       checkTopper(id, topper);
+      const testWrong = test === undefined ? null : materialTestProblem(test);
+      if (testWrong) {
+        throw new DocumentError(
+          `The material test of the group ${id} is wrong: ${testWrong}.`,
+        );
+      }
       if (
         measures !== undefined &&
         !(
@@ -637,6 +644,7 @@ export function apply(document: Document, operation: Operation): Applied {
               ...(measures === undefined ? {} : { measures }),
               ...(weeding === undefined ? {} : { weeding }),
               ...(folding === undefined ? {} : { folding }),
+              ...(test === undefined ? {} : { test }),
             },
           },
         },
