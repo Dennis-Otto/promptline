@@ -15,10 +15,14 @@ import { call, folder, served } from "./phone-helpers.ts";
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-10T09:00:00Z");
 
-/** A request to the HTTPS bridge, which takes the certificate as the user does in Safari. */
+/**
+ * A request to the HTTPS bridge that trusts Promptline's own certificate, as Safari
+ * does once the user visits the site past its warning; any other is refused.
+ */
 function secure(
   port: number,
   address: string,
+  trusted: string | null,
   method = "GET",
 ): Promise<{
   status: number;
@@ -32,7 +36,9 @@ function secure(
         port,
         path: address,
         method,
-        rejectUnauthorized: false,
+        // Only the certificate that the test made, for 127.0.0.1; none at all where
+        // it trusts nothing but the computer's own authorities.
+        ...(trusted ? { ca: trusted } : {}),
       },
       (answer) => {
         const certificate = (
@@ -134,13 +140,18 @@ describe("the certificate of the HTTPS bridge", () => {
 
 describe("the HTTPS bridge to Safari", () => {
   it("sends a link to Safari on to the page over HTTP, at the address that the phone reached", async () => {
-    const certificate = madeCertificate(["127.0.0.1"], NOW);
+    const certificate = madeCertificate(["127.0.0.1"]);
     const { running } = await served({ certificate });
     try {
       const port = running.securePort as number;
       assert.ok(port > 0 && port !== running.port);
       const code = "A".repeat(32);
-      const sent = await secure(port, `/handover?c=${code}`);
+      // Nobody signed it: a browser that doesn't know it refuses it, as Safari warns.
+      await assert.rejects(
+        secure(port, `/handover?c=${code}`, null),
+        /self[- ]signed/,
+      );
+      const sent = await secure(port, `/handover?c=${code}`, certificate.cert);
       assert.equal(sent.status, 302);
       assert.equal(sent.certificate, "Promptline");
       assert.equal(
@@ -158,7 +169,7 @@ describe("the HTTPS bridge to Safari", () => {
         [`/handover?c=${"A".repeat(31)}%2F`, "GET"],
         [`/handover?c=${code}`, "POST"],
       ] as const) {
-        const other = await secure(port, address, method);
+        const other = await secure(port, address, certificate.cert, method);
         assert.equal(other.status, 404, `${method} ${address}`);
         assert.equal(other.headers.location, undefined);
       }
