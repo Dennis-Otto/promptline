@@ -117,6 +117,46 @@ describe("a job of pictures in the chat", () => {
       }) ?? "",
       /No pictures: </,
     );
+    // A refusal by the rules of the picture model says what Promptline can't change,
+    // and what works without it.
+    const refusal =
+      "I made three image generation calls, but a safety rejection interrupted the batch before any images were delivered.";
+    assert.equal(
+      chatEventHtml(
+        {
+          type: "picture-job",
+          id: "pictures-2",
+          state: "failed",
+          why: refusal,
+        },
+        de,
+      ),
+      `<li class="message failure" data-job="pictures-2">Keine Bilder: ${refusal} Das Bildmodell von OpenAI hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.</li>`,
+    );
+    for (const why of [
+      "Your request was rejected as a result of our safety system.",
+      "This request violates our content policy.",
+      "Request blocked by moderation.",
+    ]) {
+      assert.match(
+        chatEventHtml({
+          type: "picture-job",
+          id: "pictures-3",
+          state: "failed",
+          why,
+        }) ?? "",
+        /Promptline can&#39;t switch that off\. A picture of the motif that you send yourself/,
+      );
+    }
+    assert.doesNotMatch(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-4",
+        state: "failed",
+        why: "Codex isn't installed here.",
+      }) ?? "",
+      /switch that off/,
+    );
     assert.equal(
       chatEventHtml({
         type: "picture-job",

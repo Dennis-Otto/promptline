@@ -293,6 +293,8 @@ const EN = {
   "chat.stallStop": "Stop",
   "chat.pictureJob": "Pictures in the making: {count}",
   "chat.pictureJobFailed": "No pictures: {why}",
+  "chat.pictureRefused":
+    "The picture model of OpenAI refused this by its own rules, as it often does for characters of games and films, logos and real people; Promptline can't switch that off. A picture of the motif that you send yourself, Promptline traces into lines with Vectorize for the Laser, without a picture model.",
   "chat.lines": "Enter sends, Shift+Enter starts a new line",
   "layers.kerf": "Kerf",
   "layers.kerfOf": "The kerf of {name} in mm",
@@ -2678,6 +2680,8 @@ const DE: Record<MessageKey, string> = {
   "chat.stallStop": "Abbrechen",
   "chat.pictureJob": "Bilder in Arbeit: {count}",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
+  "chat.pictureRefused":
+    "Das Bildmodell von OpenAI hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.",
   "chat.lines": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile",
   "layers.kerf": "Fuge",
   "layers.kerfOf": "Die Schnittfuge von {name} in mm",

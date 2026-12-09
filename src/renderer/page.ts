@@ -899,6 +899,13 @@ export function writingHtml(written: string): string {
 }
 
 /**
+ * The words of a picture model that refused a request by its own rules, as OpenAI's
+ * answer "a safety rejection" or "content policy" for a character of a film or a game.
+ */
+const REFUSED_BY_RULES =
+  /safety|content.?polic|moderation|rejected|refused|not allowed/i;
+
+/**
  * A job of pictures in the chat: a ring that turns with the time that it runs, while
  * the chat goes on; why it made none where it failed, and nothing once it is done, as
  * the slideshow of its pictures follows. Each event of a job takes the place of the
@@ -911,9 +918,16 @@ function pictureJobHtml(
   if (job.state === "running") {
     return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(text("chat.pictureJob", { count: job.count ?? 1 }))}<span class="job-time">0:00</span></li>`;
   }
-  return job.state === "failed"
-    ? `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why: job.why ?? "" }))}</li>`
-    : null;
+  if (job.state !== "failed") {
+    return null;
+  }
+  const why = job.why ?? "";
+  // A refusal by the rules of the picture model says what Promptline can't change, and
+  // what works without the model.
+  const refused = REFUSED_BY_RULES.test(why)
+    ? ` ${text("chat.pictureRefused")}`
+    : "";
+  return `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why }) + refused)}</li>`;
 }
 
 /**

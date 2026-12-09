@@ -282,4 +282,8 @@ The slideshow asks the user to choose: *4 drafts – choose one* over the large 
 
 The agent sees new pictures without opening their files, which lie in the folder of Codex, outside its own: `wait_for_pictures` answers with the pictures themselves, at most 384 pixels on their longer side, after their paths, and `show_pictures` shows any picture of the chat by its path, such as the one chosen. The instructions of the server give the pictures a paragraph of their own: of several, the agent never chooses one itself unless the user tells it to, says that they come in the chat, and ends its turn; a choice comes as the next message, which it goes on with.
 
+**Motifs of others,** such as a character of a game or a film, a logo or a brand, are the user's decision: what is fine for private use, the user knows. The agent says so once, in one sentence, then draws, traces or generates the motif as asked.
+
+The picture model may still refuse it by its own rules, as OpenAI's often does for such characters, with a *safety rejection*. Promptline can't switch that off, and the agent doesn't disguise the motif to get past it. The chat line of the job then says so and names what works without a picture model: a picture of the motif that the user sends, which **Vectorize for the Laser** traces into lines.
+
 Each picture placed from the chat keeps its prompt, its provider and its model in the document. The inspector shows them when the picture is selected, and the project file keeps them.
