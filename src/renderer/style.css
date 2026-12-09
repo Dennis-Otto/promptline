@@ -7323,3 +7323,223 @@ body.sidebar-hidden #statusbar {
   color: var(--text-secondary);
   font-size: 11px;
 }
+
+/* The live video of the X1 under the drawing: its layer lies at the top left of the
+   window, and its transform puts it where the view shows the bed, so that a zoom or a
+   pan moves it without drawing it again. What the camera doesn't see stays dark. */
+#live-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  background: rgb(40 40 44);
+  pointer-events: none;
+}
+
+/* The bar of the live video, above the status bar. */
+#live-bar {
+  position: fixed;
+  left: calc(var(--ruler) + var(--gap));
+  bottom: calc(var(--gap) + 40px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: min(
+    720px,
+    calc(100vw - var(--ruler) - 3 * var(--gap) - var(--sidebar-width, 320px))
+  );
+  min-height: 34px;
+  padding: 4px 4px 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 19;
+}
+
+#live-bar[hidden] {
+  display: none;
+}
+
+.live-mark,
+.live-badge {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+/* The icons of the live video, by a class of their own. */
+svg.live-icon {
+  width: 14px;
+  height: 14px;
+}
+
+svg.live-icon.large {
+  width: 18px;
+  height: 18px;
+}
+
+.live-mark b,
+.live-badge b {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+/* Live: the mark in red, as a camera that records. */
+.live-mark.on,
+.live-badge {
+  color: #e03131;
+}
+
+/* A longer line, such as why there is no picture, takes two lines at most. */
+#live-bar .live-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+#live-bar .live-again,
+#live-bar .live-stop {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+}
+
+#live-bar .live-again {
+  background: var(--fill);
+}
+
+#live-bar .live-stop {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* One camera at a time: the overview or the close camera, as two buttons in one. */
+.live-cameras {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+button.live-camera {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+button.live-camera[aria-pressed="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  font-weight: 500;
+}
+
+/* The live picture of the sheet: the toggle of the cameras, the 16:9 picture, and the
+   other camera's still under it. */
+#laser-sheet .laser-live-row {
+  padding: 0 10px 10px 46px;
+}
+
+#laser-sheet .laser-live {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+#laser-sheet .live-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--material-solid);
+}
+
+#laser-sheet .live-slot,
+#laser-sheet .live-slot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The picture shows only once it has one; the line in its place says why until then. */
+#laser-sheet .live-picture:not(.showing) .live-slot {
+  visibility: hidden;
+}
+
+#laser-sheet .live-picture.showing {
+  background: rgb(20 20 22);
+}
+
+#laser-sheet .live-note {
+  position: relative;
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+#laser-sheet .live-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 55%);
+  color: white;
+}
+
+#laser-sheet .live-badge b {
+  color: #ff6b6b;
+}
+
+#laser-sheet .live-still {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 10px 4px 4px;
+  border-radius: var(--radius-control);
+  background: var(--material-solid);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+}
+
+#laser-sheet .live-still img,
+#laser-sheet .live-still-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 80px;
+  height: 45px;
+  border-radius: 6px;
+  background: var(--fill);
+  object-fit: contain;
+}
+
+/* The "Live video" action stays pressed while its picture shows. */
+#laser-sheet .laser-action-button[aria-pressed="true"] .laser-action-icon {
+  background: #e03131;
+  color: white;
+}

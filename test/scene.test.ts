@@ -189,6 +189,41 @@ describe("the picture of a slow drawing", () => {
     ]);
   });
 
+  it("leaves the frame of the live video clear under the picture", () => {
+    const { surface } = fakeSurface();
+    const scenes = new Scenes();
+    scenes.drew(surface, VIEW, DRAWN, [], 50);
+    const scene = scenes.usable(surface, []);
+    assert.ok(scene);
+    const fake = fakeKit(false);
+    const calls = fake.calls;
+    Object.assign(fake.kit, {
+      ClipOp: { Intersect: "intersect" },
+      Color4f: (...parts: number[]) => parts.join(","),
+    });
+    Object.assign(fake.canvas, {
+      save: () => calls.push("save"),
+      restore: () => calls.push("restore"),
+      clipRect: (rect: number[], op: string) =>
+        calls.push(`clip ${rect.join(",")} ${op}`),
+    });
+    drawScene(fake.kit, fake.canvas, scene, VIEW, "#f1f3f5", {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+    });
+    assert.deepEqual(calls, [
+      "clear #f1f3f5",
+      "save",
+      "clip 10,20,200,100 intersect",
+      "clear 0,0,0,0",
+      "restore",
+      "image 0,0,400,300 to 0,0,400,300",
+      "paint.delete",
+    ]);
+  });
+
   it("lets the panels follow each frame of a drag where they are quick, else now and then", () => {
     assert.equal(panelsDue(1000, 990, PANELS_BUDGET), true);
     assert.equal(panelsDue(1000, 990, PANELS_BUDGET + 1), false);

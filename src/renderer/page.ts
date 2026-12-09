@@ -18,6 +18,7 @@ import type { Pasted } from "../main/clipboard.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
+import type { LiveRequest } from "../main/x1/live-ipc.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
   Attachment,
@@ -57,6 +58,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { LiveStatus } from "../shared/live.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import type {
   NotifyStatus,
@@ -390,6 +392,12 @@ export interface AppApi {
   onLaserButton(listener: () => void): void;
   /** Calls the listener after each photo of a detail photo: how many are done, of how many. */
   onMosaicProgress(listener: (done: number, of: number) => void): void;
+  /** Calls the listener each time the live video of the X1 changes how it stands. */
+  onLiveState(listener: (status: LiveStatus) => void): void;
+  /** Calls the listener when the chat switches the live view of the canvas on or off. */
+  onLiveView(listener: (request: LiveRequest) => void): void;
+  /** Calls the listener when the window is minimised or hidden, and shown again. */
+  onWindowShown(listener: (shown: boolean) => void): void;
   /** The user's C1: found, paired by its button, and its last scan of the mat. */
   readonly cutter: CutterCalls;
   /** Calls the listener when the C1 waits for its button to be pressed. */

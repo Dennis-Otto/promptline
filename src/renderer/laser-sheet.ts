@@ -26,6 +26,7 @@ import {
   SquareDashed,
   Target,
   Trash2,
+  Video,
   ZoomIn,
 } from "lucide";
 import type { FoundLaser } from "../main/x1/discovery.ts";
@@ -65,6 +66,7 @@ import {
 } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { livePanelHtml, type SheetLive } from "./live-view.ts";
 import { materialPickerHtml } from "./material-picker.ts";
 import type { Edit } from "./tools/shapes.ts";
 
@@ -120,6 +122,8 @@ export interface LaserSheetState {
   readonly help: string | null;
   /** How many holders of the bed no area keeps free yet; all of them unless given. */
   readonly openHolders?: number | undefined;
+  /** The live picture of a camera, which the "Live video" action opens under it; none while closed. */
+  readonly live?: SheetLive | null | undefined;
 }
 
 /**
@@ -442,6 +446,13 @@ const X1_ACTIONS: readonly LaserAction[] = [
     hint: "laser.captureHint",
   },
   {
+    action: "live",
+    label: "laser.live",
+    icon: Video,
+    tip: "laser.tipLive",
+    hint: "laser.liveHelp",
+  },
+  {
     action: "capture-measured",
     label: "laser.captureMeasured",
     icon: Focus,
@@ -531,15 +542,21 @@ function actionsHtml(
     const more = each.more
       ? `<button type="button" data-laser="${each.more.action}" class="laser-action-more"${busy}>${say(each.more.label)}</button>`
       : "";
+    // The live picture opens under its button, which stays pressed while it shows.
+    const live = each.action === "live";
+    const pressed = live ? ` aria-pressed="${Boolean(state.live)}"` : "";
     return (
       `<li class="laser-row laser-action${index === 0 ? " main" : ""}">` +
-      `<button type="button" data-laser="${each.action}" class="laser-action-button" title="${say(each.tip)}"${busy}>` +
+      `<button type="button" data-laser="${each.action}" class="laser-action-button" title="${say(each.tip)}"${pressed}${busy}>` +
       `<span class="laser-action-icon">${iconSvg(each.icon)}</span><span class="laser-action-label">${label}</span>${tag}</button>` +
       more +
       `<button type="button" data-laser="help:${each.action}" class="laser-action-help" aria-expanded="${open}" aria-label="${say("laser.help", { action: text(each.label) })}" title="${say("laser.help", { action: text(each.label) })}">${iconSvg(CircleQuestionMark)}</button>` +
       `</li>` +
       (open
         ? `<li class="laser-row laser-action-hint"><p class="laser-help-text">${say(each.hint)}</p></li>`
+        : "") +
+      (live && state.live
+        ? `<li class="laser-row laser-live-row">${livePanelHtml(state.live, locale)}</li>`
         : "")
     );
   });

@@ -7,12 +7,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { connect } from "node:tls";
-import { nativeImage, safeStorage } from "electron";
+import { MessageChannelMain, nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Material } from "../../shared/document/materials.ts";
 import type { Udp } from "./discovery.ts";
 import { Laser, type LaserRecord, type LaserStore } from "./laser.ts";
 import { type Clock, X1Link } from "./link.ts";
+import { LiveVideo } from "./live.ts";
+import type { LiveHost } from "./live-ipc.ts";
 import { webSocketOver } from "./websocket.ts";
 
 /** The port of the X1's WebSockets. */
@@ -234,4 +236,14 @@ export function x1Laser(
     now: () => new Date(),
     ...(materials ? { materials } : {}),
   });
+}
+
+/**
+ * The live video of the X1's cameras, which pauses while the laser takes a photo or
+ * measures, its units going to the window on ports of Electron's own.
+ */
+export function x1Live(laser: Laser): LiveHost {
+  const live = new LiveVideo(laser, clock);
+  laser.setLive(live);
+  return { live, channel: () => new MessageChannelMain(), clock };
 }

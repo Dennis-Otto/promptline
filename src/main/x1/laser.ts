@@ -8,8 +8,10 @@
  * camera refuses a photo while its live video runs, which then ends. The close
  * camera's sensor lies on its side: its photo is turned a quarter to the bed. The
  * camera's calibration comes from the laser, or else from what xTool Studio keeps of
- * it; the test cross aligns the camera with the laser. The token of the pairing is kept
- * encrypted where the store keeps it. Jobs stay in xTool Studio.
+ * it; the test cross aligns the camera with the laser. The live video of a camera runs
+ * on a session of its own, and pauses while the laser works on anything else. The
+ * token of the pairing is kept encrypted where the store keeps it. Jobs stay in xTool
+ * Studio.
  */
 
 import { CROSSES, crossNear, fitted } from "../../shared/camera/cross.ts";
@@ -24,6 +26,7 @@ import {
   turnedLeft,
 } from "../../shared/camera/lens.ts";
 import { brighter, exposure, tooBright } from "../../shared/camera/light.ts";
+import { livePlace } from "../../shared/camera/live.ts";
 import { innermostPoint, type Piece } from "../../shared/camera/material.ts";
 import {
   type Area,
@@ -47,6 +50,7 @@ import {
 } from "../../shared/document/bed.ts";
 import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import type { Material } from "../../shared/document/materials.ts";
+import type { LivePlace } from "../../shared/live.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
 import {
   type Clock,
@@ -423,6 +427,26 @@ export interface Alignment {
 const round = (value: number, places = 2) =>
   Math.round(value * 10 ** places) / 10 ** places;
 
+/**
+ * The live video, as the laser sees it: it pauses while the laser works on anything
+ * else, as a camera takes no photo while its video runs, and goes on afterwards; it
+ * ends where the laser is unpaired.
+ */
+export interface LivePause {
+  /** Stops the video for some work of the laser; whether one ran. */
+  pause(): Promise<boolean>;
+  /** The work is done: the video goes on, where it is still wanted. */
+  resume(): void;
+  /** Ends the video for good, as nobody may watch it any more. */
+  end(): void;
+}
+
+/** A session with the laser for the live video of a camera, and where its picture lies on the bed. */
+export interface LiveSession {
+  readonly link: X1Link;
+  readonly place: LivePlace;
+}
+
 /** A record with xTool Studio's numbers where it keeps those that Promptline guessed. */
 function measured(record: LaserRecord | null): LaserRecord | null {
   if (!record) {
@@ -439,6 +463,10 @@ function measured(record: LaserRecord | null): LaserRecord | null {
 
 export class Laser {
   #busy = false;
+  /** The live video, which pauses for the work of the laser. */
+  #live: LivePause | null = null;
+  /** Whether a live video just ended for the work that runs, which darkens the next photo. */
+  #afterVideo = false;
   #cameras = new Map<string, Camera>();
   /** Whether the detail photo that runs is to end after its photo of the moment. */
   #cancelled = false;
@@ -473,7 +501,16 @@ export class Laser {
     return found.filter((laser) => laser.code === X1_CODE || laser.code === "");
   }
 
-  /** One thing at a time: the laser answers one client's photo before the next. */
+  /** The live video, which pauses while the laser works on anything else. */
+  setLive(live: LivePause | null): void {
+    this.#live = live;
+  }
+
+  /**
+   * One thing at a time: the laser answers one client's photo before the next. The live
+   * video pauses meanwhile, as the camera takes no photo while it runs, and goes on
+   * afterwards.
+   */
   async #alone<T>(work: () => Promise<T>): Promise<T> {
     if (this.#busy) {
       throw new LaserError(
@@ -482,9 +519,13 @@ export class Laser {
       );
     }
     this.#busy = true;
+    const live = this.#live;
     try {
+      this.#afterVideo = (await live?.pause()) ?? false;
       return await work();
     } finally {
+      this.#afterVideo = false;
+      live?.resume();
       this.#busy = false;
     }
   }
@@ -517,8 +558,9 @@ export class Laser {
     return this.status();
   }
 
-  /** Forgets the paired laser. */
+  /** Forgets the paired laser; its live video ends. */
   forget(): void {
+    this.#live?.end();
     this.deps.store.write(null);
     this.#cameras.clear();
   }
@@ -532,21 +574,76 @@ export class Laser {
     return record;
   }
 
-  /** A session with the paired laser for some work, closed afterwards. */
-  async #session<T>(
-    work: (link: X1Link, record: LaserRecord) => Promise<T>,
-  ): Promise<T> {
+  /** A link with the paired laser, its session open, the token it issued kept. */
+  async #connected(): Promise<{ link: X1Link; record: LaserRecord }> {
     const record = this.#record();
     const { link } = this.deps.link(record.ip, record.fingerprint);
     const token = await link.connect(record.token);
     if (token !== record.token) {
       this.deps.store.write({ ...record, token });
     }
+    return { link, record };
+  }
+
+  /** A session with the paired laser for some work, closed afterwards. */
+  async #session<T>(
+    work: (link: X1Link, record: LaserRecord) => Promise<T>,
+  ): Promise<T> {
+    const { link, record } = await this.#connected();
     try {
       return await work(link, record);
     } finally {
       link.close();
     }
+  }
+
+  /**
+   * A session with the paired laser for the live video of a camera, which stays open
+   * until the caller closes it, and where the camera's picture lies on the bed, as its
+   * photo would lie: the overview camera's straight for material of a thickness in mm,
+   * or at a height that the red dot measured; the close camera's on the honeycomb,
+   * beside the laser head where it is now. Not one thing at a time with the photos, as
+   * the video pauses for them.
+   */
+  async openLive(
+    camera: BedCamera,
+    thickness: number,
+    height?: number,
+  ): Promise<LiveSession> {
+    const { link } = await this.#connected();
+    try {
+      return {
+        link,
+        place: await this.livePlace(link, camera, thickness, height),
+      };
+    } catch (error) {
+      link.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Where a camera's live picture lies on the bed, from the session of its video: again
+   * where the thickness or the height changes while it runs.
+   */
+  async livePlace(
+    link: X1Link,
+    camera: BedCamera,
+    thickness: number,
+    height?: number,
+  ): Promise<LivePlace> {
+    const record = this.#record();
+    const calibrated = await this.#camera(link, record, camera);
+    const corner = await this.#corner(link, record, camera);
+    return camera === "far"
+      ? livePlace(
+          calibrated,
+          camera,
+          corner,
+          calibrated.frame,
+          this.#depth(record, thickness, height),
+        )
+      : livePlace(calibrated, camera, corner, NEAR_FRAME, calibrated.boardZ);
   }
 
   /** The calibration of a camera: from the laser, else as xTool Studio keeps it. */
@@ -645,6 +742,13 @@ export class Laser {
         params: { name: camera },
         timeout: 15_000,
       });
+    // Promptline's own live video paused for this photo: the first photo after it is
+    // too dark, as below, without a stop of its own.
+    if (this.#afterVideo) {
+      this.#afterVideo = false;
+      await this.deps.clock.wait(LIGHT_WAIT);
+      await ask();
+    }
     try {
       return await ask();
     } catch (error) {
@@ -731,6 +835,30 @@ export class Laser {
     return [x + record.near[0], y + record.near[1]];
   }
 
+  /**
+   * Where a camera's frame begins on the bed. The overview camera's whole frame, as
+   * xTool Studio shows it, the bed beyond the laser's reach too: its corner lies before
+   * the laser's origin by the alignment. The close camera's beside the laser head.
+   */
+  #corner(
+    link: X1Link,
+    record: LaserRecord,
+    camera: BedCamera,
+  ): Promise<Point> {
+    return camera === "near"
+      ? this.#nearCorner(link, record)
+      : Promise.resolve([-record.alignment[0], -record.alignment[1]]);
+  }
+
+  /**
+   * The depth in the overview camera's frame that its photo is made straight at: at the
+   * height that the red dot measured, as xTool Studio makes it, else for material of a
+   * thickness on the honeycomb.
+   */
+  #depth(record: LaserRecord, thickness: number, height?: number): number {
+    return height === undefined ? record.bedZ - thickness : DOT_ZERO_Z - height;
+  }
+
   /** A raw photo of a camera, its calibration scaled to it, and where it lies, from a session. */
   async #shoot(
     link: X1Link,
@@ -738,12 +866,7 @@ export class Laser {
     camera: BedCamera,
   ): Promise<Shot> {
     const calibrated = await this.#camera(link, record, camera);
-    // The overview camera's whole frame, as xTool Studio shows it, the bed beyond the
-    // laser's reach too: its corner lies before the laser's origin by the alignment.
-    const corner =
-      camera === "near"
-        ? await this.#nearCorner(link, record)
-        : ([-record.alignment[0], -record.alignment[1]] as Point);
+    const corner = await this.#corner(link, record, camera);
     const photo = await this.#photo(link, camera);
     const model = scaledCamera(calibrated, photo.width, photo.height);
     return { camera, photo, model, corner };
@@ -766,7 +889,7 @@ export class Laser {
         top: 0,
         width: model.frame.width,
         height: model.frame.height,
-        z: height === undefined ? record.bedZ - thickness : DOT_ZERO_Z - height,
+        z: this.#depth(record, thickness, height),
         scale: SCALES.far,
       });
       return { image, size: model.frame };

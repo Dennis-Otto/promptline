@@ -42,6 +42,7 @@ import {
   SquareDashed,
   Type,
   Undo2,
+  Video,
   X,
   ZoomIn,
   ZoomOut,
@@ -73,7 +74,11 @@ import {
   takenArc,
 } from "../shared/document/along.ts";
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
-import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
+import {
+  type BedCamera,
+  MAX_HEIGHTS,
+  shownArea,
+} from "../shared/document/bed.ts";
 import {
   type BedShapeNames,
   freeHolders,
@@ -301,6 +306,12 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import {
+  LIVE_OFF,
+  type LiveStatus,
+  liveIdle,
+  liveWanted,
+} from "../shared/live.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import type { PhoneStatus } from "../shared/phone.ts";
 import {
@@ -515,6 +526,19 @@ import {
   PRESET_ACTIONS,
   removeLayerEdit,
 } from "./layers.ts";
+import { type LiveStats, layerSize, NO_STATS } from "./live-frame.ts";
+import type { LiveAnswer, LiveMessage } from "./live-player.ts";
+import {
+  fpsText,
+  type LiveHole,
+  type LiveStills,
+  layerTransform,
+  liveBarHtml,
+  liveHole,
+  livePanelHtml,
+  liveThickness,
+  type SheetLive,
+} from "./live-view.ts";
 import { localize } from "./localize.ts";
 import {
   type ConstraintMark,
@@ -981,6 +1005,7 @@ createIcons({
     Square,
     Type,
     Undo2,
+    Video,
     ZoomIn,
     ZoomOut,
   },
@@ -1309,6 +1334,23 @@ let gridShown = true;
 let outlineView = false;
 /** Whether the canvas shows the design made of its material, for a customer to see. */
 let materialView = false;
+/** The live video of the X1: how it stands, and how its pictures come. */
+let liveStatus: LiveStatus = LIVE_OFF;
+let liveStats: LiveStats = NO_STATS;
+/** Whether this computer can't decode the video, as the worker found. */
+let liveUnsupported = false;
+/** Whether the canvas shows the live video under the drawing, and the sheet its picture. */
+let liveOnCanvas = false;
+let liveInSheet = false;
+/** The camera live, one at a time, as the bar of the canvas and the sheet choose it. */
+let liveCamera: BedCamera = "far";
+/** The camera whose picture the layer of the canvas shows now, as the worker says. */
+let liveDrawn: BedCamera | null = null;
+/** The frame that the drawing leaves clear for the video, one object while it stays. */
+let liveFrame: LiveHole | null = null;
+/** The layer of the canvas that the worker draws the video on, under the drawing. */
+const liveLayer = document.querySelector("#live-layer") as HTMLCanvasElement;
+let liveLayerShown = "";
 /** The quick actions over the field of the chat, as they were last shown. */
 const quickBox = document.querySelector(".quick-actions") as HTMLElement;
 let quickShown = "";
@@ -1694,6 +1736,10 @@ function draw(shown: Document, frame: Frame = "whole") {
   const spacing = gridSpacing(gridSetting, view.scale / ratio);
   const colors = canvasColors(dark.matches);
   const plates = Math.max(platesOf(shown), looking ? orderShown : 1);
+  // The frame of the live video under the canvas, which the drawing leaves clear; its
+  // layer moves with the view, and a picture of the video draws nothing here.
+  const hole = liveHoleNow();
+  placeLiveLayer(view, ratio);
   // What a picture of the drawing shows, which a moving view takes only for the same.
   const shows = [
     shown,
@@ -1703,6 +1749,7 @@ function draw(shown: Document, frame: Frame = "whole") {
     outlineView,
     materialView,
     plates,
+    hole,
   ];
   // The picture of the last drawing, where it shows the same: scaled for a moving view,
   // as it was where only what lies over it changes, such as the selection.
@@ -1725,6 +1772,7 @@ function draw(shown: Document, frame: Frame = "whole") {
       true,
       plates,
       part,
+      hole,
     );
   // A frame of a drag of a slow drawing: the objects it moves over the picture of the
   // others, which the first frame takes.
@@ -1734,13 +1782,13 @@ function draw(shown: Document, frame: Frame = "whole") {
       : null;
   let drawn: Drawn;
   if (scene) {
-    drawScene(kit, surface.getCanvas(), scene, view, colors.background);
+    drawScene(kit, surface.getCanvas(), scene, view, colors.background, hole);
     drawn = scene.drawn;
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
     let under = scenes.under(surface, rest);
     if (under) {
-      drawScene(kit, surface.getCanvas(), under, view, colors.background);
+      drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
     } else {
       under = scenes.drewUnder(
         surface,
@@ -2160,6 +2208,44 @@ async function commit(edit: Edit | null): Promise<boolean> {
     repaint();
   }
   return !refused;
+}
+
+/**
+ * The frame that the drawing leaves clear for the live video: where the canvas shows
+ * it and the worker drew a picture; the same object while it stays the same, so that
+ * the picture that the canvas keeps of a slow drawing stays good.
+ */
+function liveHoleNow(): LiveHole | null {
+  const hole = liveHole(liveOnCanvas && !materialView, liveStatus, liveDrawn);
+  if (JSON.stringify(hole) !== JSON.stringify(liveFrame)) {
+    liveFrame = hole;
+  }
+  return liveFrame;
+}
+
+/** Puts the layer of the live video where the view shows its frame, by its transform alone. */
+function placeLiveLayer(shown: View, ratio: number) {
+  const place = liveOnCanvas ? liveStatus.place : null;
+  liveLayer.hidden = !place;
+  if (!place) {
+    return;
+  }
+  const size = layerSize(place);
+  const style = `${size.width} ${size.height} ${layerTransform(place, shown, ratio)}`;
+  if (style !== liveLayerShown) {
+    liveLayerShown = style;
+    liveLayer.style.width = `${size.width}px`;
+    liveLayer.style.height = `${size.height}px`;
+    liveLayer.style.transform = layerTransform(place, shown, ratio);
+  }
+}
+
+/** Draws the canvas alone anew, as where the frame of the live video opens or closes. */
+function liveRedraw() {
+  const shown = looking ?? current;
+  if (shown) {
+    draw(shown, "sharp");
+  }
 }
 
 function repaint(next?: View) {
@@ -6493,6 +6579,9 @@ async function run(command: MenuCommand) {
     case "material-view":
       lookButton.click();
       return;
+    case "live-view":
+      liveButton.click();
+      return;
     case "save-preview":
       savePreview();
       return;
@@ -6845,6 +6934,7 @@ function canvasMenuState(
     guides: (shown.guides ?? []).length > 0,
     outlineView,
     materialView,
+    liveView: livePaired ? liveOnCanvas : undefined,
     grouped: selection.some((id) => Boolean(shown.objects[id]?.group)),
     breakable: breakable(shown, selection),
     holes: hasHoles(shown, selected),
@@ -12155,6 +12245,12 @@ async function deviceStatuses(): Promise<DeviceStatuses> {
     window.app.laser.status(),
     window.app.cutter.status(),
   ]);
+  livePaired = x1.paired;
+  if (!livePaired) {
+    liveOnCanvas = false;
+    liveInSheet = false;
+  }
+  syncLive();
   return { x1, c1 };
 }
 /** The machine whose working area the artboard of the document is. */
@@ -12185,9 +12281,15 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     library.materials,
   );
   const plates = current ? platesOf(current) : 1;
+  const live = liveSheet();
   laserForm.innerHTML = laserSheetHtml(
-    // The holders that no area keeps free yet, whose button keeps them free.
-    { ...laserState, openHolders: current ? freeHolders(current).length : 0 },
+    // The holders that no area keeps free yet, whose button keeps them free; the live
+    // picture where it is open.
+    {
+      ...laserState,
+      openHolders: current ? freeHolders(current).length : 0,
+      live,
+    },
     current?.bed,
     locale,
     documentMachine(),
@@ -12204,6 +12306,8 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     library.materials,
     chosen,
   );
+  livePanelShown = live ? livePanelHtml(live, locale) : "";
+  mountLivePicture();
 }
 async function openLaserSheet() {
   const statuses = await deviceStatuses();
@@ -12332,6 +12436,269 @@ window.app.onLaserButton(() =>
 window.app.onCutterButton(() =>
   showLaser({ message: text("laser.pressButton", { device: "C1" }) }),
 );
+// The live video of the X1, one camera at a time, under the drawing and in the sheet:
+// a worker decodes it and draws it, the units coming from the main process on a port
+// of their own. It runs only while something shows it: the canvas or the sheet open,
+// the window visible, someone at it within the last 10 minutes.
+let liveWorker: Worker | null = null;
+/** Whether the worker holds a port of the units, and what the page asked for last. */
+let livePort = false;
+let liveAsked = "";
+let livePaired = false;
+/** Whether the window is shown, not minimised or hidden, which the page itself doesn't hear. */
+let windowShown = true;
+/** When the user last moved the pointer or pressed a key, for the live video to stop after a while. */
+let liveInput = performance.now();
+/** The stills of the cameras, each of its last live pictures. */
+let liveStills: LiveStills = { far: null, near: null };
+/** The picture of the sheet, which moves into each new drawing of the sheet. */
+const livePicture = document.createElement("canvas");
+livePicture.width = 640;
+livePicture.height = 360;
+let livePanelShown = "";
+const liveBar = document.querySelector("#live-bar") as HTMLElement;
+let liveBarShown = "";
+const liveButton = document.querySelector("#toggle-live") as HTMLButtonElement;
+
+/** The worker of the live video, made at the first video, with the canvases it draws on. */
+function liveWorkerOf(): Worker {
+  if (!liveWorker) {
+    const worker = new Worker("live.js");
+    const post = (message: LiveMessage, transfer: Transferable[] = []) =>
+      worker.postMessage(message, transfer);
+    const bed = liveLayer.transferControlToOffscreen();
+    const picture = livePicture.transferControlToOffscreen();
+    post({ kind: "bed", canvas: bed }, [bed]);
+    post({ kind: "picture", canvas: picture }, [picture]);
+    post({ kind: "place", place: liveStatus.place ?? null });
+    worker.onmessage = (event: MessageEvent<LiveAnswer>) =>
+      liveAnswered(event.data);
+    liveWorker = worker;
+  }
+  return liveWorker;
+}
+function postLive(message: LiveMessage, transfer: Transferable[] = []) {
+  liveWorker?.postMessage(message, transfer);
+}
+
+/** What the worker says: how the pictures come, which the layer shows, and the stills. */
+function liveAnswered(answer: LiveAnswer) {
+  if (answer.kind === "report") {
+    liveStats = answer.stats;
+    liveUnsupported = answer.unsupported;
+  } else if (answer.kind === "drawn") {
+    liveDrawn = answer.camera;
+    liveRedraw();
+  } else {
+    liveStills = { ...liveStills, [answer.camera]: answer.src };
+  }
+  showLiveControls();
+}
+
+/** The live picture of the sheet, while it is open. */
+function liveSheet(): SheetLive | null {
+  return liveInSheet
+    ? {
+        status: liveStatus,
+        stats: liveStats,
+        camera: liveCamera,
+        stills: liveStills,
+        unsupported: liveUnsupported,
+      }
+    : null;
+}
+
+/** Puts the picture of the sheet into its place in the sheet, with its pictures a second. */
+function mountLivePicture() {
+  const slot = laserForm.querySelector(".live-slot");
+  if (slot && livePicture.parentElement !== slot) {
+    slot.append(livePicture);
+  }
+  const fps = laserForm.querySelector(".live-fps");
+  if (fps) {
+    fps.textContent = ` ${fpsText(liveStats, locale)}`;
+  }
+}
+
+/** The status bar's button, the bar of the canvas and the sheet's picture, as the video stands. */
+function showLiveControls() {
+  liveButton.hidden = !livePaired;
+  liveButton.setAttribute("aria-pressed", String(liveOnCanvas));
+  liveBar.hidden = !liveOnCanvas;
+  // For the tests: how the video stands, and what the canvas shows of it.
+  liveBar.dataset.state = liveStatus.state;
+  liveBar.dataset.camera = liveCamera;
+  liveBar.dataset.frames = String(liveStats.frames);
+  liveBar.dataset.fps = String(liveStats.fps);
+  liveBar.dataset.drawn = liveDrawn ?? "";
+  if (liveOnCanvas) {
+    const html = liveBarHtml(
+      liveStatus,
+      liveStats,
+      liveCamera,
+      locale,
+      liveUnsupported,
+    );
+    if (html !== liveBarShown) {
+      liveBarShown = html;
+      liveBar.innerHTML = html;
+    }
+  }
+  const live = liveSheet();
+  const panel = laserForm.querySelector(".laser-live");
+  if (live && panel && laserSheet.open) {
+    const html = livePanelHtml(live, locale);
+    if (html !== livePanelShown) {
+      livePanelShown = html;
+      panel.outerHTML = html;
+    }
+    mountLivePicture();
+  }
+}
+
+/**
+ * Asks the main process for the video that something shows now, or for none: only
+ * where it changed, or once more where the user tries again.
+ */
+function syncLive(again = false) {
+  const camera = liveWanted({
+    paired: livePaired,
+    visible: document.visibilityState === "visible" && windowShown,
+    canvas: liveOnCanvas,
+    sheet: liveInSheet && laserSheet.open,
+    camera: liveCamera,
+  });
+  if (camera) {
+    liveWorkerOf();
+  }
+  // What shows the video, so that the worker draws only there.
+  postLive({
+    kind: "shows",
+    shows: { bed: liveOnCanvas, picture: liveInSheet ? liveCamera : null },
+  });
+  showLiveControls();
+  const thickness = liveThickness(
+    laserState?.thickness,
+    current
+      ? materialOf(documentMaterial(current) ?? "", library.materials)
+          ?.thickness
+      : undefined,
+  );
+  const asked = camera ? `${camera} ${thickness}` : "";
+  if (asked === liveAsked && !again) {
+    return;
+  }
+  liveAsked = asked;
+  if (camera) {
+    const port = !livePort;
+    livePort = true;
+    void window.app.laser.live(camera, thickness, { again, port });
+  } else {
+    // The main process closes the port; a later video comes with a new one.
+    livePort = false;
+    void window.app.laser.live(null, 0);
+    postLive({ kind: "reset" });
+  }
+}
+
+// The port of the units comes as a message of this window, from the preload script.
+window.addEventListener("message", (event) => {
+  const data = event.data as { promptline?: unknown } | null;
+  const port = event.ports[0];
+  if (
+    event.source === window &&
+    data?.promptline === "laser-live-port" &&
+    port
+  ) {
+    liveWorkerOf();
+    postLive({ kind: "port", port }, [port]);
+  }
+});
+window.app.onLiveState((status) => {
+  const moved =
+    JSON.stringify(status.place ?? null) !==
+    JSON.stringify(liveStatus.place ?? null);
+  liveStatus = status;
+  if (moved) {
+    postLive({ kind: "place", place: status.place ?? null });
+  }
+  showLiveControls();
+  liveRedraw();
+});
+// The chat switches the live view of the canvas on or off.
+window.app.onLiveView((request) => {
+  liveCamera = request.camera;
+  liveOnCanvas = request.on;
+  if (request.on) {
+    livePaired = true;
+    liveInput = performance.now();
+  }
+  syncLive();
+  liveRedraw();
+});
+liveButton.addEventListener("click", () => {
+  liveOnCanvas = !liveOnCanvas;
+  liveInput = performance.now();
+  syncLive();
+  liveRedraw();
+});
+liveBar.addEventListener("click", (event) => {
+  const action = (event.target as HTMLElement).closest<HTMLElement>(
+    "[data-live]",
+  )?.dataset.live;
+  if (action === "again") {
+    syncLive(true);
+    return;
+  }
+  if (action === "stop") {
+    liveOnCanvas = false;
+  } else if (action?.startsWith("camera:")) {
+    liveCamera = action.slice(7) as BedCamera;
+  } else {
+    return;
+  }
+  syncLive();
+  if (laserSheet.open) {
+    showLaser();
+  }
+  liveRedraw();
+});
+laserSheet.addEventListener("close", () => {
+  liveInSheet = false;
+  syncLive();
+});
+// Hidden or minimised, the window shows no video, and the X1 sends none.
+document.addEventListener("visibilitychange", () => syncLive());
+window.app.onWindowShown((shown) => {
+  windowShown = shown;
+  syncLive();
+});
+for (const type of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+  addEventListener(
+    type,
+    () => {
+      liveInput = performance.now();
+    },
+    { capture: true, passive: true },
+  );
+}
+// Nobody at it for 10 minutes: the live video stops by itself.
+setInterval(() => {
+  if ((liveOnCanvas || liveInSheet) && liveIdle(liveInput, performance.now())) {
+    liveOnCanvas = false;
+    liveInSheet = false;
+    syncLive();
+    if (laserSheet.open) {
+      showLaser();
+    }
+    liveRedraw();
+  }
+}, 15_000);
+void window.app.laser.status().then((status) => {
+  livePaired = status.paired;
+  showLiveControls();
+});
+
 // The detail photo says how far it is after each photo, while it runs.
 window.app.onMosaicProgress((done, of) => {
   if (laserState?.busy) {
@@ -12376,6 +12743,20 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "live") {
+    // The live picture opens under its button, or closes again.
+    liveInSheet = !liveInSheet;
+    liveInput = performance.now();
+    syncLive();
+    showLaser(laserFields());
+  } else if (action.startsWith("camera:")) {
+    // One camera at a time: the other's still makes it live, as the toggle does.
+    liveCamera = action.slice(7) as BedCamera;
+    liveInput = performance.now();
+    syncLive();
+    showLaser({ ...laserFields(), camera: liveCamera });
+  } else if (action === "live-again") {
+    syncLive(true);
   } else if (action.startsWith("help:")) {
     // The "?" of an action shows its explanation under it, or hides it again.
     laserState = helpToggled(

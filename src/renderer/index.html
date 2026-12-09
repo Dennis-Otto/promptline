@@ -13,6 +13,9 @@
     <script type="module" src="./index.js"></script>
   </head>
   <body>
+    <!-- The live video of the X1 under the drawing, which leaves its frame clear: a
+         worker draws it, and the view moves it. -->
+    <canvas id="live-layer" aria-hidden="true" hidden></canvas>
     <!-- The content: the canvas fills the window, beneath everything else. -->
     <canvas
       id="canvas"
@@ -132,6 +135,18 @@
       >
         <i data-lucide="palette"></i>
       </button>
+      <button
+        type="button"
+        id="toggle-live"
+        aria-pressed="false"
+        aria-label="Live video"
+        title="Live video"
+        data-i18n-label="live.toggle"
+        data-i18n-title="live.toggle"
+        hidden
+      >
+        <i data-lucide="video"></i>
+      </button>
       <span class="divider"></span>
       <button
         type="button"
@@ -155,6 +170,15 @@
         data-i18n-label="plates.title"
       ></div>
     </div>
+    <!-- The live video of the canvas: how it stands, its camera, and its button that stops it. -->
+    <div
+      id="live-bar"
+      class="glass"
+      role="toolbar"
+      aria-label="Live video"
+      data-i18n-label="live.toggle"
+      hidden
+    ></div>
     <!-- What the check found, above the status bar, each finding selecting its objects. -->
     <div
       id="check-list"

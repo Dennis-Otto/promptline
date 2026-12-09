@@ -1073,6 +1073,59 @@ describe("drawDocument", () => {
   });
 });
 
+describe("the live video under the canvas", () => {
+  it("leaves its frame clear over the backdrop, where the view shows it, and only there", () => {
+    const document = createDocument({ width: 20, height: 10 });
+    const view = { scale: 2, offsetX: 5, offsetY: 1 };
+    const hole = { x: -1, y: 2, width: 30, height: 15 };
+    const holed = fakeKit();
+    drawDocument(
+      holed.kit,
+      holed.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      hole,
+    );
+    const clip = holed.calls.indexOf('clip [3,5,60,30] "intersect" true');
+    assert.ok(clip > 0);
+    assert.deepEqual(holed.calls.slice(clip - 1, clip + 3), [
+      "save ",
+      'clip [3,5,60,30] "intersect" true',
+      'clear "rgba(0,0,0,0)"',
+      "restore ",
+    ]);
+    // After the artboard, before anything drawn on it.
+    assert.ok(
+      holed.calls.findIndex((call) => call.startsWith("rect [5,1,40,20]")) <
+        clip,
+    );
+    // The objects that a drag moves, drawn over the kept picture, leave it as it is.
+    const moved = fakeKit();
+    drawDocument(
+      moved.kit,
+      moved.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      1,
+      { only: new Set() },
+      hole,
+    );
+    assert.ok(!moved.calls.some((call) => call.startsWith("clip")));
+  });
+});
+
 describe("the outlines that a laser cuts", () => {
   it("come over every fill, whatever the order of the layers", () => {
     // The welcome document cuts its frame on the bottom layer; a filled box on the
@@ -1550,6 +1603,10 @@ describe("mount", () => {
         message: "",
       }),
       measure: async () => ({ ok: true as const, value: null }),
+      live: async () => ({
+        ok: true as const,
+        value: { state: "off" as const, camera: null },
+      }),
       captureMeasured: async () => ({
         ok: false as const,
         problem: "pairing" as const,
@@ -1564,6 +1621,9 @@ describe("mount", () => {
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},
+    onLiveState: () => {},
+    onLiveView: () => {},
+    onWindowShown: () => {},
     cutter: {
       status: async () => ({
         paired: false,

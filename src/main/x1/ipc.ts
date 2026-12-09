@@ -24,6 +24,7 @@ import type { History } from "../../shared/document/history.ts";
 import { documentMaterial } from "../../shared/document/look.ts";
 import { MATERIALS, type Material } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
+import type { LiveStatus } from "../../shared/live.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
   Alignment,
@@ -123,6 +124,17 @@ export interface LaserCalls {
   measure(
     points: readonly Point[],
   ): Promise<LaserAnswer<MeasuredHeights | null>>;
+  /**
+   * The live video of a camera, at the height of the material, or none for null; with
+   * `again` it tries once more where another client held it, with `port` it sends the
+   * page a new port of its units, which comes as a message of the window. Returns how
+   * it stands; each change comes by onLiveState.
+   */
+  live(
+    camera: BedCamera | null,
+    thickness: number,
+    options?: { readonly again?: boolean; readonly port?: boolean },
+  ): Promise<LaserAnswer<LiveStatus>>;
 }
 
 /** The part of ipcMain that the calls take, which the tests give as a fake. */

@@ -420,6 +420,7 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
+import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import { inlayShown } from "../inlay.ts";
@@ -489,6 +490,7 @@ import type {
   MeasuredCapture,
   MosaicResult,
 } from "../x1/laser.ts";
+import type { LiveRequest } from "../x1/live-ipc.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -610,6 +612,13 @@ export interface Workspace {
   readonly pictureModel?: DepthHost["pictureModel"];
   /** Shows the window how a depth map comes along; without it, nothing shows. */
   readonly showDepth?: DepthHost["showDepth"];
+  /**
+   * Switches the live video of the X1 on the canvas of the window on or off, and gives
+   * how it stands once that settled; without it, the client shows none.
+   */
+  readonly liveView?:
+    | ((request: LiveRequest) => Promise<LiveStatus>)
+    | undefined;
 }
 
 /** What the tools take of the user's library of materials. */
@@ -816,6 +825,20 @@ async function iconsOf(workspace: Workspace): Promise<readonly Icon[]> {
   }
   return icons;
 }
+
+/** What live_view says of each state of the live video. */
+const LIVE_SAYS: Record<LiveState, string> = {
+  off: "The live view is off.",
+  starting:
+    "The live video is starting on the canvas; the user sees it in a moment.",
+  live: "The live video runs on the canvas, for the user to watch.",
+  paused:
+    "The live video pauses while the X1 takes a photo or measures, and goes on afterwards.",
+  elsewhere:
+    "The X1 shows its live video elsewhere now, such as in Home Assistant or xTool Studio: the user closes it there and tries again in the window.",
+  unavailable:
+    "The live video isn't available: the X1 is off, not connected or not paired.",
+};
 
 /** The X1 of the workspace, paired; a DocumentError says what is missing. */
 function pairedLaser(workspace: Workspace): BedLaser {
@@ -5441,6 +5464,39 @@ export const TOOLS: readonly Tool[] = [
       ),
   }),
   tool({
+    name: "live_view",
+    title: "Show the X1's live video",
+    description:
+      "Switches the live video of the user's xTool X1 on or off on the canvas of the window, for the user to watch: the overview camera's video (far) lies straight under the drawing where its photo would lie, so that the user lays parts onto the material in real time; the close camera's (near) beside the laser head. One camera at a time, as the X1 sends one. You can't watch the video yourself: take a photo with capture_bed to see the bed. The video pauses for each photo or measurement, and stops by itself when the window is hidden or nobody touches it for 10 minutes. Another client of the X1, such as Home Assistant or xTool Studio, may show its video already; then the answer says so, and the user tries again in the window. Returns how the live view stands: live, starting, paused, elsewhere, unavailable or off.",
+    input: {
+      on: z
+        .boolean()
+        .describe("true shows the live video on the canvas, false stops it"),
+      camera: z
+        .enum(BED_CAMERAS)
+        .optional()
+        .describe("far, the overview camera in the lid, unless near"),
+    },
+    readOnly: true,
+    run: async (workspace, { on, camera }) => {
+      if (on) {
+        pairedLaser(workspace);
+      }
+      if (!workspace.liveView) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which shows the live video.",
+        );
+      }
+      const status = await workspace.liveView({ camera: camera ?? "far", on });
+      return {
+        state: status.state,
+        camera: status.camera,
+        says: LIVE_SAYS[status.state],
+        ...(status.detail ? { detail: status.detail } : {}),
+      };
+    },
+  }),
+  tool({
     name: "move_objects",
     title: "Move objects to a layer",
     description:
@@ -8301,7 +8357,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

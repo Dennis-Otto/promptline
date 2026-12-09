@@ -98,6 +98,7 @@ export const MENU_COMMANDS = [
   "clear-guides",
   "outline-view",
   "material-view",
+  "live-view",
   "save-preview",
   "keep-holders",
   "outline-piece",
@@ -138,6 +139,8 @@ export interface MenuState {
   readonly outlineView?: boolean;
   /** Whether the canvas shows the design made of its material. */
   readonly materialView?: boolean;
+  /** Whether the canvas shows the live video of the X1, where one is paired; none without. */
+  readonly liveView?: boolean | undefined;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has a path or a text with holes, which it can fill. */
@@ -286,6 +289,9 @@ export function contextMenu(
     item("snap", { checked: state.snapping }),
     item("outline-view", { checked: state.outlineView ?? false }),
     item("material-view", { checked: state.materialView ?? false }),
+    ...(state.liveView === undefined
+      ? []
+      : [item("live-view", { checked: state.liveView })]),
     item("save-preview"),
     ...where(state.guides, "clear-guides"),
     SEPARATOR,

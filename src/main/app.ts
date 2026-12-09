@@ -204,6 +204,7 @@ import {
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { laserHandlers } from "./x1/ipc.ts";
 import type { Laser } from "./x1/laser.ts";
+import { type LiveHost, liveHandlers } from "./x1/live-ipc.ts";
 import { launchDetached, openInXtool } from "./xtool.ts";
 
 /** What the app takes from Electron, so that the tests can give it fakes instead. */
@@ -728,6 +729,8 @@ export function startApp(
   work: Work = inlineWork,
   // The user's library of materials, which holds for every project.
   materials: MaterialStore = new MaterialStore(null),
+  // The live video of the X1's cameras, which the window watches; none in most tests.
+  live?: LiveHost,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -808,6 +811,14 @@ export function startApp(
       }
       window.show();
     });
+    // Minimised or hidden, the page still counts itself visible; it hears so from here,
+    // so that the X1's live video stops while nobody sees it, and goes on once shown.
+    const shown = (visible: boolean) => () =>
+      window.webContents.send("window-shown", visible);
+    window.on("minimize", shown(false));
+    window.on("hide", shown(false));
+    window.on("restore", shown(true));
+    window.on("show", shown(true));
     // A right click on text: copy, cut and paste, where the page shows no menu of its own.
     window.webContents.on("context-menu", (_event, click) => {
       const items = textMenu(click, windowText);
@@ -1180,6 +1191,29 @@ export function startApp(
         window.webContents.send("depth-progress", look);
       }
     };
+    // The live video of the X1's cameras: each window hears how it stands, and the chat
+    // switches the live view of the window of the drawing on and off.
+    const liveView = live
+      ? liveHandlers(
+          ipcMain,
+          live.live,
+          live.channel,
+          history,
+          (status) => {
+            for (const window of BrowserWindow.getAllWindows()) {
+              window.webContents.send("laser-live-state", status);
+            }
+          },
+          (request) => {
+            const window = BrowserWindow.getAllWindows().find((each) =>
+              each.webContents.getURL().startsWith(START_URL),
+            );
+            window?.webContents.send("live-view", request);
+            return window !== undefined;
+          },
+          live.clock,
+        )
+      : null;
     const depthHost = {
       history,
       geometry: askGeometry,
@@ -1270,6 +1304,7 @@ export function startApp(
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
+      liveView: liveView ? (request) => liveView.show(request) : undefined,
       cutter,
       work,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
@@ -1412,6 +1447,8 @@ export function startApp(
     app.on("will-quit", (event: { preventDefault(): void }) => {
       // The server of the phone ends with the app; the user's choice stays for the next start.
       void phone.close();
+      // The live video of the X1 ends with the app too.
+      live?.live.end();
       if (chatting?.running) {
         event.preventDefault();
         void chatting.end().then(() => app.quit());

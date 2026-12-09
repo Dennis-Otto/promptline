@@ -502,6 +502,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.material-view",
   }),
+  menu("live-view", "menu.liveView", "view", {
+    always: true,
+    words: "words.live-view",
+  }),
   menu("save-preview", "menu.savePreview", "view", { always: true }),
   menu("clear-guides", "menu.clearGuides", "view"),
   ...PANEL_IDS.map(

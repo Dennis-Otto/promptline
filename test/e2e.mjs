@@ -29,6 +29,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -370,7 +371,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -744,7 +745,7 @@ async function steps(page, app) {
   );
   expect(
     laserCalls ===
-      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,measure,pair,status",
+      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,live,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
@@ -5555,6 +5556,409 @@ The folder holds: ${JSON.stringify(saved)}`,
   await commandSteps(page);
   await pointerSteps(page, app);
   await bedSteps(page, app);
+  await liveSteps(page, app);
+}
+
+/**
+ * The X1's live video, with a stand-in of the X1 whose H.264 the page's own encoder
+ * makes, as a user goes: the chat needs a paired X1 for it; the button of the canvas
+ * lays the video under the drawing, which isn't drawn again for its pictures; the bar
+ * switches the camera; the sheet shows a small picture, with a still of the other
+ * camera that switches to it; the menu of a right click and the command switch it off
+ * and on; a hidden window stops it and a visible one starts it again; another client
+ * that holds the video or takes it over is said, with Try again, and Promptline takes
+ * nothing back by itself; the chat switches it off; one click stops it.
+ */
+async function liveSteps(page, app) {
+  const started = Date.now();
+  const client = await mcpClient(page, "Live test");
+  if (client) {
+    const answer = await client.callTool({
+      name: "live_view",
+      arguments: { on: true },
+    });
+    const said = answer.content.find((each) => each.type === "text")?.text;
+    expect(
+      answer.isError && /No X1 is paired/.test(said ?? ""),
+      `live_view without a paired X1 answered: ${said}`,
+    );
+  }
+  const supported = await page.evaluate(async () => {
+    if (
+      typeof VideoEncoder === "undefined" ||
+      typeof VideoDecoder === "undefined"
+    ) {
+      return false;
+    }
+    const [encode, decode] = await Promise.all([
+      VideoEncoder.isConfigSupported({
+        codec: "avc1.42001f",
+        width: 640,
+        height: 360,
+        avc: { format: "annexb" },
+      }),
+      VideoDecoder.isConfigSupported({ codec: "avc1.42001f" }),
+    ]);
+    return encode.supported === true && decode.supported === true;
+  });
+  if (!supported) {
+    console.log(
+      "Live: this Chromium neither encodes nor decodes H.264; the video isn't walked here.",
+    );
+    await client?.close();
+    return;
+  }
+  // The pictures of both cameras, made up: the overview camera's 16:9, the close
+  // camera's 4:3, each a pattern with a moving block and its number.
+  const far = await makeVideo(page, {
+    width: 1280,
+    height: 720,
+    frames: 40,
+    label: "Probe",
+    hue: 30,
+  });
+  const near = await makeVideo(page, {
+    width: 640,
+    height: 480,
+    frames: 40,
+    label: "Muster",
+    hue: 30,
+  });
+  const { artboard } = await page.evaluate(() => window.app.document());
+  const [width, height] = [artboard.width, artboard.height];
+  await fakeLive(
+    app,
+    { far, near },
+    {
+      far: fakePlace(
+        "far",
+        -width / 10,
+        -height / 10,
+        width * 1.2,
+        height * 1.2,
+      ),
+      near: fakePlace("near", width / 4, height / 4, width / 2, height / 2),
+    },
+  );
+  const fake = () =>
+    app.evaluate(() => ({
+      calls: globalThis.fakeLive.calls,
+      states: globalThis.fakeLive.states,
+    }));
+  const bar = () =>
+    page.evaluate(() => ({
+      ...document.querySelector("#live-bar").dataset,
+      hidden: document.querySelector("#live-bar").hidden,
+      layer: !document.querySelector("#live-layer").hidden,
+    }));
+  const framesOver = (frames, camera) =>
+    page.waitForFunction(
+      ({ frames, camera }) => {
+        const shown = document.querySelector("#live-bar").dataset;
+        return Number(shown.frames) > frames && shown.drawn === camera;
+      },
+      { frames, camera },
+      { timeout: 20_000 },
+    );
+  // The window learns of the pairing as the sheet of the devices opens.
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector('#laser-sheet[open] [data-laser="live"]', {
+    timeout: 15_000,
+  });
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.waitForSelector("#toggle-live:not([hidden])", { timeout: 10_000 });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "zoom-fit",
+    ),
+  );
+  // Each drawing of the whole canvas writes how many objects it drew.
+  await page.evaluate(() => {
+    globalThis.liveDraws = 0;
+    new MutationObserver((records) => {
+      globalThis.liveDraws += records.length;
+    }).observe(document.querySelector("#canvas"), {
+      attributes: true,
+      attributeFilter: ["data-objects"],
+    });
+  });
+
+  // The button of the canvas: the overview camera's video under the drawing.
+  await page.click("#toggle-live");
+  await framesOver(10, "far");
+  let shown = await bar();
+  expect(
+    !shown.hidden && shown.layer && shown.state === "live",
+    `The live video didn't show on the canvas: ${JSON.stringify(shown)}`,
+  );
+  expect(
+    (await fake()).calls[0]?.port === true,
+    `The first video came without a port: ${JSON.stringify((await fake()).calls)}`,
+  );
+  // Under the drawing: where the artboard lies, the video shows through it.
+  const brownish = async () => {
+    const box = await page.locator("#canvas").boundingBox();
+    const points = await page.evaluate(
+      ({ width, height }) => {
+        const canvas = document.querySelector("#canvas");
+        const frame = canvas.getBoundingClientRect();
+        const [scale, offsetX, offsetY] = canvas.dataset.view
+          .split(",")
+          .map(Number);
+        const inside = [];
+        for (const across of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+          for (const down of [0.3, 0.5, 0.7]) {
+            const [x, y] = [
+              offsetX + width * across * scale,
+              offsetY + height * down * scale,
+            ];
+            if (
+              document.elementFromPoint(frame.left + x, frame.top + y) ===
+              canvas
+            ) {
+              inside.push([x / frame.width, y / frame.height]);
+            }
+          }
+        }
+        return inside;
+      },
+      { width, height },
+    );
+    const png = (await page.screenshot({ clip: box })).toString("base64");
+    const colours = await coloursAt(page, png, points);
+    return {
+      of: colours.length,
+      video: colours.filter(([r, g, b]) => r - b > 12 && r + g + b < 420)
+        .length,
+      colours,
+    };
+  };
+  const through = await brownish();
+  expect(
+    through.of > 0 && through.video >= through.of / 2,
+    `The video doesn't show under the artboard: ${JSON.stringify(through)}`,
+  );
+  // The pictures come, the drawing isn't drawn again for them.
+  const before = await page.evaluate(() => ({
+    draws: globalThis.liveDraws,
+    frames: Number(document.querySelector("#live-bar").dataset.frames),
+  }));
+  await page.waitForTimeout(2000);
+  const after = await page.evaluate(() => ({
+    draws: globalThis.liveDraws,
+    frames: Number(document.querySelector("#live-bar").dataset.frames),
+    fps: Number(document.querySelector("#live-bar").dataset.fps),
+  }));
+  expect(
+    after.frames - before.frames >= 15 && after.fps >= 8,
+    `The video came at ${after.fps} pictures a second: ${JSON.stringify([before, after])}`,
+  );
+  expect(
+    after.draws - before.draws <= 2,
+    `The drawing was drawn ${after.draws - before.draws} times for 2 s of video.`,
+  );
+
+  // The bar switches to the close camera, and back.
+  await page.click('#live-bar [data-live="camera:near"]');
+  await framesOver(0, "near");
+  await page.click('#live-bar [data-live="camera:far"]');
+  await framesOver(0, "far");
+  expect(
+    (await fake()).calls.filter((call) => call.port).length === 1,
+    `Switching the camera opened another port: ${JSON.stringify((await fake()).calls)}`,
+  );
+
+  // The sheet: a small picture of the same camera, a still of the other below it,
+  // which switches to it.
+  await page.click('[data-command="laser"]');
+  await page.click('#laser-sheet [data-laser="live"]');
+  await page.waitForSelector("#laser-sheet .live-picture.showing canvas", {
+    timeout: 15_000,
+  });
+  await page.waitForSelector(
+    '#laser-sheet .live-still[data-laser="camera:near"] img',
+    {
+      timeout: 15_000,
+    },
+  );
+  await page.click("#laser-sheet .live-still");
+  await page.waitForSelector(
+    '#laser-sheet .live-still[data-laser="camera:far"] img',
+    { timeout: 15_000 },
+  );
+  await framesOver(0, "near");
+  shown = await bar();
+  expect(
+    shown.camera === "near" && !shown.hidden,
+    `The still of the sheet didn't switch the canvas too: ${JSON.stringify(shown)}`,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+
+  // The menu of a right click switches it off, the command on again.
+  await recordMenus(app);
+  const box = await page.locator("#canvas").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40, {
+    button: "right",
+  });
+  let item = null;
+  for (let tries = 0; tries < 50 && !item; tries += 1) {
+    await page.waitForTimeout(100);
+    item = await app.evaluate(() => {
+      const found = (globalThis.recordedMenus.at(-1) ?? []).find((each) =>
+        /Live Video of the X1|Livebild des X1/.test(each.label ?? ""),
+      );
+      return found ? { label: found.label, checked: found.checked } : null;
+    });
+  }
+  expect(
+    item?.checked === true,
+    `The context menu offers ${JSON.stringify(item)}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((each) =>
+        /Live Video of the X1|Livebild des X1/.test(each.label ?? ""),
+      )
+      .click(),
+  );
+  await page.waitForSelector("#live-bar", { state: "hidden" });
+  expect(
+    (await fake()).calls.at(-1)?.camera === null,
+    "The live video ran on with nothing showing it.",
+  );
+  const gone = await brownish();
+  expect(
+    gone.video < through.video,
+    `The video still shows under the artboard: ${JSON.stringify(gone)}`,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "live-view",
+    ),
+  );
+  await framesOver(0, "near");
+
+  // Minimised, the window watches nothing and the X1 sends nothing; shown, it goes on.
+  const calls = (await fake()).calls.length;
+  const stopped = async () => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      if ((await fake()).calls.at(-1)?.camera === null) {
+        return true;
+      }
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.minimize(),
+  );
+  const minimised = await stopped();
+  if (!minimised) {
+    // Where the system has no window manager to minimise it, as on a CI, the page
+    // hears that it is hidden as it would.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", {
+        value: "hidden",
+        configurable: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await stopped(), "The hidden window kept the video.");
+  }
+  const hidden = await fake();
+  expect(
+    hidden.calls.length === calls + 1,
+    `The minimised window kept the video: ${JSON.stringify(hidden.calls.slice(calls))}`,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.restore(),
+  );
+  if (!minimised) {
+    await page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+  const frames = Number((await bar()).frames);
+  await framesOver(frames, "near");
+
+  // Another client takes the video over: Promptline says so, and leaves it.
+  await app.evaluate(() => globalThis.fakeLive.takeOver());
+  await page.waitForSelector('#live-bar [data-live="again"]', {
+    timeout: 10_000,
+  });
+  shown = await bar();
+  const text = await page.textContent("#live-bar");
+  expect(
+    shown.state === "elsewhere" &&
+      /Home Assistant|xTool Studio/.test(text ?? ""),
+    `The bar didn't say that the video shows elsewhere: ${text}`,
+  );
+  const taken = (await fake()).calls.length;
+  await page.waitForTimeout(1500);
+  expect(
+    (await fake()).calls.length === taken,
+    "Promptline fought for the video by itself.",
+  );
+  // Try again, now that it is free.
+  await app.evaluate(() => globalThis.fakeLive.release());
+  await page.click('#live-bar [data-live="again"]');
+  await framesOver(Number((await bar()).frames), "near");
+  expect(
+    (await fake()).calls.at(-1)?.again === true,
+    "Try again didn't ask once more.",
+  );
+  // Another client holds the video as Promptline asks for it.
+  await app.evaluate(() => globalThis.fakeLive.hold());
+  await page.click('#live-bar [data-live="camera:far"]');
+  await page.waitForFunction(
+    () => document.querySelector("#live-bar").dataset.state === "elsewhere",
+  );
+  await app.evaluate(() => globalThis.fakeLive.release());
+  await page.click('#live-bar [data-live="again"]');
+  await framesOver(0, "far");
+
+  // The chat switches it off, and the window's video too.
+  if (client) {
+    const off = await callTool(client, "live_view", { on: false });
+    expect(
+      off.state === "off",
+      `live_view off answered ${JSON.stringify(off)}`,
+    );
+    await client.close();
+  } else {
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send("live-view", {
+        camera: "far",
+        on: false,
+      }),
+    );
+  }
+  await page.waitForSelector("#live-bar", { state: "hidden" });
+  // The chat switches it on, as the window shows it.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("live-view", {
+      camera: "near",
+      on: true,
+    }),
+  );
+  await framesOver(0, "near");
+  // One click stops it.
+  await page.click('#live-bar [data-live="stop"]');
+  await page.waitForSelector("#live-bar", { state: "hidden" });
+  shown = await bar();
+  expect(
+    !shown.layer &&
+      (await page.getAttribute("#toggle-live", "aria-pressed")) === "false" &&
+      (await fake()).calls.at(-1)?.camera === null,
+    `The stop left the video running: ${JSON.stringify(shown)}`,
+  );
+  console.log(
+    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for 2 s of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
+  );
 }
 
 /**

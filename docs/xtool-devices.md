@@ -106,6 +106,17 @@ The photo lies where xTool Studio puts its own.
 - **Its height.** The photo is made straight for the top of the material: the red dot counts from a zero at the depth of 34.5 mm in the camera's frame, just below its calibration board, as xTool Studio's thick_offset says, and a height measured puts the photo that much above it. Without a height, the photo lies at the thickness of the field above the honeycomb.
 - **How well it matches.** On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs.
 
+*Live video* shows what a camera of the X1 films, as it films it, at up to 20 pictures a second.
+
+- **One camera at a time.** *Overview* and *Close-up* above the picture switch between the camera in the lid and the one on the head, in the sheet and on the canvas alike; a still of the other camera lies below it, *Close-up · Still · tap for live video*, and a click on it switches.
+- **On the canvas.** The video button in the bar at the bottom of the canvas, beside the material preview, or *Live Video of the X1* in a right click on the canvas or the search of commands, lays the video under the drawing, where the bed photo lies: made straight with the camera's calibration at the thickness of the field, or the height that the red dot measured, so that a piece on the bed lies under the design for it. It moves and zooms with the view. A small bar above it says *LIVE* with the pictures a second, the two cameras, and a button that stops it.
+- **In the sheet.** *Live video* under *Take photo* opens a small picture of 16:9 under the button, the close camera turned a quarter, as it is mounted.
+- **Only while you watch.** The video runs only while a window shows it: it stops when the sheet closes, the window is minimised or hidden, the X1 is unpaired or the app quits, and after about 10 minutes without a click or a key. A photo, a measurement by the red dot or the chat's `capture_bed` pauses it and starts it again afterwards.
+- **Elsewhere.** The X1 sends its video to one client at a time. Where Home Assistant or xTool Studio shows it, the sheet and the bar say *The X1 is showing its live video elsewhere right now, for example in Home Assistant or xTool Studio.*, with *Try again*; Promptline never takes it back by itself. Where the X1 is off or not connected, they say *Live video not available – The live video appears as soon as the xTool X1 is switched on and connected.*, never an empty black box.
+- **How.** As ha-xtool does: a socket of its own for the video with its own heartbeat every 3 s, the camera started and stopped by name, a new start only once a stop has ended, and the H.264 parameter sets kept and put before every key picture. Promptline decodes the video in the window with WebCodecs and draws only the newest picture; the drawing itself isn't drawn again for a picture of the video.
+- **The chat.** `live_view` switches it on and off on the canvas, for the user to watch, and says how it stands.
+- **Not yet tested** on an X1: the protocol follows ha-xtool, and the picture is assumed to cover what the camera's photo covers, so that the calibration of the photo lays it straight.
+
 ## C1
 
 The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its scan with `fetch_c1_scan`.
@@ -218,6 +229,7 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
 11. **Place on Material.** A 40 × 20 mm design on an empty artboard, a smaller offcut and a larger one on the bed, *Place on Material*: one window, then the design lies in the middle of the larger offcut, turned with it, and xTool Studio opens with it on the same spot.
 12. **Clamps and coasters.** Two slate coasters and a board held by two white clamps, *Take photo*: the sheet should say three pieces and two holders, the frame of the bed outlined nowhere; *Keep holders free* puts a purple area on each clamp, and *Outline as Path* on a coaster draws its edge within half a millimetre.
+13. **Live video.** *Live video* in the sheet, then the video button of the canvas: the picture should move within a second as a hand moves over the bed, and a board on the bed should lie under the drawing where the bed photo puts it, within a millimetre or two. With Home Assistant showing the video, Promptline should say it is shown elsewhere and take nothing over until *Try again*.
 
 ### C1, with a printed sheet on the 12-inch mat
 

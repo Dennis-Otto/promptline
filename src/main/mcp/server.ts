@@ -69,6 +69,8 @@ export interface McpOptions {
   readonly laser?: Workspace["laser"];
   /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
   readonly confirmMove?: Workspace["confirmMove"];
+  /** The live video of the X1 on the canvas of the window, for live_view. */
+  readonly liveView?: Workspace["liveView"];
   readonly cutter?: Workspace["cutter"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
@@ -254,6 +256,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       saveXtool: options.saveXtool,
       laser: options.laser,
       confirmMove: options.confirmMove,
+      liveView: options.liveView,
       cutter: options.cutter,
       progress: options.progress,
       nesting: options.nesting,

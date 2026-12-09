@@ -459,12 +459,16 @@ export function drawDocument(
   bed = false,
   plates = 1,
   part: DrawPart | null = null,
+  hole: Hole | null = null,
 ): Drawn {
   const toScreen = viewMatrix(view);
   const only = part && "only" in part ? part.only : null;
   const skip = part && "skip" in part ? part.skip : null;
   if (!only) {
     drawBackdrop(kit, canvas, document, view, colors, grid, look, bed, plates);
+    if (hole) {
+      clearHole(kit, canvas, hole, view);
+    }
   }
 
   let objects = 0;
@@ -630,6 +634,42 @@ export function drawDocument(
  * The background of a drawing: the canvas in its colour, the artboard and the sheets
  * beside it, the bed of the laser where it shows, and the grid.
  */
+/**
+ * A frame on the artboard in mm, such as where the live video of the X1 lies, which the
+ * drawing leaves clear: its own layer under the canvas shows through.
+ */
+export interface Hole {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Clears a frame of the canvas to nothing, where the view shows it, for what lies
+ * under the canvas; what is drawn after it comes over it, as the grid and the objects.
+ */
+export function clearHole(
+  kit: Kit,
+  canvas: Canvas,
+  hole: Hole,
+  view: View,
+): void {
+  canvas.save();
+  canvas.clipRect(
+    kit.XYWHRect(
+      view.offsetX + hole.x * view.scale,
+      view.offsetY + hole.y * view.scale,
+      hole.width * view.scale,
+      hole.height * view.scale,
+    ),
+    kit.ClipOp.Intersect,
+    true,
+  );
+  canvas.clear(kit.Color4f(0, 0, 0, 0));
+  canvas.restore();
+}
+
 function drawBackdrop(
   kit: Kit,
   canvas: Canvas,

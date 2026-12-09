@@ -263,6 +263,7 @@ const EN = {
   "chat.tool.set_bed_photo": "Show, keep or remove the bed photo",
   "chat.tool.add_test_cross": "Add the test cross",
   "chat.tool.align_camera": "Align the camera with the laser",
+  "chat.tool.live_view": "Show the live video of the X1",
   "chat.tool.crop_picture": "Crop a picture",
   "chat.tool.sticker_from_picture": "Make a sticker of a picture",
   "chat.tool.engrave_picture": "Prepare a picture for engraving",
@@ -1593,6 +1594,7 @@ const EN = {
   "menu.clearGuides": "Clear the Guides",
   "menu.outlineView": "Outline View",
   "menu.materialView": "Material Preview",
+  "menu.liveView": "Live Video of the X1",
   "menu.savePreview": "Save the Material Preview…",
   "menu.keepHolders": "Keep Holders Free",
   "menu.outlinePiece": "Outline as Path",
@@ -1698,6 +1700,27 @@ const EN = {
   "laser.material": "Material",
   "laser.materialOther": "Other",
   "laser.thickness": "Thickness (mm)",
+  "live.toggle": "Live video",
+  "live.far": "Overview",
+  "live.near": "Close-up",
+  "live.camera": "Camera",
+  "live.mark": "LIVE",
+  "live.fps": "{fps} fps",
+  "live.off": "Live video off",
+  "live.starting": "Starting the live video …",
+  "live.paused": "Paused for a photo",
+  "live.elsewhere":
+    "The X1 is showing its live video elsewhere right now, for example in Home Assistant or xTool Studio.",
+  "live.unavailable":
+    "Live video not available – The live video appears as soon as the xTool X1 is switched on and connected.",
+  "live.unsupported":
+    "This computer can't decode the X1's video (H.264), so it shows no live video.",
+  "live.again": "Try again",
+  "live.stop": "Stop the live video",
+  "live.still": "Still · tap for live video",
+  "laser.live": "Live video",
+  "laser.liveHelp":
+    "Shows what a camera of the X1 sees right now: the overview camera's video on the canvas too, under the drawing, straight where its photo would lie. It pauses for each photo and stops when Promptline is hidden or after 10 minutes without use.",
   "laser.capture": "Take photo",
   "laser.capturing": "Taking the photo …",
   "laser.shot":
@@ -1746,6 +1769,7 @@ const EN = {
   "laser.captureHint":
     "Takes a photo of the bed with the camera chosen, its light on, and lays it straight onto the artboard for the thickness, or the height measured. Promptline finds the material on it, which nesting then fills.",
   "laser.tipCapture": "Photograph the bed and find the material on it",
+  "laser.tipLive": "Watch a camera of the X1 live",
   "laser.tipCaptureMeasured":
     "A photo, then the height of the largest piece by the red dot",
   "laser.tipOnMaterial":
@@ -2089,6 +2113,7 @@ const EN = {
   "words.tool": "draw",
   "words.zoom": "zoom, fit",
   "words.material-view": "preview, wood look",
+  "words.live-view": "live view, camera, video, stream, webcam",
   "words.export": "svg, dxf, png",
   "words.xtool": "xTool Studio, xcs",
   "words.phone": "smartphone, mobile, photo",
@@ -2587,6 +2612,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.set_bed_photo": "Bettfoto zeigen, behalten oder entfernen",
   "chat.tool.add_test_cross": "Testkreuz hinzufügen",
   "chat.tool.align_camera": "Kamera am Laser ausrichten",
+  "chat.tool.live_view": "Livebild des X1 zeigen",
   "chat.tool.crop_picture": "Bild zuschneiden",
   "chat.tool.sticker_from_picture": "Sticker aus Bild erstellen",
   "chat.tool.engrave_picture": "Bild für Gravur vorbereiten",
@@ -3936,6 +3962,7 @@ const DE: Record<MessageKey, string> = {
   "menu.clearGuides": "Hilfslinien entfernen",
   "menu.outlineView": "Pfadansicht",
   "menu.materialView": "Materialvorschau",
+  "menu.liveView": "Livebild des X1",
   "menu.savePreview": "Materialvorschau speichern …",
   "menu.keepHolders": "Halter freihalten",
   "menu.outlinePiece": "Umriss als Pfad",
@@ -4041,6 +4068,27 @@ const DE: Record<MessageKey, string> = {
   "laser.material": "Material",
   "laser.materialOther": "Anderes",
   "laser.thickness": "Dicke (mm)",
+  "live.toggle": "Livebild",
+  "live.far": "Übersicht",
+  "live.near": "Nah",
+  "live.camera": "Kamera",
+  "live.mark": "LIVE",
+  "live.fps": "{fps} Bilder/s",
+  "live.off": "Livebild aus",
+  "live.starting": "Livebild startet …",
+  "live.paused": "Pausiert für ein Foto",
+  "live.elsewhere":
+    "Der X1 zeigt sein Livebild gerade woanders, zum Beispiel in Home Assistant oder xTool Studio.",
+  "live.unavailable":
+    "Livebild nicht verfügbar – Das Livebild erscheint, sobald das xTool X1 eingeschaltet und verbunden ist.",
+  "live.unsupported":
+    "Dieser Computer kann das Video des X1 (H.264) nicht entschlüsseln und zeigt darum kein Livebild.",
+  "live.again": "Erneut versuchen",
+  "live.stop": "Livebild beenden",
+  "live.still": "Standbild · tippen für Livebild",
+  "laser.live": "Livebild",
+  "laser.liveHelp":
+    "Zeigt, was eine Kamera des X1 gerade sieht: das Video der Übersichtskamera auch auf der Zeichenfläche, unter der Zeichnung, gerade dort, wo ihr Foto läge. Es pausiert für jedes Foto und endet, wenn Promptline verborgen ist oder 10 Minuten lang niemand etwas tut.",
   "laser.capture": "Foto aufnehmen",
   "laser.capturing": "Nehme das Foto auf …",
   "laser.shot": "{count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
@@ -4088,6 +4136,7 @@ const DE: Record<MessageKey, string> = {
   "laser.captureHint":
     "Nimmt ein Foto des Betts mit der gewählten Kamera auf, mit Licht, und legt es gerade auf die Arbeitsfläche, für die Dicke oder die gemessene Höhe. Promptline findet das Material darauf, das das Verschachteln dann füllt.",
   "laser.tipCapture": "Das Bett fotografieren und das Material darauf finden",
+  "laser.tipLive": "Eine Kamera des X1 live ansehen",
   "laser.tipCaptureMeasured":
     "Ein Foto, dann die Höhe des größten Stücks mit dem roten Punkt",
   "laser.tipOnMaterial":
@@ -4438,6 +4487,7 @@ const DE: Record<MessageKey, string> = {
   "words.tool": "zeichnen",
   "words.zoom": "zoomen, einpassen",
   "words.material-view": "Vorschau, Materialansicht",
+  "words.live-view": "Livebild, Kamera, Video, Stream, Live",
   "words.export": "SVG, DXF, PNG",
   "words.xtool": "xTool Studio, XCS",
   "words.phone": "Smartphone, Telefon, Foto",

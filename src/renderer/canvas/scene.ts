@@ -8,7 +8,7 @@
  * each frame draws it anew, as before.
  */
 import type { Matrix } from "../../shared/document/model.ts";
-import type { Drawn } from "./draw.ts";
+import { clearHole, type Drawn, type Hole } from "./draw.ts";
 import type { Canvas, Kit, KitImage, Surface } from "./kit.ts";
 import type { View } from "./view.ts";
 
@@ -179,6 +179,8 @@ export class Scenes {
 /**
  * Draws the picture of a drawing where the view shows it now, smoothly scaled, on the
  * colour of the canvas where the picture doesn't reach, as a pan shows the edge of it.
+ * The frame that the drawing left clear, as for the live video under the canvas, stays
+ * clear under the picture, which brings what it drew over the frame.
  */
 export function drawScene(
   kit: Kit,
@@ -186,8 +188,12 @@ export function drawScene(
   scene: Scene,
   view: View,
   background: string,
+  hole: Hole | null = null,
 ): void {
   canvas.clear(kit.parseColorString(background));
+  if (hole) {
+    clearHole(kit, canvas, hole, view);
+  }
   const [factor, , , , left, top] = shiftOf(scene.view, view);
   const width = scene.image.width();
   const height = scene.image.height();

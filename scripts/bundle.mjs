@@ -73,6 +73,16 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
+// The worker that decodes the live video of the X1 and draws it, a script of its own.
+await build({
+  entryPoints: ["src/renderer/live/index.ts"],
+  outfile: "dist/renderer/live.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  logLevel: "warning",
+});
 // The worker that estimates depth maps off the page with ONNX Runtime Web, a script of
 // its own; the glue of its WebAssembly comes in the bundle, which looks for the
 // WebAssembly itself beside the script, so import.meta.url is the script's address.

@@ -413,11 +413,12 @@ describe("the sheet of the X1", () => {
     assert.deepEqual(
       [
         ...html.matchAll(
-          /class="laser-action-button" title="[^"]*">.*?<span class="laser-action-label">([^<]*)</g,
+          /class="laser-action-button" title="[^"]*"(?: aria-pressed="false")?>.*?<span class="laser-action-label">([^<]*)</g,
         ),
       ].map((match) => match[1]),
       [
         "Take photo",
+        "Live video",
         "Photo with Height",
         "Place on Material",
         "Measure Height",
@@ -482,6 +483,46 @@ describe("the sheet of the X1", () => {
       busy,
       /data-laser="help:capture" class="laser-action-help" aria-expanded="false" [^>]*><svg/,
     );
+  });
+
+  it("opens the live picture under its button, one camera at a time", () => {
+    const state = laserSheetState(X1_ONLY, null);
+    const closed = laserSheetHtml(state, BED);
+    assert.match(
+      closed,
+      /data-laser="live" class="laser-action-button" title="Watch a camera of the X1 live" aria-pressed="false">/,
+    );
+    assert.doesNotMatch(closed, /laser-live-row/);
+    const open = laserSheetHtml(
+      {
+        ...state,
+        live: {
+          status: { state: "starting", camera: "near" },
+          stats: {
+            fps: 0,
+            frames: 0,
+            dropped: 0,
+            camera: null,
+            width: 0,
+            height: 0,
+          },
+          camera: "near",
+          stills: { far: null, near: null },
+          unsupported: false,
+        },
+      },
+      BED,
+      "de",
+    );
+    assert.match(
+      open,
+      /data-laser="live" class="laser-action-button" title="Eine Kamera des X1 live ansehen" aria-pressed="true">[\s\S]*?<span class="laser-action-label">Livebild<\/span><\/button><button type="button" data-laser="help:live"[^>]*><svg[\s\S]*?<\/svg><\/button><\/li><li class="laser-row laser-live-row"><div class="laser-live"><div class="live-cameras" role="group" aria-label="Kamera">/,
+    );
+    assert.match(
+      open,
+      /<p class="live-note" role="status">Livebild startet …<\/p>/,
+    );
+    assert.match(open, /Übersicht · Standbild · tippen für Livebild/);
   });
 
   it('opens the explanation of an action under it by its "?", and closes it again', () => {

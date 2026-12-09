@@ -3,15 +3,16 @@
  * requests in JSON frames on the socket of instructions, each answered by its number;
  * the parity that opens a session with the token that pairing gave, and pairing
  * itself, which waits for the button on the laser; a ping every three seconds; and
- * files, which the laser sends in windows on a second socket of the same client.
- * Jobs stay in xTool Studio: this link takes photos and switches lights, no more.
+ * files, which the laser sends in windows on a second socket of the same client; and
+ * the live video of a camera on a third. Jobs stay in xTool Studio: this link takes
+ * photos, shows the cameras live and switches lights, no more.
  */
 import { createHash } from "node:crypto";
 import { FrameReader, frameOf, PAYLOAD } from "./frame.ts";
 import type { WebSocketLink } from "./websocket.ts";
 
-/** The sockets of one client: instructions, and files. */
-export type Channel = "instruction" | "file_stream";
+/** The sockets of one client: instructions, files, and the live video. */
+export type Channel = "instruction" | "file_stream" | "media_stream";
 
 /** Opens a socket of the client to the laser. */
 export type OpenSocket = (channel: Channel) => Promise<WebSocketLink>;
@@ -78,6 +79,15 @@ export const MAX_FILE = 48 * 1024 * 1024;
 export const DOWNLOAD_TIMEOUT = 60_000;
 /** The kinds of files the laser sends: its configuration, as the calibration of a camera, and photos. */
 export const FILE_TYPE = { config: 3, photo: 5 } as const;
+/** The request that starts and stops the live video of a camera. */
+export const CAMERA_LIVE = "/v1/platform/camera/live";
+
+/**
+ * Why a live video ended without being stopped: "taken" where the laser closed its
+ * socket of the video while the link stayed, as when another client took the video
+ * over; "closed" where the whole link closed, as when the laser went off.
+ */
+export type LiveEnd = "taken" | "closed";
 
 type Json = Record<string, unknown>;
 const isJson = (value: unknown): value is Json =>
@@ -138,6 +148,8 @@ export class X1Link {
   #session = "";
   #pong = 0;
   #stop: (() => void) | null = null;
+  /** What ends the live video that runs, as the link closes. */
+  #video: ((why: LiveEnd) => void) | null = null;
 
   private readonly open: OpenSocket;
   private readonly clock: Clock;
@@ -410,6 +422,7 @@ export class X1Link {
     this.#stop = null;
     this.#socket = null;
     this.#session = "";
+    this.#video?.("closed");
     for (const [id, reject] of this.#fail) {
       this.#pending.delete(id);
       reject(new LaserError("closed", why));
@@ -426,6 +439,90 @@ export class X1Link {
     const socket = this.#socket;
     this.#closed(why);
     socket?.close();
+  }
+
+  /**
+   * The live video of a camera, as xTool Studio's live monitor gets it and ha-xtool's
+   * live_video reads it (thecodingdad/ha-xtool): the socket of the video of this
+   * client opened first, then the camera started; each access unit of H.264 handed on
+   * as it comes, without the byte of its stream in front. The heartbeat goes on that
+   * socket too, as Studio sends it on all of its sockets: the X1 closes a socket of the
+   * video that sends nothing about a minute after it opened (ha-xtool #96). Once it
+   * runs, `ended` hears once why it ended where Promptline didn't stop it. Gives what
+   * stops it: the camera stopped, then its socket closed.
+   */
+  async live(
+    camera: string,
+    unit: (bytes: Uint8Array) => void,
+    ended: (why: LiveEnd) => void,
+  ): Promise<() => Promise<void>> {
+    if (!this.#socket) {
+      throw new LaserError("closed", "The link to the laser is closed.");
+    }
+    let media: WebSocketLink;
+    try {
+      media = await this.open("media_stream");
+    } catch (error) {
+      throw new LaserError("unreachable", (error as Error).message);
+    }
+    const ping = () => {
+      if (!media.closed) {
+        media.send(this.#message("GET", "/v1/user/ping", PING_ID, {}));
+      }
+    };
+    const beat = this.clock.every(ping, HEARTBEAT);
+    let started = false;
+    let over = false;
+    const finish = (why: LiveEnd | null) => {
+      if (over) {
+        return;
+      }
+      over = true;
+      beat();
+      if (this.#video === end) {
+        this.#video = null;
+      }
+      if (why && started) {
+        ended(why);
+      }
+    };
+    const end = (why: LiveEnd) => {
+      finish(why);
+      media.close();
+    };
+    this.#video = end;
+    const reader = new FrameReader();
+    media.listen({
+      message: (bytes) => {
+        for (const { type, payload } of reader.push(bytes)) {
+          if (!over && type === PAYLOAD.media && payload.length > 1) {
+            unit(payload.subarray(1));
+          }
+        }
+      },
+      close: () => finish("taken"),
+    });
+    const ask = (action: "start" | "stop") =>
+      this.request("POST", CAMERA_LIVE, { params: { name: camera, action } });
+    try {
+      await ask("start");
+      if (over) {
+        throw new LaserError("closed", "The laser closed the live video.");
+      }
+    } catch (error) {
+      finish(null);
+      media.close();
+      throw error;
+    }
+    started = true;
+    return async () => {
+      if (over) {
+        return;
+      }
+      finish(null);
+      await ask("stop").catch(() => undefined);
+      media.close();
+    };
   }
 
   /** A file of the laser, of a type, by its name, as its digest proves. */

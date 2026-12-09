@@ -121,6 +121,25 @@ describe("the context menu", () => {
     for (const item of items) {
       assert.ok("separator" in item || MENU_COMMANDS.includes(item.id));
     }
+    // With an X1 paired, the live video of its camera under the drawing, on or off.
+    const live = contextMenu(
+      {
+        selected: 0,
+        canPaste: true,
+        gridShown: false,
+        snapping: true,
+        liveView: true,
+      },
+      "de",
+    );
+    assert.deepEqual(
+      live.flatMap((item) =>
+        "separator" in item || item.id !== "live-view"
+          ? []
+          : [[item.label, item.checked]],
+      ),
+      [["Livebild des X1", true]],
+    );
   });
 });
 
