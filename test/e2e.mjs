@@ -30,6 +30,27 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 
+/**
+ * Native menus that the main process builds are recorded in globalThis.recordedMenus
+ * instead of shown: each is still a real menu, whose popup does nothing, so that the
+ * menu bar of macOS, which opening a project builds again, still takes it. The menu
+ * bar itself isn't recorded.
+ */
+async function recordMenus(app) {
+  await app.evaluate(({ Menu }) => {
+    globalThis.recordedMenus = [];
+    globalThis.buildMenu ??= Menu.buildFromTemplate.bind(Menu);
+    Menu.buildFromTemplate = (template) => {
+      const menu = globalThis.buildMenu(template);
+      if (template[0]?.role !== "appMenu") {
+        globalThis.recordedMenus.push(template);
+        menu.popup = () => {};
+      }
+      return menu;
+    };
+  });
+}
+
 /** Fails with what the page shows instead of what it should. */
 function expect(ok, what) {
   if (!ok) {
@@ -4575,13 +4596,7 @@ async function steps(page, app) {
   // A right click on the canvas beside the artboard opens the menu of the canvas,
   // natively, which the main process records here instead of showing; its Select All
   // selects every object, Ctrl+D duplicates them as one step, and undo takes it back.
-  await app.evaluate(({ Menu }) => {
-    globalThis.recordedMenus = [];
-    Menu.buildFromTemplate = (template) => {
-      globalThis.recordedMenus.push(template);
-      return { popup() {} };
-    };
-  });
+  await recordMenus(app);
   await page.click('[data-panel="layers"]');
   const counts = () =>
     page.$$eval("#layers .layer .count", (cells) =>
@@ -7683,13 +7698,7 @@ async function sizesSteps(page, app) {
  * speck alone; Fill Holes fills what is left.
  */
 async function editSteps(page, app) {
-  await app.evaluate(({ Menu }) => {
-    globalThis.recordedMenus = [];
-    Menu.buildFromTemplate = (template) => {
-      globalThis.recordedMenus.push(template);
-      return { popup() {} };
-    };
-  });
+  await recordMenus(app);
   const command = (name) =>
     app.evaluate(
       ({ BrowserWindow }, name) =>
@@ -9426,13 +9435,7 @@ async function batchSteps(page) {
  * one keeps it for the material. Undo takes both tests back, one step each.
  */
 async function materialTestSteps(page, app) {
-  await app.evaluate(({ Menu }) => {
-    globalThis.recordedMenus = [];
-    Menu.buildFromTemplate = (template) => {
-      globalThis.recordedMenus.push(template);
-      return { popup() {} };
-    };
-  });
+  await recordMenus(app);
   const refused = await page.evaluate(async () => {
     const shown = await window.app.document();
     return window.app.edit("An empty drawing for the tests", [
@@ -10228,13 +10231,7 @@ async function stampSteps(page, app) {
   };
   // A right click on the letter opens its menu, natively, which the main process
   // records here instead of showing.
-  await app.evaluate(({ Menu }) => {
-    globalThis.recordedMenus = [];
-    Menu.buildFromTemplate = (template) => {
-      globalThis.recordedMenus.push(template);
-      return { popup() {} };
-    };
-  });
+  await recordMenus(app);
   const [x, y] = await onPage(53, 47);
   await page.mouse.click(x, y, { button: "right" });
   let labels = [];
