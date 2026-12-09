@@ -82,6 +82,7 @@ export const SHORTCUTS: readonly {
       { press: "CmdOrCtrl+Wheel", what: "shortcuts.zoom" },
       { press: "Middle", what: "shortcuts.pan" },
       { press: "SpaceDrag", what: "shortcuts.pan" },
+      { press: "CmdOrCtrl+K", what: "palette.searchLabel" },
       { press: "F1", what: "shortcuts.title" },
     ],
   },

@@ -124,7 +124,7 @@ What Promptline draws for the C1 goes to xTool Studio as its project, where the 
 
 ### Weeding vinyl
 
-*Weeding…* in the inspector, under *Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
+*Weeding…* in the inspector, under *More… → Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
 
 ### The rest of a sheet
 
@@ -159,7 +159,7 @@ The export writes it into the settings of the layer in the project of xTool Stud
 
 ### Sticker sheets
 
-Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *Make*. The sheet asks for:
+Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *More… → Make*. The sheet asks for:
 
 - the size: A4, A5, the mat of the C1, or a custom size;
 - the gap between the cuts of two stickers, 3 mm unless set;
@@ -180,7 +180,7 @@ A die-cut sticker peels more easily with a help:
 
 ### Folding boxes, cards and envelopes
 
-The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
+The *+* of the tools adds, under *Cards & paper*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
 
 - **Folding box:** a carton with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap. The back carries the lid and its tuck, the front the bottom and its tuck, the sides a dust flap at each end. The tucks and the dust flaps stay the thickness of the board inside their panels, and the lid and the bottom are that much deeper, so that they close over the walls.
 - **Greeting card:** by its size folded, folded at its side as a book opens, or at its top.
@@ -194,7 +194,7 @@ Every place that chooses a material offers the same menu: the layers panel, the 
 
 Promptline never fires the laser: it lays out a test, xTool Studio lasers it, and what the test shows goes back into your library of materials.
 
-- **Material test.** *Material Test…* in the + menu, under *Workshop*, opens a sheet: the material of your library, the drawing's to start with, and what the laser does, *Engrave*, *Score* or *Cut*. The powers and the speeds go from half to one and a half times the material's values of that process, in 5 steps each, and its passes; change them, up to 10 rows and 10 columns as in xTool Studio, and the size of a cell. While the sheet is open, the canvas shows the grid; *Add the test* lays it out as one step, selected, with the material's name above it, the powers down the side and the speeds along the top, lightly engraved. An engraving fills its squares, a score draws them, a cut cuts circles that fall out where the laser cut through.
+- **Material test.** *Material Test…* in the + menu, under *Tests*, opens a sheet: the material of your library, the drawing's to start with, and what the laser does, *Engrave*, *Score* or *Cut*. The powers and the speeds go from half to one and a half times the material's values of that process, in 5 steps each, and its passes; change them, up to 10 rows and 10 columns as in xTool Studio, and the size of a cell. While the sheet is open, the canvas shows the grid; *Add the test* lays it out as one step, selected, with the material's name above it, the powers down the side and the speeds along the top, lightly engraved. An engraving fills its squares, a score draws them, a cut cuts circles that fall out where the laser cut through.
 - **Each cell keeps its values.** A cell lies on a layer of its own with its power, speed and passes, so that the project of xTool Studio gives each cell its own values and opens again in Promptline the same, and the SVG names them on each layer's group. A grid of 10 × 10 cells makes 101 layers.
 - **The best cell becomes a preset.** After lasering, click the cell that looks best, inside it even where it is only an outline: the inspector shows its values. *Save as Preset…* in the inspector, or first in the menu of a right click on the cell, asks for a name, such as *Dark*, and keeps the values as a preset of that process of the material that the grid tests. The material's layers then offer it in their menu of presets.
 - **Kerf test.** *Kerf Test…* in the + menu lays out a comb with a row of slots and a tab, both cut with the material's values and without a kerf. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless the sheet says otherwise: the cut tab comes out narrower by the kerf, and each slot wider. Push the tab into the slots: the narrowest one it still goes into, tight, tells the kerf. Select the test, and the inspector offers each number as a button; the material's kerf now is pressed, and a click keeps another as the kerf of the material, which its layers to cut take once the material is chosen for a drawing.

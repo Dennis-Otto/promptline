@@ -436,6 +436,7 @@ export type FileCommand =
   | "export"
   | "import"
   | "open-in-xtool"
+  | "save-xtool"
   | "sample"
   | "new-tab"
   | "close-tab"

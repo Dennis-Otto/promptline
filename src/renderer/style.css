@@ -3887,64 +3887,98 @@ body.resizing-sidebar {
   font-size: 12px;
 }
 
-/* A group of the inspector that folds away, as a disclosure of macOS: its title with a
-   chevron that turns, and a dot where it holds something set while it is closed. */
-#panel-inspector .group {
-  margin-top: 12px;
-  border-top: 0.5px solid var(--separator);
-}
-
-#panel-inspector .group > summary {
-  display: flex;
+/* The few buttons that the selection needs most, then "More …" with a chevron that
+   turns and a dot where it holds something set while it is closed. */
+#panel-inspector .actions.primary .more-button {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 0 2px;
-  list-style: none;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: default;
-  user-select: none;
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+  white-space: nowrap;
 }
 
-#panel-inspector .group > summary::-webkit-details-marker {
-  display: none;
-}
-
-#panel-inspector .group > summary::before {
+#panel-inspector .more-button::after {
   content: "";
-  width: 6px;
-  height: 6px;
-  margin: 0 3px 0 1px;
+  width: 5px;
+  height: 5px;
+  margin: 0 1px 2px 0;
   border-right: 1.5px solid var(--text-secondary);
   border-bottom: 1.5px solid var(--text-secondary);
-  transform: rotate(-45deg);
+  transform: rotate(45deg);
   transition: transform 0.15s ease;
 }
 
-#panel-inspector .group[open] > summary::before {
-  transform: rotate(45deg);
+#panel-inspector .more-button[aria-expanded="true"]::after {
+  margin: 2px 1px 0 0;
+  transform: rotate(-135deg);
 }
 
-#panel-inspector .group > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-#panel-inspector .group:not([open]) > summary .set {
+#panel-inspector .more-button .set {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
 }
 
-#panel-inspector .group-body {
-  padding-bottom: 4px;
+#panel-inspector .more-button[aria-expanded="true"] .set {
+  display: none;
 }
 
-#panel-inspector .group > .group-body > .fields {
+/* What "More …" holds: each task under its heading, its buttons, then its rows. */
+#panel-inspector .more-actions {
+  margin-top: 10px;
+  border-top: 0.5px solid var(--separator);
+}
+
+#panel-inspector .more-actions[hidden] {
+  display: none;
+}
+
+#panel-inspector .more-group {
+  padding-top: 10px;
+}
+
+#panel-inspector .more-group h4 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+#panel-inspector .more-group > .actions {
+  margin-top: 6px;
+}
+
+#panel-inspector .more-group > .actions button {
+  white-space: nowrap;
+}
+
+#panel-inspector .more-group > form.fields {
   margin-top: 8px;
+}
+
+/* How a picture is engraved: one pop-up button, Invert and Levels beside it. */
+#panel-inspector .engrave-row {
+  margin-top: 10px;
+}
+
+#panel-inspector select[name="raster-mode"] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+  outline: none;
+}
+
+#panel-inspector .engrave-row .actions {
+  margin-top: 6px;
 }
 
 /* The line between the tools and the "+" that adds a shape, a QR code or a picture. */
@@ -4037,24 +4071,9 @@ body.resizing-sidebar {
     animation: fade-up 0.18s var(--ease-out);
   }
 
-  /* A group of the inspector unfolds to its height and folds away again. */
-  #panel-inspector .group {
-    interpolate-size: allow-keywords;
-  }
-
-  #panel-inspector .group::details-content {
-    block-size: 0;
-    overflow: hidden;
-    opacity: 0;
-    transition:
-      block-size 0.24s var(--ease-out),
-      opacity 0.2s ease,
-      content-visibility 0.24s allow-discrete;
-  }
-
-  #panel-inspector .group[open]::details-content {
-    block-size: auto;
-    opacity: 1;
+  /* What "More …" holds comes in below its button. */
+  #panel-inspector .more-actions:not([hidden]) {
+    animation: fade-up 0.18s var(--ease-out);
   }
 
   /* A new document tab grows in, a new step of the history and each message of
@@ -5737,17 +5756,18 @@ body.thinking .quick-actions {
   font-size: 12px;
 }
 
-/* The menu of the "+": groups of tiles side by side, each its icon and name, a large
-   group across the whole width, and at the bottom the line of what the tile under the
-   pointer or the focus is for; all of it at once, without scrolling. */
+/* The menu of the "+": the field of the search at the top, then the groups in three
+   columns, each tile its icon and name in one line, and at the bottom the line of what
+   the tile under the pointer or the focus is for; all of it at once, without
+   scrolling. */
 #add-menu {
   position: fixed;
   z-index: 30;
-  display: grid;
-  grid-auto-flow: row dense;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 14px;
-  width: min(640px, calc(100vw - 90px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 90px);
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   padding: 10px;
@@ -5759,33 +5779,81 @@ body.thinking .quick-actions {
   display: none;
 }
 
-#add-menu .add-group.wide,
-#add-menu .add-line {
-  grid-column: 1 / -1;
+#add-menu .add-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+
+#add-menu .add-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#add-menu .add-search > .lucide {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+#add-menu .add-search input[name="add-search"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+  user-select: text;
+}
+
+#add-menu .add-columns {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  gap: 0 12px;
+  align-items: start;
+}
+
+#add-menu .add-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#add-menu .add-group[hidden],
+#add-menu [data-add][hidden],
+#add-menu .add-none[hidden] {
+  display: none;
 }
 
 #add-menu .add-group h3 {
-  margin: 2px 8px 4px;
+  margin: 2px 8px 2px;
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 #add-menu .add-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 #add-menu [data-add] {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-  min-height: 34px;
-  padding: 5px 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: transparent;
   color: inherit;
@@ -5801,9 +5869,9 @@ body.thinking .quick-actions {
 }
 
 #add-menu [data-add] strong {
-  min-width: 0;
   font-weight: 500;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 /* Each tile keeps its line for the screen reader; the line at the bottom shows it. */
@@ -5822,9 +5890,17 @@ body.thinking .quick-actions {
   outline: none;
 }
 
+#add-menu .add-none {
+  margin: 4px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 #add-menu .add-line {
   min-height: 2.7em;
-  margin: 2px 0 0;
+  max-width: 0;
+  min-width: 100%;
+  margin: 0;
   padding: 8px 8px 0;
   border-top: 1px solid var(--separator, var(--fill));
   color: var(--text-secondary);

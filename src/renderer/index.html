@@ -253,6 +253,16 @@
       >
         <button
           type="button"
+          data-command="search"
+          aria-haspopup="dialog"
+          aria-label="Find a command"
+          title="Find a command (Ctrl+K)"
+          data-i18n-label="palette.searchLabel"
+        >
+          <i data-lucide="search"></i>
+        </button>
+        <button
+          type="button"
           data-command="zoom-out"
           data-shortcut="CmdOrCtrl+-"
           aria-label="Zoom out"
@@ -775,7 +785,7 @@
       </header>
       <div class="update-body"></div>
     </dialog>
-    <!-- The palette: Ctrl+K asks the chat, or finds a command, a recipe or a panel. -->
+    <!-- The search of commands: Ctrl+K or its button finds a command or a recipe, or asks the chat. -->
     <dialog
       id="palette"
       class="glass"
@@ -790,7 +800,7 @@
         role="combobox"
         aria-expanded="true"
         aria-controls="palette-list"
-        placeholder="Ask the chat, or find a command…"
+        placeholder="Find a command, or ask the chat…"
         data-i18n-placeholder="palette.placeholder"
       >
       <div

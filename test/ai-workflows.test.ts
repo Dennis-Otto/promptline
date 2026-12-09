@@ -49,18 +49,28 @@ const plate: Recipe = {
   prompts: ["Draw a plate for {Name} from { Ort }", "Add leaves around {Name}"],
 };
 
-describe("the palette", () => {
-  const menus = [
-    addMenu("de"),
-    contextMenu(
-      { selected: 1, canPaste: false, gridShown: true, snapping: true },
-      "de",
-    ),
-  ];
+describe("the search of commands", () => {
+  const offered = {
+    menus: [
+      addMenu("de"),
+      contextMenu(
+        { selected: 1, canPaste: false, gridShown: true, snapping: true },
+        "de",
+      ),
+    ],
+    acts: ["contour:out", "raster:atkinson"],
+  };
 
-  it("lists the commands that can run, each once, the recipes and the panels", () => {
-    const entries = paletteEntries(menus, [plate], "de");
+  it("lists the commands that can run, each once, those used last first, then the recipes", () => {
+    const entries = paletteEntries(offered, [plate], ["act:contour:out"], "de");
     assert.deepEqual(entries[0], {
+      kind: "command",
+      label: "Kontur außen",
+      id: "act:contour:out",
+      task: "shape",
+      recent: true,
+    });
+    assert.deepEqual(entries[1], {
       kind: "recipe",
       label: "Name plate",
       id: "r1",
@@ -68,26 +78,30 @@ describe("the palette", () => {
     const labels = entries.map((entry) => entry.label);
     assert.ok(labels.includes("Box mit Fingerzinken"));
     assert.ok(labels.includes("Chat zeigen"));
-    // Paste can't run now; a command of both menus comes once.
+    // Paste can't run now; Undo always, once.
     assert.ok(
       !entries.some(
-        (entry) => entry.kind === "command" && entry.command === "paste",
+        (entry) => entry.kind === "command" && entry.id === "paste",
       ),
     );
     const undo = entries.filter(
-      (entry) => entry.kind === "command" && entry.command === "undo",
+      (entry) => entry.kind === "command" && entry.id === "undo",
     );
-    assert.equal(undo.length, 1);
-    assert.deepEqual(undo[0], {
-      kind: "command",
-      label: "Rückgängig",
-      command: "undo",
-      accelerator: "CmdOrCtrl+Z",
-    });
+    assert.deepEqual(undo, [
+      {
+        kind: "command",
+        label: "Rückgängig",
+        id: "undo",
+        task: "edit",
+        accelerator: "CmdOrCtrl+Z",
+      },
+    ]);
+    // Nothing used last: the order of the list.
+    assert.equal(paletteEntries(offered, [], [], "de")[0]?.kind, "command");
   });
 
-  it("asks the chat first, then finds what each word names, beginnings first", () => {
-    const entries = paletteEntries(menus, [plate], "de");
+  it("finds what each word names, in either language or another word, and asks the chat last", () => {
+    const entries = paletteEntries(offered, [plate], [], "de");
     assert.equal(
       searchPalette(entries, "  ", "de").length,
       Math.min(entries.length, MAX_ENTRIES),
@@ -100,40 +114,47 @@ describe("the palette", () => {
     assert.equal(searchPalette(many, "").length, MAX_ENTRIES);
     assert.equal(searchPalette(many, "recipe").length, MAX_ENTRIES);
     const found = searchPalette(entries, "box", "de");
-    assert.deepEqual(found[0], {
+    assert.equal(found[0]?.label, "Box mit Fingerzinken");
+    assert.deepEqual(found.at(-1), {
       kind: "ask",
       label: "Im Chat fragen: „box“",
       prompt: "box",
     });
-    assert.equal(found[1]?.label, "Box mit Fingerzinken");
-    // A word inside a name comes after one at its beginning; accents don't matter.
-    const shown = searchPalette(entries, "zeigen", "de").map(
-      (entry) => entry.label,
-    );
-    assert.ok(shown.includes("Ebenen zeigen"));
+    // The words the user may think of, German or English.
+    const first = (typed: string) =>
+      searchPalette(entries, typed, "de")[0]?.label;
+    assert.equal(first("QR"), "QR-Code");
+    assert.equal(first("Barcode"), "Barcode");
+    assert.equal(first("Kontur"), "Kontur außen");
+    assert.equal(first("outside contour"), "Kontur außen");
+    assert.equal(first("atkinson"), "Gravieren als Atkinson");
     assert.ok(
       searchPalette(entries, "ruckgangig", "de").some(
         (entry) => entry.label === "Rückgängig",
       ),
     );
-    const order = searchPalette(
+    // A recipe by its name, one that starts with the word first.
+    const recipes = searchPalette(
       [
-        { kind: "panel", label: "Show the Layers", panel: "layers" },
-        { kind: "panel", label: "Layers of glass", panel: "layers" },
-        { kind: "panel", label: "Multilayers", panel: "layers" },
+        { kind: "recipe", label: "Layers of glass", id: "a" },
+        { kind: "recipe", label: "Multilayers", id: "b" },
+        { kind: "recipe", label: "Plate", id: "c" },
       ],
       "layers",
     ).map((entry) => entry.label);
-    assert.deepEqual(order.slice(1), [
+    assert.deepEqual(recipes, [
       "Layers of glass",
-      "Show the Layers",
       "Multilayers",
+      "Ask the chat: “layers”",
     ]);
+    // What was used last comes first among those that fit as well.
+    const used = paletteEntries(offered, [], ["zoom-actual"], "de");
+    assert.equal(searchPalette(used, "zoom", "de")[0]?.label, "Originalgröße");
     assert.deepEqual(searchPalette(entries, "zzzz", "de").length, 1);
     assert.equal(folded("Größe"), "große");
   });
 
-  it("shows its entries with their kinds and shortcuts", () => {
+  it("shows its entries with their tasks and shortcuts", () => {
     assert.equal(shortcutText("Shift+CmdOrCtrl+Z", true), "⇧⌘Z");
     assert.equal(shortcutText("Alt+CmdOrCtrl+Z", false), "Alt+Ctrl+Z");
     assert.equal(shortcutText("Alt+X", true), "⌥X");
@@ -144,10 +165,13 @@ describe("the palette", () => {
         {
           kind: "command",
           label: "Undo",
-          command: "undo",
+          id: "undo",
+          task: "edit",
           accelerator: "CmdOrCtrl+Z",
+          recent: true,
         },
         { kind: "recipe", label: "Plate", id: "r1" },
+        { kind: "command", label: "Grid", id: "grid", task: "view" },
       ],
       1,
       "en",
@@ -158,24 +182,26 @@ describe("the palette", () => {
     );
     assert.match(
       html,
-      /class="entry command" aria-selected="true">[\s\S]*<kbd>Ctrl\+Z<\/kbd>/,
+      /class="entry command recent" aria-selected="true"><span class="label">Undo<\/span><span class="kind">Edit<\/span><kbd>Ctrl\+Z<\/kbd>/,
     );
-    assert.match(html, /<span class="kind">Recipe<\/span><\/div>$/);
+    assert.match(html, /<span class="kind">Recipe<\/span><\/div>/);
+    assert.match(html, /<span class="kind">View<\/span><\/div>$/);
     assert.match(
       paletteHtml(
         [
           {
             kind: "command",
             label: "X",
-            command: "undo",
+            id: "undo",
+            task: "edit",
             accelerator: "CmdOrCtrl+Z",
           },
         ],
         0,
-        "en",
+        "de",
         true,
       ),
-      /<kbd>⌘Z<\/kbd>/,
+      /<span class="kind">Bearbeiten<\/span><kbd>⌘Z<\/kbd>/,
     );
   });
 });

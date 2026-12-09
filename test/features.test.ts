@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { PANEL_IDS } from "../src/renderer/commands.ts";
 import { featuresHtml } from "../src/renderer/features-panel.ts";
 import { PANELS } from "../src/renderer/page.ts";
-import { PALETTE_PANELS } from "../src/renderer/palette.ts";
 import { featureTree } from "../src/shared/document/features.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -172,7 +172,7 @@ describe("the feature tree", () => {
       PANELS.map((panel) => panel.id),
       ["chat", "layers", "inspector", "history", "features"],
     );
-    assert.ok(PALETTE_PANELS.includes("features"));
+    assert.ok(PANEL_IDS.includes("features"));
     const html = featuresHtml(featureTree(DESIGN), ["slot"], "de");
     assert.match(html, /<li class="feature-title">Parameter<\/li>/);
     assert.match(
