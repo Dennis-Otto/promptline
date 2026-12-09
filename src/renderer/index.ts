@@ -347,6 +347,7 @@ import {
   drawPoints,
   drawSelection,
   drawSnapMark,
+  LINE_PIXELS,
   type PointsOverlay,
   pathBounds,
   ROTATE_GAP,
@@ -1853,6 +1854,8 @@ function draw(shown: Document, frame: Frame = "whole") {
       plates,
       part,
       hole,
+      // No line thinner than 1.5 pixels of the screen, as the phone draws them.
+      LINE_PIXELS * ratio,
     );
   // A frame of a drag of a slow drawing: the objects it moves over the picture of the
   // others, which the first frame takes.

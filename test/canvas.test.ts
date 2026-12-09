@@ -758,6 +758,115 @@ describe("drawDocument", () => {
     );
   });
 
+  it("draws no line thinner than the line width on the screen, as the phone does, but a wider one as it is and one made of its material as its own", () => {
+    const rect = (
+      id: string,
+      strokeWidth: number,
+      transform = [1, 0, 0, 1, 0, 0],
+    ) => ({
+      id,
+      kind: "rect",
+      name: id,
+      transform,
+      style: { fill: null, stroke: "#ff0000", strokeWidth },
+      process: null,
+      width: 10,
+      height: 5,
+      cornerRadius: 0,
+    });
+    const base = createDocument({ width: 100, height: 50 });
+    const lines = {
+      ...base,
+      layers: [
+        {
+          ...base.layers[0],
+          process: "cut",
+          objects: ["thin", "wide", "twice"],
+        },
+        {
+          id: "engrave",
+          name: "Engrave",
+          visible: true,
+          locked: false,
+          process: "engrave",
+          objects: ["hairline"],
+        },
+      ],
+      objects: {
+        thin: rect("thin", 0.1),
+        wide: rect("wide", 5),
+        // Twice as large: its own mm are two of the drawing.
+        twice: rect("twice", 0.1, [2, 0, 0, 2, 20, 0]),
+        hairline: rect("hairline", 0),
+      },
+    } as unknown as Document;
+    const widths = (calls: readonly string[]) =>
+      calls
+        .filter((call) => call.startsWith("rect [0,0,10,5] stroke:"))
+        .map((call) => Number(call.split(":").at(-1)));
+    // 3 pixels at 2 pixels a mm: 1.5 mm, 0.75 of the object twice as large.
+    const fake = fakeKit();
+    drawDocument(
+      fake.kit,
+      fake.canvas,
+      lines,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      null,
+      3,
+    );
+    assert.deepEqual(widths(fake.calls).sort(), [0.75, 1.5, 1.5, 5]);
+    // The outline view shows its hairlines as wide.
+    const outlined = fakeKit();
+    drawDocument(
+      outlined.kit,
+      outlined.canvas,
+      lines,
+      view,
+      LIGHT,
+      null,
+      true,
+      null,
+      false,
+      1,
+      null,
+      null,
+      3,
+    );
+    assert.deepEqual(widths(outlined.calls).sort(), [0.75, 1.5, 1.5, 1.5]);
+    // Without a line width, and made of its material, each line has its own width.
+    const own = fakeKit();
+    drawDocument(own.kit, own.canvas, lines, view);
+    assert.deepEqual(widths(own.calls).sort(), [0, 0.1, 0.1, 5]);
+    // Made of its material, the lines are as wide as the burn, the line width or not.
+    const made = (lineWidth: number) => {
+      const fake = fakeKit();
+      drawDocument(
+        fake.kit,
+        fake.canvas,
+        lines,
+        view,
+        LIGHT,
+        null,
+        false,
+        LOOKS["plywood-3"],
+        false,
+        1,
+        null,
+        null,
+        lineWidth,
+      );
+      return widths(fake.calls);
+    };
+    assert.deepEqual(made(3), made(0));
+  });
+
   it("strokes a shape with tabs as its outline with the gaps, on any layer", () => {
     const tabbed = applyAll(welcomeDocument(), [
       {
