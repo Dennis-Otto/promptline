@@ -267,6 +267,71 @@ export class History {
     return document;
   }
 
+  /**
+   * Makes steps that are done one step under a label, such as the steps of the tools
+   * that an agent ran in one call: each run of them in a row becomes one step, which
+   * undo takes back and redo applies as one. A step of someone else between them stays
+   * a step of its own, and one of them that is no longer done is left as it is. How
+   * many steps they are now.
+   */
+  merge(steps: readonly Transaction[], label: string): number {
+    const ours = new Set(steps);
+    const merged: Step[] = [];
+    let run: Step[] = [];
+    let count = 0;
+    const close = () => {
+      const [first] = run;
+      if (first) {
+        // Their operations in the order they were made, undone the other way round.
+        merged.push({
+          transaction: {
+            label,
+            author: first.transaction.author,
+            operations: run.flatMap((step) => step.transaction.operations),
+          },
+          inverses: [...run].reverse().flatMap((step) => step.inverses),
+        });
+        count += 1;
+      }
+      run = [];
+    };
+    for (const step of this.#done) {
+      if (ours.has(step.transaction)) {
+        run.push(step);
+      } else {
+        close();
+        merged.push(step);
+      }
+    }
+    close();
+    this.#done.splice(0, this.#done.length, ...merged);
+    return count;
+  }
+
+  /**
+   * Takes back steps as though they had never been made, the newest first, as long as
+   * the newest step done is one of them: redo doesn't bring them back, as the steps of
+   * a call that failed halfway. Those under a step of someone else stay. How many it
+   * took back.
+   */
+  drop(steps: readonly Transaction[]): number {
+    const ours = new Set(steps);
+    let dropped = 0;
+    for (
+      let newest = this.#done.at(-1);
+      newest && ours.has(newest.transaction);
+      newest = this.#done.at(-1)
+    ) {
+      this.#done.pop();
+      this.#document = applyAll(this.#document, newest.inverses).document;
+      dropped += 1;
+    }
+    if (dropped > 0) {
+      this.#revision += 1;
+    }
+    return dropped;
+  }
+
   /** Takes the newest step back; the label of the step, or null without one. */
   undo(): string | null {
     const step = this.#done.pop();

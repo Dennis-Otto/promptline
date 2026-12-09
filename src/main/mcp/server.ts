@@ -35,6 +35,8 @@ export interface McpOptions {
   readonly allowed?: { get(token: string): string | undefined } | undefined;
   /** Called after each step of an agent, so that the window draws it. */
   readonly changed: (document: Document) => void;
+  /** A pause in which the window draws a step, so that run_tools shows each of its changes. */
+  readonly drawn?: Workspace["drawn"];
   /** The geometry of the window, for the tools that combine shapes or draw contours. */
   readonly geometry?: AskGeometry | undefined;
   /** The fonts of this computer, for texts in another font than Inter. */
@@ -95,7 +97,7 @@ export interface RunningMcp {
 export const INSTRUCTIONS = [
   "Promptline is a vector editor for laser cutters, UV printers and cutters of xTool; you draw for the user with its tools, in mm, on an artboard whose top left corner is 0, 0.",
   "Before you change something, read the drawing with get_document once; name objects by their ids.",
-  "Work in few rounds, as each one makes the user wait: put the tool calls that don't depend on each other into one message, such as all the shapes of a design.",
+  "Work in few rounds, as each one makes the user wait: put the changes that don't need each other's answers into one run_tools call, such as all the texts, moves and the align of a design, which is one step to undo; put other calls that don't depend on each other into one message.",
   "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
@@ -220,6 +222,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       history: options.history,
       client,
       changed: options.changed,
+      drawn: options.drawn,
       geometry: options.geometry,
       fonts: options.fonts,
       picture: options.picture,

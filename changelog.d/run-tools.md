@@ -1,0 +1,3 @@
+### Added
+
+- **A faster chat: many changes in one round.** The chat puts many small changes into one call, such as twenty names, ten moves and an align, rather than one round of the model each, which made you wait most. The canvas shows each change as it happens, the chat shows the call as one row with what it does, and the history keeps all of it as one step, which one undo takes back. Where one change fails, the others are taken back too, so nothing stays half done. Shapes, texts, icons and groups that the chat adds also tell it where they lie, so it places the next one without measuring first.

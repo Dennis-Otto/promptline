@@ -6,6 +6,11 @@ import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
 import { type summary, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  type Bounds,
+  boxOfIds,
+  boxReport,
+} from "../src/shared/document/measure.ts";
+import {
   createDocument,
   type Document,
   DocumentError,
@@ -64,6 +69,7 @@ describe("the tools", () => {
       {
         id: "rect-1",
         layer: "engrave",
+        box: { x: 10, y: 20, width: 30, height: 40 },
       },
     );
     const rect = space.history.document.objects["rect-1"] as Rect;
@@ -366,7 +372,11 @@ describe("the tools", () => {
     call("update_object", { id: "circle", name: "Disc" });
     assert.deepEqual(
       call("group_objects", { ids: ["Star", "Disc"], name: "Shapes" }),
-      { id: "group-1", members: ["star", "circle"] },
+      {
+        id: "group-1",
+        members: ["star", "circle"],
+        box: boxReport(boxOfIds(document(), ["star", "circle"]) as Bounds),
+      },
     );
     assert.throws(
       () => call("group_objects", { ids: ["Frame", "Star"], name: "Disc" }),
@@ -476,7 +486,11 @@ describe("the MCP server", () => {
     });
     assert.deepEqual(
       JSON.parse((added.content as { text: string }[])[0]?.text ?? ""),
-      { id: "rect-1", layer: "engrave" },
+      {
+        id: "rect-1",
+        layer: "engrave",
+        box: { x: 1, y: 2, width: 3, height: 4 },
+      },
     );
     assert.deepEqual(history.steps.at(-1)?.author, {
       kind: "agent",

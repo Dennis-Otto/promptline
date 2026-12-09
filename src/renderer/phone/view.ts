@@ -110,7 +110,7 @@ export function phoneChatHtml(
         if (!calls.has(entry.id)) {
           calls.set(entry.id, rows.length);
           rows.push(
-            `<li class="tool"><span class="state"></span>${escapeHtml(toolLabel(entry.name, text))}</li>`,
+            `<li class="tool"><span class="state"></span>${escapeHtml(toolLabel(entry.name, text, entry.input))}</li>`,
           );
         }
         break;

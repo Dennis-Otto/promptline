@@ -121,6 +121,7 @@ import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
+import { livePause } from "./mcp/run-tools.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { AGENT_PIXELS, type BedLaser, TOOLS } from "./mcp/tools.ts";
 import { inProcessThread, Nesting, nestShown, threadOf } from "./nesting.ts";
@@ -1097,6 +1098,8 @@ export function startApp(
       clients,
       allowed,
       changed,
+      // Each change of run_tools shows on the canvas a moment before the next.
+      drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
       attachment: attached.read,

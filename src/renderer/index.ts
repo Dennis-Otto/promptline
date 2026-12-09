@@ -510,6 +510,7 @@ import {
   type Tool,
   thoughtHtml,
   toolForKey,
+  toolRowHtml,
   userMessageHtml,
   writingHtml,
   zoomForKey,
@@ -4116,11 +4117,21 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "text") {
     messages.querySelector(".message.agent[data-live]")?.remove();
   }
-  // A tool whose call started has its row already.
-  if (
+  // A tool whose call started has its row already, which now says what run_tools
+  // does, as its input came.
+  const started =
     entry.type === "tool" &&
-    messages.querySelector(`[data-call="${CSS.escape(entry.id)}"]`)
-  ) {
+    messages.querySelector(`[data-call="${CSS.escape(entry.id)}"]`);
+  if (started) {
+    if (entry.name === "run_tools" && !started.hasAttribute("data-ok")) {
+      started.outerHTML = toolRowHtml(
+        entry.id,
+        entry.name,
+        undefined,
+        text,
+        entry.input,
+      );
+    }
     return;
   }
   if (entry.type === "done" || entry.type === "error") {

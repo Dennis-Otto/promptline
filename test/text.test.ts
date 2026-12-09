@@ -14,6 +14,11 @@ import {
 } from "../src/renderer/tools/text.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  type Bounds,
+  boxOfIds,
+  boxReport,
+} from "../src/shared/document/measure.ts";
+import {
   createDocument,
   DocumentError,
   type DrawObject,
@@ -175,6 +180,7 @@ describe("the tools of text for the chat", () => {
     assert.deepEqual(call("add_text", { text: "Laser", x: 10, y: 20 }), {
       id: "text-1",
       layer: "engrave",
+      box: boxReport(boxOfIds(space.history.document, ["text-1"]) as Bounds),
     });
     const text = space.history.document.objects["text-1"] as DrawObject & {
       d: string;
@@ -346,7 +352,12 @@ describe("the height of the capitals of a text", () => {
     const size = sizeForCaps(font, 12);
     assert.deepEqual(
       call("add_text", { text: "HELL", x: 0, y: 0, capHeight: 12 }),
-      { id: "text-1", layer: "engrave", fontSize: size },
+      {
+        id: "text-1",
+        layer: "engrave",
+        fontSize: size,
+        box: boxReport(boxOfIds(space.history.document, ["text-1"]) as Bounds),
+      },
     );
     const text = () =>
       space.history.document.objects["text-1"] as DrawObject & {
