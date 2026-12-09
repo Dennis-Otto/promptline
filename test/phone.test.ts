@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { homeAddresses } from "../src/main/phone/addresses.ts";
+import { madeCertificate } from "../src/main/phone/certificate.ts";
 import { PhoneControl } from "../src/main/phone/control.ts";
 import {
   COOKIE,
@@ -910,9 +911,17 @@ describe("the control of the phone", () => {
     const file = path.join(folder(), "phones.json");
     const phones = new PairedPhones(file);
     let changes = 0;
+    const certified: string[][] = [];
     const control = new PhoneControl(
       phones,
-      host,
+      {
+        ...host,
+        // The certificate of the HTTPS bridge, for the addresses as the server starts.
+        certificate: (addresses) => {
+          certified.push(addresses);
+          return madeCertificate(addresses);
+        },
+      },
       () => {
         changes += 1;
       },
@@ -936,8 +945,10 @@ describe("the control of the phone", () => {
     assert.deepEqual(on.addresses, ["192.168.1.20"]);
     assert.ok(on.code && on.expires);
     assert.match(String(on.short), /^\d{6}$/);
+    assert.deepEqual(certified, [["192.168.1.20"]]);
     // Again: the server that runs stays.
     assert.equal((await control.set(true)).port, on.port);
+    assert.equal(certified.length, 1);
     // The next start of the app starts it again.
     const later = new PhoneControl(
       new PairedPhones(file),

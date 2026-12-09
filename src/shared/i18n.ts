@@ -1739,6 +1739,8 @@ const EN = {
   "phone.liveSafariPaste":
     "Paste it in Safari. The link works for 2 minutes and only once.",
   "phone.liveSafariLink": "Link for Safari",
+  "phone.liveSafariTrust":
+    "The first time, Safari warns about Promptline's own certificate: tap “Show Details”, then “visit this website”.",
   "phone.liveSafariCopy": "Copy Link",
   "phone.liveSafariCopied": "Copied",
   "phone.handoverExpired":
@@ -4133,6 +4135,8 @@ const DE: Record<MessageKey, string> = {
   "phone.liveSafariPaste":
     "In Safari einfügen. Der Link gilt 2 Minuten und nur einmal.",
   "phone.liveSafariLink": "Link für Safari",
+  "phone.liveSafariTrust":
+    "Beim ersten Mal warnt Safari vor dem eigenen Zertifikat von Promptline: „Details einblenden“, dann „diese Website besuchen“.",
   "phone.liveSafariCopy": "Link kopieren",
   "phone.liveSafariCopied": "Kopiert",
   "phone.handoverExpired":

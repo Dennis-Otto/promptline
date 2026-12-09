@@ -80,7 +80,10 @@ The still pictures come from the window: the window turns its video into small p
 The app on the home screen of an iPhone has no picture in picture, and Safari, which has it, keeps cookies of its own, so it isn't paired with Promptline. **Open in Safari** under the picture does both at once:
 
 1. Tap **Open in Safari** in the tab **Live** of the app. Safari opens on the tab **Live**, and the video starts.
-2. Tap **Picture in Picture** there, then go to the home screen: the video plays on in its small window.
+2. The first time, Safari warns *This Connection Is Not Private*, as Promptline's certificate is its own and not one that Apple signed: tap **Show Details**, then **visit this website**, and **Visit Website**. Safari remembers it for a while, and the next time opens the page at once.
+3. Tap **Picture in Picture** there, then go to the home screen: the video plays on in its small window.
+
+iOS opens Safari from an app only for an address with HTTPS. So Promptline also listens with HTTPS on the port after its own, 47324 where the page has 47323, with a certificate that it makes itself for the addresses of the computer. That port answers only the link to Safari, and sends Safari on to the page over plain HTTP at once, as before; the page, the chat and the video never go over it.
 
 Safari is paired by itself: the button gives it a link that pairs one browser, once, within 2 minutes, and that only a paired phone gets. The list of phones in **File > Phone…** shows it as the phone with *· Safari* after its name, such as *iPhone · Safari*, once for each phone: a later tap gives the same entry a new key. A Safari that is paired already opens the tab **Live** at once and pairs nothing new. Back in the app, it says *Opened in Safari* and lets its own video go, so that it doesn't keep the camera on; **Start Live Video** watches there again.
 
@@ -112,6 +115,7 @@ From then on, Promptline sends the push as the agent is done, asks you something
 - **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It loads the pictures of the chat by keys that the chat gives it, never by their paths, and only while it is paired. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
 - **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is, and watches the live video, which Promptline asks the X1 for as the window does.
 - **The video for paired phones only.** Its addresses answer only a paired phone, with a key for each watch that ends as the watch ends, so a page of another device in the Wi-Fi gets no picture.
+- **The HTTPS port only sends on.** The port after the page's answers the link to Safari and nothing else: it sends Safari on to the page at the address that the phone reached, and only devices with a private address. Its certificate is signed by itself, as no one else signs one for an address of your home network, so Safari warns about it the first time; Promptline keeps it with its own data, for 397 days, and makes a new one only before it ends, so that Safari doesn't warn again when the computer gets a new address.
 - **The link to Safari holds once.** Only a paired phone gets one, Promptline keeps only a hash of it and only in memory, and it pairs one browser within 2 minutes while the switch is on; a newer link of the same phone ends the one before. Opening the link changes nothing by itself: the page in Safari takes the code by a request of its own and then drops it from its address, so a preview of the link uses nothing up and the code stays out of the history.
 - **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 
@@ -129,3 +133,4 @@ From then on, Promptline sends the push as the agent is done, asks you something
 | **Open in Safari** shows a link instead of Safari | iOS didn't open Safari from the app. **Copy Link**, open Safari, and paste it into the address bar within 2 minutes. |
 | The live video stays black or says it doesn't play | Tap **Stop**, then **Start Live Video**. Where it still doesn't play, the page shows still pictures instead while the window of Promptline is open. |
 | The sheet says the port is taken | Another program uses port 47323 and the nine after it. Close it, or restart Promptline. |
+| **Open in Safari** says *Safari cannot open the page* | Older versions of Promptline opened Safari over plain HTTP, which iOS refuses. Update Promptline, then tap **Open in Safari** again. |

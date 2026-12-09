@@ -5,11 +5,20 @@
  */
 import type { PhoneStatus } from "../../shared/phone.ts";
 import { homeAddresses } from "./addresses.ts";
+import type { PhoneCertificate } from "./certificate.ts";
 import type { PairedPhones } from "./phones.ts";
 import { type PhoneOptions, type RunningPhone, startPhone } from "./server.ts";
 
 /** What the server needs of the app, without the phones and without what the control adds. */
-export type PhoneHost = Omit<PhoneOptions, "phones" | "changed">;
+export type PhoneHost = Omit<
+  PhoneOptions,
+  "phones" | "changed" | "certificate"
+> & {
+  /** The certificate of the HTTPS bridge for the addresses of the computer; none without it. */
+  readonly certificate?:
+    | ((addresses: string[]) => PhoneCertificate)
+    | undefined;
+};
 
 export class PhoneControl {
   private running: RunningPhone | null = null;
@@ -51,10 +60,14 @@ export class PhoneControl {
       }
       if (on && !this.running) {
         try {
+          const { certificate, ...host } = this.host;
           this.running = await this.start({
-            ...this.host,
+            ...host,
             phones: this.phones,
             changed: this.changed,
+            ...(certificate
+              ? { certificate: certificate(this.addresses()) }
+              : {}),
           });
           this.problem = null;
         } catch (error) {

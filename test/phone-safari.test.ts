@@ -216,10 +216,17 @@ describe("the server's link to Safari", () => {
       assert.equal(asked.status, 200);
       assert.equal(asked.headers["cache-control"], "no-store");
       assert.equal(asked.headers["referrer-policy"], "no-referrer");
-      const { path: at, expires } = JSON.parse(asked.body.toString()) as {
+      const {
+        path: at,
+        expires,
+        secure,
+      } = JSON.parse(asked.body.toString()) as {
         path: string;
         expires: number;
+        secure: number | null;
       };
+      // No HTTPS bridge here: the page offers the link to copy.
+      assert.equal(secure, null);
       assert.match(at, /^\/handover\?c=[A-Za-z0-9_-]{32}$/);
       assert.ok(expires > Date.now());
       // The page, kept nowhere, with no referrer, and only in the home network.
@@ -357,17 +364,26 @@ describe("the server's link to Safari", () => {
 });
 
 describe("the page's way to Safari", () => {
-  it("opens the link in Safari by the address that iOS hands to it", () => {
+  it("opens the link in Safari by HTTPS, which iOS hands to it, and offers it over HTTP to copy", () => {
     assert.deepEqual(
-      safariLink("http:", "192.168.0.20:47323", "/handover?c=Sample"),
+      safariLink("http:", "192.168.0.20:47323", "/handover?c=Sample", 47324),
       {
         link: "http://192.168.0.20:47323/handover?c=Sample",
-        open: "x-safari-http://192.168.0.20:47323/handover?c=Sample",
+        open: "x-safari-https://192.168.0.20:47324/handover?c=Sample",
       },
     );
     assert.equal(
-      safariLink("https:", "[fd00::2]:47323", "/handover?c=Sample").open,
-      "x-safari-https://[fd00::2]:47323/handover?c=Sample",
+      safariLink("http:", "[fd00::2]:47323", "/handover?c=Sample", 47324).open,
+      "x-safari-https://[fd00::2]:47324/handover?c=Sample",
+    );
+    assert.equal(
+      safariLink("http:", "192.168.0.20", "/handover?c=Sample", 443).open,
+      "x-safari-https://192.168.0.20:443/handover?c=Sample",
+    );
+    // Without the bridge, only the link to copy: iOS has no x-safari-http.
+    assert.deepEqual(
+      safariLink("http:", "192.168.0.20:47323", "/handover?c=Sample", null),
+      { link: "http://192.168.0.20:47323/handover?c=Sample", open: null },
     );
   });
 

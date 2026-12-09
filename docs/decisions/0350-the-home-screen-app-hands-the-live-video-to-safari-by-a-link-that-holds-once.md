@@ -1,6 +1,6 @@
 # The home-screen app hands the live video to Safari by a link that holds once
 
-- Status: accepted
+- Status: accepted; how it opens Safari changed by [0357](0357-the-home-screen-app-opens-safari-by-https-which-promptline-answers-with-a-certificate-of-its-own.md)
 - Date: 2026-12-09
 
 ## Context

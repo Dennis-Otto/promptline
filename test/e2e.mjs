@@ -5850,16 +5850,18 @@ async function phoneLiveSteps(page, app) {
  * The way from the app on the home screen of an iPhone to Safari, as a user goes. A
  * phone window made to look like that app, by a script of this test (navigator.
  * standalone, and WebKit's presentation mode without picture-in-picture), offers Open
- * in Safari instead of picture-in-picture. A tap asks for a link and opens it by the
- * x-safari- address, which the window catches and which nothing hands to the system:
+ * in Safari instead of picture-in-picture. A tap asks for a link and opens it by an
+ * x-safari-https address, as iOS opens no x-safari-http one, which the window catches
+ * and which nothing hands to the system:
  * - the app goes behind at once, as iOS opens Safari: back in front, it says Opened in
  *   Safari and watches no more;
  * - it stays in front: it offers the link to copy, which, opened in a fresh browser,
  *   pairs that browser as the phone's Safari, on the Live tab, playing;
  * - opened there again, it pairs nothing new and opens the Live tab again;
  * - in a browser that isn't paired, the used link says it ran out, above the pairing;
- * - the next link of the app, in another browser, renews the same Safari, whose key of
- *   before gets 401.
+ * - the next link of the app, in another browser that takes Promptline's certificate
+ *   as the user does in Safari, goes by the HTTPS bridge to the page over HTTP and
+ *   renews the same Safari, whose key of before gets 401.
  */
 async function safariSteps(page, app, playing) {
   const status = await page.evaluate(() => window.app.phone.status());
@@ -5900,6 +5902,18 @@ async function safariSteps(page, app, playing) {
           },
         );
     }
+    // Safari takes Promptline's own certificate as the user taps through its warning
+    // once: that browser does, for that certificate only, and the test notes it.
+    globalThis.trusted = [];
+    session
+      .fromPartition("phone-safari-2")
+      .setCertificateVerifyProc((request, callback) => {
+        const own = request.certificate.subjectName === "Promptline";
+        if (own) {
+          globalThis.trusted.push(request.hostname);
+        }
+        callback(own ? 0 : -3);
+      });
   });
   /** A phone window in a session of its own, with a script before the page's own. */
   const open = async (partition, address, options = {}) => {
@@ -6044,6 +6058,23 @@ async function safariSteps(page, app, playing) {
       offered.hint,
     `The app on the home screen offers Safari as ${JSON.stringify(offered)}.`,
   );
+  // The page behind the bar has the bar's colour, which iOS 26 gives the space under
+  // the status bar, and the tab below it the page's own: no seam at the top.
+  const colours = await app1.evaluate(() => {
+    const colour = (element) => getComputedStyle(element).backgroundColor;
+    return {
+      html: colour(document.documentElement),
+      body: colour(document.body),
+      bar: colour(document.querySelector(".bar")),
+      live: colour(document.querySelector("#live")),
+    };
+  });
+  expect(
+    colours.html === colours.bar &&
+      colours.body === colours.bar &&
+      colours.live !== colours.bar,
+    `The top of the app on the home screen is ${JSON.stringify(colours)}.`,
+  );
   // iOS opens Safari, and the app goes behind: back in front, it watches no more.
   const first = await openSafari();
   await app1.evaluate(() => {
@@ -6091,12 +6122,17 @@ async function safariSteps(page, app, playing) {
     null,
     { timeout: 5_000 },
   );
+  // Safari by HTTPS, as iOS opens no x-safari-http address, on the port of the
+  // bridge; the link to copy, the same code, over HTTP on the page's own port.
+  const bridged =
+    /^x-safari-https:\/\/127\.0\.0\.1:(\d+)(\/handover\?c=[A-Za-z0-9_-]{32})$/.exec(
+      second,
+    );
   expect(
     first !== second &&
-      /^x-safari-http:\/\/127\.0\.0\.1:\d+\/handover\?c=[A-Za-z0-9_-]{32}$/.test(
-        second,
-      ) &&
-      second === `x-safari-${link}` &&
+      bridged !== null &&
+      Number(bridged[1]) !== status.port &&
+      link === `${base}${bridged[2]}` &&
       (await app1.evaluate(() => window.copied.at(-1))) === link,
     `The app opened ${first} and ${second}, and offers ${link}.`,
   );
@@ -6149,13 +6185,22 @@ async function safariSteps(page, app, playing) {
     "A used link says that it ran out, and pairs nothing.",
   );
   await stranger.window.close();
-  // The next link of the app, in another browser: the same Safari with a new key.
+  // The next link of the app, in another browser, as iOS opens it: by HTTPS, which
+  // Promptline's bridge answers with its own certificate and sends on to the page over
+  // HTTP. The same Safari, with a new key.
   const third = await openSafari();
   const other = await open("phone-safari-2", third.replace(/^x-safari-/, ""));
   await other.window.waitForSelector('.link[data-state="on"]', {
     timeout: 10_000,
   });
   await liveOpen(other.window);
+  const trusted = await app.evaluate(() => globalThis.trusted);
+  expect(
+    third.startsWith("x-safari-https://") &&
+      trusted.includes("127.0.0.1") &&
+      other.window.url().startsWith(`${base}/`),
+    `Safari took Promptline's certificate at ${trusted.join(", ")} and went on to ${other.window.url()}.`,
+  );
   const names = (
     await page.evaluate(() => window.app.phone.status())
   ).phones.map((phone) => phone.name);

@@ -4519,6 +4519,7 @@ describe("the phone in the home network", () => {
         ...paths,
         renderer: path.join(folder, "renderer"),
         phones: path.join(folder, "phones.json"),
+        phoneCertificate: path.join(folder, "phone-certificate.json"),
       },
       "linux",
       history,
@@ -4534,6 +4535,11 @@ describe("the phone in the home network", () => {
     const on = (await call(fake, "phone-set", true)) as PhoneStatus;
     const port = on.port as number;
     assert.ok(port > 0 && on.code);
+    // The certificate of the HTTPS bridge to Safari, kept with the user's data.
+    assert.match(
+      readFileSync(path.join(folder, "phone-certificate.json"), "utf8"),
+      /BEGIN CERTIFICATE/,
+    );
     try {
       // The page, from the folder of the pages; a file that is missing isn't there.
       const page = await ask(port, "GET", "/");

@@ -35,12 +35,15 @@
 * {
   box-sizing: border-box;
 }
+/* The page behind it all has the colour of the bar: iOS 26 colours the space under the
+   status bar by it, not by theme-color, so a page of another colour met the bar in a
+   dark seam on the home screen. What lies below the bar has the page's own. */
 html,
 body {
   margin: 0;
   overscroll-behavior: none;
   height: 100%;
-  background: var(--bg);
+  background: var(--panel);
   color: var(--text);
   -webkit-text-size-adjust: 100%;
 }
@@ -293,9 +296,11 @@ body[data-shown="chat"] .turn-bar .before {
 
 /* Pairing: what to do where the phone isn't paired, and the code from the window. */
 .pair {
+  flex: 1;
   padding: 32px 24px;
   text-align: center;
   color: var(--muted);
+  background: var(--bg);
 }
 .pair-form {
   display: flex;
@@ -419,6 +424,7 @@ body[data-shown="chat"] .turn-bar .before {
   flex-direction: column;
   min-height: 0;
   position: relative;
+  background: var(--bg);
 }
 .messages {
   flex: 1;
@@ -1249,7 +1255,8 @@ body[data-paired="false"] .tabs {
   gap: 10px;
 }
 .live-safari-why,
-.live-safari-paste {
+.live-safari-paste,
+.live-safari-trust {
   flex: 1;
   margin: 0;
   color: var(--muted);
