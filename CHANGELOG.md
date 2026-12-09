@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.7.0](https://github.com/Dennis-Otto/promptline/compare/v1.6.0...v1.7.0) (2026-12-09)
+
+
+### Features
+
+* **phone:** show the X1's live video on the phone, with picture in picture ([#348](https://github.com/Dennis-Otto/promptline/issues/348)) ([dd80670](https://github.com/Dennis-Otto/promptline/commit/dd806703022c969c8a7ab44bea6d63bb3c03d14b))
+
 ## [1.6.0](https://github.com/Dennis-Otto/promptline/compare/v1.5.0...v1.6.0) (2026-12-09)
 
 ### Added
