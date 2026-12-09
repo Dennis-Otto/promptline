@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.8.0](https://github.com/Dennis-Otto/promptline/compare/v1.7.0...v1.8.0) (2026-12-09)
+
+
+### Features
+
+* **phone:** open the live video in Safari from the iPhone's home screen ([#350](https://github.com/Dennis-Otto/promptline/issues/350)) ([908cb2f](https://github.com/Dennis-Otto/promptline/commit/908cb2f175127870484f61cc628e9b4c5270e6a3))
+
 ## [1.7.0](https://github.com/Dennis-Otto/promptline/compare/v1.6.0...v1.7.0) (2026-12-09)
 
 ### Added
