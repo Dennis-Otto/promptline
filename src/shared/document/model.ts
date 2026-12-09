@@ -14,6 +14,7 @@ import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
+import type { MaterialTest } from "./material-test.ts";
 import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
@@ -181,6 +182,8 @@ export interface Group {
   readonly weeding?: Weeding;
   /** The numbers of a folding box, card or envelope whose outline and folds the group holds. */
   readonly folding?: Folding;
+  /** The material test that the group is: a grid of values or a kerf test, and its material. */
+  readonly test?: MaterialTest;
 }
 
 export interface Rect extends Common {

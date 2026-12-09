@@ -54,7 +54,7 @@ export const ADD_ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
   card: BookOpen,
   envelope: Mail,
   "test-grid": Grid3x3,
-  comb: Ruler,
+  "kerf-test": Ruler,
   registration: Crosshair,
   icon: Shapes,
   template: LayoutTemplate,
@@ -88,7 +88,7 @@ export const ADD_GROUPS: readonly {
   { title: "add.paper", commands: ["folding-box", "card", "envelope"] },
   {
     title: "add.workshop",
-    commands: ["test-grid", "comb", "registration"],
+    commands: ["test-grid", "kerf-test", "registration"],
   },
   { title: "add.library", commands: ["icon", "template"] },
   { title: "add.pictures", commands: ["import"] },

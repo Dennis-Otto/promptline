@@ -131,6 +131,7 @@ import {
 } from "../shared/document/image.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import { kerfTestEdit } from "../shared/document/kerf-test.ts";
 import {
   LAYERED_DEFAULTS,
   type LayeredOptions,
@@ -244,7 +245,12 @@ import {
   insertTemplateEdit,
   type TemplateView,
 } from "../shared/document/templates.ts";
-import { testGridEdit } from "../shared/document/test-grid.ts";
+import {
+  materialTestOf,
+  selectedTest,
+  testCellOf,
+  testGridEdit,
+} from "../shared/document/test-grid.ts";
 import {
   capShare,
   FONT_FAMILY,
@@ -416,6 +422,11 @@ import {
   variablesOf,
 } from "./inspector.ts";
 import {
+  kerfTestSheetHtml,
+  kerfTestSummary,
+  readKerfTestSheet,
+} from "./kerf-test-sheet.ts";
+import {
   alignedText,
   bedToggled,
   cutText,
@@ -469,6 +480,7 @@ import {
   followMarks,
   pickMark,
 } from "./marks.ts";
+import { testMaterial, testView, withTestView } from "./material-test-view.ts";
 import {
   materialDetailHtml,
   materialListHtml,
@@ -875,6 +887,20 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/**
+ * The cell of a material test that the last click on the canvas hit, whose values
+ * Save as Preset… keeps, while its grid is selected as one; null for none.
+ */
+let pickedCell: string | null = null;
+// The user's library of materials, for every project, as main keeps it: Promptline's
+// until it has said it. The inspector of a material test reads it from the first paint.
+let library: LibraryView = {
+  materials: MATERIALS.map((material) => ({
+    ...material,
+    origin: "built-in" as const,
+  })),
+  restorable: false,
+};
 /** The selection that the inspector showed last; a new one fades in. */
 let lastInspected = "";
 /** The number of the glide of the view; a newer one, or a view set by hand, ends it. */
@@ -1537,18 +1563,21 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
-  const inspection = inspect(
-    shown,
-    selected,
-    measure,
-    locale,
-    contourDistance,
-    repeatFields,
-    spacingGap,
-    roundRadius,
-    widthOf,
-    settings.machines,
-    capOf,
+  const inspection = withTestView(
+    inspect(
+      shown,
+      selected,
+      measure,
+      locale,
+      contourDistance,
+      repeatFields,
+      spacingGap,
+      roundRadius,
+      widthOf,
+      settings.machines,
+      capOf,
+    ),
+    testView(shown, selected, pickedCell, library.materials, locale),
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -3169,6 +3198,7 @@ canvas.addEventListener("pointerdown", (event) => {
       measure,
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
+    pickedCell = testCellOf(current, hit) ? hit : null;
     if (selection.length > 0) {
       revealInspector();
     }
@@ -5545,8 +5575,17 @@ async function run(command: MenuCommand) {
       );
       return;
     case "test-grid":
-      // A sheet asks what the test tries: the process, its powers and its speeds.
+      // A sheet asks what the test tries: the material, the process, its powers and
+      // its speeds.
       openGridSheet();
+      return;
+    case "kerf-test":
+      // A sheet asks which material, and the kerfs that the slots stand for.
+      openKerfSheet();
+      return;
+    case "save-cell-preset":
+      // The cell of a material test that was clicked, its values kept as a preset.
+      openCellPresetSheet();
       return;
     case "puzzle": {
       // Over the picture selected, else over an area where the pointer is.
@@ -5571,7 +5610,6 @@ async function run(command: MenuCommand) {
     case "star":
     case "hinge":
     case "gear":
-    case "comb":
     case "dovetail":
     case "tslot":
     case "tag":
@@ -5926,6 +5964,12 @@ canvas.addEventListener("contextmenu", (event) => {
     selection = hit === null ? [] : withGroups(current, [hit]);
     repaint();
   }
+  // A right click on a cell of a material test picks it, as a click does.
+  const cell = testCellOf(current, hit) ? hit : null;
+  if (cell !== pickedCell) {
+    pickedCell = cell;
+    repaint();
+  }
   menuPoint = pointIn(event, view);
   void window.app.contextMenu(
     contextMenu(canvasMenuState(current, menuPoint), locale),
@@ -5976,6 +6020,7 @@ function canvasMenuState(
       ["rect", "ellipse", "path"].includes(
         shown.objects[selection[0] as string]?.kind ?? "",
       ),
+    testCell: at !== null && testCellOf(shown, pickedCell) !== null,
   };
 }
 
@@ -6210,6 +6255,10 @@ inspector.addEventListener("click", (event) => {
       void commit(typeof edit === "string" ? null : edit);
     } else if (what.startsWith("folding:")) {
       void commit(foldingActionEdit(current, selection, what));
+    } else if (what === "test:preset") {
+      openCellPresetSheet();
+    } else if (what.startsWith("test:kerf:")) {
+      void keepTestKerf(Number(what.slice("test:kerf:".length)));
     } else if (what === "topper:bar") {
       // The bar under the letters of a topper, on or off: the topper drawn anew.
       const change = topperChange(current, selection, what, "", locale);
@@ -7284,16 +7333,7 @@ canvas.addEventListener("dblclick", () => {
 // The panel of the layers: the eye, the lock, the process, the name by a double
 // click, the order by dragging, a new layer and a deleted one, each one step.
 const layerList = document.querySelector("#layers") as HTMLElement;
-// The user's library of materials, for every project, as main keeps it: Promptline's
-// until it has said it.
 const materialSelect = document.querySelector("#material") as HTMLSelectElement;
-let library: LibraryView = {
-  materials: MATERIALS.map((material) => ({
-    ...material,
-    origin: "built-in" as const,
-  })),
-  restorable: false,
-};
 /**
  * Lists the layers again, with the presets of the material, unless the user is
  * renaming one, which keeps its field; and the material of the drawing above them.
@@ -7931,13 +7971,19 @@ async function keepMaterial(
   showLibrary(kept);
   return kept;
 }
-/** The material of the drawing in the library, and a layer of it, or null. */
+/**
+ * The material of the drawing in the library, or the one named, such as the material
+ * that a test tests, and a layer of the drawing, or null.
+ */
 function layerMaterial(
   layerId: string,
+  materialId: string | null = null,
 ): { material: Material; layer: Document["layers"][number] } | null {
-  const material = current
-    ? chosenMaterial(current, library.materials, locale)?.material
-    : null;
+  const material = !current
+    ? null
+    : materialId
+      ? library.materials.find((each) => each.id === materialId)
+      : chosenMaterial(current, library.materials, locale)?.material;
   const layer = current?.layers.find((each) => each.id === layerId);
   return material && layer ? { material, layer } : null;
 }
@@ -7984,9 +8030,17 @@ const presetSheet = document.querySelector(
   "#preset-sheet",
 ) as HTMLDialogElement;
 const presetForm = document.querySelector("#preset-form") as HTMLFormElement;
-let presetAsked: { layer: string; renamed: string | null } | null = null;
-function openPresetSheet(layerId: string, renamed: string | null) {
-  const found = layerMaterial(layerId);
+let presetAsked: {
+  layer: string;
+  renamed: string | null;
+  material: string | null;
+} | null = null;
+function openPresetSheet(
+  layerId: string,
+  renamed: string | null,
+  materialId: string | null = null,
+) {
+  const found = layerMaterial(layerId, materialId);
   const laser = found?.layer.laser;
   if (!(found && laser)) {
     return;
@@ -7995,7 +8049,7 @@ function openPresetSheet(layerId: string, renamed: string | null) {
   const preset = renamed
     ? material.presets?.[layer.process]?.find((each) => each.id === renamed)
     : undefined;
-  presetAsked = { layer: layerId, renamed };
+  presetAsked = { layer: layerId, renamed, material: materialId };
   presetForm.innerHTML = presetSheetHtml(
     {
       title: renamed ? "presets.renameTitle" : "presets.saveTitle",
@@ -8022,7 +8076,7 @@ presetForm.addEventListener("click", (event) => {
 presetForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const asked = presetAsked;
-  const found = asked && layerMaterial(asked.layer);
+  const found = asked && layerMaterial(asked.layer, asked.material);
   const laser = found?.layer.laser;
   if (!(asked && found && laser)) {
     presetSheet.close();
@@ -8055,6 +8109,62 @@ presetForm.addEventListener("submit", (event) => {
   presetSheet.close();
   void keepMaterial(window.app.saveMaterial(kept));
 });
+/**
+ * The sheet that keeps the values of the cell of a material test that was clicked as a
+ * preset of the material that its grid tests, else of the drawing's material.
+ */
+function openCellPresetSheet() {
+  const cell = current ? testCellOf(current, pickedCell) : null;
+  const test = cell && current ? materialTestOf(current, cell.group) : null;
+  if (!(current && cell && test)) {
+    return;
+  }
+  const { material, name } = testMaterial(
+    current,
+    test,
+    library.materials,
+    locale,
+  );
+  if (!material) {
+    tell(
+      text("refused.material"),
+      name
+        ? text("test.missing", { material: name })
+        : text("test.chooseMaterial"),
+    );
+    return;
+  }
+  openPresetSheet(cell.layer.id, null, material.id);
+}
+/**
+ * Keeps the kerf of the slot that holds the tab tight as the kerf of the material that
+ * the selected kerf test tests, in the library, for every project.
+ */
+async function keepTestKerf(kerf: number) {
+  const selected = current
+    ? selectedTest(current, stillThere(current, selection))
+    : null;
+  const material =
+    current && selected
+      ? testMaterial(current, selected.test, library.materials, locale).material
+      : null;
+  if (!material) {
+    return;
+  }
+  // Where the slot of no kerf fits, the cut is too fine to make up for: the material keeps none.
+  const { kerf: _before, ...rest } = material;
+  if (
+    await keepMaterial(
+      window.app.saveMaterial(kerf > 0 ? { ...rest, kerf } : rest),
+    )
+  ) {
+    canvasStatus.textContent = text("test.kerfKept", {
+      material: material.name[locale],
+      kerf: `${formatNumber(locale, kerf)} mm`,
+    });
+    repaint();
+  }
+}
 /**
  * A question of the page as an alert: what, why, and the button that does it beside
  * Cancel; true where the user chose it.
@@ -10020,13 +10130,15 @@ function changeParameter(what: string, from: HTMLElement) {
   }
 }
 
-// The sheet of a material test: what the laser does, the powers and the speeds from
-// one value to another in so many steps, and the squares; how large it will be, as typed.
+// The sheet of a material test: the material and what the laser does, the powers and
+// the speeds from one value to another in so many steps, and the cells; how large it
+// will be, as typed.
 const gridSheet = document.querySelector("#grid-sheet") as HTMLDialogElement;
 const gridForm = document.querySelector("#grid-form") as HTMLFormElement;
-function gridValues(): Record<string, string> {
+/** The values of the fields of a sheet, by their names. */
+function formValues(form: HTMLFormElement): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const field of gridForm.querySelectorAll<
+  for (const field of form.querySelectorAll<
     HTMLInputElement | HTMLSelectElement
   >("input, select")) {
     values[field.name] = field.value;
@@ -10035,7 +10147,20 @@ function gridValues(): Record<string, string> {
 }
 function showGridSummary() {
   (gridForm.querySelector(".grid-summary") as HTMLElement).textContent =
-    testGridSummary(readTestGridSheet(gridValues(), locale), locale);
+    testGridSummary(
+      readTestGridSheet(formValues(gridForm), locale, library.materials),
+      locale,
+    );
+}
+// The sheet of a kerf test: the material to cut, the kerfs of the slots, the tab.
+const kerfSheet = document.querySelector("#kerf-sheet") as HTMLDialogElement;
+const kerfForm = document.querySelector("#kerf-form") as HTMLFormElement;
+function showKerfSummary() {
+  (kerfForm.querySelector(".grid-summary") as HTMLElement).textContent =
+    kerfTestSummary(
+      readKerfTestSheet(formValues(kerfForm), locale, library.materials),
+      locale,
+    );
 }
 // The sheet that makes a picture into a drawing for the laser: here at once, or by
 // the assistant of the chat where the AI prepares the picture first.
@@ -10269,8 +10394,32 @@ function sheetDone<T extends Edit>(
   return made;
 }
 
-function openGridSheet(process: Process = "engrave-vector") {
-  gridForm.innerHTML = testGridSheetHtml(process, locale);
+/**
+ * The objects that a step adds: a test selects them once laid out, so that the inspector
+ * says what to do with it after lasering.
+ */
+function addedObjects(made: Edit): string[] {
+  return made.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+}
+/** The material of the drawing in the library, which a test starts with; null for none. */
+function drawingMaterial(): string | null {
+  return current
+    ? (chosenMaterial(current, library.materials)?.material?.id ?? null)
+    : null;
+}
+/** Opens the sheet of a material test, of a process and a material, with the ranges they start with. */
+function openGridSheet(
+  process: Process = "engrave-vector",
+  material: string | null = drawingMaterial(),
+) {
+  gridForm.innerHTML = testGridSheetHtml(
+    process,
+    locale,
+    library.materials,
+    material,
+  );
   showGridSummary();
   if (!gridSheet.open) {
     gridSheet.showModal();
@@ -10278,11 +10427,12 @@ function openGridSheet(process: Process = "engrave-vector") {
   showGridPreview();
 }
 gridForm.addEventListener("input", showGridSummary);
-// Another process starts with the values that fit it.
+// Another process or material starts with the values that fit it.
 gridForm.addEventListener("change", (event) => {
   const field = event.target as HTMLSelectElement;
-  if (field.name === "process") {
-    openGridSheet(field.value as Process);
+  if (field.name === "process" || field.name === "material") {
+    const values = formValues(gridForm);
+    openGridSheet(values.process as Process, values.material || null);
   }
 });
 gridForm.addEventListener("click", (event) => {
@@ -10295,7 +10445,11 @@ function gridMade(): Edit | string | null {
   if (!current) {
     return null;
   }
-  const read = readTestGridSheet(gridValues(), locale);
+  const read = readTestGridSheet(
+    formValues(gridForm),
+    locale,
+    library.materials,
+  );
   return typeof read === "string"
     ? read
     : testGridEdit(current, read, (words, size) => outline(words, size));
@@ -10303,7 +10457,46 @@ function gridMade(): Edit | string | null {
 const showGridPreview = previewSheet(gridSheet, gridForm, gridMade);
 gridForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  sheetDone(gridSheet, gridForm, gridMade(), () => []);
+  sheetDone(gridSheet, gridForm, gridMade(), addedObjects);
+});
+/** Opens the sheet of a kerf test, of the drawing's material where the laser cuts it. */
+function openKerfSheet() {
+  kerfForm.innerHTML = kerfTestSheetHtml(
+    locale,
+    library.materials,
+    drawingMaterial(),
+  );
+  showKerfSummary();
+  if (!kerfSheet.open) {
+    kerfSheet.showModal();
+  }
+  showKerfPreview();
+}
+kerfForm.addEventListener("input", showKerfSummary);
+kerfForm.addEventListener("change", showKerfSummary);
+kerfForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-kerf="cancel"]')) {
+    kerfSheet.close();
+  }
+});
+/** The kerf test that the sheet makes, or why it can't. */
+function kerfMade(): Edit | string | null {
+  if (!current) {
+    return null;
+  }
+  const read = readKerfTestSheet(
+    formValues(kerfForm),
+    locale,
+    library.materials,
+  );
+  return typeof read === "string"
+    ? read
+    : kerfTestEdit(current, read, (words, size) => outline(words, size));
+}
+const showKerfPreview = previewSheet(kerfSheet, kerfForm, kerfMade);
+kerfForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(kerfSheet, kerfForm, kerfMade(), addedObjects);
 });
 // The sheet of the user's xTool devices: the list of the X1 and the C1, each chosen to
 // set the drawing up for it, paired by its button or removed. Below it, what the device

@@ -194,7 +194,8 @@ const EN = {
   "chat.tool.add_puzzle": "Add a jigsaw puzzle",
   "chat.tool.add_dimensions": "Add dimensions",
   "chat.tool.measure": "Measure",
-  "chat.tool.add_test_grid": "Add a test grid",
+  "chat.tool.make_material_test": "Make a material test",
+  "chat.tool.make_kerf_test": "Make a kerf test",
   "chat.tool.move_layer": "Move a layer",
   "chat.tool.remove_layer": "Remove a layer",
   "chat.tool.align_objects": "Align objects",
@@ -595,7 +596,7 @@ const EN = {
   "menu.cakeTopper": "Cake Topper…",
   "menu.icon": "Icon…",
   "menu.template": "My Templates…",
-  "menu.testGrid": "Material Test Grid…",
+  "menu.testGrid": "Material Test…",
   "series.title": "Series",
   "series.make": "Make the Series",
   "series.cancel": "Cancel",
@@ -774,8 +775,8 @@ const EN = {
   "add.hint.envelope": "An envelope for a card of a size",
   "add.hint.test-grid":
     "Squares of different power and speed: lasered once, they show the best values for a material.",
-  "add.hint.comb":
-    "Slots that get narrower step by step: the one that holds tight tells the width of the laser's cut.",
+  "add.hint.kerf-test":
+    "A comb of slots and a tab to cut: the slot that holds the tab tight tells the kerf of the material.",
   "add.hint.registration":
     "Dots in the corners that the camera finds to lay the cut onto a print, for stickers.",
   "add.hint.import":
@@ -824,7 +825,7 @@ const EN = {
   "templates.taken": "The library has a template {name} already.",
   "grid.title": "Material test",
   "grid.hint":
-    "A square for each power and speed, each on a layer of its own with its values. Laser it once on a rest of the material: the best square shows the values, and its layer keeps them.",
+    "A cell for each power and speed, each on a layer of its own with its values. Laser it once in xTool Studio on a rest of the material, then click the best cell and choose Save as Preset….",
   "grid.process": "Process",
   "grid.power": "Power",
   "grid.powerHint": "From the lowest to the highest power, in percent",
@@ -833,19 +834,49 @@ const EN = {
   "grid.speedHint": "From the slowest to the fastest speed, in mm/s",
   "grid.speedSteps": "Columns of speed",
   "grid.passes": "Passes",
-  "grid.cell": "Size of a square",
+  "grid.cell": "Size of a cell",
   "grid.gap": "Space between",
   "grid.label": "Title (optional)",
   "grid.labelHint": "e.g. Birch plywood 3 mm",
   "grid.axisPower": "Power (%)",
   "grid.axisSpeed": "Speed (mm/s)",
   "grid.make": "Add the test",
-  "grid.summary": "{count} squares, about {width} × {height} mm",
+  "grid.summary": "{count} cells, about {width} × {height} mm",
   "grid.refusedPower": "The power is 1 to 100 %.",
   "grid.refusedSpeed": "The speed is 0.1 to 1000 mm/s.",
   "grid.refusedSteps": "Rows and columns are 1 to {most}.",
   "grid.refusedPasses": "The passes are 1 to 50.",
-  "grid.refusedCell": "A square is 2 to 100 mm, the space 0 to 50 mm.",
+  "grid.refusedCell": "A cell is 2 to 100 mm, the space 0 to 50 mm.",
+  "grid.material": "Material",
+  "grid.noMaterial": "No material",
+  "kerf.title": "Kerf test",
+  "kerf.hint":
+    "A comb of slots and a tab, cut without making up for the kerf. Each slot is narrower than the tab by twice the kerf that its number says. Cut it in xTool Studio and push the tab into the slots: the narrowest it still goes into, tight, tells the kerf.",
+  "kerf.range": "Kerf",
+  "kerf.rangeHint": "From the widest to the narrowest slot, in mm",
+  "kerf.step": "Step",
+  "kerf.tab": "Width of the tab",
+  "kerf.depth": "Depth of the slots",
+  "kerf.unit": "Kerf (mm)",
+  "kerf.summary": "{count} slots, about {width} × {height} mm",
+  "kerf.refusedRange":
+    "The kerf goes from 0 to 2 mm, the step above 0, at most {most} slots.",
+  "kerf.refusedTab":
+    "The tab is wider than twice the largest kerf and 1 mm, at most 50 mm; the slots go 3 to 50 mm deep.",
+  "test.grid": "Material test",
+  "test.kerf": "Kerf test",
+  "test.gridHint": "After lasering, click the best cell, then Save as Preset….",
+  "test.cell": "{power} %, {speed} mm/s, {passes}×",
+  "test.cellPicked":
+    "Cell {power} %, {speed} mm/s, {passes}×. Save as Preset… keeps its values for {material}.",
+  "test.kerfHint":
+    "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for {material}.",
+  "test.kerfNow": "The kerf is {kerf} now.",
+  "test.kerfKeep": "Keep {kerf} as the kerf of {material}",
+  "test.kerfKept": "The kerf of {material} is {kerf} now.",
+  "test.missing": "{material} isn't in the library on this computer.",
+  "test.chooseMaterial":
+    "Choose the material of the drawing first, to keep what the test shows.",
   "qr.text": "Text or address",
   "qr.size": "Size",
   "qr.correction": "Correction",
@@ -859,7 +890,8 @@ const EN = {
   "menu.hinge": "Living Hinge",
   "menu.puzzle": "Jigsaw Puzzle",
   "menu.gear": "Gear",
-  "menu.comb": "Kerf Test Comb",
+  "menu.kerfTest": "Kerf Test…",
+  "menu.savePreset": "Save as Preset…",
   "menu.dovetail": "Dovetail Joint",
   "menu.tslot": "T-Slot for a Screw",
   "menu.tag": "Tag",
@@ -2162,7 +2194,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.add_puzzle": "Puzzle hinzufügen",
   "chat.tool.add_dimensions": "Bemaßen",
   "chat.tool.measure": "Messen",
-  "chat.tool.add_test_grid": "Materialtest hinzufügen",
+  "chat.tool.make_material_test": "Materialtest anlegen",
+  "chat.tool.make_kerf_test": "Fugentest anlegen",
   "chat.tool.move_layer": "Ebene verschieben",
   "chat.tool.remove_layer": "Ebene entfernen",
   "chat.tool.align_objects": "Objekte ausrichten",
@@ -2748,8 +2781,8 @@ const DE: Record<MessageKey, string> = {
   "add.hint.envelope": "Ein Umschlag für eine Karte einer Größe",
   "add.hint.test-grid":
     "Felder mit verschiedener Leistung und Geschwindigkeit: einmal gelasert, zeigen sie die besten Werte für ein Material.",
-  "add.hint.comb":
-    "Schlitze, die Schritt für Schritt enger werden: Der, der fest hält, zeigt die Schnittbreite deines Lasers.",
+  "add.hint.kerf-test":
+    "Ein Kamm mit Schlitzen und eine Lasche zum Schneiden: Der Schlitz, der die Lasche fest hält, zeigt die Fuge des Materials.",
   "add.hint.registration":
     "Punkte in den Ecken, die die Kamera findet, um den Schnitt genau auf einen Druck zu legen, für Sticker.",
   "add.hint.import":
@@ -2800,7 +2833,7 @@ const DE: Record<MessageKey, string> = {
   "templates.taken": "Eine Vorlage „{name}“ gibt es schon.",
   "grid.title": "Materialtest",
   "grid.hint":
-    "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal auf einem Rest des Materials: Das schönste Feld zeigt die Werte, und seine Ebene behält sie.",
+    "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal in xTool Studio auf einem Rest des Materials, klicke dann auf das schönste Feld und wähle „Als Preset speichern …“.",
   "grid.process": "Vorgang",
   "grid.power": "Leistung",
   "grid.powerHint": "Von der niedrigsten bis zur höchsten Leistung, in Prozent",
@@ -2824,6 +2857,38 @@ const DE: Record<MessageKey, string> = {
   "grid.refusedPasses": "Die Durchgänge sind 1 bis 50.",
   "grid.refusedCell":
     "Ein Feld ist 2 bis 100 mm groß, der Abstand 0 bis 50 mm.",
+  "grid.material": "Material",
+  "grid.noMaterial": "Kein Material",
+  "kerf.title": "Fugentest",
+  "kerf.hint":
+    "Ein Kamm mit Schlitzen und eine Lasche, ohne Fugenausgleich geschnitten. Jeder Schlitz ist um das Doppelte der Fuge, die seine Zahl nennt, schmaler als die Lasche. Schneide ihn in xTool Studio und stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge.",
+  "kerf.range": "Fuge",
+  "kerf.rangeHint": "Vom weitesten bis zum engsten Schlitz, in mm",
+  "kerf.step": "Schritt",
+  "kerf.tab": "Breite der Lasche",
+  "kerf.depth": "Tiefe der Schlitze",
+  "kerf.unit": "Fuge (mm)",
+  "kerf.summary": "{count} Schlitze, etwa {width} × {height} mm",
+  "kerf.refusedRange":
+    "Die Fuge reicht von 0 bis 2 mm, der Schritt über 0, höchstens {most} Schlitze.",
+  "kerf.refusedTab":
+    "Die Lasche ist breiter als die doppelte größte Fuge und 1 mm, höchstens 50 mm; die Schlitze sind 3 bis 50 mm tief.",
+  "test.grid": "Materialtest",
+  "test.kerf": "Fugentest",
+  "test.gridHint":
+    "Nach dem Lasern auf das schönste Feld klicken, dann „Als Preset speichern …“.",
+  "test.cell": "{power} %, {speed} mm/s, {passes}×",
+  "test.cellPicked":
+    "Feld {power} %, {speed} mm/s, {passes}×. „Als Preset speichern …“ behält seine Werte für {material}.",
+  "test.kerfHint":
+    "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für {material} zu speichern.",
+  "test.kerfNow": "Die Fuge ist jetzt {kerf}.",
+  "test.kerfKeep": "{kerf} als Fuge von {material} speichern",
+  "test.kerfKept": "Die Fuge von {material} ist jetzt {kerf}.",
+  "test.missing":
+    "{material} ist nicht in der Materialbibliothek dieses Computers.",
+  "test.chooseMaterial":
+    "Wähle zuerst das Material der Zeichnung, um zu speichern, was der Test zeigt.",
   "qr.text": "Text oder Adresse",
   "qr.size": "Größe",
   "qr.correction": "Fehlerkorrektur",
@@ -2838,7 +2903,8 @@ const DE: Record<MessageKey, string> = {
   "menu.hinge": "Biegescharnier",
   "menu.puzzle": "Puzzle",
   "menu.gear": "Zahnrad",
-  "menu.comb": "Fugen-Testkamm",
+  "menu.kerfTest": "Fugentest …",
+  "menu.savePreset": "Als Preset speichern …",
   "menu.dovetail": "Schwalbenschwanz-Verbindung",
   "menu.tslot": "T-Nut für Schraube",
   "menu.tag": "Anhänger",

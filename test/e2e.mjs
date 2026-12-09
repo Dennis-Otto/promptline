@@ -5524,6 +5524,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await batchSteps(page);
+  await materialTestSteps(page, app);
 }
 
 /**
@@ -8926,4 +8927,253 @@ async function batchSteps(page) {
     });
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * A material test and a kerf test, as a user goes: with birch plywood the drawing's
+ * material, Material Test… of the + opens its sheet with the ranges around the
+ * material's values to engrave; scoring instead starts around its values to score;
+ * the grid of 3 × 3 cells shows on the canvas while the sheet is open, and Add lays it
+ * out as one step, selected, its inspector saying what to do after lasering. A click
+ * into a cell, which is only an outline, picks it and shows its values; a right click
+ * on it offers Save as Preset… first, which keeps its values as the preset Dunkel of
+ * birch plywood to score. Kerf Test… lays out the comb and the tab of birch plywood;
+ * its inspector offers each slot as the kerf, the material's pressed, and a click on
+ * one keeps it for the material. Undo takes both tests back, one step each.
+ */
+async function materialTestSteps(page, app) {
+  await app.evaluate(({ Menu }) => {
+    globalThis.recordedMenus = [];
+    Menu.buildFromTemplate = (template) => {
+      globalThis.recordedMenus.push(template);
+      return { popup() {} };
+    };
+  });
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit("An empty drawing for the tests", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+    ]);
+  });
+  expect(!refused, `The empty drawing was refused: ${refused}.`);
+  await page.click('[data-panel="layers"]');
+  await page.selectOption("#material", "plywood-3");
+  await page.waitForFunction(
+    async () => (await window.app.document()).material?.id === "plywood-3",
+  );
+  const layersBefore = (await page.evaluate(() => window.app.document())).layers
+    .length;
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="test-grid"]');
+  await page.waitForSelector("#grid-sheet[open]");
+  const field = (name) =>
+    page.$eval(`#grid-form [name="${name}"]`, (input) => input.value);
+  const opened = {
+    material: await field("material"),
+    process: await field("process"),
+    powers: `${await field("powerFrom")}–${await field("powerTo")}`,
+    speeds: `${await field("speedFrom")}–${await field("speedTo")}`,
+  };
+  expect(
+    JSON.stringify(opened) ===
+      JSON.stringify({
+        material: "plywood-3",
+        process: "engrave-vector",
+        powers: "10–30",
+        speeds: "150–450",
+      }),
+    `The sheet of the material test opened with ${JSON.stringify(opened)}.`,
+  );
+  // Scoring starts around birch plywood's 15 % at 150 mm/s.
+  await page.selectOption('#grid-form [name="process"]', "score");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#grid-form [name="powerFrom"]')?.value === "7.5",
+  );
+  await page.fill('#grid-form [name="powerSteps"]', "3");
+  await page.fill('#grid-form [name="speedSteps"]', "3");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#grid-form .grid-summary")?.textContent ===
+        "9 cells, about 54 × 58 mm" &&
+      document.querySelector("#canvas").dataset.previewing === "true",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#grid-form button[type="submit"]');
+  await page.waitForSelector("#grid-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    (before) =>
+      window.app
+        .document()
+        .then((shown) => shown.layers.length === before + 10),
+    layersBefore,
+    { timeout: 5_000 },
+  );
+  const grid = await page.evaluate(() => window.app.document());
+  const [groupId, group] = Object.entries(grid.groups ?? {}).find(
+    ([, each]) => each.test?.kind === "grid",
+  ) ?? [null, null];
+  const cells = grid.layers
+    .filter((layer) => layer.name.startsWith("Test ") && layer.laser)
+    .filter((layer) => layer.name !== "Test labels");
+  expect(
+    group?.name === "Birch plywood 3 mm" &&
+      group.test.material?.id === "plywood-3" &&
+      cells.length === 9 &&
+      cells.every((layer) => layer.process === "score"),
+    `The grid is ${JSON.stringify(group)} with ${cells.map((layer) => layer.name).join(", ")}.`,
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector .inspect-head")?.textContent ===
+        "Material testBirch plywood 3 mm" &&
+      document
+        .querySelector("#panel-inspector p.hint")
+        ?.textContent.startsWith("After lasering, click the best cell"),
+    null,
+    { timeout: 5_000 },
+  );
+  // The grid fills the canvas; a click into the middle of the cell of the highest
+  // power at the lowest speed picks it.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "zoom-selection",
+    ),
+  );
+  await page.waitForTimeout(500);
+  const best = cells.find(
+    (layer) => layer.laser.power === 23 && layer.laser.speed === 75,
+  );
+  const cellId = best?.objects[0];
+  const cell = grid.objects[cellId];
+  expect(
+    cell?.kind === "rect" && cell.style.fill === null,
+    `The cell is ${JSON.stringify(cell)}.`,
+  );
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  const [cx, cy] = await onPage(
+    cell.transform[4] + cell.width / 2,
+    cell.transform[5] + cell.height / 2,
+  );
+  await page.mouse.click(cx, cy);
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#panel-inspector p.hint")?.textContent ===
+      "Cell 23 %, 75 mm/s, 1×. Save as Preset… keeps its values for Birch plywood 3 mm.",
+    null,
+    { timeout: 5_000 },
+  );
+  const menus = await app.evaluate(() => globalThis.recordedMenus.length);
+  await page.mouse.click(cx, cy, { button: "right" });
+  let labels = [];
+  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
+    await page.waitForTimeout(100);
+    labels = await app.evaluate(
+      (_electron, before) =>
+        globalThis.recordedMenus.length > before
+          ? globalThis.recordedMenus.at(-1).map((item) => item.label ?? "—")
+          : [],
+      menus,
+    );
+  }
+  expect(
+    labels[0] === "Save as Preset…" && labels[1] === "—",
+    `The menu of a cell starts with ${labels.slice(0, 3).join(", ")}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Save as Preset…")
+      .click(),
+  );
+  await page.waitForSelector('#preset-sheet[open] [name="preset-name"]');
+  await page.fill('#preset-form [name="preset-name"]', "Dunkel");
+  await page.press('#preset-form [name="preset-name"]', "Enter");
+  await page.waitForSelector("#preset-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    async () =>
+      (await window.app.materials()).materials
+        .find((each) => each.id === "plywood-3")
+        ?.presets?.score?.some(
+          (preset) =>
+            preset.name === "Dunkel" &&
+            preset.laser.power === 23 &&
+            preset.laser.speed === 75,
+        ),
+    null,
+    { timeout: 5_000 },
+  );
+  // The kerf test of birch plywood: the comb and the tab, its slots as the kerf.
+  await page.click('#tools [data-command="add"]');
+  await page.click('#add-menu [data-add="kerf-test"]');
+  await page.waitForSelector("#kerf-sheet[open]");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#kerf-form [name="material"]')?.value ===
+        "plywood-3" &&
+      document.querySelector("#kerf-form .grid-summary")?.textContent ===
+        "7 slots, about 87 × 23 mm" &&
+      document.querySelector("#canvas").dataset.previewing === "true",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#kerf-form button[type="submit"]');
+  await page.waitForSelector("#kerf-sheet", { state: "hidden" });
+  await page.waitForSelector(
+    '#panel-inspector [data-act="test:kerf:0.15"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  const kerfs = await page.$$eval(
+    '#panel-inspector [data-act^="test:kerf:"]',
+    (all) => all.map((each) => each.textContent).join(", "),
+  );
+  expect(
+    kerfs === "0.05 mm, 0.1 mm, 0.15 mm, 0.2 mm, 0.25 mm, 0.3 mm, 0.35 mm",
+    `The kerf test offers ${kerfs}.`,
+  );
+  await page.click('#panel-inspector [data-act="test:kerf:0.2"]');
+  await page.waitForFunction(
+    async () =>
+      (await window.app.materials()).materials.find(
+        (each) => each.id === "plywood-3",
+      )?.kerf === 0.2 &&
+      document
+        .querySelector('#panel-inspector [data-act="test:kerf:0.2"]')
+        ?.getAttribute("aria-pressed") === "true" &&
+      document.querySelector("#canvas-status")?.textContent ===
+        "The kerf of Birch plywood 3 mm is 0.2 mm now.",
+    null,
+    { timeout: 5_000 },
+  );
+  // Back to the kerf it had, then undo takes each test back as one step.
+  await page.click('#panel-inspector [data-act="test:kerf:0.15"]');
+  await page.waitForFunction(
+    async () =>
+      (await window.app.materials()).materials.find(
+        (each) => each.id === "plywood-3",
+      )?.kerf === 0.15,
+  );
+  for (const layers of [layersBefore + 10, layersBefore]) {
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async (layers) => (await window.app.document()).layers.length === layers,
+      layers,
+      { timeout: 5_000 },
+    );
+  }
+  expect(groupId !== null, "The grid had no group.");
 }

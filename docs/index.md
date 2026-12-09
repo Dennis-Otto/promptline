@@ -124,7 +124,7 @@ The box keeps its sizes, its thickness and its kerf: one change of the thickness
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/material-test.dark.png">
-  <img src="images/screenshots/material-test.png" alt="The sheet Material test from the + menu: the process, the powers and the speeds from one value to another in so many rows and columns, the passes, the size of a square and the space between, and how many squares and how large the grid will be." width="1280">
+  <img src="images/screenshots/material-test.png" alt="The sheet Material test from the + menu: the material of the library and the process, the powers and the speeds from one value to another in so many rows and columns around the material's values, the passes, the size of a cell and the space between, and how many cells and how large the grid will be." width="1280">
 </picture>
 
 ### Everything at hand
