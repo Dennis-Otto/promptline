@@ -1555,12 +1555,21 @@ new ResizeObserver(showPlateEdges).observe(plateBar);
 const statusBar = document.querySelector("#statusbar") as HTMLElement;
 /** Whether the status bar shows all that it holds, and a whole plate where they scroll. */
 function statusBarFits(): boolean {
+  const whole = () => statusBar.scrollWidth - statusBar.clientWidth <= 0.5;
   const track = plateTrack();
   const plate = track?.querySelector<HTMLElement>(".plate");
-  return (
-    statusBar.scrollWidth - statusBar.clientWidth <= 0.5 &&
-    !(track && plate && track.clientWidth < plate.offsetWidth)
-  );
+  if (!track || !plate) {
+    return whole();
+  }
+  // With the arrows of the track as they would be here, not as they were: none where
+  // all the plates fit, else both. Arrows of before would take room that they won't, or
+  // leave room that they take, and the bar would swing between two ways to fit.
+  plateBar.removeAttribute("data-more");
+  if (track.scrollWidth - track.clientWidth <= 0.5) {
+    return whole();
+  }
+  plateBar.setAttribute("data-more", "");
+  return whole() && track.clientWidth >= plate.offsetWidth;
 }
 /** What the status bar leaves out, one after the other, where it is too narrow. */
 const STATUS_GIVES = ["data-tight", "data-no-zoom", "data-no-measured"];
@@ -1571,10 +1580,11 @@ function fitStatusBar() {
   }
   for (const each of STATUS_GIVES) {
     if (statusBarFits()) {
-      return;
+      break;
     }
     statusBar.toggleAttribute(each, true);
   }
+  showPlateEdges();
 }
 let statusFitting = 0;
 /** Fits the status bar at the next frame, once for all that changed its room. */
