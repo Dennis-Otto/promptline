@@ -1,3 +1,0 @@
-### Added
-
-- **The X1's live video under the drawing.** The video button of the canvas lays what a camera of the X1 films under the design, made straight where the bed photo would lie, and it moves and zooms with the view; *Overview* and *Close-up* switch the camera, a bar says *LIVE* with the pictures a second, and one click stops it. The sheet of the X1 has *Live video* too, a small picture with a still of the other camera to switch to. It runs only while a window shows it, pauses for a photo, and stops after 10 minutes without a click. Where Home Assistant or xTool Studio shows the video, Promptline says so and takes nothing over until *Try again*; `live_view` switches it from the chat. Not yet tested on an X1.
