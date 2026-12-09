@@ -45,7 +45,7 @@ export interface McpOptions {
   readonly picture?: AskPicture | undefined;
   /** A picture engraved in each raster method by the window, for compare_engraving. */
   readonly compare?: Workspace["compare"];
-  /** The bytes of a file sent with the chat, for add_picture and import_svg; refused for any other. */
+  /** The bytes of a file sent with the chat, for the tools of files, such as import_svg and read_svg; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
@@ -112,7 +112,7 @@ export const INSTRUCTIONS = [
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates beside the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
-  "Place SVG files that the user sends with import_svg, without reading them: with fill, it makes them all one size, as large as fits on the material, and nests them there.",
+  "Place SVG files that the user sends with import_svg rather than writing their paths out again: with fill, it makes them all one size, as large as fits on the material, and nests them there; with own_size, each keeps the size of its file. Where you build on a file, change it or improve it, read it first with read_svg, which shows all of it, and then change the placed shapes with the tools.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",

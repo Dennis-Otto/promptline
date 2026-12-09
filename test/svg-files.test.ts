@@ -713,6 +713,54 @@ describe("the chat tool import_svg", () => {
     assert.equal(space.history.document, before);
   });
 
+  it("keeps the size that each file gives with own_size, in rows from x, y", async () => {
+    // The parts of a project drawn to measure: a wall of 40 by 20 mm and a wheel of 20 mm.
+    const files = { "/chat/3/Wand.svg": wide, "/chat/3/Rad.svg": round };
+    const { space, call } = placing(files);
+    const placed = (await call({
+      files: Object.keys(files),
+      own_size: true,
+      x: 5,
+      y: 5,
+      gap: 4,
+    })) as unknown as { groups: string[]; size: number | null; turned: number };
+    assert.deepEqual(
+      { size: placed.size, turned: placed.turned },
+      { size: null, turned: 0 },
+    );
+    const document = space.history.document;
+    assert.deepEqual(groupBox(document, placed.groups[0] as string), {
+      x: 5,
+      y: 5,
+      width: 40,
+      height: 20,
+    });
+    assert.deepEqual(groupBox(document, placed.groups[1] as string), {
+      x: 49,
+      y: 5,
+      width: 20,
+      height: 20,
+    });
+    // Fill false says the same; a size or fill beside it doesn't.
+    const again = placing(files);
+    assert.equal(
+      (
+        (await again.call({
+          files: ["/chat/3/Rad.svg"],
+          own_size: true,
+          fill: false,
+        })) as unknown as { size: number | null }
+      ).size,
+      null,
+    );
+    for (const beside of [{ size: 30 }, { fill: true }, { diameter: 10 }]) {
+      await assert.rejects(
+        again.call({ files: ["/chat/3/Rad.svg"], own_size: true, ...beside }),
+        /Give own_size without a size or fill: each keeps the size of its file\./,
+      );
+    }
+  });
+
   it("takes a size or fill, and only files of the chat of at most 20 MB", async () => {
     const { call } = placing({
       "/chat/1/A.svg": square,

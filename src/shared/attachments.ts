@@ -30,11 +30,19 @@ export const ATTACHMENT_TYPES = [
   "xs",
 ] as const;
 
-/** The most files that go with one message. */
-export const MAX_ATTACHMENTS = 10;
+/**
+ * The most files that go with one message: as many as the parts of a project, such as
+ * the walls, the lid and the wheels of a box, each an SVG of its own.
+ */
+export const MAX_ATTACHMENTS = 50;
 
 /** The most bytes of one file: 20 MB. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
+/** The most bytes of all files of one message together: 200 MB, as ten of the largest. */
+export const MAX_MESSAGE_BYTES = 200 * 1024 * 1024;
+
+const MB = 1024 * 1024;
 
 /** A file that goes with a message: its name, its bytes, and for a picture a small preview. */
 export interface Attachment {
@@ -69,6 +77,7 @@ export function attachmentsOf(raw: unknown, text: Text): Attachment[] | string {
   if (!Array.isArray(raw) || raw.length > MAX_ATTACHMENTS) {
     return text("chat.tooManyFiles", { count: MAX_ATTACHMENTS });
   }
+  let bytes = 0;
   for (const each of raw as unknown[]) {
     const file = (each ?? {}) as Record<string, unknown>;
     if (typeof file.name !== "string" || !(file.data instanceof Uint8Array)) {
@@ -80,11 +89,95 @@ export function attachmentsOf(raw: unknown, text: Text): Attachment[] | string {
     if (file.data.length > MAX_ATTACHMENT_BYTES) {
       return text("chat.fileTooLarge", { name: file.name, size: 20 });
     }
+    bytes += file.data.length;
+    if (bytes > MAX_MESSAGE_BYTES) {
+      return text("chat.filesTooLarge", { size: MAX_MESSAGE_BYTES / MB });
+    }
     if (file.sketch !== undefined && sketchNoteOf(file.sketch) === null) {
       return text("chat.noFile");
     }
   }
   return raw as Attachment[];
+}
+
+/** Why a file chosen for a message stays out: its kind, its size, one too many, or too many bytes in all. */
+export type LeftOut = "kind" | "large" | "many" | "total";
+
+/**
+ * The files chosen for the next message that go with it, by their index, and those
+ * that stay out with why, after what waits already: each that the agent can't read,
+ * that is larger than 20 MB, past the most files, or past the bytes of a message.
+ */
+export function admitted(
+  chosen: readonly { readonly name: string; readonly size: number }[],
+  waiting: { readonly count: number; readonly bytes: number },
+): {
+  readonly taken: readonly number[];
+  readonly left: readonly { readonly name: string; readonly why: LeftOut }[];
+} {
+  let { count, bytes } = waiting;
+  const taken: number[] = [];
+  const left: { name: string; why: LeftOut }[] = [];
+  chosen.forEach(({ name, size }, at) => {
+    const why: LeftOut | null = !attachable(name)
+      ? "kind"
+      : size > MAX_ATTACHMENT_BYTES
+        ? "large"
+        : count >= MAX_ATTACHMENTS
+          ? "many"
+          : bytes + size > MAX_MESSAGE_BYTES
+            ? "total"
+            : null;
+    if (why) {
+      left.push({ name, why });
+    } else {
+      taken.push(at);
+      count += 1;
+      bytes += size;
+    }
+  });
+  return { taken, left };
+}
+
+/** The most names that a line of the chat lists before it counts the rest. */
+export const NAMES_SHOWN = 3;
+
+const LEFT_OUT: readonly LeftOut[] = ["kind", "large", "many", "total"];
+
+/**
+ * One line of the chat that says which files stayed out and why, a sentence for each
+ * reason with at most NAMES_SHOWN names and how many more; null where none did.
+ */
+export function leftOutLine(
+  left: readonly { readonly name: string; readonly why: LeftOut }[],
+  text: Text,
+): string | null {
+  const sentences = LEFT_OUT.flatMap((why) => {
+    const names = left
+      .filter((each) => each.why === why)
+      .map((each) => each.name);
+    if (names.length === 0) {
+      return [];
+    }
+    const shown = names.slice(0, NAMES_SHOWN).join(", ");
+    const listed =
+      names.length > NAMES_SHOWN
+        ? text("chat.andMore", {
+            names: shown,
+            count: names.length - NAMES_SHOWN,
+          })
+        : shown;
+    const reason =
+      why === "kind"
+        ? text("chat.leftOutKind")
+        : why === "large"
+          ? text("chat.leftOutLarge", { size: MAX_ATTACHMENT_BYTES / MB })
+          : why === "many"
+            ? text("chat.tooManyFiles", { count: MAX_ATTACHMENTS })
+            : text("chat.filesTooLarge", { size: MAX_MESSAGE_BYTES / MB });
+    return [`${reason} ${text("chat.leftOut", { names: listed })}`];
+  });
+  return sentences.length > 0 ? sentences.join(" ") : null;
 }
 
 /**
@@ -114,9 +207,11 @@ export function safeName(name: string, taken: Set<string>): string {
 
 /**
  * The prompt with the paths of the files that go with it, for the agent to read; as it
- * is without. SVG files the agent places with import_svg rather than reading them, as
- * writing their paths out again takes long, and the projects of xTool Studio, which
- * are zips, it imports with import_xs.
+ * is without. An SVG file the agent reads with read_svg, which shows all of it, where
+ * the Read tool cuts long lines of path data, so that it can build on it and improve
+ * it; it places it with import_svg, at its own size or another, rather than writing
+ * its paths out again, which takes long, and changes it there with the tools. The
+ * projects of xTool Studio, which are zips, it imports with import_xs.
  */
 export function withAttachments(
   prompt: string,
@@ -127,7 +222,7 @@ export function withAttachments(
   }
   const list = paths.map((path) => `- ${path}`).join("\n");
   const svg = paths.some((path) => /\.svg$/i.test(path))
-    ? "\nPlace the SVG files with import_svg, which reads them; don't read them yourself."
+    ? "\nFor the SVG files, read_svg shows what each holds, all of its markup in parts, where the Read tool cuts long lines: read them where you build on them, change or improve them. Place them with import_svg, with own_size to keep the size that a file gives, such as parts drawn to measure, rather than writing their paths out again, then change the shapes with the tools, such as join_paths, smooth_path, normalize_paths and update_object."
     : "";
   const xs = paths.some((path) => /\.xs$/i.test(path))
     ? "\nImport the projects of xTool Studio (.xs) with import_xs, which reads them; don't read them yourself."

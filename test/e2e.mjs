@@ -1863,6 +1863,43 @@ async function steps(page, app) {
     ),
     "Taking a file off didn't give the field of the message the focus.",
   );
+  // The parts of a large project at once, 52 SVG files: 50 wait as chips, and one
+  // line of the chat names the two left out, not a line for each.
+  const failuresBefore = await page.$$eval(
+    "#messages .message.failure",
+    (lines) => lines.length,
+  );
+  await page.setInputFiles(
+    '.composer input[name="files"]',
+    Array.from({ length: 52 }, (_, n) => ({
+      name: `${String(n).padStart(2, "0")}_Teil.svg`,
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from("<svg/>"),
+    })),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".pending-files .pending-file").length === 50,
+    null,
+    { timeout: 5_000 },
+  );
+  const leftOut = await page.$$eval("#messages .message.failure", (lines) =>
+    lines.map((line) => line.textContent),
+  );
+  expect(
+    leftOut.length === failuresBefore + 1 &&
+      /50.*50_Teil\.svg, 51_Teil\.svg\.$/.test(leftOut.at(-1)),
+    `52 files left ${JSON.stringify(leftOut.slice(failuresBefore))} in the chat.`,
+  );
+  for (let left = 50; left > 0; left -= 1) {
+    await page.click(".pending-files .remove-file");
+  }
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(".pending-files .pending-file").length === 0,
+    null,
+    { timeout: 5_000 },
+  );
   await page.evaluate(() => document.activeElement?.blur());
   // Shift+Enter starts a new line of the message, which stays unsent.
   await page.focus('.composer textarea[name="prompt"]');
@@ -10346,6 +10383,31 @@ async function sizesSteps(page, app) {
       (id) => back.objects[id].style.stroke === shown.objects[id].style.stroke,
     ),
     "One undo didn't take the stroke of the whole layer back.",
+  );
+  // The agent reads the file to build on it, all of it, and places it at the size
+  // that the file gives, which one undo takes back.
+  const read = await call("read_svg", { file: sent });
+  expect(
+    read.file === "Kugel.svg" &&
+      read.markup.length === read.characters &&
+      read.next === null &&
+      read.drawing !== null &&
+      read.size !== null,
+    `read_svg read ${JSON.stringify({ ...read, markup: read.markup.length })}.`,
+  );
+  const objectsBefore = Object.keys(back.objects).length;
+  const own = await call("import_svg", { files: [sent], own_size: true });
+  expect(
+    own.size === null &&
+      near(own.boxes[0].width, read.drawing.width) &&
+      near(own.boxes[0].height, read.drawing.height),
+    `import_svg with own_size placed ${JSON.stringify(own)} for ${JSON.stringify(read.drawing)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  expect(
+    Object.keys((await page.evaluate(() => window.app.document())).objects)
+      .length === objectsBefore,
+    "One undo didn't take the bauble at its own size back.",
   );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.

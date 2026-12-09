@@ -375,6 +375,7 @@ import {
 } from "../../shared/document/subpaths.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import { type SvgFile, svgFilesEdit } from "../../shared/document/svg-files.ts";
+import { SVG_PART, svgReading } from "../../shared/document/svg-read.ts";
 import {
   insertTemplateEdit,
   MAX_TEMPLATE_NAME,
@@ -7476,7 +7477,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_svg",
     title: "Place SVG files",
     description:
-      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
+      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; read_svg shows what a file holds, to build on it or improve it, and this tool places it rather than you writing its paths out again. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. With own_size, each keeps the size that its file gives, in mm from its width, height and viewBox, such as the parts of a box drawn to measure, and they lie in rows from x, y. Else all take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
     input: {
       files: z
         .array(z.string().min(1))
@@ -7516,6 +7517,12 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether a drawing may turn by the degree while it is nested rather than only half round, false unless given",
         ),
+      own_size: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each keeps the size that its file gives, in rows from x, y, without a size or fill; false unless given",
+        ),
     },
     readOnly: false,
     run: async (workspace, args) => {
@@ -7528,8 +7535,14 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const by = sizes[0];
-      const fill = args.fill ?? by === undefined;
-      if (fill === (by !== undefined)) {
+      const own = args.own_size === true;
+      if (own && (by !== undefined || args.fill === true)) {
+        throw new DocumentError(
+          "Give own_size without a size or fill: each keeps the size of its file.",
+        );
+      }
+      const fill = args.fill ?? (by === undefined && !own);
+      if (!own && fill === (by !== undefined)) {
         throw new DocumentError(
           fill ? "Give a size or fill, not both." : "Give a size, or fill.",
         );
@@ -7542,7 +7555,9 @@ export const TOOLS: readonly Tool[] = [
         turn: args.turn,
       };
       if (!fill) {
-        const size = args[by as (typeof sizes)[number]] as number;
+        const size = own
+          ? null
+          : (args[by as (typeof sizes)[number]] as number);
         const made = svgFilesEdit(workspace.history.document, files, size, {
           layer: args.layer,
           x: args.x,
@@ -7582,6 +7597,36 @@ export const TOOLS: readonly Tool[] = [
         skipped: made.skipped,
         boxes: drawnBoxes(workspace.history.document, made.groups),
       };
+    },
+  }),
+  tool({
+    name: "read_svg",
+    title: "Read an SVG file",
+    description: `Reads an SVG file that the user sent with a message of the chat, by the path that the message names, to build on it, change or improve it: its size in mm from its width, height and viewBox, the box of what it draws at that size, how many of each element it has, the colours of the strokes and fills of its shapes with how many shapes each, its groups and layers by name, its texts, what import_svg leaves out, and its markup, all of it in parts of at most ${SVG_PART} characters from \`from\`, with \`next\` for the next part or null at its end, as the Read tool cuts long lines of path data. Place the drawing with import_svg, with own_size to keep its size, rather than writing its paths out again, then change the shapes with the tools.`,
+    input: {
+      file: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of the SVG file, as the message of the chat names it",
+        ),
+      from: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+          "The character that the part of the markup starts at, the next of the answer before; 0 unless given",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, args) => {
+      const { name, markup } = chatSvg(workspace, args.file);
+      try {
+        return svgReading(name, markup, args.from);
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
     },
   }),
   tool({

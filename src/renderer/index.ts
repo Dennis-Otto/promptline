@@ -51,9 +51,8 @@ import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
 import {
-  attachable,
-  MAX_ATTACHMENT_BYTES,
-  MAX_ATTACHMENTS,
+  admitted,
+  leftOutLine,
   type ObjectReference,
 } from "../shared/attachments.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
@@ -4511,29 +4510,32 @@ async function thumbnailOf(file: File): Promise<string | undefined> {
     return undefined;
   }
 }
-/** Files for the next message, a sketch with its note; one that can't go says why in the chat. */
+/**
+ * Files for the next message, a sketch with its note; those that can't go say so in
+ * one line of the chat, with why, however many there were.
+ */
 function addFiles(files: Iterable<File>, sketch?: SketchNote) {
-  for (const file of files) {
-    const why = !attachable(file.name)
-      ? text("chat.fileKind", { name: file.name })
-      : file.size > MAX_ATTACHMENT_BYTES
-        ? text("chat.fileTooLarge", { name: file.name, size: 20 })
-        : filesOf(pending).length >= MAX_ATTACHMENTS
-          ? text("chat.tooManyFiles", { count: MAX_ATTACHMENTS })
-          : null;
-    if (why) {
-      // An error always has its line in the chat.
-      show(chatEventHtml({ type: "error", message: why }, text) as string);
-    } else {
-      const item: Pending = sketch ? { file, sketch } : { file };
-      pending.push(item);
-      void thumbnailOf(file).then((thumb) => {
-        if (thumb) {
-          item.thumb = thumb;
-          showPending();
-        }
-      });
-    }
+  const chosen = [...files];
+  const waiting = filesOf(pending);
+  const { taken, left } = admitted(chosen, {
+    count: waiting.length,
+    bytes: waiting.reduce((sum, file) => sum + file.size, 0),
+  });
+  for (const at of taken) {
+    const file = chosen[at] as File;
+    const item: Pending = sketch ? { file, sketch } : { file };
+    pending.push(item);
+    void thumbnailOf(file).then((thumb) => {
+      if (thumb) {
+        item.thumb = thumb;
+        showPending();
+      }
+    });
+  }
+  const why = leftOutLine(left, text);
+  if (why) {
+    // An error always has its line in the chat.
+    show(chatEventHtml({ type: "error", message: why }, text) as string);
   }
   showPending();
 }

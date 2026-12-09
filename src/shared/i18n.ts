@@ -279,6 +279,7 @@ const EN = {
   "chat.tool.replace_picture": "Replace a picture",
   "chat.tool.add_picture": "Place a picture",
   "chat.tool.import_svg": "Place SVG files",
+  "chat.tool.read_svg": "Read an SVG file",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
@@ -365,6 +366,13 @@ const EN = {
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
   "chat.tooManyFiles": "At most {count} files go with a message.",
+  "chat.filesTooLarge":
+    "The files of a message have at most {size} MB together.",
+  "chat.leftOutKind":
+    "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, SVG, DXF, TXT or XS.",
+  "chat.leftOutLarge": "A file has at most {size} MB.",
+  "chat.leftOut": "Left out: {names}.",
+  "chat.andMore": "{names} and {count} more",
   "chat.noFile": "A file came without its name or its content.",
   "chat.fileKind":
     "{name} can't go with a message: only pictures, PDFs and text, such as PNG, JPEG, PDF, SVG, DXF or TXT.",
@@ -2656,6 +2664,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.replace_picture": "Bild ersetzen",
   "chat.tool.add_picture": "Bild platzieren",
   "chat.tool.import_svg": "SVG-Dateien platzieren",
+  "chat.tool.read_svg": "SVG-Datei lesen",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
@@ -2742,6 +2751,13 @@ const DE: Record<MessageKey, string> = {
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
   "chat.tooManyFiles": "Höchstens {count} Dateien gehen mit einer Nachricht.",
+  "chat.filesTooLarge":
+    "Die Dateien einer Nachricht haben zusammen höchstens {size} MB.",
+  "chat.leftOutKind":
+    "Nur Bilder, PDFs, Text und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, SVG, DXF, TXT oder XS.",
+  "chat.leftOutLarge": "Eine Datei hat höchstens {size} MB.",
+  "chat.leftOut": "Nicht dabei: {names}.",
+  "chat.andMore": "{names} und {count} weitere",
   "chat.noFile": "Eine Datei kam ohne ihren Namen oder ihren Inhalt.",
   "chat.fileKind":
     "{name} kann nicht mit einer Nachricht gehen: nur Bilder, PDFs und Text, etwa PNG, JPEG, PDF, SVG, DXF oder TXT.",

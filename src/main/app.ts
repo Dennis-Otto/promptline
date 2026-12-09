@@ -1090,7 +1090,7 @@ export function startApp(
     const askPicture = pagePicture(ipcMain, pageWindow);
     // The geometry that only the window computes, for the chat and for the export.
     const askGeometry = pageGeometry(ipcMain, pageWindow);
-    // The files sent with the chat, which add_picture and import_svg alone may read.
+    // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles();
     // The pictures of the chat for the phone, small as the codec of Electron makes them.
     const shrink = shrinker(electron.nativeImage);

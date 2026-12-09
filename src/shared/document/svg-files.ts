@@ -1,9 +1,10 @@
 /**
  * The drawings of SVG files that the chat places: each a group of its own, named after
- * its file, so that it moves and nests as one; all at one size, the longer side of what
- * each draws by its outline, without the empty margin of its file, or its width, its
- * height or the diameter of its round part; and the largest size at which they all fit
- * onto the material, as nesting finds it. They take the process of their layer: on a
+ * its file, so that it moves and nests as one; each at the size that its file gives,
+ * such as the parts of a box drawn to measure, or all at one size, the longer side of
+ * what each draws by its outline, without the empty margin of its file, or its width,
+ * its height or the diameter of its round part; and the largest size at which they all
+ * fit onto the material, as nesting finds it. They take the process of their layer: on a
  * layer that cuts or scores, each shape is its outline, without a fill.
  */
 
@@ -209,19 +210,20 @@ function layerFor(
 
 /**
  * The step that places the drawings of the files, each scaled so that the longer side
- * of what it draws is `size` mm, or what `by` names, as a group named after its file:
- * in rows from x, y across the artboard, a gap between them.
+ * of what it draws is `size` mm, or what `by` names, or at the size that its file gives
+ * for a size of null, as a group named after its file: in rows from x, y across the
+ * artboard, a gap between them.
  */
 export function svgFilesEdit(
   document: Document,
   files: readonly SvgFile[],
-  size: number,
+  size: number | null,
   options: SvgFilesOptions = {},
 ): SvgFilesEdit {
   if (files.length === 0) {
     throw new DocumentError("No SVG file to place.");
   }
-  if (!(size > 0)) {
+  if (size !== null && !(size > 0)) {
     throw new DocumentError("The size of a drawing is more than 0 mm.");
   }
   const gap = options.gap ?? NEST_GAP;
@@ -266,7 +268,9 @@ export function svgFilesEdit(
       skipped.add(tag);
     }
     const scale =
-      size / measureOf(file, natural.shapes, options.by ?? "longer");
+      size === null
+        ? 1
+        : size / measureOf(file, natural.shapes, options.by ?? "longer");
     const { shapes } = importSvg(file.markup, scale);
     const box = shapesBox(shapes) as Box;
     // A new row where the drawing would reach beyond the artboard.

@@ -49,7 +49,8 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `fit_text_in_shape` | a text as large as the outlines of its letters fit into a closed shape, such as a heart, a coaster or a plate, at a margin from its edge (2 mm unless given) and in its middle; with `lines`, its words may break into up to 3 even, centred lines where that makes them larger; one step |
 | `add_stencil_bridges` | bridges for the islands in the letters of texts and paths, such as the middle of an O, an A or an 8, as a stencil needs them: one for each island, the shortest that holds it, away from where it runs thin, about an eighth of the height of the capitals wide unless given; a text becomes a path of its letters; one step |
 | `weld_letters` | the letters of a text or a path welded into one piece, as a name to cut out: united where they touch, joined to their neighbour by a connector just above their line where they don't, the dot of an i to its stem, and along a bar where asked; returns how many pieces are left, 1 where all hold together |
-| `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file, all of one size, the longer side of what each draws by its outline, or its `width`, its `height` or the `diameter` of its round part, such as the outer diameter of a bauble without its hanger; returns the box of each; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
+| `import_svg` | the drawings of SVG files sent with a message of the chat, each a group named after its file; with `own_size` each at the size that its file gives, such as the parts of a box drawn to measure, in rows from a point; else all of one size, the longer side of what each draws by its outline, or its `width`, its `height` or the `diameter` of its round part, such as the outer diameter of a bauble without its hanger; returns the box of each; with fill, the largest size at which nesting fits them all onto the material, nested there, while the window shows each size that it tries; else in rows from a point |
+| `read_svg` | what an SVG file sent with a message of the chat holds, to build on it, change or improve it: its size in mm, the box of what it draws, its elements, the colours of its shapes, its groups and layers, its texts, what `import_svg` leaves out, and all of its markup in parts of 40,000 characters, as the Read tool of Claude Code cuts long lines of path data |
 | `import_xs` | a project of xTool Studio (`.xs`) sent with a message of the chat, its objects where xTool Studio draws them, on a layer for each process with the power, speed and passes of the project; into an empty document with the working area of its machine, else as layers on top; names what it left out |
 | `personalize_picture` | a design made anew for other names from a picture or objects: a picture job for each name, the first alone as a sample, the rest with `all` |
 | `move_objects` | objects onto a layer, above its other objects |
@@ -212,6 +213,12 @@ The chat on the right sends each message to the `claude` that you installed and 
 - without the tools and skills of Claude Code itself (`--tools`, `--disable-slash-commands`), only Read where files go with the message, which makes each request about a tenth as long;
 - with the tools of Promptline at once (`ENABLE_TOOL_SEARCH=false`), not behind a search for them that would cost a round of the model at every message;
 - at the pace that the list under the chat chooses: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
+
+### Files with a message
+
+The paperclip, a drop or a paste adds files to the next message: pictures, PDFs, text, SVG, DXF and projects of xTool Studio, at most 50, each at most 20 MB and all of them at most 200 MB together, such as every part of a box, an SVG each. Those that can't go stay out, and one line of the chat names them with why.
+
+The agent reads an SVG file with `read_svg`, which shows all of it, where the Read tool cuts long lines of path data: it can build on a design, change it or improve it, not only place it. It places the drawing with `import_svg`, with `own_size` to keep the size of the file, rather than writing its paths out again, and changes the shapes there with the tools, such as `join_paths`, `smooth_path`, `normalize_paths` and `update_object`.
 
 ### One process for the chat
 
