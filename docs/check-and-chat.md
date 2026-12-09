@@ -36,6 +36,8 @@ An area kept free is a helper that the laser never runs: a rectangle, an ellipse
 
 The place it covers is the inside of its closed outlines on the artboard, the frame of a picture, or the line of an open path. Turning the helper off ends the area as well. A clamp that holds the material, a screw, or a place for another part later are what it is made for.
 
+The clamps, weights and magnets that a photo of the X1's bed finds come as areas in one click: **Halter freihalten** ("Keep holders free") in the sheet of the X1 or in the menu of a right click on the canvas, or `reserve_area` with `holders`, makes one area for each holder that none covers yet, a rectangle turned with it and 2 mm larger, named *Halter* and its number. One step, which undo takes back ([xTool devices](xtool-devices.md#x1)).
+
 ## The check after a turn of the agent
 
 After a turn that changed the drawing, Promptline checks it and gives the agent, once, the findings that the turn made, each place with its objects, its point in mm and its key, at most eight places of a kind and the count of the rest. It never sends a finding that was there before the turn, one that a template brought, one that is left as it is, or one that it sent already. The message asks the agent to fix a slip and look at its place with `render_preview` and a region around it, and to leave what is meant so with `acknowledge_findings` and one sentence, without changing anything else. The settings turn this check off.

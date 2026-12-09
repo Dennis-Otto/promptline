@@ -57,6 +57,17 @@ A series can go onto the pieces found, such as wooden tags or slices of a branch
 - **One step.** Undo takes it back. Names left over are said, and pieces left over stay empty; specks smaller than a square centimetre don't count as pieces.
 - **After a photo.** The option is greyed out until a photo of the bed has found the material.
 
+A photo of the bed finds every piece of material by itself, with its outline, and what holds it down.
+
+- **Several pieces.** Two coasters on the bed are two pieces, also where they touch, and coarse material such as slate counts as well as smooth plywood. The pieces are numbered as a reader goes, rows from the top, each from the left, alike in the series, the chat and the canvas.
+- **Never the frame.** The frame around the honeycomb and the edges of the honeycomb are never a piece: bands along the border of the photo, thin strips and small bits along it are left out.
+- **Holders.** Small things of another colour at the edge of a piece or on it, such as white clamps, weights or magnets, are holders, no material: the piece goes around them, and the canvas outlines them in orange. Inside a piece, only what is lighter than it is a holder; a darker mark there is a burn or a knot of the material.
+- **Keep holders free.** The sheet says how many holders the photo found, with *Keep holders free*; a right click on the canvas has *Keep Holders Free* too. Each holder gets an [area kept free](check-and-chat.md#areas-kept-free), a rectangle turned with it and 2 mm larger, named *Holder* and its number, which the check and the nesting keep the parts off. One step: undo takes them all back. Promptline offers it and never does it by itself, so that the photo stays one step of its own.
+- **Outline as Path.** A right click on a piece of the photo has *Outline as Path*, which draws the edge of that piece as a path on the top layer, its holes in it, curved where the edge goes on smoothly; *All Outlines as Paths* draws every piece. The path is selected, to cut a coaster's shape again or to lay a design within it.
+- **The chat.** `capture_bed` and `read_bed` list every piece and every holder with its number, box, area and outline; `reserve_area` with `holders` keeps them free, `outline_pieces` draws the outlines, and `set_material_zone` with `find` finds all again on the photo under the drawing.
+- **Out to the edge.** A piece reaches out to its edge, a dark one of slate too: on made-up photos the outline of a round coaster lies within half a millimetre of its edge, where it used to lie up to 3 mm inside it; only sharp corners lose a millimetre or two.
+- **Not yet tested** on photos of a real X1: the recognition was tuned on made-up photos of a honeycomb with boards, slate coasters, white clamps and the frame.
+
 The height comes from the red dot, as in xTool Studio: the height above the dot's zero, as xTool Studio shows it, such as 49.3 mm for 3 mm plywood on the honeycomb ([decision 0253](decisions/0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md), [decision 0306](decisions/0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md)). It depends on what lies under the material, so it isn't the thickness; the thickness field stays the material's, and names its preset.
 
 - **One point.** *Measure Height*, then a click on the material in the picture, away from its edges; Escape or *Cancel* gives the click up.
@@ -206,6 +217,7 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 9. **Where it lies.** Draw a 20 mm square on the plywood in the photo, *Open in xTool Studio*: the square should lie on the same spot of the plywood there.
 10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
 11. **Place on Material.** A 40 × 20 mm design on an empty artboard, a smaller offcut and a larger one on the bed, *Place on Material*: one window, then the design lies in the middle of the larger offcut, turned with it, and xTool Studio opens with it on the same spot.
+12. **Clamps and coasters.** Two slate coasters and a board held by two white clamps, *Take photo*: the sheet should say three pieces and two holders, the frame of the bed outlined nowhere; *Keep holders free* puts a purple area on each clamp, and *Outline as Path* on a coaster draws its edge within half a millimetre.
 
 ### C1, with a printed sheet on the 12-inch mat
 

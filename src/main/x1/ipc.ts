@@ -332,6 +332,7 @@ export function laserHandlers(
               capture.photo,
               capture.zone,
               heights,
+              capture.outlines,
             ),
           },
         ],
@@ -454,7 +455,13 @@ export function laserHandlers(
             {
               type: "set-bed",
               bed: again
-                ? photographedBed(bed, again.photo, again.zone, heights)
+                ? photographedBed(
+                    bed,
+                    again.photo,
+                    again.zone,
+                    heights,
+                    again.outlines,
+                  )
                 : { shown: true, kept: false, ...bed, heights },
             },
           ],

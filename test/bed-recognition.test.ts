@@ -1,0 +1,336 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  calmLimit,
+  edgeDistance,
+  gapsOf,
+  grownFrom,
+  isFrame,
+  MATERIAL_SCALE,
+  materialOf,
+  type Piece,
+} from "../src/shared/camera/material.ts";
+import {
+  bedPhoto,
+  CLAMP,
+  disc,
+  FRAME,
+  hexagon,
+  PHOTO_SCALE,
+  POPLAR,
+  rectangle,
+  SLATE,
+} from "./bed-photos.ts";
+
+/** The box of a piece in whole mm, to compare with what was laid on the bed. */
+const boxOf = (piece: Piece) =>
+  [piece.box.x, piece.box.y, piece.box.width, piece.box.height].map((value) =>
+    Math.round(value),
+  );
+
+/** Whether a box found lies within a few mm of the one expected. */
+function near(
+  found: readonly number[],
+  expected: readonly number[],
+  slack = 2,
+): boolean {
+  return found.every(
+    (value, at) => Math.abs(value - (expected[at] as number)) <= slack,
+  );
+}
+
+/** The pieces found, by their left edge, which is the order the tests lay them in. */
+const byLeft = (pieces: readonly Piece[]) =>
+  [...pieces].sort((one, two) => one.box.x - two.box.x).map(boxOf);
+
+/** A board of poplar, held by white clamps at two edges and a white magnet on it. */
+const CLAMPED = [
+  { shape: rectangle(60, 50, 250, 160), colour: POPLAR },
+  { shape: rectangle(120, 40, 20, 30), colour: CLAMP },
+  { shape: rectangle(300, 120, 30, 20), colour: CLAMP },
+  { shape: disc(200, 130, 9), colour: CLAMP },
+];
+
+describe("several pieces on a photo of the bed", () => {
+  it("finds both of two coasters of coarse slate, each with its outline", () => {
+    // The camera found only one of two slate coasters: its grey spreads nearly as
+    // much as an even sheet may, and the second spreads a little more.
+    for (const [texture, mottle] of [
+      [0, 0],
+      [12, 10],
+      [16, 14],
+    ] as const) {
+      const found = materialOf(
+        bedPhoto(300, 200, [
+          { shape: hexagon(80, 100, 52), colour: SLATE, texture, mottle },
+          {
+            shape: hexagon(210, 100, 52),
+            colour: SLATE,
+            texture: texture * 1.3,
+            mottle: mottle * 1.3,
+          },
+        ]),
+        PHOTO_SCALE,
+      );
+      assert.equal(found.pieces.length, 2, `texture ${texture}`);
+      const [left, right] = byLeft(found.pieces);
+      // A hexagon of a radius of 52 mm is 104 mm across its corners and 90 mm high,
+      // 7025 mm²: found out to its edges, but for a millimetre or two of its sharp
+      // corners, where the camera found it 4 mm smaller on every side.
+      assert.ok(near(left as number[], [29, 55, 102, 90]), `${left}`);
+      assert.ok(near(right as number[], [159, 55, 102, 90]), `${right}`);
+      for (const piece of found.pieces) {
+        assert.equal(piece.loops.length, 1);
+        assert.ok(piece.area > 6950 && piece.area < 7100, `${piece.area}`);
+      }
+      assert.deepEqual(found.holders, []);
+    }
+  });
+
+  it("finds a dark piece out to its edges, at the border of the photo and round its hole", () => {
+    // The camera found slate 2.5 mm smaller on every side than it is, and more at its
+    // corners, which a path of its outline would cut off.
+    const found = materialOf(
+      bedPhoto(240, 150, [
+        { shape: rectangle(0, 0, 60, 60), colour: SLATE, texture: 8 },
+        {
+          shape: (x, y) =>
+            rectangle(120, 40, 80, 80)(x, y) &&
+            !rectangle(150, 70, 20, 20)(x, y),
+          colour: SLATE,
+          texture: 8,
+        },
+      ]),
+      PHOTO_SCALE,
+    );
+    const [corner, framed] = byLeft(found.pieces);
+    assert.ok(near(corner as number[], [0, 0, 60, 60], 0.5), `${corner}`);
+    assert.ok(near(framed as number[], [120, 40, 80, 80], 0.5), `${framed}`);
+    const ring = found.pieces.find(({ box }) => box.x > 100) as Piece;
+    assert.equal(ring.loops.length, 2);
+    assert.ok(Math.abs(ring.area - (6400 - 400)) < 40, `${ring.area}`);
+    // Without a honeycomb around it, nothing tells its edge apart: it stays as found.
+    const alone = materialOf(
+      bedPhoto(100, 80, [
+        { shape: rectangle(0, 0, 100, 80), colour: SLATE, texture: 2 },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.deepEqual(byLeft(alone.pieces), [[0, 0, 100, 80]]);
+  });
+
+  it("finds two coasters that touch as two", () => {
+    const found = materialOf(
+      bedPhoto(300, 200, [
+        { shape: disc(100, 100, 45), colour: POPLAR },
+        { shape: disc(190, 100, 45), colour: POPLAR },
+      ]),
+      PHOTO_SCALE,
+    );
+    const [left, right] = byLeft(found.pieces);
+    assert.equal(found.pieces.length, 2);
+    assert.ok(near(left as number[], [55, 55, 90, 90]), `${left}`);
+    assert.ok(near(right as number[], [145, 55, 90, 90]), `${right}`);
+  });
+
+  it("never takes the frame of the bed or an edge of the honeycomb for a piece", () => {
+    // The camera took bands of the frame along the border of the photo for material.
+    const found = materialOf(
+      bedPhoto(400, 250, [
+        { shape: rectangle(0, 0, 400, 16), colour: FRAME },
+        { shape: rectangle(0, 0, 16, 250), colour: FRAME },
+        // A thin edge of the honeycomb across the middle, and a bit of the frame in a
+        // corner.
+        { shape: rectangle(60, 220, 240, 8), colour: FRAME },
+        { shape: rectangle(340, 236, 60, 14), colour: FRAME },
+        { shape: rectangle(80, 60, 200, 120), colour: POPLAR },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.deepEqual(byLeft(found.pieces), [[80, 60, 200, 120]]);
+    assert.deepEqual(found.holders, []);
+    // The frame is no material in the mask either.
+    const { cells, width } = found.mask;
+    const at = (x: number, y: number) =>
+      cells[
+        Math.floor(y * MATERIAL_SCALE) * width + Math.floor(x * MATERIAL_SCALE)
+      ];
+    assert.equal(at(200, 8), 0);
+    assert.equal(at(8, 120), 0);
+    assert.equal(at(180, 224), 0);
+    assert.equal(at(180, 120), 1);
+  });
+
+  it("keeps the frame as material on a scan, which shows none", () => {
+    const found = materialOf(
+      bedPhoto(300, 200, [
+        { shape: rectangle(0, 0, 300, 16), colour: FRAME },
+        { shape: rectangle(60, 50, 200, 120), colour: POPLAR },
+        { shape: rectangle(120, 40, 20, 30), colour: CLAMP },
+      ]),
+      PHOTO_SCALE,
+      undefined,
+      { bed: false },
+    );
+    assert.ok(
+      found.pieces.some((piece) => near(boxOf(piece), [0, 0, 300, 16])),
+    );
+    assert.deepEqual(found.holders, []);
+  });
+});
+
+describe("what holds the material down", () => {
+  it("finds the white clamps at the edges of a board and a magnet on it, each with its outline", () => {
+    const found = materialOf(bedPhoto(400, 250, CLAMPED), PHOTO_SCALE);
+    assert.deepEqual(byLeft(found.pieces), [[60, 50, 250, 160]]);
+    const holders = byLeft(found.holders);
+    assert.equal(holders.length, 3);
+    assert.ok(near(holders[0] as number[], [120, 40, 20, 30]), `${holders[0]}`);
+    assert.ok(
+      near(holders[1] as number[], [191, 121, 18, 18]),
+      `${holders[1]}`,
+    );
+    assert.ok(
+      near(holders[2] as number[], [300, 120, 30, 20]),
+      `${holders[2]}`,
+    );
+    for (const holder of found.holders) {
+      // Each is one solid outline, of all that it covers.
+      assert.equal(holder.loops.length, 1);
+      assert.ok(holder.grey > 200);
+    }
+    // The board's outline goes around the clamps: they are no material.
+    const board = found.pieces[0] as Piece;
+    assert.ok(board.area < 250 * 160 - 600, `${board.area}`);
+  });
+
+  it("finds a dark weight at the edge of a board, and takes a dark mark on it for a burn", () => {
+    const found = materialOf(
+      bedPhoto(300, 200, [
+        { shape: rectangle(40, 40, 200, 120), colour: POPLAR },
+        { shape: rectangle(225, 80, 30, 30), colour: [70, 70, 72] },
+        { shape: rectangle(100, 80, 30, 30), colour: [60, 48, 36] },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.deepEqual(byLeft(found.pieces), [[40, 40, 200, 120]]);
+    const [weight] = byLeft(found.holders);
+    assert.equal(found.holders.length, 1);
+    assert.ok(near(weight as number[], [225, 80, 30, 30]), `${weight}`);
+    // The burn is a hole of the board, and the weight a notch in its edge.
+    const board = found.pieces[0] as Piece;
+    assert.equal(board.loops.length, 2);
+    assert.ok(board.area < 200 * 120 - 900 - 400, `${board.area}`);
+  });
+
+  it("lets a piece of other colour be, that is too large to hold one, or lies far off", () => {
+    const found = materialOf(
+      bedPhoto(400, 250, [
+        { shape: rectangle(40, 40, 120, 120), colour: POPLAR },
+        // Of slate, beside it: larger than a third of it.
+        { shape: rectangle(162, 40, 80, 80), colour: SLATE },
+        // An offcut of poplar beside it, of its colour.
+        { shape: rectangle(40, 163, 20, 15), colour: POPLAR },
+        // Two small pieces side by side, neither a third of the other.
+        { shape: rectangle(40, 190, 40, 40), colour: POPLAR },
+        { shape: rectangle(83, 190, 40, 40), colour: SLATE },
+        // A small white clamp far from all, and a black rubber foot.
+        { shape: rectangle(320, 180, 15, 20), colour: CLAMP },
+        { shape: rectangle(300, 60, 12, 12), colour: [4, 4, 4] },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.equal(found.pieces.length, 4);
+    assert.deepEqual(found.holders, []);
+  });
+});
+
+describe("the measures of the recognition", () => {
+  it("counts more spread as calm where the honeycomb is busier, up to a limit", () => {
+    const allowed = new Uint8Array(100).fill(1);
+    assert.equal(calmLimit(new Float32Array(100), allowed), 9);
+    assert.equal(calmLimit(new Float32Array(100).fill(48), allowed), 12);
+    assert.equal(calmLimit(new Float32Array(100).fill(400), allowed), 20);
+    // Only what may be material counts.
+    const some = Uint8Array.from({ length: 100 }, (_, at) => (at < 10 ? 1 : 0));
+    const spread = Float32Array.from({ length: 100 }, (_, at) =>
+      at < 10 ? 60 : 0,
+    );
+    assert.equal(calmLimit(spread, some), 15);
+  });
+
+  it("grows each piece from its own seeds, so that two at a neck stay two", () => {
+    // Two squares of 5 pixels joined by a neck of one pixel, a seed in each, and a
+    // pixel that no seed reaches.
+    const width = 13;
+    const rows = [
+      "1111100000001",
+      "1111100000000",
+      "1111111111111",
+      "1111100001111",
+      "1111100001111",
+    ];
+    const cells = Uint8Array.from(rows.join(""), (on) => (on === "1" ? 1 : 0));
+    const seeds = new Uint8Array(cells.length);
+    seeds[2 * width + 1] = 1;
+    seeds[2 * width + 11] = 1;
+    const pieces = grownFrom({ cells, width, height: rows.length }, seeds);
+    assert.equal(pieces.length, 2);
+    const [left, right] = pieces as [number[], number[]];
+    assert.ok(left.includes(0) && !left.includes(2 * width + 12));
+    assert.ok(right.includes(4 * width + 12));
+    assert.ok(!left.includes(12) && !right.includes(12));
+    assert.equal(
+      left.length + right.length,
+      cells.reduce((sum, on) => sum + on, 0) - 1,
+    );
+  });
+
+  it("counts the border of a mask as its edge", () => {
+    const inside = edgeDistance({
+      cells: new Uint8Array(25).fill(1),
+      width: 5,
+      height: 5,
+    });
+    assert.equal(inside[0], 1);
+    assert.equal(inside[12], 3);
+  });
+
+  it("tells the frame by its shape and where it lies", () => {
+    const [width, height] = [200, 200];
+    const border = edgeDistance({
+      cells: new Uint8Array(width * height).fill(1),
+      width,
+      height,
+    });
+    const block = (left: number, top: number, across: number, down: number) =>
+      Array.from({ length: across * down }, (_, at) => {
+        return (top + Math.floor(at / across)) * width + left + (at % across);
+      });
+    // At 2 pixels per mm: a band of 10 by 90 mm along the border.
+    assert.equal(isFrame(block(0, 0, 180, 20), width, border), true);
+    // The same in the middle is material, but a thin long strip is not.
+    assert.equal(isFrame(block(10, 80, 180, 20), width, border), false);
+    assert.equal(isFrame(block(10, 80, 190, 10), width, border), true);
+    // A small square along the border is a bit of the frame; one inside is none.
+    assert.equal(isFrame(block(0, 0, 40, 40), width, border), true);
+    assert.equal(isFrame(block(60, 60, 40, 40), width, border), false);
+    // A large square along the border is material.
+    assert.equal(isFrame(block(0, 0, 120, 120), width, border), false);
+  });
+
+  it("measures the gaps between patches up to a reach", () => {
+    const width = 20;
+    const row = (from: number, to: number, y = 0) =>
+      Array.from({ length: to - from }, (_, at) => y * width + from + at);
+    const gaps = gapsOf(
+      [row(0, 3), row(6, 9), row(8, 10), row(18, 20, 4)],
+      width,
+      5,
+      4,
+    );
+    assert.equal(gaps.get("0 1"), 3);
+    assert.equal(gaps.get("1 2"), 0);
+    assert.equal(gaps.has("0 3"), false);
+  });
+});

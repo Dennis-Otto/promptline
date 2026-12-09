@@ -226,7 +226,10 @@ describe("the tools of the X1's bed", () => {
     assert.equal(result.type, "image/jpeg");
     assert.deepEqual([...result.image], [...Buffer.from("/9j/4AAQ", "base64")]);
     assert.match(result.text, /^The bed by the far camera, 615 × 320 mm/);
-    assert.match(result.text, /Material found: \[\{"box"/);
+    assert.match(
+      result.text,
+      /Material found, 1 piece\(s\) in the order that a reader goes, which read_bed and outline_pieces number from 1: \[\{"box"/,
+    );
     assert.match(result.text, /3000 mm² in 1 outline/);
     // Without a guess at its material, the agent hears that none suits.
     assert.match(result.text, /looks like none that Promptline tells apart/);
@@ -405,7 +408,7 @@ describe("the tools of the X1's bed", () => {
     assert.ok(isToolImage(result));
     assert.match(
       result.text,
-      /^A detail photo by the close camera from 3 photos, 200 × 100 mm from 100, 50, made straight for material of 6 mm\. Material found:/,
+      /^A detail photo by the close camera from 3 photos, 200 × 100 mm from 100, 50, made straight for material of 6 mm\. Material found, 1 piece\(s\)/,
     );
     assert.equal(space.history.document.bed?.photo?.camera, "near");
     assert.equal(space.history.steps.at(-1)?.label, "Take a detail photo");
@@ -636,6 +639,8 @@ describe("the tools of the X1's bed", () => {
       shown: false,
       kept: false,
       zone: null,
+      pieces: [],
+      holders: [],
       paired: false,
       c1Paired: false,
     });

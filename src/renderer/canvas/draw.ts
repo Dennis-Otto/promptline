@@ -211,6 +211,9 @@ function drawPicture(
 /** The colour of the outline of the zone where objects belong on the material. */
 export const ZONE_COLOR = "#34c759";
 
+/** The colour of the outlines of the holders on the photo, such as clamps, which are no material. */
+export const HOLDER_COLOR = "#ff9f0a";
+
 /** The path data of the outlines of a zone, each closed. */
 export function zonePath(
   zone: readonly (readonly (readonly [number, number])[])[],
@@ -226,7 +229,7 @@ export const BED_VEIL = 0.35;
 /**
  * The bed under the drawing: the photo of the X1's camera in its place, all of it as
  * xTool Studio shows it, beyond the artboard under a veil of the canvas's colour; over
- * it the outline of the zone where objects belong.
+ * it the outline of the zone where objects belong, and those of the holders.
  */
 function drawBed(
   kit: Kit,
@@ -253,11 +256,17 @@ function drawBed(
     fade.delete();
     canvas.restore();
   }
-  const outline = bed.zone ? keptPath(kit, zonePath(bed.zone)) : null;
-  if (outline) {
-    const line = paint(kit, ZONE_COLOR, "stroke", 1.5 / scale);
-    canvas.drawPath(outline, line);
-    line.delete();
+  // Over it, the holders that the photo found, which are no material.
+  for (const [loops, colour] of [
+    [bed.zone, ZONE_COLOR],
+    [bed.holders?.flat(), HOLDER_COLOR],
+  ] as const) {
+    const outline = loops ? keptPath(kit, zonePath(loops)) : null;
+    if (outline) {
+      const line = paint(kit, colour, "stroke", 1.5 / scale);
+      canvas.drawPath(outline, line);
+      line.delete();
+    }
   }
 }
 

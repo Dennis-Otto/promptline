@@ -18,6 +18,7 @@ import {
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
+  HOLDER_COLOR,
   KEPT_PATHS,
   LIGHT,
   PICTURES,
@@ -592,7 +593,7 @@ describe("drawDocument", () => {
     drawDocument(
       bare.kit,
       bare.canvas,
-      { ...document, bed: { shown: true, kept: false, zone } },
+      { ...document, bed: { shown: true, kept: false, zone, holders: [zone] } },
       view,
       LIGHT,
       null,
@@ -602,6 +603,10 @@ describe("drawDocument", () => {
     );
     assert.ok(!bare.calls.some((call) => call.startsWith("image")));
     assert.ok(bare.calls.some((call) => call.includes(ZONE_COLOR)));
+    // The holders, such as clamps, in their own colour.
+    assert.ok(
+      bare.calls.some((call) => call.endsWith(`stroke:${HOLDER_COLOR}:0.75`)),
+    );
     const unread = fakeKit(false);
     drawDocument(
       unread.kit,
