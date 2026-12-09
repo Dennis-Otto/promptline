@@ -761,10 +761,17 @@ export function startApp(
   let claude: ClaudeChat | null = null;
 
   app.enableSandbox();
+  // V8 keeps what it compiled of the page's scripts between starts, as for a web page,
+  // so that every start after the first reads the page faster.
   protocol.registerSchemesAsPrivileged([
     {
       scheme: SCHEME,
-      privileges: { standard: true, secure: true, supportFetchAPI: true },
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        codeCache: true,
+      },
     },
   ]);
 

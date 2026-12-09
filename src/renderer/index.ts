@@ -45,7 +45,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
-import opentype from "opentype.js";
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
@@ -74,26 +73,16 @@ import {
 } from "../shared/document/along.ts";
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
-import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
-import {
-  type CodeDrawing,
-  codeDrawing,
-  codeEdit,
-} from "../shared/document/codes.ts";
-import {
-  type Area,
-  COMPARE_MODES,
-  type CompareAnswer,
-  type CompareRequest,
-  compareArea,
-  compareBase,
-  type Pixels,
-  previewOf,
-  shrunkTo,
-  type Tint,
+import type { CodeDrawing } from "../shared/document/codes.ts";
+import type {
+  Area,
+  CompareAnswer,
+  CompareRequest,
+  Pixels,
+  Tint,
 } from "../shared/document/compare.ts";
 import {
   type ConstraintKind,
@@ -139,7 +128,7 @@ import {
 import { featureTree } from "../shared/document/features.ts";
 import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
 import { type Fits, fitSteps } from "../shared/document/fits.ts";
-import { type FoldingKind, foldingEdit } from "../shared/document/folding.ts";
+import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
 import type { HistoryList } from "../shared/document/history.ts";
@@ -165,13 +154,7 @@ import {
 } from "../shared/document/inlay.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
-import { kerfTestEdit } from "../shared/document/kerf-test.ts";
-import {
-  LAYERED_DEFAULTS,
-  type LayeredOptions,
-  layeredEdit,
-  stackedPreviewSvg,
-} from "../shared/document/layered.ts";
+import type { LayeredOptions } from "../shared/document/layered.ts";
 import {
   selectedTopper,
   type Topper,
@@ -246,7 +229,6 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
-import { PUZZLE_DEFAULTS, puzzleEdit } from "../shared/document/puzzle.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
@@ -255,7 +237,6 @@ import {
   singleLineFont,
 } from "../shared/document/single-line.ts";
 import { smoothEdit } from "../shared/document/smooth-path.ts";
-import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import {
   DEFAULT_STAMP,
@@ -264,11 +245,6 @@ import {
   type Stamp,
   type StampNames,
 } from "../shared/document/stamp.ts";
-import {
-  printed,
-  stickerOf,
-  stickerSheetEdit,
-} from "../shared/document/sticker-sheet.ts";
 import {
   fillHolesEdit,
   hasHoles,
@@ -308,7 +284,6 @@ import {
   type VectorizeMode,
   vectorizedEdit,
 } from "../shared/document/vectorize.ts";
-import { weedingEdit } from "../shared/document/weeding.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -341,7 +316,6 @@ import { addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
-import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
   DISTANCE_COLOR,
@@ -414,26 +388,8 @@ import {
   worstOf,
 } from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
-import {
-  type CodeValues,
-  codeParts,
-  codePreviewSvg,
-  codeRefusal,
-  codeSheetHtml,
-  codeValues,
-  newCodeValues,
-  readCodeSheet,
-  switchedValues,
-  textFieldOf,
-} from "./code-sheet.ts";
-import {
-  compareSheetHtml,
-  compareStatus,
-  panned,
-  type TilePlace,
-  type TileView,
-  tilePlace,
-} from "./compare-sheet.ts";
+import type { CodeValues } from "./code-sheet.ts";
+import type { TilePlace, TileView } from "./compare-sheet.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
 import { depthLookText } from "./depth-bar.ts";
 import {
@@ -447,7 +403,6 @@ import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
-import { foldingSheetHtml, readFoldingSheet } from "./folding-sheet.ts";
 import {
   barColors,
   gradientEdit,
@@ -461,16 +416,6 @@ import {
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
-import {
-  cornersText,
-  fitText,
-  inlayNamesOf,
-  inlayRefusalText,
-  inlaySheetHtml,
-  inlaySummary,
-  kerfField,
-  readInlaySheet,
-} from "./inlay-sheet.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -499,11 +444,6 @@ import {
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
-import {
-  kerfTestSheetHtml,
-  kerfTestSummary,
-  readKerfTestSheet,
-} from "./kerf-test-sheet.ts";
 import {
   alignedText,
   bedToggled,
@@ -537,7 +477,7 @@ import {
   takenSuggestion,
   unpaired,
 } from "./laser-sheet.ts";
-import { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
+import { later } from "./later.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
@@ -642,19 +582,7 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
-import {
-  chosenTexts,
-  columnsHtml,
-  columnTexts,
-  fitHtml,
-  PLAN_DELAY,
-  planHtml,
-  type SheetAsk,
-  sheetAsk,
-  sheetFit,
-  sheetTable,
-  widthHint,
-} from "./series-sheet.ts";
+import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
 import { keysOf, shortcutsHtml } from "./shortcuts.ts";
@@ -668,16 +596,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type SketchPad } from "./sketch/index.ts";
 import { sketchSheetHtml } from "./sketch-sheet.ts";
-import { readStampSheet, stampSheetHtml } from "./stamp-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
-import {
-  readStickerSheet,
-  rememberedSheet,
-  STICKER_SHEET_KEY,
-  stickerSheetHint,
-  stickerSheetHtml,
-  stickerSheetShown,
-} from "./sticker-sheet.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
   templateFieldsHtml,
@@ -685,11 +604,6 @@ import {
   templateSheetHtml,
   templateValues,
 } from "./template-sheet.ts";
-import {
-  readTestGridSheet,
-  testGridSheetHtml,
-  testGridSummary,
-} from "./test-grid-sheet.ts";
 import {
   type BooleanOp,
   booleanEdit,
@@ -736,8 +650,7 @@ import {
   smartSnap,
   spacings,
 } from "./tools/guides.ts";
-import { type InlayEdit, inlayEdit } from "./tools/inlay.ts";
-import { kerfEdit } from "./tools/kerf.ts";
+import type { InlayEdit } from "./tools/inlay.ts";
 import {
   lettersAnswer,
   stencilEdit,
@@ -790,7 +703,6 @@ import {
   shapeOfTool,
 } from "./tools/shapes.ts";
 import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
-import { stampEdit } from "./tools/stamp.ts";
 import { newTextEdit, textEdit } from "./tools/text.ts";
 import {
   cursorOf,
@@ -802,7 +714,6 @@ import {
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
-import { readTopperSheet, topperSheetHtml } from "./topper-sheet.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
@@ -810,7 +721,181 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
-import { readWeedingSheet, weedingSheetHtml } from "./weeding-sheet.ts";
+
+// What the page loads only once it needs it (later.ts): until then these names are
+// empty. opentype.js, which reads fonts and is the largest of all, loads after the
+// first drawing, as the page reads its own font.
+let opentype = {} as typeof import("opentype.js").default;
+const opentypeLoaded = later(
+  () => import("opentype.js"),
+  (module) => {
+    opentype = module.default;
+  },
+);
+// The sheets that the user opens rarely, which each wait for them as they open.
+let {
+  codeParts,
+  codePreviewSvg,
+  codeRefusal,
+  codeSheetHtml,
+  codeValues,
+  newCodeValues,
+  readCodeSheet,
+  switchedValues,
+  textFieldOf,
+  codeDrawing,
+  codeEdit,
+  boxSheetHtml,
+  readBoxSheet,
+  boxEdit,
+  compareSheetHtml,
+  compareStatus,
+  panned,
+  tilePlace,
+  COMPARE_MODES,
+  compareArea,
+  compareBase,
+  previewOf,
+  shrunkTo,
+  chosenTexts,
+  columnsHtml,
+  columnTexts,
+  fitHtml,
+  PLAN_DELAY,
+  planHtml,
+  sheetAsk,
+  sheetFit,
+  sheetTable,
+  widthHint,
+  readStampSheet,
+  stampSheetHtml,
+  stampEdit,
+  cornersText,
+  fitText,
+  inlayNamesOf,
+  inlayRefusalText,
+  inlaySheetHtml,
+  inlaySummary,
+  kerfField,
+  readInlaySheet,
+  inlayEdit,
+  readTestGridSheet,
+  testGridSheetHtml,
+  testGridSummary,
+  kerfTestSheetHtml,
+  kerfTestSummary,
+  readKerfTestSheet,
+  kerfTestEdit,
+  kerfEdit,
+  foldingSheetHtml,
+  readFoldingSheet,
+  foldingEdit,
+  layeredSheetHtml,
+  readLayeredSheet,
+  LAYERED_DEFAULTS,
+  layeredEdit,
+  stackedPreviewSvg,
+  readWeedingSheet,
+  weedingSheetHtml,
+  weedingEdit,
+  readTopperSheet,
+  topperSheetHtml,
+  readStickerSheet,
+  rememberedSheet,
+  STICKER_SHEET_KEY,
+  stickerSheetHint,
+  stickerSheetHtml,
+  stickerSheetShown,
+  printed,
+  stickerOf,
+  stickerSheetEdit,
+  PUZZLE_DEFAULTS,
+  puzzleEdit,
+} = {} as typeof import("./rare-sheets.ts");
+const sheetsLoaded = later(
+  () => import("./rare-sheets.ts"),
+  (sheets) => {
+    ({
+      codeParts,
+      codePreviewSvg,
+      codeRefusal,
+      codeSheetHtml,
+      codeValues,
+      newCodeValues,
+      readCodeSheet,
+      switchedValues,
+      textFieldOf,
+      codeDrawing,
+      codeEdit,
+      boxSheetHtml,
+      readBoxSheet,
+      boxEdit,
+      compareSheetHtml,
+      compareStatus,
+      panned,
+      tilePlace,
+      COMPARE_MODES,
+      compareArea,
+      compareBase,
+      previewOf,
+      shrunkTo,
+      chosenTexts,
+      columnsHtml,
+      columnTexts,
+      fitHtml,
+      PLAN_DELAY,
+      planHtml,
+      sheetAsk,
+      sheetFit,
+      sheetTable,
+      widthHint,
+      readStampSheet,
+      stampSheetHtml,
+      stampEdit,
+      cornersText,
+      fitText,
+      inlayNamesOf,
+      inlayRefusalText,
+      inlaySheetHtml,
+      inlaySummary,
+      kerfField,
+      readInlaySheet,
+      inlayEdit,
+      readTestGridSheet,
+      testGridSheetHtml,
+      testGridSummary,
+      kerfTestSheetHtml,
+      kerfTestSummary,
+      readKerfTestSheet,
+      kerfTestEdit,
+      kerfEdit,
+      foldingSheetHtml,
+      readFoldingSheet,
+      foldingEdit,
+      layeredSheetHtml,
+      readLayeredSheet,
+      LAYERED_DEFAULTS,
+      layeredEdit,
+      stackedPreviewSvg,
+      readWeedingSheet,
+      weedingSheetHtml,
+      weedingEdit,
+      readTopperSheet,
+      topperSheetHtml,
+      readStickerSheet,
+      rememberedSheet,
+      STICKER_SHEET_KEY,
+      stickerSheetHint,
+      stickerSheetHtml,
+      stickerSheetShown,
+      printed,
+      stickerOf,
+      stickerSheetEdit,
+      PUZZLE_DEFAULTS,
+      puzzleEdit,
+    } = sheets);
+  },
+);
 
 declare global {
   interface Window {
@@ -1108,7 +1193,9 @@ function loadSolver() {
     return;
   }
   solverAsked = true;
-  void makeSolver("./planegcs.wasm")
+  // The solver comes in a module of its own, which the page loads only now.
+  void import("../shared/document/solver.ts")
+    .then(({ makeSolver }) => makeSolver("./planegcs.wasm"))
     .then((loaded) => {
       solver = loaded;
     })
@@ -5877,6 +5964,7 @@ async function run(command: MenuCommand) {
           ? (only[0] as string)
           : null;
       const [x, y] = pointer ?? [50, 50];
+      await sheetsLoaded();
       const made = puzzleEdit(
         current,
         picture ? { picture } : { x, y, width: 100, height: 75 },
@@ -7926,7 +8014,8 @@ function planSeries() {
     }
   }, PLAN_DELAY);
 }
-function openSeriesSheet() {
+async function openSeriesSheet() {
+  await sheetsLoaded();
   if (!current) {
     return;
   }
@@ -10152,6 +10241,7 @@ async function answerOf(asked: Document, request: GeometryRequest) {
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
+    await sheetsLoaded();
     edit = kerfEdit(asked, geometry);
   } else if (
     request.kind === "stencil" ||
@@ -10160,6 +10250,7 @@ async function answerOf(asked: Document, request: GeometryRequest) {
   ) {
     edit = lettersAnswer(asked, request, geometry);
   } else if (request.kind === "stamp") {
+    await sheetsLoaded();
     edit = stampEdit(
       asked,
       request.ids,
@@ -10195,10 +10286,12 @@ async function answerOf(asked: Document, request: GeometryRequest) {
   } else if (request.kind === "vectorize") {
     edit = vectorizeStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "layered") {
+    await sheetsLoaded();
     edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
   } else if (request.kind === "inlay") {
+    await sheetsLoaded();
     const made = inlayEdit(
       asked,
       request.ids,
@@ -10258,7 +10351,8 @@ window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
 // outline comes from the font that the page brings.
 void fetch("fonts/Inter-Regular.woff")
   .then((response) => response.arrayBuffer())
-  .then((bytes) => {
+  .then(async (bytes) => {
+    await opentypeLoaded();
     font = opentype.parse(bytes);
     fonts.set(FONT_FAMILY, font);
   })
@@ -10291,6 +10385,7 @@ async function fontFor(family: string): Promise<OutlineFont | null> {
     return null;
   }
   try {
+    await opentypeLoaded();
     const parsed = opentype.parse(bytes as ArrayBuffer);
     fonts.set(family, parsed);
     return parsed;
@@ -10657,6 +10752,7 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
       }
       closeFonts();
       try {
+        await opentypeLoaded();
         fonts.set(loaded.family, opentype.parse(bytesOfUrl(loaded.src)));
       } catch {
         return;
@@ -10911,6 +11007,7 @@ async function openCompare(
   asked: Document | undefined = current,
   forChat = false,
 ): Promise<Made> {
+  await sheetsLoaded();
   const picture = asked?.objects[id];
   if (!(asked && picture?.kind === "image")) {
     return null;
@@ -11205,7 +11302,8 @@ function showLayeredPreview() {
         )
       : "";
 }
-function openLayeredSheet(id: string) {
+async function openLayeredSheet(id: string) {
+  await sheetsLoaded();
   layeredPicture = id;
   layeredForm.innerHTML = layeredSheetHtml(LAYERED_DEFAULTS, locale);
   layeredSheet.showModal();
@@ -11353,10 +11451,11 @@ function drawingMaterial(): string | null {
     : null;
 }
 /** Opens the sheet of a material test, of a process and a material, with the ranges they start with. */
-function openGridSheet(
+async function openGridSheet(
   process: Process = "engrave-vector",
   material: string | null = drawingMaterial(),
 ) {
+  await sheetsLoaded();
   gridForm.innerHTML = testGridSheetHtml(
     process,
     locale,
@@ -11403,7 +11502,8 @@ gridForm.addEventListener("submit", (event) => {
   sheetDone(gridSheet, gridForm, gridMade(), addedObjects);
 });
 /** Opens the sheet of a kerf test, of the drawing's material where the laser cuts it. */
-function openKerfSheet() {
+async function openKerfSheet() {
+  await sheetsLoaded();
   kerfForm.innerHTML = kerfTestSheetHtml(
     locale,
     library.materials,
@@ -12063,7 +12163,8 @@ let codeAt: [number, number] = [10, 10];
 /** The code that the sheet changes; null for a new one. */
 let codeEditing: string | null = null;
 /** Opens the sheet for a new code of a kind, or for the code of an object. */
-function openCodeSheet(start: CodeType | string) {
+async function openCodeSheet(start: CodeType | string) {
+  await sheetsLoaded();
   const object = current?.objects[start];
   const code = object?.kind === "path" ? object.code : undefined;
   codeEditing = code ? start : null;
@@ -12190,7 +12291,8 @@ const weedingSheet = document.querySelector(
   "#weeding-sheet",
 ) as HTMLDialogElement;
 const weedingForm = document.querySelector("#weeding-form") as HTMLFormElement;
-function openWeedingSheet() {
+async function openWeedingSheet() {
+  await sheetsLoaded();
   weedingForm.innerHTML = weedingSheetHtml(locale);
   weedingSheet.showModal();
   weedingForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
@@ -12246,7 +12348,8 @@ let lastStamp: Stamp = DEFAULT_STAMP;
 function stampRubber(): Material {
   return rubberIn(library.materials) ?? STAMP_RUBBER;
 }
-function openStampSheet() {
+async function openStampSheet() {
+  await sheetsLoaded();
   if (!current || stillThere(current, selection).length === 0) {
     return;
   }
@@ -12412,7 +12515,8 @@ function showStickerSheetParts() {
   (stickerSheetForm.querySelector(".hint") as HTMLElement).textContent =
     stickerSheetHint(values, locale);
 }
-function openStickerSheet() {
+async function openStickerSheet() {
+  await sheetsLoaded();
   if (!current) {
     return;
   }
@@ -12640,7 +12744,8 @@ inlaySheet.addEventListener("close", () => {
     inlayViewBefore = undefined;
   }
 });
-function openInlaySheet() {
+async function openInlaySheet() {
+  await sheetsLoaded();
   if (!current) {
     return;
   }
@@ -12715,7 +12820,8 @@ const foldingSheet = document.querySelector(
 const foldingForm = document.querySelector("#folding-form") as HTMLFormElement;
 let foldingKind: FoldingKind = "box";
 let foldingAt: [number, number] = [10, 10];
-function openFoldingSheet(kind: FoldingKind) {
+async function openFoldingSheet(kind: FoldingKind) {
+  await sheetsLoaded();
   foldingKind = kind;
   foldingAt = pointer
     ? [Math.round(pointer[0]), Math.round(pointer[1])]
@@ -12994,6 +13100,7 @@ async function readTemplateFonts(
     }
     if (own && !current?.fonts?.[family]) {
       try {
+        await opentypeLoaded();
         fonts.set(family, opentype.parse(bytesOfUrl(own.src)));
       } catch {
         // Its texts keep the outlines they were saved with.
@@ -13184,7 +13291,8 @@ const boxSheet = document.querySelector("#box-sheet") as HTMLDialogElement;
 const boxForm = document.querySelector("#box-form") as HTMLFormElement;
 /** Where the panels start, on the artboard: where the pointer was, or its corner. */
 let boxAt: [number, number] = [10, 10];
-function openBoxSheet() {
+async function openBoxSheet() {
+  await sheetsLoaded();
   boxAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
   boxForm.innerHTML = boxSheetHtml(locale);
   boxSheet.showModal();
@@ -13232,7 +13340,8 @@ const topperSheet = document.querySelector(
 ) as HTMLDialogElement;
 const topperForm = document.querySelector("#topper-form") as HTMLFormElement;
 let topperAt: [number, number] = [10, 10];
-function openTopperSheet() {
+async function openTopperSheet() {
+  await sheetsLoaded();
   topperAt = pointer
     ? [Math.round(pointer[0]), Math.round(pointer[1])]
     : [10, 10];

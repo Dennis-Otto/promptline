@@ -1,12 +1,24 @@
 // Bundles the page with esbuild after tsc: dist/renderer/index.js with the packages that
 // it imports, such as CanvasKit, which a page can't load from node_modules, and the
 // WebAssembly of CanvasKit beside it, which app://bundle/ serves.
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { build } from "esbuild";
 
+// What the page imports only once it needs it, such as the sheets that the user opens
+// rarely (src/renderer/later.ts), comes in chunks of its own beside it, which the page
+// fetches the first time; the chunks of an earlier build go first.
+rmSync("dist/renderer/chunks", { recursive: true, force: true });
 await build({
-  entryPoints: ["src/renderer/index.ts"],
-  outfile: "dist/renderer/index.js",
+  entryPoints: { index: "src/renderer/index.ts" },
+  outdir: "dist/renderer",
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
   bundle: true,
   format: "esm",
   platform: "browser",
