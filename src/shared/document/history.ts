@@ -213,15 +213,23 @@ export class History {
     // The objects that follow a side go where it is now, in the same step, through a
     // few rounds for those that follow one that moved; a ring of them stops there.
     // One that the step moves itself slides along its side to where it was put first.
+    // Each round applies only what it adds, onto the document that the step made so far.
     let operations = transaction.operations;
     let applied = applyAll(this.#document, operations);
+    const more = (added: readonly Operation[]) => {
+      const next = applyAll(applied.document, added);
+      operations = [...operations, ...added];
+      applied = {
+        document: next.document,
+        inverses: [...next.inverses, ...applied.inverses],
+      };
+    };
     const slides = [
       ...slideOperations(applied.document, operations),
       ...alongSlides(applied.document, operations),
     ];
     if (slides.length > 0) {
-      operations = [...operations, ...slides];
-      applied = applyAll(this.#document, operations);
+      more(slides);
     }
     for (let round = 0; round < FOLLOW_ROUNDS; round += 1) {
       const moves = [
@@ -231,14 +239,12 @@ export class History {
       if (moves.length === 0) {
         break;
       }
-      operations = [...operations, ...moves];
-      applied = applyAll(this.#document, operations);
+      more(moves);
     }
     // The texts along a curve take it as it is now, where the main process knows their font.
     const laid = this.layout ? this.layout(applied.document) : [];
     if (laid.length > 0) {
-      operations = [...operations, ...laid];
-      applied = applyAll(this.#document, operations);
+      more(laid);
     }
     const { document, inverses } = applied;
     this.#document = document;

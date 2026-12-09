@@ -457,6 +457,103 @@ describe("the artboard", () => {
   });
 });
 
+/** The commands of the property tests, which operationOf makes operations of. */
+const COMMAND = fc.oneof(
+  fc.record({
+    kind: fc.constant("add"),
+    layer: fc.nat(3),
+    index: fc.nat(4),
+    width: fc.double({ min: -1, max: 50, noNaN: true }),
+  }),
+  fc.record({ kind: fc.constant("remove"), pick: fc.nat(9) }),
+  fc.record({
+    kind: fc.constant("update"),
+    pick: fc.nat(9),
+    x: fc.double({ min: -100, max: 100, noNaN: true }),
+  }),
+  fc.record({
+    kind: fc.constant("move"),
+    pick: fc.nat(9),
+    layer: fc.nat(3),
+    index: fc.nat(4),
+  }),
+  fc.record({ kind: fc.constant("layer"), index: fc.nat(4) }),
+  fc.record({ kind: fc.constant("drop-layer"), pick: fc.nat(3) }),
+  fc.record({
+    kind: fc.constant("move-layer"),
+    pick: fc.nat(3),
+    index: fc.nat(3),
+  }),
+  fc.record({ kind: fc.constant("hide"), pick: fc.nat(3) }),
+);
+
+/** The operation of a command on a document, the next-th of its run. */
+function operationOf(
+  document: Document,
+  step: typeof COMMAND extends fc.Arbitrary<infer Step> ? Step : never,
+  next: number,
+): Operation {
+  const ids = Object.keys(document.objects);
+  const object =
+    ids[("pick" in step ? step.pick : 0) % Math.max(ids.length, 1)] ?? "none";
+  const layers = document.layers.map((each) => each.id);
+  const pickLayer = (n: number) => layers[n % layers.length] as string;
+  const operation: Operation =
+    step.kind === "add"
+      ? {
+          type: "add-object",
+          object: rect(`n${next}`, { width: step.width } as never),
+          layer: pickLayer(step.layer),
+          index: step.index,
+        }
+      : step.kind === "remove"
+        ? { type: "remove-object", id: object }
+        : step.kind === "update"
+          ? {
+              type: "update-object",
+              id: object,
+              patch: { transform: [1, 0, 0, 1, step.x, 0] },
+            }
+          : step.kind === "move"
+            ? {
+                type: "move-object",
+                id: object,
+                layer: pickLayer(step.layer),
+                index: step.index,
+              }
+            : step.kind === "layer"
+              ? {
+                  type: "add-layer",
+                  layer: layer(`l${next}`),
+                  index: step.index,
+                }
+              : step.kind === "drop-layer"
+                ? { type: "remove-layer", id: pickLayer(step.pick) }
+                : step.kind === "move-layer"
+                  ? {
+                      type: "move-layer",
+                      id: pickLayer(step.pick),
+                      index: step.index,
+                    }
+                  : {
+                      type: "update-layer",
+                      id: pickLayer(step.pick),
+                      patch: { visible: false },
+                    };
+  return operation;
+}
+
+/** The document frozen through and through, so that any change in place throws. */
+function deepFrozen<Value>(value: Value): Value {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const each of Object.values(value)) {
+      deepFrozen(each);
+    }
+  }
+  return value;
+}
+
 describe("applyAll", () => {
   it("applies all or none, with the inverses in the order that undoes them", () => {
     const document = sample();
@@ -479,90 +576,13 @@ describe("applyAll", () => {
   });
 
   it("undoes any sequence of operations, also those that it refuses", () => {
-    const command = fc.oneof(
-      fc.record({
-        kind: fc.constant("add"),
-        layer: fc.nat(3),
-        index: fc.nat(4),
-        width: fc.double({ min: -1, max: 50, noNaN: true }),
-      }),
-      fc.record({ kind: fc.constant("remove"), pick: fc.nat(9) }),
-      fc.record({
-        kind: fc.constant("update"),
-        pick: fc.nat(9),
-        x: fc.double({ min: -100, max: 100, noNaN: true }),
-      }),
-      fc.record({
-        kind: fc.constant("move"),
-        pick: fc.nat(9),
-        layer: fc.nat(3),
-        index: fc.nat(4),
-      }),
-      fc.record({ kind: fc.constant("layer"), index: fc.nat(4) }),
-      fc.record({ kind: fc.constant("drop-layer"), pick: fc.nat(3) }),
-      fc.record({
-        kind: fc.constant("move-layer"),
-        pick: fc.nat(3),
-        index: fc.nat(3),
-      }),
-      fc.record({ kind: fc.constant("hide"), pick: fc.nat(3) }),
-    );
     fc.assert(
-      fc.property(fc.array(command, { maxLength: 30 }), (commands) => {
+      fc.property(fc.array(COMMAND, { maxLength: 30 }), (commands) => {
         const start = sample();
         let document = start;
         const inverses: Operation[] = [];
-        let next = 0;
-        for (const step of commands) {
-          const ids = Object.keys(document.objects);
-          const object =
-            ids[("pick" in step ? step.pick : 0) % Math.max(ids.length, 1)] ??
-            "none";
-          const layers = document.layers.map((each) => each.id);
-          const pickLayer = (n: number) => layers[n % layers.length] as string;
-          next += 1;
-          const operation: Operation =
-            step.kind === "add"
-              ? {
-                  type: "add-object",
-                  object: rect(`n${next}`, { width: step.width } as never),
-                  layer: pickLayer(step.layer),
-                  index: step.index,
-                }
-              : step.kind === "remove"
-                ? { type: "remove-object", id: object }
-                : step.kind === "update"
-                  ? {
-                      type: "update-object",
-                      id: object,
-                      patch: { transform: [1, 0, 0, 1, step.x, 0] },
-                    }
-                  : step.kind === "move"
-                    ? {
-                        type: "move-object",
-                        id: object,
-                        layer: pickLayer(step.layer),
-                        index: step.index,
-                      }
-                    : step.kind === "layer"
-                      ? {
-                          type: "add-layer",
-                          layer: layer(`l${next}`),
-                          index: step.index,
-                        }
-                      : step.kind === "drop-layer"
-                        ? { type: "remove-layer", id: pickLayer(step.pick) }
-                        : step.kind === "move-layer"
-                          ? {
-                              type: "move-layer",
-                              id: pickLayer(step.pick),
-                              index: step.index,
-                            }
-                          : {
-                              type: "update-layer",
-                              id: pickLayer(step.pick),
-                              patch: { visible: false },
-                            };
+        commands.forEach((step, next) => {
+          const operation = operationOf(document, step, next);
           try {
             const applied = apply(document, operation);
             document = applied.document;
@@ -570,10 +590,113 @@ describe("applyAll", () => {
           } catch (error) {
             assert.ok(error instanceof DocumentError, String(error));
           }
-        }
+        });
         assert.deepEqual(applyAll(document, inverses).document, start);
       }),
     );
+  });
+
+  it("applies a run of operations at once as one by one, and changes none of the documents it was given", () => {
+    fc.assert(
+      fc.property(fc.array(COMMAND, { maxLength: 30 }), (commands) => {
+        const start = deepFrozen(sample());
+        let document = start;
+        const taken: Operation[] = [];
+        const inverses: Operation[] = [];
+        commands.forEach((step, next) => {
+          const operation = operationOf(document, step, next);
+          try {
+            const applied = apply(document, operation);
+            document = deepFrozen(applied.document);
+            taken.push(operation);
+            inverses.unshift(applied.inverse);
+          } catch (error) {
+            assert.ok(error instanceof DocumentError, String(error));
+          }
+        });
+        // The frozen documents throw at any change in place.
+        const together = applyAll(start, taken);
+        assert.deepEqual(together.document, document);
+        assert.deepEqual(together.inverses, inverses);
+        assert.deepEqual(
+          Object.keys(together.document.objects),
+          Object.keys(document.objects),
+        );
+        // Each object that the run left alone is the same object.
+        for (const [id, object] of Object.entries(together.document.objects)) {
+          if (document.objects[id] === start.objects[id]) {
+            assert.equal(object, start.objects[id]);
+          }
+        }
+        // A document handed out stays as it was while the next run changes it.
+        const twice = applyAll(together.document, inverses);
+        assert.deepEqual(twice.document, start);
+        assert.deepEqual(together.document, document);
+      }),
+    );
+  });
+
+  it("refuses to remove or move an object that no layer holds", () => {
+    const document = sample();
+    // A record that holds an object which no layer lists, as no checked document does.
+    const stray = {
+      ...document,
+      objects: { ...document.objects, x: rect("x") },
+    } as Document;
+    refuses(
+      stray,
+      { type: "remove-object", id: "x" },
+      /No layer holds the object x/,
+    );
+    refuses(
+      stray,
+      { type: "move-object", id: "x", layer: "layer-1", index: 0 },
+      /No layer holds the object x/,
+    );
+  });
+
+  it("takes a time in the number of objects of a step, not in its square", () => {
+    const many = 20_000;
+    const started = performance.now();
+    const added = applyAll(
+      createDocument(),
+      Array.from(
+        { length: many },
+        (_, index): Operation => ({
+          type: "add-object",
+          object: rect(`Probe ${index}`),
+          layer: "layer-1",
+          index,
+        }),
+      ),
+    );
+    const moved = applyAll(
+      added.document,
+      Array.from(
+        { length: many },
+        (_, index): Operation => ({
+          type: "update-object",
+          id: `Probe ${index}`,
+          patch: { transform: [1, 0, 0, 1, 5, 0] },
+        }),
+      ),
+    );
+    // Removed from the end, as an undo of the add removes them, and from the start.
+    const undone = applyAll(moved.document, added.inverses);
+    const removed = applyAll(
+      moved.document,
+      Array.from(
+        { length: many },
+        (_, index): Operation => ({
+          type: "remove-object",
+          id: `Probe ${index}`,
+        }),
+      ),
+    );
+    assert.equal(Object.keys(undone.document.objects).length, 0);
+    assert.deepEqual(removed.document, undone.document);
+    // A run in the square of 20000 took minutes; in their number, well under a second.
+    assert.ok(performance.now() - started < 5_000);
   });
 });
 
