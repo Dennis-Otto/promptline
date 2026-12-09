@@ -1567,7 +1567,9 @@ plateBar.addEventListener("keydown", (event) => {
   ) {
     return;
   }
+  // The plates' alone: the arrow keys move no object that is selected meanwhile.
   event.preventDefault();
+  event.stopPropagation();
   showPlate(plateShown + (event.key === "ArrowLeft" ? -1 : 1));
 });
 /** When the drawing takes more plates than before, the view shows them all. */

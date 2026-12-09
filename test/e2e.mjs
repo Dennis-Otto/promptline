@@ -7975,6 +7975,8 @@ async function platesSteps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // The arrow key moved none of the objects selected: undo takes back the plates. It
+  // nudged the selection too once.
   await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 3,
