@@ -42,21 +42,24 @@ export async function codexProgram(
   return found && exists(found) ? found : null;
 }
 
+/** What a program writes, which the main process doesn't wait for. */
+export async function outputOf(
+  file: string,
+  args: readonly string[],
+): Promise<string> {
+  const { stdout } = await promisify(execFile)(file, [...args], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  return stdout;
+}
+
 /**
  * The folder of the app of Codex from the Microsoft Store; null without it. PowerShell
- * takes a few seconds to answer, which the main process doesn't wait for.
+ * takes a few seconds to answer.
  */
 export async function windowsCodexPackage(
-  run: (file: string, args: readonly string[]) => Promise<string> = async (
-    file,
-    args,
-  ) =>
-    (
-      await promisify(execFile)(file, [...args], {
-        encoding: "utf8",
-        windowsHide: true,
-      })
-    ).stdout,
+  run: (file: string, args: readonly string[]) => Promise<string> = outputOf,
 ): Promise<string | null> {
   try {
     const dir = (

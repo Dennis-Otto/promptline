@@ -11,6 +11,7 @@ import {
   generatePictures,
   keptProgram,
   namedFirst,
+  outputOf,
   picturePrompt,
   picturesIn,
   windowsCodexPackage,
@@ -135,6 +136,11 @@ describe("the pictures of Codex", () => {
         throw new Error("no powershell");
       }),
       null,
+    );
+    // What a program writes, on every system.
+    assert.equal(
+      await outputOf(process.execPath, ["-e", "process.stdout.write('codex')"]),
+      "codex",
     );
     assert.equal(codexHome({ CODEX_HOME: "/data/codex" }), "/data/codex");
     assert.equal(codexHome({}, "/home/me"), path.join("/home/me", ".codex"));
