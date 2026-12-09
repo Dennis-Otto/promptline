@@ -1,5 +1,0 @@
-### Changed
-
-- **Undo and redo at once, however large the drawing.** Undo and redo take a time in the size of the step, not of the drawing: undoing 3000 paths added at once shows within a few hundredths of a second, where it took more than a second before. A step that adds thousands of paths at once, as a paste, an import or an agent's drawing, is ready in about half the time, moving all of them and undoing that no longer takes seconds, and large files open faster.
-- **Back to a large tab at once.** Going back to a tab with thousands of objects shows its drawing at once, as you left it, and draws it anew a moment later, where it took one to two seconds. The window gets from the app only what each step changed, so it keeps all it worked out about the other objects.
-- **Less to load as Promptline starts.** The sheets that you open rarely, such as codes, stamp, inlay, material and kerf tests, series, the comparison of looks, the box and the other generators, and the reader of fonts and the solver of constraints load the first time they are needed, so the window starts with a quarter less to read.
