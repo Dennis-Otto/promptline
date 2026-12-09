@@ -57,6 +57,25 @@ describe("the context menu", () => {
     assert.ok(paste && !("separator" in paste) && paste.enabled === false);
   });
 
+  it("offers a series of names where the selection holds a text", () => {
+    const items = contextMenu(
+      {
+        selected: 2,
+        canPaste: false,
+        gridShown: true,
+        snapping: true,
+        texts: true,
+      },
+      "de",
+    );
+    const at = labels(items).indexOf("Serie mit Namen …");
+    assert.ok(at > 0);
+    assert.equal(labels(items)[at + 1], "—");
+    assert.ok(
+      items.some((item) => !("separator" in item) && item.id === "series"),
+    );
+  });
+
   it("offers those of the canvas without one, with the grid and snapping as they are", () => {
     const items = contextMenu({
       selected: 0,

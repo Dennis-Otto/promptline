@@ -105,6 +105,7 @@ export const INSTRUCTIONS = [
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
+  "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, go the way of generate_pictures, and the user chooses.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");

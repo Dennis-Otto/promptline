@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Worker } from "node:worker_threads";
 import { unzipSync } from "fflate";
+import { mainFont, mainFontBytes } from "../src/main/font.ts";
 import {
   checkReport,
   inlineWork,
@@ -25,8 +26,11 @@ import {
   DocumentError,
   type DrawObject,
 } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { personalRequest } from "../src/shared/document/personalize.ts";
 import { DEFAULT_RATES, priceOf } from "../src/shared/document/price.ts";
 import { startDocument } from "../src/shared/document/start.ts";
+import { textOutline } from "../src/shared/document/text.ts";
 
 const CHAT: ChatLog = {
   session: "s-1",
@@ -175,6 +179,44 @@ describe("the long work of the main process", () => {
     });
     assert.deepEqual(price, priceOf(drawing(), DEFAULT_RATES, 2));
     assert.equal(price?.quantity, 2);
+  });
+
+  it("says what becomes of the names of a series, in the fonts that come with it", () => {
+    const start = drawing();
+    const layer = start.layers[0] as Document["layers"][number];
+    const document = applyAll(start, [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "name",
+          name: "Name",
+          kind: "text",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "Anna",
+          fontFamily: "Inter",
+          fontSize: 10,
+          d: textOutline(mainFont(), "Anna", 10) as string,
+        },
+      },
+    ]).document;
+    const request = personalRequest(document, {
+      design: ["name"],
+      rows: [{ Name: "Ben" }, { Name: "Maximiliane-Sophie" }],
+    });
+    const fonts = { Inter: mainFontBytes() };
+    const lines = JOBS.personalPlan({ document, request, fonts });
+    assert.deepEqual(
+      lines.map((line) => line.name),
+      ["Ben", "Maximiliane-Sophie"],
+    );
+    assert.equal(lines[0]?.scale, 1);
+    assert.ok((lines[1]?.scale ?? 1) < 0.7);
+    // The font is read once, however often the sheet asks.
+    assert.deepEqual(JOBS.personalPlan({ document, request, fonts }), lines);
   });
 
   it("answers each job in the thread by its number, with its bytes moved, or with why it failed", () => {

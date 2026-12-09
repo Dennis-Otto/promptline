@@ -42,6 +42,8 @@ import {
   type Id,
   MAX_PLATES,
 } from "../shared/document/model.ts";
+import type { PersonalResult } from "../shared/document/personal-job.ts";
+import { personalRequest } from "../shared/document/personalize.ts";
 import { nestParts } from "../shared/document/plates.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
@@ -123,8 +125,15 @@ import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
 import { AGENT_PIXELS, type BedLaser, TOOLS } from "./mcp/tools.ts";
-import { inProcessThread, Nesting, nestShown, threadOf } from "./nesting.ts";
+import {
+  inProcessThread,
+  Nesting,
+  nestShown,
+  personalShown,
+  threadOf,
+} from "./nesting.ts";
 import { askPage } from "./page.ts";
+import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { PhoneControl } from "./phone/control.ts";
 import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
@@ -1736,6 +1745,66 @@ export function startApp(
       return result;
     });
     ipcMain.handle("nest-cancel", () => nesting.cancel());
+    // A series of names of the window's sheet: what becomes of each name, which the
+    // sheet shows before anything is made, from the work thread; then the series
+    // itself, made and nested beside the main process as one step of the user, each
+    // copy and each way shown as it comes. Escape ends it, and nothing changes.
+    const systemFont = (family: string) => fonts.bytes(family);
+    ipcMain.handle("personalize-plan", async (_event, raw: unknown) => {
+      const ask = windowAskOf(raw);
+      if (!ask) {
+        return { error: "That is no series of names." };
+      }
+      try {
+        const document = history.document;
+        const request = personalRequest(document, ask);
+        return { lines: await planOf(work, document, request, systemFont) };
+      } catch (error) {
+        return { error: (error as Error).message };
+      }
+    });
+    ipcMain.handle("personalize", async (_event, raw: unknown) => {
+      const ask = windowAskOf(raw);
+      if (!ask) {
+        return { error: "That is no series of names." };
+      }
+      try {
+        const request = personalRequest(history.document, ask);
+        const bytes = await personalFonts(
+          history.document,
+          request,
+          systemFont,
+        );
+        let made = null as PersonalResult | null;
+        await personalShown(
+          nesting,
+          history,
+          { request, fonts: bytes, layout: ask.layout },
+          showLook,
+          (result) => {
+            made = result;
+            changed(
+              history.commit({
+                label: result.label,
+                author: { kind: "user" },
+                operations: result.operations,
+              }),
+            );
+          },
+          true,
+        );
+        return made
+          ? {
+              copies: made.copies.length,
+              left: made.left,
+              plates: made.plates,
+              unplaced: made.unplaced ?? [],
+            }
+          : null;
+      } catch (error) {
+        return { error: (error as Error).message };
+      }
+    });
     // The list of the history: the steps done and undone, each with its author, and
     // a click on one goes back or forward to it.
     ipcMain.handle("history", () => historyList(history));

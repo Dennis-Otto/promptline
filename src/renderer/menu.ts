@@ -54,6 +54,7 @@ export const MENU_COMMANDS = [
   "materials",
   "report-problem",
   "prepare-order",
+  "series",
   "phone",
   "tab-close",
   "tab-close-others",
@@ -140,6 +141,8 @@ export interface MenuState {
   readonly paths?: boolean;
   /** Whether the selection is one picture, whose plain background can be removed. */
   readonly picture?: boolean;
+  /** Whether the selection holds a text, which a series of names can fill. */
+  readonly texts?: boolean;
 }
 
 /**
@@ -231,6 +234,10 @@ export function contextMenu(
             } as const,
             SEPARATOR,
           ]
+        : []),
+      // The design once for each name of a list, its text taking the names.
+      ...(state.texts
+        ? [{ id: "series", label: text("menu.series") } as const, SEPARATOR]
         : []),
       ...(state.editable ||
       state.breakable ||

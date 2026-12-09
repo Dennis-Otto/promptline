@@ -99,7 +99,6 @@ import type { Price } from "../shared/document/price.ts";
 import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { nameOf } from "../shared/document/scale.ts";
-import { placeholders } from "../shared/document/series.ts";
 import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
@@ -353,8 +352,8 @@ export interface Inspection {
   readonly align?: readonly Alignment[];
   /** What the buttons that align line up on, as their title says. */
   readonly alignTitle?: string;
-  /** The placeholders of the texts of the selection, such as Name, which a series fills. */
-  readonly series?: readonly string[];
+  /** Whether the selection holds a text, which a series of names fills. */
+  readonly series?: boolean;
   /** How many more of the selected part fit onto the free material, as counted so far. */
   readonly fits?: FitsState;
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
@@ -912,8 +911,8 @@ export function inspect(
           ),
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
-          ...(placeholders(document, ids).length > 0
-            ? { series: placeholders(document, ids) }
+          ...(ids.some((id) => document.objects[id]?.kind === "text")
+            ? { series: true }
             : {}),
         };
   // The constraints of one path, each to remove from the list.
@@ -1515,10 +1514,10 @@ export function inspectorHtml(
       ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
       : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
-  // A series of the design, where its texts have placeholders such as {Name}.
+  // A series of names of the design, where it holds a text that takes them.
   const series =
     (inspection.series
-      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
+      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint"))}">${escapeHtml(text("menu.series"))}</button></div>`
       : "") +
     // Dimension lines of the selection, as helpers that no export takes.
     (inspection.dimension

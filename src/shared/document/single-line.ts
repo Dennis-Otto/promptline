@@ -85,6 +85,7 @@ export function singleLineFont(family: string): OutlineFont | null {
       },
       charToGlyph: glyphOf,
       getKerningValue: () => 0,
+      hasChar: (character) => Object.hasOwn(face, character),
     };
     made.set(family, font);
   }

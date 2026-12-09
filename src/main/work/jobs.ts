@@ -12,7 +12,13 @@ import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { Document } from "../../shared/document/model.ts";
+import { jobFonts } from "../../shared/document/personal-job.ts";
+import {
+  type PersonalRequest,
+  personalPlan,
+} from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
+import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
 
 /** A project as its file keeps it: the document and its chat. */
@@ -122,6 +128,19 @@ export const JOBS = {
     rates: Rates;
     quantity: number;
   }) => priceOf(document, rates, quantity),
+  /**
+   * What becomes of each name of a series before anything is made, as personalPlan
+   * says it, in the fonts that the main process read for it.
+   */
+  personalPlan: ({
+    document,
+    request,
+    fonts,
+  }: {
+    document: Document;
+    request: PersonalRequest;
+    fonts: Readonly<Record<string, Uint8Array>>;
+  }) => personalPlan(document, request, jobFonts({ document, fonts }, jobFont)),
   /** The problems that a turn of the agent made, as newProblems. */
   newProblems: ({
     before,

@@ -9,12 +9,13 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  type Group,
   type Id,
   newId,
   type Text as TextObject,
 } from "./model.ts";
 import { nestEdit } from "./nest.ts";
-import type { Operation } from "./operations.ts";
+import type { ObjectPatch, Operation } from "./operations.ts";
 
 /** The most copies that a series makes at once. */
 export const MAX_SERIES = 500;
@@ -82,17 +83,40 @@ export function rowName(
   return Object.values(row).join(" ").trim() || String(at + 1);
 }
 
+/** A line of a series: the value of each column, by the name of the column. */
+export type SeriesRow = Readonly<Record<string, string>>;
+
+/** The copies of a series as they are made: the operations, the document after them, and the objects of each line. */
+export interface SeriesMade {
+  readonly operations: Operation[];
+  readonly working: Document;
+  readonly copies: Id[][];
+}
+
 /**
- * The copies of a series where they are made: the design takes the first line, a copy
- * takes each other, each a group of its own, its texts filled and their outlines drawn
- * anew. The operations, the document after them, and the objects of each line.
+ * How a series fills each copy: the change of a text of the design for a line, none
+ * where it stays, and the name of the group of a line; with `keepGroup`, a design that
+ * is a group of its own takes the first line in that group, renamed, rather than in a
+ * new one.
  */
-export function seriesCopies(
+export interface SeriesFill {
+  text(object: TextObject, row: SeriesRow, at: number): ObjectPatch;
+  name(row: SeriesRow, at: number): string;
+  readonly keepGroup?: boolean;
+}
+
+/**
+ * The copies of a series where they are made, one line after the other: the design
+ * takes the first line, a copy takes each other, each a group of its own, its texts
+ * changed as the fill says. After each line come the operations of that line, so that
+ * the window can show each copy as it comes; at the end, all that it made.
+ */
+export function* seriesSteps(
   document: Document,
   ids: readonly Id[],
-  rows: readonly Readonly<Record<string, string>>[],
-  outline: (text: TextObject, words: string) => string | null,
-): { operations: Operation[]; working: Document; copies: Id[][] } {
+  rows: readonly SeriesRow[],
+  fill: SeriesFill,
+): Generator<{ at: number; operations: Operation[] }, SeriesMade> {
   if (ids.length === 0 || rows.length === 0) {
     throw new DocumentError("A series needs a design and at least one line.");
   }
@@ -121,6 +145,15 @@ export function seriesCopies(
         ...working,
         groups: { ...working.groups, [operation.group.id]: operation.group },
       };
+    } else if (operation.type === "update-group") {
+      const group = working.groups?.[operation.id] as Group;
+      working = {
+        ...working,
+        groups: {
+          ...working.groups,
+          [operation.id]: { ...group, ...operation.patch } as Group,
+        },
+      };
     } else if (operation.type === "update-object") {
       working = {
         ...working,
@@ -134,19 +167,21 @@ export function seriesCopies(
       };
     }
   };
-  // A text of the design with the values of a line, and its outline anew.
-  const withText = (
-    object: DrawObject,
-    row: Readonly<Record<string, string>>,
-  ) => {
-    if (object.kind !== "text") {
-      return {};
-    }
-    const words = filled(object.text, row);
-    return words === object.text
-      ? {}
-      : { text: words, d: outline(object, words) ?? object.d };
-  };
+  // A text of the design changed for a line, as the fill says.
+  const withText = (object: DrawObject, row: SeriesRow, at: number) =>
+    object.kind === "text" ? fill.text(object, row, at) : {};
+  // The group of the design that takes the first line, where the design is all of it.
+  const own = document.objects[ids[0] as Id]?.group;
+  const kept =
+    fill.keepGroup &&
+    typeof own === "string" &&
+    document.groups?.[own] !== undefined &&
+    ids.every((id) => document.objects[id]?.group === own) &&
+    Object.values(document.objects).every(
+      (object) => object.group !== own || ids.includes(object.id),
+    )
+      ? own
+      : null;
   // Ids that are taken before their objects are added.
   const reserved = new Set<Id>();
   const fresh = (prefix: string): Id => {
@@ -163,15 +198,20 @@ export function seriesCopies(
     return id;
   };
   const all: Id[][] = [];
-  rows.forEach((row, at) => {
-    const label = rowName(row, at);
+  for (const [at, row] of rows.entries()) {
+    const from = operations.length;
     const line: Id[] = [];
     all.push(line);
-    const group = newId(working, "group");
-    apply({
-      type: "add-group",
-      group: { id: group, name: `${at + 1}: ${label}` },
-    });
+    const group = at === 0 && kept !== null ? kept : newId(working, "group");
+    apply(
+      group === kept
+        ? {
+            type: "update-group",
+            id: kept,
+            patch: { name: fill.name(row, at) },
+          }
+        : { type: "add-group", group: { id: group, name: fill.name(row, at) } },
+    );
     // The copies of the design, their references to each other kept among them.
     const copies = new Map<Id, Id>();
     for (const id of ids) {
@@ -182,7 +222,7 @@ export function seriesCopies(
     }
     for (const id of ids) {
       const object = document.objects[id] as DrawObject;
-      const own = copies.get(id) as Id;
+      const copy = copies.get(id) as Id;
       const relink = (other: Id) => copies.get(other) ?? other;
       // Each reference to another object of the design goes to its copy.
       const references = Object.fromEntries(
@@ -199,7 +239,7 @@ export function seriesCopies(
         apply({
           type: "update-object",
           id,
-          patch: { ...withText(object, row), group },
+          patch: { ...withText(object, row, at), group },
         });
       } else {
         const layer = working.layers.find((each) =>
@@ -212,17 +252,47 @@ export function seriesCopies(
           object: {
             ...object,
             ...references,
-            ...withText(object, row),
-            id: own,
+            ...withText(object, row, at),
+            id: copy,
             name: `${object.name} ${at + 1}`,
             group,
           } as DrawObject,
         });
       }
-      line.push(own);
+      line.push(copy);
     }
-  });
+    yield { at, operations: operations.slice(from) };
+  }
   return { operations, working, copies: all };
+}
+
+/**
+ * The copies of a series where they are made, as seriesSteps makes them: the texts of
+ * each say the values of its line where they say {Name} or the name of another column,
+ * their outlines drawn anew, and each group is named by the number and the values of
+ * its line.
+ */
+export function seriesCopies(
+  document: Document,
+  ids: readonly Id[],
+  rows: readonly SeriesRow[],
+  outline: (text: TextObject, words: string) => string | null,
+): SeriesMade {
+  const steps = seriesSteps(document, ids, rows, {
+    text: (object, row) => {
+      const words = filled(object.text, row);
+      return words === object.text
+        ? {}
+        : { text: words, d: outline(object, words) ?? object.d };
+    },
+    name: (row, at) => `${at + 1}: ${rowName(row, at)}`,
+  });
+  for (;;) {
+    const next = steps.next();
+    if (next.done) {
+      return next.value;
+    }
+  }
 }
 
 /**

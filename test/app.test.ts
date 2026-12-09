@@ -880,6 +880,171 @@ describe("the MCP server of the app", () => {
     }
   });
 
+  it("makes a series of names of the window's sheet, its plan first, as one step of the user", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    const history = options.history;
+    const layer = history.document.layers[0]?.id as string;
+    const name = (id: string, family: string, group: string) => ({
+      id,
+      kind: "text",
+      name: id,
+      transform: [1, 0, 0, 1, 2000, 2000],
+      style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+      process: null,
+      text: "Anna",
+      fontFamily: family,
+      fontSize: 5,
+      d: "M 0 0 L 10 0 L 10 5 Z",
+      group,
+    });
+    history.commit({
+      label: "Tags",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-group", group: { id: "g", name: "Muster" } },
+        { type: "add-group", group: { id: "h", name: "Other" } },
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id: "tag",
+            kind: "rect",
+            name: "Tag",
+            transform: [1, 0, 0, 1, 1995, 1995],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 40,
+            height: 15,
+            cornerRadius: 0,
+            group: "g",
+          },
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 1,
+          object: name("name", "Inter", "g"),
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 2,
+          object: name("strange", "Probe Unknown Sans", "h"),
+        },
+        {
+          type: "set-bed",
+          bed: {
+            shown: false,
+            kept: false,
+            zone: [
+              [
+                [100, 100],
+                [180, 100],
+                [180, 140],
+                [100, 140],
+              ],
+            ],
+          },
+        },
+      ] as never,
+    });
+    const steps = history.steps.length;
+    const ask = (channel: string, raw?: unknown) =>
+      fake.handlers.get(channel)?.(...([{}, raw] as never[])) as Promise<Record<
+        string,
+        unknown
+      > | null>;
+    // What becomes of each name, before anything is made.
+    assert.deepEqual(
+      await ask("personalize-plan", {
+        design: ["name"],
+        rows: [{ Name: "Ben" }],
+      }),
+      { lines: [{ name: "Ben", scale: 1, missing: [], fits: true }] },
+    );
+    assert.deepEqual(await ask("personalize-plan"), {
+      error: "That is no series of names.",
+    });
+    assert.match(
+      String(
+        (await ask("personalize-plan", { design: ["tag"], rows: [] }))?.error,
+      ),
+      /That is no series/,
+    );
+    assert.match(
+      String(
+        (
+          await ask("personalize-plan", {
+            design: ["strange"],
+            rows: [{ Name: "Ben" }],
+          })
+        )?.error,
+      ),
+      /There is no font Probe Unknown Sans/,
+    );
+    // The series itself, one step of the user, each look the window's own.
+    fake.sent.length = 0;
+    assert.deepEqual(
+      await ask("personalize", {
+        design: ["name"],
+        rows: [{ Name: "Ben" }, { Name: "Carla" }],
+        layout: "rows",
+      }),
+      { copies: 2, left: 0, plates: 1, unplaced: [] },
+    );
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    assert.equal(history.steps.at(-1)?.label, "Make a series of 2 names");
+    const looks = fake.sent.filter(([channel]) => channel === "nest-progress");
+    assert.ok(
+      looks
+        .slice(0, -1)
+        .every(([, look]) => (look as { window?: boolean }).window === true),
+    );
+    assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Onto the pieces on the bed, the names left over said.
+    assert.deepEqual(
+      await ask("personalize", {
+        design: ["name"],
+        rows: [{ Name: "Dora" }, { Name: "Emil" }],
+        layout: "pieces",
+      }),
+      { copies: 1, left: 1, plates: 1, unplaced: ["Emil"] },
+    );
+    assert.deepEqual(await ask("personalize", { design: [] }), {
+      error: "That is no series of names.",
+    });
+    assert.match(
+      String(
+        (
+          await ask("personalize", {
+            design: ["strange"],
+            rows: [{ Name: "B" }],
+          })
+        )?.error,
+      ),
+      /There is no font Probe Unknown Sans/,
+    );
+    // Escape ends it, and nothing changes.
+    const before = history.steps.length;
+    fake.sent.length = 0;
+    const ended = ask("personalize", {
+      design: ["name"],
+      rows: Array.from({ length: 30 }, (_, at) => ({ Name: `Probe ${at}` })),
+    });
+    while (!fake.sent.some(([channel]) => channel === "nest-progress")) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    assert.equal(fake.handlers.get("nest-cancel")?.(), true);
+    assert.equal(await ended, null);
+    assert.equal(history.steps.length, before);
+  });
+
   it("nests in the worker that the app brings", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-worker-"));
     const worker = path.join(folder, "nest-worker.cjs");

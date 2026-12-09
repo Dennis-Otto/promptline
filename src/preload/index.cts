@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld("app", {
     nest: (ids: readonly string[], turn: boolean): Promise<unknown> =>
         ipcRenderer.invoke("nest", { ids, turn }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
+    // A series of names: what becomes of each name before it is made, and the series,
+    // made and nested beside the main process.
+    personalizePlan: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("personalize-plan", ask),
+    personalize: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("personalize", ask),
     // A message to the agent of the chat, whose events come back one by one, with a
     // picture of a slideshow that the user chose.
     chat: (

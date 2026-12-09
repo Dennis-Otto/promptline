@@ -160,9 +160,9 @@ import type {
   CutMode,
   Document,
   DrawObject,
+  Id,
   Process,
   RulerGuide,
-  Text as TextObject,
 } from "../shared/document/model.ts";
 import {
   type Along,
@@ -183,12 +183,12 @@ import {
   peelable,
   peelEdit,
 } from "../shared/document/peel.ts";
+import { wholeDesign } from "../shared/document/personalize.ts";
 import {
   bedPieces,
   materialDesign,
   type OnMaterial,
   onMaterialEdit,
-  piecesSeriesEdit,
 } from "../shared/document/pieces.ts";
 import {
   addPlateEdit,
@@ -208,12 +208,7 @@ import { PUZZLE_DEFAULTS, puzzleEdit } from "../shared/document/puzzle.ts";
 import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
-import {
-  filled,
-  placeholders,
-  seriesEdit,
-  seriesRows,
-} from "../shared/document/series.ts";
+import { filled, placeholders } from "../shared/document/series.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -542,6 +537,19 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import {
+  chosenTexts,
+  columnsHtml,
+  columnTexts,
+  fitHtml,
+  PLAN_DELAY,
+  planHtml,
+  type SheetAsk,
+  sheetAsk,
+  sheetFit,
+  sheetTable,
+  widthHint,
+} from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
 import { keysOf, shortcutsHtml } from "./shortcuts.ts";
@@ -2002,9 +2010,10 @@ function showNestLook(look: NestLook | null, chat = true) {
   }
   const words = look ? nestLookText(look, locale, text) : null;
   bar.hidden = words === null;
-  // Only a nesting can be ended; a search for a size ends with its tool.
-  (bar.querySelector(".nest-stop") as HTMLElement).hidden =
-    look?.kind !== "nesting";
+  // Only a nesting or a series can be ended; a search for a size ends with its tool.
+  (bar.querySelector(".nest-stop") as HTMLElement).hidden = !(
+    look?.kind === "nesting" || look?.kind === "series"
+  );
   (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
   (bar.querySelector(".try") as HTMLElement).textContent = words?.detail ?? "";
   const running = messages.querySelectorAll<HTMLElement>(
@@ -2026,8 +2035,11 @@ function showNestLook(look: NestLook | null, chat = true) {
 // follows takes its place. One of the window's button shows nothing in the chat.
 window.app.onNestProgress((look) => {
   looking = look?.document ?? null;
-  nestSearching = look?.kind === "nesting";
-  showNestLook(look, !(look?.kind === "nesting" && look.window));
+  nestSearching = look?.kind === "nesting" || look?.kind === "series";
+  showNestLook(
+    look,
+    !((look?.kind === "nesting" || look?.kind === "series") && look.window),
+  );
   const shown = looking ?? current;
   if (shown) {
     draw(shown);
@@ -5388,6 +5400,9 @@ async function run(command: MenuCommand) {
     case "prepare-order":
       openOrderSheet();
       return;
+    case "series":
+      openSeriesSheet();
+      return;
     case "phone":
       void openPhoneSheet();
       return;
@@ -5842,6 +5857,7 @@ function canvasMenuState(
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",
+    texts: selected.some((id) => shown.objects[id]?.kind === "text"),
     peelable:
       shown.artboard.machine === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
@@ -6178,7 +6194,7 @@ inspector.addEventListener("click", (event) => {
         void commit(edit);
       }
     } else if (what === "series") {
-      openSeriesSheet(placeholders(current, stillThere(current, selection)));
+      openSeriesSheet();
     } else if (what === "fits:place") {
       // The copies that the count laid, as one step, while the drawing is as it counted.
       if (fitting?.done && fitting.document === current && fitting.made) {
@@ -7328,83 +7344,182 @@ layerList.addEventListener("change", (event) => {
     );
   }
 });
-// A series of the selection: a sheet takes the lines, and each makes a copy whose
-// texts are filled, nested on the artboard.
+// A series of names of the selection: a sheet takes the names, or a table such as a
+// CSV, the text of the design that each column goes into, and how a name fits; what
+// becomes of the names shows before anything is made. Each name then makes a copy,
+// made and nested beside the main process, each copy and each way of the nesting shown
+// on the canvas as it comes, all of it one step.
 const seriesSheet = document.querySelector(
   "#series-sheet",
 ) as HTMLDialogElement;
 const seriesForm = document.querySelector("#series-form") as HTMLFormElement;
-function openSeriesSheet(fields: readonly string[]) {
-  (seriesForm.querySelector("#series-fields") as HTMLElement).textContent =
-    text("series.fields", {
-      fields: fields.map((each) => `{${each}}`).join(", "),
-    });
-  // The pieces that the camera found on the bed, which the lines may go onto.
-  const count = bedPieces(current?.bed?.zone).length;
-  const onPieces = seriesForm.querySelector<HTMLInputElement>(
-    'input[name="pieces"]',
-  ) as HTMLInputElement;
-  onPieces.disabled = count === 0;
-  onPieces.checked = onPieces.checked && count > 0;
-  const label = onPieces.closest("label") as HTMLElement;
+const seriesRowsField = seriesForm.elements.namedItem(
+  "rows",
+) as HTMLTextAreaElement;
+const seriesFit = seriesForm.elements.namedItem("fit") as HTMLSelectElement;
+const seriesWidth = seriesForm.elements.namedItem("width") as HTMLInputElement;
+const seriesNest = seriesForm.elements.namedItem("nest") as HTMLInputElement;
+const seriesPieces = seriesForm.elements.namedItem(
+  "pieces",
+) as HTMLInputElement;
+const seriesPlan = seriesForm.querySelector("#series-plan") as HTMLElement;
+const seriesMake = seriesForm.querySelector(
+  'button[type="submit"]',
+) as HTMLButtonElement;
+/** The objects of the design, the columns that the sheet shows, and the text that each goes into. */
+let seriesDesign: Id[] = [];
+let seriesColumns: readonly string[] = [];
+let seriesChosen: Record<string, Id | null> = {};
+/** The how-manyth plan the sheet asked for, so that an older answer is left be. */
+let seriesAsked = 0;
+let seriesTimer: ReturnType<typeof setTimeout> | undefined;
+/** The table of the names as the sheet holds them now. */
+function seriesTable() {
+  return sheetTable(current as Document, seriesDesign, seriesRowsField.value);
+}
+/** What the sheet asks now, or why it can't yet. */
+function seriesAskNow(): SheetAsk | string {
+  const table = seriesTable();
+  return sheetAsk(
+    seriesDesign,
+    table,
+    seriesChosen,
+    sheetFit(seriesFit.value, seriesWidth.value),
+    seriesPieces.checked ? "pieces" : seriesNest.checked ? "nest" : "rows",
+    locale,
+  );
+}
+/** The choices of the fit for the text that takes the names, with its width as the hint of the field. */
+function showSeriesFit() {
+  const shown = current as Document;
+  const main = chosenTexts(seriesColumns, seriesChosen)?.text ?? null;
+  seriesFit.innerHTML = fitHtml(
+    shown,
+    seriesDesign,
+    main,
+    seriesFit.value,
+    locale,
+  );
+  seriesWidth.placeholder = widthHint(shown, main, locale);
+  (seriesWidth.closest("label") as HTMLElement).hidden =
+    seriesFit.value !== "box";
+}
+/** The choices of the texts, once more where the columns of the names changed. */
+function showSeriesColumns() {
+  const shown = current as Document;
+  const { columns } = seriesTable();
+  if (columns.join("\n") === seriesColumns.join("\n")) {
+    return;
+  }
+  const fresh = columnTexts(shown, seriesDesign, columns);
+  seriesChosen = Object.fromEntries(
+    columns.map((column): [string, Id | null] => [
+      column,
+      (column in seriesChosen ? seriesChosen[column] : fresh[column]) ?? null,
+    ]),
+  );
+  seriesColumns = columns;
+  (seriesForm.querySelector("#series-columns") as HTMLElement).innerHTML =
+    columnsHtml(shown, seriesDesign, columns, seriesChosen, locale);
+  showSeriesFit();
+}
+/** What becomes of the names, from the work thread a moment after the last change. */
+function planSeries() {
+  clearTimeout(seriesTimer);
+  seriesAsked += 1;
+  const asked = seriesAsked;
+  const ask = seriesAskNow();
+  seriesMake.disabled = typeof ask === "string";
+  if (typeof ask === "string") {
+    seriesPlan.innerHTML = `<p class="series-summary${seriesTable().rows.length > 0 ? " warn" : ""}">${escapeHtml(ask)}</p>`;
+    return;
+  }
+  seriesPlan.innerHTML = `<p class="series-summary">${escapeHtml(text("series.planning"))}</p>`;
+  seriesTimer = setTimeout(async () => {
+    const planned = await window.app.personalizePlan(ask);
+    if (asked === seriesAsked && seriesSheet.open) {
+      seriesPlan.innerHTML =
+        "lines" in planned
+          ? planHtml(planned.lines, locale)
+          : `<p class="series-summary warn">${escapeHtml(planned.error)}</p>`;
+    }
+  }, PLAN_DELAY);
+}
+function openSeriesSheet() {
+  if (!current) {
+    return;
+  }
+  seriesDesign = wholeDesign(current, stillThere(current, selection));
+  seriesColumns = [];
+  seriesChosen = {};
+  // The names stay for the next design, as for a family's bauble and tag; the width
+  // was that of the text before.
+  seriesFit.value = "box";
+  seriesWidth.value = "";
+  showSeriesColumns();
+  // The pieces that the camera found on the bed, which the names may go onto.
+  const count = bedPieces(current.bed?.zone).length;
+  seriesPieces.disabled = count === 0;
+  seriesPieces.checked = seriesPieces.checked && count > 0;
+  seriesNest.disabled = seriesPieces.checked;
+  const label = seriesPieces.closest("label") as HTMLElement;
   label.title = text(count > 0 ? "series.onPiecesHint" : "series.noPieces");
   (seriesForm.querySelector("#series-pieces") as HTMLElement).textContent =
     text("series.onPieces", { count });
+  planSeries();
   seriesSheet.showModal();
 }
+seriesForm.addEventListener("input", (event) => {
+  if (!current) {
+    return;
+  }
+  const target = event.target as HTMLElement;
+  if (target === seriesRowsField) {
+    showSeriesColumns();
+  } else if (target.matches('select[name="column"]')) {
+    const select = target as HTMLSelectElement;
+    seriesChosen[select.dataset.column as string] = select.value || null;
+    showSeriesFit();
+  } else if (target === seriesFit) {
+    showSeriesFit();
+  }
+  seriesNest.disabled = seriesPieces.checked;
+  planSeries();
+});
+// A list of names or a table from a file: its text goes into the field, as if pasted.
+const seriesFile = seriesForm.elements.namedItem("file") as HTMLInputElement;
+seriesForm
+  .querySelector('[data-series="load"]')
+  ?.addEventListener("click", () => seriesFile.click());
+seriesFile.addEventListener("change", async () => {
+  const file = seriesFile.files?.[0];
+  seriesFile.value = "";
+  if (!file || file.size > MAX_ORDER_FILE) {
+    return;
+  }
+  seriesRowsField.value = orderFileText(await file.arrayBuffer());
+  seriesRowsField.dispatchEvent(new Event("input", { bubbles: true }));
+});
 seriesForm
   .querySelector('[value="cancel"]')
   ?.addEventListener("click", () => seriesSheet.close());
-seriesForm.addEventListener("submit", async () => {
-  if (!current) {
+seriesSheet.addEventListener("close", () => clearTimeout(seriesTimer));
+seriesForm.addEventListener("submit", async (event) => {
+  const ask = current ? seriesAskNow() : "";
+  if (typeof ask === "string") {
+    event.preventDefault();
     return;
   }
-  // The fonts of its texts first, so that each copy takes the outline of its words.
-  await readDesignFonts(current, stillThere(current, selection));
-  if (!current) {
-    return;
-  }
-  const ids = stillThere(current, selection);
-  const rows = seriesRows(
-    (seriesForm.elements.namedItem("rows") as HTMLTextAreaElement).value,
-    placeholders(current, ids),
-  );
-  if (rows.length === 0) {
-    return;
-  }
-  const words = (object: TextObject, words: string) =>
-    outline(words, object.fontSize, straightLayout(object), object.fontFamily);
-  // Onto the pieces found on the bed, where asked: the lines without one are said.
-  if (
-    seriesForm.querySelector<HTMLInputElement>('input[name="pieces"]')?.checked
-  ) {
-    const laid = piecesSeriesEdit(current, ids, rows, words);
-    void commit(laid);
-    if (laid.unplaced.length > 0) {
-      show(
-        chatEventHtml(
-          {
-            type: "error",
-            message: text("series.unplaced", {
-              names: laid.unplaced.join(", "),
-            }),
-          },
-          text,
-        ) as string,
-      );
-    }
-    return;
-  }
-  const made = seriesEdit(current, ids, rows, words);
-  void commit(made);
-  // What didn't fit on the artboard is said in the chat.
-  if (made.left > 0) {
-    show(
-      chatEventHtml(
-        { type: "error", message: text("series.left", { count: made.left }) },
-        text,
-      ) as string,
-    );
+  // The sheet closes, so that the canvas shows each copy as it comes.
+  const made = await window.app.personalize(ask);
+  const said = (message: string) =>
+    show(chatEventHtml({ type: "error", message }, text) as string);
+  if (made && "error" in made) {
+    said(text("series.failed", { why: made.error }));
+  } else if (made && made.unplaced.length > 0) {
+    said(text("series.unplaced", { names: made.unplaced.join(", ") }));
+  } else if (made && made.left > 0) {
+    said(text("series.left", { count: made.left }));
   }
 });
 // An order: the rows of a table of orders, each as often as ordered, made into copies

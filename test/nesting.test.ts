@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { build } from "esbuild";
+import { mainFont, mainFontBytes } from "../src/main/font.ts";
 import {
   fillShown,
   inProcessThread,
@@ -11,6 +12,7 @@ import {
   type NestMessage,
   type NestThread,
   nestShown,
+  personalShown,
   threadOf,
 } from "../src/main/nesting.ts";
 import {
@@ -23,7 +25,14 @@ import type {
   NestRequest,
   NestResult,
 } from "../src/shared/document/nest-job.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import type {
+  PersonalJob,
+  PersonalResult,
+} from "../src/shared/document/personal-job.ts";
+import { personalRequest } from "../src/shared/document/personalize.ts";
 import { nestParts } from "../src/shared/document/plates.ts";
+import { FONT_FAMILY, textOutline } from "../src/shared/document/text.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
 import { drawing, rectangle } from "./nest-fixtures.ts";
 
@@ -38,6 +47,63 @@ function squares(count = 6, turn = false): NestRequest {
     document,
     parts: nestParts(document, Object.keys(document.objects)),
     turn,
+  };
+}
+
+/** A tag with a name in a group, and a series of names of it, laid out as asked. */
+function series(
+  names: readonly string[],
+  layout: PersonalJob["layout"] = "nest",
+): { document: Document; job: Omit<PersonalJob, "personal" | "document"> } {
+  const document = applyAll(createDocument({ width: 300, height: 200 }), [
+    { type: "add-group", group: { id: "g", name: "Muster" } },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "frame",
+        name: "Frame",
+        kind: "rect",
+        transform: [1, 0, 0, 1, 10, 10],
+        style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: null,
+        width: 40,
+        height: 15,
+        cornerRadius: 0,
+        group: "g",
+      },
+    },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 1,
+      object: {
+        id: "name",
+        name: "Name",
+        kind: "text",
+        transform: [1, 0, 0, 1, 14, 14],
+        style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+        process: null,
+        text: "Anna",
+        fontFamily: FONT_FAMILY,
+        fontSize: 5,
+        d: textOutline(mainFont(), "Anna", 5) as string,
+        group: "g",
+      },
+    },
+  ]).document;
+  return {
+    document,
+    job: {
+      request: personalRequest(document, {
+        design: ["name"],
+        rows: names.map((name) => ({ Name: name })),
+      }),
+      layout,
+      fonts: { [FONT_FAMILY]: mainFontBytes() },
+      budget: 300,
+    },
   };
 }
 
@@ -217,6 +283,74 @@ describe("the nesting beside the main process", () => {
     assert.deepEqual(await ended, { kind: "cancelled" });
   });
 
+  it("makes a series of names beside the app, each copy and each way shown, then one step", async () => {
+    const nesting = new Nesting(() => inProcessThread(0, 0));
+    const { document, job } = series(["Anna", "Ben", "Carla", "Dieter"]);
+    const history = { document };
+    const looks: (NestLook | null)[] = [];
+    const committed: PersonalResult[] = [];
+    const outcome = await personalShown(
+      nesting,
+      history,
+      job,
+      (look) => looks.push(look),
+      (made) => committed.push(made),
+    );
+    assert.equal(outcome.kind, "done");
+    assert.equal(committed.length, 1);
+    assert.equal(committed[0]?.label, "Make a series of 4 names");
+    assert.deepEqual(looks[0], { kind: "series", document, made: 0, of: 4 });
+    const made = looks.flatMap((look) =>
+      look?.kind === "series" ? [look.made] : [],
+    );
+    assert.equal(made.at(-1), 4);
+    // The copies show on the canvas as they come, then the ways of their nesting.
+    const last = looks.findLast((look) => look?.kind === "series");
+    assert.equal(
+      Object.keys(last?.document.objects ?? {}).length,
+      Object.keys(document.objects).length * 4,
+    );
+    assert.ok(looks.some((look) => look?.kind === "nesting"));
+    assert.equal(looks.at(-1), null);
+    // The window's own sheet marks what it shows, which the chat then doesn't.
+    const own: (NestLook | null)[] = [];
+    await personalShown(
+      nesting,
+      history,
+      series(["Anna", "Ben"], "rows").job,
+      (look) => own.push(look),
+      () => {},
+      true,
+    );
+    assert.ok(
+      own.slice(0, -1).every((look) => look && "window" in look && look.window),
+    );
+    // A step of the drawing meanwhile cancels it, and nothing changes.
+    const changed = await personalShown(
+      nesting,
+      history,
+      job,
+      (look) => {
+        if (look?.kind === "series" && look.made > 0) {
+          history.document = { ...history.document };
+        }
+      },
+      () => assert.fail("no step"),
+    );
+    assert.deepEqual(changed, { kind: "cancelled" });
+    // As does Escape.
+    history.document = document;
+    const ended = personalShown(
+      nesting,
+      history,
+      job,
+      () => {},
+      () => assert.fail("no step"),
+    );
+    nesting.cancel();
+    assert.deepEqual(await ended, { kind: "cancelled" });
+  });
+
   it("fills the material with the drawings of files at the largest size, beside the app", async () => {
     const files = [
       {
@@ -299,6 +433,19 @@ describe("the nesting beside the main process", () => {
         ),
         /undefined/,
       );
+      // A series of names, its copies told before the ways of their nesting.
+      const { document, job } = series(["Anna", "Ben", "Carla"]);
+      const heard: unknown[] = [];
+      const personal = await nesting.run<PersonalResult>(
+        { personal: true, document, ...job },
+        (each) => heard.push(each),
+      );
+      assert.equal(personal.kind, "done");
+      assert.equal(
+        (personal as { result: PersonalResult }).result.copies.length,
+        3,
+      );
+      assert.ok(heard.some((each) => (each as { made?: number }).made === 3));
       // A worker ended at once gives nothing.
       const ended = nesting.run(squares(20, true), () => {});
       nesting.cancel();

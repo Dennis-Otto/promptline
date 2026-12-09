@@ -48,7 +48,7 @@ After a photo, the largest piece of material suggests its preset, such as *Looks
 
 Nesting keeps the parts on the zone found, and the inspector says how many more of a selected part fit there beside what lies on it already, such as *7× more fit*; *Place* puts the copies there as one step. Parts of one shape, such as Christmas balls with a name each, also go in rows as a hand lays them, every one turned the same way, each row sunk into the gaps of the one above; where that fits more, nesting and the count take the rows.
 
-A series can go onto the pieces found, such as wooden tags or slices of a branch laid out on the bed at random. Under *Make the Series* in the inspector, for a design whose texts say `{Name}`, *On the pieces found* lays each line onto a piece of its own.
+A series can go onto the pieces found, such as wooden tags or slices of a branch laid out on the bed at random. In the sheet of *Series of Names…*, in the inspector or the menu of a right click on a design with a text, *On the pieces found* lays each name onto a piece of its own.
 
 - **In reading order.** The lines go onto the pieces as a reader goes: rows from the top, each from the left.
 - **In the middle of each piece.** Each copy sits in the middle of its piece, turned as the piece lies, a quarter more where its long side then runs along that of the piece, and upright on a round slice. It is smaller where the piece is smaller, 2 mm from its edge; never larger.

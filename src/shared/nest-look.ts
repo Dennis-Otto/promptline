@@ -38,4 +38,15 @@ export type NestLook =
       readonly kind: "fitting";
       readonly document: Document;
       readonly count: number;
+    }
+  /**
+   * The copies of a series of names made so far, the how-manyth of how many, before
+   * they are nested; `window` where the window's own sheet started it.
+   */
+  | {
+      readonly kind: "series";
+      readonly document: Document;
+      readonly made: number;
+      readonly of: number;
+      readonly window?: boolean;
     };
