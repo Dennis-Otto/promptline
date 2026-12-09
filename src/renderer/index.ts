@@ -77,6 +77,12 @@ import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
+import type { Code, CodeType } from "../shared/document/code-spec.ts";
+import {
+  type CodeDrawing,
+  codeDrawing,
+  codeEdit,
+} from "../shared/document/codes.ts";
 import {
   type Area,
   COMPARE_MODES,
@@ -198,7 +204,6 @@ import {
   type ArcFrom,
   isReserved,
   MAX_KERF,
-  newId,
   PLATE_SPACE,
   topOpenLayer,
 } from "../shared/document/model.ts";
@@ -235,7 +240,6 @@ import {
   stickerEdit,
 } from "../shared/document/print-cut.ts";
 import { PUZZLE_DEFAULTS, puzzleEdit } from "../shared/document/puzzle.ts";
-import { qrModules, qrPathData } from "../shared/document/qr.ts";
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import {
@@ -251,6 +255,13 @@ import {
 import { smoothEdit } from "../shared/document/smooth-path.ts";
 import { makeSolver } from "../shared/document/solver.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
+import {
+  DEFAULT_STAMP,
+  rubberIn,
+  STAMP_RUBBER,
+  type Stamp,
+  type StampNames,
+} from "../shared/document/stamp.ts";
 import {
   printed,
   stickerOf,
@@ -401,6 +412,18 @@ import {
   worstOf,
 } from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
+import {
+  type CodeValues,
+  codeParts,
+  codePreviewSvg,
+  codeRefusal,
+  codeSheetHtml,
+  codeValues,
+  newCodeValues,
+  readCodeSheet,
+  switchedValues,
+  textFieldOf,
+} from "./code-sheet.ts";
 import {
   compareSheetHtml,
   compareStatus,
@@ -601,7 +624,6 @@ import {
 } from "./plate-bar.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
-import { qrSheetHtml, readQrSheet } from "./qr-sheet.ts";
 import {
   quickActions,
   quickActionsHtml,
@@ -620,6 +642,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type SketchPad } from "./sketch/index.ts";
 import { sketchSheetHtml } from "./sketch-sheet.ts";
+import { readStampSheet, stampSheetHtml } from "./stamp-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   readStickerSheet,
@@ -739,6 +762,7 @@ import {
   shapeOfTool,
 } from "./tools/shapes.ts";
 import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
+import { stampEdit } from "./tools/stamp.ts";
 import { newTextEdit, textEdit } from "./tools/text.ts";
 import {
   cursorOf,
@@ -5607,7 +5631,13 @@ async function run(command: MenuCommand) {
       return;
     }
     case "qr-code":
-      openQrSheet();
+      openCodeSheet("qr");
+      return;
+    case "barcode":
+      openCodeSheet("code128");
+      return;
+    case "stamp":
+      openStampSheet();
       return;
     case "icon":
       void openIconSheet();
@@ -6849,6 +6879,9 @@ inspector.addEventListener("click", (event) => {
       void commit(edit);
     } else if (what.startsWith("boolean:")) {
       void combine(what.slice("boolean:".length) as BooleanOp);
+    } else if (what === "code") {
+      // The sheet of the code opens with what it says, as a double click opens it.
+      openCodeSheet(stillThere(current, selection)[0] as string);
     } else if (what === "weeding") {
       // A sheet asks for the margin and which way the lines run.
       openWeedingSheet();
@@ -9610,6 +9643,17 @@ canvas.addEventListener("dblclick", (event) => {
     measure,
   );
   const kind = hit ? current.objects[hit]?.kind : undefined;
+  const hitObject = hit ? current.objects[hit] : undefined;
+  // A code opens its sheet again, as its points are its modules.
+  if (
+    hit &&
+    hitObject?.kind === "path" &&
+    hitObject.code &&
+    !hitObject.locked
+  ) {
+    openCodeSheet(hit);
+    return;
+  }
   if (hit && (kind === "rect" || kind === "ellipse" || kind === "path")) {
     void startPoints(hit);
   }
@@ -9851,6 +9895,16 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     request.kind === "topper"
   ) {
     edit = lettersAnswer(asked, request, geometry);
+  } else if (request.kind === "stamp") {
+    edit = stampEdit(
+      asked,
+      request.ids,
+      request.stamp,
+      geometry,
+      stampNames(),
+      request.material,
+      locale,
+    );
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
@@ -11726,67 +11780,135 @@ problemForm.addEventListener("submit", (event) => {
   void copyProblem().then(() => window.app.openIssue());
 });
 
-// The sheet of a QR code: the code comes where the context menu opened, as a filled
-// path on the top open layer, in one step.
-const qrSheet = document.querySelector("#qr-sheet") as HTMLDialogElement;
-const qrForm = document.querySelector("#qr-form") as HTMLFormElement;
-let qrAt: [number, number] = [10, 10];
-function openQrSheet() {
-  qrAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
-  qrForm.innerHTML = qrSheetHtml(locale);
-  qrSheet.showModal();
-  qrForm.querySelector<HTMLInputElement>('input[name="text"]')?.focus();
-  showQrPreview();
+// The sheet of a code: a new one comes where the context menu opened, as a filled
+// path on the top open layer, in one step; a code that is there, opened by a double
+// click, is drawn again in its place. The sheet shows the code as it engraves, and the
+// canvas shows it where it goes.
+const codeSheet = document.querySelector("#code-sheet") as HTMLDialogElement;
+const codeForm = document.querySelector("#code-form") as HTMLFormElement;
+let codeAt: [number, number] = [10, 10];
+/** The code that the sheet changes; null for a new one. */
+let codeEditing: string | null = null;
+/** Opens the sheet for a new code of a kind, or for the code of an object. */
+function openCodeSheet(start: CodeType | string) {
+  const object = current?.objects[start];
+  const code = object?.kind === "path" ? object.code : undefined;
+  codeEditing = code ? start : null;
+  codeAt = pointer
+    ? [Math.round(pointer[0]), Math.round(pointer[1])]
+    : [10, 10];
+  const values = code
+    ? codeValues(code, locale)
+    : newCodeValues(start as CodeType, locale);
+  codeForm.innerHTML = codeSheetHtml(values, code !== undefined, locale);
+  codeSheet.showModal();
+  codeForm
+    .querySelector<HTMLInputElement>(
+      ".setting:not([hidden]) input:not([type='checkbox'])",
+    )
+    ?.focus();
+  showCodePreview();
+  showCodeSvg();
 }
-qrForm.addEventListener("click", (event) => {
-  if ((event.target as HTMLElement).closest('[data-qr="cancel"]')) {
-    qrSheet.close();
+/** The values of the form, a switch as "on" or nothing. */
+function codeFormValues(): CodeValues {
+  const values: Record<string, string> = {};
+  for (const field of codeForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] =
+      field instanceof HTMLInputElement && field.type === "checkbox"
+        ? field.checked
+          ? "on"
+          : ""
+        : field.value;
   }
-});
-/** The QR code that the sheet makes, with its id, or why it can't. */
-function qrMade(): (Edit & { ids: string[] }) | string | null {
+  return values;
+}
+/** The code of the form and what it draws, or why it draws nothing. */
+function codeOfForm(): { code: Code; drawing: CodeDrawing } | string {
+  const code = readCodeSheet(codeFormValues(), locale);
+  if (typeof code === "string") {
+    return code;
+  }
+  const drawing = codeDrawing(code, font);
+  return "why" in drawing
+    ? codeRefusal(drawing.why, drawing.check, locale)
+    : { code, drawing };
+}
+/** The code that the sheet makes, with its id, or why it can't. */
+function codeMade(): (Edit & { ids: string[] }) | string | null {
   const layer = current && topOpenLayer(current);
   if (!(current && layer)) {
     return null;
   }
-  const values: Record<string, string> = {};
-  for (const field of qrForm.querySelectorAll<
-    HTMLInputElement | HTMLSelectElement
-  >("input, select")) {
-    values[field.name] = field.value;
+  const made = codeOfForm();
+  if (typeof made === "string") {
+    return made;
   }
-  const read = readQrSheet(values, locale);
-  const modules =
-    typeof read === "string" ? null : qrModules(read.text, read.level);
-  if (typeof read === "string" || !modules) {
-    return typeof read === "string" ? read : text("qr.tooLong");
-  }
-  const id = newId(current, "path");
-  return {
-    ids: [id],
-    label: "Add a QR code",
-    operations: [
-      {
-        type: "add-object",
-        layer: layer.id,
-        index: layer.objects.length,
-        object: {
-          id,
-          kind: "path",
-          name: text("qr.title"),
-          transform: [1, 0, 0, 1, qrAt[0], qrAt[1]],
-          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
-          process: null,
-          d: qrPathData(modules, read.size),
+  const editing = codeEditing && current.objects[codeEditing];
+  return codeEdit(
+    current,
+    made.code,
+    made.drawing,
+    editing
+      ? { id: editing.id }
+      : {
+          layer: layer.id,
+          x: codeAt[0],
+          y: codeAt[1],
+          name: text(`code.name.${made.code.type}` as MessageKey),
         },
-      },
-    ],
-  };
+  );
 }
-const showQrPreview = previewSheet(qrSheet, qrForm, qrMade);
-qrForm.addEventListener("submit", (event) => {
+/** The code in the sheet as it engraves, or nothing where the form makes none. */
+function showCodeSvg() {
+  const made = codeOfForm();
+  const preview = codeForm.querySelector<HTMLElement>(".code-preview");
+  if (preview) {
+    preview.innerHTML =
+      typeof made === "string" ? "" : codePreviewSvg(made.code, made.drawing);
+  }
+}
+codeForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-code="cancel"]')) {
+    codeSheet.close();
+  }
+});
+// Another kind of code, or another content, shows its fields; every change shows the
+// code anew.
+codeForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLInputElement | HTMLSelectElement;
+  if (field.name === "type" || field.name === "kind") {
+    const values = switchedValues(codeFormValues(), field.name, locale);
+    for (const name of ["quiet", "size", "width", "height"]) {
+      const input = codeForm.querySelector<HTMLInputElement>(
+        `input[name="${name}"]`,
+      );
+      if (input) {
+        input.value = values[name] ?? input.value;
+      }
+    }
+    const parts = codeParts(values);
+    for (const row of codeForm.querySelectorAll<HTMLElement>("[data-part]")) {
+      row.hidden = !parts.includes(row.dataset.part as string);
+    }
+    const textField = textFieldOf(values.type as CodeType, locale);
+    const label = codeForm.querySelector("[data-text-label]");
+    if (label) {
+      label.textContent = textField.label;
+    }
+    codeForm
+      .querySelector<HTMLInputElement>('input[name="text"]')
+      ?.setAttribute("placeholder", textField.placeholder);
+  }
+  showCodeSvg();
+});
+codeForm.addEventListener("input", showCodeSvg);
+const showCodePreview = previewSheet(codeSheet, codeForm, codeMade);
+codeForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  sheetDone(qrSheet, qrForm, qrMade(), (made) => made.ids);
+  sheetDone(codeSheet, codeForm, codeMade(), (made) => made.ids);
 });
 
 // The sheet that weeds vinyl: the frame and the lines around the selection come on
@@ -11838,6 +11960,94 @@ const showWeedingPreview = previewSheet(weedingSheet, weedingForm, weedingMade);
 weedingForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sheetDone(weedingSheet, weedingForm, weedingMade(), (made) => made.ids);
+});
+
+// The sheet that makes a rubber stamp of the selection: the canvas shows the stamp as
+// the margin and the notch change, and its button makes it in one step, with the
+// rubber of the library as the material of the drawing; a library without one gets it.
+const stampSheet = document.querySelector("#stamp-sheet") as HTMLDialogElement;
+const stampForm = document.querySelector("#stamp-form") as HTMLFormElement;
+/** The values of the last stamp, which the sheet starts from the next time. */
+let lastStamp: Stamp = DEFAULT_STAMP;
+/** The rubber of the library, or the one that the stamp adds to it. */
+function stampRubber(): Material {
+  return rubberIn(library.materials) ?? STAMP_RUBBER;
+}
+function openStampSheet() {
+  if (!current || stillThere(current, selection).length === 0) {
+    return;
+  }
+  stampForm.innerHTML = stampSheetHtml(
+    stampRubber().name[locale],
+    locale,
+    lastStamp,
+  );
+  stampSheet.showModal();
+  stampForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
+  showStampPreview();
+}
+stampForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-stamp="cancel"]')) {
+    stampSheet.close();
+  }
+});
+/** The names of a stamp and of what it makes, in the language. */
+function stampNames(): StampNames {
+  return {
+    group: text("stamp.name.group"),
+    engraving: text("stamp.name.engraving"),
+    outline: text("stamp.name.outline"),
+    engraveLayer: text("process.engrave-vector"),
+    cutLayer: text("process.cut"),
+  };
+}
+/** The values of the sheet, or why they are wrong. */
+function stampValues(): Stamp | string {
+  const values: Record<string, string> = {};
+  for (const field of stampForm.querySelectorAll<HTMLInputElement>("input")) {
+    values[field.name] =
+      field.type === "checkbox" ? (field.checked ? "on" : "") : field.value;
+  }
+  return readStampSheet(values, locale);
+}
+/** The stamp that the sheet makes, or why it can't. */
+function stampMade(): ReturnType<typeof stampEdit> | string | null {
+  if (!current) {
+    return null;
+  }
+  const stamp = stampValues();
+  if (typeof stamp === "string") {
+    return stamp;
+  }
+  return (
+    stampEdit(
+      current,
+      stillThere(current, selection),
+      stamp,
+      geometry,
+      stampNames(),
+      stampRubber(),
+      locale,
+    ) ?? text("stamp.nothing")
+  );
+}
+const showStampPreview = previewSheet(stampSheet, stampForm, stampMade);
+stampForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const made = sheetDone(
+    stampSheet,
+    stampForm,
+    stampMade(),
+    (made) => made.ids,
+  );
+  if (!made) {
+    return;
+  }
+  lastStamp = stampValues() as Stamp;
+  // The drawing names the rubber now, which the library keeps where it has none.
+  if (!rubberIn(library.materials)) {
+    void keepMaterial(window.app.saveMaterial(STAMP_RUBBER));
+  }
 });
 
 /** The names of the layers and the lines of a peel help, in the language. */

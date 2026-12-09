@@ -53,6 +53,8 @@ export const MENU_COMMANDS = [
   "save-cell-preset",
   "registration",
   "qr-code",
+  "barcode",
+  "stamp",
   "icon",
   "template",
   "import",
@@ -242,6 +244,8 @@ export function contextMenu(
       SEPARATOR,
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
+      // The selection as a rubber stamp: mirrored, the rest engraved away, and cut out.
+      { id: "stamp", label: text("menu.stamp") },
       SEPARATOR,
       ...(state.picture
         ? [
@@ -487,6 +491,7 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "envelope", label: text("menu.envelope") },
     { id: "cake-topper", label: text("menu.cakeTopper") },
     { id: "qr-code", label: text("menu.qrCode") },
+    { id: "barcode", label: text("menu.barcode") },
     { id: "test-grid", label: text("menu.testGrid") },
     { id: "kerf-test", label: text("menu.kerfTest") },
     { id: "registration", label: text("menu.registration") },

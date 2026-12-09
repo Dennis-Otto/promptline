@@ -45,6 +45,8 @@ Selection, moving, scaling and rotating with exact values, the pen tool for path
 
 The library of the "+" holds the icons of Lucide, free under the ISC licence: a word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover, a filled outline to cut or engrave.
 
+It holds codes as well: *QR Code …* and *Barcode …* open a small sheet with a preview of the code as it engraves. A QR code says a text or a web address, a Wi-Fi network that a phone joins, or a contact card; a DataMatrix says a text, Code 128 a text of plain letters and digits, and EAN-13 the 12 or 13 digits of an article, with its digits beneath. Each comes as one filled path whose dark modules are merged into few closed outlines, so that the laser leaves no seam between them, in a size in mm with its quiet zone, and inverted for slate or anodised aluminium, which the laser makes lighter. The code stays editable: a double click, or *Edit Code …* in the inspector, opens its sheet again; the chat adds and changes codes with `add_code`.
+
 It holds your own templates too, for every project: *My Templates* keeps the selection, or the whole drawing, under a name with a small picture. A text that says `{Name}` and a parameter that is a number, such as the width of a sign, become its fields. A click on a template shows them, and Enter puts it in with what you typed, as a group named after it, in one step. The pencil renames a template and the bin deletes it; the chat takes one as well, as in "Take my template Door sign with the name Probe".
 
 ### Parametric design
@@ -71,6 +73,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 | Feature | What you ask | What happens |
 | --- | --- | --- |
 | Sticker contour | "Make stickers of these" | a cut contour at a distance around each motif, for the C1 |
+| Rubber stamp | "Make a stamp of this" | *As Stamp …* in the context menu: the design mirrored, raised in a frame at a margin whose rest is engraved away, the frame cut with a notch for the top of the handle, on Stamp rubber, in one step (`make_stamp`) |
 | Fabrication check | "Is this ready for the laser?" | open paths, double lines, details finer than the kerf, overlaps, objects outside the working area |
 | Boxes and joints | "A box 10 × 8 × 5 cm of 3 mm poplar" | the parts with finger joints, compensated for the kerf |
 | Nesting | "Fit these on one sheet" | the parts arranged on the material with the least waste |
