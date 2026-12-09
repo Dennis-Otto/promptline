@@ -16,8 +16,10 @@ import {
   liveNoteKey,
   MODE_KEY,
   type PipFeatures,
+  pictureOfInit,
   picturesPerSecond,
   pipWay,
+  turnsItself,
 } from "./play.ts";
 
 /** What the live view takes of the page. */
@@ -108,6 +110,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   /** The camera that this page asked for, so that only another's choice is told. */
   let asking: BedCamera | null = null;
   let camera: BedCamera | null = null;
+  /** Whether the track of the pictures of each size turns them, as the init segments said. */
+  const seen = new Map<string, boolean>();
   /** The last ask of the chat that the page heard, so that each is done once. */
   let askedN: number | null = null;
   let detach: (() => void) | null = null;
@@ -320,6 +324,10 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         init.set(head ?? new Uint8Array(0));
         init.set(box, head?.length ?? 0);
         // A new video, as after the other camera: its pictures follow its init segment.
+        const picture = pictureOfInit(box);
+        if (picture) {
+          seen.set(picture.size, picture.turned);
+        }
         queue.length = 0;
         queue.push(init);
         if (source.readyState === "open") {
@@ -524,8 +532,14 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
 
   /** The close camera, where the browser left the matrix of its track aside: turned here. */
   const turn = () => {
-    const lying = video.videoWidth > video.videoHeight;
-    video.dataset.turn = String(state?.camera === "near" && lying);
+    video.dataset.turn = String(
+      turnsItself(
+        seen,
+        video.videoWidth,
+        video.videoHeight,
+        state?.camera === "near",
+      ),
+    );
   };
   video.addEventListener("loadedmetadata", turn);
   video.addEventListener("resize", turn);

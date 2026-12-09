@@ -134,6 +134,59 @@ export function codecOfInit(moov: Uint8Array): string | null {
   return null;
 }
 
+/** Where the four letters of a box's type first stand in a box, or -1. */
+function typeAt(box: Uint8Array, type: string): number {
+  const [a, b, c, d] = [...type].map((letter) => letter.charCodeAt(0));
+  for (let at = 4; at + 4 <= box.length; at += 1) {
+    if (
+      box[at] === a &&
+      box[at + 1] === b &&
+      box[at + 2] === c &&
+      box[at + 3] === d
+    ) {
+      return at;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The pictures of an init segment's moov: their size, from its avc1, as "640x480", and
+ * whether the matrix of the track turns them a quarter, as Promptline turns the close
+ * camera; null without them.
+ */
+export function pictureOfInit(
+  moov: Uint8Array,
+): { size: string; turned: boolean } | null {
+  const entry = typeAt(moov, "avc1");
+  const header = typeAt(moov, "tkhd");
+  if (entry < 0 || header < 0 || entry + 32 > moov.length) {
+    return null;
+  }
+  const view = new DataView(moov.buffer, moov.byteOffset, moov.byteLength);
+  return {
+    size: `${view.getUint16(entry + 28)}x${view.getUint16(entry + 30)}`,
+    // The first number of the matrix of a version 0 tkhd: none for a quarter turn.
+    turned: view.getInt32(header + 44) === 0,
+  };
+}
+
+/**
+ * Whether the page turns the video itself: where the player shows lying pictures that
+ * their track turns, as a player that leaves the matrix aside does. The pictures are
+ * known by their size, as each init segment gave it, so that the last pictures of the
+ * other camera, still showing after a switch, stay as they are; a size that no init
+ * segment gave, as with HLS, goes by the camera chosen.
+ */
+export function turnsItself(
+  seen: ReadonlyMap<string, boolean>,
+  width: number,
+  height: number,
+  near: boolean,
+): boolean {
+  return width > height && (seen.get(`${width}x${height}`) ?? near);
+}
+
 /** How far behind the newest picture the player may lag before it jumps ahead, and where it jumps to, in s. */
 export const EDGE = { lag: 1.5, behind: 0.3 } as const;
 

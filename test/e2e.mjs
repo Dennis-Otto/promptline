@@ -5637,13 +5637,17 @@ async function phoneLiveSteps(page, app) {
       (camera) => {
         const video = document.querySelector(".live-video");
         const stage = document.querySelector(".live-stage");
-        const standing =
-          video.videoHeight > video.videoWidth || video.dataset.turn === "true";
+        // The pictures of the camera itself, not the other's last ones: the close
+        // camera's 640 × 480 stand, by the track's matrix or turned by the page, and
+        // the overview's 1280 × 720 lie as they are.
+        const size = `${video.videoWidth}x${video.videoHeight}`;
+        const turned = video.dataset.turn === "true";
+        const right =
+          camera === "near"
+            ? size === "480x640" || (size === "640x480" && turned)
+            : size === "1280x720" && !turned;
         return (
-          stage.dataset.state === "live" &&
-          video.videoWidth > 0 &&
-          video.currentTime > 0.3 &&
-          standing === (camera === "near")
+          stage.dataset.state === "live" && video.currentTime > 0.3 && right
         );
       },
       camera,

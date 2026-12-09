@@ -9,11 +9,13 @@ import {
   edgeJump,
   liveNoteKey,
   type PipFeatures,
+  pictureOfInit,
   picturesPerSecond,
   pipWay,
+  turnsItself,
 } from "../src/renderer/phone/live/play.ts";
 import { LiveRemux } from "../src/shared/live-mp4.ts";
-import { spsNal, unitOf } from "./live-mp4-helpers.ts";
+import { SPS_480, SPS_720, spsNal, unitOf } from "./live-mp4-helpers.ts";
 
 describe("how the phone plays the live video", () => {
   it("chooses HLS on Apple's browsers, Media Source Extensions elsewhere, still pictures where neither plays", () => {
@@ -90,6 +92,43 @@ describe("how the phone plays the live video", () => {
       new BoxReader().push(new Uint8Array([0, 0, 0, 4, 1, 2, 3, 4])),
       [],
     );
+  });
+
+  it("knows the pictures of each camera by their size, and turns only the close camera's lying ones", () => {
+    const moovOf = (camera: "far" | "near", sps: readonly number[]) => {
+      const parts = new LiveRemux().push(unitOf(camera, true, sps), 0);
+      const bytes = new Uint8Array(parts.flatMap((part) => [...part.data]));
+      return new BoxReader()
+        .push(bytes)
+        .find((box) => boxType(box) === "moov") as Uint8Array;
+    };
+    const far = pictureOfInit(moovOf("far", SPS_720));
+    const near = pictureOfInit(moovOf("near", SPS_480));
+    assert.deepEqual(far, { size: "1280x720", turned: false });
+    assert.deepEqual(near, { size: "640x480", turned: true });
+    // A box without a track or a sample entry says nothing.
+    assert.equal(
+      pictureOfInit(new Uint8Array([0, 0, 0, 8, 0x6d, 0x6f, 0x6f, 0x76])),
+      null,
+    );
+    const avc1Only = new Uint8Array([
+      0, 0, 0, 12, 0x6d, 0x6f, 0x6f, 0x76, 0x61, 0x76, 0x63, 0x31,
+    ]);
+    assert.equal(pictureOfInit(avc1Only), null);
+    const seen = new Map([
+      [far?.size as string, false],
+      [near?.size as string, true],
+    ]);
+    // Just after a switch to the close camera, the overview's last pictures stay as they are.
+    assert.equal(turnsItself(seen, 1280, 720, true), false);
+    // The close camera's pictures, where the player left the matrix aside, the page turns.
+    assert.equal(turnsItself(seen, 640, 480, true), true);
+    assert.equal(turnsItself(seen, 640, 480, false), true);
+    // Where the player turned them by the matrix, they stand already.
+    assert.equal(turnsItself(seen, 480, 640, true), false);
+    // A size that no init segment gave, as with HLS, goes by the camera chosen.
+    assert.equal(turnsItself(new Map(), 800, 600, true), true);
+    assert.equal(turnsItself(new Map(), 800, 600, false), false);
   });
 
   it("jumps to what the camera sees now where the player lags, or joins before what it holds", () => {
