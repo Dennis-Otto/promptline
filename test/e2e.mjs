@@ -5734,7 +5734,22 @@ async function liveSteps(page, app) {
       colours,
     };
   };
-  const through = await brownish();
+  // The first picture comes a little after the video runs, and later on a busy runner,
+  // as the CI's check is after its unit tests; then the drawing clears its frame.
+  await page.waitForFunction(
+    () => Number(document.querySelector("#live-bar")?.dataset.frames) > 0,
+    null,
+    { timeout: 20_000 },
+  );
+  let through = await brownish();
+  for (
+    let tries = 0;
+    tries < 20 && !(through.of > 0 && through.video >= through.of / 2);
+    tries += 1
+  ) {
+    await page.waitForTimeout(250);
+    through = await brownish();
+  }
   expect(
     through.of > 0 && through.video >= through.of / 2,
     `The video doesn't show under the artboard: ${JSON.stringify(through)}`,
