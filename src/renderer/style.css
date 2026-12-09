@@ -7048,6 +7048,21 @@ body.sidebar-hidden #statusbar {
   font-weight: 600;
 }
 
+/* Where the status bar is too narrow for all that it shows, as in a small window beside
+   the sidebar, the place of the pointer gives way, and each plate shows only its name;
+   where even that leaves no room for a whole plate, the zoom, and then the measure: the
+   plates keep their room, so that each one can be chosen. */
+#statusbar[data-tight] > .readout,
+#statusbar[data-tight] > .unit,
+#statusbar[data-no-zoom] > #zoom,
+#statusbar[data-no-measured] > #measured,
+#statusbar[data-no-zoom] > #zoom + .divider,
+#statusbar[data-no-measured] > #measured + .divider,
+#statusbar[data-tight] > #measured[hidden] + .divider,
+#statusbar[data-tight] #plate-bar .plate span {
+  display: none;
+}
+
 /* The name of each plate over its corner, as the canvas moves and zooms. */
 #plate-tags {
   position: fixed;
