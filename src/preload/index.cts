@@ -35,6 +35,9 @@ contextBridge.exposeInMainWorld("app", {
     ): Promise<unknown> =>
         ipcRenderer.invoke("depth-map", { id, method, invert }),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
+    // An inlay that the page made, its inserts nested beside the main process.
+    inlay: (label: string, operations: readonly unknown[]): Promise<unknown> =>
+        ipcRenderer.invoke("inlay", { label, operations }),
     // A message to the agent of the chat, whose events come back one by one, with a
     // picture of a slideshow that the user chose.
     chat: (

@@ -6,6 +6,7 @@
  */
 import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
+import type { Inlay } from "./document/inlay.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
 import type { Material } from "./document/materials.ts";
@@ -147,6 +148,12 @@ export type GeometryRequest =
         readonly nodes: readonly IconNode[];
       };
       readonly place: IconPlace;
+    }
+  | {
+      /** The shapes cut as the pockets of an inlay out of the base, and as the inserts that fill them. */
+      readonly kind: "inlay";
+      readonly ids: readonly string[];
+      readonly inlay: Inlay;
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */

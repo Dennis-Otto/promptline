@@ -156,6 +156,13 @@ import {
   cropArea,
   cropEdit,
 } from "../shared/document/image.ts";
+import {
+  type Inlay,
+  inlayCorners,
+  inlayMaterials,
+  inlayShapes,
+  inlayStart,
+} from "../shared/document/inlay.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
 import { kerfTestEdit } from "../shared/document/kerf-test.ts";
@@ -459,6 +466,16 @@ import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
 import {
+  cornersText,
+  fitText,
+  inlayNamesOf,
+  inlayRefusalText,
+  inlaySheetHtml,
+  inlaySummary,
+  kerfField,
+  readInlaySheet,
+} from "./inlay-sheet.ts";
+import {
   actionEdit,
   boxActionEdit,
   colorPickerHtml,
@@ -709,6 +726,7 @@ import {
   smartSnap,
   spacings,
 } from "./tools/guides.ts";
+import { type InlayEdit, inlayEdit } from "./tools/inlay.ts";
 import { kerfEdit } from "./tools/kerf.ts";
 import {
   lettersAnswer,
@@ -5716,6 +5734,10 @@ async function run(command: MenuCommand) {
       // The cell of a material test that was clicked, its values kept as a preset.
       openCellPresetSheet();
       return;
+    case "inlay":
+      // A sheet asks for the materials, their kerfs and the fit.
+      openInlaySheet();
+      return;
     case "puzzle": {
       // Over the picture selected, else over an area where the pointer is.
       const only = stillThere(current, selection);
@@ -6144,6 +6166,7 @@ function canvasMenuState(
     peelable:
       shown.artboard.machine === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
+    inlay: inlayShapes(shown, selected).length > 0,
     editable:
       selection.length === 1 &&
       ["rect", "ellipse", "path"].includes(
@@ -6885,6 +6908,9 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "weeding") {
       // A sheet asks for the margin and which way the lines run.
       openWeedingSheet();
+    } else if (what === "inlay") {
+      // A sheet asks for the materials, their kerfs and the fit.
+      openInlaySheet();
     } else if (what === "sticker-sheet") {
       // A sheet asks for its size, the gap, the cut and the peel help.
       openStickerSheet();
@@ -9934,6 +9960,15 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
+  } else if (request.kind === "inlay") {
+    const made = inlayEdit(
+      asked,
+      request.ids,
+      request.inlay,
+      inlayNamesOf(locale),
+      geometry,
+    );
+    edit = "refused" in made ? null : made;
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -12238,6 +12273,200 @@ stickerSheetForm.addEventListener("submit", (event) => {
     const { marks: _marks, ...kept } = sheet;
     localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
   }
+});
+
+// The sheet that makes an inlay of the selected shapes: the materials of the base and
+// of the inserts with their kerfs, the fit, the rounding of sharp corners and the
+// numbers. The canvas previews the pockets and the inserts as the values change; its
+// button nests the inserts beside the main process, each way shown on the canvas, and
+// all of it is one step.
+const inlaySheet = document.querySelector("#inlay-sheet") as HTMLDialogElement;
+const inlayForm = document.querySelector("#inlay-form") as HTMLFormElement;
+let inlayIds: string[] = [];
+/** The values of the fields of the inlay sheet, by their names. */
+function inlayValues(): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of inlayForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input:not([type=checkbox]), select")) {
+    values[field.name] = field.value;
+  }
+  return values;
+}
+/** Whether a switch of the inlay sheet is on. */
+function inlaySwitch(name: string): boolean {
+  return (inlayForm.querySelector(`input[name="${name}"]`) as HTMLInputElement)
+    .checked;
+}
+/** The inlay that the sheet asks for, or why it can't be. */
+function inlayChoice(): Inlay | string {
+  return readInlaySheet(
+    inlayValues(),
+    { round: inlaySwitch("round"), numbers: inlaySwitch("numbers") },
+    inlayMaterials(library.materials),
+    locale,
+  );
+}
+/**
+ * The inlay that the sheet makes, or why it can't: under the fields, what it makes and
+ * its sharp corners, or at once why not.
+ */
+function inlayMade(): Exclude<InlayEdit, { refused: unknown }> | string | null {
+  const made = inlayMaking();
+  const refusal = inlayForm.querySelector(".refusal") as HTMLElement;
+  refusal.textContent = typeof made === "string" ? made : "";
+  refusal.hidden = typeof made !== "string";
+  return made;
+}
+function inlayMaking():
+  | Exclude<InlayEdit, { refused: unknown }>
+  | string
+  | null {
+  if (!current) {
+    return null;
+  }
+  const choice = inlayChoice();
+  const summary = inlayForm.querySelector(".inlay-summary") as HTMLElement;
+  const warning = inlayForm.querySelector(".inlay-corners") as HTMLElement;
+  const rounding = inlayForm.querySelector(
+    '[data-part="round"]',
+  ) as HTMLElement;
+  (inlayForm.querySelector("output") as HTMLOutputElement).value = fitText(
+    Number(inlayValues().fit),
+    locale,
+  );
+  if (typeof choice === "string") {
+    summary.textContent = "";
+    return choice;
+  }
+  const corners = inlayCorners(current, inlayShapes(current, inlayIds), choice);
+  warning.textContent = cornersText(corners, locale);
+  warning.hidden = corners.count === 0;
+  rounding.hidden = corners.count === 0;
+  const made = inlayEdit(
+    current,
+    inlayIds,
+    choice,
+    inlayNamesOf(locale),
+    geometry,
+  );
+  if ("refused" in made) {
+    summary.textContent = "";
+    return inlayRefusalText(made.refused, locale);
+  }
+  const shown = current;
+  summary.textContent = inlaySummary(
+    { pockets: made.pockets.length, plate: made.plate + 1 },
+    choice,
+    made.skipped.map((id) => (shown.objects[id] as DrawObject).name),
+    locale,
+  );
+  return made;
+}
+const showInlayPreview = previewSheet(inlaySheet, inlayForm, inlayMade);
+/** The view before the sheet showed the plate of the inserts, which a cancel brings back. */
+let inlayViewBefore: View | undefined;
+/**
+ * The view of every plate with the new one of the inserts after them, left of the
+ * sheet, so that its preview and then the nesting of the inserts show whole.
+ */
+function seeInlayPlates(shown: Document) {
+  const whole = wholeArea(shown);
+  const room = insets();
+  glide(
+    fitBox(
+      {
+        ...whole,
+        width:
+          Math.max(
+            whole.x + whole.width,
+            plateLeft(shown, platesOf(shown)) + shown.artboard.width,
+          ) - whole.x,
+      },
+      canvas.width,
+      canvas.height,
+      {
+        ...room,
+        right: Math.max(
+          room.right,
+          (innerWidth - inlaySheet.getBoundingClientRect().left) *
+            window.devicePixelRatio,
+        ),
+      },
+    ),
+  );
+}
+inlaySheet.addEventListener("close", () => {
+  if (inlayViewBefore) {
+    glide(inlayViewBefore);
+    inlayViewBefore = undefined;
+  }
+});
+function openInlaySheet() {
+  if (!current) {
+    return;
+  }
+  inlayIds = stillThere(current, selection);
+  const materials = inlayMaterials(library.materials);
+  const start = inlayStart(materials, documentMaterial(current));
+  inlayForm.innerHTML = inlaySheetHtml(
+    materials,
+    { base: start?.base.id ?? "", insert: start?.insert.id ?? "" },
+    inlayShapes(current, inlayIds).length,
+    locale,
+  );
+  inlaySheet.showModal();
+  inlayForm.querySelector<HTMLSelectElement>('select[name="insert"]')?.focus();
+  inlayViewBefore = view;
+  seeInlayPlates(current);
+  showInlayPreview();
+}
+// Another material brings its own kerf into its field.
+inlayForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLSelectElement;
+  if (field.name === "base" || field.name === "insert") {
+    (
+      inlayForm.querySelector(
+        `input[name="${field.name}Kerf"]`,
+      ) as HTMLInputElement
+    ).value = kerfField(
+      library.materials.find((each) => each.id === field.value),
+      locale,
+    );
+  }
+});
+inlayForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-inlay="cancel"]')) {
+    inlaySheet.close();
+  }
+});
+inlayForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const made = inlayMade();
+  if (made === null || typeof made === "string") {
+    return;
+  }
+  endSheetPreview(false);
+  // The view stays on the plate of the inserts, whose nesting shows there until the
+  // step comes.
+  inlayViewBefore = undefined;
+  inlaySheet.close();
+  void window.app.inlay(made.label, made.operations).then((done) => {
+    if (done && "refused" in done) {
+      console.warn(`The document refused "${made.label}":`, done.refused);
+      repaint();
+      return;
+    }
+    if (done && current) {
+      selection = stillThere(
+        current,
+        made.operations.flatMap((operation) =>
+          operation.type === "add-object" ? [operation.object.id] : [],
+        ),
+      );
+      repaint();
+    }
+  });
 });
 
 // The sheet of a folding box, a card or an envelope: its outline and its folds come

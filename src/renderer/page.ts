@@ -108,6 +108,23 @@ export interface AppApi {
   ): Promise<{ id: string } | { job: string } | null>;
   /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
   depthModel(): Promise<Uint8Array | null>;
+  /**
+   * Makes an inlay of the step that the page made, its inserts nested by their shapes
+   * beside the main process, all of it one step of the user: how the nesting ended and
+   * how many plates the drawing takes; null where the drawing changed meanwhile, and
+   * why where the step is wrong.
+   */
+  inlay(
+    label: string,
+    operations: readonly Operation[],
+  ): Promise<
+    | {
+        nested: { left: number; plates: number } | "stopped" | null;
+        plates: number;
+      }
+    | { refused: string }
+    | null
+  >;
   /** Sends a message to the agent of the chat, with the files that go with it. */
   chat(
     prompt: string,

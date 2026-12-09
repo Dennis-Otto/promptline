@@ -65,6 +65,7 @@ import {
   type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { inlayShapes } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { processLengths } from "../shared/document/length.ts";
 import {
@@ -388,6 +389,8 @@ export interface Inspection {
   readonly cutOrder?: boolean;
   /** Whether the artboard is the C1's, whose contour section fills a sticker sheet and adds peel tabs. */
   readonly cutter?: boolean;
+  /** Whether the selection has shapes that an inlay can be made of, which its button makes. */
+  readonly inlay?: boolean;
   /** Whether the selection has a size, which dimension lines can show. */
   readonly dimension?: boolean;
   /** Whether dimension lines show its size already, which the button takes away. */
@@ -828,14 +831,19 @@ export function inspect(
     document.artboard.machine === "c1" && inspection.contour !== undefined
       ? { ...ordered, cutter: true }
       : ordered;
+  // Shapes that make the pockets of a base plate and the inserts that fill them.
+  const inlaid =
+    inspection.contour !== undefined && inlayShapes(document, ids).length > 0
+      ? { ...cutting, inlay: true }
+      : cutting;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...cutting,
+          ...inlaid,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : cutting;
+      : inlaid;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -1625,6 +1633,10 @@ export function inspectorHtml(
         `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>` +
         // Vinyl: a frame and lines between the parts, so that the waste peels off.
         `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button>` +
+        // Wood: pockets of a base plate and the inserts of another material.
+        (inspection.inlay
+          ? `<button type="button" data-act="inlay" title="${escapeHtml(text("hint.inlay"))}">${escapeHtml(text("inspector.inlay"))}</button>`
+          : "") +
         // The C1: a sheet full of the sticker, and peel tabs for die-cut stickers.
         (inspection.cutter
           ? `<button type="button" data-act="sticker-sheet" title="${escapeHtml(text("inspector.stickerSheetHint"))}">${escapeHtml(text("inspector.stickerSheet"))}</button>` +

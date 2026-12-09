@@ -45,7 +45,7 @@ import {
   type Id,
   MAX_PLATES,
 } from "../shared/document/model.ts";
-import { nestParts } from "../shared/document/plates.ts";
+import { nestParts, platesOf } from "../shared/document/plates.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -133,6 +133,7 @@ import {
   pagePicture,
 } from "./geometry.ts";
 import { iconLibrary } from "./icons.ts";
+import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
@@ -1884,6 +1885,42 @@ export function startApp(
       return result;
     });
     ipcMain.handle("nest-cancel", () => nesting.cancel());
+    // The inlay of the window's sheet: the step that the page made, its inserts nested
+    // beside the main process with each way shown, and all of it one step of the user,
+    // which Escape keeps without the nesting.
+    ipcMain.handle("inlay", async (_event, request: unknown) => {
+      const { label, operations } = (request ?? {}) as Record<string, unknown>;
+      if (typeof label !== "string" || !Array.isArray(operations)) {
+        return { refused: "An inlay needs a label and a list of operations." };
+      }
+      try {
+        const outcome = await inlayShown(
+          nesting,
+          history,
+          { label, operations },
+          (look) =>
+            showLook(
+              look && look.kind === "nesting"
+                ? { ...look, window: true }
+                : look,
+            ),
+          (step, made) =>
+            changed(
+              history.commit({
+                label: step,
+                author: { kind: "user" },
+                operations: made,
+              }),
+            ),
+        );
+        return outcome.kind === "cancelled"
+          ? null
+          : { nested: outcome.nested, plates: platesOf(history.document) };
+      } catch (error) {
+        // A DocumentError, or the TypeError of an operation that is no operation.
+        return { refused: (error as Error).message };
+      }
+    });
     // The list of the history: the steps done and undone, each with its author, and
     // a click on one goes back or forward to it.
     ipcMain.handle("history", () => historyList(history));

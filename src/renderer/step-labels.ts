@@ -275,6 +275,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     /^Remake (.+) here on the computer$/,
     (a) => `${a} auf dem Computer neu erstellen`,
   ],
+  [
+    /^Make an inlay of (\d+) shape\(s\)$/,
+    (a) => `Intarsie aus ${a} Form(en) erstellen`,
+  ],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
     /^Add a (gear|comb|dovetail|tslot|tag|coaster|slot)$/,

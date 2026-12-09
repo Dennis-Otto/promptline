@@ -77,6 +77,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 | Fabrication check | "Is this ready for the laser?" | open paths, double lines, details finer than the kerf, overlaps, objects outside the working area |
 | Boxes and joints | "A box 10 × 8 × 5 cm of 3 mm poplar" | the parts with finger joints, compensated for the kerf |
 | Nesting | "Fit these on one sheet" | the parts arranged on the material with the least waste |
+| Inlays | "Inlay this star in walnut" | each shape a pocket in the base plate and an insert of the second material, the kerf of each made up for in its outline and a fit from tight to loose; corners too sharp for the beam rounded by its radius; small engraved numbers pair them; the inserts nested live onto a plate of their own, all as one step (`make_inlay`) |
 
 ### Images
 

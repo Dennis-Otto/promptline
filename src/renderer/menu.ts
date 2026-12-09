@@ -84,6 +84,7 @@ export const MENU_COMMANDS = [
   "subtract",
   "intersect",
   "exclude",
+  "inlay",
   "zoom-fit",
   "layer-select",
   "layer-duplicate",
@@ -152,6 +153,8 @@ export interface MenuState {
   readonly depthMap?: DepthMethod | undefined;
   /** Whether the right click was on a cell of a material test, whose values can become a preset. */
   readonly testCell?: boolean;
+  /** Whether the selection has shapes that an inlay can be made of. */
+  readonly inlay?: boolean;
 }
 
 /**
@@ -360,6 +363,10 @@ export function contextMenu(
             { id: "exclude", label: text("menu.exclude") } as const,
             SEPARATOR,
           ]
+        : []),
+      // The shapes as pockets of a base plate and the inserts that fill them.
+      ...(state.inlay
+        ? [{ id: "inlay", label: text("menu.inlay") } as const, SEPARATOR]
         : []),
       ...history,
     ];

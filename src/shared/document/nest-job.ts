@@ -43,6 +43,8 @@ export interface NestRequest {
   readonly turn?: boolean | undefined;
   /** How many plates it may lay onto; all of them unless given. */
   readonly limit?: number | undefined;
+  /** The first plate that it lays onto, counted from 0; the first unless given. */
+  readonly from?: number | undefined;
   /** The longest that it searches, in ms; NEST_BUDGET unless given. */
   readonly budget?: number | undefined;
 }
@@ -192,6 +194,7 @@ export function* nestJob(
         stop,
       ),
     request.limit,
+    request.from,
   );
   for (;;) {
     const next = steps.next();

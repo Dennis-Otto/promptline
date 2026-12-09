@@ -1378,6 +1378,7 @@ describe("mount", () => {
     onDepthProgress: () => {},
     depthMap: async () => null,
     depthModel: async () => null,
+    inlay: async () => null,
     chat: async () => {},
     onChatEvent: () => {},
     edit: async () => null,

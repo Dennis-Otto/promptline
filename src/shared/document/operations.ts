@@ -7,6 +7,7 @@ import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
+import { inlayPartProblem } from "./inlay-part.ts";
 import { type Topper, topperProblem } from "./letters.ts";
 import { materialTestProblem } from "./material-test.ts";
 import {
@@ -619,13 +620,19 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, topper, measures, weeding, folding, test } =
+      const { id, name, box, topper, measures, weeding, folding, test, inlay } =
         operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
       checkFolding(id, folding);
+      const inlayWrong = inlay === undefined ? null : inlayPartProblem(inlay);
+      if (inlayWrong) {
+        throw new DocumentError(
+          `The inlay of the group ${id} is wrong: ${inlayWrong}.`,
+        );
+      }
       const weedingWrong =
         weeding === undefined ? null : weedingProblem(weeding);
       if (weedingWrong) {
@@ -668,6 +675,7 @@ export function apply(document: Document, operation: Operation): Applied {
               ...(weeding === undefined ? {} : { weeding }),
               ...(folding === undefined ? {} : { folding }),
               ...(test === undefined ? {} : { test }),
+              ...(inlay === undefined ? {} : { inlay }),
             },
           },
         },

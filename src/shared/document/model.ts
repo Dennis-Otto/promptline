@@ -13,6 +13,7 @@ import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
@@ -190,6 +191,8 @@ export interface Group {
   readonly folding?: Folding;
   /** The material test that the group is: a grid of values or a kerf test, and its material. */
   readonly test?: MaterialTest;
+  /** The pocket or the insert of an inlay that the group holds, whose outline makes up for its kerf. */
+  readonly inlay?: InlayPart;
 }
 
 export interface Rect extends Common {
