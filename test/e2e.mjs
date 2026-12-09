@@ -5838,6 +5838,7 @@ async function safariSteps(page, app, playing) {
   // Nothing may hand an address to the system: neither the shell nor the browser.
   await app.evaluate(({ shell, session }) => {
     globalThis.handedOut = [];
+    globalThis.safariAddresses = [];
     globalThis.openExternal = shell.openExternal;
     shell.openExternal = async (address) => {
       globalThis.handedOut.push(address);
@@ -5850,12 +5851,22 @@ async function safariSteps(page, app, playing) {
     ]) {
       session
         .fromPartition(name)
-        .setPermissionRequestHandler((_contents, permission, callback) => {
-          if (permission === "openExternal") {
-            globalThis.handedOut.push(permission);
-          }
-          callback(false);
-        });
+        .setPermissionRequestHandler(
+          (_contents, permission, callback, details) => {
+            // The address for Safari, where the system would take it, refused as
+            // any: the test notes it; anything else asked of the system fails.
+            const address = details?.externalURL ?? "";
+            if (
+              permission === "openExternal" &&
+              address.startsWith("x-safari-")
+            ) {
+              globalThis.safariAddresses.push(address);
+            } else if (permission === "openExternal") {
+              globalThis.handedOut.push(permission);
+            }
+            callback(false);
+          },
+        );
     }
   });
   /** A phone window in a session of its own, with a script before the page's own. */
@@ -5939,30 +5950,40 @@ async function safariSteps(page, app, playing) {
     );
   const opened = [];
   await app.evaluate(({ BrowserWindow }, id) => {
-    globalThis.safariAddresses = [];
     BrowserWindow.fromId(id).webContents.on("will-navigate", (event, url) => {
       event.preventDefault();
       globalThis.safariAddresses.push(url);
     });
   }, home.id);
-  const nextAddress = async () => {
-    await app.evaluate(
-      () =>
-        new Promise((done) => {
-          const at = globalThis.safariAddresses.length;
-          const look = setInterval(() => {
-            if (globalThis.safariAddresses.length > at) {
-              clearInterval(look);
-              done();
-            }
-          }, 20);
-        }),
-    );
-    const address = (await app.evaluate(() => globalThis.safariAddresses)).at(
-      -1,
-    );
-    opened.push(address);
-    return address;
+  // A tap on In Safari öffnen, and the address that the app then opened: counted from
+  // before the tap, since the app may open it before the test looks, on a slow runner
+  // too; caught by the window as it navigates, or as it asks the system to open it,
+  // which the session refuses, so that nothing reaches the system either way.
+  const openSafari = async () => {
+    const at = await app.evaluate(() => globalThis.safariAddresses.length);
+    await tap(".live-safari-open");
+    const until = Date.now() + 15_000;
+    for (;;) {
+      if ((await app.evaluate(() => globalThis.safariAddresses.length)) > at) {
+        // Both ways may note the same address: the last, once both had their say.
+        await page.waitForTimeout(300);
+        const address = (
+          await app.evaluate(() => globalThis.safariAddresses)
+        ).at(-1);
+        opened.push(address);
+        return address;
+      }
+      if (Date.now() > until) {
+        const shown = await app1.evaluate(() => ({
+          safari: document.querySelector(".live-safari")?.textContent?.trim(),
+          hint: document.querySelector(".live-hint")?.textContent,
+        }));
+        throw new Error(
+          `The app opened no address for Safari: ${JSON.stringify(shown)}`,
+        );
+      }
+      await page.waitForTimeout(100);
+    }
   };
   await app1.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
   await app1.waitForSelector('[data-tab="live"]:not([hidden])', {
@@ -5992,8 +6013,7 @@ async function safariSteps(page, app, playing) {
     `The app on the home screen offers Safari as ${JSON.stringify(offered)}.`,
   );
   // iOS opens Safari, and the app goes behind: back in front, it watches no more.
-  await tap(".live-safari-open");
-  const first = await nextAddress();
+  const first = await openSafari();
   await app1.evaluate(() => {
     window.testHidden = true;
     document.dispatchEvent(new Event("visibilitychange"));
@@ -6021,8 +6041,7 @@ async function safariSteps(page, app, playing) {
   );
   // iOS doesn't open it: the app stays in front, and offers the link to copy.
   await tap(".live-start");
-  await tap(".live-safari-open");
-  const second = await nextAddress();
+  const second = await openSafari();
   await app1.waitForFunction(
     () => !document.querySelector(".live-safari-fallback").hidden,
     null,
@@ -6099,8 +6118,7 @@ async function safariSteps(page, app, playing) {
   );
   await stranger.window.close();
   // The next link of the app, in another browser: the same Safari with a new key.
-  await tap(".live-safari-open");
-  const third = await nextAddress();
+  const third = await openSafari();
   const other = await open("phone-safari-2", third.replace(/^x-safari-/, ""));
   await other.window.waitForSelector('.link[data-state="on"]', {
     timeout: 10_000,
