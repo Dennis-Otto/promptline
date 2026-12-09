@@ -83,7 +83,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 - **Smoothing:** *Smooth Paths* in the context menu of paths, or `smooth_path` in the chat, makes the steps of pixels and jagged lines smooth curves, true arcs and circles within a tolerance in mm. Corners stay corners, and a part that would stray farther than the tolerance, a small one, and teeth or battlements stay as they are, so that no pattern is lost.
 - **Generating:** the tool `generate_image` makes an image from a prompt, which the agent can trace next. It works with any provider; the first is the image generation of Codex, `$imagegen`, through the ChatGPT plan of the user, and API keys of OpenAI or Google can follow as plugins. Claude has no image model of its own, so a chat with Claude uses the same tool.
 - **Layered pictures:** a picture becomes 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones. The lowest is a full plate, each higher one has more of the dark cut away, and all share one frame with the number of the sheet engraved in a corner. The sheet shows them stacked in the colours of the material before it makes them; the chat uses `make_layered_picture`.
-- **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others.
+- **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others, or as a halftone of round dots. Its brightness, contrast, gamma and sharpen follow sliders live and stay on the picture, and Compare shows every method side by side as it engraves on the material before the user picks one.
 
 ### Other agents
 

@@ -260,6 +260,7 @@ const EN = {
   "chat.tool.crop_picture": "Crop a picture",
   "chat.tool.sticker_from_picture": "Make a sticker of a picture",
   "chat.tool.engrave_picture": "Prepare a picture for engraving",
+  "chat.tool.compare_engraving": "Compare the raster methods",
   "chat.tool.outline_stroke": "Outline a stroke",
   "chat.tool.list_fonts": "List the fonts",
   "chat.tool.add_text": "Add a text",
@@ -605,6 +606,7 @@ const EN = {
   "menu.normalizePaths": "Clean Up Paths",
   "menu.smoothPaths": "Smooth Paths",
   "menu.removeBackground": "Remove Background",
+  "menu.compareEngraving": "Compare Raster Methods…",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.foldingBox": "Folding Box…",
@@ -1033,6 +1035,28 @@ const EN = {
   "raster.jarvis": "Jarvis",
   "raster.stucki": "Stucki",
   "raster.ordered": "Ordered",
+  "raster.halftone": "Halftone",
+  "raster.compare": "Compare…",
+  "adjust.title": "Adjust",
+  "adjust.reset": "Reset",
+  "field.cell": "Dot spacing",
+  "compare.title": "Compare Raster Methods",
+  "compare.hint":
+    "{name} as it engraves at {lines} lines/mm on {material}. A click on a method takes it.",
+  "compare.hintPlain":
+    "{name} as it engraves at {lines} lines/mm. A click on a method takes it.",
+  "compare.part":
+    "The picture is large: its middle {width} × {height} mm is compared.",
+  "compare.views": "View",
+  "compare.fit": "Whole",
+  "compare.real": "Actual Size",
+  "compare.zoom": "Zoom",
+  "compare.working": "{done} of {all} ready",
+  "compare.ready": "All {all} ready",
+  "compare.chosen": "Chosen",
+  "compare.unreadable": "Promptline can't read this picture.",
+  "compare.done": "Done",
+  "compare.pan": "Drag a method to look at another part.",
   "field.letterSpacing": "Letter spacing",
   "field.lineHeight": "Line height",
   "field.arc": "Arc radius",
@@ -1082,7 +1106,7 @@ const EN = {
   "field.contrast": "Contrast",
   "field.gamma": "Gamma",
   "refused.raster":
-    "Brightness and contrast take -100 to 100, gamma 0.1 to 10, the threshold 0 to 255.",
+    "Brightness and contrast take -100 to 100, gamma 0.1 to 10, sharpen 0 to 3, the threshold 0 to 255, the lines per mm 1 to 50 and the dot spacing 0.2 to 5 mm.",
   "kind.box": "Box with finger joints",
   "field.boxWidth": "Width",
   "field.depth": "Depth",
@@ -1158,6 +1182,12 @@ const EN = {
   "hint.rasterStucki":
     "Dots spread over two rows (Stucki): calm and a little sharper",
   "hint.rasterOrdered": "Dots in a regular pattern, like a newspaper print",
+  "hint.rasterHalftone":
+    "Round dots on a slanted screen that grow with the dark, as in print",
+  "hint.rasterCompare":
+    "Show the picture in each method side by side, as it engraves; a click takes one",
+  "hint.rasterReset":
+    "Brightness, contrast, gamma and sharpen back to where they change nothing",
   "hint.rasterInvert":
     "Swap light and dark, e.g. for dark materials such as slate",
   "hint.rasterLevels":
@@ -2281,6 +2311,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.crop_picture": "Bild zuschneiden",
   "chat.tool.sticker_from_picture": "Sticker aus Bild erstellen",
   "chat.tool.engrave_picture": "Bild für Gravur vorbereiten",
+  "chat.tool.compare_engraving": "Rastermethoden vergleichen",
   "chat.tool.outline_stroke": "Kontur in Fläche umwandeln",
   "chat.tool.list_fonts": "Schriften auflisten",
   "chat.tool.add_text": "Text hinzufügen",
@@ -2625,6 +2656,7 @@ const DE: Record<MessageKey, string> = {
   "menu.normalizePaths": "Pfade bereinigen",
   "menu.smoothPaths": "Pfade glätten",
   "menu.removeBackground": "Hintergrund entfernen",
+  "menu.compareEngraving": "Rastermethoden vergleichen …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.foldingBox": "Faltschachtel …",
@@ -3069,6 +3101,28 @@ const DE: Record<MessageKey, string> = {
   "raster.jarvis": "Jarvis",
   "raster.stucki": "Stucki",
   "raster.ordered": "Geordnet",
+  "raster.halftone": "Halbton",
+  "raster.compare": "Vergleichen …",
+  "adjust.title": "Anpassen",
+  "adjust.reset": "Zurücksetzen",
+  "field.cell": "Punktabstand",
+  "compare.title": "Rastermethoden vergleichen",
+  "compare.hint":
+    "{name}, wie es mit {lines} Linien/mm auf {material} graviert. Ein Klick auf eine Methode übernimmt sie.",
+  "compare.hintPlain":
+    "{name}, wie es mit {lines} Linien/mm graviert. Ein Klick auf eine Methode übernimmt sie.",
+  "compare.part":
+    "Das Bild ist groß: verglichen wird seine Mitte von {width} × {height} mm.",
+  "compare.views": "Ansicht",
+  "compare.fit": "Ganz",
+  "compare.real": "Echte Größe",
+  "compare.zoom": "Zoom",
+  "compare.working": "{done} von {all} fertig",
+  "compare.ready": "Alle {all} fertig",
+  "compare.chosen": "Gewählt",
+  "compare.unreadable": "Promptline kann dieses Bild nicht lesen.",
+  "compare.done": "Fertig",
+  "compare.pan": "Ziehen zeigt einen anderen Ausschnitt.",
   "field.letterSpacing": "Zeichenabstand",
   "field.lineHeight": "Zeilenhöhe",
   "field.arc": "Bogenradius",
@@ -3118,7 +3172,7 @@ const DE: Record<MessageKey, string> = {
   "field.contrast": "Kontrast",
   "field.gamma": "Gamma",
   "refused.raster":
-    "Helligkeit und Kontrast nehmen -100 bis 100, Gamma 0,1 bis 10, der Schwellwert 0 bis 255.",
+    "Helligkeit und Kontrast nehmen -100 bis 100, Gamma 0,1 bis 10, Schärfe 0 bis 3, der Schwellwert 0 bis 255, die Linien/mm 1 bis 50 und der Punktabstand 0,2 bis 5 mm.",
   "kind.box": "Box mit Fingerzinken",
   "field.boxWidth": "Breite",
   "field.depth": "Tiefe",
@@ -3195,6 +3249,12 @@ const DE: Record<MessageKey, string> = {
     "Punkte über zwei Zeilen verteilt (Stucki): ruhig und etwas schärfer",
   "hint.rasterOrdered":
     "Punkte in einem regelmäßigen Raster, wie ein Zeitungsdruck",
+  "hint.rasterHalftone":
+    "Runde Punkte in einem schrägen Raster, die mit dem Dunkel wachsen, wie im Druck",
+  "hint.rasterCompare":
+    "Das Bild in jeder Methode nebeneinander zeigen, wie es graviert; ein Klick übernimmt eine",
+  "hint.rasterReset":
+    "Helligkeit, Kontrast, Gamma und Schärfe zurück auf neutral",
   "hint.rasterInvert":
     "Hell und dunkel tauschen, z. B. für dunkle Materialien wie Schiefer",
   "hint.rasterLevels":

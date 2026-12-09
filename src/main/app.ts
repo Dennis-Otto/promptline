@@ -126,7 +126,12 @@ import {
 } from "./document-tabs.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
-import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
+import {
+  pageCompare,
+  pageGeometry,
+  pageKerf,
+  pagePicture,
+} from "./geometry.ts";
 import { iconLibrary } from "./icons.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
@@ -1202,6 +1207,8 @@ export function startApp(
       drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
+      // The raster methods side by side, which the window's sheet Compare shows too.
+      compare: pageCompare(ipcMain, pageWindow),
       attachment: attached.read,
       origin: attached.origin,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),

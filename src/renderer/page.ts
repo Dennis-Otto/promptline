@@ -27,6 +27,10 @@ import type {
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
+import type {
+  CompareAnswer,
+  CompareRequest,
+} from "../shared/document/compare.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
@@ -319,6 +323,16 @@ export interface AppApi {
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
   answerPicture(id: number, answer: Uint8Array | string): void;
+  /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
+  onCompare(
+    listener: (asked: {
+      readonly id: number;
+      readonly request: CompareRequest;
+      readonly document: Document;
+    }) => void,
+  ): void;
+  /** Answers with the previews of the methods, or with why the page couldn't compare them. */
+  answerCompare(id: number, answer: CompareAnswer | string): void;
   /** The user's X1: found, paired by its button, and its photos of the bed. */
   readonly laser: LaserCalls;
   /** Calls the listener when the X1 waits for its button to be pressed. */

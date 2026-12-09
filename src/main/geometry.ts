@@ -5,6 +5,11 @@
  * it says so, so that the agent learns why.
  */
 import type * as Electron from "electron";
+import {
+  type CompareAnswer,
+  type CompareRequest,
+  compareAnswerProblem,
+} from "../shared/document/compare.ts";
 import type { Document } from "../shared/document/model.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type {
@@ -114,4 +119,38 @@ export function pageKerf(ask: AskGeometry): MakeUpForKerf {
     }
     return answer ? applyAll(document, answer.operations).document : document;
   };
+}
+
+/**
+ * Asks the window to engrave a picture in each raster method, as its sheet Compare
+ * shows them while they come; the previews as PNG and how they were made, or why not.
+ */
+export type AskCompare = (
+  request: CompareRequest,
+  document: Document,
+) => Promise<CompareAnswer | Unavailable>;
+
+export function pageCompare(
+  ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
+  window: () => Electron.BrowserWindow | null,
+  timeout: number = GEOMETRY_TIMEOUT,
+): AskCompare {
+  const ask = askPage<
+    { request: CompareRequest; document: Document },
+    CompareAnswer
+  >(
+    ipc,
+    window,
+    "compare",
+    (answer) => {
+      // The page says why where it compared nothing.
+      if (typeof answer === "string") {
+        return { unavailable: answer };
+      }
+      const problem = compareAnswerProblem(answer);
+      return problem ? { unavailable: problem } : (answer as CompareAnswer);
+    },
+    timeout,
+  );
+  return (request, document) => ask({ request, document });
 }

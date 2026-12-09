@@ -60,7 +60,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Raster engraving at the lines per mm of the machine, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
+    Raster engraving at the lines per mm of the machine, with every method side by side before you choose, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
 
 - :material-cellphone:{ .lg .middle } **On your phone**
 

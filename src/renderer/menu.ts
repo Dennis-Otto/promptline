@@ -41,6 +41,7 @@ export const MENU_COMMANDS = [
   "depth-map",
   "depth-map-picture-model",
   "depth-map-local",
+  "compare-engraving",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -260,6 +261,10 @@ export function contextMenu(
                     label: text("depth.remakeLocal"),
                   } as const)
                 : ({ id: "depth-map", label: text("menu.depthMap") } as const),
+            {
+              id: "compare-engraving",
+              label: text("menu.compareEngraving"),
+            } as const,
             SEPARATOR,
           ]
         : []),

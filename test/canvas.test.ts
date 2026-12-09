@@ -1451,6 +1451,8 @@ describe("mount", () => {
     answerGeometry: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    onCompare: () => {},
+    answerCompare: () => {},
     laser: {
       status: async () => ({
         paired: false,

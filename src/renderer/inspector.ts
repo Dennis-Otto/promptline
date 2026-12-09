@@ -43,7 +43,11 @@ import {
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
-import { linesOf, RASTER_MODES } from "../shared/document/dither.ts";
+import {
+  HALFTONE_CELL,
+  linesOf,
+  RASTER_MODES,
+} from "../shared/document/dither.ts";
 import { fitPair } from "../shared/document/fit-text.ts";
 import {
   CARD_FOLDS,
@@ -122,6 +126,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
@@ -171,6 +176,7 @@ export type FieldKey =
   | "gamma"
   | "sharpen"
   | "linesPerMm"
+  | "cell"
   | "sides"
   | "points"
   | "radius"
@@ -289,6 +295,8 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "raster:jarvis": "hint.rasterJarvis",
   "raster:stucki": "hint.rasterStucki",
   "raster:ordered": "hint.rasterOrdered",
+  "raster:halftone": "hint.rasterHalftone",
+  "raster:compare": "hint.rasterCompare",
   "raster:invert": "hint.rasterInvert",
   "raster:levels": "hint.rasterLevels",
   "raster:optimize": "hint.rasterOptimize",
@@ -396,6 +404,8 @@ export interface Inspection {
     /** What the one object keeps its centre on, as the inspector says it. */
     readonly centre?: string;
   };
+  /** The sliders of the adjustments of one engraved picture, with Reset. */
+  readonly adjust?: Adjust;
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
     readonly from: number;
@@ -502,6 +512,7 @@ const LABELS: Record<FieldKey, string> = {
   gamma: "Gamma",
   sharpen: "Sharpen",
   linesPerMm: "Lines per mm",
+  cell: "Dot spacing",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -1307,24 +1318,14 @@ function inspectPlain(
     // How it is engraved: as it came, in grey, or in dots of black and white.
     const raster = object.raster;
     const chosen = raster?.mode ?? "none";
-    // Engraved, its greys can be adjusted before the dots are made.
+    // Engraved, its greys are adjusted by the sliders before the dots are made; the
+    // spacing of the dots of a halftone and the lines are typed.
     const number = (value: number) => formatNumber(locale, formatMm(value));
-    const adjustments = raster
+    const engraving = raster
       ? [
-          ...(raster.mode === "threshold"
-            ? [
-                field(
-                  "threshold",
-                  number(raster.threshold ?? 128),
-                  "text",
-                  text,
-                ),
-              ]
+          ...(raster.mode === "halftone"
+            ? [field("cell", number(raster.cell ?? HALFTONE_CELL), "mm", text)]
             : []),
-          field("brightness", number(raster.brightness ?? 0), "text", text),
-          field("contrast", number(raster.contrast ?? 0), "text", text),
-          field("gamma", number(raster.gamma ?? 1), "text", text),
-          field("sharpen", number(raster.sharpen ?? 0), "text", text),
           // The lines of the machine of the artboard, unless the picture has its own.
           field(
             "linesPerMm",
@@ -1337,7 +1338,8 @@ function inspectPlain(
     return {
       title: object.name,
       detail: text("kind.image"),
-      fields: [...position, ...size, ...rotation, ...adjustments],
+      fields: [...position, ...size, ...rotation, ...engraving],
+      ...(raster ? { adjust: adjustOf(raster) } : {}),
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
       // A generated picture says what it was asked for, and by which provider.
@@ -1366,6 +1368,8 @@ function inspectPlain(
           : []),
         // What suits most pictures for a laser, at once.
         { act: "raster:optimize", label: text("raster.optimize") },
+        // Each method side by side as it engraves, a click taking one.
+        { act: "raster:compare", label: text("raster.compare") },
         // Traced into a drawing of its dark shapes, as paths to cut or engrave.
         { act: "trace", label: text("inspector.trace") },
         // Traced in colours, one drawing of each, for a color cutter.
@@ -1672,6 +1676,7 @@ export function inspectorHtml(
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
@@ -2390,7 +2395,8 @@ export function fieldEdit(
     key === "contrast" ||
     key === "gamma" ||
     key === "sharpen" ||
-    key === "linesPerMm"
+    key === "linesPerMm" ||
+    key === "cell"
   ) {
     return null;
   }
