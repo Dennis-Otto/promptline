@@ -1,8 +1,8 @@
 /**
  * Raster engraving, as milestone 5 of the concept wants it: a photo in grey, or in
  * dots of black and white that a laser burns or leaves, by error diffusion (Floyd and
- * Steinberg, Atkinson, Jarvis, Judice and Ninke, Stucki), by an ordered pattern (Bayer)
- * or at a threshold, at the lines per mm of the machine. On pixels in
+ * Steinberg, Atkinson, Jarvis, Judice and Ninke, Stucki), by an ordered pattern (Bayer),
+ * in round dots of a halftone or at a threshold, at the lines per mm of the machine. On pixels in
  * RGBA, as CanvasKit reads them, so that the tests run without a page; what is clear
  * counts as white, the colour of the material that the laser leaves.
  */
@@ -15,6 +15,7 @@ export const RASTER_MODES = [
   "jarvis",
   "stucki",
   "ordered",
+  "halftone",
 ] as const;
 export type RasterMode = (typeof RASTER_MODES)[number];
 
@@ -43,6 +44,53 @@ export interface Raster {
    * those of the machine of the artboard where it names none.
    */
   readonly linesPerMm?: number;
+  /**
+   * For a halftone: how far apart its round dots are, in mm, from 0.2 to 5;
+   * HALFTONE_CELL where it names none.
+   */
+  readonly cell?: number;
+}
+
+/** How far apart the round dots of a halftone are where its raster names nothing: 0.6 mm. */
+export const HALFTONE_CELL = 0.6;
+
+/**
+ * The adjustments of the greys, which the inspector shows as sliders and which Reset
+ * takes back to the values that change nothing.
+ */
+export const ADJUSTMENTS = [
+  "brightness",
+  "contrast",
+  "gamma",
+  "sharpen",
+] as const;
+export type Adjustment = (typeof ADJUSTMENTS)[number];
+
+/** The value of each adjustment that leaves the greys as they are. */
+export const NEUTRAL: Readonly<Record<Adjustment, number>> = {
+  brightness: 0,
+  contrast: 0,
+  gamma: 1,
+  sharpen: 0,
+};
+
+/** Whether a raster adjusts the greys of its picture, so that Reset has something to take back. */
+export function adjusts(raster: Raster): boolean {
+  return ADJUSTMENTS.some(
+    (key) => (raster[key] ?? NEUTRAL[key]) !== NEUTRAL[key],
+  );
+}
+
+/** A raster without its adjustments: its mode, its lines and the rest as they are. */
+export function unadjusted(raster: Raster): Raster {
+  const {
+    brightness: _brightness,
+    contrast: _contrast,
+    gamma: _gamma,
+    sharpen: _sharpen,
+    ...rest
+  } = raster;
+  return rest;
 }
 
 /**
@@ -72,6 +120,7 @@ const RANGES = {
   gamma: [0.1, 10],
   sharpen: [0, 3],
   linesPerMm: [1, 50],
+  cell: [0.2, 5],
 } as const;
 
 /** The dots per mm that a picture takes for engraving where nothing names any: 10, a line every 0.1 mm. */
@@ -229,6 +278,64 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
   (value) => ((value + 0.5) * 255) / 16,
 );
 
+/** How finely the spot of a halftone is told apart: 1024 steps from its edge to its middle. */
+const SPOT_STEPS = 1024;
+
+/**
+ * The spot of a cell of a halftone, from 0 at its corners to 1 in its middle: a round
+ * dot where it is small, a checkerboard at half grey, a round hole where it is large.
+ */
+function spot(u: number, v: number): number {
+  return (Math.cos(2 * Math.PI * u) + Math.cos(2 * Math.PI * v)) / 4 + 0.5;
+}
+
+/** The step of a spot. */
+function spotStep(value: number): number {
+  return Math.min(SPOT_STEPS - 1, Math.floor(value * SPOT_STEPS));
+}
+
+/**
+ * For each step of the spot, the share of a cell whose spot lies above it: a pixel
+ * is black where that share is less than its darkness, so that a cell is as much
+ * black as its grey is dark, and the dot grows from the middle.
+ */
+const SPOT_SHARES = ((): Float32Array => {
+  const side = 128;
+  const counts = new Uint32Array(SPOT_STEPS);
+  for (let y = 0; y < side; y += 1) {
+    for (let x = 0; x < side; x += 1) {
+      const at = spotStep(spot((x + 0.5) / side, (y + 0.5) / side));
+      counts[at] = (counts[at] as number) + 1;
+    }
+  }
+  const shares = new Float32Array(SPOT_STEPS);
+  let above = 0;
+  for (let at = SPOT_STEPS - 1; at >= 0; at -= 1) {
+    const count = counts[at] as number;
+    shares[at] = (above + count / 2) / (side * side);
+    above += count;
+  }
+  return shares;
+})();
+
+/** The screen of a halftone turns by 45°, as in print, where the eye sees its rows least. */
+const SCREEN = Math.SQRT1_2;
+
+/**
+ * Whether a pixel of a halftone is black: its place on the screen turned by 45°, in
+ * cells of so many pixels, and the darkness of its grey.
+ */
+function halftoneBlack(
+  x: number,
+  y: number,
+  grey: number,
+  cell: number,
+): boolean {
+  const u = ((x + 0.5 + y + 0.5) * SCREEN) / cell;
+  const v = ((y - x) * SCREEN) / cell;
+  return (SPOT_SHARES[spotStep(spot(u, v))] as number) < 1 - grey / 255;
+}
+
 /** The neighbours of the two rows below, by their share of the error, out of a whole. */
 function spread(
   whole: number,
@@ -290,6 +397,11 @@ export function engrave(
   );
   const out = new Uint8Array(width * height * 4);
   const threshold = raster.threshold ?? 128;
+  // The cell of a halftone in pixels, at the lines per mm that the raster is engraved at.
+  const cell = Math.max(
+    2,
+    (raster.cell ?? HALFTONE_CELL) * (raster.linesPerMm ?? DOTS_PER_MM),
+  );
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const at = y * width + x;
@@ -304,6 +416,9 @@ export function engrave(
           break;
         case "ordered":
           level = value < (BAYER[(y % 4) * 4 + (x % 4)] as number) ? 0 : 255;
+          break;
+        case "halftone":
+          level = halftoneBlack(x, y, value, cell) ? 0 : 255;
           break;
         default: {
           level = value < 128 ? 0 : 255;
@@ -331,17 +446,18 @@ export function engrave(
 
 /**
  * The size in pixels that a picture of a size in mm takes for engraving at so many
- * lines per mm, within the limit.
+ * lines per mm, within the limit, or within fewer pixels where `most` says so.
  */
 export function engravingSize(
   widthMm: number,
   heightMm: number,
   linesPerMm = DOTS_PER_MM,
+  most = MAX_RASTER_PIXELS,
 ): { width: number; height: number } {
   let width = Math.max(1, Math.round(widthMm * linesPerMm));
   let height = Math.max(1, Math.round(heightMm * linesPerMm));
-  if (width * height > MAX_RASTER_PIXELS) {
-    const shrink = Math.sqrt(MAX_RASTER_PIXELS / (width * height));
+  if (width * height > most) {
+    const shrink = Math.sqrt(most / (width * height));
     width = Math.max(1, Math.floor(width * shrink));
     height = Math.max(1, Math.floor(height * shrink));
   }

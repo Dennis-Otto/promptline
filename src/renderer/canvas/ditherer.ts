@@ -1,18 +1,21 @@
 /**
  * Dithering off the page: the dots of a large photo take seconds of plain JavaScript,
  * which a worker computes while the window stays responsive. The page hands it the
- * pixels and the raster and gets the engraved pixels back; where no worker starts, or
- * one fails, the page engraves them itself, as before.
+ * pixels and the raster and gets the engraved pixels back, in the colours of a
+ * material where it asks for them, as the sheet Compare shows them; where no worker
+ * starts, or one fails, the page engraves them itself, as before.
  */
 
+import { type Tint, tinted } from "../../shared/document/compare.ts";
 import { engrave, type Raster } from "../../shared/document/dither.ts";
 
-/** Engraves pixels as the raster says, now or later. */
+/** Engraves pixels as the raster says, now or later, in the colours of a material where given. */
 export type Dither = (
   pixels: Uint8Array,
   width: number,
   height: number,
   raster: Raster,
+  tint?: Tint,
 ) => Promise<Uint8Array>;
 
 /** A job for the worker: the pixels of a picture in RGBA and how to engrave them. */
@@ -22,6 +25,8 @@ export interface Job {
   readonly width: number;
   readonly height: number;
   readonly raster: Raster;
+  /** The colours of the material that the engraving is shown in, opaque; none for the dots alone. */
+  readonly tint?: Tint;
 }
 
 /** The answer of the worker to a job: the engraved pixels, by the id of the job. */
@@ -40,10 +45,8 @@ export interface DitherWorker {
 
 /** The worker's answer to a job, which it computes. */
 export function answer(job: Job): Answer {
-  return {
-    id: job.id,
-    pixels: engrave(job.pixels, job.width, job.height, job.raster),
-  };
+  const pixels = engrave(job.pixels, job.width, job.height, job.raster);
+  return { id: job.id, pixels: job.tint ? tinted(pixels, job.tint) : pixels };
 }
 
 /**
@@ -79,11 +82,18 @@ export function ditherer(start: () => DitherWorker): Dither {
       return null;
     }
   };
-  return (pixels, width, height, raster) => {
+  return (pixels, width, height, raster, tint) => {
     if (worker === undefined) {
       worker = begin();
     }
-    const job: Job = { id: next, pixels, width, height, raster };
+    const job: Job = {
+      id: next,
+      pixels,
+      width,
+      height,
+      raster,
+      ...(tint ? { tint } : {}),
+    };
     next += 1;
     if (!worker) {
       return Promise.resolve(answer(job).pixels);

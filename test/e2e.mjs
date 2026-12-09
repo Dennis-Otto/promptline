@@ -350,7 +350,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5520,6 +5520,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
   await sketchSteps(page, app);
+  await photoSteps(page);
 }
 
 /**
@@ -8205,4 +8206,300 @@ async function sketchSteps(page, app) {
     );
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * A photo prepared for engraving, as a user goes: a synthetic portrait in the dots of
+ * Floyd and Steinberg; the slider of the brightness shows it live on the canvas and
+ * makes one step when it is let go, its steps in a row by the keys one step too;
+ * Reset takes the adjustments back; a number typed beside a slider takes; Compare
+ * engraves it in each method by the worker, the tiles coming one by one in their
+ * order, shows them whole, at their size and zoomed, a drag looks at another part
+ * and takes none, and a click on the halftone takes it; the chat's compare_engraving
+ * gets a preview of each method as a picture, and engrave_picture keeps the
+ * adjustments with another method.
+ */
+async function photoSteps(page) {
+  const src = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 240;
+    canvas.height = 180;
+    const context = canvas.getContext("2d");
+    const ground = context.createLinearGradient(0, 0, 240, 180);
+    ground.addColorStop(0, "#e8eef2");
+    ground.addColorStop(1, "#505860");
+    context.fillStyle = ground;
+    context.fillRect(0, 0, 240, 180);
+    const face = context.createRadialGradient(110, 80, 8, 120, 92, 70);
+    face.addColorStop(0, "#f4d6bf");
+    face.addColorStop(1, "#3a2a22");
+    context.fillStyle = face;
+    context.beginPath();
+    context.ellipse(120, 92, 52, 68, 0, 0, 2 * Math.PI);
+    context.fill();
+    return canvas.toDataURL("image/png");
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A portrait", [
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "portrait",
+          kind: "image",
+          name: "Muster",
+          transform: [1, 0, 0, 1, 20, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 60,
+          height: 45,
+          src,
+        },
+      },
+    ]);
+  }, src);
+  expect(!refused, `The portrait was refused: ${refused}.`);
+  const raster = () =>
+    page.evaluate(
+      async () => (await window.app.document()).objects.portrait?.raster,
+    );
+  const steps = () =>
+    page.evaluate(async () => (await window.app.history()).done.length);
+  /** Waits until the raster of the portrait is as told, or says what it is. */
+  const rasterBecomes = async (wanted, what) => {
+    let seen;
+    for (let tries = 0; tries < 100; tries += 1) {
+      seen = await raster();
+      if (wanted(seen)) {
+        return seen;
+      }
+      await page.waitForTimeout(50);
+    }
+    throw new Error(`${what}: the raster is ${JSON.stringify(seen)}.`);
+  };
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="portrait"] .name');
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="raster:floyd-steinberg"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="raster:floyd-steinberg"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  const sliders = await page.evaluate(() => ({
+    names: [
+      ...document.querySelectorAll(
+        '#panel-inspector .adjust input[type="range"]',
+      ),
+    ].map((input) => input.name),
+    reset: document.querySelector('#panel-inspector [data-act="raster:reset"]')
+      ?.disabled,
+  }));
+  expect(
+    sliders.names.join() ===
+      "adjust-brightness,adjust-contrast,adjust-gamma,adjust-sharpen" &&
+      sliders.reset === true,
+    `The inspector showed the sliders ${JSON.stringify(sliders)}.`,
+  );
+  // Moving, the slider shows on the canvas and beside it, without a step.
+  const before = await steps();
+  const engraved = await page.evaluate(
+    async () => (await window.app.document()).objects.portrait?.src,
+  );
+  await page.evaluate(() => {
+    const slider = document.querySelector(
+      '#panel-inspector input[name="adjust-brightness"]',
+    );
+    slider.value = "40";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#panel-inspector input[name="brightness"]')
+        ?.value === "40",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(300);
+  expect(
+    (await steps()) === before && (await raster())?.brightness === undefined,
+    "The moving slider made a step.",
+  );
+  // Let go, it is one step; the next of the same slider in a moment joins it, as
+  // the arrow keys make them.
+  await page.evaluate(() => {
+    const slider = document.querySelector(
+      '#panel-inspector input[name="adjust-brightness"]',
+    );
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    slider.value = "45";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await rasterBecomes(
+    (seen) => seen?.brightness === 45,
+    "The slider let go didn't take",
+  );
+  const adjusted = await page.evaluate(
+    async () => (await window.app.document()).objects.portrait?.src,
+  );
+  expect(
+    (await steps()) === before + 1 && adjusted !== engraved,
+    `The slider made ${(await steps()) - before} steps.`,
+  );
+  await page.waitForSelector(
+    '#panel-inspector [data-act="raster:reset"]:not([disabled])',
+    { timeout: 5_000 },
+  );
+  // Reset takes the adjustments back, the method staying.
+  await page.click('#panel-inspector [data-act="raster:reset"]');
+  await rasterBecomes(
+    (seen) => seen?.mode === "floyd-steinberg" && seen.brightness === undefined,
+    "Reset didn't take the brightness back",
+  );
+  // A number typed beside a slider takes too.
+  await page.fill('#panel-inspector input[name="contrast"]', "25");
+  await page.press('#panel-inspector input[name="contrast"]', "Enter");
+  await rasterBecomes(
+    (seen) => seen?.contrast === 25,
+    "The contrast typed didn't take",
+  );
+  // Compare: each method by the worker, one by one, in its order.
+  await page.click('#panel-inspector [data-act="raster:compare"]');
+  await page.waitForSelector("#compare-sheet[open]", { timeout: 5_000 });
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#compare-sheet .compare-tile[data-ready]")
+        .length === 8,
+    null,
+    { timeout: 30_000 },
+  );
+  const tiles = await page.evaluate(() =>
+    [...document.querySelectorAll("#compare-sheet .compare-tile")].map(
+      (tile) => ({
+        mode: tile.dataset.mode,
+        ready: tile.dataset.ready,
+        pressed: tile.getAttribute("aria-pressed"),
+        drawn: tile.querySelector("canvas")?.width ?? 0,
+      }),
+    ),
+  );
+  expect(
+    tiles.map((tile) => tile.mode).join() ===
+      "grey,floyd-steinberg,jarvis,stucki,atkinson,threshold,halftone,ordered" &&
+      tiles.every(
+        (tile, at) => tile.ready === String(at + 1) && tile.drawn > 0,
+      ) &&
+      tiles
+        .filter((tile) => tile.pressed === "true")
+        .map((tile) => tile.mode)
+        .join() === "floyd-steinberg",
+    `The sheet showed the methods ${JSON.stringify(tiles)}.`,
+  );
+  expect(
+    page.workers().some((worker) => worker.url().endsWith("/dither.js")),
+    "The methods came from no worker.",
+  );
+  // At their size and zoomed, a method shows larger; a drag looks at another part.
+  const width = () =>
+    page.evaluate(() =>
+      Number.parseFloat(
+        document.querySelector(
+          '#compare-sheet .compare-tile[data-mode="stucki"] canvas',
+        ).style.width,
+      ),
+    );
+  const whole = await width();
+  await page.click('#compare-sheet [data-view="real"]');
+  const real = await width();
+  await page.click('#compare-sheet [data-view="zoom"]');
+  const zoomed = await width();
+  expect(
+    whole < real &&
+      real < zoomed &&
+      !(await page.isHidden("#compare-sheet .compare-pan")),
+    `The method showed ${whole}, ${real} and ${zoomed} pixels wide.`,
+  );
+  const left = () =>
+    page.evaluate(
+      () =>
+        document.querySelector(
+          '#compare-sheet .compare-tile[data-mode="stucki"] canvas',
+        ).style.left,
+    );
+  const from = await left();
+  const box = await page
+    .locator('#compare-sheet .compare-tile[data-mode="stucki"] .compare-view')
+    .boundingBox();
+  await page.mouse.move(box.x + 90, box.y + 90);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 110, { steps: 5 });
+  await page.mouse.up();
+  expect(
+    (await left()) !== from &&
+      (await page.isVisible("#compare-sheet[open]")) &&
+      (await raster())?.mode === "floyd-steinberg",
+    "The drag over the methods took one, or moved nothing.",
+  );
+  // A click takes the halftone, the contrast kept.
+  await page.click('#compare-sheet [data-view="fit"]');
+  await page.click('#compare-sheet .compare-tile[data-mode="halftone"]');
+  await page.waitForSelector("#compare-sheet", { state: "hidden" });
+  await rasterBecomes(
+    (seen) => seen?.mode === "halftone" && seen.contrast === 25,
+    "The click on the halftone didn't take it",
+  );
+  await page.waitForSelector('#panel-inspector input[name="cell"]', {
+    timeout: 5_000,
+  });
+  // The chat: a preview of each method as a picture, and engrave_picture keeps the
+  // adjustments with another method.
+  const client = await mcpClient(page, "e2e-photo");
+  if (client) {
+    try {
+      const compared = await client.callTool({
+        name: "compare_engraving",
+        arguments: { id: "Muster" },
+      });
+      const images = compared.content.filter((each) => each.type === "image");
+      const said = compared.content.find((each) => each.type === "text")?.text;
+      expect(
+        !compared.isError &&
+          images.length === 8 &&
+          images.every(
+            (each) =>
+              each.mimeType === "image/png" && each.data.startsWith("iVBOR"),
+          ) &&
+          /1 grey, 2 floyd-steinberg/.test(said) &&
+          /"contrast":25/.test(said),
+        `compare_engraving answered ${JSON.stringify(compared).slice(0, 600)}.`,
+      );
+      await page.waitForSelector("#compare-sheet[open]", { timeout: 5_000 });
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("#compare-sheet", { state: "hidden" });
+      const answer = await callTool(client, "engrave_picture", {
+        id: "Muster",
+        mode: "stucki",
+        brightness: 10,
+      });
+      expect(
+        answer.raster?.mode === "stucki" &&
+          answer.raster.contrast === 25 &&
+          answer.raster.brightness === 10,
+        `engrave_picture answered ${JSON.stringify(answer)}.`,
+      );
+    } finally {
+      await client.close();
+    }
+  } else {
+    console.log(
+      "compare_engraving goes untested here: another Promptline holds the port of MCP.",
+    );
+  }
+  await page.evaluate(() =>
+    window.app.edit("Clear the portrait", [
+      { type: "remove-object", id: "portrait" },
+    ]),
+  );
 }

@@ -7,11 +7,19 @@
 
 import { clearedBackground } from "../../shared/document/background.ts";
 import {
+  type Area,
+  compareArea,
+  type Pixels,
+  type Tint,
+} from "../../shared/document/compare.ts";
+import {
   DOTS_PER_MM,
   engrave,
   engravingSize,
   linesOf,
+  MAX_RASTER_PIXELS,
   type Raster,
+  type RasterMode,
 } from "../../shared/document/dither.ts";
 import {
   type LayeredOptions,
@@ -53,9 +61,9 @@ function urlOf(bytes: Uint8Array): string {
 }
 
 /**
- * The pixels of a picture as it came, drawn at a size in pixels onto white or onto
- * nothing, in RGBA; null where CanvasKit can't. The size may follow from the picture's
- * own pixels.
+ * The pixels of a picture as it came, or of a part of it in its own mm, drawn at a
+ * size in pixels onto white or onto nothing, in RGBA; null where CanvasKit can't. The
+ * size may follow from the picture's own pixels.
  */
 function picturePixels(
   kit: Kit,
@@ -67,6 +75,7 @@ function picturePixels(
         readonly height: number;
       }),
   white: boolean,
+  area?: Area,
 ): Uint8Array | null {
   const decoded = kit.MakeImageFromEncoded(
     bytesOf(picture.original ?? picture.src),
@@ -91,11 +100,23 @@ function picturePixels(
   );
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
+  // From the pixels of the picture, or of its part.
+  const [sx, sy] = [
+    image.width() / picture.width,
+    image.height() / picture.height,
+  ];
   drawSmooth(
     kit,
     canvas,
     image,
-    kit.XYWHRect(0, 0, image.width(), image.height()),
+    area
+      ? kit.XYWHRect(
+          area.x * sx,
+          area.y * sy,
+          area.width * sx,
+          area.height * sy,
+        )
+      : kit.XYWHRect(0, 0, image.width(), image.height()),
     kit.XYWHRect(0, 0, width, height),
     smooth,
   );
@@ -208,22 +229,64 @@ export function clearedPicture(
   return cleared && src ? { src, share: cleared.share } : null;
 }
 
+/** The most pixels of a read that the next engraving of the same picture takes again: 4 million, 16 MB. */
+export const KEPT_PIXELS = 4_000_000;
+
+/**
+ * The pixels that the last engraving read, which the next one of the same picture at
+ * the same size takes again, as the sliders of the adjustments engrave it many times.
+ */
+let lastRead: {
+  readonly kit: Kit;
+  readonly from: string;
+  readonly pixels: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+} | null = null;
+
 /**
  * The pixels of a picture as it came, drawn onto white at so many lines per mm, which
- * the engraving dots; null where CanvasKit can't.
+ * the engraving dots, at most `most` of them; null where CanvasKit can't.
  */
 function engravingPixels(
   kit: Kit,
   picture: Picture,
   linesPerMm: number,
+  most = MAX_RASTER_PIXELS,
 ): { pixels: Uint8Array; width: number; height: number } | null {
   const { width, height } = engravingSize(
     picture.width,
     picture.height,
     linesPerMm,
+    most,
   );
+  const from = picture.original ?? picture.src;
+  if (
+    lastRead?.kit === kit &&
+    lastRead.from === from &&
+    lastRead.width === width &&
+    lastRead.height === height
+  ) {
+    return lastRead;
+  }
   const pixels = picturePixels(kit, picture, { width, height }, true);
+  if (pixels && width * height <= KEPT_PIXELS) {
+    lastRead = { kit, from, pixels, width, height };
+  }
   return pixels ? { pixels, width, height } : null;
+}
+
+/** Pixels in RGBA as PNG; null where CanvasKit can't. */
+export function pngOf(
+  kit: Kit,
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array | null {
+  const image = kit.MakeImage(infoOf(kit, width, height), pixels, width * 4);
+  const png = image?.encodeToBytes() ?? null;
+  image?.delete();
+  return png;
 }
 
 /** Engraved pixels as a data URL of PNG; null where CanvasKit can't. */
@@ -233,10 +296,20 @@ function engravedUrl(
   width: number,
   height: number,
 ): string | null {
-  const engraved = kit.MakeImage(infoOf(kit, width, height), pixels, width * 4);
-  const png = engraved?.encodeToBytes() ?? null;
-  engraved?.delete();
+  const png = pngOf(kit, pixels, width, height);
   return png ? urlOf(png) : null;
+}
+
+/**
+ * A raster with the dots per mm of the pixels read for a picture, which a halftone
+ * spaces its dots by; the saved raster keeps the lines that it names, or none.
+ */
+function atDots(
+  raster: Raster,
+  picture: Picture,
+  read: { readonly width: number },
+): Raster {
+  return { ...raster, linesPerMm: read.width / picture.width };
 }
 
 /**
@@ -257,7 +330,12 @@ export function engravePicture(
   return read
     ? engravedUrl(
         kit,
-        engrave(read.pixels, read.width, read.height, raster),
+        engrave(
+          read.pixels,
+          read.width,
+          read.height,
+          atDots(raster, picture, read),
+        ),
         read.width,
         read.height,
       )
@@ -266,7 +344,8 @@ export function engravePicture(
 
 /**
  * The picture engraved as engravePicture does, its dots made by the dithering of the
- * page, off the page where a worker makes them.
+ * page, off the page where a worker makes them; at fewer dots where `most` says so,
+ * as the sliders of the adjustments show it while they move.
  */
 export async function engravePictureBy(
   dither: Dither,
@@ -274,17 +353,71 @@ export async function engravePictureBy(
   picture: Picture,
   raster: Raster,
   machineLines = DOTS_PER_MM,
+  most = MAX_RASTER_PIXELS,
 ): Promise<string | null> {
   const read = engravingPixels(
     kit,
     picture,
     linesOf(raster, { linesPerMm: machineLines }),
+    most,
   );
   if (!read) {
     return null;
   }
-  const pixels = await dither(read.pixels, read.width, read.height, raster);
+  const pixels = await dither(
+    read.pixels,
+    read.width,
+    read.height,
+    atDots(raster, picture, read),
+  );
   return engravedUrl(kit, pixels, read.width, read.height);
+}
+
+/** How a comparison of the methods went: at which lines, on which part of the picture. */
+export interface Compared {
+  readonly lines: number;
+  readonly area: Area;
+  readonly whole: boolean;
+}
+
+/**
+ * The picture engraved in each mode, one after the other, by the dithering of the
+ * page and in the colours of the material: the part of it that compareArea takes, at
+ * the lines per mm of its raster, else the machine's. Each goes to `shown` as soon as
+ * it is ready, so that the sheet shows it at once; where `stopped` says so, no more
+ * follow. Null where CanvasKit can't read the picture.
+ */
+export async function compareEngravings(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  raster: Raster,
+  modes: readonly RasterMode[],
+  tint: Tint,
+  shown: (mode: RasterMode, pixels: Pixels) => void,
+  machineLines = DOTS_PER_MM,
+  stopped: () => boolean = () => false,
+): Promise<Compared | null> {
+  const lines = linesOf(raster, { linesPerMm: machineLines });
+  const { dots, ...area } = compareArea(picture.width, picture.height, lines);
+  const pixels = picturePixels(kit, picture, dots, true, area);
+  if (!pixels) {
+    return null;
+  }
+  for (const mode of modes) {
+    if (stopped()) {
+      break;
+    }
+    const rgba = await dither(
+      pixels,
+      dots.width,
+      dots.height,
+      { ...raster, mode, linesPerMm: lines },
+      tint,
+    );
+    shown(mode, { rgba, ...dots });
+  }
+  return { lines, area, whole: area.width === picture.width };
 }
 
 /**

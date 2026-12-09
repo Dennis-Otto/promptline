@@ -72,6 +72,18 @@ import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding } from "../shared/document/check.ts";
 import {
+  type Area,
+  COMPARE_MODES,
+  type CompareAnswer,
+  type CompareRequest,
+  compareArea,
+  compareBase,
+  type Pixels,
+  previewOf,
+  shrunkTo,
+  type Tint,
+} from "../shared/document/compare.ts";
+import {
   type ConstraintKind,
   constrainEdit,
   constrainedParts,
@@ -99,9 +111,13 @@ import {
   undimensionEdit,
 } from "../shared/document/dimension.ts";
 import {
+  DOTS_PER_MM,
   engravingRaster,
+  linesOf,
   type Raster,
+  type RasterMode,
   rasterProblem,
+  unadjusted,
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
 import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
@@ -290,6 +306,7 @@ import {
   shownFrame,
 } from "../shared/sketch.ts";
 import { addMenuHtml } from "./add-menu.ts";
+import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
@@ -310,7 +327,9 @@ import {
   RULER_GUIDE_COLOR,
 } from "./canvas/draw.ts";
 import {
+  type Compared,
   clearedPicture,
+  compareEngravings,
   croppedPicture,
   engravePicture,
   engravePictureBy,
@@ -319,6 +338,7 @@ import {
   pictureLayers,
   pictureOutline,
   pictureVectorized,
+  pngOf,
   rasterEdit,
 } from "./canvas/engrave.ts";
 import { kitGeometry } from "./canvas/geometry.ts";
@@ -353,6 +373,14 @@ import {
 } from "./chat-models.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
+import {
+  compareSheetHtml,
+  compareStatus,
+  panned,
+  type TilePlace,
+  type TileView,
+  tilePlace,
+} from "./compare-sheet.ts";
 import {
   dropIndex,
   type TabList,
@@ -802,6 +830,11 @@ let sheetPreviewFrame = 0;
 let sheetPreviewBase: Document | null = null;
 // Whether the slider of a bent text moves, while the inspector stays as it is.
 let bending = false;
+// Whether a slider of the adjustments of a picture moves, while the inspector stays
+// as it is and the canvas shows the picture adjusted so far.
+let adjusting = false;
+/** The steps of a slider of the adjustments in a row, which undo takes back as one. */
+let sliding: NudgeRun | null = null;
 // The object under the pointer that a click would take while a side, a curve or another
 // object is chosen, which the canvas outlines.
 let pickHover: string | null = null;
@@ -1463,8 +1496,9 @@ function draw(shown: Document) {
     delete canvas.dataset.firstPoint;
   }
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
-  // The inspector stays while a marker of a gradient or the slider of a bend moves.
-  if (!(draggedStop || bending)) {
+  // The inspector stays while a marker of a gradient or the slider of a bend or of an
+  // adjustment moves.
+  if (!(draggedStop || bending || adjusting)) {
     showInspector(shown, selected);
     showQuickActions(shown, selected);
     showStartPage(shown);
@@ -4861,6 +4895,21 @@ inspector.addEventListener("change", (event) => {
     });
     return;
   }
+  // A slider of the adjustments, let go: the picture engraved so as one step.
+  const slider = sliderKey(input.name);
+  if (slider) {
+    adjusting = false;
+    const id = stillThere(current, selection)[0] as string;
+    // The steps of one slider in a row, as its arrow keys make them, undo takes back as one.
+    sliding = nudgeRun(sliding, [id, slider], performance.now());
+    void commitSlider({
+      id,
+      key: slider,
+      value: valueOfSlider(slider, Number(input.value)),
+      joins: sliding.key,
+    });
+    return;
+  }
   // The angle of a linear gradient, in degrees.
   // The adjustments of an engraved picture, which the page engraves anew.
   if (
@@ -4869,7 +4918,8 @@ inspector.addEventListener("change", (event) => {
     input.name === "contrast" ||
     input.name === "gamma" ||
     input.name === "sharpen" ||
-    input.name === "linesPerMm"
+    input.name === "linesPerMm" ||
+    input.name === "cell"
   ) {
     const id = stillThere(current, selection)[0] as string;
     const picture = current.objects[id];
@@ -5326,6 +5376,16 @@ async function run(command: MenuCommand) {
           (id) => !made.removed.includes(id),
         );
         await commit(made);
+      }
+      return;
+    }
+    case "compare-engraving": {
+      const only = stillThere(current, selection);
+      if (
+        only.length === 1 &&
+        current.objects[only[0] as string]?.kind === "image"
+      ) {
+        openCompare(only[0] as string);
       }
       return;
     }
@@ -6493,30 +6553,38 @@ inspector.addEventListener("click", (event) => {
       }
       selection = [made.id];
       void commit(made);
+    } else if (what === "raster:compare") {
+      // Each method side by side, as it engraves; a click on one takes it.
+      openCompare(stillThere(current, selection)[0] as string);
     } else if (what.startsWith("raster:")) {
       // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
-      // keeps the adjustments, and Invert swaps light and dark.
+      // keeps the adjustments, Invert swaps light and dark, and Reset takes the
+      // adjustments back.
       const mode = what.slice("raster:".length);
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
       const before = picture?.kind === "image" ? picture.raster : undefined;
       const raster =
-        mode === "none"
-          ? null
-          : mode === "optimize"
-            ? // What suits a laser, on a dark material where it was inverted, at
-              // the lines that it had.
-              {
-                ...engravingRaster(before?.invert ? "dark" : "light"),
-                ...(before?.linesPerMm
-                  ? { linesPerMm: before.linesPerMm }
-                  : {}),
-              }
-            : mode === "invert" || mode === "levels"
-              ? before
-                ? { ...before, [mode]: !before[mode] }
-                : null
-              : ({ ...before, mode } as Raster);
+        mode === "reset"
+          ? before
+            ? unadjusted(before)
+            : null
+          : mode === "none"
+            ? null
+            : mode === "optimize"
+              ? // What suits a laser, on a dark material where it was inverted, at
+                // the lines that it had.
+                {
+                  ...engravingRaster(before?.invert ? "dark" : "light"),
+                  ...(before?.linesPerMm
+                    ? { linesPerMm: before.linesPerMm }
+                    : {}),
+                }
+              : mode === "invert" || mode === "levels"
+                ? before
+                  ? { ...before, [mode]: !before[mode] }
+                  : null
+                : ({ ...before, mode } as Raster);
       void engraveAs(id, raster);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
@@ -8425,11 +8493,16 @@ function machineLines(document: Document): number | undefined {
 }
 /**
  * Engraves a picture as the raster says, its dots made off the page, or brings it back
- * as it came, as one step; nothing where the picture changed meanwhile.
+ * as it came, as one step; nothing where the picture changed meanwhile. Whether a step
+ * came of it.
  */
-async function engraveAs(id: string, raster: Raster | null) {
+async function engraveAs(
+  id: string,
+  raster: Raster | null,
+  joins?: string,
+): Promise<boolean> {
   if (!current) {
-    return;
+    return false;
   }
   const picture = current.objects[id];
   const src =
@@ -8442,9 +8515,95 @@ async function engraveAs(id: string, raster: Raster | null) {
           machineLines(current),
         )
       : null;
-  if (current?.objects[id] === picture) {
-    void commit(rasterEdit(current, id, raster, src));
+  const edit =
+    current?.objects[id] === picture
+      ? rasterEdit(current, id, raster, src)
+      : null;
+  await commit(edit && joins ? { ...edit, joins } : edit);
+  return edit !== null;
+}
+
+/** A slider of the adjustments let go, and the step that it joins. */
+interface SliderStep {
+  readonly id: string;
+  readonly key: SliderKey;
+  readonly value: number;
+  readonly joins: string;
+}
+/** The slider let go last, which waits for the step of the one before, and whether one is being engraved now. */
+let sliderNext: SliderStep | null = null;
+let sliderBusy = false;
+/**
+ * Engraves a picture as a slider was let go, as one step, on top of the step of the
+ * slider before once that is done, so that none is lost while the dots are made;
+ * where it moves on meanwhile, only its last value.
+ */
+async function commitSlider(step: SliderStep) {
+  sliderNext = step;
+  if (sliderBusy) {
+    return;
   }
+  sliderBusy = true;
+  while (sliderNext) {
+    const { id, key, value, joins } = sliderNext;
+    sliderNext = null;
+    const picture = current?.objects[id];
+    const made =
+      picture?.kind === "image" && picture.raster
+        ? await engraveAs(id, { ...picture.raster, [key]: value }, joins)
+        : false;
+    // Where nothing came of it, the canvas shows the picture as it is again.
+    if (!(made || sliderNext)) {
+      repaint();
+    }
+  }
+  sliderBusy = false;
+}
+
+/** The most dots that the canvas shows of a picture while a slider of its adjustments moves, so that it follows the slider. */
+const ADJUSTING_PIXELS = 1_500_000;
+/** The adjustment that the canvas shows next while a slider moves, and whether one is being engraved now. */
+let adjustNext: { readonly id: string; readonly raster: Raster } | null = null;
+let adjustBusy = false;
+/**
+ * Shows the picture on the canvas adjusted as a slider stands, its dots made off the
+ * page at fewer of them where it is large, the last position only where the slider
+ * moves faster than the dots come; no step until the slider is let go.
+ */
+async function showAdjusted(id: string, raster: Raster) {
+  adjustNext = { id, raster };
+  if (adjustBusy) {
+    return;
+  }
+  adjustBusy = true;
+  while (adjustNext && adjusting && current) {
+    const next = adjustNext;
+    adjustNext = null;
+    const picture = current.objects[next.id];
+    const src =
+      picture?.kind === "image"
+        ? await engravePictureBy(
+            dither,
+            kit,
+            picture,
+            next.raster,
+            machineLines(current),
+            ADJUSTING_PIXELS,
+          )
+        : null;
+    if (src && adjusting && current?.objects[next.id] === picture) {
+      draw(
+        applyAll(current, [
+          {
+            type: "update-object",
+            id: next.id,
+            patch: { src, raster: next.raster },
+          },
+        ]).document,
+      );
+    }
+  }
+  adjustBusy = false;
 }
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
 /** The geometry that CanvasKit does, its results with their holes kept as holes. */
@@ -9540,6 +9699,28 @@ function bendTo(degrees: number) {
   return typeof edit === "string" ? null : edit;
 }
 
+// While a slider of the adjustments of an engraved picture moves, the canvas shows the
+// picture adjusted so far, and its number beside it, the inspector staying as it is;
+// letting go makes it a step.
+inspector.addEventListener("input", (event) => {
+  const input = event.target as HTMLInputElement;
+  const key = sliderKey(input.name);
+  const id = current ? stillThere(current, selection)[0] : undefined;
+  const picture = id ? current?.objects[id] : undefined;
+  if (!(key && id && picture?.kind === "image" && picture.raster)) {
+    return;
+  }
+  adjusting = true;
+  const value = valueOfSlider(key, Number(input.value));
+  const typed = input.parentElement?.querySelector<HTMLInputElement>(
+    `input[name="${key}"]`,
+  );
+  if (typed) {
+    typed.value = formatNumber(locale, String(value));
+  }
+  void showAdjusted(id, { ...picture.raster, [key]: value });
+});
+
 // While the slider of a bent text moves, the canvas shows the text bent so far, and
 // its angle beside it, the inspector staying as it is; letting go makes it a step.
 inspector.addEventListener("input", (event) => {
@@ -9933,6 +10114,306 @@ vectorForm.addEventListener("submit", (event) => {
     choice.svg ? window.app.exportSelection([made.id]) : undefined,
   );
 });
+
+// The sheet Compare: a picture engraved in each raster method side by side, as the
+// laser burns it into the material, each method as soon as the worker made it; whole,
+// at its actual size or zoomed, a drag moving every method alike, and a click taking
+// one. The chat's compare_engraving shows the same sheet, where the user picks.
+const compareSheet = document.querySelector(
+  "#compare-sheet",
+) as HTMLDialogElement;
+const compareForm = document.querySelector("#compare-form") as HTMLFormElement;
+/** The comparison on the sheet: of which picture, with which raster, the methods made so far and how they show. */
+interface Comparing {
+  readonly run: number;
+  readonly id: string;
+  readonly raster: Raster;
+  readonly modes: readonly RasterMode[];
+  readonly tiles: Map<RasterMode, Pixels>;
+  readonly area: Area;
+  view: TileView;
+  /** The point of the picture in the middle of each method, from 0 to 1 each way. */
+  centre: [number, number];
+}
+let comparing: Comparing | null = null;
+let compareRuns = 0;
+/** How the methods showed last, which the sheet opens with again. */
+let compareView: TileView = "fit";
+/** A drag over the methods, from where the pointer was last, and whether it moved, so that it takes none. */
+let comparePan: { x: number; y: number; moved: boolean } | null = null;
+
+/** What the sheet made: the methods and how, or null where it can't read the picture. */
+type Made = {
+  readonly compared: Compared;
+  readonly raster: Raster;
+  readonly tiles: ReadonlyMap<RasterMode, Pixels>;
+} | null;
+
+/**
+ * Opens the sheet for a picture and engraves it in each method, each tile filling as
+ * its method comes; another comparison ends this one, and so does closing the sheet,
+ * unless the chat asked, which gets what was made. The methods made and how, or null
+ * where it can't read the picture.
+ */
+async function openCompare(
+  id: string,
+  modes: readonly RasterMode[] = COMPARE_MODES,
+  asked: Document | undefined = current,
+  forChat = false,
+): Promise<Made> {
+  const picture = asked?.objects[id];
+  if (!(asked && picture?.kind === "image")) {
+    return null;
+  }
+  compareRuns += 1;
+  const run = compareRuns;
+  const tint: Tint = lookOf(documentMaterial(asked));
+  const raster = compareBase(picture.raster, tint);
+  const machine = machineLines(asked);
+  const lines = linesOf(raster, { linesPerMm: machine ?? DOTS_PER_MM });
+  const { dots: _dots, ...area } = compareArea(
+    picture.width,
+    picture.height,
+    lines,
+  );
+  const tiles = new Map<RasterMode, Pixels>();
+  comparing = {
+    run,
+    id,
+    raster,
+    modes,
+    tiles,
+    area,
+    view: compareView,
+    centre: [0.5, 0.5],
+  };
+  compareForm.innerHTML = compareSheetHtml(
+    {
+      name: picture.name,
+      lines,
+      material: asked.material?.name ?? null,
+      modes,
+      chosen: picture.raster?.mode ?? null,
+      view: compareView,
+      part: area.width < picture.width ? area : null,
+    },
+    locale,
+  );
+  if (!compareSheet.open) {
+    compareSheet.showModal();
+  }
+  const compared = await compareEngravings(
+    dither,
+    kit,
+    picture,
+    raster,
+    modes,
+    tint,
+    (mode, pixels) => {
+      tiles.set(mode, pixels);
+      if (comparing?.run === run) {
+        placeTiles(mode);
+        showCompareStatus();
+      }
+    },
+    machine,
+    () => compareRuns !== run || !(forChat || compareSheet.open),
+  );
+  if (!compared) {
+    if (comparing?.run === run) {
+      const status = compareForm.querySelector(".compare-count");
+      if (status) {
+        status.textContent = text("compare.unreadable");
+      }
+    }
+    return null;
+  }
+  return { compared, raster, tiles };
+}
+
+/** How many methods are ready, on the bar of the sheet; its ring stops when all are. */
+function showCompareStatus() {
+  if (!comparing) {
+    return;
+  }
+  const done = comparing.tiles.size;
+  const all = comparing.modes.length;
+  const status = compareForm.querySelector<HTMLElement>(".compare-status");
+  const count = status?.querySelector(".compare-count");
+  if (status && count) {
+    count.textContent = compareStatus(done, all, locale);
+    status.toggleAttribute("data-done", done >= all);
+  }
+}
+
+/**
+ * Lays each method that is ready into its tile as the view and the point in the middle
+ * say, or only the one given: drawn anew where its size changed, else only moved.
+ */
+function placeTiles(only?: RasterMode) {
+  if (!comparing) {
+    return;
+  }
+  for (const tile of compareForm.querySelectorAll<HTMLElement>(
+    ".compare-tile",
+  )) {
+    const mode = tile.dataset.mode as RasterMode;
+    const pixels = comparing.tiles.get(mode);
+    if (!pixels || (only && mode !== only)) {
+      continue;
+    }
+    drawTile(
+      tile,
+      pixels,
+      tilePlace(
+        comparing.view,
+        pixels,
+        comparing.area,
+        comparing.centre,
+        devicePixelRatio,
+      ),
+    );
+  }
+}
+
+/** One method in its tile: its pixels as many as the screen shows, where the tile shows them. */
+function drawTile(tile: HTMLElement, pixels: Pixels, place: TilePlace) {
+  const view = tile.querySelector(".compare-view") as HTMLElement;
+  let canvas = view.querySelector("canvas");
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+    view.replaceChildren(canvas);
+    // The order in which the methods came, which the end-to-end test reads.
+    tile.dataset.ready = String(
+      compareForm.querySelectorAll(".compare-tile[data-ready]").length + 1,
+    );
+  }
+  if (
+    canvas.width !== place.drawn.width ||
+    canvas.height !== place.drawn.height ||
+    !canvas.dataset.drawn
+  ) {
+    const shown = shrunkTo(pixels, place.drawn.width, place.drawn.height);
+    canvas.width = shown.width;
+    canvas.height = shown.height;
+    canvas.dataset.drawn = "true";
+    canvas
+      .getContext("2d")
+      ?.putImageData(
+        new ImageData(
+          new Uint8ClampedArray(shown.rgba),
+          shown.width,
+          shown.height,
+        ),
+        0,
+        0,
+      );
+  }
+  canvas.style.width = `${place.width}px`;
+  canvas.style.height = `${place.height}px`;
+  canvas.style.left = `${place.left}px`;
+  canvas.style.top = `${place.top}px`;
+}
+
+compareSheet.addEventListener("close", () => {
+  comparing = null;
+  comparePan = null;
+});
+// Escape closes the sheet alone: the picture stays selected, to work on with the method taken.
+compareSheet.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+  }
+});
+compareForm.addEventListener("pointerdown", (event) => {
+  const tile = (event.target as Element).closest<HTMLElement>(".compare-tile");
+  if (!(tile && comparing && comparing.view !== "fit")) {
+    return;
+  }
+  tile.setPointerCapture(event.pointerId);
+  comparePan = { x: event.clientX, y: event.clientY, moved: false };
+});
+compareForm.addEventListener("pointermove", (event) => {
+  const first = comparing?.tiles.values().next().value;
+  if (!(comparePan && comparing && first)) {
+    return;
+  }
+  const by: [number, number] = [
+    event.clientX - comparePan.x,
+    event.clientY - comparePan.y,
+  ];
+  // A click that wobbles a little still takes the method.
+  if (!comparePan.moved && Math.hypot(...by) < 4) {
+    return;
+  }
+  comparePan = { x: event.clientX, y: event.clientY, moved: true };
+  comparing.centre = panned(
+    comparing.centre,
+    by,
+    tilePlace(comparing.view, first, comparing.area, comparing.centre, 1),
+  );
+  placeTiles();
+});
+compareForm.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const view = target.closest<HTMLElement>("[data-view]");
+  if (view && comparing) {
+    comparing.view = view.dataset.view as TileView;
+    compareView = comparing.view;
+    for (const each of compareForm.querySelectorAll("[data-view]")) {
+      each.setAttribute("aria-pressed", String(each === view));
+    }
+    (compareForm.querySelector(".compare-pan") as HTMLElement).hidden =
+      compareView === "fit";
+    placeTiles();
+    return;
+  }
+  const tile = target.closest<HTMLElement>(".compare-tile");
+  // A drag looked at another part, and takes no method.
+  const dragged = comparePan?.moved;
+  comparePan = null;
+  if (!(tile && comparing) || dragged) {
+    return;
+  }
+  const raster = {
+    ...comparing.raster,
+    mode: tile.dataset.mode as RasterMode,
+  };
+  const id = comparing.id;
+  compareSheet.close();
+  // The method that the picture has already takes no step.
+  const picture = current?.objects[id];
+  if (!(picture?.kind === "image" && picture.raster?.mode === raster.mode)) {
+    void engraveAs(id, raster);
+  }
+});
+
+// The chat's compare_engraving: the same sheet, and small previews of the methods.
+window.app.onCompare(({ id, request, document: asked }) => {
+  void compareAnswer(asked, request).then((answer) =>
+    window.app.answerCompare(id, answer),
+  );
+});
+/** The previews that the chat asked for, of the methods that the sheet made, or why there are none. */
+async function compareAnswer(
+  asked: Document,
+  request: CompareRequest,
+): Promise<CompareAnswer | string> {
+  const made = await openCompare(request.id, request.modes, asked, true);
+  // The chat reads English, whichever language the window speaks.
+  if (!made) {
+    return "the window can't read the picture";
+  }
+  const previews = request.modes.flatMap((mode) => {
+    const pixels = made.tiles.get(mode);
+    const small = pixels ? previewOf(pixels, request.view, request.size) : null;
+    const png = small
+      ? pngOf(kit, small.rgba, small.width, small.height)
+      : null;
+    return png ? [{ mode, png }] : [];
+  });
+  return { ...made.compared, raster: made.raster, previews };
+}
 
 // The sheet that makes a picture into sheets of plywood to stack, with a picture of
 // the stack that follows each change, drawn at a lower density than the sheets.

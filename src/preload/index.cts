@@ -255,6 +255,12 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerPicture: (id: number, answer: unknown): void =>
         ipcRenderer.send("picture-answer", id, answer),
+    // The raster methods of a picture side by side, which the chat asks for.
+    onCompare: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("compare", (_event, asked) => listener(asked));
+    },
+    answerCompare: (id: number, answer: unknown): void =>
+        ipcRenderer.send("compare-answer", id, answer),
     // The user's X1: found, paired by its button, and its photos of the bed.
     laser: {
         status: (): Promise<unknown> => ipcRenderer.invoke("laser-status"),

@@ -37,6 +37,7 @@ export const MENU_COMMANDS = [
   "normalize-paths",
   "smooth-paths",
   "remove-background",
+  "compare-engraving",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -228,6 +229,10 @@ export function contextMenu(
             {
               id: "remove-background",
               label: text("menu.removeBackground"),
+            } as const,
+            {
+              id: "compare-engraving",
+              label: text("menu.compareEngraving"),
             } as const,
             SEPARATOR,
           ]

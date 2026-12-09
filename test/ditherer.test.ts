@@ -90,4 +90,19 @@ describe("dithering off the page", () => {
     await dither(flat(0, 1), 1, 1, { mode: "grey" });
     assert.equal(tried, 1);
   });
+
+  it("hands the worker the colours of the material where the sheet Compare asks for them", async () => {
+    const fake = fakeWorker();
+    const dither = ditherer(() => fake.worker);
+    const tint = { sheet: "#ffffff", engrave: "#000000" };
+    const tinted = dither(flat(0, 1), 1, 1, { mode: "threshold" }, tint);
+    void dither(flat(0, 1), 1, 1, { mode: "threshold" });
+    assert.deepEqual(
+      fake.jobs.map((job) => job.tint),
+      [tint, undefined],
+    );
+    assert.equal("tint" in (fake.jobs[1] as Job), false);
+    fake.worker.onmessage?.({ data: answer(fake.jobs[0] as Job) });
+    assert.deepEqual([...(await tinted)], [0, 0, 0, 255]);
+  });
 });

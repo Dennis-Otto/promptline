@@ -47,6 +47,12 @@ import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import { boxOf, leanDocument } from "../../shared/document/check.ts";
 import {
+  COMPARE_MODES,
+  COMPARE_VIEWS,
+  PREVIEW_SIZE,
+  PREVIEW_SIZES,
+} from "../../shared/document/compare.ts";
+import {
   CONSTRAINT_KINDS,
   constrainEdit,
   pairs,
@@ -59,7 +65,12 @@ import {
   DIMENSION_LAYERS,
   dimensionEdit,
 } from "../../shared/document/dimension.ts";
-import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
+import {
+  engravingRaster,
+  RASTER_MODES,
+  type Raster,
+  unadjusted,
+} from "../../shared/document/dither.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import {
   FIT_MARGIN,
@@ -380,7 +391,7 @@ import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
-import type { AskGeometry, AskPicture } from "../geometry.ts";
+import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type {
   Alignment,
@@ -427,6 +438,11 @@ export interface Workspace {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for the agent to look at. */
   readonly picture?: AskPicture | undefined;
+  /**
+   * A picture engraved in each raster method by the window, which shows them in its
+   * sheet Compare as they come, for the agent to look at too.
+   */
+  readonly compare?: AskCompare | undefined;
   /**
    * The bytes of a file that was sent with a message of the chat, by its path; a
    * DocumentError for any other file. Without it, the client can place no picture.
@@ -6230,7 +6246,7 @@ export const TOOLS: readonly Tool[] = [
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
-      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg; atkinson, which keeps light parts light; jarvis and stucki, calmer in even greys), by an ordered pattern or at a threshold, at linesPerMm lines per mm (1 to 50), else those of the machine of the artboard (list_machines), else 10. optimize sets what suits most pictures for a laser at once — the dots of Floyd and Steinberg, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
+      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg; atkinson, which keeps light parts light; jarvis and stucki, calmer in even greys), by an ordered pattern, in round dots of a halftone whose spacing cell (0.2 to 5 mm, 0.6 unless given) sets, or at a threshold, at linesPerMm lines per mm (1 to 50), else those of the machine of the artboard (list_machines), else 10. The adjustments stay on the picture, which keeps itself as it came: the numbers given change those it has, a new mode keeps them, reset takes brightness, contrast, gamma and sharpen back to neutral first. optimize sets what suits most pictures for a laser at once — the dots of Floyd and Steinberg, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. compare_engraving shows the methods side by side first. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows. Returns the raster it has now.",
     input: {
       id: z.string(),
       mode: z.enum([...RASTER_MODES, "none"]).optional(),
@@ -6238,6 +6254,12 @@ export const TOOLS: readonly Tool[] = [
         .enum(["light", "dark"])
         .optional()
         .describe("Sets what suits a laser on a light or a dark material"),
+      reset: z
+        .boolean()
+        .optional()
+        .describe(
+          "Takes brightness, contrast, gamma and sharpen back to neutral before the numbers given",
+        ),
       levels: z.boolean().optional(),
       sharpen: z.number().min(0).max(3).optional(),
       contrast: z.number().min(-100).max(100).optional(),
@@ -6252,6 +6274,14 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "For the mode threshold: the grey from 0 (black) to 255 (white) under which a dot is black",
         ),
+      cell: z
+        .number()
+        .min(0.2)
+        .max(5)
+        .optional()
+        .describe(
+          "For the mode halftone: how far apart its round dots are, in mm",
+        ),
       linesPerMm: z
         .number()
         .min(1)
@@ -6262,7 +6292,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: async (workspace, { id, mode, optimize, ...numbers }) => {
+    run: async (workspace, { id, mode, optimize, reset, ...numbers }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -6270,31 +6300,105 @@ export const TOOLS: readonly Tool[] = [
           `${picture.name} is no picture; only a picture is engraved in raster.`,
         );
       }
+      // What it has, which optimize sets anew at the lines it had, and reset takes back.
+      const before = picture.raster;
+      const kept: Partial<Raster> = optimize
+        ? {
+            ...engravingRaster(optimize),
+            ...(before?.linesPerMm ? { linesPerMm: before.linesPerMm } : {}),
+          }
+        : (before ?? {});
+      const raster: Raster | null =
+        mode === "none"
+          ? null
+          : {
+              ...(reset && kept.mode ? unadjusted(kept as Raster) : kept),
+              ...Object.fromEntries(
+                Object.entries(numbers).filter(
+                  ([, value]) => value !== undefined,
+                ),
+              ),
+              mode: mode ?? kept.mode ?? "floyd-steinberg",
+            };
       await geometryStep(
         workspace,
-        {
-          kind: "engrave",
-          ids: [picture.id],
-          raster:
-            mode === "none"
-              ? null
-              : {
-                  ...(optimize ? engravingRaster(optimize) : {}),
-                  ...(mode ? { mode } : {}),
-                  ...Object.fromEntries(
-                    Object.entries(numbers).filter(
-                      ([, value]) => value !== undefined,
-                    ),
-                  ),
-                  mode: mode ?? "floyd-steinberg",
-                },
-        },
+        { kind: "engrave", ids: [picture.id], raster },
         `Nothing would change: ${picture.name} shows its picture as it came already.`,
       );
       return {
         id: picture.id,
-        mode: mode ?? "floyd-steinberg",
+        mode: raster?.mode ?? "none",
+        ...(raster ? { raster } : {}),
       };
+    },
+  }),
+  tool({
+    name: "compare_engraving",
+    title: "Compare the raster methods",
+    description:
+      "Shows how a picture, named by its id or name, engraves in each raster method, as small previews side by side in the colours of the drawing's material: grey, floyd-steinberg, jarvis, stucki, atkinson, threshold, halftone and ordered, or the modes given, at the lines per mm it is engraved at, with the adjustments it has, else those that optimize sets. view whole (the default) shows all of it as it looks from a step back; detail its middle at the real dots, one pixel each. size is the longer side of each preview in pixels, 64 to 512, 256 unless given. The window shows them in its sheet Compare as they come, where the user picks one with a click: show them and let the user pick unless they told you to choose; engrave_picture with that mode applies it and keeps the adjustments. Changes nothing.",
+    input: {
+      id: z.string(),
+      modes: z
+        .array(z.enum(RASTER_MODES))
+        .min(1)
+        .max(RASTER_MODES.length)
+        .optional(),
+      view: z.enum(COMPARE_VIEWS).optional(),
+      size: z
+        .number()
+        .int()
+        .min(PREVIEW_SIZES[0])
+        .max(PREVIEW_SIZES[1])
+        .optional(),
+    },
+    readOnly: true,
+    run: async (workspace, { id, modes, view, size }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is engraved in raster.`,
+        );
+      }
+      if (!workspace.compare) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which engraves the picture.",
+        );
+      }
+      const asked = [...new Set(modes ?? COMPARE_MODES)];
+      const answer = await workspace.compare(
+        {
+          id: picture.id,
+          modes: asked,
+          view: view ?? "whole",
+          size: size ?? PREVIEW_SIZE,
+        },
+        document,
+      );
+      if ("unavailable" in answer) {
+        throw new DocumentError(
+          `The methods can't be compared: ${answer.unavailable}.`,
+        );
+      }
+      const [first, ...rest] = answer.previews;
+      if (!first) {
+        throw new DocumentError(
+          "The methods can't be compared: the window stopped before the first, as another comparison began.",
+        );
+      }
+      const mm = (value: number) => Math.round(value * 10) / 10;
+      const { mode: _mode, ...adjustments } = answer.raster;
+      return {
+        image: first.png,
+        more: rest.map((each) => ({ image: each.png })),
+        text:
+          `${picture.name} engraved at ${answer.lines} lines per mm, ${view === "detail" ? "its middle at the real dots" : "whole"}, in this order: ${answer.previews.map((each, at) => `${at + 1} ${each.mode}`).join(", ")}; ${Object.keys(adjustments).length > 0 ? `with ${JSON.stringify(adjustments)}` : "as it came"}` +
+          (answer.whole
+            ? "."
+            : `, of its middle ${mm(answer.area.width)} × ${mm(answer.area.height)} mm, as it is large.`) +
+          " The window shows them in its sheet Compare, where the user picks one; engrave_picture with that mode applies it.",
+      } satisfies ToolImage;
     },
   }),
   tool({

@@ -5650,6 +5650,223 @@ body.thinking .quick-actions {
   max-height: 240px;
 }
 
+/* The adjustments of an engraved picture: a row for each, its name, its slider and its
+   number to type, and Reset below. */
+#panel-inspector .adjust {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+#panel-inspector .adjust .title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .adjust-field {
+  display: grid;
+  grid-template-columns: 6.5em 1fr 3.5em;
+  gap: 8px;
+}
+
+#panel-inspector .adjust-field input[type="range"] {
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#panel-inspector .adjust-field input:not([type="range"]) {
+  min-width: 0;
+}
+
+#panel-inspector .adjust .actions {
+  margin-top: 0;
+}
+
+#panel-inspector .adjust .actions button:disabled {
+  opacity: 0.45;
+}
+
+/* The sheet Compare: the methods side by side in tiles, four in a row where the window
+   is wide enough, each with its name below and a ring until it is ready. */
+#compare-sheet {
+  width: min(840px, calc(100vw - 48px));
+  max-height: calc(100vh - 32px);
+  padding: 0 20px 18px;
+  overflow: auto;
+  color: inherit;
+}
+
+#compare-sheet::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#compare-sheet header {
+  padding: 16px 0 6px;
+}
+
+#compare-sheet h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#compare-sheet .hint {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#compare-sheet .compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 12px;
+}
+
+/* The views, as a segmented control of the system. */
+#compare-sheet .compare-views {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#compare-sheet .compare-choice {
+  height: 24px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#compare-sheet .compare-choice[aria-pressed="true"] {
+  background: var(--material-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+#compare-sheet .compare-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A ring that turns while a method is made, in the accent, as the nesting shows it. */
+#compare-sheet .ring {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+#compare-sheet .compare-status[data-done] .ring {
+  display: none;
+}
+
+#compare-sheet .compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 184px);
+  justify-content: center;
+  gap: 14px 12px;
+}
+
+#compare-sheet .compare-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  touch-action: none;
+}
+
+#compare-sheet .compare-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 184px;
+  height: 184px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+#compare-sheet .compare-view canvas {
+  position: absolute;
+  image-rendering: pixelated;
+}
+
+#compare-sheet .compare-tile:hover .compare-view,
+#compare-sheet .compare-tile:focus-visible .compare-view {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+#compare-sheet .compare-tile[aria-pressed="true"] .compare-view {
+  outline: 2px solid var(--accent);
+}
+
+#compare-sheet .compare-name {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The method that the picture has now, marked in its corner. */
+#compare-sheet .compare-chosen {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+#compare-sheet .compare-tile[aria-pressed="true"] .compare-chosen {
+  display: block;
+}
+
+#compare-sheet .compare-pan {
+  margin-top: 10px;
+  text-align: center;
+}
+
+#compare-sheet .compare-buttons {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+#compare-sheet .compare-done {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #compare-sheet .ring {
+    animation: none;
+  }
+}
+
 #pick-hint .pick-go {
   height: 24px;
   padding: 0 10px;

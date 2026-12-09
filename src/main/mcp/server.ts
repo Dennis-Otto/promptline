@@ -41,6 +41,8 @@ export interface McpOptions {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for render_preview. */
   readonly picture?: AskPicture | undefined;
+  /** A picture engraved in each raster method by the window, for compare_engraving. */
+  readonly compare?: Workspace["compare"];
   /** The bytes of a file sent with the chat, for add_picture and import_svg; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
@@ -223,6 +225,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       geometry: options.geometry,
       fonts: options.fonts,
       picture: options.picture,
+      compare: options.compare,
       attachment: options.attachment,
       origin: options.origin,
       generate: options.generate,
