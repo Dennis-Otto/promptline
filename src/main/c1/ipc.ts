@@ -90,7 +90,7 @@ export function cutterHandlers(
   });
   ipcMain.handle("cutter-scan", () =>
     answered(async (): Promise<Scanned> => {
-      const { photo, zone, pieces } = await cutter.lastScan();
+      const { photo, zone, pieces, outlines } = await cutter.lastScan();
       changed(
         history.commit({
           label: "Fetch the scan of the C1",
@@ -98,7 +98,13 @@ export function cutterHandlers(
           operations: [
             {
               type: "set-bed",
-              bed: photographedBed(history.document.bed, photo, zone),
+              bed: photographedBed(
+                history.document.bed,
+                photo,
+                zone,
+                undefined,
+                outlines,
+              ),
             },
           ],
         }),
@@ -117,7 +123,7 @@ export function cutterHandlers(
   // drawing with a cut line around each printed shape, where it lies on the mat.
   ipcMain.handle("cutter-cut", () =>
     answered(async (): Promise<ScanCut> => {
-      const { photo, zone } = await cutter.lastScan();
+      const { photo, zone, outlines } = await cutter.lastScan();
       const edit = scanCutEdit(
         history.document,
         scanLoops(photo, (src) => cutter.picture(src)),
@@ -129,7 +135,13 @@ export function cutterHandlers(
         [
           {
             type: "set-bed",
-            bed: photographedBed(history.document.bed, photo, zone),
+            bed: photographedBed(
+              history.document.bed,
+              photo,
+              zone,
+              undefined,
+              outlines,
+            ),
           },
         ],
       );

@@ -93,6 +93,8 @@ export interface LaserSheetState {
   readonly suggestion: MaterialGuess | null;
   /** How far the detail photo that runs is: its photos done, of how many. */
   readonly mosaic: { readonly done: number; readonly of: number } | null;
+  /** How many holders of the bed no area keeps free yet; all of them unless given. */
+  readonly openHolders?: number | undefined;
 }
 
 /**
@@ -518,6 +520,7 @@ export function laserSheetHtml(
       true,
     ) +
     heightHtml(bed, locale, busy) +
+    holdersHtml(bed, state.openHolders, locale, busy) +
     step(
       "laser.mosaicHint",
       button("capture-mosaic", say("laser.captureMosaic"), "laser-step-button"),
@@ -552,6 +555,32 @@ function heightHtml(
     `<div class="laser-height" role="note">` +
     `<span>${escapeHtml(text("laser.heightKept", { height: shownHeight(height, locale) }))}</span>` +
     `<button type="button" data-laser="forget-height" class="laser-step-button"${busy}>${escapeHtml(text("laser.forgetHeight"))}</button></div>`
+  );
+}
+
+/**
+ * The holders that the photo found, such as clamps, in a line: with its button that
+ * keeps them free while any is open, else that they are kept free; nothing without.
+ */
+function holdersHtml(
+  bed: Bed | undefined,
+  given: number | undefined,
+  locale: Locale,
+  busy: string,
+): string {
+  const count = bed?.holders?.length ?? 0;
+  if (count === 0) {
+    return "";
+  }
+  const open = given ?? count;
+  const text = textOf(locale);
+  return (
+    `<div class="laser-height laser-holders" role="note">` +
+    (open > 0
+      ? `<span>${escapeHtml(text("laser.holders", { count }))}</span>` +
+        `<button type="button" data-laser="keep-holders" class="laser-step-button"${busy}>${escapeHtml(text("laser.keepHolders"))}</button>`
+      : `<span>${escapeHtml(text("laser.holdersKept", { count }))}</span>`) +
+    `</div>`
   );
 }
 

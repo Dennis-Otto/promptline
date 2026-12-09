@@ -183,6 +183,7 @@ const EN = {
   "chat.tool.reserve_area": "Keep an area free",
   "chat.tool.personalize_picture": "Make the design anew for other names",
   "chat.tool.order_cuts": "Order the cuts",
+  "chat.tool.outline_pieces": "Outline the pieces as paths",
   "chat.tool.set_guides": "Set guides",
   "chat.tool.export_svg": "Export as SVG",
   "chat.tool.set_material": "Set the material",
@@ -415,6 +416,8 @@ const EN = {
   "sticker.layer": "Cut",
   "scanCut.title": "Scan cut",
   "scanCut.line": "line",
+  "bed.holderName": "Holder",
+  "bed.outlineName": "Outline of piece",
   "inspector.weeding": "Weeding…",
   "inspector.weedingHint":
     "A frame around the selection and lines between its parts, on the layer that cuts it, so that the vinyl around it peels off in pieces",
@@ -1603,6 +1606,9 @@ const EN = {
   "menu.outlineView": "Outline View",
   "menu.materialView": "Material Preview",
   "menu.savePreview": "Save the Material Preview…",
+  "menu.keepHolders": "Keep Holders Free",
+  "menu.outlinePiece": "Outline as Path",
+  "menu.outlinePieces": "All Outlines as Paths",
   "status.look": "Material preview",
   "look.file": "{name} – preview",
   // The menu File, the menu bar of macOS and the dialogs of the project.
@@ -1710,6 +1716,12 @@ const EN = {
     "Found {count} piece(s) of material: {area} cm² to place parts on.",
   "laser.shotNone":
     "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies.",
+  "laser.holders":
+    "{count} holder(s) on the photo, such as clamps: no material. Keep them free, so that no part lies on them.",
+  "laser.holdersKept": "The {count} holder(s) on the photo are kept free.",
+  "laser.keepHolders": "Keep holders free",
+  "laser.holdersDone":
+    "Kept {count} area(s) free around the holders. Undo takes them back.",
   "laser.looksLike": "Looks like {material}",
   "laser.mayBe": "Perhaps {material}",
   "laser.suggestionWhy":
@@ -2380,6 +2392,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.reserve_area": "Fläche freihalten",
   "chat.tool.personalize_picture": "Design für andere Namen neu erzeugen",
   "chat.tool.order_cuts": "Schnittreihenfolge optimieren",
+  "chat.tool.outline_pieces": "Umrisse als Pfade zeichnen",
   "chat.tool.set_guides": "Hilfslinien setzen",
   "chat.tool.export_svg": "Als SVG exportieren",
   "chat.tool.set_material": "Material setzen",
@@ -2612,6 +2625,8 @@ const DE: Record<MessageKey, string> = {
     "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
   "sticker.layer": "Schnitt",
   "scanCut.title": "Scan-Schnitt",
+  "bed.holderName": "Halter",
+  "bed.outlineName": "Umriss Stück",
   "scanCut.line": "Linie",
   "inspector.weeding": "Entgittern …",
   "inspector.weedingHint":
@@ -3819,6 +3834,9 @@ const DE: Record<MessageKey, string> = {
   "menu.outlineView": "Pfadansicht",
   "menu.materialView": "Materialvorschau",
   "menu.savePreview": "Materialvorschau speichern …",
+  "menu.keepHolders": "Halter freihalten",
+  "menu.outlinePiece": "Umriss als Pfad",
+  "menu.outlinePieces": "Alle Umrisse als Pfade",
   "status.look": "Materialvorschau",
   "look.file": "{name} – Vorschau",
   "file.new": "Neu",
@@ -3925,6 +3943,12 @@ const DE: Record<MessageKey, string> = {
   "laser.shot": "{count} Materialstück(e) gefunden: {area} cm² zum Platzieren.",
   "laser.shotNone":
     "Kein Material gefunden. Klares Acryl zeigt die Wabe: Sag dem Chat, wo es liegt.",
+  "laser.holders":
+    "{count} Halter auf dem Foto, etwa Klemmen: kein Material. Halte sie frei, damit kein Teil darauf liegt.",
+  "laser.holdersKept": "Die {count} Halter auf dem Foto werden freigehalten.",
+  "laser.keepHolders": "Halter freihalten",
+  "laser.holdersDone":
+    "{count} Fläche(n) um die Halter freigehalten. Rückgängig nimmt sie zurück.",
   "laser.looksLike": "Sieht aus wie {material}",
   "laser.mayBe": "Vielleicht {material}",
   "laser.suggestionWhy":

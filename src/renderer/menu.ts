@@ -98,6 +98,9 @@ export const MENU_COMMANDS = [
   "outline-view",
   "material-view",
   "save-preview",
+  "keep-holders",
+  "outline-piece",
+  "outline-pieces",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -158,6 +161,12 @@ export interface MenuState {
   readonly inlay?: boolean;
   /** Whether the selection holds a text, which a series of names can fill. */
   readonly texts?: boolean;
+  /** Whether the right click was on a piece of material that the photo of the bed found, whose outline can become a path. */
+  readonly pieceHere?: boolean;
+  /** Whether the photo of the bed found pieces of material, whose outlines can become paths. */
+  readonly pieces?: boolean;
+  /** Whether the photo of the bed found holders, such as clamps, that no area keeps free yet. */
+  readonly holders?: boolean;
 }
 
 /**
@@ -378,6 +387,19 @@ export function contextMenu(
       ...history,
     ];
   }
+  // What the photo of the bed found: the piece under the pointer and every piece as
+  // paths, and the holders kept free.
+  const bed: MenuItem[] = [
+    ...(state.pieceHere
+      ? [{ id: "outline-piece", label: text("menu.outlinePiece") } as const]
+      : []),
+    ...(state.pieces
+      ? [{ id: "outline-pieces", label: text("menu.outlinePieces") } as const]
+      : []),
+    ...(state.holders
+      ? [{ id: "keep-holders", label: text("menu.keepHolders") } as const]
+      : []),
+  ];
   return [
     paste,
     pasteInPlace,
@@ -387,6 +409,7 @@ export function contextMenu(
       accelerator: "CmdOrCtrl+A",
     },
     SEPARATOR,
+    ...(bed.length > 0 ? [...bed, SEPARATOR] : []),
     { id: "polygon", label: text("menu.polygon") },
     { id: "star", label: text("menu.star") },
     { id: "hinge", label: text("menu.hinge") },

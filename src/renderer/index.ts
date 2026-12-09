@@ -74,6 +74,13 @@ import {
 } from "../shared/document/along.ts";
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
+import {
+  type BedShapeNames,
+  freeHolders,
+  keepHoldersFreeEdit,
+  pieceAt,
+  pieceOutlinesEdit,
+} from "../shared/document/bed-shapes.ts";
 import { boxEdit } from "../shared/document/box.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
@@ -5863,9 +5870,57 @@ async function run(command: MenuCommand) {
     case "save-preview":
       savePreview();
       return;
+    case "keep-holders":
+      await keepHolders();
+      return;
+    case "outline-piece":
+    case "outline-pieces": {
+      // The piece of the right click, or every piece, as paths selected after.
+      const number =
+        command === "outline-piece" && menuPoint
+          ? pieceAt(current.bed, menuPoint)
+          : null;
+      if (command === "outline-piece" && number === null) {
+        return;
+      }
+      const made = pieceOutlinesEdit(
+        current,
+        number === null ? undefined : [number],
+        undefined,
+        bedShapeNames(),
+      );
+      selection = made.ids;
+      await commit(made);
+      return;
+    }
   }
 }
 window.app.onMenuCommand((command) => void run(command));
+
+/** The names of the areas and paths of the photo of the bed, in the language of the window. */
+function bedShapeNames(): BedShapeNames {
+  return { holder: text("bed.holderName"), outline: text("bed.outlineName") };
+}
+
+/**
+ * Keeps the holders that the photo of the bed found free, those that no area keeps
+ * free yet, as one step that undo takes back; how many areas it added.
+ */
+async function keepHolders(): Promise<number> {
+  if (!current?.bed?.holders?.length) {
+    return 0;
+  }
+  const made = keepHoldersFreeEdit(
+    current,
+    undefined,
+    undefined,
+    bedShapeNames(),
+  );
+  if (made.ids.length > 0) {
+    await commit(made);
+  }
+  return made.ids.length;
+}
 
 // A right click on a layer opens its menu: select its objects, duplicate it, merge it down.
 let menuLayer: string | null = null;
@@ -6189,6 +6244,9 @@ function canvasMenuState(
         shown.objects[selection[0] as string]?.kind ?? "",
       ),
     testCell: at !== null && testCellOf(shown, pickedCell) !== null,
+    pieceHere: at !== null && pieceAt(shown.bed, at) !== null,
+    pieces: (shown.bed?.pieces?.length ?? 0) > 0,
+    holders: freeHolders(shown).length > 0,
   };
 }
 
@@ -11357,7 +11415,8 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
   laserState = { ...laserState, ...changes };
   const plates = current ? platesOf(current) : 1;
   laserForm.innerHTML = laserSheetHtml(
-    laserState,
+    // The holders that no area keeps free yet, whose button keeps them free.
+    { ...laserState, openHolders: current ? freeHolders(current).length : 0 },
     current?.bed,
     locale,
     documentMachine(),
@@ -11635,6 +11694,14 @@ laserForm.addEventListener("click", (event) => {
     measurePoints = action === "measure-points" ? [] : null;
     canvas.dataset.measuring = "true";
     showMeasureHint();
+  } else if (action === "keep-holders") {
+    // The holders of the photo kept free, as one step that undo takes back.
+    void keepHolders().then((count) =>
+      showLaser({
+        message: text("laser.holdersDone", { count }),
+        failed: false,
+      }),
+    );
   } else if (action === "forget-height") {
     // The photos lie for the thickness again, as one step that undo takes back.
     if (current?.bed?.heights) {

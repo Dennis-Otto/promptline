@@ -1,0 +1,630 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import type { Capture } from "../src/main/x1/laser.ts";
+import { HOLDER_COLOR } from "../src/renderer/canvas/draw.ts";
+import {
+  laserSheetHtml,
+  laserSheetState,
+} from "../src/renderer/laser-sheet.ts";
+import { contextMenu, MENU_COMMANDS } from "../src/renderer/menu.ts";
+import { stepLabel } from "../src/renderer/step-labels.ts";
+import { foundAgain, onBed } from "../src/shared/camera/found.ts";
+import type { Rgba } from "../src/shared/camera/lens.ts";
+import {
+  type Bed,
+  type BedPhoto,
+  bedProblem,
+  inZone,
+  MAX_BED_SHAPES,
+  MAX_ZONE_POINTS,
+  type Point,
+  photographedBed,
+  readingOrder,
+} from "../src/shared/document/bed.ts";
+import {
+  BED_SHAPE_NAMES,
+  freeHolders,
+  HOLDER_MARGIN,
+  keepHoldersFreeEdit,
+  pieceAt,
+  pieceOutlinesEdit,
+} from "../src/shared/document/bed-shapes.ts";
+import { checkReport, reservedOutlines } from "../src/shared/document/check.ts";
+import { History } from "../src/shared/document/history.ts";
+import { MACHINES } from "../src/shared/document/machines.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import {
+  bedPhoto,
+  CLAMP,
+  disc,
+  PHOTO_SCALE,
+  POPLAR,
+  rectangle,
+} from "./bed-photos.ts";
+
+/** A square from its top left corner in mm. */
+const square = (x: number, y: number, size: number): Point[] => [
+  [x, y],
+  [x + size, y],
+  [x + size, y + size],
+  [x, y + size],
+];
+
+/** A rectangle of a width and a height around its middle, turned by degrees. */
+function turned(
+  cx: number,
+  cy: number,
+  width: number,
+  height: number,
+  degrees: number,
+): Point[] {
+  const angle = (degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([u, v]): Point => {
+    const [x, y] = [((u as number) * width) / 2, ((v as number) * height) / 2];
+    return [cx + x * cos - y * sin, cy + x * sin + y * cos];
+  });
+}
+
+/**
+ * A bed with two pieces, the second with a hole, and two holders: a clamp turned by
+ * 20° at the top edge of the first, and a square weight at the right of the second.
+ */
+const BED: Bed = {
+  shown: true,
+  kept: false,
+  pieces: [[square(10, 20, 80)], [square(120, 20, 60), square(140, 40, 20)]],
+  holders: [[turned(50, 20, 20, 10, 20)], [square(176, 40, 10)]],
+};
+
+/** A drawing on a bed, BED unless another is given; none for null. */
+const documentOn = (bed: Bed | null = BED): Document => ({
+  ...createDocument({ width: 300, height: 200 }),
+  ...(bed ? { bed } : {}),
+});
+
+/** A board of poplar, held by white clamps at two edges and a white magnet on it. */
+const CLAMPED = bedPhoto(400, 250, [
+  { shape: rectangle(60, 50, 250, 160), colour: POPLAR },
+  { shape: rectangle(120, 40, 20, 30), colour: CLAMP },
+  { shape: rectangle(300, 120, 30, 20), colour: CLAMP },
+  { shape: disc(200, 130, 9), colour: CLAMP },
+]);
+
+/** The photo of CLAMPED under a drawing, its corner at a point of the artboard. */
+const clampedPhoto = (x: number, y: number): BedPhoto => ({
+  src: "data:image/jpeg;base64,AAAA",
+  x,
+  y,
+  width: 400,
+  height: 250,
+  taken: "2026-12-09T09:00:00.000Z",
+  camera: "far",
+  thickness: 3,
+});
+
+/** The box of a summary in whole mm. */
+const boxOf = (found: {
+  box: Record<"x" | "y" | "width" | "height", number>;
+}) =>
+  [found.box.x, found.box.y, found.box.width, found.box.height].map(Math.round);
+
+/** Whether each number lies within 2 of the one expected. */
+const near = (found: readonly number[], expected: readonly number[]) =>
+  found.every((value, at) => Math.abs(value - (expected[at] as number)) <= 2);
+
+describe("the pieces and holders of the bed", () => {
+  it("keeps them with the bed, and refuses wrong ones", () => {
+    assert.equal(bedProblem(BED), null);
+    const loop = (points: number): Point[] =>
+      Array.from({ length: points }, (_, at) => [at, at % 7]);
+    for (const [bed, problem] of [
+      [
+        { ...BED, pieces: "none" },
+        /pieces of the bed are a list of at most 200/,
+      ],
+      [
+        {
+          ...BED,
+          holders: Array.from({ length: MAX_BED_SHAPES + 1 }, () => [
+            square(0, 0, 1),
+          ]),
+        },
+        /holders of the bed are a list/,
+      ],
+      [{ ...BED, holders: [[]] }, /it has a loop or more/],
+      [{ ...BED, holders: [5] }, /it has a loop or more/],
+      [{ ...BED, pieces: [[loop(2)]] }, /3 points or more/],
+      [
+        {
+          ...BED,
+          pieces: [
+            [loop(MAX_ZONE_POINTS / 2 + 1)],
+            [loop(MAX_ZONE_POINTS / 2 + 1)],
+          ],
+        },
+        /pieces of the bed have at most 50000 points/,
+      ],
+    ] as const) {
+      assert.match(bedProblem(bed) ?? "", problem);
+    }
+  });
+
+  it("takes the pieces and holders of a new photo, never those of an older one", () => {
+    const photo = clampedPhoto(0, 0);
+    const outlines = {
+      pieces: BED.pieces ?? [],
+      holders: BED.holders ?? [],
+    };
+    const taken = photographedBed(undefined, photo, [], undefined, outlines);
+    assert.deepEqual(taken.pieces, BED.pieces);
+    assert.deepEqual(taken.holders, BED.holders);
+    for (const again of [
+      photographedBed(taken, photo, []),
+      photographedBed(taken, photo, [], undefined, {
+        pieces: [],
+        holders: [],
+      }),
+    ]) {
+      assert.equal(again.pieces, undefined);
+      assert.equal(again.holders, undefined);
+    }
+  });
+
+  it("orders them as a reader goes: rows from the top, each from the left", () => {
+    const box = (x: number, y: number) => ({ x, y, width: 10, height: 10 });
+    const things = [box(50, 100), box(0, 4), box(80, 0), box(30, 95)];
+    assert.deepEqual(
+      readingOrder(things, (each) => each),
+      [box(0, 4), box(80, 0), box(30, 95), box(50, 100)],
+    );
+  });
+
+  it("finds them on a photo onto the artboard, numbered alike for the window, the chat and the document", () => {
+    const found = onBed(CLAMPED, PHOTO_SCALE, [-10, 20]);
+    assert.equal(found.pieces.length, 1);
+    assert.ok(near(boxOf(found.pieces[0] as never), [50, 70, 250, 160]));
+    // The clamp at the top first, then the magnet and the clamp at the right.
+    assert.ok(near(boxOf(found.holders[0] as never), [110, 60, 20, 30]));
+    assert.ok(near(boxOf(found.holders[1] as never), [181, 141, 18, 18]));
+    assert.ok(near(boxOf(found.holders[2] as never), [290, 140, 30, 20]));
+    assert.equal(found.outlines.holders.length, 3);
+    // The outlines lie where the summaries say, on the artboard.
+    assert.ok(inZone(found.outlines.holders[1] ?? [], [190, 150]));
+    assert.ok(inZone(found.outlines.pieces[0] ?? [], [100, 100]));
+    assert.ok(!inZone(found.outlines.pieces[0] ?? [], [190, 150]));
+    assert.ok(inZone(found.zone, [100, 100]));
+    // The largest piece first in what was found, from the photo's corner.
+    assert.equal(Math.round(found.found.pieces[0]?.box.x ?? 0), 60);
+  });
+
+  it("finds them again on the photo under the drawing, an X1's within its reach and a C1's without the mat", () => {
+    const x1 = MACHINES[0] as { width: number; height: number };
+    assert.equal(
+      foundAgain(clampedPhoto(0, 0), () => null, x1),
+      null,
+    );
+    const again = foundAgain(clampedPhoto(-10, -5), () => CLAMPED, x1);
+    assert.ok(again);
+    assert.equal(again.pieces.length, 1);
+    assert.equal(again.holders.length, 3);
+    // Only within the laser's reach from the artboard's corner: the reach cuts nothing here.
+    assert.ok(near(boxOf(again.pieces[0] as never), [50, 45, 250, 160]));
+    const narrow = foundAgain(clampedPhoto(-10, -5), () => CLAMPED, {
+      width: 200,
+      height: 300,
+    });
+    assert.ok(narrow);
+    assert.ok((narrow.pieces[0]?.box.width ?? 0) <= 151);
+    // A scan of the C1: a card on the mat, where its grid shows, and a card covering all.
+    const scan = (paint: (x: number, y: number) => readonly number[]): Rgba => {
+      const [width, height] = [400, 320];
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let at = 0; at < width * height; at += 1) {
+        data.set(
+          [
+            ...paint(
+              ((at % width) + 0.5) / 2,
+              (Math.floor(at / width) + 0.5) / 2,
+            ),
+            255,
+          ],
+          at * 4,
+        );
+      }
+      return { data, width, height };
+    };
+    const line = (t: number) =>
+      t > 1 && Math.abs(t - Math.round(t / 25.4) * 25.4) < 0.3;
+    const card = (x: number, y: number) =>
+      x > 20 && x < 180 && y > 20 && y < 140;
+    const scanPhoto: BedPhoto = {
+      ...clampedPhoto(0, 0),
+      width: 200,
+      height: 160,
+      camera: "scan",
+      thickness: 0,
+    };
+    const onMat = foundAgain(
+      scanPhoto,
+      () =>
+        scan((x, y) =>
+          card(x, y)
+            ? [220, 215, 195]
+            : line(x) || line(y)
+              ? [200, 200, 215]
+              : [140, 140, 170],
+        ),
+      x1,
+    );
+    assert.equal(onMat?.pieces.length, 1);
+    assert.ok(near(boxOf(onMat?.pieces[0] as never), [20, 20, 160, 120]));
+    assert.deepEqual(onMat?.holders, []);
+    const covered = foundAgain(
+      scanPhoto,
+      () => scan(() => [220, 215, 195]),
+      x1,
+    );
+    assert.equal(covered?.pieces.length, 1);
+  });
+});
+
+describe("keeping the holders free", () => {
+  it("covers each holder with an area kept free, turned with it, as one step", () => {
+    const document = documentOn();
+    assert.deepEqual(freeHolders(document), [1, 2]);
+    assert.deepEqual(freeHolders(documentOn(null)), []);
+    const edit = keepHoldersFreeEdit(document);
+    assert.equal(edit.label, "Keep the holders free");
+    assert.equal(stepLabel(edit.label, "de"), "Halter freihalten");
+    assert.equal(stepLabel("Keep the holder free", "de"), "Halter freihalten");
+    assert.equal(edit.ids.length, 2);
+    const kept = applyAll(document, edit.operations).document;
+    const [clamp, weight] = edit.ids.map((id) => kept.objects[id]);
+    assert.equal(clamp?.name, "Holder 1");
+    assert.equal(weight?.name, "Holder 2");
+    assert.equal(clamp?.reserved, true);
+    assert.equal(clamp?.helper, true);
+    // Turned with the clamp, its middle on the clamp's, larger by the margin.
+    assert.ok(clamp?.kind === "rect");
+    assert.ok(Math.abs(Math.abs(clamp.width - clamp.height) - 10) < 0.01);
+    assert.equal(Math.max(clamp.width, clamp.height), 20 + 2 * HOLDER_MARGIN);
+    const areas = reservedOutlines(kept)
+      .filter((line) => line.part === clamp.id)
+      .map((line) => line.points);
+    for (const corner of BED.holders?.[0]?.[0] ?? []) {
+      assert.ok(inZone(areas, corner));
+    }
+    assert.ok(!inZone(areas, [50, 20 - 5 - HOLDER_MARGIN - 2]));
+    // Every holder is covered now: nothing more to do.
+    assert.deepEqual(freeHolders(kept), []);
+    assert.deepEqual(keepHoldersFreeEdit(kept).ids, []);
+    // A part on a holder is what the check finds.
+    const cut = applyAll(kept, [
+      {
+        type: "add-layer",
+        layer: {
+          id: "cut",
+          name: "Cut",
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+        index: 1,
+      },
+      {
+        type: "add-object",
+        layer: "cut",
+        index: 0,
+        object: {
+          id: "part",
+          name: "Sample A",
+          kind: "rect",
+          transform: [1, 0, 0, 1, 40, 15],
+          width: 20,
+          height: 20,
+          cornerRadius: 0,
+          style: DEFAULT_STYLE,
+          process: null,
+        },
+      },
+    ] as Operation[]).document;
+    assert.ok(
+      checkReport(cut).findings.some((finding) => finding.kind === "reserved"),
+    );
+  });
+
+  it("covers the holders asked for by number, on the layer asked for, named in the language of the window", () => {
+    const document = documentOn();
+    const edit = keepHoldersFreeEdit(document, [2, 2], "layer-1", {
+      holder: "Halter",
+      outline: "Umriss Stück",
+    });
+    assert.equal(edit.label, "Keep the holder free");
+    const kept = applyAll(document, edit.operations).document;
+    assert.equal(kept.objects[edit.ids[0] as string]?.name, "Halter 2");
+    assert.deepEqual(freeHolders(kept), [1]);
+    for (const [numbers, problem] of [
+      [[3], /3 is no number of a holder on the photo of the bed, which has 2/],
+      [[0], /0 is no number/],
+      [[1.5], /1.5 is no number/],
+    ] as const) {
+      assert.throws(() => keepHoldersFreeEdit(document, numbers), problem);
+    }
+    assert.throws(
+      () => keepHoldersFreeEdit(document, [1], "layer-9"),
+      /layer-9 is no layer/,
+    );
+    const locked = applyAll(document, [
+      { type: "update-layer", id: "layer-1", patch: { locked: true } },
+    ]).document;
+    assert.throws(() => keepHoldersFreeEdit(locked), /Every layer is locked/);
+    assert.throws(
+      () => keepHoldersFreeEdit(documentOn({ shown: true, kept: false })),
+      /found no holders/,
+    );
+  });
+});
+
+describe("the outline of a piece as a path", () => {
+  it("draws each piece's outline with its holes, as one step, the piece under a point by its number", () => {
+    const document = documentOn();
+    assert.equal(pieceAt(BED, [50, 50]), 1);
+    assert.equal(pieceAt(BED, [125, 25]), 2);
+    // In the hole of the second piece, and beside both.
+    assert.equal(pieceAt(BED, [150, 50]), null);
+    assert.equal(pieceAt(undefined, [50, 50]), null);
+    const all = pieceOutlinesEdit(document);
+    assert.equal(all.label, "Outlines as paths");
+    assert.equal(stepLabel(all.label, "de"), "Umrisse als Pfade");
+    const drawn = applyAll(document, all.operations).document;
+    const [first, second] = all.ids.map((id) => drawn.objects[id]);
+    assert.ok(first?.kind === "path" && second?.kind === "path");
+    assert.equal(first.name, `${BED_SHAPE_NAMES.outline} 1`);
+    assert.equal(first.d, "M10 20 L90 20 L90 100 L10 100 Z");
+    assert.equal(second.d.match(/M/g)?.length, 2);
+    const one = pieceOutlinesEdit(document, [2], "layer-1", {
+      holder: "Halter",
+      outline: "Umriss Stück",
+    });
+    assert.equal(one.label, "Outline of a piece as path");
+    assert.equal(stepLabel(one.label, "de"), "Umriss als Pfad");
+    assert.equal(
+      applyAll(document, one.operations).document.objects[one.ids[0] as string]
+        ?.name,
+      "Umriss Stück 2",
+    );
+    assert.throws(
+      () => pieceOutlinesEdit(document, [3]),
+      /3 is no number of a piece/,
+    );
+    assert.throws(
+      () => pieceOutlinesEdit(documentOn({ shown: true, kept: false })),
+      /found no pieces/,
+    );
+  });
+});
+
+describe("the window", () => {
+  it("offers the outlines and the holders in the context menu of the canvas", () => {
+    const state = {
+      selected: 0,
+      canPaste: false,
+      gridShown: false,
+      snapping: false,
+    };
+    const ids = (items: ReturnType<typeof contextMenu>) =>
+      items.flatMap((item) => ("id" in item ? [item.id] : []));
+    assert.ok(
+      !ids(contextMenu(state)).some((id) =>
+        ["outline-piece", "outline-pieces", "keep-holders"].includes(id),
+      ),
+    );
+    const items = contextMenu(
+      { ...state, pieceHere: true, pieces: true, holders: true },
+      "de",
+    );
+    const labels = items.flatMap((item) =>
+      "id" in item ? [[item.id, item.label]] : [],
+    );
+    for (const pair of [
+      ["outline-piece", "Umriss als Pfad"],
+      ["outline-pieces", "Alle Umrisse als Pfade"],
+      ["keep-holders", "Halter freihalten"],
+    ]) {
+      assert.ok(MENU_COMMANDS.includes(pair[0] as never));
+      assert.ok(
+        labels.some(([id, label]) => id === pair[0] && label === pair[1]),
+      );
+    }
+    assert.ok(
+      ids(contextMenu({ ...state, pieces: true })).includes("outline-pieces"),
+    );
+  });
+
+  it("shows the holders in the sheet of the X1 with the button that keeps them free", () => {
+    const paired = {
+      paired: true,
+      ip: "192.168.1.20",
+      name: "X1",
+      serial: "S",
+      busy: false,
+    };
+    const unpaired = { ...paired, paired: false, ip: null, name: null };
+    const state = laserSheetState({ x1: paired, c1: unpaired }, null);
+    const open = laserSheetHtml(state, BED, "de");
+    assert.match(open, /2 Halter auf dem Foto/);
+    assert.match(open, /data-laser="keep-holders"[^>]*>Halter freihalten</);
+    const kept = laserSheetHtml({ ...state, openHolders: 0 }, BED, "en");
+    assert.match(kept, /The 2 holder\(s\) on the photo are kept free\./);
+    assert.doesNotMatch(kept, /keep-holders/);
+    assert.doesNotMatch(
+      laserSheetHtml(state, { shown: true, kept: false }),
+      /laser-holders/,
+    );
+    assert.equal(HOLDER_COLOR, "#ff9f0a");
+  });
+});
+
+describe("the tools of the chat", () => {
+  const call = async (
+    workspace: Workspace,
+    name: string,
+    args: Record<string, unknown> = {},
+  ) => {
+    const tool = TOOLS.find((each) => each.name === name);
+    assert.ok(tool, name);
+    return (await tool.run(workspace, args as never)) as Record<string, never>;
+  };
+
+  it("hear of every piece and holder of a photo, keep the holders free and draw the outlines", async () => {
+    const found = onBed(CLAMPED, PHOTO_SCALE, [0, 0]);
+    const capture: Capture = {
+      photo: clampedPhoto(0, 0),
+      zone: found.zone,
+      pieces: found.pieces,
+      holders: found.holders,
+      outlines: found.outlines,
+      material: null,
+    };
+    const history = new History(documentOn(null));
+    const workspace: Workspace = {
+      history,
+      client: "Test agent",
+      changed: () => {},
+      laser: {
+        status: () => ({
+          paired: true,
+          ip: "192.168.1.20",
+          name: "X1",
+          serial: null,
+          busy: false,
+        }),
+        capture: async () => capture,
+      } as never,
+    };
+    const shot = (await call(workspace, "capture_bed", {
+      thickness: 3,
+    })) as unknown as { text: string };
+    assert.match(
+      shot.text,
+      /Material found, 1 piece\(s\) in the order that a reader goes/,
+    );
+    assert.match(shot.text, /Holders found, such as clamps/);
+    assert.match(shot.text, /reserve_area with holders: true/);
+    assert.equal(history.document.bed?.holders?.length, 3);
+    assert.equal(history.document.bed?.pieces?.length, 1);
+    const read = (await call(workspace, "read_bed")) as unknown as {
+      pieces: {
+        number: number;
+        area: number;
+        holes: number;
+        outline: Point[];
+      }[];
+      holders: { number: number; keptFree: boolean; box: { x: number } }[];
+    };
+    assert.equal(read.pieces[0]?.number, 1);
+    assert.equal(read.pieces[0]?.holes, 1);
+    assert.ok((read.pieces[0]?.outline.length ?? 0) >= 8);
+    assert.deepEqual(
+      read.holders.map(({ number, keptFree }) => [number, keptFree]),
+      [
+        [1, false],
+        [2, false],
+        [3, false],
+      ],
+    );
+    assert.deepEqual(await call(workspace, "reserve_area", { holders: [3] }), {
+      ids: ["reserved-1"],
+    });
+    const rest = (await call(workspace, "reserve_area", {
+      holders: true,
+    })) as unknown as { ids: string[] };
+    assert.equal(rest.ids.length, 2);
+    assert.equal(history.steps.at(-1)?.label, "Keep the holders free");
+    assert.deepEqual(await call(workspace, "reserve_area", { holders: true }), {
+      ids: [],
+      note: "An area kept free covers every holder already.",
+    });
+    const after = (await call(workspace, "read_bed")) as unknown as {
+      holders: { keptFree: boolean }[];
+    };
+    assert.ok(after.holders.every(({ keptFree }) => keptFree));
+    const outlined = (await call(workspace, "outline_pieces")) as unknown as {
+      ids: string[];
+    };
+    assert.equal(outlined.ids.length, 1);
+    assert.equal(
+      history.document.objects[outlined.ids[0] as string]?.name,
+      "Outline of piece 1",
+    );
+    await assert.rejects(
+      async () => call(workspace, "outline_pieces", { pieces: [2] }),
+      /2 is no number of a piece/,
+    );
+  });
+
+  it("find the material again on the photo under the drawing", async () => {
+    const workspace = (bed: Bed | undefined, image: Rgba | null | undefined) =>
+      ({
+        history: new History(documentOn(bed ?? null)),
+        client: "Test agent",
+        changed: () => {},
+        ...(image === undefined
+          ? {}
+          : {
+              cutter: {
+                status: () => ({ paired: false }),
+                lastScan: async () => {
+                  throw new Error("unused");
+                },
+                picture: () => image,
+              },
+            }),
+      }) as unknown as Workspace;
+    const photographed: Bed = { ...BED, photo: clampedPhoto(0, 0) };
+    for (const [bed, image] of [
+      [undefined, CLAMPED],
+      [photographed, undefined],
+      [photographed, null],
+    ] as const) {
+      await assert.rejects(
+        async () =>
+          call(workspace(bed, image), "set_material_zone", { find: true }),
+        /no photo of the bed under it that Promptline reads/,
+      );
+    }
+    const space = workspace(photographed, CLAMPED);
+    const found = (await call(space, "set_material_zone", {
+      find: true,
+    })) as unknown as { pieces: unknown[]; holders: unknown[] };
+    assert.equal(found.pieces.length, 1);
+    assert.equal(found.holders.length, 3);
+    assert.equal(
+      space.history.steps.at(-1)?.label,
+      "Find the material on the photo",
+    );
+    assert.equal(
+      stepLabel("Find the material on the photo", "de"),
+      "Material auf dem Foto finden",
+    );
+    // A bare bed: nothing found, and nothing of the older photo kept.
+    const bare = workspace(photographed, bedPhoto(400, 250, []));
+    const none = (await call(bare, "set_material_zone", {
+      find: true,
+    })) as unknown as { zone: unknown; pieces: unknown[]; holders: unknown[] };
+    assert.deepEqual([none.zone, none.pieces, none.holders], [null, [], []]);
+  });
+});

@@ -5554,6 +5554,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stampSteps(page, app);
   await inlaySteps(page, app);
   await personalizeSteps(page, app);
+  await bedSteps(page, app);
 }
 
 /** A rectangle of the walks of the check, outlined in black and without a fill. */
@@ -6237,6 +6238,366 @@ async function platesSteps(page, app) {
   });
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 0,
+  );
+}
+
+/**
+ * A made-up photo of the X1's bed under the drawing: two coasters, a board held by two
+ * white clamps, and a band of the frame along its top. The chat finds each piece and
+ * each holder on it, never the frame; Keep holders free in the sheet of the X1, in
+ * German, puts an area kept free on each clamp as one step, which undo takes back; a
+ * right click on a coaster draws its outline as a path; the check finds a part on a
+ * clamp, and the nesting lays the parts beside the clamps.
+ */
+async function bedSteps(page, app) {
+  const started = Date.now();
+  // The photo at 4 pixels per mm, as the overview camera's: the honeycomb, dark cells
+  // in bright walls, and on it what lies there, with a little noise of the camera.
+  const src = await page.evaluate(() => {
+    const [width, height, scale] = [400, 250, 4];
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const context = canvas.getContext("2d");
+    const image = context.createImageData(canvas.width, canvas.height);
+    const rect = (left, top, across, down) => (x, y) =>
+      x >= left && y >= top && x < left + across && y < top + down;
+    const disc = (cx, cy, r) => (x, y) => (x - cx) ** 2 + (y - cy) ** 2 < r * r;
+    const [poplar, clamp, frame] = [
+      [200, 172, 128],
+      [238, 238, 236],
+      [128, 130, 134],
+    ];
+    const things = [
+      [rect(0, 0, 400, 14), frame],
+      [disc(80, 75, 35), poplar],
+      [disc(165, 75, 35), poplar],
+      [rect(220, 40, 150, 180), poplar],
+      [rect(280, 30, 20, 25), clamp],
+      [rect(360, 120, 25, 20), clamp],
+    ];
+    let state = 7;
+    const random = () => {
+      state = (state * 16_807) % 2_147_483_647;
+      return state / 2_147_483_647 - 0.5;
+    };
+    for (let row = 0; row < canvas.height; row += 1) {
+      for (let column = 0; column < canvas.width; column += 1) {
+        const [x, y] = [(column + 0.5) / scale, (row + 0.5) / scale];
+        let colour = x % 6 < 1 || y % 6 < 1 ? [225, 225, 225] : [35, 35, 35];
+        for (const [shape, own] of things) {
+          if (shape(x, y)) {
+            colour = own;
+          }
+        }
+        const noise = random() * 6;
+        image.data.set(
+          [colour[0] + noise, colour[1] + noise, colour[2] + noise, 255],
+          (row * canvas.width + column) * 4,
+        );
+      }
+    }
+    context.putImageData(image, 0, 0);
+    return canvas.toDataURL("image/jpeg", 0.92);
+  });
+  const refused = await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    return window.app.edit("A photo of the bed", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      {
+        type: "add-layer",
+        layer: {
+          id: "bed-cut",
+          name: "Cut",
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+        index: shown.layers.length,
+      },
+      {
+        type: "set-bed",
+        bed: {
+          shown: true,
+          kept: false,
+          photo: {
+            src,
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 250,
+            taken: "2026-12-09T09:00:00.000Z",
+            camera: "far",
+            thickness: 3,
+          },
+        },
+      },
+    ]);
+  }, src);
+  expect(!refused, `The photo of the bed was refused: ${refused}.`);
+  const client = await mcpClient(page, "Bed walk");
+  if (!client) {
+    return;
+  }
+  // The chat finds it all again on the photo: two coasters and the board, numbered
+  // as a reader goes, and the two clamps; the frame is no piece.
+  const before = Date.now();
+  const found = await callTool(client, "set_material_zone", { find: true });
+  const took = Date.now() - before;
+  const boxes = (list) =>
+    list.map(({ box }) =>
+      [box.x, box.y, box.width, box.height].map(Math.round),
+    );
+  const near = (box, expected) =>
+    box.every((value, at) => Math.abs(value - expected[at]) <= 2);
+  const pieces = boxes(found.pieces);
+  const holders = boxes(found.holders);
+  expect(
+    pieces.length === 3 &&
+      near(pieces[0], [45, 40, 70, 70]) &&
+      near(pieces[1], [130, 40, 70, 70]) &&
+      near(pieces[2], [220, 40, 150, 180]),
+    `The photo found the pieces ${JSON.stringify(pieces)}.`,
+  );
+  expect(
+    holders.length === 2 &&
+      near(holders[0], [280, 30, 20, 25]) &&
+      near(holders[1], [360, 120, 25, 20]) &&
+      found.holders.every(({ keptFree }) => keptFree === false),
+    `The photo found the holders ${JSON.stringify(found.holders)}.`,
+  );
+  // The sheet of the X1, in German: the holders with their button, which keeps them
+  // free as one step.
+  const unpaired = await page.evaluate(() => window.app.laser.status());
+  const laserStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("laser-status");
+      ipcMain.handle("laser-status", () => status);
+    }, status);
+  await laserStatus({
+    paired: true,
+    ip: "192.0.2.10",
+    name: "xTool X1",
+    serial: null,
+    busy: false,
+  });
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.click('[data-command="laser"]');
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="keep-holders"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  const line = await page.evaluate(() => {
+    const row = document.querySelector("#laser-sheet .laser-holders");
+    const button = row.querySelector("button");
+    const sheet = document.querySelector("#laser-form").getBoundingClientRect();
+    return {
+      text: row.querySelector("span").textContent,
+      label: button.textContent,
+      fits:
+        button.scrollHeight <= button.clientHeight + 1 &&
+        button.getBoundingClientRect().right <= sheet.right + 1,
+    };
+  });
+  expect(
+    line.text.startsWith("2 Halter auf dem Foto") &&
+      line.label === "Halter freihalten" &&
+      line.fits,
+    `The sheet shows the holders as ${JSON.stringify(line)}.`,
+  );
+  const reserved = () =>
+    page.evaluate(async () =>
+      Object.values((await window.app.document()).objects).filter(
+        (object) => object.reserved,
+      ),
+    );
+  await page.click('#laser-sheet [data-laser="keep-holders"]');
+  await page.waitForFunction(async () => {
+    const shown = await window.app.document();
+    return (
+      Object.values(shown.objects).filter((object) => object.reserved)
+        .length === 2
+    );
+  });
+  const kept = await reserved();
+  expect(
+    kept.map(({ name }) => name).join() === "Halter 1,Halter 2" &&
+      kept.every((each) => each.helper),
+    `Keep holders free made ${JSON.stringify(kept.map(({ name }) => name))}.`,
+  );
+  await page.waitForFunction(() =>
+    document
+      .querySelector("#laser-sheet .laser-holders")
+      ?.textContent.includes("werden freigehalten"),
+  );
+  // One undo takes both areas back, and redo brings them again.
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(async () =>
+    Object.values((await window.app.document()).objects).every(
+      (object) => !object.reserved,
+    ),
+  );
+  await page.evaluate(() => window.app.redo());
+  await page.waitForFunction(
+    async () =>
+      Object.values((await window.app.document()).objects).filter(
+        (object) => object.reserved,
+      ).length === 2,
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await laserStatus(unpaired);
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  const read = await callTool(client, "read_bed");
+  expect(
+    read.holders.every(({ keptFree }) => keptFree),
+    `read_bed says of the holders ${JSON.stringify(read.holders)}.`,
+  );
+  // A right click on the first coaster: its outline as a path, selected.
+  const onPage = async (x, y) => {
+    const box = await page.locator("#canvas").boundingBox();
+    const [scale, left, top] = (
+      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
+    )
+      .split(",")
+      .map(Number);
+    return [box.x + left + x * scale, box.y + top + y * scale];
+  };
+  await recordMenus(app);
+  const [x, y] = await onPage(80, 75);
+  await page.mouse.click(x, y, { button: "right" });
+  let labels = [];
+  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
+    await page.waitForTimeout(100);
+    labels = await app.evaluate(() =>
+      (globalThis.recordedMenus.at(-1) ?? []).map((item) => item.label ?? "—"),
+    );
+  }
+  expect(
+    labels.includes("Outline as Path") &&
+      labels.includes("All Outlines as Paths") &&
+      !labels.includes("Keep Holders Free"),
+    `The menu on a coaster shows ${labels.join(", ")}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((item) => item.label === "Outline as Path")
+      .click(),
+  );
+  await page.waitForFunction(async () =>
+    Object.values((await window.app.document()).objects).some(
+      (object) => object.name === "Outline of piece 1",
+    ),
+  );
+  const outline = await page.evaluate(async () => {
+    const path = Object.values((await window.app.document()).objects).find(
+      (object) => object.name === "Outline of piece 1",
+    );
+    const numbers = path.d.match(/-?\d+(\.\d+)?/g).map(Number);
+    const xs = numbers.filter((_, at) => at % 2 === 0);
+    const ys = numbers.filter((_, at) => at % 2 === 1);
+    return [
+      Math.min(...xs),
+      Math.min(...ys),
+      Math.max(...xs) - Math.min(...xs),
+      Math.max(...ys) - Math.min(...ys),
+    ].map(Math.round);
+  });
+  expect(
+    near(outline, [45, 40, 70, 70]),
+    `The outline of the coaster lies at ${JSON.stringify(outline)}.`,
+  );
+  // A part laid on a clamp is what the check finds; nested, the parts lie on the
+  // material and off the clamps.
+  const parts = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const ids = Object.keys(shown.objects).filter(
+      (id) => shown.objects[id].kind === "path",
+    );
+    const made = Array.from({ length: 8 }, (_, at) => `bed-part-${at}`);
+    await window.app.edit("Parts for the bed", [
+      ...ids.map((id) => ({ type: "remove-object", id })),
+      ...made.map((id, at) => ({
+        type: "add-object",
+        layer: "bed-cut",
+        index: at,
+        object: {
+          id,
+          kind: "rect",
+          name: `Muster ${at + 1}`,
+          transform: [1, 0, 0, 1, 282, 32],
+          style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+          process: null,
+          width: 30,
+          height: 30,
+          cornerRadius: 0,
+        },
+      })),
+    ]);
+    return made;
+  });
+  const checked = await callTool(client, "check_document");
+  expect(
+    checked.findings.some((finding) => finding.kind === "reserved"),
+    `The check found ${JSON.stringify(checked.findings.map(({ kind }) => kind))}.`,
+  );
+  await callTool(client, "nest_objects", { ids: parts, plates: false });
+  const laid = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const boxOf = (object) => {
+      const [a, b, c, d, e, f] = object.transform;
+      const corners = [
+        [0, 0],
+        [object.width, 0],
+        [object.width, object.height],
+        [0, object.height],
+      ].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+      const xs = corners.map(([x]) => x);
+      const ys = corners.map(([, y]) => y);
+      return [
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      ];
+    };
+    const objects = Object.values(shown.objects);
+    const areas = objects.filter((object) => object.reserved).map(boxOf);
+    return objects
+      .filter((object) => object.name.startsWith("Muster"))
+      .map(boxOf)
+      .filter((box) =>
+        areas.some(
+          (area) =>
+            box[0] < area[2] &&
+            area[0] < box[2] &&
+            box[1] < area[3] &&
+            area[1] < box[3],
+        ),
+      ).length;
+  });
+  expect(laid === 0, `${laid} nested parts lie on a clamp.`);
+  // Clean up: the drawing as the next walk expects it, without the bed.
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit("Clear the bed walk", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      { type: "remove-layer", id: "bed-cut" },
+      { type: "set-bed", bed: null },
+    ]);
+  });
+  await client.close();
+  console.log(
+    `Bed: found 3 pieces and 2 holders in ${took} ms; the walk took ${Date.now() - started} ms.`,
   );
 }
 
