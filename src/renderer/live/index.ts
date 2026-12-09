@@ -18,6 +18,8 @@ import {
   type LiveShows,
   type Mesh,
   meshOf,
+  PHONE_STILL,
+  phoneStillBox,
   STILL,
   targetsOf,
 } from "../live-player.ts";
@@ -301,6 +303,33 @@ const keepStill = (frame: VideoPicture, camera: BedCamera) => {
     );
 };
 
+// The still pictures for a phone that plays no video, which go back to the main process
+// on the port of the units, about ten a second, one at a time.
+let units: MessagePort | null = null;
+let framesOn = false;
+let framing = false;
+let framedAt = Number.NEGATIVE_INFINITY;
+const phoneCanvas = new OffscreenCanvas(PHONE_STILL.long, PHONE_STILL.short);
+const keepFrame = (frame: VideoPicture, camera: BedCamera) => {
+  const now = performance.now();
+  if (!framesOn || !units || framing || now - framedAt < PHONE_STILL.every) {
+    return;
+  }
+  framedAt = now;
+  framing = true;
+  drawPicture(phoneCanvas, frame, camera, phoneStillBox(camera));
+  const port = units;
+  void phoneCanvas
+    .convertToBlob({ type: "image/jpeg", quality: PHONE_STILL.quality })
+    .then((blob) => blob.arrayBuffer())
+    // Copied, as the main process's end of the port takes no buffer handed over.
+    .then((jpeg) => port.postMessage({ kind: "jpeg", jpeg }))
+    .catch((error: unknown) => console.warn("No still picture:", error))
+    .finally(() => {
+      framing = false;
+    });
+};
+
 const tellDrawn = (camera: BedCamera | null) => {
   if (camera !== drawn) {
     drawn = camera;
@@ -320,8 +349,10 @@ const player = new LivePlayer<VideoPicture>({
       (answer) => answer.supported === true,
       () => false,
     ),
+  // At the frames of the screen; at once while a phone wants still pictures, as a
+  // hidden window draws no frames.
   schedule: (run) =>
-    scope.requestAnimationFrame
+    scope.requestAnimationFrame && !framesOn
       ? scope.requestAnimationFrame(run)
       : setTimeout(run, 0),
   show: (frame, camera) => {
@@ -334,6 +365,7 @@ const player = new LivePlayer<VideoPicture>({
       drawPicture(picture, frame, camera);
     }
     keepStill(frame, camera);
+    keepFrame(frame, camera);
   },
   now: () => performance.now(),
   tell: (report) => scope.postMessage({ kind: "report", ...report }),
@@ -353,8 +385,12 @@ scope.onmessage = (event) => {
       const port = message.port as MessagePort;
       port.onmessage = (unit: MessageEvent<LiveUnit>) => player.unit(unit.data);
       port.start();
+      units = port;
       break;
     }
+    case "frames":
+      framesOn = message.on;
+      break;
     case "bed":
       bed = new Bed(message.canvas as OffscreenCanvas);
       break;

@@ -14,7 +14,9 @@ import type { Udp } from "./discovery.ts";
 import { Laser, type LaserRecord, type LaserStore } from "./laser.ts";
 import { type Clock, X1Link } from "./link.ts";
 import { LiveVideo } from "./live.ts";
+import { LiveAudience } from "./live-audience.ts";
 import type { LiveHost } from "./live-ipc.ts";
+import { liveLaserOf } from "./live-stand-in.ts";
 import { webSocketOver } from "./websocket.ts";
 
 /** The port of the X1's WebSockets. */
@@ -240,10 +242,21 @@ export function x1Laser(
 
 /**
  * The live video of the X1's cameras, which pauses while the laser takes a photo or
- * measures, its units going to the window on ports of Electron's own.
+ * measures, its units going to the window on ports of Electron's own and to the phones;
+ * the window and the phones watch it together. Where the end-to-end test names a
+ * recorded video in PROMPTLINE_LIVE_STAND_IN, that stands in for the X1's.
  */
 export function x1Live(laser: Laser): LiveHost {
-  const live = new LiveVideo(laser, clock);
-  laser.setLive(live);
-  return { live, channel: () => new MessageChannelMain(), clock };
+  const named = () => process.env.PROMPTLINE_LIVE_STAND_IN || undefined;
+  const video = new LiveVideo(
+    liveLaserOf(laser, named, (file) => readFileSync(file, "utf8"), clock),
+    clock,
+  );
+  laser.setLive(video);
+  return {
+    live: new LiveAudience(video),
+    channel: () => new MessageChannelMain(),
+    clock,
+    available: () => laser.status().paired || named() !== undefined,
+  };
 }

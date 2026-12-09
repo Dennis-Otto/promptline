@@ -363,6 +363,8 @@ export type LiveMessage =
   /** Where the picture lies on the bed, as the main process works it out. */
   | { readonly kind: "place"; readonly place: LivePlace | null }
   | { readonly kind: "shows"; readonly shows: LiveShows }
+  /** Whether a phone that plays no video wants still pictures, sent back on the port. */
+  | { readonly kind: "frames"; readonly on: boolean }
   /** The video stopped. */
   | { readonly kind: "reset" };
 
@@ -380,3 +382,19 @@ export type LiveAnswer =
 
 /** The size of the stills, and how often a camera's still follows its video, in ms. */
 export const STILL = { width: 320, height: 180, every: 2000 } as const;
+
+/**
+ * The still pictures for a phone that plays no video: about ten a second, the far
+ * camera's 640 × 360, the close camera's turned a quarter, 360 × 640, as JPEG.
+ */
+export const PHONE_STILL = { every: 100, long: 640, short: 360, quality: 0.7 };
+
+/** The box of a phone's still picture of a camera: lying, or standing where the camera is turned. */
+export function phoneStillBox(camera: BedCamera): {
+  readonly width: number;
+  readonly height: number;
+} {
+  return camera === "near"
+    ? { width: PHONE_STILL.short, height: PHONE_STILL.long }
+    : { width: PHONE_STILL.long, height: PHONE_STILL.short };
+}

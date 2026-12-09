@@ -6,9 +6,11 @@
  * address that the QR code of the window holds.
  */
 import type { ChatEntry, ChatLog } from "./chat-log.ts";
+import type { BedCamera } from "./document/bed.ts";
 import type { Document } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
 import type { Locale, Text } from "./i18n.ts";
+import type { LiveState } from "./live.ts";
 import type { SketchNote } from "./sketch.ts";
 
 /** The port that a phone reaches Promptline at, unless another program has it already. */
@@ -93,12 +95,39 @@ export interface PhoneTurn {
   readonly count: number;
 }
 
+/**
+ * How a page of a phone plays the X1's live video: by Media Source Extensions, as HLS,
+ * or as still pictures, where its browser plays neither (docs/phone.md).
+ */
+export const PHONE_LIVE_MODES = ["mse", "hls", "jpeg"] as const;
+export type PhoneLiveMode = (typeof PHONE_LIVE_MODES)[number];
+
+/** What the chat last asked of the phones' live view: how often, on or off, and which camera. */
+export interface PhoneLiveAsk {
+  readonly n: number;
+  readonly on: boolean;
+  readonly camera: BedCamera;
+}
+
+/**
+ * The X1's live video as the phone shows it: whether a camera can be watched, how the
+ * video stands, the camera that everyone watches, and what the chat last asked.
+ */
+export interface PhoneLiveState {
+  readonly paired: boolean;
+  readonly state: LiveState;
+  readonly camera: BedCamera;
+  readonly asked: PhoneLiveAsk;
+}
+
 /** What the phone may do besides, as the window does. */
 export interface PhoneExtras {
   /** The turn whose steps wait to be kept or taken back; null for none. */
   readonly turn: PhoneTurn | null;
   /** Whether an X1 is paired, whose far camera takes a photo of the bed. */
   readonly laser: boolean;
+  /** The X1's live video; null where Promptline has none. */
+  readonly live: PhoneLiveState | null;
   /** The projects in the tabs of the window, and the one worked on. */
   readonly tabs: {
     readonly active: number;

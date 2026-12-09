@@ -17,6 +17,7 @@ import {
 import { padSize, type SketchNote } from "../../shared/sketch.ts";
 import { openPad, type SketchPad } from "../sketch/index.ts";
 import { sketchSheetHtml } from "../sketch-sheet.ts";
+import { phoneLiveView } from "./live/index.ts";
 import {
   type Box,
   canvasSvg,
@@ -147,9 +148,10 @@ function localize() {
   $<HTMLElement>(".pair-button").textContent = text("phone.pairButton");
   pairWrong.textContent = text("phone.pairWrong");
   showInstall();
+  liveView.localize();
 }
 
-// The tabs: the chat, or the canvas.
+// The tabs: the chat, the canvas, or the X1's live video.
 for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
   tab.addEventListener("click", () => {
     for (const each of document.querySelectorAll<HTMLButtonElement>(
@@ -160,6 +162,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
       $<HTMLElement>(`#${each.dataset.tab}`).hidden = !chosen;
     }
     document.body.dataset.shown = tab.dataset.tab;
+    liveView.shown(tab.dataset.tab === "live");
     if (tab.dataset.tab === "canvas") {
       view = null;
       showCanvas();
@@ -289,6 +292,7 @@ function take(part: Partial<PhoneState>) {
   if (part.extras) {
     extras = part.extras;
     showTurn();
+    liveView.take(extras.live);
   }
   if (part.canvas) {
     const resized =
@@ -1099,6 +1103,9 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   });
 }
 new ResizeObserver(() => placeCanvas()).observe(drawing);
+
+/** The X1's live video, in its own tab. */
+const liveView = phoneLiveView({ text: () => text, toast, post });
 
 document.body.dataset.shown = "chat";
 localize();

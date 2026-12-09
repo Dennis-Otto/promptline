@@ -21,7 +21,9 @@ import {
   HELD,
   LivePlayer,
   meshOf,
+  PHONE_STILL,
   type PlayerReport,
+  phoneStillBox,
   TELL_GAP,
   targetsOf,
 } from "../src/renderer/live-player.ts";
@@ -581,5 +583,13 @@ describe("the mesh of the picture on the bed", () => {
       bed: false,
       picture: false,
     });
+  });
+});
+
+describe("the still pictures for a phone", () => {
+  it("lie for the overview camera and stand for the close camera, turned as it is mounted", () => {
+    assert.deepEqual(phoneStillBox("far"), { width: 640, height: 360 });
+    assert.deepEqual(phoneStillBox("near"), { width: 360, height: 640 });
+    assert.equal(1000 / PHONE_STILL.every, 10);
   });
 });

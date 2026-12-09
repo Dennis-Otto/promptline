@@ -328,6 +328,10 @@ contextBridge.exposeInMainWorld("app", {
     onLiveView: (listener: (request: unknown) => void): void => {
         ipcRenderer.on("live-view", (_event, request) => listener(request));
     },
+    // A phone that plays no video wants still pictures of the live video, or no more.
+    onLiveFrames: (listener: (on: boolean) => void): void => {
+        ipcRenderer.on("live-frames", (_event, on) => listener(on === true));
+    },
     // The window minimised or hidden, and shown again, which the page itself doesn't hear.
     onWindowShown: (listener: (shown: boolean) => void): void => {
         ipcRenderer.on("window-shown", (_event, shown) =>

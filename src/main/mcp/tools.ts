@@ -613,11 +613,14 @@ export interface Workspace {
   /** Shows the window how a depth map comes along; without it, nothing shows. */
   readonly showDepth?: DepthHost["showDepth"];
   /**
-   * Switches the live video of the X1 on the canvas of the window on or off, and gives
-   * how it stands once that settled; without it, the client shows none.
+   * Switches the live video of the X1 on the canvas of the window on or off, and on the
+   * pages of the phones where asked, and gives how it stands once that settled, with how
+   * many phones have their page open; without it, the client shows none.
    */
   readonly liveView?:
-    | ((request: LiveRequest) => Promise<LiveStatus>)
+    | ((
+        request: LiveRequest,
+      ) => Promise<LiveStatus & { readonly phones?: number }>)
     | undefined;
 }
 
@@ -5467,7 +5470,7 @@ export const TOOLS: readonly Tool[] = [
     name: "live_view",
     title: "Show the X1's live video",
     description:
-      "Switches the live video of the user's xTool X1 on or off on the canvas of the window, for the user to watch: the overview camera's video (far) lies straight under the drawing where its photo would lie, so that the user lays parts onto the material in real time; the close camera's (near) beside the laser head. One camera at a time, as the X1 sends one. You can't watch the video yourself: take a photo with capture_bed to see the bed. The video pauses for each photo or measurement, and stops by itself when the window is hidden or nobody touches it for 10 minutes. Another client of the X1, such as Home Assistant or xTool Studio, may show its video already; then the answer says so, and the user tries again in the window. Returns how the live view stands: live, starting, paused, elsewhere, unavailable or off.",
+      "Switches the live video of the user's xTool X1 on or off on the canvas of the window, for the user to watch: the overview camera's video (far) lies straight under the drawing where its photo would lie, so that the user lays parts onto the material in real time; the close camera's (near) beside the laser head. One camera at a time, as the X1 sends one, and the same for everyone who watches. With phone, the paired phones whose page of Promptline Lite is open show it too, in their Live tab, where the user can keep it in picture-in-picture over the home screen while the laser works. You can't watch the video yourself: take a photo with capture_bed to see the bed. The video pauses for each photo or measurement, and stops by itself when the window is hidden or nobody touches it for 10 minutes. Another client of the X1, such as Home Assistant or xTool Studio, may show its video already; then the answer says so, and the user tries again in the window. Returns how the live view stands: live, starting, paused, elsewhere, unavailable or off; with phone, how many phones have their page open.",
     input: {
       on: z
         .boolean()
@@ -5476,9 +5479,15 @@ export const TOOLS: readonly Tool[] = [
         .enum(BED_CAMERAS)
         .optional()
         .describe("far, the overview camera in the lid, unless near"),
+      phone: z
+        .boolean()
+        .optional()
+        .describe(
+          "true does the same on the open pages of the paired phones, such as for the user to watch the laser from another room",
+        ),
     },
     readOnly: true,
-    run: async (workspace, { on, camera }) => {
+    run: async (workspace, { on, camera, phone }) => {
       if (on) {
         pairedLaser(workspace);
       }
@@ -5487,12 +5496,17 @@ export const TOOLS: readonly Tool[] = [
           "This takes the window of Promptline, which shows the live video.",
         );
       }
-      const status = await workspace.liveView({ camera: camera ?? "far", on });
+      const status = await workspace.liveView({
+        camera: camera ?? "far",
+        on,
+        ...(phone ? { phone } : {}),
+      });
       return {
         state: status.state,
         camera: status.camera,
         says: LIVE_SAYS[status.state],
         ...(status.detail ? { detail: status.detail } : {}),
+        ...(status.phones === undefined ? {} : { phones: status.phones }),
       };
     },
   }),

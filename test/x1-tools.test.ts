@@ -525,10 +525,17 @@ describe("the tools of the X1's bed", () => {
       (await call("live_view", { on: false })).says,
       "The live view is off.",
     );
+    // On the phones too: the answer says how many have their page open.
+    view({ state: "live", camera: "far", phones: 2 });
+    assert.equal(
+      (await call("live_view", { on: true, phone: true })).phones,
+      2,
+    );
     assert.deepEqual(asked, [
       { camera: "far", on: true },
       { camera: "near", on: true },
       { camera: "far", on: false },
+      { camera: "far", on: true, phone: true },
     ]);
     // Without a pairing, nothing to show; without the window, nowhere to show it; off
     // needs no pairing.

@@ -127,13 +127,18 @@ export interface LaserCalls {
   /**
    * The live video of a camera, at the height of the material, or none for null; with
    * `again` it tries once more where another client held it, with `port` it sends the
-   * page a new port of its units, which comes as a message of the window. Returns how
-   * it stands; each change comes by onLiveState.
+   * page a new port of its units, which comes as a message of the window; with
+   * `frames` and no camera the page keeps its port, to make still pictures for a phone.
+   * Returns how it stands; each change comes by onLiveState.
    */
   live(
     camera: BedCamera | null,
     thickness: number,
-    options?: { readonly again?: boolean; readonly port?: boolean },
+    options?: {
+      readonly again?: boolean;
+      readonly port?: boolean;
+      readonly frames?: boolean;
+    },
   ): Promise<LaserAnswer<LiveStatus>>;
 }
 

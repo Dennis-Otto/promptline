@@ -396,6 +396,8 @@ export interface AppApi {
   onLiveState(listener: (status: LiveStatus) => void): void;
   /** Calls the listener when the chat switches the live view of the canvas on or off. */
   onLiveView(listener: (request: LiveRequest) => void): void;
+  /** Calls the listener when a phone that plays no video wants still pictures of the live video, or no more. */
+  onLiveFrames(listener: (on: boolean) => void): void;
   /** Calls the listener when the window is minimised or hidden, and shown again. */
   onWindowShown(listener: (shown: boolean) => void): void;
   /** The user's C1: found, paired by its button, and its last scan of the mat. */

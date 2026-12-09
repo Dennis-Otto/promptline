@@ -1623,6 +1623,7 @@ describe("mount", () => {
     onMosaicProgress: () => {},
     onLiveState: () => {},
     onLiveView: () => {},
+    onLiveFrames: () => {},
     onWindowShown: () => {},
     cutter: {
       status: async () => ({
