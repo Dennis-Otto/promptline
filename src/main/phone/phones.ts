@@ -6,6 +6,11 @@
  * gets a key of its own for its browser, of which the app keeps only the SHA-256 hash,
  * in a file of the user's data that the user alone may read. A phone taken off the
  * list gets 401 at its next call.
+ *
+ * A paired phone may also hand its pairing to Safari, as the app on the home screen of
+ * an iPhone does, which has no picture-in-picture: a link that pairs one browser, once,
+ * within HANDOVER_TIME, as "<name of the phone> · Safari". Each phone has one such entry,
+ * which a later link gives a new key.
  */
 import {
   createHash,
@@ -22,12 +27,18 @@ import { type HomeAssistant, homeAssistantOf } from "./notify.ts";
 export const MAX_PHONES = 10;
 /** The wrong codes that end a pairing, so that six digits can't be guessed. */
 export const MAX_MISSES = 5;
+/** How long a link that hands a phone's pairing to Safari holds, in ms. */
+export const HANDOVER_TIME = 2 * 60_000;
+/** What the name of a phone paired by such a link ends in. */
+export const SAFARI = " · Safari";
 /** How long a last use stays as it is, so that a phone that asks often doesn't write the file each time. */
 export const USE_INTERVAL = 60_000;
 
 interface Kept extends PairedPhone {
   /** The SHA-256 hash of its key, as hex. */
   readonly hash: string;
+  /** The phone whose link to Safari paired it, by its id. */
+  readonly from?: string;
 }
 
 /** What the file keeps: whether the server runs, the phones, and where the push goes. */
@@ -51,8 +62,14 @@ function isKept(raw: unknown): raw is Kept {
     typeof each.created === "string" &&
     typeof each.hash === "string" &&
     /^[0-9a-f]{64}$/.test(each.hash) &&
-    (each.lastUsed === undefined || typeof each.lastUsed === "string")
+    (each.lastUsed === undefined || typeof each.lastUsed === "string") &&
+    (each.from === undefined || typeof each.from === "string")
   );
+}
+
+/** A phone as the window and the server see it: without the hash of its key, or where it came from. */
+function shownOf({ hash: _hash, from: _from, ...phone }: Kept): PairedPhone {
+  return phone;
 }
 
 /** What the file says; off and none for a file that is missing or broken. */
@@ -86,10 +103,18 @@ function same(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+/** A link to Safari on its way: the phone it came from, and when it ends, in ms since 1970. */
+interface Handover {
+  readonly from: string;
+  readonly expires: number;
+}
+
 /** The phones that the user paired; without a file, they stay in memory. */
 export class PairedPhones {
   private stored: Stored;
   private pairing: PairingCode | null = null;
+  /** The links to Safari on their way, by the SHA-256 hash of their code, as hex. */
+  private handovers = new Map<string, Handover>();
   /** The wrong codes since the pairing began. */
   private misses = 0;
   private readonly file: string | null;
@@ -109,6 +134,7 @@ export class PairedPhones {
   setOn(on: boolean): void {
     this.stored = { ...this.stored, on };
     this.pairing = null;
+    this.handovers.clear();
     this.save();
   }
 
@@ -125,7 +151,7 @@ export class PairedPhones {
 
   /** The phones, in the order they were paired. */
   list(): PairedPhone[] {
-    return this.stored.phones.map(({ hash: _hash, ...phone }) => phone);
+    return this.stored.phones.map(shownOf);
   }
 
   /** The code that pairs one more phone: the one of before while it holds, else a new one. */
@@ -205,8 +231,99 @@ export class PairedPhones {
       found = used;
       this.save();
     }
-    const { hash: _hash, ...phone } = found;
-    return phone;
+    return shownOf(found);
+  }
+
+  /**
+   * A link that hands the pairing of a phone to Safari: its code, which only the hash of
+   * it is kept of, in memory, and when it ends. A newer link of the same phone ends the
+   * one before. Null while the server is off, or for a phone that isn't paired.
+   */
+  handover(id: string): { code: string; expires: number } | null {
+    if (!this.stored.on || !this.stored.phones.some((each) => each.id === id)) {
+      return null;
+    }
+    const now = this.now().getTime();
+    for (const [hash, each] of this.handovers) {
+      if (each.from === id || each.expires <= now) {
+        this.handovers.delete(hash);
+      }
+    }
+    const code = randomBytes(24).toString("base64url");
+    const expires = now + HANDOVER_TIME;
+    this.handovers.set(hashOf(code).toString("hex"), { from: id, expires });
+    return { code, expires };
+  }
+
+  /**
+   * Uses up a link to Safari without pairing anything, as for a browser that is paired
+   * already. Each link holds once, however it is used.
+   */
+  spendHandover(code: string): void {
+    this.useHandover(code);
+  }
+
+  /**
+   * Pairs the browser that opened a link to Safari, as "<name of the phone> · Safari",
+   * and returns its key, as pair() does. Where the phone paired a browser so before,
+   * that one gets the new key, so that each phone has one Safari on the list and the
+   * key of before gets 401. Null for a link that is wrong, used, ran out, or whose
+   * phone was taken off the list, and while the server is off.
+   */
+  takeHandover(
+    code: string,
+  ): { key: string; phone: PairedPhone; replaced: boolean } | null {
+    const from = this.useHandover(code);
+    if (!from) {
+      return null;
+    }
+    const key = randomBytes(32).toString("base64url");
+    const hash = hashOf(key).toString("hex");
+    const name = from.name.endsWith(SAFARI)
+      ? from.name
+      : `${from.name}${SAFARI}`;
+    const before = this.stored.phones.find((each) => each.from === from.id);
+    let phones: Kept[];
+    let kept: Kept;
+    if (before) {
+      kept = { ...before, name, hash };
+      phones = this.stored.phones.map((each) =>
+        each === before ? kept : each,
+      );
+    } else {
+      kept = {
+        id: randomUUID(),
+        name,
+        created: this.now().toISOString(),
+        hash,
+        from: from.id,
+      };
+      phones = [...this.stored.phones];
+      // At the most, the phone paired first makes room, never the one of the link.
+      while (phones.length >= MAX_PHONES) {
+        phones.splice(
+          phones.findIndex((each) => each !== from),
+          1,
+        );
+      }
+      phones.push(kept);
+    }
+    this.stored = { ...this.stored, phones };
+    this.save();
+    return { key, phone: shownOf(kept), replaced: before !== undefined };
+  }
+
+  /** The phone that a link to Safari came from, the link used up; null for none that holds. */
+  private useHandover(code: string): Kept | null {
+    // By the hash of the code, so that how long the search takes says nothing of it.
+    const hash = hashOf(code).toString("hex");
+    const handover = this.handovers.get(hash);
+    this.handovers.delete(hash);
+    // The links end as the server is turned off, which forgets them.
+    if (!handover || handover.expires <= this.now().getTime()) {
+      return null;
+    }
+    return this.stored.phones.find((each) => each.id === handover.from) ?? null;
   }
 
   /** Takes a phone off the list; false for one that isn't on it. */

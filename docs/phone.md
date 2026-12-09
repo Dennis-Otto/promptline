@@ -69,11 +69,22 @@ Which way the phone plays it, and whether picture in picture works there:
 | Phone | How it plays | Picture in picture |
 | --- | --- | --- |
 | iPhone, iPad, Safari | the video as HLS, as Safari plays it: about 4 seconds behind, which the page says | yes, with **Picture in Picture**, and by itself as you go to the home screen while the video fills the screen |
-| iPhone, iPad, the app on the home screen | the same | no: Apple allows it there only in Safari. The page says so and gives the address to open in Safari |
+| iPhone, iPad, the app on the home screen | the same | not there: Apple allows it only in Safari. **Open in Safari** opens the live video in Safari, paired by itself, as below |
 | Android, Chrome and Edge | the video as it arrives, under a second behind | yes, with **Picture in Picture** |
 | Android, Firefox, and other browsers | the video, or else still pictures, about ten a second | where the browser offers it; with still pictures, no, which the page says |
 
 The still pictures come from the window: the window turns its video into small pictures for the phone, so they come only while Promptline's window is open.
+
+### From the app on the home screen to Safari
+
+The app on the home screen of an iPhone has no picture in picture, and Safari, which has it, keeps cookies of its own, so it isn't paired with Promptline. **Open in Safari** under the picture does both at once:
+
+1. Tap **Open in Safari** in the tab **Live** of the app. Safari opens on the tab **Live**, and the video starts.
+2. Tap **Picture in Picture** there, then go to the home screen: the video plays on in its small window.
+
+Safari is paired by itself: the button gives it a link that pairs one browser, once, within 2 minutes, and that only a paired phone gets. The list of phones in **File > Phone…** shows it as the phone with *· Safari* after its name, such as *iPhone · Safari*, once for each phone: a later tap gives the same entry a new key. A Safari that is paired already opens the tab **Live** at once and pairs nothing new. Back in the app, it says *Opened in Safari* and lets its own video go, so that it doesn't keep the camera on; **Start Live Video** watches there again.
+
+Where iOS doesn't open Safari from the app, the app shows the link instead: **Copy Link**, then paste it into the address bar of Safari, within 2 minutes. A link that was used or ran out says so in Safari, *The link has expired. Tap “Open in Safari” in the app again.*, above the usual pairing.
 
 A phone that watches costs the Wi-Fi about what the X1 sends: some 600 kB to 900 kB a second for the overview camera, and some 150 kB a second for the close-up camera. Promptline makes the stream once and sends the same bytes to every phone, so three phones cost the computer hardly more than one.
 
@@ -101,6 +112,7 @@ From then on, Promptline sends the push as the agent is done, asks you something
 - **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It loads the pictures of the chat by keys that the chat gives it, never by their paths, and only while it is paired. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
 - **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is, and watches the live video, which Promptline asks the X1 for as the window does.
 - **The video for paired phones only.** Its addresses answer only a paired phone, with a key for each watch that ends as the watch ends, so a page of another device in the Wi-Fi gets no picture.
+- **The link to Safari holds once.** Only a paired phone gets one, Promptline keeps only a hash of it and only in memory, and it pairs one browser within 2 minutes while the switch is on; a newer link of the same phone ends the one before. Opening the link changes nothing by itself: the page in Safari takes the code by a request of its own and then drops it from its address, so a preview of the link uses nothing up and the code stays out of the history.
 - **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 
 ## When it doesn't connect
@@ -113,6 +125,7 @@ From then on, Promptline sends the push as the agent is done, asks you something
 | The page asks to scan the QR code | The phone was removed, or its browser forgot its cookie. Scan a new code in the sheet, or type its six digits. |
 | The app on the home screen says the code is wrong | Type the six digits that the sheet shows now: each code pairs one phone, for 10 minutes. |
 | The page says that Promptline can't be reached | Start Promptline on the computer, with the switch in **File > Phone…** on, as it stays from the last time. The page connects by itself; *Try Again* tries at once. |
-| *Picture in Picture* is grey on the iPhone | Open the page in Safari, not from the home screen, as the page says. In *Settings > General > Picture in Picture*, *Start PiP Automatically* should be on. |
+| *Picture in Picture* is grey on the iPhone | In the app on the home screen, tap **Open in Safari** below it. In *Settings > General > Picture in Picture*, *Start PiP Automatically* should be on. |
+| **Open in Safari** shows a link instead of Safari | iOS didn't open Safari from the app. **Copy Link**, open Safari, and paste it into the address bar within 2 minutes. |
 | The live video stays black or says it doesn't play | Tap **Stop**, then **Start Live Video**. Where it still doesn't play, the page shows still pictures instead while the window of Promptline is open. |
 | The sheet says the port is taken | Another program uses port 47323 and the nine after it. Close it, or restart Promptline. |

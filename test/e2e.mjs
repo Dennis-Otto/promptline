@@ -5797,6 +5797,7 @@ async function phoneLiveSteps(page, app) {
       "The phone's live view is off after Stop.",
     );
     await second.close();
+    await safariSteps(page, app, playing);
   } finally {
     await app.evaluate(() => {
       delete process.env.PROMPTLINE_LIVE_STAND_IN;
@@ -5811,6 +5812,341 @@ async function phoneLiveSteps(page, app) {
     { timeout: 15_000 },
   );
   console.log(`Phone live: walked in ${Date.now() - started} ms.`);
+}
+
+/**
+ * The way from the app on the home screen of an iPhone to Safari, as a user goes. A
+ * phone window made to look like that app, by a script of this test (navigator.
+ * standalone, and WebKit's presentation mode without picture-in-picture), offers Open
+ * in Safari instead of picture-in-picture. A tap asks for a link and opens it by the
+ * x-safari- address, which the window catches and which nothing hands to the system:
+ * - the app goes behind at once, as iOS opens Safari: back in front, it says Opened in
+ *   Safari and watches no more;
+ * - it stays in front: it offers the link to copy, which, opened in a fresh browser,
+ *   pairs that browser as the phone's Safari, on the Live tab, playing;
+ * - opened there again, it pairs nothing new and opens the Live tab again;
+ * - in a browser that isn't paired, the used link says it ran out, above the pairing;
+ * - the next link of the app, in another browser, renews the same Safari, whose key of
+ *   before gets 401.
+ */
+async function safariSteps(page, app, playing) {
+  const status = await page.evaluate(() => window.app.phone.status());
+  const base = `http://127.0.0.1:${status.port}`;
+  const count = async () =>
+    (await page.evaluate(() => window.app.phone.status())).phones.length;
+  const before = await count();
+  // Nothing may hand an address to the system: neither the shell nor the browser.
+  await app.evaluate(({ shell, session }) => {
+    globalThis.handedOut = [];
+    globalThis.safariAddresses = [];
+    globalThis.openExternal = shell.openExternal;
+    shell.openExternal = async (address) => {
+      globalThis.handedOut.push(address);
+    };
+    for (const name of [
+      "phone-safari-app",
+      "phone-safari-1",
+      "phone-safari-2",
+      "phone-safari-3",
+    ]) {
+      session
+        .fromPartition(name)
+        .setPermissionRequestHandler(
+          (_contents, permission, callback, details) => {
+            // The address for Safari, where the system would take it, refused as
+            // any: the test notes it; anything else asked of the system fails.
+            const address = details?.externalURL ?? "";
+            if (
+              permission === "openExternal" &&
+              address.startsWith("x-safari-")
+            ) {
+              globalThis.safariAddresses.push(address);
+            } else if (permission === "openExternal") {
+              globalThis.handedOut.push(permission);
+            }
+            callback(false);
+          },
+        );
+    }
+  });
+  /** A phone window in a session of its own, with a script before the page's own. */
+  const open = async (partition, address, options = {}) => {
+    const [window, id] = await Promise.all([
+      app.waitForEvent("window"),
+      app.evaluate(
+        ({ BrowserWindow }, { partition, agent }) => {
+          const window = new BrowserWindow({
+            width: 375,
+            height: 667,
+            webPreferences: { partition },
+          });
+          if (agent) {
+            window.webContents.setUserAgent(agent);
+          }
+          void window.loadURL("about:blank");
+          return window.id;
+        },
+        { partition, agent: options.agent },
+      ),
+    ]);
+    if (options.init) {
+      await window.addInitScript(options.init);
+    }
+    await go(id, address);
+    return { window, id };
+  };
+  const go = (id, address) =>
+    app.evaluate(
+      ({ BrowserWindow }, { id, address }) => {
+        void BrowserWindow.fromId(id).loadURL(address);
+      },
+      { id, address },
+    );
+  // The page of a link opened anew, not the one before it, on the Live tab.
+  const liveOpen = (who) =>
+    who.waitForFunction(
+      () =>
+        window.openedBefore !== true &&
+        document
+          .querySelector('[data-tab="live"]')
+          .getAttribute("aria-selected") === "true" &&
+        location.pathname === "/" &&
+        location.search === "",
+      null,
+      { timeout: 15_000 },
+    );
+  // The app on the home screen of an iPhone: WebKit's presentation mode without
+  // picture-in-picture, a page of its own, a hidden page as the test says, and a
+  // clipboard that the test reads, so that the computer's own stays as it is.
+  const home = await open("phone-safari-app", `${base}/#${status.code}`, {
+    agent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    init: () => {
+      Object.defineProperty(Navigator.prototype, "standalone", {
+        get: () => true,
+      });
+      HTMLVideoElement.prototype.webkitSetPresentationMode = () => undefined;
+      HTMLVideoElement.prototype.webkitSupportsPresentationMode = () => false;
+      Object.defineProperty(Document.prototype, "hidden", {
+        get: () => window.testHidden === true,
+      });
+      window.copied = [];
+      Object.defineProperty(Navigator.prototype, "clipboard", {
+        get: () => ({
+          writeText: async (text) => {
+            window.copied.push(text);
+          },
+        }),
+      });
+    },
+  });
+  const app1 = home.window;
+  // The window cancels the navigation to x-safari-, which Playwright's own actions
+  // then wait for: in the app, the page's own clicks and waits instead.
+  const tap = (selector) =>
+    app1.evaluate(
+      (selector) => document.querySelector(selector).click(),
+      selector,
+    );
+  const opened = [];
+  await app.evaluate(({ BrowserWindow }, id) => {
+    BrowserWindow.fromId(id).webContents.on("will-navigate", (event, url) => {
+      event.preventDefault();
+      globalThis.safariAddresses.push(url);
+    });
+  }, home.id);
+  // A tap on In Safari öffnen, and the address that the app then opened: counted from
+  // before the tap, since the app may open it before the test looks, on a slow runner
+  // too; caught by the window as it navigates, or as it asks the system to open it,
+  // which the session refuses, so that nothing reaches the system either way.
+  const openSafari = async () => {
+    const at = await app.evaluate(() => globalThis.safariAddresses.length);
+    await tap(".live-safari-open");
+    const until = Date.now() + 15_000;
+    for (;;) {
+      if ((await app.evaluate(() => globalThis.safariAddresses.length)) > at) {
+        // Both ways may note the same address: the last, once both had their say.
+        await page.waitForTimeout(300);
+        const address = (
+          await app.evaluate(() => globalThis.safariAddresses)
+        ).at(-1);
+        opened.push(address);
+        return address;
+      }
+      if (Date.now() > until) {
+        const shown = await app1.evaluate(() => ({
+          safari: document.querySelector(".live-safari")?.textContent?.trim(),
+          hint: document.querySelector(".live-hint")?.textContent,
+        }));
+        throw new Error(
+          `The app opened no address for Safari: ${JSON.stringify(shown)}`,
+        );
+      }
+      await page.waitForTimeout(100);
+    }
+  };
+  await app1.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
+  await app1.waitForSelector('[data-tab="live"]:not([hidden])', {
+    timeout: 10_000,
+  });
+  await app1.click('[data-tab="live"]');
+  await app1.waitForFunction(
+    () =>
+      document.querySelector(".live-stage").dataset.state === "live" &&
+      document.querySelector(".live-video").currentTime > 0.3,
+    null,
+    { timeout: 20_000 },
+  );
+  const offered = await app1.evaluate(() => ({
+    safari: !document.querySelector(".live-safari").hidden,
+    button: document.querySelector(".live-safari-open").textContent.trim(),
+    why: document.querySelector(".live-safari-why").textContent,
+    pip: document.querySelector(".live-pip").disabled,
+    hint: document.querySelector(".live-hint").hidden,
+  }));
+  expect(
+    offered.safari &&
+      /Open in Safari|In Safari öffnen/.test(offered.button) &&
+      /Safari/.test(offered.why) &&
+      offered.pip &&
+      offered.hint,
+    `The app on the home screen offers Safari as ${JSON.stringify(offered)}.`,
+  );
+  // iOS opens Safari, and the app goes behind: back in front, it watches no more.
+  const first = await openSafari();
+  await app1.evaluate(() => {
+    window.testHidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await app1.evaluate(() => {
+    window.testHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await app1.waitForFunction(
+    () =>
+      /Opened in Safari|In Safari geöffnet/.test(
+        document.querySelector(".live-note").textContent,
+      ) &&
+      !document.querySelector(".live-start").hidden &&
+      document.querySelector(".live-stage").dataset.state === "off",
+    null,
+    { timeout: 5_000 },
+  );
+  await app1.waitForTimeout(1700);
+  expect(
+    await app1.evaluate(
+      () => document.querySelector(".live-safari-fallback").hidden,
+    ),
+    "The app offers no link to copy once Safari opened.",
+  );
+  // iOS doesn't open it: the app stays in front, and offers the link to copy.
+  await tap(".live-start");
+  const second = await openSafari();
+  await app1.waitForFunction(
+    () => !document.querySelector(".live-safari-fallback").hidden,
+    null,
+    { timeout: 5_000 },
+  );
+  const link = await app1.evaluate(
+    () => document.querySelector(".live-safari-address").value,
+  );
+  await tap(".live-safari-copy");
+  await app1.waitForFunction(
+    () =>
+      /Copied|Kopiert/.test(
+        document.querySelector(".live-safari-copy").textContent,
+      ),
+    null,
+    { timeout: 5_000 },
+  );
+  expect(
+    first !== second &&
+      /^x-safari-http:\/\/127\.0\.0\.1:\d+\/handover\?c=[A-Za-z0-9_-]{32}$/.test(
+        second,
+      ) &&
+      second === `x-safari-${link}` &&
+      (await app1.evaluate(() => window.copied.at(-1))) === link,
+    `The app opened ${first} and ${second}, and offers ${link}.`,
+  );
+  // The link, pasted into Safari: paired as the phone's Safari, on the Live tab, playing.
+  const safari = await open("phone-safari-1", link);
+  await safari.window.waitForSelector('.link[data-state="on"]', {
+    timeout: 10_000,
+  });
+  await liveOpen(safari.window);
+  await playing(safari.window, "far");
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector("#phone-form")
+        .textContent.includes("iPhone · Safari"),
+    null,
+    { timeout: 5_000 },
+  );
+  expect(
+    (await count()) === before + 2,
+    "The window lists the phone and its Safari, once each.",
+  );
+  // Opened there again: nothing new, and the Live tab again.
+  await safari.window.evaluate(() => {
+    window.openedBefore = true;
+  });
+  await go(safari.id, link);
+  await safari.window.waitForSelector('.link[data-state="on"]', {
+    timeout: 10_000,
+  });
+  await liveOpen(safari.window);
+  expect(
+    (await count()) === before + 2 &&
+      (await safari.window.evaluate(
+        () => document.querySelector(".pair-expired").hidden,
+      )),
+    "A Safari paired already opens the link again without a new phone or a note.",
+  );
+  // In a browser that isn't paired, the used link says so, above the pairing.
+  const stranger = await open("phone-safari-3", link);
+  await stranger.window.waitForSelector(".pair-expired:not([hidden])", {
+    timeout: 10_000,
+  });
+  expect(
+    /expired|abgelaufen/.test(
+      await stranger.window.textContent(".pair-expired"),
+    ) &&
+      (await stranger.window.isVisible(".pair-form")) &&
+      (await count()) === before + 2,
+    "A used link says that it ran out, and pairs nothing.",
+  );
+  await stranger.window.close();
+  // The next link of the app, in another browser: the same Safari with a new key.
+  const third = await openSafari();
+  const other = await open("phone-safari-2", third.replace(/^x-safari-/, ""));
+  await other.window.waitForSelector('.link[data-state="on"]', {
+    timeout: 10_000,
+  });
+  await liveOpen(other.window);
+  const names = (
+    await page.evaluate(() => window.app.phone.status())
+  ).phones.map((phone) => phone.name);
+  expect(
+    names.length === before + 2 &&
+      names.filter((name) => name === "iPhone · Safari").length === 1 &&
+      (await safari.window.evaluate(
+        async () => (await fetch("/api/hello")).status,
+      )) === 401,
+    `One Safari for the phone, with a new key: ${names.join(", ")}.`,
+  );
+  const handedOut = await app.evaluate(({ shell }) => {
+    shell.openExternal = globalThis.openExternal;
+    return globalThis.handedOut;
+  });
+  expect(
+    handedOut.length === 0,
+    `Nothing went to the system: ${handedOut.join(", ")}.`,
+  );
+  await other.window.close();
+  await safari.window.close();
+  await app1.close();
+  console.log(`Phone to Safari: opened ${opened.length} links by x-safari-.`);
 }
 
 /**

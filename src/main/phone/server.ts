@@ -4,7 +4,9 @@
  * then its browser holds a key in a cookie; with it, the page gets the chat and the
  * canvas as server-sent events, each part as it changes, and the pictures of the chat
  * by their keys, and sends a message to the chat, with photos, stops the agent, and
- * undoes or redoes a step.
+ * undoes or redoes a step. A paired phone may hand its pairing to Safari by a link
+ * that holds once, as the app on the home screen of an iPhone does for picture-in-
+ * picture: the link opens the page, which takes the code by a request of its own.
  */
 import { createHash } from "node:crypto";
 import {
@@ -72,6 +74,13 @@ const PAGE_HEADERS = {
 };
 /** How long the phone keeps the page, its script and its style: a year. */
 const KEPT = 365 * 24 * 60 * 60;
+/** What the answers about a link to Safari send besides: no page they lead to learns of it. */
+const NO_REFERRER = { "referrer-policy": "no-referrer" };
+
+/** The cookie that holds the key of a phone, for a year, sent only by the page's own requests. */
+function cookieFor(key: string): string {
+  return `${COOKIE}=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+}
 
 /**
  * The build of the page: a short hash of its page, its script and its style. The page
@@ -470,6 +479,15 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       options.changed?.();
     });
   };
+  /** Ends the pages and the live video of a phone, whose key holds no more. */
+  const drop = (id: string) => {
+    options.live?.drop(id);
+    for (const listener of listening) {
+      if (listener.phone.id === id) {
+        listener.response.end();
+      }
+    }
+  };
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const { port } = http.address() as AddressInfo;
     if (
@@ -479,7 +497,12 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       return answer(response, 403, { error: "network" });
     }
     const url = new URL(request.url as string, "http://phone");
-    const asset = ASSETS[url.pathname];
+    // The page also as a link to Safari opens it. Opening it changes nothing, so that a
+    // preview of the link can't use it up: the page takes its code by a request of its
+    // own, which carries the cookie of the browser whatever app opened it, and takes the
+    // code out of its address. Kept nowhere, as the code is in it.
+    const handover = url.pathname === "/handover";
+    const asset = handover ? "phone.html" : ASSETS[url.pathname];
     if (request.method === "GET" && asset) {
       const read = options.asset(asset);
       if (!read) {
@@ -499,7 +522,9 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         .writeHead(200, {
           ...PAGE_HEADERS,
           "content-type": TYPES[asset.split(".").pop() as string] as string,
-          "cache-control": keptFor(asset, url.searchParams.get("v"), build),
+          "cache-control": handover
+            ? "no-store"
+            : keptFor(asset, url.searchParams.get("v"), build),
           vary: "accept-encoding",
           ...(packed ? { "content-encoding": "gzip" } : {}),
         })
@@ -519,15 +544,39 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         response,
         200,
         { name: paired.phone.name },
-        {
-          "set-cookie": `${COOKIE}=${paired.key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
-        },
+        { "set-cookie": cookieFor(paired.key) },
       );
       options.changed?.();
       return;
     }
     const key = cookieOf(request.headers.cookie, COOKIE);
     const phone = key ? options.phones.phone(key) : undefined;
+    // The page that a link to Safari opened, with the code of the link: a browser paired
+    // already pairs nothing new, else it is paired as the Safari of the phone of the
+    // link, whose key of before ends at once. The link holds once either way.
+    if (request.method === "POST" && url.pathname === "/api/handover/take") {
+      const body = (await bodyOf(request, 4096)) as { code?: unknown } | null;
+      const code = typeof body?.code === "string" ? body.code : "";
+      if (phone) {
+        options.phones.spendHandover(code);
+        return answer(response, 200, { name: phone.name }, NO_REFERRER);
+      }
+      const taken = options.phones.takeHandover(code);
+      if (!taken) {
+        return answer(response, 403, { error: "handover" }, NO_REFERRER);
+      }
+      if (taken.replaced) {
+        drop(taken.phone.id);
+      }
+      answer(
+        response,
+        200,
+        { name: taken.phone.name },
+        { ...NO_REFERRER, "set-cookie": cookieFor(taken.key) },
+      );
+      options.changed?.();
+      return;
+    }
     // The live video, whose own player asks for it by the key of a watch.
     if (/^\/api\/live(\/|$)/.test(url.pathname)) {
       return options.live
@@ -542,6 +591,18 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     switch (`${request.method} ${url.pathname}`) {
       case "GET /api/hello":
         return answer(response, 204);
+      // A link that hands the pairing of this phone to Safari, which has picture-in-picture.
+      case "POST /api/handover": {
+        const link = options.phones.handover(phone.id);
+        return link
+          ? answer(
+              response,
+              200,
+              { path: `/handover?c=${link.code}`, expires: link.expires },
+              NO_REFERRER,
+            )
+          : answer(response, 409, { error: "off" }, NO_REFERRER);
+      }
       case "GET /api/events":
         return listen(phone, request, response);
       case "GET /api/photo":
@@ -668,14 +729,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     connected: () => listening.size,
     watching: () =>
       [...listening].some(({ phone }) => shown.get(phone.id) !== false),
-    drop: (id) => {
-      options.live?.drop(id);
-      for (const listener of listening) {
-        if (listener.phone.id === id) {
-          listener.response.end();
-        }
-      }
-    },
+    drop,
     close: () =>
       new Promise<void>((done) => {
         options.live?.close();

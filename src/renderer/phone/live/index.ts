@@ -2,7 +2,9 @@
 // tab, the camera for everyone, the video as this browser plays it (play.ts chooses),
 // the live mark with its pictures a second, picture-in-picture, stop, and what the view
 // says. The page tells the app every few seconds that it still watches, whether it is
-// in front or in picture-in-picture, and whether it was touched. docs/phone.md
+// in front or in picture-in-picture, and whether it was touched. The app on the home
+// screen of an iPhone, which has no picture-in-picture, opens the live video in Safari
+// by a link that pairs it (safari.ts). docs/phone.md
 import type { BedCamera } from "../../../shared/document/bed.ts";
 import type { Text } from "../../../shared/i18n.ts";
 import type { PhoneLiveMode, PhoneLiveState } from "../../../shared/phone.ts";
@@ -21,6 +23,7 @@ import {
   pipWay,
   turnsItself,
 } from "./play.ts";
+import { SAFARI_WAIT, safariLink, safariOpened } from "./safari.ts";
 
 /** What the live view takes of the page. */
 export interface LiveHost {
@@ -37,6 +40,8 @@ export interface PhoneLiveView {
   take(state: PhoneLiveState | null): void;
   /** Whether the Live tab is shown. */
   shown(on: boolean): void;
+  /** Opens the Live tab and its video as soon as the app has the video, as after a link from the app. */
+  open(): void;
 }
 
 /** What the app answers to a watch. */
@@ -78,6 +83,10 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   const pipButton = $<HTMLButtonElement>(".live-pip");
   const stopButton = $<HTMLButtonElement>(".live-stop");
   const hint = $<HTMLElement>(".live-hint");
+  const safari = $<HTMLElement>(".live-safari");
+  const safariFallback = $<HTMLElement>(".live-safari-fallback");
+  const safariAddress = $<HTMLInputElement>(".live-safari-address");
+  const safariCopy = $<HTMLButtonElement>(".live-safari-copy");
   const cameraButtons = [
     ...document.querySelectorAll<HTMLButtonElement>("[data-live-camera]"),
   ];
@@ -119,6 +128,15 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   let againTimer: number | undefined;
   /** A watch on its way, so that the page asks for one at a time. */
   let joining = false;
+  /** The Live tab to open as soon as the app has the video. */
+  let opening = false;
+  /** When the app asked Safari to open the link, and when the page went behind since. */
+  let safariAsked: number | null = null;
+  let safariHidden: number | null = null;
+  /** Safari opened the video, which the app then stops watching, until it is started again. */
+  let handedOver = false;
+  /** Promptline gave no link, so that the view says the address to open instead. */
+  let safariFailed = false;
 
   const ask = async (body: Record<string, unknown>): Promise<Answer | null> => {
     try {
@@ -520,7 +538,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     }
     const way = pipWay(pipFeatures(), mode);
     if (way === "app") {
-      return text("phone.liveNoPipApp", { address: location.host });
+      return safariFailed
+        ? text("phone.liveNoPipApp", { address: location.host })
+        : "";
     }
     if (way === "none") {
       return text("phone.liveNoPip");
@@ -572,6 +592,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         ended === "pip" ? "phone.livePipEnded" : "phone.liveIdle",
       );
       start = true;
+    } else if (handedOver) {
+      noteText = text("phone.liveSafariOpened");
+      start = true;
     } else if (stopped) {
       noteText = text("live.off");
       start = true;
@@ -591,11 +614,13 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     badge.hidden = noteText !== null;
     showFps();
     const way = pipWay(pipFeatures(), mode);
-    pipButton.disabled = !watcher || way === "none";
+    // The app on the home screen offers Safari instead.
+    pipButton.disabled = !watcher || way === "none" || way === "app";
     stopButton.disabled = !watcher;
     const hintLine = hintText();
     hint.hidden = hintLine === "";
     hint.textContent = hintLine;
+    safari.hidden = way !== "app" || safariFailed || !live?.paired;
   };
 
   const showFps = () => {
@@ -634,8 +659,68 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   startButton.addEventListener("click", () => {
     stopped = false;
     ended = null;
+    handedOver = false;
     sync();
   });
+  // Safari, from the app on the home screen: a link that pairs it, opened in Safari.
+  // Where the app went behind within a moment, Safari opened, and the app watches no
+  // more; where it stays in front, the link is offered to copy into Safari.
+  $<HTMLButtonElement>(".live-safari-open").addEventListener("click", () => {
+    safariFallback.hidden = true;
+    void host
+      .post("/api/handover", null)
+      .then(async (answer) => {
+        if (!answer.ok) {
+          throw new Error(`The app gave no link: ${answer.status}`);
+        }
+        const { path } = (await answer.json()) as { path: string };
+        const { link, open } = safariLink(
+          location.protocol,
+          location.host,
+          path,
+        );
+        safariAddress.value = link;
+        const asked = Date.now();
+        safariAsked = asked;
+        safariHidden = null;
+        window.setTimeout(() => {
+          if (safariAsked === asked && !safariOpened(asked, safariHidden)) {
+            safariFallback.hidden = false;
+          }
+        }, SAFARI_WAIT);
+        location.href = open;
+      })
+      .catch(() => {
+        safariFailed = true;
+        show();
+      });
+  });
+  safariCopy.addEventListener("click", () => {
+    const label = safariCopy.querySelector("span") as HTMLElement;
+    const copied = () => {
+      label.textContent = host.text()("phone.liveSafariCopied");
+      window.setTimeout(() => {
+        label.textContent = host.text()("phone.liveSafariCopy");
+      }, 2000);
+    };
+    // Over plain HTTP the browser has no Clipboard API: the field, selected, is copied.
+    const byField = () => {
+      safariAddress.focus();
+      safariAddress.setSelectionRange(0, safariAddress.value.length);
+      if (document.execCommand("copy")) {
+        copied();
+      }
+    };
+    const clipboard = (navigator as { clipboard?: Clipboard }).clipboard;
+    if (clipboard) {
+      void clipboard.writeText(safariAddress.value).then(copied, byField);
+    } else {
+      byField();
+    }
+  });
+  safariAddress.addEventListener("focus", () =>
+    safariAddress.setSelectionRange(0, safariAddress.value.length),
+  );
   stopButton.addEventListener("click", () => {
     stopped = true;
     if (pip) {
@@ -654,6 +739,15 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     });
   }
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden && safariAsked !== null && safariHidden === null) {
+      safariHidden = Date.now();
+      if (safariOpened(safariAsked, safariHidden)) {
+        // Safari opened the video: the app lets its watch go, and says so on return.
+        handedOver = true;
+        stopped = true;
+        safariFallback.hidden = true;
+      }
+    }
     if (!document.hidden && watcher) {
       beat();
     }
@@ -692,6 +786,18 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       $<HTMLElement>(".live-start span").textContent = text("phone.liveStart");
       $<HTMLElement>(".live-pip span").textContent = text("phone.livePip");
       $<HTMLElement>(".live-stop span").textContent = text("phone.liveStop");
+      $<HTMLElement>(".live-safari-why").textContent = text(
+        "phone.liveSafariWhy",
+      );
+      $<HTMLElement>(".live-safari-open span").textContent =
+        text("phone.liveSafari");
+      $<HTMLElement>(".live-safari-paste").textContent = text(
+        "phone.liveSafariPaste",
+      );
+      safariAddress.setAttribute("aria-label", text("phone.liveSafariLink"));
+      $<HTMLElement>(".live-safari-copy span").textContent = text(
+        "phone.liveSafariCopy",
+      );
       show();
     },
     take(next) {
@@ -715,6 +821,14 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
           }),
         );
       }
+      // Opened by a link from the app: the Live tab, as soon as there is the video.
+      if (opening && next?.paired) {
+        opening = false;
+        stopped = false;
+        ended = null;
+        tab.hidden = false;
+        tab.click();
+      }
       // The chat asks the phones to show the live view, or to stop it: each ask once.
       const asked = next?.asked;
       if (asked && askedN !== null && asked.n !== askedN) {
@@ -734,6 +848,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     shown(on) {
       tabShown = on;
       sync();
+    },
+    open() {
+      opening = true;
     },
   };
 }
