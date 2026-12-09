@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.6.0](https://github.com/Dennis-Otto/promptline/compare/v1.5.0...v1.6.0) (2026-12-09)
+
+
+### Features
+
+* smooth large drawings, a search for every command, one material picker and the X1's live video ([#345](https://github.com/Dennis-Otto/promptline/issues/345)) ([69d6c9a](https://github.com/Dennis-Otto/promptline/commit/69d6c9aece424c790be056ecd807edba5ff71e01))
+
 ## [1.5.0](https://github.com/Dennis-Otto/promptline/compare/v1.4.0...v1.5.0) (2026-12-09)
 
 ### Added
