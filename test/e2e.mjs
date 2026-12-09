@@ -3842,7 +3842,7 @@ async function steps(page, app) {
 
   // The text tool: a click writes "Text" there and gives its words to the inspector,
   // selected to type over; Enter takes new words, and the canvas draws one more
-  // shape. Undo takes both steps back.
+  // shape. The words join the step that wrote the text, which undo takes back as one.
   const shapesNow = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );
@@ -3994,8 +3994,7 @@ async function steps(page, app) {
     `The side of the text made "${centred}".`,
   );
   const wrote = await page.evaluate(() => window.app.undo());
-  expect(wrote === "Change the text", `The words of the text made "${wrote}".`);
-  await page.evaluate(() => window.app.undo());
+  expect(wrote === "Write a text", `The text and its words made "${wrote}".`);
   await page.waitForFunction(
     (n) => document.querySelector("#canvas").dataset.objects === n,
     shapesNow,
@@ -5555,6 +5554,506 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stampSteps(page, app);
   await inlaySteps(page, app);
   await personalizeSteps(page, app);
+  await pointerSteps(page, app);
+}
+
+/**
+ * The pointer and the keys, as a user goes: the tools that draw show a crosshair of
+ * Promptline's own, dark with a white halo, and the text tool an I-beam; on the pad
+ * of a sketch the pen shows its colour and width and the eraser its size. The text
+ * tool keeps what was typed on Escape and on a click elsewhere, and a double click
+ * edits a text. Space held over the canvas moves the view with a drag. Ctrl+Z twice
+ * right after a nudge of many objects takes both steps back, and redo both again.
+ */
+async function pointerSteps(page, app) {
+  const mod =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+      ? "Meta"
+      : "Control";
+  await cursorSteps(page, app);
+  const layers = await probeLayers(page);
+  // An empty drawing, so that a click elsewhere lands on nothing; the start page,
+  // which an empty drawing shows, goes aside.
+  await clearProbes(page, { made: [] });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.objects === "0",
+  );
+  const blank = page.locator('#start-page:not([hidden]) [data-start="blank"]');
+  if (await blank.count()) {
+    await blank.click();
+  }
+  try {
+    await textToolSteps(page, mod);
+    await spacePanSteps(page, layers);
+    await undoKeySteps(page, mod, layers);
+  } finally {
+    await clearProbes(page, layers);
+  }
+}
+
+/**
+ * The pointers of the canvas and of the pad of a sketch: each tool that draws shows
+ * the crosshair of Promptline, and the text tool its I-beam; on the pad the pen shows
+ * a dot of its colour as wide as it draws, the eraser a ring of its size and a line
+ * the crosshair, in the window and on a paired phone.
+ */
+async function cursorSteps(page, app) {
+  await page.evaluate(() => document.activeElement?.blur());
+  const shown = {};
+  for (const [key, tool] of [
+    ["r", "rectangle"],
+    ["e", "ellipse"],
+    ["p", "pen"],
+    ["m", "measure"],
+    ["t", "text"],
+  ]) {
+    await page.keyboard.press(key);
+    shown[tool] = await page.$eval(
+      "#canvas",
+      (canvas) =>
+        `${canvas.dataset.activeTool} ${getComputedStyle(canvas).cursor}`,
+    );
+  }
+  await page.keyboard.press("v");
+  expect(
+    Object.entries(shown).every(([tool, cursor]) => {
+      const [, active, spot, fallback] =
+        cursor.match(
+          /^(\w+) url\("data:image\/svg\+xml,.+"\) (\d+ \d+), (\w+)$/,
+        ) ?? [];
+      return (
+        active === tool &&
+        (tool === "text"
+          ? spot === "7 12" && fallback === "text"
+          : spot === "12 12" && fallback === "crosshair")
+      );
+    }),
+    `The tools show the pointers ${JSON.stringify(shown).slice(0, 1200)}.`,
+  );
+  // The pad of a sketch: the pointer as the pen, in black, then red and thick, as
+  // the eraser and as a line.
+  await page.click('[data-panel="chat"]');
+  await page.click(".composer .sketch");
+  await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
+  const paper = await page.locator("#sketch-sheet .sketch-ink").boundingBox();
+  const onPaper = async () => {
+    await page.mouse.move(
+      paper.x + paper.width * 0.5,
+      paper.y + paper.height * 0.5,
+    );
+    await page.mouse.move(
+      paper.x + paper.width * 0.55,
+      paper.y + paper.height * 0.5,
+    );
+    return page.$eval("#sketch-sheet .sketch-ink", (ink) =>
+      decodeURIComponent(ink.style.cursor),
+    );
+  };
+  const pen = await onPaper();
+  await page.click('#sketch-sheet [data-color="red"]');
+  const red = await onPaper();
+  await page.click('#sketch-sheet [data-width="8"]');
+  const thick = await onPaper();
+  await page.click('#sketch-sheet [data-sketch-tool="eraser"]');
+  const eraser = await onPaper();
+  await page.click('#sketch-sheet [data-sketch-tool="line"]');
+  const line = await onPaper();
+  const size = (cursor) => Number(cursor.match(/width='(\d+)'/)?.[1]);
+  expect(
+    pen.includes("fill='#1d1d1f'") &&
+      red.includes("fill='#ff3b30'") &&
+      size(thick) > size(red) &&
+      eraser.includes("stroke='#1d1d1f'") &&
+      !/fill='#/.test(eraser) &&
+      size(eraser) > size(thick) &&
+      line.endsWith("12 12, crosshair"),
+    `The pad shows the pointers ${JSON.stringify({ pen, red, thick, eraser, line }).slice(0, 2000)}.`,
+  );
+  await page.click('#sketch-sheet [data-sketch="cancel"]');
+  await page.waitForSelector("#sketch-sheet:not([open])", {
+    state: "attached",
+  });
+  const phone = await pairPhone(page, app);
+  if (!phone) {
+    console.log(
+      "The pointer of the pad of the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+    );
+    return;
+  }
+  try {
+    await phone.click("#composer .sketch-open");
+    await phone.waitForSelector("#sketch[open] .sketch-ink");
+    const pad = await phone.locator("#sketch .sketch-ink").boundingBox();
+    await phone.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
+    await phone.mouse.move(pad.x + pad.width / 2 + 5, pad.y + pad.height / 2);
+    const onPhone = await phone.$eval("#sketch .sketch-ink", (ink) =>
+      decodeURIComponent(ink.style.cursor),
+    );
+    expect(
+      onPhone.includes("fill='#1d1d1f'"),
+      `The pad of the phone shows the pointer ${onPhone.slice(0, 600)}.`,
+    );
+    await phone.click('#sketch [data-sketch="cancel"]');
+  } finally {
+    await unpairPhone(page, phone);
+  }
+}
+
+/**
+ * The text tool as in xTool Studio: a click, "Anna" and Escape keep Anna, and "Ben"
+ * and a click elsewhere keep Ben, each text one step; a text emptied goes and leaves
+ * no step; undo takes each text back in one. A double click on a text gives its words
+ * to type over, and the text tool on a text edits it rather than writing another. A
+ * width typed for one shape goes to it, though another is clicked right after.
+ */
+async function textToolSteps(page, mod) {
+  const board = await page.locator("#canvas").boundingBox();
+  const steps = () =>
+    page.evaluate(async () => (await window.app.history()).done.length);
+  const hasWords = (expected) =>
+    page.waitForFunction(
+      async (expected) =>
+        JSON.stringify(
+          Object.values((await window.app.document()).objects)
+            .filter((object) => object.kind === "text")
+            .map((object) => object.text)
+            .sort(),
+        ) === JSON.stringify(expected),
+      expected,
+      { timeout: 5_000 },
+    );
+  const write = async (x, y) => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("t");
+    await page.mouse.click(
+      board.x + board.width * x,
+      board.y + board.height * y,
+    );
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.getAttribute("name") === "text" &&
+        document.activeElement.value === "Text",
+      null,
+      { timeout: 5_000 },
+    );
+  };
+  const start = await steps();
+  await write(0.25, 0.3);
+  await page.keyboard.type("Anna");
+  await page.keyboard.press("Escape");
+  await hasWords(["Anna"]);
+  await write(0.45, 0.3);
+  await page.keyboard.type("Ben");
+  await page.mouse.click(
+    board.x + board.width * 0.4,
+    board.y + board.height * 0.7,
+  );
+  await hasWords(["Anna", "Ben"]);
+  const written = (await steps()) - start;
+  expect(written === 2, `Two texts took ${written} steps.`);
+  // An emptied text goes, and leaves no step.
+  await write(0.55, 0.45);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    async (n) => (await window.app.history()).done.length === n,
+    start + 2,
+    { timeout: 5_000 },
+  );
+  await hasWords(["Anna", "Ben"]);
+  // Undo takes Ben back in one step, then Anna; redo brings Anna again.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+z`);
+  await hasWords(["Anna"]);
+  await page.keyboard.press(`${mod}+z`);
+  await hasWords([]);
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await hasWords(["Anna"]);
+  // A double click on Anna gives her words to type over.
+  const anna = await page.evaluate(async () =>
+    Object.values((await window.app.document()).objects).find(
+      (object) => object.kind === "text",
+    ),
+  );
+  const [scale, offsetX, offsetY] = (
+    await page.$eval("#canvas", (canvas) => canvas.dataset.view)
+  )
+    .split(",")
+    .map(Number);
+  const onAnna = [
+    board.x + (anna.transform[4] + 5) * scale + offsetX,
+    board.y + (anna.transform[5] + 6) * scale + offsetY,
+  ];
+  await page.mouse.dblclick(...onAnna);
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.getAttribute("name") === "text" &&
+      document.activeElement.value === "Anna",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.type("Carla");
+  await page.keyboard.press("Enter");
+  await hasWords(["Carla"]);
+  const changed = await page.evaluate(
+    async () => (await window.app.history()).done.at(-1)?.label,
+  );
+  expect(changed === "Change the text", `New words made "${changed}".`);
+  // The text tool on a text edits it, and Escape leaves it as it was.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("t");
+  await page.mouse.click(...onAnna);
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.getAttribute("name") === "text" &&
+      document.activeElement.value === "Carla",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.keyboard.press("Escape");
+  await hasWords(["Carla"]);
+  // A width typed for one square goes to it, though the other is clicked right after.
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer = shown.layers.find((each) => each.visible && !each.locked).id;
+    const square = (id, x) => ({
+      type: "add-object",
+      layer,
+      index: 0,
+      object: {
+        id,
+        kind: "rect",
+        name: id,
+        transform: [1, 0, 0, 1, x, 120],
+        style: { fill: "#cccccc", stroke: "#000000", strokeWidth: 0.2 },
+        process: null,
+        width: 30,
+        height: 30,
+        cornerRadius: 0,
+      },
+    });
+    await window.app.edit("Two samples", [
+      square("sample-a", 40),
+      square("sample-b", 100),
+    ]);
+  });
+  const onSquare = (x) => [
+    board.x + (x + 15) * scale + offsetX,
+    board.y + 135 * scale + offsetY,
+  ];
+  await page.mouse.click(...onSquare(40));
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.selected === "sample-a",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#panel-inspector input[name="width"]', { clickCount: 3 });
+  await page.keyboard.type("55");
+  await page.mouse.click(...onSquare(100));
+  await page.waitForFunction(
+    async () => {
+      const { objects } = await window.app.document();
+      return objects["sample-a"]?.width === 55;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const widths = await page.evaluate(async () => {
+    const { objects } = await window.app.document();
+    return [objects["sample-a"]?.width, objects["sample-b"]?.width];
+  });
+  const selected = await page.$eval(
+    "#canvas",
+    (canvas) => canvas.dataset.selected,
+  );
+  expect(
+    widths.join() === "55,30" && selected === "sample-b",
+    `The width typed went to ${JSON.stringify({ widths, selected })}.`,
+  );
+}
+
+/**
+ * Space held over the canvas moves the view with a drag and moves nothing of the
+ * drawing, though a square lies under the pointer; the pointer grabs meanwhile.
+ */
+async function spacePanSteps(page, layers) {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("v");
+  const board = await page.locator("#canvas").boundingBox();
+  const middle = [board.x + board.width * 0.4, board.y + board.height * 0.5];
+  const [scale, offsetX, offsetY] = (
+    await page.$eval("#canvas", (canvas) => canvas.dataset.view)
+  )
+    .split(",")
+    .map(Number);
+  const under = [
+    (middle[0] - board.x - offsetX) / scale,
+    (middle[1] - board.y - offsetY) / scale,
+  ];
+  await page.evaluate(
+    ([layer, x, y]) =>
+      window.app.edit("Sample square", [
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id: "space-sample",
+            kind: "rect",
+            name: "Sample square",
+            transform: [1, 0, 0, 1, x - 20, y - 20],
+            style: { fill: "#cccccc", stroke: "#000000", strokeWidth: 0.2 },
+            process: null,
+            width: 40,
+            height: 40,
+            cornerRadius: 0,
+          },
+        },
+      ]),
+    [layers.cut, ...under],
+  );
+  await page.waitForFunction(
+    async () => (await window.app.document()).objects["space-sample"],
+    null,
+    { timeout: 5_000 },
+  );
+  const state = () =>
+    page.evaluate(async () => ({
+      view: document.querySelector("#canvas").dataset.view,
+      space: document.querySelector("#canvas").dataset.space ?? null,
+      steps: (await window.app.history()).done.length,
+      square: (await window.app.document()).objects[
+        "space-sample"
+      ]?.transform.join(),
+    }));
+  const before = await state();
+  await page.mouse.move(...middle);
+  await page.mouse.move(middle[0] + 3, middle[1] + 3);
+  await page.keyboard.down("Space");
+  const grab = await page.$eval(
+    "#canvas",
+    (canvas) => getComputedStyle(canvas).cursor,
+  );
+  await page.mouse.down();
+  await page.mouse.move(middle[0] + 120, middle[1] + 60, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  const after = await state();
+  expect(
+    grab === "grab" &&
+      after.view !== before.view &&
+      after.steps === before.steps &&
+      after.square === before.square &&
+      after.space === null,
+    `Space and a drag left ${JSON.stringify({ grab, before, after })}.`,
+  );
+  // The artboard fits the window again.
+  await page.keyboard.press("Shift+Digit1");
+}
+
+/**
+ * Undo and redo by key with many objects, as a traced picture has: Ctrl+Z twice right
+ * after a nudge of all of them takes back the nudges and then the objects, the second
+ * press as sure as the first; redo brings both back; a list chosen from last leaves
+ * the keys to the drawing; and a text typed right after its click, before its field
+ * is there in the large drawing, keeps every letter.
+ */
+async function undoKeySteps(page, mod, layers) {
+  const before = await page.$eval("#canvas", (canvas) =>
+    Number(canvas.dataset.objects),
+  );
+  await page.evaluate(async (layer) => {
+    await window.app.edit(
+      "Many samples",
+      Array.from({ length: 1000 }, (_, at) => ({
+        type: "add-object",
+        layer,
+        index: at,
+        object: {
+          id: `key-sample-${at}`,
+          kind: "rect",
+          name: `Sample ${at}`,
+          transform: [
+            1,
+            0,
+            0,
+            1,
+            10 + (at % 40) * 6,
+            10 + Math.floor(at / 40) * 6,
+          ],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 3,
+          height: 3,
+          cornerRadius: 0,
+        },
+      })),
+    );
+  }, layers.cut);
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    before + 1000,
+    { timeout: 30_000 },
+  );
+  const xIs = (x) =>
+    page.waitForFunction(
+      async (x) =>
+        (await window.app.document()).objects["key-sample-0"]?.transform[4] ===
+        x,
+      x,
+      { timeout: 30_000 },
+    );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("v");
+  await page.keyboard.press(`${mod}+a`);
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.selected.split(" ").length >= n,
+    1000,
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await xIs(12);
+  // Twice at once, the second right after the first, as a user goes back.
+  await page.keyboard.press(`${mod}+z`);
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    before,
+    { timeout: 30_000 },
+  );
+  // Redo brings the samples back, then their nudges: Ctrl+Y where the system has it.
+  await page.keyboard.press(mod === "Meta" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press(`${mod}+Shift+z`);
+  await xIs(12);
+  // A list chosen from last has no undo of its own: the keys undo the drawing there.
+  await page.focus("#grid-spacing");
+  await page.keyboard.press(`${mod}+z`);
+  await xIs(10);
+  // A text typed right after its click keeps every letter, though its field comes later.
+  await page.evaluate(() => document.activeElement?.blur());
+  const board = await page.locator("#canvas").boundingBox();
+  await page.keyboard.press("t");
+  await page.mouse.click(
+    board.x + board.width * 0.3,
+    board.y + board.height * 0.8,
+  );
+  await page.keyboard.type("Dora");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    async () =>
+      Object.values((await window.app.document()).objects).some(
+        (object) => object.kind === "text" && object.text === "Dora",
+      ),
+    null,
+    { timeout: 30_000 },
+  );
+  const tool = await page.$eval(
+    "#canvas",
+    (canvas) => canvas.dataset.activeTool,
+  );
+  expect(tool === "select", `Typing a text right away chose the tool ${tool}.`);
 }
 
 /** A rectangle of the walks of the check, outlined in black and without a fill. */

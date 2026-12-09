@@ -614,6 +614,7 @@ import {
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  typesText,
   userMessageHtml,
   writingHtml,
   zoomForKey,
@@ -798,7 +799,13 @@ import {
 } from "./tools/shapes.ts";
 import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
 import { stampEdit } from "./tools/stamp.ts";
-import { newTextEdit, textEdit } from "./tools/text.ts";
+import {
+  newTextEdit,
+  type TypedAhead,
+  textEdit,
+  typeAhead,
+  wordsEdit,
+} from "./tools/text.ts";
 import {
   cursorOf,
   dragAngle,
@@ -1092,6 +1099,16 @@ let constrainDistance = "10";
 let font: OutlineFont | null = null;
 /** A text just written, which the inspector gives its words once the document has it. */
 let pendingText: string | null = null;
+/**
+ * The text that the text tool wrote last, with the key of its step: its first words
+ * join that step, so that undo takes the text back as one, and a text emptied before
+ * anything else happened leaves no step behind.
+ */
+let freshText: { readonly id: string; readonly joins: string } | null = null;
+/** What the user typed for a text just written before its field could take it. */
+let typedAhead: TypedAhead | null = null;
+/** Whether Space is held over the canvas, so that a drag moves the view with any tool. */
+let spaceHeld = false;
 /** The groups that the tree of the objects shows folded. */
 const collapsedGroups = new Set<string>();
 /** The marker of the gradient in the inspector that the user selected, if any. */
@@ -1756,13 +1773,26 @@ function showInspector(shown: Document, selected: readonly string[]) {
     }
     again.focus();
   }
-  // A text just written: its words, selected to type over.
+  // A text just written: its words, selected to type over. What was typed before the
+  // field came goes in as though typed there, and Enter or Escape then leave it.
   if (pendingText && shown.objects[pendingText]) {
     pendingText = null;
+    const ahead = typedAhead;
+    typedAhead = null;
     const words =
       inspector.querySelector<HTMLInputElement>('input[name="text"]');
     words?.focus();
     words?.select();
+    if (words && ahead?.words != null) {
+      document.execCommand(
+        ahead.words === "" ? "delete" : "insertText",
+        false,
+        ahead.words,
+      );
+    }
+    if (ahead?.leave) {
+      words?.blur();
+    }
   }
 }
 
@@ -1839,10 +1869,13 @@ function startFitting(start: Document, part: string[], key: string) {
   })();
 }
 
-/** Commits a step by hand; a step that the document refuses leaves it as it was. */
-async function commit(edit: Edit | null) {
+/**
+ * Commits a step by hand; a step that the document refuses leaves it as it was.
+ * Whether the document took it.
+ */
+async function commit(edit: Edit | null): Promise<boolean> {
   if (!edit) {
-    return;
+    return false;
   }
   const refused = await window.app.edit(
     edit.label,
@@ -1853,6 +1886,7 @@ async function commit(edit: Edit | null) {
     console.warn(`The document refused "${edit.label}":`, refused);
     repaint();
   }
+  return !refused;
 }
 
 function repaint(next?: View) {
@@ -2836,6 +2870,24 @@ addEventListener("keydown", (event) => {
   if (settingsSheet.open || shortcutsSheet.open) {
     return;
   }
+  // Space held over the canvas makes a drag move the view, whatever the tool, as in
+  // every program of drawing, rather than move what lies under the pointer; meanwhile
+  // it presses no button that has the focus.
+  if (
+    event.code === "Space" &&
+    pointer &&
+    !keys.inField &&
+    !(event.ctrlKey || event.metaKey || event.altKey) &&
+    !document.querySelector("dialog:modal")
+  ) {
+    event.preventDefault();
+    if (!spaceHeld) {
+      spaceHeld = true;
+      canvas.dataset.space = "true";
+      canvas.style.cursor = "";
+    }
+    return;
+  }
   // F1, or ? outside a field, shows the shortcuts.
   if (event.key === "F1" || (event.key === "?" && !keys.inField)) {
     event.preventDefault();
@@ -2853,13 +2905,16 @@ addEventListener("keydown", (event) => {
     openSettings();
     return;
   }
-  // Escape in a field of the inspector puts its value back and leaves it.
+  // Escape in a field of the inspector puts its value back and leaves it; the words of
+  // a text keep what was typed, as in xTool Studio, and leaving takes them.
   if (
     event.key === "Escape" &&
     event.target instanceof HTMLInputElement &&
     inspector.contains(event.target)
   ) {
-    event.target.value = event.target.defaultValue;
+    if (event.target.name !== "text") {
+      event.target.value = event.target.defaultValue;
+    }
     event.target.blur();
     return;
   }
@@ -2888,7 +2943,12 @@ addEventListener("keydown", (event) => {
     void window.app.project(tabCommand);
     return;
   }
-  const step = historyForKey(keys, appearance.platform);
+  // Undo and redo undo the drawing unless a field of typed text has the keys: a box
+  // to tick, a slider or a list chosen from last has no undo of its own.
+  const step = historyForKey(
+    { ...keys, inField: typesText(event.target) },
+    appearance.platform,
+  );
   if (step) {
     event.preventDefault();
     void window.app[step]();
@@ -3233,8 +3293,45 @@ addEventListener("pointerup", (event) => {
   }
 });
 
-// The middle button pans with every tool, as in the programs of drawing and of CAD;
-// the cursor grabs while it does.
+/** Space let go: a drag does what the tool does again. */
+function letGoOfSpace() {
+  spaceHeld = false;
+  delete canvas.dataset.space;
+}
+addEventListener("keyup", (event) => {
+  if (event.code === "Space" && spaceHeld) {
+    event.preventDefault();
+    letGoOfSpace();
+  }
+});
+addEventListener("blur", letGoOfSpace);
+// A press on the canvas takes what a field of the inspector holds first, as Tab would,
+// before the press changes the selection that the field belongs to: a width typed for
+// one object never goes to the next one clicked.
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    const field = document.activeElement;
+    if (
+      event.target === canvas &&
+      field instanceof HTMLInputElement &&
+      inspector.contains(field)
+    ) {
+      field.blur();
+    }
+  },
+  true,
+);
+/** Gives the words of a text to the inspector, selected to type over. */
+function editWords(id: string) {
+  selection = [id];
+  pendingText = id;
+  chooseTool("select");
+  showPanel("inspector");
+  repaint();
+}
+// The middle button pans with every tool, as in the programs of drawing and of CAD,
+// and so does the left one while Space is held; the cursor grabs while it does.
 canvas.addEventListener("mousedown", (event) => {
   if (event.button === 1) {
     // Without it, Windows shows its autoscroll instead.
@@ -3242,7 +3339,7 @@ canvas.addEventListener("mousedown", (event) => {
   }
 });
 canvas.addEventListener("pointerdown", (event) => {
-  if (view && event.button === 1) {
+  if (view && (event.button === 1 || (event.button === 0 && spaceHeld))) {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
     canvas.dataset.panning = "true";
     canvas.setPointerCapture(event.pointerId);
@@ -3264,6 +3361,18 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (tool === "text") {
+    // On a text the tool edits its words, as in xTool Studio; elsewhere it writes one.
+    // Its field takes the focus once the press has given it to the canvas.
+    const hit = objectAt(
+      current,
+      pointIn(event, view),
+      (4 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    if (hit && current.objects[hit]?.kind === "text") {
+      setTimeout(() => editWords(hit));
+      return;
+    }
     void placeText(snappedIn(event, view));
     return;
   }
@@ -3417,8 +3526,12 @@ canvas.addEventListener("pointermove", (event) => {
     penMove(event);
     return;
   }
-  // Over a handle of the frame, the cursor says what a drag does.
-  if (!gesture && view && canvas.dataset.activeTool === "select") {
+  // Over a handle of the frame, the cursor says what a drag does; with Space held, it grabs.
+  if (
+    !(gesture || spaceHeld) &&
+    view &&
+    canvas.dataset.activeTool === "select"
+  ) {
     const frame = selectionFrame();
     const handle = frame && handleOf(frame, pointIn(event, view), view);
     canvas.style.cursor = handle ? cursorOf(handle) : "";
@@ -5281,9 +5394,29 @@ inspector.addEventListener("change", (event) => {
     void commit(edit);
     return;
   }
-  // The words and the size of a text, whose outline the font of the page gives.
+  // The words of a text, whose outline the font of the page gives: those of a text
+  // just written join the step that wrote it, and an emptied text goes.
+  if (input.name === "text") {
+    const id = stillThere(current, selection)[0];
+    const fresh = freshText?.id === id ? freshText : null;
+    freshText = null;
+    const edit = id
+      ? wordsEdit(current, id, input.value, outline, {
+          size: text("refused.size"),
+          empty: text("refused.text"),
+        })
+      : null;
+    if (typeof edit === "string") {
+      input.setAttribute("aria-invalid", "true");
+      input.title = edit;
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(edit && fresh ? { ...edit, joins: fresh.joins } : edit);
+    return;
+  }
+  // The size and the layout of a text.
   if (
-    input.name === "text" ||
     input.name === "fontSize" ||
     input.name === "capHeight" ||
     input.name === "letterSpacing" ||
@@ -5296,11 +5429,9 @@ inspector.addEventListener("change", (event) => {
       ? textEdit(
           current,
           id,
-          input.name === "text"
-            ? { text: input.value }
-            : input.name === "capHeight"
-              ? { fontSize: sizeOfCaps(current.objects[id], number) }
-              : { [input.name]: number },
+          input.name === "capHeight"
+            ? { fontSize: sizeOfCaps(current.objects[id], number) }
+            : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
@@ -9848,6 +9979,11 @@ canvas.addEventListener("dblclick", (event) => {
   );
   const kind = hit ? current.objects[hit]?.kind : undefined;
   const hitObject = hit ? current.objects[hit] : undefined;
+  // A text gives its words to the inspector, as in xTool Studio.
+  if (hit && kind === "text") {
+    editWords(hit);
+    return;
+  }
   // A code opens its sheet again, as its points are its modules.
   if (
     hit &&
@@ -10655,11 +10791,35 @@ async function placeText(at: [number, number]) {
   if (!(edit && added?.type === "add-object")) {
     return;
   }
-  pendingText = added.object.id;
+  const id = added.object.id;
+  pendingText = id;
+  freshText = { id, joins: `text:${id}:${performance.now()}` };
+  typedAhead = { words: null, leave: false };
   chooseTool("select");
   showPanel("inspector");
-  await commit(edit);
+  if (!(await commit({ ...edit, joins: freshText.joins }))) {
+    pendingText = null;
+    freshText = null;
+    typedAhead = null;
+  }
 }
+// The keys typed for a text just written before its field could take them wait for it,
+// rather than choose tools: with a large drawing, the field comes a moment later.
+addEventListener(
+  "keydown",
+  (event) => {
+    if (!(typedAhead && pendingText) || typesText(event.target)) {
+      return;
+    }
+    const next = typeAhead(typedAhead, event);
+    if (next) {
+      typedAhead = next;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  },
+  true,
+);
 
 // The parameters below the artboard: a value or a formula for each, one that is new,
 // and one that goes; each change computes every field that names it, in one step.
