@@ -624,9 +624,11 @@ import {
 import {
   plateBarHtml,
   plateBox,
+  plateEdges,
   plateTagAt,
   plateTagsHtml,
   plateWhat,
+  wheelAcross,
 } from "./plate-bar.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { providerKeysHtml } from "./provider-keys-view.ts";
@@ -1472,18 +1474,38 @@ function showPlates(at: View, shown: Document) {
   const summaries = plates > 1 ? plateSummaries(whole) : [];
   const key = `${locale}:${plateShown}:${JSON.stringify(summaries)}`;
   if (plateBar.dataset.shown !== key) {
+    // The focus stays in the bar: on the button that had it, such as the one that adds
+    // a plate, or on the plate shown where a plate had it, as the keys choose plates.
+    const active = document.activeElement as HTMLElement | null;
+    const focused = active && plateBar.contains(active) ? active : null;
+    const scrolled = plateTrack()?.scrollLeft ?? 0;
     plateBar.innerHTML = plateBarHtml(summaries, plateShown, locale);
     plateBar.dataset.shown = key;
-    // Where the plates are many, the bar scrolls: to a plate just added at its end,
-    // else to the plate shown.
-    if (summaries.length > Number(plateBar.dataset.count ?? 0)) {
-      plateBar.scrollLeft = plateBar.scrollWidth;
-    } else {
-      plateBar
-        .querySelector('[aria-pressed="true"]')
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const track = plateTrack();
+    const pressed = plateBar.querySelector<HTMLElement>(
+      '[aria-pressed="true"]',
+    );
+    // Where the plates are many, their track scrolls: to a plate just added at its
+    // end, else from where it was to the plate shown.
+    if (track && summaries.length > Number(plateBar.dataset.count ?? 0)) {
+      track.scrollLeft = track.scrollWidth;
+    } else if (track) {
+      track.scrollLeft = scrolled;
+      pressed?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    if (focused) {
+      const again =
+        focused.dataset.plateAdd !== undefined
+          ? plateBar.querySelector<HTMLElement>("[data-plate-add]")
+          : focused.dataset.plateScroll !== undefined
+            ? plateBar.querySelector<HTMLElement>(
+                `[data-plate-scroll="${focused.dataset.plateScroll}"]`,
+              )
+            : pressed;
+      again?.focus({ preventScroll: true });
     }
     plateBar.dataset.count = String(summaries.length);
+    showPlateEdges();
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
@@ -1500,6 +1522,54 @@ function showPlates(at: View, shown: Document) {
     tag.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
   }
 }
+/** The track of the plates, which scrolls where they are many; none for one plate. */
+function plateTrack(): HTMLElement | null {
+  return plateBar.querySelector<HTMLElement>(".plate-track");
+}
+/** The arrows at the ends of the track where the plates don't fit, and the fade of an end that hides more. */
+function showPlateEdges() {
+  const track = plateTrack();
+  const edges = track
+    ? plateEdges(track.scrollLeft, track.clientWidth, track.scrollWidth)
+    : { more: false, before: false, after: false };
+  plateBar.toggleAttribute("data-more", edges.more);
+  plateBar.toggleAttribute("data-before", edges.before);
+  plateBar.toggleAttribute("data-after", edges.after);
+  for (const arrow of plateBar.querySelectorAll<HTMLButtonElement>(
+    "[data-plate-scroll]",
+  )) {
+    arrow.disabled =
+      Number(arrow.dataset.plateScroll) < 0 ? !edges.before : !edges.after;
+  }
+}
+// Scroll events don't bubble, so the bar hears its track's as they pass down to it.
+plateBar.addEventListener("scroll", showPlateEdges, true);
+new ResizeObserver(showPlateEdges).observe(plateBar);
+// The wheel of a mouse scrolls the plates sideways, as a trackpad does.
+plateBar.addEventListener(
+  "wheel",
+  (event) => {
+    const track = plateTrack();
+    const across = wheelAcross(event.deltaX, event.deltaY);
+    if (!track || track.scrollWidth <= track.clientWidth || across === 0) {
+      return;
+    }
+    event.preventDefault();
+    track.scrollLeft += across;
+  },
+  { passive: false },
+);
+// The arrow keys show the plate before or after the one shown, as the bar is a toolbar.
+plateBar.addEventListener("keydown", (event) => {
+  if (
+    !(event.key === "ArrowLeft" || event.key === "ArrowRight") ||
+    !(event.target as Element).closest(".plate-track")
+  ) {
+    return;
+  }
+  event.preventDefault();
+  showPlate(plateShown + (event.key === "ArrowLeft" ? -1 : 1));
+});
 /** When the drawing takes more plates than before, the view shows them all. */
 function seePlates(shown: Document) {
   const plates = platesOf(shown);
@@ -1531,6 +1601,15 @@ function showPlate(at: number) {
 }
 plateBar.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>("button");
+  if (button?.dataset.plateScroll !== undefined) {
+    // An arrow scrolls the plates by most of what the track shows.
+    const track = plateTrack() as HTMLElement;
+    track.scrollBy({
+      left: Number(button.dataset.plateScroll) * track.clientWidth * 0.8,
+      behavior: "smooth",
+    });
+    return;
+  }
   if (!(button && current)) {
     return;
   }

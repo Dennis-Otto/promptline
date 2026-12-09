@@ -7921,6 +7921,64 @@ async function platesSteps(page, app) {
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 3,
   );
+  // Many plates scroll in their track, by the arrows at its ends and by the wheel, and
+  // the rest of the status bar keeps its size: the shield of the check shrank to
+  // nothing once.
+  await page.evaluate(() =>
+    window.app.edit("Many plates", [{ type: "set-plates", plates: 30 }]),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#plate-bar .plate").length === 30 &&
+      document.querySelector("#plate-bar")?.hasAttribute("data-more"),
+    null,
+    { timeout: 5_000 },
+  );
+  const shieldWidth = await page.$eval(
+    "#check svg",
+    (svg) => svg.getBoundingClientRect().width,
+  );
+  expect(
+    shieldWidth >= 12,
+    `With 30 plates the shield of the check is ${shieldWidth} px wide.`,
+  );
+  const trackAt = () =>
+    page.$eval("#plate-bar .plate-track", (track) => track.scrollLeft);
+  await page.$eval("#plate-bar .plate-track", (track) => {
+    track.scrollLeft = 0;
+  });
+  await page.waitForSelector('#plate-bar [data-plate-scroll="-1"]:disabled');
+  await page.click('#plate-bar [data-plate-scroll="1"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#plate-bar .plate-track").scrollLeft > 50 &&
+      !document.querySelector('#plate-bar [data-plate-scroll="-1"]').disabled,
+    null,
+    { timeout: 5_000 },
+  );
+  const beforeWheel = await trackAt();
+  await page.hover("#plate-bar .plate-track");
+  await page.mouse.wheel(0, 300);
+  await page.waitForFunction(
+    (before) =>
+      document.querySelector("#plate-bar .plate-track").scrollLeft > before,
+    beforeWheel,
+    { timeout: 5_000 },
+  );
+  // The arrow keys show the next plate, and the focus stays on the plate shown.
+  await page.click('#plate-bar [data-plate="1"]');
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#plate-bar [aria-pressed="true"]')?.dataset
+        .plate === "2" && document.activeElement?.dataset.plate === "2",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 3,
+  );
   // The drawing of one plate again for what follows.
   await page.evaluate(async () => {
     const shown = await window.app.document();

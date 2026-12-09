@@ -5,9 +5,11 @@ import { canvasSvg, fitView } from "../src/renderer/phone/view.ts";
 import {
   plateBarHtml,
   plateBox,
+  plateEdges,
   plateTagAt,
   plateTagsHtml,
   plateWhat,
+  wheelAcross,
 } from "../src/renderer/plate-bar.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -48,9 +50,52 @@ describe("the bar of the plates", () => {
     );
     assert.match(html, /Remove the empty plate 2/);
     assert.match(html, /class="plate-add"[^>]*>\+<\/button>$/);
+    // The plates scroll in a track between two arrows; the button that adds one stays
+    // outside it, in sight.
+    assert.match(
+      html,
+      /^<button type="button" class="plate-scroll" data-plate-scroll="-1" aria-label="Earlier plates" title="Earlier plates">‹<\/button><div class="plate-track"><button type="button" class="plate" data-plate="0"/,
+    );
+    assert.match(
+      html,
+      /<\/button><\/div><button type="button" class="plate-scroll" data-plate-scroll="1" aria-label="Later plates" title="Later plates">›<\/button><button type="button" class="plate-add"/,
+    );
     const german = plateBarHtml(PLATES, 0, "de");
     assert.match(german, /<b>Platte 2<\/b><span>leer<\/span>/);
     assert.match(german, /1 Teil\(e\) · 30 s/);
+    assert.match(
+      german,
+      /aria-label="Frühere Platten"[\s\S]*aria-label="Spätere Platten"/,
+    );
+  });
+
+  it("knows where more plates lie than the track shows, and scrolls them by the wheel", () => {
+    // All in sight, half a pixel of rounding aside.
+    assert.deepEqual(plateEdges(0, 400, 400.4), {
+      more: false,
+      before: false,
+      after: false,
+    });
+    // At the start, in the middle, and at the end of 1563 pixels of plates.
+    assert.deepEqual(plateEdges(0, 404, 1563), {
+      more: true,
+      before: false,
+      after: true,
+    });
+    assert.deepEqual(plateEdges(500, 404, 1563), {
+      more: true,
+      before: true,
+      after: true,
+    });
+    assert.deepEqual(plateEdges(1159, 404, 1563), {
+      more: true,
+      before: true,
+      after: false,
+    });
+    // The wheel of a mouse turns up or down, a trackpad sideways.
+    assert.equal(wheelAcross(0, 120), 120);
+    assert.equal(wheelAcross(-40, 3), -40);
+    assert.equal(wheelAcross(0, 0), 0);
   });
 
   it("says what lies on a plate", () => {

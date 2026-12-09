@@ -2,8 +2,10 @@
  * The plates of the drawing in the status bar: a button for each plate, with how many
  * parts lie on it and how long the laser runs it, which shows it and makes it the one
  * that xTool Studio opens; a button beside each empty plate that takes it away; and one
- * that adds a plate. Above the canvas, the name of each plate over its corner. As plain
- * functions, so that the tests run them without a page.
+ * that adds a plate. Many plates scroll in a track of their own, by the wheel or the
+ * arrows at its ends, while the button that adds one stays in sight. Above the canvas,
+ * the name of each plate over its corner. As plain functions, so that the tests run
+ * them without a page.
  */
 import { spokenTime } from "../shared/document/job.ts";
 import type { Document } from "../shared/document/model.ts";
@@ -23,8 +25,9 @@ export function plateWhat(plate: PlateSummary, locale: Locale): string {
 }
 
 /**
- * The buttons of the plates, the one shown pressed, and the one that adds a plate;
- * where the drawing takes one plate, only that one.
+ * The buttons of the plates in a track that scrolls, the one shown pressed, with an
+ * arrow at each end of the track that the page shows where the plates don't fit, and
+ * the one that adds a plate after it; where the drawing takes one plate, only that one.
  */
 export function plateBarHtml(
   plates: readonly PlateSummary[],
@@ -47,7 +50,40 @@ export function plateBarHtml(
         : "";
     return button + remove;
   });
-  return buttons.join("") + add;
+  const arrow = (by: -1 | 1) => {
+    const label = escapeHtml(text(by < 0 ? "plates.earlier" : "plates.later"));
+    return `<button type="button" class="plate-scroll" data-plate-scroll="${by}" aria-label="${label}" title="${label}">${by < 0 ? "‹" : "›"}</button>`;
+  };
+  return `${arrow(-1)}<div class="plate-track">${buttons.join("")}</div>${arrow(1)}${add}`;
+}
+
+/**
+ * Whether the plates are more than their track shows, and whether more lie before
+ * and after what it shows, from where it is scrolled to: half a pixel of rounding is
+ * none.
+ */
+export function plateEdges(
+  scrolled: number,
+  shown: number,
+  whole: number,
+): {
+  readonly more: boolean;
+  readonly before: boolean;
+  readonly after: boolean;
+} {
+  return {
+    more: whole - shown > 0.5,
+    before: scrolled > 0.5,
+    after: whole - shown - scrolled > 0.5,
+  };
+}
+
+/**
+ * How far a turn of the wheel scrolls the plates sideways: as far as it turns, up or
+ * down for a mouse, or sideways for a trackpad, whichever is more; 0 for none.
+ */
+export function wheelAcross(deltaX: number, deltaY: number): number {
+  return Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX;
 }
 
 /** The names of the plates above the canvas; none where the drawing takes one plate. */

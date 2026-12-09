@@ -6918,18 +6918,74 @@ svg.sheet-font-icon {
 /* The plates of the drawing in the status bar: each its name and what lies on it, the
    one shown in the accent; the button that adds a plate, and one that takes away an
    empty plate beside it. */
-#plate-bar {
+/* Only the plates give way where the status bar is full: the other buttons, the check
+   with its shield, which shrank to nothing, and the dividers keep their size. */
+#statusbar > * {
+  flex-shrink: 0;
+}
+
+#statusbar > #plate-bar {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 #plate-bar > * {
   flex: none;
+}
+
+/* The plates scroll in their track, by the wheel or the arrows at its ends, which show
+   only where they don't all fit; an end that hides more fades out. */
+#plate-bar > .plate-track {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scroll-padding-inline: 24px;
+  scrollbar-width: none;
+}
+
+#plate-bar .plate-track > * {
+  flex: none;
+}
+
+#plate-bar:not([data-more]) .plate-scroll {
+  display: none;
+}
+
+#plate-bar[data-before] .plate-track {
+  mask-image: linear-gradient(to right, transparent, #000 20px);
+}
+
+#plate-bar[data-after] .plate-track {
+  mask-image: linear-gradient(to left, transparent, #000 20px);
+}
+
+#plate-bar[data-before][data-after] .plate-track {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent
+  );
+}
+
+#statusbar #plate-bar .plate-scroll {
+  width: auto;
+  min-width: 20px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#statusbar #plate-bar .plate-scroll:disabled {
+  opacity: 0.3;
 }
 
 /* The status bar ends before the sidebar, so that many plates scroll in their bar
