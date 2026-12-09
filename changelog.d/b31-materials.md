@@ -1,3 +1,9 @@
 ### Added
 
 - **Your own materials, presets and example photos.** *Materials…* in the File menu, and *Edit Materials…* in the material menu of the layers panel, open the library: add a material of your own, change one of Promptline's or delete it, and *Restore Defaults* brings Promptline's back. With a material chosen, each layer has a menu of presets of its process, such as *Dark* and *Light*: *Save as Preset…* keeps the layer's power, speed and passes under a name, and choosing one sets them as one step that undo takes back. Example photos from the bed photo or a picture file teach the recognition of the bed your material, which it then suggests before one of Promptline's that looks alike. A project names its material, so it opens on another computer with its values. The chat does the same with `list_materials`, `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `apply_preset`, `rename_preset` and `add_material_sample`.
+
+- **Material tests that become presets, and a kerf test.** *Material Test…* in the + menu lays out a grid of powers and speeds around the values of your material to engrave, score or cut, each cell on a layer of its own with its values, labelled, which xTool Studio and the SVG keep. After lasering, click the best cell and choose *Save as Preset…*: its values become a preset of the material, such as *Dark*. *Kerf Test…* lays out a comb of slots and a tab: the slot that holds the tab tight tells the kerf, which a click in the inspector keeps for the material. The chat does the same with `make_material_test`, `make_kerf_test` and `save_preset` with a cell.
+
+### Changed
+
+- **The chat's `add_test_grid` is now `make_material_test`**, which takes ranges of power and speed, each from and to in steps, instead of lists of values.
