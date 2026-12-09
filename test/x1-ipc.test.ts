@@ -441,7 +441,7 @@ describe("the calls of the window to the X1", () => {
       await answered(() => {
         throw new Error("odd");
       }),
-      { ok: false, problem: "refused", message: "odd" },
+      { ok: false, problem: "failed", message: "odd" },
     );
     assert.deepEqual(await answered(() => thicknessIn(-1)), {
       ok: false,

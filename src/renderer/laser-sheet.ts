@@ -290,6 +290,7 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   "no-scan": "laser.problemNoScan",
   "out-of-reach": "laser.problemOutOfReach",
   "lid-open": "laser.problemLidOpen",
+  failed: "laser.problemFailed",
 };
 
 /** What went wrong with a call of a device, in the language of the window. */
