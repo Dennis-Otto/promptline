@@ -5123,9 +5123,138 @@ body.thinking .quick-actions {
   margin-top: 16px;
 }
 
+/* The names, a button that loads them from a file, the text that each column goes
+   into and the fit as rows of a label and its choice, then what becomes of them. */
+#series-sheet {
+  width: min(460px, calc(100vw - 48px));
+}
+
 #series-sheet.sheet textarea {
   width: 100%;
   margin-top: 8px;
+  font-size: 13px;
+}
+
+#series-sheet .series-load {
+  margin-top: 6px;
+}
+
+#series-sheet [data-series="load"] {
+  height: 24px;
+  padding: 0 12px;
+  background: var(--fill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#series-sheet .series-options,
+#series-sheet #series-columns {
+  display: grid;
+  gap: 6px;
+}
+
+#series-sheet .series-options {
+  margin-top: 10px;
+}
+
+#series-sheet .series-option {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+
+#series-sheet .series-option[hidden] {
+  display: none;
+}
+
+#series-sheet .series-option > span:first-child {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#series-sheet .series-option select {
+  min-width: 0;
+  width: 100%;
+}
+
+#series-sheet .series-option .with-unit {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+#series-sheet .series-option .with-unit input {
+  width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#series-sheet .series-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+#series-sheet .series-check input[name="nest"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#series-sheet .series-check:has(input:disabled) {
+  color: var(--text-secondary);
+}
+
+#series-sheet #series-plan {
+  min-height: 20px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+#series-sheet .series-summary {
+  margin: 0;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+#series-sheet .series-summary.warn {
+  color: inherit;
+  font-weight: 500;
+}
+
+#series-sheet .series-looks {
+  max-height: 132px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 12px;
+}
+
+#series-sheet .series-looks li {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 3px 0;
+  border-top: 0.5px solid var(--separator);
+}
+
+#series-sheet .series-looks .series-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#series-sheet .series-looks .series-what,
+#series-sheet .series-looks .series-more {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The orders, how many of each, the gap and the turn in one row, then what the plates hold. */

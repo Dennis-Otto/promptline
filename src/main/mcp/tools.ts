@@ -270,6 +270,16 @@ import {
   TAB_DEPTHS,
   TAB_WIDTHS,
 } from "../../shared/document/peel.ts";
+import {
+  columnHints,
+  NAME_COLUMN,
+  nameTable,
+  type PersonalFit,
+  personalRequest,
+  planProblems,
+  SHRUNK,
+  shapesAround,
+} from "../../shared/document/personalize.ts";
 import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   addPlateEdit,
@@ -313,7 +323,9 @@ import {
 } from "../../shared/document/scale.ts";
 import {
   filled,
+  MAX_SERIES,
   placeholders,
+  type SeriesRow,
   seriesEdit,
   seriesRows,
 } from "../../shared/document/series.ts";
@@ -402,7 +414,14 @@ import { textOf } from "../../shared/i18n.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import { inlayShown } from "../inlay.ts";
-import { fillShown, inProcessThread, Nesting, nestShown } from "../nesting.ts";
+import {
+  fillShown,
+  inProcessThread,
+  Nesting,
+  nestShown,
+  personalShown,
+} from "../nesting.ts";
+import { personalFonts, planOf } from "../personalize.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
@@ -3146,6 +3165,205 @@ export const TOOLS: readonly Tool[] = [
       const made = seriesEdit(document, design, rows, words);
       step(workspace, made.label, made.operations);
       return { copies: rows.length, left: made.left };
+    },
+  }),
+  tool({
+    name: "personalize_design",
+    title: "Personalise a design for a list of names",
+    description: `Makes the same design once for each name of a list, such as a Christmas bauble with another name on each: use it, rather than copies and booleans by hand, wherever the name is a text of the design. The template (a group, or the objects of the design) takes the first name, a copy each other, each a group named after its name. The name takes the place of the words of the text named by text (the only text of the design, or the one whose words are the name of a column, unless given), in their font and in the middle of where they were: as large as they were, smaller where it is longer, so that it never runs over their width (fit box; width gives a wider room in mm), or over a closed shape of the design (fit shape, in its middle; the smallest shape around the text unless shape names one); fit none keeps their size whatever the length. A text along a curve or bent by a radius stays on it. rows fill several texts, a column each: a text whose words are the name of a column, or that says {Column}, takes it by itself, and columns gives the others; file reads the names, or a table with a first line of columns, from a file of the chat, such as a CSV. The copies are nested by their shapes onto the plates beside the app, which shows each copy and each way as it comes; all of it is one step that undo takes back. With nest false they go in rows at once; with plates false onto the first plate only; with onPieces onto the pieces that the camera of the X1 found on the bed. With preview, nothing changes: it only says what would become of the names. Returns how many names; those that kept less than ${SHRUNK * 100} % of the size, in percent; those with characters that the font lacks, which would draw as empty boxes (tell the user, or take another font); those that didn't fit into their shape and took the width of the words instead; and, once made, each copy with its group, how many no plate took, and how many plates the drawing takes.`,
+    input: {
+      template: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects of the design, or of its group"),
+      text: z
+        .string()
+        .optional()
+        .describe("Id or name of the text of the design that takes the names"),
+      names: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(MAX_SERIES)
+        .optional()
+        .describe("The names, a copy for each"),
+      rows: z
+        .array(z.record(z.string(), z.string()))
+        .min(1)
+        .max(MAX_SERIES)
+        .optional()
+        .describe(
+          'Rows of a table, a copy for each, each with the value of each column, such as {"Name": "Anna", "Datum": "24.12."}',
+        ),
+      file: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a file of the chat with the names, one per line, or a table, such as a CSV",
+        ),
+      columns: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe(
+          "The column of the rows that each text takes, by the id or the name of the text",
+        ),
+      fit: z
+        .enum(["box", "shape", "none"])
+        .optional()
+        .describe(
+          "Into the width of the words (box, unless given), into a closed shape (shape), or at their size (none)",
+        ),
+      width: mm(
+        "The width that the names fit into, that of the words of the text unless given",
+      )
+        .positive()
+        .optional(),
+      shape: z
+        .string()
+        .optional()
+        .describe(
+          "Id or name of the closed shape that the names fit into with fit shape",
+        ),
+      margin: mm("The space from the edge of the shape, 2 unless given")
+        .nonnegative()
+        .optional(),
+      nest: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the copies are nested by their shapes, true unless given; false lays them in rows at once",
+        ),
+      plates: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether what doesn't fit goes onto further plates, true unless given",
+        ),
+      onPieces: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each name goes onto a piece of its own that the camera of the X1 found on the bed, false unless given",
+        ),
+      preview: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether only to say what would become of the names, false unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (
+      workspace,
+      {
+        template,
+        text,
+        names,
+        rows,
+        file,
+        columns,
+        fit,
+        width,
+        shape,
+        margin,
+        nest,
+        plates,
+        onPieces,
+        preview,
+      },
+    ) => {
+      const document = workspace.history.document;
+      const design = idsOf(document, template);
+      const objectOf = (ref: string) =>
+        namedOf(document, ref, { groups: false }).id;
+      const main = text === undefined ? undefined : objectOf(text);
+      if (file !== undefined && !workspace.attachment) {
+        throw new DocumentError("Only the chat of Promptline sends files.");
+      }
+      // A plain list fills the first placeholder of the text, else the column Name.
+      const column =
+        placeholders(document, main ? [main] : design)[0] ?? NAME_COLUMN;
+      const table: readonly SeriesRow[] =
+        file !== undefined
+          ? nameTable(
+              new TextDecoder().decode(
+                (workspace.attachment as (file: string) => Uint8Array)(file),
+              ),
+              columnHints(document, design),
+              [NAME_COLUMN, ...placeholders(document, design)],
+            ).rows
+          : (rows ?? (names ?? []).map((name) => ({ [column]: name })));
+      const ask = {
+        design,
+        text: main,
+        rows: table,
+        texts: columns
+          ? Object.fromEntries(
+              Object.entries(columns).map(([ref, each]) => [
+                objectOf(ref),
+                each,
+              ]),
+            )
+          : undefined,
+        fit: (fit === "none"
+          ? { kind: "none" }
+          : { kind: "box", width }) as PersonalFit,
+      };
+      let request = personalRequest(document, ask);
+      if (fit === "shape") {
+        const around =
+          shape === undefined
+            ? shapesAround(document, request.design, request.text)[0]
+            : objectOf(shape);
+        if (around === undefined) {
+          throw new DocumentError(
+            `${document.objects[request.text]?.name} lies in no closed shape of the design: name one with shape, or fit the names into the width of its words.`,
+          );
+        }
+        request = personalRequest(document, {
+          ...ask,
+          text: request.text,
+          fit: { kind: "shape", shape: around, margin },
+        });
+      }
+      const system = workspace.fonts
+        ? (family: string) => (workspace.fonts as FontSource).bytes(family)
+        : undefined;
+      if (preview) {
+        return planProblems(
+          await planOf(workspace.work ?? inlineWork, document, request, system),
+        );
+      }
+      const outcome = await personalShown(
+        nestingOf(workspace),
+        workspace.history,
+        {
+          request,
+          fonts: await personalFonts(document, request, system),
+          layout: onPieces ? "pieces" : nest === false ? "rows" : "nest",
+          limit: plates === false ? 1 : undefined,
+        },
+        (look) => workspace.progress?.(look),
+        (made) => step(workspace, made.label, made.operations),
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The series ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing changed; make it again if the user still wants it.",
+        );
+      }
+      const made = outcome.result;
+      return {
+        ...planProblems(made.lines),
+        copies: made.copies,
+        left: made.left,
+        plates: made.plates,
+        ...(made.unplaced
+          ? {
+              unplaced: made.unplaced,
+              empty: made.empty,
+              smaller: made.smaller,
+            }
+          : {}),
+      };
     },
   }),
   tool({

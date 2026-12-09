@@ -355,7 +355,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5538,6 +5538,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await codesSteps(page, app);
   await stampSteps(page, app);
   await inlaySteps(page, app);
+  await personalizeSteps(page, app);
 }
 
 /** A rectangle of the walks of the check, outlined in black and without a fill. */
@@ -10670,4 +10671,274 @@ async function inlaySteps(page, app) {
   await page.evaluate(() => window.app.setSettings({ language: "en" }));
   await page.waitForFunction(() => document.documentElement.lang === "en");
   console.log(`Inlay checked in ${Date.now() - started} ms.`);
+}
+
+/**
+ * A series of names as a user makes it: a bauble with a name in a group; Series of
+ * Names, from the menu, opens the sheet; pasted names, the long one and one with a
+ * letter that Inter lacks, are named in the plan before anything is made; fitted into
+ * the ball, the copies come one after the other on the canvas, each group named after
+ * its name, the long name smaller, then nested, all of it one step that undo takes
+ * back. In German, the sheet's labels fit on their lines. The chat makes the same with
+ * personalize_design.
+ */
+async function personalizeSteps(page, app) {
+  const started = Date.now();
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    const object = (index, object) => ({
+      type: "add-object",
+      layer: layer.id,
+      index,
+      object: {
+        style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: null,
+        group: "p-group",
+        ...object,
+      },
+    });
+    return window.app.edit("A bauble", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...Object.keys(shown.groups ?? {}).map((id) => ({
+        type: "remove-group",
+        id,
+      })),
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      { type: "add-group", group: { id: "p-group", name: "Sample bauble" } },
+      object(0, {
+        id: "p-ball",
+        kind: "ellipse",
+        name: "Sample ball",
+        transform: [1, 0, 0, 1, 60, 60],
+        radiusX: 30,
+        radiusY: 30,
+      }),
+      object(1, {
+        id: "p-eye",
+        kind: "ellipse",
+        name: "Sample eye",
+        transform: [1, 0, 0, 1, 60, 26],
+        radiusX: 3,
+        radiusY: 3,
+      }),
+      object(2, {
+        id: "p-name",
+        kind: "text",
+        name: "Sample name",
+        transform: [1, 0, 0, 1, 48, 56],
+        style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+        text: "Anna",
+        fontFamily: "Inter",
+        fontSize: 10,
+        d: "M 0 0 L 24 0 L 24 8 L 0 8 Z",
+      }),
+    ]);
+  });
+  expect(!refused, `The bauble was refused: ${refused}.`);
+  await page.click('[data-panel="layers"]');
+  await page.click('#layers .node[data-object="p-name"]');
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "series",
+    ),
+  );
+  await page.waitForSelector("#series-sheet[open]");
+  // The sheet keeps the names of the series before; without names, it makes nothing.
+  await page.fill('#series-form textarea[name="rows"]', "");
+  const choices = await page.evaluate(() => ({
+    columns: [
+      ...document.querySelectorAll("#series-columns .series-option span"),
+    ].map((each) => each.textContent),
+    texts: [
+      ...document.querySelectorAll(
+        '#series-columns select[name="column"] option',
+      ),
+    ].map((each) => each.textContent),
+    fits: [
+      ...document.querySelectorAll('#series-form select[name="fit"] option'),
+    ].map((each) => each.value),
+    make: document.querySelector('#series-form button[type="submit"]').disabled,
+  }));
+  expect(
+    JSON.stringify(choices.columns) === '["Names into"]' &&
+      JSON.stringify(choices.texts) === '["“Anna”"]' &&
+      JSON.stringify(choices.fits) === '["box","shape:p-ball","none"]' &&
+      choices.make,
+    `The sheet offered ${JSON.stringify(choices)}.`,
+  );
+  const planned = async () => {
+    await page.waitForFunction(
+      () =>
+        !document
+          .querySelector("#series-plan")
+          ?.textContent.includes("Checking"),
+      null,
+      { timeout: 30_000 },
+    );
+    return page.textContent("#series-plan");
+  };
+  await page.fill(
+    '#series-form textarea[name="rows"]',
+    "Anna\nBen\nMaximiliane-Sophie\nŁukasz",
+  );
+  const plan = await planned();
+  expect(
+    plan.startsWith(
+      "4 names · 1 shrink a lot · 1 with characters the font lacks",
+    ) &&
+      plan.includes("Maximiliane-Sophie") &&
+      plan.includes("lacks Ł"),
+    `The plan said ${plan}.`,
+  );
+  await page.selectOption('#series-form select[name="fit"]', "shape:p-ball");
+  const inBall = await planned();
+  const widthShown = await page.isVisible('#series-form input[name="width"]');
+  expect(
+    !widthShown && /Maximiliane-Sophie\d+%/.test(inBall),
+    `In the ball the plan said ${inBall}, the width ${widthShown ? "shown" : "hidden"}.`,
+  );
+  await page.evaluate(() => {
+    globalThis.seriesLooks = [];
+    window.app.onNestProgress((look) =>
+      globalThis.seriesLooks.push(
+        look
+          ? {
+              kind: look.kind,
+              made: look.made,
+              window: look.window === true,
+              stop: !document.querySelector("#nest-look .nest-stop")?.hidden,
+              objects: Object.keys(look.document.objects).length,
+            }
+          : null,
+      ),
+    );
+  });
+  const steps = (await page.evaluate(() => window.app.history())).done.length;
+  await page.click('#series-form button[type="submit"]');
+  await page.waitForSelector("#series-sheet[open]", { state: "detached" });
+  // The step of the series, once it is there or the time is up.
+  const until = Date.now() + 60_000;
+  while (
+    (await page.evaluate(() => window.app.history())).done.length === steps &&
+    Date.now() < until
+  ) {
+    await page.waitForTimeout(100);
+  }
+  await page.waitForFunction(() => globalThis.seriesLooks.at(-1) === null);
+  const looks = await page.evaluate(() => globalThis.seriesLooks);
+  const made = await page.evaluate(() => window.app.document());
+  const groups = Object.values(made.groups ?? {}).map((group) => group.name);
+  const names = Object.values(made.objects)
+    .filter((object) => object.kind === "text")
+    .map((object) => [object.text, object.fontSize]);
+  const balls = Object.values(made.objects).filter(
+    (object) => object.kind === "ellipse" && object.radiusX === 30,
+  );
+  const history = await page.evaluate(() => window.app.history());
+  const series = looks.filter((look) => look?.kind === "series");
+  expect(
+    JSON.stringify(groups) === '["Anna","Ben","Maximiliane-Sophie","Łukasz"]' &&
+      names.length === 4 &&
+      names[2][1] < 10 &&
+      names[1][1] === 10 &&
+      balls.length === 4 &&
+      history.done.length === steps + 1 &&
+      history.done.at(-1).label === "Make a series of 4 names" &&
+      history.done.at(-1).agent === null,
+    `The series made ${JSON.stringify({ groups, names, balls: balls.length, last: history.done.at(-1) })}.`,
+  );
+  expect(
+    series.length >= 2 &&
+      series.at(-1).made === 4 &&
+      series.at(-1).objects === 12 &&
+      series.every((look) => look.window && look.stop) &&
+      looks.some((look) => look?.kind === "nesting") &&
+      looks.at(-1) === null,
+    `The canvas showed ${JSON.stringify(looks)}.`,
+  );
+  // The ball is the design's own group, named after the first name.
+  await page.evaluate(() => window.app.undo());
+  const undone = await page.evaluate(() => window.app.document());
+  expect(
+    Object.keys(undone.objects).length === 3 &&
+      undone.groups?.["p-group"]?.name === "Sample bauble",
+    `Undo left ${JSON.stringify(Object.values(undone.groups ?? {}))}.`,
+  );
+  // In German, each label of the sheet fits on its line.
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  await page.click('#layers .node[data-object="p-name"]');
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "series",
+    ),
+  );
+  await page.waitForSelector("#series-sheet[open]");
+  const german = await page.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        "#series-sheet .series-option > span:first-child, #series-sheet .series-check, #series-sheet .series-pieces, #series-sheet [data-series], #series-sheet .sheet-buttons button",
+      ),
+    ].map((each) => ({
+      text: each.textContent.trim(),
+      wraps:
+        each.scrollWidth > each.clientWidth + 1 ||
+        each.getBoundingClientRect().height >
+          2 * parseFloat(getComputedStyle(each).fontSize) + 6,
+    })),
+  );
+  expect(
+    german.length >= 6 &&
+      german.some((each) => each.text === "Namen in") &&
+      german.some((each) => each.text === "Auf Platten verschachteln") &&
+      german.every((each) => !each.wraps),
+    `German labels of the sheet wrap: ${JSON.stringify(german)}.`,
+  );
+  await page.click('#series-form [value="cancel"]');
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  // The chat's way, where this Promptline holds the port of MCP.
+  const client = await mcpClient(page, "e2e-series");
+  if (client === null) {
+    console.log(
+      "personalize_design goes untested here: another Promptline holds the port of MCP.",
+    );
+  } else {
+    try {
+      const preview = await callTool(client, "personalize_design", {
+        template: ["Sample bauble"],
+        names: ["Dora", "Łukasz"],
+        preview: true,
+      });
+      expect(
+        preview.names === 2 &&
+          preview.missing[0]?.name === "Łukasz" &&
+          (await page.evaluate(() => window.app.history())).done.length ===
+            steps,
+        `The preview said ${JSON.stringify(preview)}.`,
+      );
+      const byChat = await callTool(client, "personalize_design", {
+        template: ["Sample bauble"],
+        names: Array.from({ length: 12 }, (_, at) => `Probe ${at + 1}`),
+        fit: "shape",
+      });
+      expect(
+        byChat.copies.length === 12 && byChat.left === 0,
+        `personalize_design made ${JSON.stringify(byChat)}.`,
+      );
+      await page.evaluate(() => window.app.undo());
+    } finally {
+      await client.close();
+    }
+  }
+  console.log(`A series of names walked in ${Date.now() - started} ms.`);
 }

@@ -84,6 +84,14 @@ describe("a series of a design", () => {
     );
     assert.equal(made.label, "Make a series of 2");
     assert.equal(stepLabel(made.label, "de"), "Serie von 2 erstellen");
+    assert.equal(
+      stepLabel("Make a series of 1 name", "de"),
+      "Serie mit 1 Namen erstellen",
+    );
+    assert.equal(
+      stepLabel("Make a series of 12 names", "de"),
+      "Serie mit 12 Namen erstellen",
+    );
     const series = applyAll(document, made.operations).document;
     const texts = Object.values(series.objects).filter(
       (each): each is TextObject => each.kind === "text",
@@ -266,7 +274,10 @@ describe("a series of a design", () => {
       inspect(document, ["title"], bounds, "de"),
       "de",
     );
-    assert.match(html, /data-act="series"[^>]*>Serie erstellen</);
+    assert.match(
+      html,
+      /data-act="series" title="Der Entwurf einmal für jeden Namen[^>]*>Serie mit Namen …</,
+    );
     assert.equal(
       inspectorHtml(inspect(document, ["frame"], bounds)).includes(
         'data-act="series"',

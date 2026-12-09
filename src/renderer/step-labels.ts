@@ -250,6 +250,8 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   ],
   [/^Set the material (.+)$/, (a) => `Material ${a} setzen`],
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
+  [/^Make a series of 1 name$/, () => "Serie mit 1 Namen erstellen"],
+  [/^Make a series of (\d+) names$/, (a) => `Serie mit ${a} Namen erstellen`],
   [/^Personalise 1 piece$/, () => "1 Werkstück personalisieren"],
   [/^Personalise (\d+) pieces$/, (a) => `${a} Werkstücke personalisieren`],
   [/^Place (\d+) more of (.+)$/, (a, b) => `${a}× ${b} platzieren`],

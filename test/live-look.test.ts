@@ -68,6 +68,20 @@ describe("what a nesting tries, in words", () => {
     );
   });
 
+  it("counts the names of a series made so far", () => {
+    assert.deepEqual(
+      nestLookText({ kind: "series", document: board, made: 3, of: 40 }, "de"),
+      { title: "Serie mit Namen", detail: "3 von 40 Namen" },
+    );
+    assert.deepEqual(
+      nestLookText(
+        { kind: "series", document: board, made: 0, of: 2, window: true },
+        "en",
+      ),
+      { title: "Series of names", detail: "0 of 2 names" },
+    );
+  });
+
   it("counts the copies that fit so far, in the language of the user", () => {
     assert.deepEqual(
       nestLookText({ kind: "fitting", document: board, count: 7 }, "de"),

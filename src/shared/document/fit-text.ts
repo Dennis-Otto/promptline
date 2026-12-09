@@ -41,10 +41,15 @@ const MIDDLES = 16;
 /** A size has to be this much larger before the text breaks into more lines for it. */
 const BREAK_GAIN = 1.02;
 
-/** How the text is fitted: the margin, and whether its words may break into lines. */
+/**
+ * How the text is fitted: the margin, whether its words may break into lines, and the
+ * largest size of font that it may take, as a name of a series that fits into a shape
+ * no larger than the design had it.
+ */
 export interface FitTextOptions {
   readonly margin?: number | undefined;
   readonly lines?: boolean | undefined;
+  readonly most?: number | undefined;
 }
 
 /** The text fitted: the step, its size of font, its words and how many lines they take. */
@@ -210,8 +215,19 @@ export function fitTextEdit(
         ),
     );
     let low = 0;
-    let high = Math.max(most, 0) + 1;
+    let high =
+      Math.min(
+        Math.max(most, 0),
+        Math.floor((options.most ?? Number.POSITIVE_INFINITY) * 100),
+      ) + 1;
     let found: { size: number; outline: string; move: Point } | null = null;
+    // Below a largest size, most words fit at it, which one try tells.
+    if (options.most !== undefined && high > 1) {
+      const top = fitAt(words, layout, (high - 1) / 100);
+      if (top) {
+        return { size: (high - 1) / 100, ...top };
+      }
+    }
     while (high - low > 1) {
       const middle = Math.floor((low + high) / 2);
       const fit = fitAt(words, layout, middle / 100);

@@ -4,10 +4,12 @@
  * Windows never calls Promptline "not responding" while it nests. The worker tells a
  * way that it tries every PROGRESS_EVERY ms, which the window draws. One nesting runs
  * at a time: a new one, Escape in the window or a step of the drawing ends the one
- * that runs, and the drawing stays as it was.
+ * that runs, and the drawing stays as it was. A series of names runs there too: its
+ * copies, each told as it is made, then their nesting.
  */
 import { readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
+import opentype from "opentype.js";
 import { type Document, DocumentError } from "../shared/document/model.ts";
 import {
   type FillRequest,
@@ -21,29 +23,48 @@ import {
   runFill,
   throttled,
 } from "../shared/document/nest-job.ts";
+import { applyAll } from "../shared/document/operations.ts";
+import {
+  type PersonalJob,
+  type PersonalResult,
+  personalJob,
+  personalTeller,
+} from "../shared/document/personal-job.ts";
+import type { CopyProgress } from "../shared/document/personalize.ts";
 import type {
   Filled,
   FillOptions,
   SvgFile,
 } from "../shared/document/svg-files.ts";
+import type { OutlineFont } from "../shared/document/text.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 
+/** A font of a series parsed from the bytes that the main process sent, in the worker or beside it. */
+export function parsedFont(_family: string, bytes: Uint8Array): OutlineFont {
+  return opentype.parse(new Uint8Array(bytes).buffer) as OutlineFont;
+}
+
 /**
- * What the worker tells: a way that it tried, what a search for a size tries, its
- * result, or why it failed, `refused` where the drawing can't be nested so.
+ * What the worker tells: a way that it tried, what a search for a size tries, the
+ * copies of a series made since it last told, its result, or why it failed, `refused`
+ * where the drawing can't be nested so.
  */
 export type NestMessage =
   | { readonly type: "progress"; readonly progress: NestProgress }
   | { readonly type: "look"; readonly look: NestLook }
-  | { readonly type: "done"; readonly result: NestResult | Filled | null }
+  | { readonly type: "copies"; readonly copies: CopyProgress }
+  | {
+      readonly type: "done";
+      readonly result: NestResult | Filled | PersonalResult | null;
+    }
   | {
       readonly type: "failed";
       readonly message: string;
       readonly refused?: boolean;
     };
 
-/** What a worker is asked: a nesting onto the plates, or the drawings of files to fill the material with. */
-export type NestJob = NestRequest | FillRequest;
+/** What a worker is asked: a nesting onto the plates, the drawings of files to fill the material with, or a series of names. */
+export type NestJob = NestRequest | FillRequest | PersonalJob;
 
 /** The thread of a worker as the nesting uses it, which the tests stand in for. */
 export interface NestThread {
@@ -79,13 +100,14 @@ export class Nesting {
   }
 
   /**
-   * Runs a nesting in a thread of its own and tells each way that it tries, and what a
-   * search for a size tries; the one that ran before ends, cancelled. It fails where
-   * the worker does, with a DocumentError where the drawing can't be nested so.
+   * Runs a nesting in a thread of its own and tells each way that it tries, what a
+   * search for a size tries, and the copies of a series as they are made; the one that
+   * ran before ends, cancelled. It fails where the worker does, with a DocumentError
+   * where the drawing can't be nested so.
    */
   run<R = NestResult | null>(
     request: NestJob,
-    tell: (told: NestProgress | NestLook) => void,
+    tell: (told: NestProgress | NestLook | CopyProgress) => void,
   ): Promise<NestOutcome<R>> {
     this.cancel();
     return new Promise((resolve, reject) => {
@@ -115,6 +137,8 @@ export class Nesting {
           tell(message.progress);
         } else if (message.type === "look") {
           tell(message.look);
+        } else if (message.type === "copies") {
+          tell(message.copies);
         } else if (message.type === "done") {
           end({ kind: "done", result: message.result });
         } else {
@@ -170,18 +194,31 @@ export function inProcessThread(
         );
         return;
       }
-      const steps = nestJob(request);
-      const tell = throttled(
-        (progress: NestProgress) => send({ type: "progress", progress }),
-        every,
-      );
+      const personal = "personal" in request;
+      const steps: Generator<NestProgress | CopyProgress, unknown> = personal
+        ? personalJob(request, parsedFont)
+        : nestJob(request);
+      const progress = (progress: NestProgress) =>
+        send({ type: "progress", progress });
+      const tell: (told: NestProgress | CopyProgress) => void = personal
+        ? personalTeller(
+            {
+              copies: (copies) => send({ type: "copies", copies }),
+              nest: progress,
+            },
+            every,
+          )
+        : (throttled(progress, every) as (told: unknown) => void);
       const go = () => {
         const until = performance.now() + slice;
         try {
           while (!ended) {
             const next = steps.next();
             if (next.done) {
-              send({ type: "done", result: next.value });
+              send({
+                type: "done",
+                result: next.value as NestResult | PersonalResult | null,
+              });
               return;
             }
             tell(next.value);
@@ -273,6 +310,61 @@ export async function nestShown(
     if (outcome.result) {
       commit(outcome.result);
     }
+    return outcome;
+  } finally {
+    show(null);
+  }
+}
+
+/**
+ * Makes a series of names of the drawing as the history has it now beside the main
+ * process, and shows each copy as it is made and each way that the nesting of the
+ * copies tries; then commits its result, one step, and only then shows nothing more.
+ * Cancelled where the drawing changed meanwhile, and then nothing changes. `window`
+ * marks what it shows as the window's own, which the chat then doesn't show.
+ */
+export async function personalShown(
+  nesting: Nesting,
+  history: { readonly document: Document },
+  job: Omit<PersonalJob, "personal" | "document">,
+  show: (look: NestLook | null) => void,
+  commit: (made: PersonalResult) => void,
+  window = false,
+): Promise<NestOutcome<PersonalResult>> {
+  const start = history.document;
+  const own = window ? { window } : {};
+  let working = start;
+  show({
+    kind: "series",
+    document: start,
+    made: 0,
+    of: job.request.rows.length,
+    ...own,
+  });
+  try {
+    const outcome = await nesting.run<PersonalResult>(
+      { personal: true, ...job, document: start },
+      (told) => {
+        // A series tells its copies, then the ways of their nesting.
+        const step = told as CopyProgress | NestProgress;
+        if ("made" in step) {
+          working = applyAll(working, step.operations).document;
+          show({
+            kind: "series",
+            document: working,
+            made: step.made,
+            of: step.of,
+            ...own,
+          });
+        } else {
+          show({ ...lookOf(working, step), ...own });
+        }
+      },
+    );
+    if (outcome.kind === "cancelled" || history.document !== start) {
+      return { kind: "cancelled" };
+    }
+    commit(outcome.result);
     return outcome;
   } finally {
     show(null);

@@ -36,6 +36,11 @@ import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
 import type { DepthMethod, Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import type { PersonalLayout } from "../shared/document/personal-job.ts";
+import type {
+  PersonalAsk,
+  PersonalLine,
+} from "../shared/document/personalize.ts";
 import type { TemplateView } from "../shared/document/templates.ts";
 import type {
   AskedGeometry,
@@ -123,6 +128,29 @@ export interface AppApi {
         plates: number;
       }
     | { refused: string }
+    | null
+  >;
+  /**
+   * What becomes of each name of a series before anything is made: whether it shrinks,
+   * the characters its font lacks, and whether it fits its shape; or why not.
+   */
+  personalizePlan(
+    ask: PersonalAsk,
+  ): Promise<{ lines: PersonalLine[] } | { error: string }>;
+  /**
+   * Makes a series of names beside the main process, as one step of the user, and lays
+   * its copies out as `layout` says: how many copies, how many no plate or piece took,
+   * how many plates the drawing takes, and the names that found no piece; null where
+   * it was ended, or why it failed.
+   */
+  personalize(ask: PersonalAsk & { layout: PersonalLayout }): Promise<
+    | {
+        copies: number;
+        left: number;
+        plates: number;
+        unplaced: string[];
+      }
+    | { error: string }
     | null
   >;
   /** Sends a message to the agent of the chat, with the files that go with it. */
@@ -901,6 +929,12 @@ export function nestLookText(
     return {
       title: text("nest.look.fitting"),
       detail: text("nest.look.count", { count: look.count }),
+    };
+  }
+  if (look.kind === "series") {
+    return {
+      title: text("nest.look.series"),
+      detail: text("nest.look.names", { made: look.made, of: look.of }),
     };
   }
   const size = formatNumber(locale, look.size);

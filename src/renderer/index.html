@@ -1011,21 +1011,62 @@
     </dialog>
     <dialog id="series-sheet" class="glass sheet" aria-labelledby="series-title">
       <header>
-        <h2 id="series-title" data-i18n="series.title">Series</h2>
+        <h2 id="series-title" data-i18n="series.title">Series of Names</h2>
       </header>
       <form id="series-form" method="dialog">
-        <p class="hint" id="series-fields"></p>
+        <p class="hint" id="series-fields" data-i18n="series.fields">
+          One name per line, or a table whose first line names its columns, such
+          as a CSV. Each name makes a copy of the design.
+        </p>
         <textarea
           name="rows"
-          rows="8"
+          rows="6"
           spellcheck="false"
-          aria-label="Lines"
+          aria-label="Names"
           data-i18n-label="series.rows"
         ></textarea>
+        <div class="series-load">
+          <button type="button" data-series="load" data-i18n="series.load">
+            Load CSV…
+          </button>
+          <input
+            type="file"
+            name="file"
+            accept=".csv,.tsv,.txt,text/csv,text/plain"
+            hidden
+          >
+        </div>
+        <div class="series-options">
+          <div id="series-columns"></div>
+          <label class="series-option"
+            ><span data-i18n="series.fit">Fit</span>
+            <select name="fit"></select
+          ></label>
+          <label
+            class="series-option series-width"
+            title="The width in mm that a name may take at most; the width of the text of the design where it is empty"
+            data-i18n-title="series.widthHint"
+            ><span data-i18n="series.width">Width</span>
+            <span class="with-unit"
+              ><input name="width" inputmode="decimal" autocomplete="off"><span
+                class="unit"
+                >mm</span
+              ></span
+            ></label
+          >
+        </div>
+        <label
+          class="series-check"
+          title="The copies nested by their shapes onto as many plates as they need; else in rows on the artboard"
+          data-i18n-title="series.nestHint"
+          ><input type="checkbox" name="nest" checked>
+          <span data-i18n="series.nest">Nest onto plates</span></label
+        >
         <label class="series-pieces"
           ><input type="checkbox" name="pieces">
           <span id="series-pieces">On the pieces found</span></label
         >
+        <div id="series-plan" role="status" aria-live="polite"></div>
         <div class="sheet-buttons">
           <button type="button" value="cancel" data-i18n="series.cancel">
             Cancel

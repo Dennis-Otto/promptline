@@ -3,6 +3,7 @@
  * writes: read once from its package, as the page reads its own copy.
  */
 
+import type { NonSharedBuffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import opentype from "opentype.js";
@@ -16,13 +17,18 @@ import { FONT_FAMILY, type OutlineFont } from "../shared/document/text.ts";
 export const FONT_FILE = "@fontsource/inter/files/inter-latin-400-normal.woff";
 
 let font: OutlineFont | null = null;
+let fontBytes: NonSharedBuffer | null = null;
+
+/** The bytes of the font, read once, for a worker that parses it itself. */
+export function mainFontBytes(): NonSharedBuffer {
+  fontBytes ??= readFileSync(createRequire(import.meta.url).resolve(FONT_FILE));
+  return fontBytes;
+}
 
 /** The font, read and parsed at the first text. */
 export function mainFont(): OutlineFont {
   if (!font) {
-    const bytes = readFileSync(
-      createRequire(import.meta.url).resolve(FONT_FILE),
-    );
+    const bytes = mainFontBytes();
     font = opentype.parse(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     );
@@ -66,6 +72,14 @@ export function knownFont(
         Buffer.from(kept.src.slice(kept.src.indexOf(",") + 1), "base64"),
       )
     : (known.get(`system:${family}`) ?? null);
+}
+
+/**
+ * A font that a job of a series brings as bytes, parsed once for its family and its
+ * length, as the same font comes again with each plan that the sheet asks for.
+ */
+export function jobFont(family: string, bytes: Uint8Array): OutlineFont {
+  return parsedOnce(`job:${family}:${bytes.byteLength}`, bytes);
 }
 
 /** Keeps a font of this computer that the main process read, for the texts along a curve. */
