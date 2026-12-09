@@ -36,3 +36,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0348](0348-the-phone-shows-the-x1s-live-video-made-once-for-every-phone.md) | The phone shows the X1's live video, made once for every phone | accepted |
 | [0350](0350-the-home-screen-app-hands-the-live-video-to-safari-by-a-link-that-holds-once.md) | The home-screen app hands the live video to Safari by a link that holds once | accepted |
 | [0354](0354-specks-under-2-mm2-are-the-materials-own-and-a-photo-keeps-no-more-than-a-bed-does.md) | Specks under 2 mm² are the material's own, and a photo keeps no more than a bed does | accepted |
+| [0357](0357-the-home-screen-app-opens-safari-by-https-which-promptline-answers-with-a-certificate-of-its-own.md) | The home-screen app opens Safari by HTTPS, which Promptline answers with a certificate of its own | accepted |

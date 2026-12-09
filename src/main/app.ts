@@ -154,6 +154,7 @@ import {
 } from "./nesting.ts";
 import { askPage } from "./page.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
+import { phoneCertificate } from "./phone/certificate.ts";
 import { PhoneControl } from "./phone/control.ts";
 import { PhoneLive, phoneLiveState } from "./phone/live.ts";
 import { homeAssistantOf, pushNote } from "./phone/notify.ts";
@@ -260,6 +261,8 @@ export interface AppPaths {
   sample?: string;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
   phones?: string;
+  /** The key and certificate of the phone server's HTTPS bridge, which Safari is opened by. */
+  phoneCertificate?: string;
   /**
    * The worker that nests beside the main process, dist/main/nest-worker.cjs; without
    * it, the main process nests itself, a slice at a time.
@@ -2176,6 +2179,8 @@ export function startApp(
         // Every network of the computer, unless a test keeps it to this one.
         host: environment.PROMPTLINE_PHONE_HOST || "0.0.0.0",
         port: Number(environment.PROMPTLINE_PHONE_PORT || PHONE_PORT),
+        certificate: (addresses) =>
+          phoneCertificate(paths.phoneCertificate ?? null, addresses),
         asset: (name) => {
           try {
             return readFileSync(path.join(paths.renderer, "phone", name));

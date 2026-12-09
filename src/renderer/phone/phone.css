@@ -1249,7 +1249,8 @@ body[data-paired="false"] .tabs {
   gap: 10px;
 }
 .live-safari-why,
-.live-safari-paste {
+.live-safari-paste,
+.live-safari-trust {
   flex: 1;
   margin: 0;
   color: var(--muted);

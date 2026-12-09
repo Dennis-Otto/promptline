@@ -87,6 +87,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   const safariFallback = $<HTMLElement>(".live-safari-fallback");
   const safariAddress = $<HTMLInputElement>(".live-safari-address");
   const safariCopy = $<HTMLButtonElement>(".live-safari-copy");
+  const safariTrust = $<HTMLElement>(".live-safari-trust");
   const cameraButtons = [
     ...document.querySelectorAll<HTMLButtonElement>("[data-live-camera]"),
   ];
@@ -673,13 +674,24 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         if (!answer.ok) {
           throw new Error(`The app gave no link: ${answer.status}`);
         }
-        const { path } = (await answer.json()) as { path: string };
+        const { path, secure } = (await answer.json()) as {
+          path: string;
+          secure?: number | null;
+        };
         const { link, open } = safariLink(
           location.protocol,
           location.host,
           path,
+          secure ?? null,
         );
         safariAddress.value = link;
+        // Without Promptline's HTTPS port, the link to copy at once, and no warning
+        // of Safari about its certificate to say.
+        safariTrust.hidden = !open;
+        if (!open) {
+          safariFallback.hidden = false;
+          return;
+        }
         const asked = Date.now();
         safariAsked = asked;
         safariHidden = null;
@@ -794,6 +806,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       $<HTMLElement>(".live-safari-paste").textContent = text(
         "phone.liveSafariPaste",
       );
+      safariTrust.textContent = text("phone.liveSafariTrust");
       safariAddress.setAttribute("aria-label", text("phone.liveSafariLink"));
       $<HTMLElement>(".live-safari-copy span").textContent = text(
         "phone.liveSafariCopy",

@@ -14,7 +14,8 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createSecureServer } from "node:https";
+import type { AddressInfo, Server } from "node:net";
 import { gzipSync } from "node:zlib";
 import { type ChatLog, pictureKeyOf } from "../../shared/chat-log.ts";
 import type { Document } from "../../shared/document/model.ts";
@@ -32,6 +33,7 @@ import {
   photoKey,
 } from "../../shared/phone.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
+import type { PhoneCertificate } from "./certificate.ts";
 import {
   COOKIE,
   cookieOf,
@@ -177,6 +179,11 @@ export interface PhoneOptions {
   readonly look: () => Promise<Uint8Array | null>;
   /** The X1's live video for the phones; none where there is no X1. */
   readonly live?: PhoneLive | undefined;
+  /**
+   * The certificate of the HTTPS bridge, which sends Safari on from an x-safari-https
+   * link to the page over HTTP, on the next free port; none without it.
+   */
+  readonly certificate?: PhoneCertificate | undefined;
   /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
   readonly changed?: () => void;
   /** How often the server looks for changes while a phone listens, in ms. */
@@ -187,6 +194,8 @@ export interface PhoneOptions {
 
 export interface RunningPhone {
   readonly port: number;
+  /** The port of the HTTPS bridge; null without one. */
+  readonly securePort: number | null;
   /** How many pages of phones listen now. */
   connected(): number;
   /** Whether a page that listens is in front on its phone, as it last said. */
@@ -598,7 +607,11 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           ? answer(
               response,
               200,
-              { path: `/handover?c=${link.code}`, expires: link.expires },
+              {
+                path: `/handover?c=${link.code}`,
+                expires: link.expires,
+                secure: securePort,
+              },
               NO_REFERRER,
             )
           : answer(response, 409, { error: "off" }, NO_REFERRER);
@@ -694,27 +707,32 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       request.resume();
     });
   });
-  const tryPort = (port: number) =>
+  const tryPort = (server: Server, port: number) =>
     new Promise<number>((resolve, reject) => {
       const failed = (error: Error) => {
-        http.off("listening", ready);
+        server.off("listening", ready);
         reject(error);
       };
       const ready = () => {
-        http.off("error", failed);
-        resolve((http.address() as AddressInfo).port);
+        server.off("error", failed);
+        resolve((server.address() as AddressInfo).port);
       };
-      http.once("error", failed);
-      http.once("listening", ready);
-      http.listen(port, options.host);
+      server.once("error", failed);
+      server.once("listening", ready);
+      server.listen(port, options.host);
     });
-  const first = options.port;
-  let port = -1;
-  for (let at = 0; port < 0; at += 1) {
+  /**
+   * The first free port from one, `at` ports on, or any for 0: the next one where
+   * another program has it, a few times.
+   */
+  const listenFrom = async (
+    server: Server,
+    first: number,
+    at: number,
+  ): Promise<number> => {
     try {
-      port = await tryPort(first === 0 ? 0 : first + at);
+      return await tryPort(server, first === 0 ? 0 : first + at);
     } catch (error) {
-      // Another program has the port: the next one, a few times.
       if (
         (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ||
         first === 0 ||
@@ -722,10 +740,57 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       ) {
         throw error;
       }
+      return listenFrom(server, first, at + 1);
+    }
+  };
+  const port = await listenFrom(http, options.port, 0);
+  // The HTTPS bridge: iOS hands x-safari-https links to Safari, never x-safari-http
+  // ones. It only sends a link to Safari on to the page, over HTTP at the address that
+  // the phone reached, never one that a header names; anything else it doesn't know.
+  const sendOn = (request: IncomingMessage, response: ServerResponse) => {
+    const code =
+      new URL(request.url as string, "https://phone").searchParams.get("c") ??
+      "";
+    const local = (request.socket.localAddress as string).replace(
+      /^::ffff:/,
+      "",
+    );
+    if (
+      !privateAddress(request.socket.remoteAddress) ||
+      request.method !== "GET" ||
+      !(request.url as string).startsWith("/handover?") ||
+      !/^[\w-]{16,64}$/.test(code)
+    ) {
+      response.writeHead(404, { "cache-control": "no-store" }).end();
+      return;
+    }
+    response
+      .writeHead(302, {
+        ...NO_REFERRER,
+        "cache-control": "no-store",
+        location: `http://${local}:${port}/handover?c=${code}`,
+      })
+      .end();
+  };
+  // Where its certificate or every port fails, there is none: the page then offers
+  // the link to copy, and the page itself runs as before.
+  let bridge: ReturnType<typeof createSecureServer> | null = null;
+  let securePort: number | null = null;
+  if (options.certificate) {
+    try {
+      bridge = createSecureServer(options.certificate, sendOn);
+      securePort = await listenFrom(
+        bridge,
+        options.port === 0 ? 0 : port + 1,
+        0,
+      );
+    } catch {
+      bridge = null;
     }
   }
   return {
     port,
+    securePort,
     connected: () => listening.size,
     watching: () =>
       [...listening].some(({ phone }) => shown.get(phone.id) !== false),
@@ -741,6 +806,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           response.end();
         }
         listening.clear();
+        bridge?.closeAllConnections();
+        bridge?.close();
         http.closeAllConnections();
         http.close(() => done());
       }),

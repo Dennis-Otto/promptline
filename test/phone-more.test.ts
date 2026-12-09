@@ -342,6 +342,7 @@ describe("whether the page of the phone is in front", () => {
     let watching = true;
     const start = async (): Promise<RunningPhone> => ({
       port: 47323,
+      securePort: null,
       connected: () => 1,
       watching: () => watching,
       drop: () => {},
