@@ -108,7 +108,7 @@ Professional, calm and technical, like an editor of the Mac with the precision o
 | --- | --- | --- |
 | Desktop app | Electron, for Windows, macOS and Linux from one code base | the same Chromium on every system, and Node for the agents and the MCP server |
 | Document | a model of its own in TypeScript, in mm, with layers, operations and device profiles | what the AI changes is a model that it can read and describe, not pixels |
-| Changes | every change is an operation, by hand or by the AI | undo, redo and the proposal mode for free |
+| Changes | every change is an operation, by hand or by the AI, and the window gets only what a step changed | undo, redo and the proposal mode for free, each in a time that grows with the step, not with the drawing |
 | Drawing | CanvasKit, Skia in WebAssembly, on WebGL | fast with many objects, and the path operations of Skia |
 | Geometry | Skia's path operations, Clipper2 for offsets | booleans and kerf compensation |
 | Text | opentype.js | text to paths, which the laser and the cutter need |
@@ -116,6 +116,7 @@ Professional, calm and technical, like an editor of the Mac with the precision o
 | Agents | the command-line tools of Claude Code and Codex, as processes of their own | the plans of the user, and no AI library inside the app |
 | Tools for agents | one MCP server of the app | the same tools for the chat and for other clients |
 | Project file | a zip with the document as JSON, its images and its chats | one file that keeps a design and its history |
+| Loading | the window's code in chunks: the sheets used rarely, opentype.js and the solver of constraints load when first needed | the window starts with a quarter less to read |
 | Long work | a thread of its own beside the main process, for packing a project, its copy after a crash and the checks of a large design | the window keeps answering while a project of many MB is packed, and Windows never calls it frozen |
 
 A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, so that what you see is what the machine gets.
@@ -125,6 +126,7 @@ A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, 
 - The core, the document, the operations, the geometry, the export, the MCP server and the agent bridge, is tested with every line, branch and function covered.
 - The window is tested end to end with Playwright in Electron, and by the comparison of pixels.
 - An end-to-end test opens two large projects with pictures and long chats, switches between their tabs and saves one, and fails where a tab takes long to show or the main process stops answering.
+- Another adds 1500 paths in one step, undoes and redoes it and goes to another tab and back, and fails where a step takes long or the tab doesn't show its drawing at once.
 - Every pull request builds the installers on Windows, macOS and Linux and starts the installed app, and every release carries them, attested, from which the installed app updates itself.
 - The interface speaks English and German.
 
